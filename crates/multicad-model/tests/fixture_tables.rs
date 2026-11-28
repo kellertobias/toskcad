@@ -184,8 +184,8 @@ pub(crate) fn peg(mark: &str, kind: EntityId, hole: [u32; 2]) -> PlacedFixture {
 }
 fn refused_setup(s: &Session, setup: &FixtureSetup) -> String {
     model::prepare_fixture_setup(s, s.revision(), actor(), None, "Setup", setup)
-        .err()
-        .expect("the setup is refused")
+        .map(|_| ())
+        .expect_err("the setup is refused")
         .to_string()
 }
 
@@ -443,8 +443,8 @@ fn setups_refuse_fixtures_the_table_cannot_hold() {
     // Tables refuse impossible grids and inventories.
     let refuse_table = |t: &FixtureTable| {
         model::prepare_fixture_table(&s, s.revision(), actor(), None, "T", t)
-            .err()
-            .expect("refused")
+            .map(|_| ())
+            .expect_err("refused")
             .to_string()
     };
     let mut bad = t.clone();
@@ -505,4 +505,407 @@ fn a_table_edit_cannot_strand_the_fixtures_of_its_setups() {
     t.grid.holes = [12, 8];
     t.fixtures.remove(0);
     assert!(edit(&s, &t).unwrap().contains("does not have"));
+}
+
+// ---- Manual placement: footprints, contacts and findings ------------------
+
+use multicad_core::drawings::{WeldSide, WeldSymbol};
+use multicad_core::model::{
+    AxisAnchor, BodyOutput, ConnectionDefinition, ConnectionKind, MemberDefinition, MemberPath,
+    MemberRequest, SequenceDefinition, SequenceStep, WeldDefinition,
+};
+
+fn near(a: f64, b: f64) {
+    assert!((a - b).abs() <= 1e-6, "{a} != {b}");
+}
+fn compile(s: &Session) -> multicad_model::Model {
+    Compiler::default()
+        .compile(s.document(), s.revision())
+        .unwrap()
+}
+pub(crate) fn add_setup(s: &mut Session, setup: &FixtureSetup) -> EntityId {
+    let (id, prepared) =
+        model::prepare_fixture_setup(s, s.revision(), actor(), None, "Setup", setup).unwrap();
+    checked(s, prepared);
+    id
+}
+/// Corners' x and y extents of a footprint.
+fn extents(m: &model::MemberFootprint) -> [f64; 4] {
+    let xs: Vec<f64> = m.outline.iter().map(|c| c[0]).collect();
+    let ys: Vec<f64> = m.outline.iter().map(|c| c[1]).collect();
+    [
+        xs.iter().cloned().fold(f64::INFINITY, f64::min),
+        ys.iter().cloned().fold(f64::INFINITY, f64::min),
+        xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+    ]
+}
+fn footprint<'a>(r: &'a multicad_model::FixtureReport, name: &str) -> &'a model::MemberFootprint {
+    r.members.iter().find(|m| m.name == name).unwrap()
+}
+fn assert_extents(m: &model::MemberFootprint, expected: [f64; 4]) {
+    for (a, b) in extents(m).into_iter().zip(expected) {
+        near(a, b);
+    }
+}
+
+#[test]
+fn footprints_follow_the_frame_placement_measured_from_the_member_solids() {
+    let Bench {
+        session: mut s,
+        frame,
+        ..
+    } = bench();
+    let (t, _) = table();
+    let table_id = add_table(&mut s, &t);
+    let mut setup = FixtureSetup::new(table_id, SetupScope::Frame { frame });
+    setup.placement.position_mm = [75., 75.];
+    let id = add_setup(&mut s, &setup);
+    let report = compile(&s).fixture_report(s.document(), id).unwrap();
+    assert_eq!(report.members.len(), 4);
+    assert_eq!(report.guidance, model::SETUP_GUIDANCE);
+    assert!(report.guidance.contains("authored setup guidance"));
+    assert!(report.guidance.contains("No distortion, strength"));
+    // The 1000 × 600 outside rectangle, mitred, moved by (75, 75).
+    assert_extents(footprint(&report, "Front"), [75., 75., 1075., 115.]);
+    assert_extents(footprint(&report, "Right"), [1035., 75., 1075., 675.]);
+    assert_extents(footprint(&report, "Back"), [75., 635., 1075., 675.]);
+    assert_extents(footprint(&report, "Left"), [75., 75., 115., 675.]);
+    for m in &report.members {
+        near(m.z_mm[0], 0.);
+        near(m.z_mm[1], 40.);
+    }
+    assert!(report.findings.is_empty(), "{:?}", report.findings);
+    assert_eq!(report.analysis.objective.missing_contacts, 8);
+    // Mitred ends: the exact trapezoid, outside 1000 mm, inside 920 mm.
+    let front = footprint(&report, "Front");
+    assert!(report.members.iter().all(|m| m.exact));
+    assert_eq!(front.outline.len(), 4);
+    near(front.length(), 1000.);
+    let inner: Vec<f64> = front
+        .outline
+        .iter()
+        .filter(|p| (p[1] - 115.).abs() < 1e-6)
+        .map(|p| p[0])
+        .collect();
+    assert_eq!(inner.len(), 2);
+    near((inner[0] - inner[1]).abs(), 920.);
+
+    // A quarter turn, a lift and a flip move every footprint rigidly.
+    setup.placement = model::FramePlacement {
+        position_mm: [700., 75.],
+        rotation_deg: 90.,
+        flip: false,
+        lift_mm: 20.,
+    };
+    let (_, prepared) =
+        model::prepare_fixture_setup(&s, s.revision(), actor(), Some(id), "Setup", &setup).unwrap();
+    checked(&mut s, prepared);
+    let report = compile(&s).fixture_report(s.document(), id).unwrap();
+    assert_extents(footprint(&report, "Front"), [660., 75., 700., 1075.]);
+    assert_extents(footprint(&report, "Back"), [100., 75., 140., 1075.]);
+    for m in &report.members {
+        near(m.z_mm[0], 20.);
+        near(m.z_mm[1], 60.);
+    }
+    // 1075 mm runs past the 800 mm table.
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f == "Front reaches past the table edge"),
+        "{:?}",
+        report.findings
+    );
+    setup.placement = model::FramePlacement {
+        position_mm: [75., 675.],
+        rotation_deg: 0.,
+        flip: true,
+        lift_mm: 0.,
+    };
+    let (_, prepared) =
+        model::prepare_fixture_setup(&s, s.revision(), actor(), Some(id), "Setup", &setup).unwrap();
+    checked(&mut s, prepared);
+    let report = compile(&s).fixture_report(s.document(), id).unwrap();
+    // Turned over about x: Front now lies at the far side.
+    assert_extents(footprint(&report, "Front"), [75., 635., 1075., 675.]);
+    near(footprint(&report, "Front").z_mm[0], 0.);
+}
+
+#[test]
+fn manual_fixtures_report_contacts_spread_and_interferences() {
+    let Bench {
+        session: mut s,
+        frame,
+        parts,
+    } = bench();
+    let (t, kit) = table();
+    let table_id = add_table(&mut s, &t);
+    let mut setup = FixtureSetup::new(table_id, SetupScope::Frame { frame });
+    setup.placement.position_mm = [75., 75.];
+    // Ø50 pegs at x = 50 touch the Left outside face at x = 75 exactly.
+    let mut f1 = peg("F1", kit.peg, [0, 1]);
+    f1.member = Some(parts[3]);
+    let f2 = peg("F2", kit.peg, [0, 6]);
+    // A peg at (150, 50) touches the Front outside face at y = 75.
+    let f3 = peg("F3", kit.peg, [1, 0]);
+    // Inside the frame a peg at (150, 150) is 10 mm clear of both faces.
+    let mut f4 = peg("F4", kit.peg, [1, 1]);
+    f4.member = Some(parts[0]);
+    setup.fixtures = vec![f1, f2, f3, f4];
+    let id = add_setup(&mut s, &setup);
+    let report = compile(&s).fixture_report(s.document(), id).unwrap();
+    let a = &report.analysis;
+    let contacts =
+        |i: usize| -> Vec<EntityId> { a.fixtures[i].contacts.iter().map(|c| c.part).collect() };
+    assert_eq!(contacts(0), vec![parts[3]]);
+    assert_eq!(contacts(1), vec![parts[3]]);
+    assert_eq!(contacts(2), vec![parts[0]]);
+    assert!(contacts(3).is_empty());
+    near(a.fixtures[0].contacts[0].gap_mm, 0.);
+    // The Left member is held at y = 150 and y = 650 of 75…675.
+    let spread = |part: EntityId| {
+        a.objective
+            .spread
+            .iter()
+            .find(|(p, _)| *p == part)
+            .unwrap()
+            .1
+    };
+    near(spread(parts[3]), 500. / 600.);
+    near(spread(parts[0]), 0.);
+    // Left has two, Front one, Right and Back none.
+    assert_eq!(a.objective.missing_contacts, 5);
+    assert_eq!(a.objective.fixtures_used, 4);
+    assert_eq!(a.findings, vec!["F4 does not touch Front".to_owned()]);
+
+    // Within the contact tolerance a gap still counts.
+    setup.placement.position_mm = [75.4, 75.];
+    let (_, prepared) =
+        model::prepare_fixture_setup(&s, s.revision(), actor(), Some(id), "Setup", &setup).unwrap();
+    checked(&mut s, prepared);
+    let report = compile(&s).fixture_report(s.document(), id).unwrap();
+    near(report.analysis.fixtures[0].contacts[0].gap_mm, 0.4);
+    setup.placement.position_mm = [75.6, 75.];
+    let (_, prepared) =
+        model::prepare_fixture_setup(&s, s.revision(), actor(), Some(id), "Setup", &setup).unwrap();
+    checked(&mut s, prepared);
+    let report = compile(&s).fixture_report(s.document(), id).unwrap();
+    assert!(report.analysis.fixtures[0].contacts.is_empty());
+
+    // Moved 15 mm toward the pegs, the frame runs into them.
+    setup.placement.position_mm = [60., 75.];
+    let mut stop = PlacedFixture::new(
+        "F5",
+        kit.stop,
+        FixturePosition::Hole {
+            hole: [3, 0],
+            quarter_turn: false,
+        },
+    );
+    stop.notes = "Stop under Front".into();
+    let spacer = PlacedFixture::new(
+        "F6",
+        kit.spacer,
+        FixturePosition::Free {
+            center_mm: [400., 30.],
+            angle_deg: 90.,
+        },
+    );
+    setup.fixtures.extend([stop, spacer]);
+    let (_, prepared) =
+        model::prepare_fixture_setup(&s, s.revision(), actor(), Some(id), "Setup", &setup).unwrap();
+    checked(&mut s, prepared);
+    let report = compile(&s).fixture_report(s.document(), id).unwrap();
+    let findings = &report.analysis.findings;
+    for expected in [
+        "F1 overlaps Left by 15.000 mm",
+        "F2 overlaps Left by 15.000 mm",
+        "F5 and F6 overlap by",
+    ] {
+        assert!(
+            findings.iter().any(|f| f.starts_with(expected)),
+            "{expected}: {findings:?}"
+        );
+    }
+    // A short peg under a lifted frame neither touches nor overlaps it.
+    setup.placement.position_mm = [60., 75.];
+    setup.placement.lift_mm = 55.;
+    let (_, prepared) =
+        model::prepare_fixture_setup(&s, s.revision(), actor(), Some(id), "Setup", &setup).unwrap();
+    checked(&mut s, prepared);
+    let report = compile(&s).fixture_report(s.document(), id).unwrap();
+    assert!(
+        !report
+            .analysis
+            .findings
+            .iter()
+            .any(|f| f.starts_with("F1 overlaps"))
+    );
+    assert!(report.analysis.fixtures[0].contacts.is_empty());
+}
+
+/// A 1000 × 600 outside rectangle of point-path SHS members, mitred at the
+/// corners, with welds W1–W4 in the sequence W2, W1, W4, W3.
+pub(crate) struct Welded {
+    pub session: Session,
+    pub parts: Vec<EntityId>,
+    pub welds: Vec<EntityId>,
+}
+pub(crate) fn welded() -> Welded {
+    let Bench { mut session, .. } = bench();
+    let s = &mut session;
+    let stock = s
+        .document()
+        .entities()
+        .find(|e| e.name == "SHS 40×40×2")
+        .unwrap()
+        .id;
+    let corners = [[20., 20.], [980., 20.], [980., 580.], [20., 580.]];
+    let requests: Vec<MemberRequest> = (0..4)
+        .zip(["South", "East", "North", "West"])
+        .map(|(i, name)| {
+            let (a, b) = (corners[i], corners[(i + 1) % 4]);
+            MemberRequest::new(
+                name,
+                MemberDefinition {
+                    output: BodyOutput {
+                        body: EntityId::new(),
+                    },
+                    stock,
+                    path: MemberPath::Points {
+                        start: [length(a[0]), length(a[1]), length(20.)],
+                        end: [length(b[0]), length(b[1]), length(20.)],
+                    },
+                    anchor: [AxisAnchor::Center; 2],
+                    rotation: None,
+                    extend_start: None,
+                    extend_end: None,
+                },
+            )
+        })
+        .collect();
+    let parts: Vec<EntityId> = requests.iter().map(|r| r.body).collect();
+    let p = model::prepare_members(s, s.revision(), actor(), &requests, None).unwrap();
+    checked(s, p.prepared);
+    let mut welds = vec![];
+    for i in 0..4 {
+        let (c, p) = model::prepare_connection(
+            s,
+            s.revision(),
+            actor(),
+            &format!("Corner {}", i + 1),
+            &ConnectionDefinition {
+                kind: ConnectionKind::Miter,
+                members: [parts[i], parts[(i + 1) % 4]],
+                gap: None,
+            },
+        )
+        .unwrap();
+        checked(s, p);
+        let (w, p) = model::prepare_weld(
+            s,
+            s.revision(),
+            actor(),
+            &WeldDefinition {
+                connection: c,
+                mark: format!("W{}", i + 1),
+                symbol: WeldSymbol::Fillet,
+                side: WeldSide::Arrow,
+                size: Some(length(3.)),
+                length: None,
+                all_around: true,
+                field: false,
+                process: "135 MAG".into(),
+                notes: String::new(),
+            },
+        )
+        .unwrap();
+        checked(s, p);
+        welds.push(w);
+    }
+    let order = [1, 0, 3, 2];
+    let (_, p) = model::prepare_sequence(
+        s,
+        s.revision(),
+        actor(),
+        None,
+        "Tack sequence",
+        &SequenceDefinition {
+            steps: order
+                .iter()
+                .map(|i| SequenceStep {
+                    weld: welds[*i],
+                    note: if *i == 1 {
+                        "Tack first".into()
+                    } else {
+                        String::new()
+                    },
+                })
+                .collect(),
+        },
+    )
+    .unwrap();
+    checked(s, p);
+    Welded {
+        session,
+        parts,
+        welds,
+    }
+}
+
+#[test]
+fn welds_of_the_setup_are_located_on_the_table_in_sequence_order() {
+    let Welded {
+        session: mut s,
+        parts,
+        welds,
+    } = welded();
+    let (t, kit) = table();
+    let table_id = add_table(&mut s, &t);
+    let mut setup = FixtureSetup::new(
+        table_id,
+        SetupScope::Parts {
+            parts: parts.clone(),
+        },
+    );
+    setup.placement.position_mm = [75., 75.];
+    let mut f = peg("F1", kit.peg, [0, 1]);
+    f.member = Some(parts[3]);
+    f.welds = vec![welds[3]];
+    f.notes = "Remove after W4".into();
+    setup.fixtures = vec![f];
+    let id = add_setup(&mut s, &setup);
+    let report = compile(&s).fixture_report(s.document(), id).unwrap();
+    assert_extents(footprint(&report, "South"), [75., 75., 1075., 115.]);
+    let marks: Vec<(&str, Option<usize>)> = report
+        .welds
+        .iter()
+        .map(|w| (w.mark.as_str(), w.step))
+        .collect();
+    assert_eq!(
+        marks,
+        vec![
+            ("W2", Some(1)),
+            ("W1", Some(2)),
+            ("W4", Some(3)),
+            ("W3", Some(4))
+        ]
+    );
+    // Joints at the path corners (20, 20, 20) … moved by (75, 75), seated
+    // so the member undersides lie on the table.
+    let w1 = report.welds.iter().find(|w| w.mark == "W1").unwrap();
+    near(w1.position_mm[0], 980. + 75.);
+    near(w1.position_mm[1], 20. + 75.);
+    near(w1.position_mm[2], 20.);
+    assert_eq!(report.welds[0].step_note, "Tack first");
+    assert!(
+        report.analysis.findings.is_empty(),
+        "{:?}",
+        report.analysis.findings
+    );
+    // A fixture cannot refer to something that is not a weld.
+    setup.fixtures[0].welds = vec![parts[0]];
+    let message = refused_setup(&s, &setup);
+    assert!(message.contains("missing weld"), "{message}");
 }

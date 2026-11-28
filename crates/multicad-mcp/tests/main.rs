@@ -18,6 +18,7 @@ mod face_extrude;
 mod fdm;
 mod fences;
 mod filleted_box_face_circle;
+mod fixture_tables;
 mod frame;
 mod gear_coverage;
 mod gear_pairs;

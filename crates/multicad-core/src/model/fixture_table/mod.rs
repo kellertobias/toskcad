@@ -11,7 +11,9 @@
 //!
 //! Table coordinates are millimeters in the table plane: x and y from the
 //! table origin (a table corner) and z up from the table top.
+mod analysis;
 mod geometry;
+pub use analysis::*;
 pub use geometry::*;
 
 use super::{

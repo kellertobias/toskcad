@@ -298,29 +298,134 @@ pub fn separation(a: &Outline, b: &Outline) -> (f64, [f64; 2]) {
     }
 }
 
-/// A member's outline on the table: its oriented bounding rectangle in the
-/// table plane, measured from the evaluated solid, and its table z range.
+/// A member's outline on the table, measured from the evaluated solid:
+/// the convex hull of its vertices projected on the table plane when that
+/// hull reaches the solid's exact extents square to and along the member
+/// axis (planar-faced sections, mitred or square), else the solid's
+/// bounding rectangle in the member axis frame (round and curved
+/// sections, conservative at angled ends).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MemberFootprint {
     pub part: EntityId,
     pub name: String,
-    /// Counterclockwise corners in table coordinates.
-    pub corners: [[f64; 2]; 4],
+    /// Counterclockwise convex outline in table coordinates.
+    pub outline: Vec<[f64; 2]>,
     /// Unit member axis in the table plane (table x for members square to
     /// the table).
     pub axis: [f64; 2],
+    /// Where axial stations start: the outline's lowest axial coordinate.
+    pub start_mm: f64,
+    pub length_mm: f64,
+    /// Whether the outline is the exact vertex hull.
+    pub exact: bool,
     pub z_mm: [f64; 2],
 }
 impl MemberFootprint {
     pub fn outline(&self) -> Outline {
-        Outline::Polygon(self.corners.to_vec())
+        Outline::Polygon(self.outline.clone())
     }
     /// Length along the axis.
     pub fn length(&self) -> f64 {
-        norm2(sub2(self.corners[1], self.corners[0]))
+        self.length_mm
     }
-    /// Axial coordinate of a table point from the first corner.
+    /// Axial coordinate of a table point from the member's first end.
     pub fn station(&self, p: [f64; 2]) -> f64 {
-        dot2(sub2(p, self.corners[0]), self.axis)
+        dot2(p, self.axis) - self.start_mm
     }
+}
+/// The counterclockwise convex hull of points, without collinear points.
+pub fn convex_hull(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut p = points.to_vec();
+    p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    p.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
+    if p.len() < 3 {
+        return p;
+    }
+    let cross = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    };
+    let mut hull: Vec<[f64; 2]> = vec![];
+    for q in &p {
+        while hull.len() >= 2 && cross(hull[hull.len() - 2], hull[hull.len() - 1], *q) <= 1e-9 {
+            hull.pop();
+        }
+        hull.push(*q);
+    }
+    let lower = hull.len() + 1;
+    for q in p.iter().rev().skip(1) {
+        while hull.len() >= lower && cross(hull[hull.len() - 2], hull[hull.len() - 1], *q) <= 1e-9 {
+            hull.pop();
+        }
+        hull.push(*q);
+    }
+    hull.pop();
+    hull
+}
+
+/// A face contact of a fixture with a convex member outline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FaceContact {
+    /// Clear gap from the face, measured square to it.
+    pub gap_mm: f64,
+    /// The face's outward unit normal, from the member toward the fixture.
+    pub normal: [f64; 2],
+    /// The middle of the contact patch on the face.
+    pub at: [f64; 2],
+}
+/// Where a fixture touches a face of a convex member outline: a member edge
+/// whose line the whole fixture lies outside of, within `tolerance_mm`,
+/// and a contact patch on that edge. The patch is the part of the fixture
+/// within `band_mm` of its nearest distance to the edge line: a round peg's
+/// tangent point, or the face of a block. A fixture meeting only a corner
+/// of the outline, such as the long point of a mitre, touches no face.
+pub fn face_contact(
+    member: &[[f64; 2]],
+    fixture: &Outline,
+    tolerance_mm: f64,
+    band_mm: f64,
+) -> Option<FaceContact> {
+    let n = member.len();
+    let mut best: Option<FaceContact> = None;
+    for i in 0..n {
+        let (a, b) = (member[i], member[(i + 1) % n]);
+        let d = sub2(b, a);
+        let l = norm2(d);
+        if l < 1e-12 {
+            continue;
+        }
+        let t = [d[0] / l, d[1] / l];
+        let normal = [t[1], -t[0]];
+        let off = |p: [f64; 2]| dot2(sub2(p, a), normal);
+        let (e0, e1) = (dot2(a, t), dot2(b, t));
+        let (gap, lo, hi, needed) = match fixture {
+            Outline::Circle { center, radius_mm } => {
+                let s = dot2(*center, t);
+                (off(*center) - radius_mm, s.max(e0), s.min(e1), -1e-6)
+            }
+            Outline::Polygon(p) => {
+                let gap = p.iter().map(|q| off(*q)).fold(f64::INFINITY, f64::min);
+                let (f0, f1) = p
+                    .iter()
+                    .filter(|q| off(**q) <= gap + band_mm)
+                    .map(|q| dot2(*q, t))
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(x, y), v| {
+                        (x.min(v), y.max(v))
+                    });
+                (gap, f0.max(e0), f1.min(e1), 1e-6)
+            }
+        };
+        if gap < -band_mm || gap > tolerance_mm + band_mm || hi - lo <= needed {
+            continue;
+        }
+        let mid = (lo + hi) / 2. - e0;
+        let contact = FaceContact {
+            gap_mm: gap.max(0.),
+            normal,
+            at: [a[0] + t[0] * mid, a[1] + t[1] * mid],
+        };
+        if best.is_none_or(|c| contact.gap_mm < c.gap_mm) {
+            best = Some(contact);
+        }
+    }
+    best
 }
