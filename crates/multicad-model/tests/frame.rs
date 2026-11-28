@@ -56,6 +56,7 @@ struct Stocks {
     chs: EntityId,
     big_chs: EntityId,
     channel: EntityId,
+    chs_60_3_2: EntityId,
 }
 fn stock(material: EntityId, name: &str, shape: ProfileShape, w: f64, h: f64, wall: f64) -> Entity {
     LibraryDefinition::Stock(Stock {
@@ -112,6 +113,14 @@ fn session() -> (Session, Stocks) {
         ),
         stock(steel.id, "CHS 60.3×3", ProfileShape::Round, 60.3, 60.3, 3.),
         stock(steel.id, "UPE 100", ProfileShape::Channel, 55., 100., 7.5),
+        stock(
+            steel.id,
+            "CHS 60.3×3.2",
+            ProfileShape::Round,
+            60.3,
+            60.3,
+            3.2,
+        ),
     ];
     let ids: Vec<EntityId> = entities.iter().map(|e| e.id).collect();
     let mut all = vec![steel];
@@ -126,6 +135,7 @@ fn session() -> (Session, Stocks) {
             chs: ids[2],
             big_chs: ids[3],
             channel: ids[4],
+            chs_60_3_2: ids[5],
         },
     )
 }
@@ -357,8 +367,8 @@ fn corner(
 #[test]
 fn defaults_cope_round_branches_butt_smaller_ends_and_overrides_persist() {
     // A round branch onto a larger round tube is coped, the larger tube
-    // running through. (The Rust kernel copes round tubes only onto a
-    // receiving tube that runs past the joint, so this is a T.)
+    // running through, here as a T (the L corner is measured in
+    // `a_round_l_corner_copes_the_smaller_tube_onto_the_larger_extended_past_the_node`).
     let (mut s, st) = session();
     let mut frame = FrameDefinition::new(FramePlane::xy());
     let start = origin(&mut frame, 0., 0.);
@@ -432,6 +442,88 @@ fn defaults_cope_round_branches_butt_smaller_ends_and_overrides_persist() {
     let message = refused(&s, &prepared);
     assert!(message.contains("joint override"), "{message}");
     let _ = ma;
+}
+
+/// Closed-form volume of a round tube of radii `[inner, outer]` coped
+/// square onto an envelope cylinder of radius `rc`, `length` from the axes'
+/// meeting point to its square far end: each generator at radius `rho` and
+/// angle `theta` starts at `sqrt(rc^2 - rho^2 sin^2 theta)`.
+fn square_cope_volume([inner, outer]: [f64; 2], rc: f64, length: f64) -> f64 {
+    use multicad_precision::PortableMath as _;
+    let nodes = 1 << 12;
+    // int rho sqrt(rc^2 - s^2 rho^2) drho from inner to outer.
+    let radial = |s: f64| {
+        let (a, b) = (
+            rc * rc - s * s * inner * inner,
+            rc * rc - s * s * outer * outer,
+        );
+        (outer * outer - inner * inner) * (a + (a * b).sqrt() + b) / (3. * (a.sqrt() + b.sqrt()))
+    };
+    let saddle = (0..nodes)
+        .map(|k| radial((std::f64::consts::TAU * k as f64 / nodes as f64).portable_sin()))
+        .sum::<f64>()
+        * std::f64::consts::TAU
+        / nodes as f64;
+    std::f64::consts::PI * length * (outer * outer - inner * inner) - saddle
+}
+
+#[test]
+fn a_round_l_corner_copes_the_smaller_tube_onto_the_larger_extended_past_the_node() {
+    // CAD-448: CHS 33.7×2.6 ending on CHS 60.3×3.2 at an L corner. The
+    // smaller tube is coped (§5.4 rule 4), and the larger runs on past the
+    // node by the branch radius so the whole saddle sits on it.
+    let (mut s, st) = session();
+    let (frame, _, _, _) = corner(&mut s, st.chs_60_3_2, st.chs);
+    let m = compile(&s);
+    let list = m.member_cut_list(s.document()).unwrap();
+    let (a, b) = (record(&list, "A"), record(&list, "B"));
+    let (r, ri) = (33.7 / 2., 33.7 / 2. - 2.6);
+    let (rc, rci) = (60.3 / 2., 60.3 / 2. - 3.2);
+    assert_eq!(b.ends[0].kind, Some(ConnectionKind::Cope));
+    assert_eq!(b.ends[0].partner, Some(a.part));
+    assert!(b.ends[0].terminates);
+    near(b.ends[0].angle_deg, 90.);
+    assert_eq!(a.ends[1].kind, Some(ConnectionKind::Cope));
+    assert!(!a.ends[1].terminates, "the larger tube runs through");
+    assert!(a.issues.is_empty() && b.issues.is_empty());
+    // The receiver: open, square, and longer by the branch radius.
+    near(a.length_mm, 800. + r);
+    rel(
+        a.volume_mm3,
+        std::f64::consts::PI * (rc * rc - rci * rci) * (800. + r),
+    );
+    // The branch: one closed solid whose volume is the closed form.
+    let solid = |part| m.solid(m.snapshot().bodies[&part]).unwrap();
+    let branch = solid(b.part);
+    assert_eq!(branch.solid_count().unwrap(), 1);
+    rel(b.volume_mm3, square_cope_volume([ri, r], rc, 500.));
+    rel(branch.volume_mm3().unwrap(), b.volume_mm3);
+    // The saddle profile: it reaches down the receiver's sides to
+    // sqrt(Rc^2 - r^2) and spans the branch diameter around the node.
+    let bounds = branch.bounds().unwrap();
+    near(bounds.min[1], (rc * rc - r * r).sqrt());
+    near(bounds.max[1], 500.);
+    near(bounds.min[0], 800. - r);
+    near(bounds.max[0], 800. + r);
+    near(bounds.max[0], solid(a.part).bounds().unwrap().max[0]);
+    let role = format!("connection.{frame}.cope");
+    assert!(
+        m.snapshot().shapes[&m.snapshot().bodies[&b.part]]
+            .topology
+            .elements
+            .iter()
+            .any(|e| e.origins.iter().any(|o| o.role == role)),
+        "the saddle face is named {role}"
+    );
+    // Nothing of the branch is left inside the receiving tube.
+    let overlap = branch
+        .boolean(
+            solid(a.part),
+            multicad_kernel::BooleanOperation::Intersect,
+            Default::default(),
+        )
+        .unwrap();
+    assert!(overlap.is_none_or(|s| s.volume_mm3().unwrap() < 1e-6));
 }
 
 #[test]
