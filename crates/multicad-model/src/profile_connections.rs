@@ -613,8 +613,16 @@ impl Builder<'_> {
         access: ReferenceFrame,
         screw: ReferenceFrame,
     ) -> Result<Solid, ModelError> {
+        // The same cylinder with its seam a quarter turn away from the
+        // screw passage axis (along `access.u`): the retained tessellator
+        // cannot mesh a cross bore that leaves through the seam (CAD-442).
+        let seam = ReferenceFrame {
+            u: access.v,
+            v: scale(access.u, -1.),
+            ..access
+        };
         let barrel = self.cylinder(
-            shift(access, 0.01),
+            shift(seam, 0.01),
             PROFILE_ACCESS_RADIUS_MM - 0.02,
             PROFILE_BARREL_DEPTH_MM - 0.02,
         )?;
