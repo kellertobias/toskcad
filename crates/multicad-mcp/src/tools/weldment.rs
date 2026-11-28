@@ -692,6 +692,7 @@ fn end_json(e: &multicad_model::EndRecord) -> Value {
         "connection": e.connection, "partner": e.partner,
         "angle_deg": e.angle_deg, "terminates": e.terminates,
         "long_point": e.long_point.map(|p| json!({ "face": p.face, "direction": p.direction })),
+        "prep": prep_json(e.prep),
     })
 }
 
@@ -723,8 +724,16 @@ pub(super) fn set_weld(host: &dyn Host, call: &Request, args: WeldArgs) -> ToolR
         field: args.field,
         process: args.process.clone().unwrap_or_default(),
         notes: args.notes.clone().unwrap_or_default(),
+        frame_joint: None,
     };
     let edit = args.weld.as_deref().map(id).transpose()?;
+    // A frame weld keeps the frame joint it documents (CAD-444).
+    let mut weld = weld;
+    if let Some(existing) = edit {
+        weld.frame_joint = model::read_weld(d, existing)
+            .ok()
+            .and_then(|w| w.frame_joint);
+    }
     let call_owned = call.clone();
     let (weld_id, prepared) = with(host, move |target| {
         revision_guard(target, revision)?;
@@ -788,6 +797,16 @@ fn weld_json(r: &multicad_model::WeldRecord) -> Value {
         "size_mm": r.size_mm, "length_mm": r.length_mm,
         "all_around": r.all_around, "field": r.field,
         "process": r.process, "notes": r.notes,
+        "prep": prep_json(r.prep),
+    })
+}
+/// A weld preparation in tool output (CAD-444).
+fn prep_json(p: Option<model::ResolvedPrep>) -> Value {
+    p.map_or(Value::Null, |p| {
+        json!({ "groove": match p.groove {
+            model::Groove::Bevel => "bevel",
+            model::Groove::V => "v",
+        }, "angle_deg": p.angle_deg, "land_mm": p.land_mm })
     })
 }
 

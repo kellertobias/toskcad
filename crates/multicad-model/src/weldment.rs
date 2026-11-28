@@ -213,6 +213,8 @@ pub(crate) struct Joint {
     pub treatment: EndTreatment,
     /// A frame cut made in addition to the other cuts at the same end.
     pub stacked: bool,
+    /// Weld preparation bevelling this cut end (CAD-444).
+    pub prep: Option<model::ResolvedPrep>,
 }
 /// Every connection that cuts an end of the member Part `part`. Two
 /// connections cutting the same end are refused.
@@ -275,6 +277,7 @@ pub(crate) fn joints(
             resolved,
             treatment,
             stacked: false,
+            prep: None,
         });
     }
     frame_joints(document, parameters, part, member, other, &mut out)?;
@@ -417,6 +420,7 @@ fn frame_joints(
         let Some(treatment) = joined.treatments[index] else {
             continue;
         };
+        let prep = model::pair_prep(&definition, parameters, &pair, index).map_err(e)?;
         let joint = Joint {
             connection: frame,
             partner: parts[&partner_id],
@@ -424,6 +428,7 @@ fn frame_joints(
             resolved: joined,
             treatment,
             stacked: adds,
+            prep,
         };
         match out
             .iter()
@@ -530,6 +535,73 @@ fn cut_plane(
         .map_err(|e| error(Some(owner), e))
 }
 
+/// The bevel planes of a prepared plane cut (CAD-444), each keeping the
+/// side its normal points to. Every straight outside wall of the section is
+/// chamfered: the bevel plane contains the root line, which lies in the cut
+/// plane `wall − land` inside the wall's outer face, and leans `angle` from
+/// the cut plane away from that face.
+pub(crate) fn bevel_planes(
+    member: &ResolvedMember,
+    point: [f64; 3],
+    normal: [f64; 3],
+    prep: &model::ResolvedPrep,
+) -> Vec<([f64; 3], [f64; 3])> {
+    let section = &member.section;
+    let depth = section.wall_mm.unwrap_or(0.) - prep.land_mm;
+    let (w, h) = (section.width_mm, section.height_mm);
+    let corners = [[0., 0.], [w, 0.], [w, h], [0., h]];
+    let (sin, cos) = (
+        prep.angle_deg.to_radians().portable_sin(),
+        prep.angle_deg.to_radians().portable_cos(),
+    );
+    let s = member.axial(point);
+    (0..4)
+        .filter_map(|i| {
+            let (q0, q1) = (corners[i], corners[(i + 1) % 4]);
+            let (dx, dy) = (q1[0] - q0[0], q1[1] - q0[1]);
+            let length = dx.portable_hypot(dy);
+            let outward = add(
+                scale(member.frame.x, dy / length),
+                scale(member.frame.y, -dx / length),
+            );
+            let along = sub(outward, scale(normal, dot(outward, normal)));
+            let along = scale(along, 1. / dot(along, along).sqrt());
+            let face = member.point(q0, s);
+            let lambda = (-depth - dot(sub(point, face), outward)) / dot(along, outward);
+            let root = add(point, scale(along, lambda));
+            let bevel = sub(scale(normal, cos), scale(along, sin));
+            (depth > 0.).then_some((root, bevel))
+        })
+        .collect()
+}
+/// Bevel a joint's prepared cut end.
+fn bevel(
+    solid: Solid,
+    member: &ResolvedMember,
+    joint: &Joint,
+    size: f64,
+    id: EntityId,
+    policy: GeometryPolicy,
+) -> Result<Solid, ModelError> {
+    let (Some(prep), EndCut::Plane { point, normal }) = (&joint.prep, joint.treatment.cut) else {
+        return Ok(solid);
+    };
+    let mut solid = solid;
+    for (i, (root, bevel)) in bevel_planes(member, point, normal, prep)
+        .into_iter()
+        .enumerate()
+    {
+        let role = format!("connection.{}.bevel.{i}", joint.connection);
+        solid = cut_plane(solid, root, bevel, size, id, &role, policy)?.ok_or_else(|| {
+            error(
+                Some(joint.connection),
+                "The weld preparation removes the whole member",
+            )
+        })?;
+    }
+    Ok(solid)
+}
+
 /// Remove the quarter-space behind `corner` along `normal` and beyond it
 /// along `across` (a notch): a box of edge `size` on that corner edge.
 #[allow(clippy::too_many_arguments)]
@@ -594,8 +666,9 @@ fn rust_member(
             .iter()
             .any(|b| b.treatment.end == a.treatment.end)
     });
-    if shared_end {
-        // Several cuts on one end: clip the stock by each in turn.
+    if shared_end || joints.iter().any(|j| j.prep.is_some()) {
+        // Several cuts on one end, or a bevelled end: clip the stock by
+        // each in turn.
         return rust_clipped_member(member, joints, id, policy);
     }
     for joint in joints {
@@ -1045,6 +1118,7 @@ fn rust_clipped_member(
                 "The connection cut removes the whole member",
             )
         })?;
+        solid = bevel(solid, member, joint, size, id, policy)?;
     }
     if solid
         .solid_count()
@@ -1095,7 +1169,9 @@ pub(crate) fn build(
         };
         solid = match joint.treatment.cut {
             EndCut::Plane { point, normal } => {
-                cut_plane(solid, point, normal, size, id, &role, policy)?.ok_or_else(removed)?
+                let cut = cut_plane(solid, point, normal, size, id, &role, policy)?
+                    .ok_or_else(removed)?;
+                bevel(cut, &member, joint, size, id, policy)?
             }
             EndCut::Notch {
                 point,
@@ -1174,6 +1250,8 @@ pub struct EndRecord {
     /// Plane cuts more than 0.01° from square: where the cut end reaches
     /// farthest along the axis. None for square ends and copes.
     pub long_point: Option<LongPoint>,
+    /// The weld preparation bevelling this end, if any (CAD-444).
+    pub prep: Option<model::ResolvedPrep>,
 }
 impl EndRecord {
     fn square() -> Self {
@@ -1184,6 +1262,7 @@ impl EndRecord {
             angle_deg: 0.,
             terminates: true,
             long_point: None,
+            prep: None,
         }
     }
 }
@@ -1331,6 +1410,7 @@ impl Model {
                         }
                         _ => None,
                     },
+                    prep: j.prep,
                 };
             }
             let measured = [b.max[0] - b.min[0], b.max[1] - b.min[1]];

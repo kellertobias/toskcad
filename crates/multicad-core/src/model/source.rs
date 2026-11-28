@@ -1042,11 +1042,18 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                 .is_some_and(|k| ["overlap", "notch"].contains(&k))
         };
         (type_id == super::CONNECTION_KIND && extended(data.get("kind")))
+            || (type_id == super::WELD_KIND && data.get("frame_joint").is_some())
             || (type_id == super::FRAME_KIND
                 && data
                     .get("joints")
                     .and_then(serde_json::Value::as_array)
-                    .is_some_and(|joints| joints.iter().any(|j| extended(j.get("kind")))))
+                    .is_some_and(|joints| {
+                        joints.iter().any(|j| {
+                            extended(j.get("kind"))
+                                || j.get("prep").is_some()
+                                || j.get("weld").is_some()
+                        })
+                    }))
     }) {
         capabilities.insert(super::JOINT_KINDS_CAPABILITY.into());
     }

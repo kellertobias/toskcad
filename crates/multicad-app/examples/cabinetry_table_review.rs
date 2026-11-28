@@ -555,6 +555,7 @@ fn build_frame(session: &mut Session, shs: EntityId) -> Result<Frame, Error> {
                 // Step notes carry the shop guidance; the weld plan table
                 // column is narrow.
                 notes: String::new(),
+                frame_joint: None,
             },
         )?;
         checked(session, prepared)?;

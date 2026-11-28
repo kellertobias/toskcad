@@ -1859,6 +1859,60 @@ impl FramePanel {
                         field.resolve(document).ok()
                     };
                 }
+                // Weld preparation, built as exact chamfers on the cut
+                // ends (CAD-444), and the node's weld records.
+                ui.label("Weld preparation");
+                let groove = joint.prep.as_ref().map(|p| p.groove);
+                ui.horizontal_wrapped(|ui| {
+                    for (choice, label) in [
+                        (None, "None"),
+                        (Some(model::Groove::Bevel), "Bevel"),
+                        (Some(model::Groove::V), "V groove"),
+                    ] {
+                        if ui.selectable_label(groove == choice, label).clicked() {
+                            joint.prep = choice.map(|groove| model::WeldPrep {
+                                groove,
+                                angle: joint
+                                    .prep
+                                    .as_ref()
+                                    .map_or_else(|| model::angle(30.), |p| p.angle.clone()),
+                                land: joint.prep.as_ref().and_then(|p| p.land.clone()),
+                            });
+                        }
+                    }
+                });
+                if let Some(prep) = joint.prep.as_mut() {
+                    let value = |d: &multicad_core::constraint_sketch::Dimension, unit| {
+                        d.value_in(unit, Some(parameters)).unwrap_or_default()
+                    };
+                    let mut angle = value(&prep.angle, multicad_core::parameters::Unit::Degree);
+                    let mut land = prep.land.as_ref().map_or(0., |d| {
+                        value(d, multicad_core::parameters::Unit::Millimeter)
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Bevel angle (deg)");
+                        if ui
+                            .add(egui::DragValue::new(&mut angle).range(1.0..=89.0))
+                            .changed()
+                        {
+                            prep.angle = model::angle(angle);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Root face (mm)");
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut land)
+                                    .range(0.0..=100.0)
+                                    .speed(0.1),
+                            )
+                            .changed()
+                        {
+                            prep.land = (land > 0.).then(|| model::length(land));
+                        }
+                    });
+                }
+                ui.checkbox(&mut joint.weld, "Create weld record");
             }
             // Member order where three or more members end here.
             let ends: Vec<EntityId> = incident.clone();

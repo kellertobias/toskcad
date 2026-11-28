@@ -299,6 +299,39 @@ fn the_joint_editor_offers_overlap_and_notch_and_names_why_tubes_refuse_them() {
     assert_eq!(h.texts().iter().filter(|t| *t == "M").count(), 4);
 }
 
+/// CAD-444: the joint editor sets a V preparation and a weld record at a
+/// mitre corner; Apply stores both, bevels both ends and creates the weld.
+#[test]
+fn the_joint_editor_prepares_a_mitre_for_a_v_groove_and_creates_its_weld() {
+    let mut h = Harness::new(document());
+    typed_rectangle(&mut h);
+    let corner = [0., 0., 0.];
+    h.app.current_mut().sketch.camera.target = corner;
+    h.frame(vec![]);
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let s = h.app.current().sketch.camera.project(corner, viewport);
+    h.click_at(egui::pos2(s[0], s[1]));
+    h.click_label("V groove");
+    h.click_label("Create weld record");
+    apply(&mut h);
+    let document = h.app.current().session.document().clone();
+    let frame = model::read_frame(&document, the_frame(&document)).unwrap();
+    let joint = frame.joints.iter().find(|j| j.prep.is_some()).unwrap();
+    assert_eq!(joint.prep.as_ref().unwrap().groove, model::Groove::V);
+    assert!(joint.weld);
+    let prepared = cut_list(&document)
+        .iter()
+        .flat_map(|r| r.ends.clone())
+        .filter(|e| e.prep.is_some_and(|p| p.groove == model::Groove::V))
+        .count();
+    assert_eq!(prepared, 2, "both mitre ends at the corner are bevelled");
+    let welds: Vec<_> = model::welds(&document).collect();
+    assert_eq!(welds.len(), 1);
+    let weld = model::read_weld(&document, welds[0].id).unwrap();
+    assert_eq!(weld.symbol, multicad_core::drawings::WeldSymbol::VGroove);
+    assert_eq!(weld.connection, the_frame(&document));
+}
+
 fn outside(document: &Document) -> ([f64; 2], [f64; 2]) {
     let model = multicad_model::Compiler::default()
         .compile(document, 0)

@@ -12,6 +12,7 @@ use multicad_core::{
     project_file::{self, ProjectFile},
 };
 use multicad_model::{Compiler, MemberRecord, Model};
+use multicad_precision::PortableMath as _;
 
 fn actor() -> Actor {
     Actor::local(Channel::Ui)
@@ -362,4 +363,302 @@ fn overlap_and_notch_joints_need_their_capability_in_files() {
             .capabilities()
             .contains(model::JOINT_KINDS_CAPABILITY)
     );
+}
+
+// ---- Weld preparation and frame weld records -------------------------
+
+/// A convex polyhedron as outward-oriented planar faces, for an
+/// independent exact volume of plane-bounded solids.
+#[derive(Clone)]
+struct Polyhedron(Vec<Vec<[f64; 3]>>);
+fn v_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn v_dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn v_cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+impl Polyhedron {
+    fn cuboid(lo: [f64; 3], hi: [f64; 3]) -> Self {
+        let p = |i: usize| {
+            [
+                if i & 1 == 0 { lo[0] } else { hi[0] },
+                if i & 2 == 0 { lo[1] } else { hi[1] },
+                if i & 4 == 0 { lo[2] } else { hi[2] },
+            ]
+        };
+        let faces = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        Self(
+            faces
+                .iter()
+                .map(|f| f.iter().map(|i| p(*i)).collect())
+                .collect(),
+        )
+    }
+    /// Keep the side of the plane `normal` points to.
+    fn keep(&self, point: [f64; 3], normal: [f64; 3]) -> Self {
+        let side = |q: [f64; 3]| v_dot(v_sub(q, point), normal);
+        let mut faces = vec![];
+        let mut cap = vec![];
+        for face in &self.0 {
+            let mut out = vec![];
+            for i in 0..face.len() {
+                let (a, b) = (face[i], face[(i + 1) % face.len()]);
+                let (sa, sb) = (side(a), side(b));
+                if sa >= 0. {
+                    out.push(a);
+                }
+                if (sa >= 0.) != (sb >= 0.) {
+                    let t = sa / (sa - sb);
+                    let q = [0, 1, 2].map(|k| a[k] + t * (b[k] - a[k]));
+                    out.push(q);
+                    cap.push(q);
+                }
+            }
+            if out.len() >= 3 {
+                faces.push(out);
+            }
+        }
+        if cap.len() >= 3 {
+            let n = cap.len() as f64;
+            let c = [0, 1, 2].map(|k| cap.iter().map(|q| q[k]).sum::<f64>() / n);
+            let u = v_sub(cap[0], c);
+            let u = u.map(|x| x / v_dot(u, u).sqrt());
+            // Outward for the kept side is −normal.
+            let w = v_cross(normal.map(|x| -x), u);
+            cap.sort_by(|a, b| {
+                let (da, db) = (v_sub(*a, c), v_sub(*b, c));
+                v_dot(da, w)
+                    .portable_atan2(v_dot(da, u))
+                    .total_cmp(&v_dot(db, w).portable_atan2(v_dot(db, u)))
+            });
+            cap.dedup_by(|a, b| v_dot(v_sub(*a, *b), v_sub(*a, *b)) < 1e-24);
+            faces.push(cap);
+        }
+        Self(faces)
+    }
+    fn volume(&self) -> f64 {
+        self.0
+            .iter()
+            .map(|f| {
+                (1..f.len() - 1)
+                    .map(|i| v_dot(f[0], v_cross(f[i], f[i + 1])))
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+            / 6.
+    }
+}
+fn prep(groove: model::Groove, angle: f64, land: f64) -> model::WeldPrep {
+    model::WeldPrep {
+        groove,
+        angle: model::angle(angle),
+        land: (land > 0.).then(|| length(land)),
+    }
+}
+
+#[test]
+fn a_bevelled_butt_chamfers_every_outside_edge_and_creates_its_weld_record() {
+    let (mut s, st) = session();
+    let mut c = corner(None);
+    c.definition.set_joint(JointOverride {
+        node: c.node,
+        kind: Some(ConnectionKind::Butt),
+        prep: Some(prep(model::Groove::Bevel, 45., 0.)),
+        weld: true,
+        ..Default::default()
+    });
+    build(&mut s, &c, [st.shs, st.shs], false).unwrap();
+    let m = compile(&s);
+    let list = m.member_cut_list(s.document()).unwrap();
+    let area = 1600. - 36. * 36.;
+    // Long ends square on Short's face at x = 20; each 2 mm wall is
+    // chamfered at 45° back 2 mm along the axis, the corners mitred:
+    // removed ∫₀² 40² − (36 + 2s)² ds = 3200 − (40³ − 36³)/6.
+    let long = record(&list, "Long");
+    assert!(long.issues.is_empty(), "{:?}", long.issues);
+    near(long.length_mm, 480.);
+    let removed = 3200. - (40f64.powi(3) - 36f64.powi(3)) / 6.;
+    rel(long.volume_mm3, area * 480. - removed);
+    // The same by clipping the outside box with the four bevel planes.
+    let outer = [
+        ([20., 0., 0.], [1., 0., 0.]),
+        ([20., -18., 0.], [0.5f64.sqrt(), 0.5f64.sqrt(), 0.]),
+        ([20., 18., 0.], [0.5f64.sqrt(), -(0.5f64.sqrt()), 0.]),
+        ([20., 0., -18.], [0.5f64.sqrt(), 0., 0.5f64.sqrt()]),
+        ([20., 0., 18.], [0.5f64.sqrt(), 0., -(0.5f64.sqrt())]),
+    ]
+    .iter()
+    .fold(
+        Polyhedron::cuboid([0., -20., -20.], [500., 20., 20.]),
+        |p, (q, n)| p.keep(*q, *n),
+    );
+    let bore = 36. * 36. * 480.;
+    rel(long.volume_mm3, outer.volume() - bore);
+    let p = long.ends[0].prep.expect("the cut end is bevelled");
+    assert_eq!(p.groove, model::Groove::Bevel);
+    near(p.angle_deg, 45.);
+    near(p.land_mm, 0.);
+    let short = record(&list, "Short");
+    assert_eq!(short.ends[0].prep, None, "the covering end is not bevelled");
+    rel(short.volume_mm3, area * 320.);
+
+    // One weld record for the node's pair, a bevel groove, carried to the
+    // weld schedule with the preparation.
+    let schedule = m.weld_schedule(s.document()).unwrap();
+    assert_eq!(schedule.len(), 1);
+    let weld = &schedule[0];
+    assert_eq!(weld.mark, "W1");
+    assert_eq!(weld.connection, c.frame);
+    assert_eq!(weld.kind, ConnectionKind::Butt);
+    assert_eq!(weld.members, [long.part, short.part]);
+    assert_eq!(
+        weld.symbol,
+        multicad_core::drawings::WeldSymbol::BevelGroove
+    );
+    assert_eq!(weld.prep, Some(p));
+    // The cut groups name the treatment with its preparation.
+    let groups = multicad_model::group_cuts(&list);
+    assert!(
+        groups
+            .iter()
+            .any(|g| g.ends.iter().any(|e| e.0 == "butt, bevel 45° land 0 mm")),
+        "{:?}",
+        groups.iter().map(|g| &g.ends).collect::<Vec<_>>()
+    );
+
+    // Its annotations can be edited; the frame keeps the weld through
+    // node edits and removes it when the node stops asking for one.
+    let weld_id = weld.weld;
+    let mut edited = model::read_weld(s.document(), weld_id).unwrap();
+    edited.size = Some(length(3.));
+    edited.process = "135 MAG".into();
+    let prepared = model::prepare_weld_edit(&s, s.revision(), actor(), weld_id, &edited).unwrap();
+    s.commit(prepared).unwrap();
+    c.definition.nodes[1].position = NodePosition::Absolute {
+        u: length(600.),
+        v: length(0.),
+        w: None,
+    };
+    build(&mut s, &c, [st.shs, st.shs], true).unwrap();
+    let kept = model::read_weld(s.document(), weld_id).unwrap();
+    assert_eq!(kept.process, "135 MAG");
+    assert_eq!(kept.size, Some(length(3.)));
+    c.definition.joints[0].weld = false;
+    build(&mut s, &c, [st.shs, st.shs], true).unwrap();
+    assert!(s.document().get(weld_id).is_none(), "the weld is removed");
+    assert!(compile(&s).weld_schedule(s.document()).unwrap().is_empty());
+    // A frame weld is not created by hand.
+    let message = model::prepare_weld(&s, s.revision(), actor(), &edited)
+        .unwrap_err()
+        .to_string();
+    assert!(message.contains("created by their frame node"), "{message}");
+}
+
+#[test]
+fn a_v_prepared_mitre_bevels_both_ends_exactly_and_defaults_to_a_v_groove() {
+    let (mut s, st) = session();
+    let mut c = corner(None);
+    c.definition.set_joint(JointOverride {
+        node: c.node,
+        prep: Some(prep(model::Groove::V, 30., 0.5)),
+        weld: true,
+        ..Default::default()
+    });
+    build(&mut s, &c, [st.shs, st.shs], false).unwrap();
+    let m = compile(&s);
+    let list = m.member_cut_list(s.document()).unwrap();
+    // Long: the box from x = −20 cut on the mitre plane through the origin
+    // (normal into Long (1, −1)/√2 … for its section at y ∈ [−20, 20]),
+    // then each outside wall bevelled 30° from the cut, 1.5 mm deep.
+    let r = 0.5f64.sqrt();
+    let cut = ([0., 0., 0.], [r, r, 0.]);
+    let n = cut.1;
+    let (sin, cos) = (
+        30f64.to_radians().portable_sin(),
+        30f64.to_radians().portable_cos(),
+    );
+    let depth = 1.5;
+    let mut planes = vec![cut];
+    for outward in [[0., 1., 0.], [0., -1., 0.], [0., 0., 1.], [0., 0., -1.]] {
+        // The outer face of this wall, and the root line `depth` inside it
+        // on the cut plane: the in-plane direction nearest `outward`.
+        let face = outward.map(|x: f64| x * 20.);
+        let along = v_sub(outward, n.map(|x| x * v_dot(outward, n)));
+        let along = along.map(|x| x / v_dot(along, along).sqrt());
+        let lambda = (-depth - v_dot(v_sub(cut.0, face), outward)) / v_dot(along, outward);
+        let root = [0, 1, 2].map(|k| cut.0[k] + lambda * along[k]);
+        planes.push((root, [0, 1, 2].map(|k| cos * n[k] - sin * along[k])));
+    }
+    let outer = planes.iter().fold(
+        Polyhedron::cuboid([-20., -20., -20.], [500., 20., 20.]),
+        |p, (q, n)| p.keep(*q, *n),
+    );
+    let inner = Polyhedron::cuboid([-20., -18., -18.], [500., 18., 18.]).keep(cut.0, cut.1);
+    let long = record(&list, "Long");
+    assert!(long.issues.is_empty(), "{:?}", long.issues);
+    rel(long.volume_mm3, outer.volume() - inner.volume());
+    let short = record(&list, "Short");
+    let unprepared = (1600. - 36. * 36.) * (300. - 20.) + (1600. - 36. * 36.) * 20.;
+    assert!(short.volume_mm3 < unprepared);
+    // The two mirrored members lose the same material: 500 − 300 longer.
+    rel(
+        long.volume_mm3 - short.volume_mm3,
+        (1600. - 36. * 36.) * 200.,
+    );
+    for r in [long, short] {
+        assert_eq!(r.ends[0].kind, Some(ConnectionKind::Miter));
+        let p = r.ends[0].prep.expect("both mitre ends are bevelled");
+        assert_eq!(p.groove, model::Groove::V);
+        near(p.land_mm, 0.5);
+    }
+    let schedule = m.weld_schedule(s.document()).unwrap();
+    assert_eq!(schedule.len(), 1);
+    assert_eq!(
+        schedule[0].symbol,
+        multicad_core::drawings::WeldSymbol::VGroove
+    );
+    assert_eq!(schedule[0].kind, ConnectionKind::Miter);
+}
+
+#[test]
+fn weld_preparation_a_joint_or_section_cannot_take_is_refused_with_the_reason() {
+    let (mut s, st) = session();
+    let before = s.document().clone();
+    // A V groove needs two cut ends.
+    let mut c = corner(Some(ConnectionKind::Butt));
+    c.definition.joints[0].prep = Some(prep(model::Groove::V, 30., 0.));
+    let message = build(&mut s, &c, [st.shs, st.shs], false).unwrap_err();
+    assert!(
+        message.contains("A V groove needs two cut ends"),
+        "{message}"
+    );
+    // An overlap has no cut end to bevel.
+    let mut c = corner(Some(ConnectionKind::Overlap));
+    c.definition.joints[0].prep = Some(prep(model::Groove::Bevel, 30., 0.));
+    let message = build(&mut s, &c, [st.flat, st.flat], false).unwrap_err();
+    assert!(message.contains("overlap has none to bevel"), "{message}");
+    // Angles are not bevelled yet; a land must be thinner than the wall.
+    let mut c = corner(Some(ConnectionKind::Butt));
+    c.definition.joints[0].prep = Some(prep(model::Groove::Bevel, 30., 0.));
+    let message = build(&mut s, &c, [st.angle, st.shs], false).unwrap_err();
+    assert!(message.contains("rectangular tubes"), "{message}");
+    let mut c = corner(Some(ConnectionKind::Butt));
+    c.definition.joints[0].prep = Some(prep(model::Groove::Bevel, 30., 2.));
+    let message = build(&mut s, &c, [st.shs, st.shs], false).unwrap_err();
+    assert!(message.contains("thinner than the 2 mm wall"), "{message}");
+    assert_eq!(s.document(), &before);
 }

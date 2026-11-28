@@ -80,6 +80,22 @@ impl From<JointKindArg> for ConnectionKind {
         }
     }
 }
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GrooveArg {
+    Bevel,
+    V,
+}
+/// A weld preparation: the bevel angle of each prepared end from its cut
+/// face and the root face (land) left at the inside of the wall.
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WeldPrepArg {
+    pub groove: GrooveArg,
+    pub angle_deg: f64,
+    #[serde(default)]
+    pub land: Option<Quantity>,
+}
 /// How a leg corner is built (one leg along the plane normal and two
 /// members in the plane): `leg_through` (automatic: rails butt onto the
 /// leg), `mitre_on_leg` (rails mitre, leg below) or `mitre_around_leg`
@@ -240,6 +256,15 @@ pub enum FrameOperationArg {
         /// Slot-profile (item Line 8) nodes only.
         #[serde(default)]
         fastener: Option<FrameFastenerArg>,
+        /// Weld preparation of the cut ends: `bevel` on the terminating
+        /// member (butt, mitre, notch) or `v` on both mitre ends, built as
+        /// exact chamfers on square-cornered rectangular tubes.
+        #[serde(default)]
+        prep: Option<WeldPrepArg>,
+        /// Create a weld record for every joint pair at the node, with a
+        /// default symbol from the kind and preparation.
+        #[serde(default)]
+        weld: bool,
     },
     /// Split a member at a node on it: the member keeps its Part up to the
     /// node, a new member and Part continue to its end.
@@ -502,6 +527,8 @@ pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -
                 corner,
                 order,
                 fastener,
+                prep,
+                weld,
             } => definition.set_joint(JointOverride {
                 node: id(node)?,
                 kind: kind.map(Into::into),
@@ -513,6 +540,20 @@ pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -
                     .map(|o| o.iter().map(|m| id(m)).collect::<Result<Vec<_>, _>>())
                     .transpose()?,
                 fastener: fastener.map(Into::into),
+                prep: prep
+                    .as_ref()
+                    .map(|p| -> Result<_, ToolError> {
+                        Ok(model::WeldPrep {
+                            groove: match p.groove {
+                                GrooveArg::Bevel => model::Groove::Bevel,
+                                GrooveArg::V => model::Groove::V,
+                            },
+                            angle: angle(p.angle_deg),
+                            land: opt(&p.land, d, e)?,
+                        })
+                    })
+                    .transpose()?,
+                weld: *weld,
             }),
             FrameOperationArg::SetSide { member, side } => match member {
                 Some(m) => {

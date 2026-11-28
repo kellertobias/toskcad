@@ -55,8 +55,8 @@ impl ConnectionKind {
         matches!(self, Self::Overlap | Self::Notch)
     }
 }
-/// Required by files whose connections or frame joints use the joint kinds
-/// added by CAD-444 (overlap, notch).
+/// Required by files using what CAD-444 adds to weldments: the overlap and
+/// notch joint kinds, weld preparation and weld records at frame nodes.
 pub const JOINT_KINDS_CAPABILITY: &str = "weldment.joint_kinds.1";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

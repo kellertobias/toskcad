@@ -416,6 +416,16 @@ fn mcp_notches_an_angle_corner_and_reads_the_treatment_in_the_cut_list() {
     near(&other["length_mm"], 316.);
     near(&other["volume_mm3"], area * 316.);
 
+    // A butt of the angles cannot be bevelled yet: refused with the reason.
+    let e = run(
+        "edit_frame",
+        json!({ "expected_revision": notched["revision"], "frame": frame["frame"],
+        "operations": [{ "op": "set_joint", "node": corner, "kind": "butt",
+            "prep": { "groove": "bevel", "angle_deg": 30 } }] }),
+    )
+    .unwrap_err();
+    assert!(e.message.contains("rectangular tubes"), "{}", e.message);
+
     // An overlap of the two centred angles intersects: refused, unchanged.
     let before = host.document();
     let e = run(
@@ -426,4 +436,84 @@ fn mcp_notches_an_angle_corner_and_reads_the_treatment_in_the_cut_list() {
     .unwrap_err();
     assert!(e.message.contains("side by side"), "{}", e.message);
     assert_eq!(host.document(), before);
+}
+
+/// CAD-444: MCP sets a weld preparation and a weld record on a frame node;
+/// the cut list and the weld schedule report the preparation.
+#[test]
+fn mcp_bevels_a_mitre_for_a_v_groove_and_lists_its_weld() {
+    let (host, material) = steel_host("MCP prep");
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let shs = run(
+        "create_profile_stock",
+        json!({ "expected_revision": 0, "name": "SHS 40×40×2", "material": material,
+        "shape": "rectangular", "width_mm": 40, "height_mm": 40, "wall_mm": 2 }),
+    )
+    .unwrap();
+    let frame = run(
+        "create_frame",
+        json!({ "expected_revision": shs["revision"], "name": "Corner", "stock": shs["stock"],
+        "start": { "u": mm(0.), "v": mm(0.) },
+        "segments": [
+            { "length": mm(500.), "angle_deg": 0 },
+            { "length": mm(300.), "angle_deg": 90 },
+        ],
+        "name_prefix": "Rail" }),
+    )
+    .unwrap();
+    let corner = frame["frame_members"][1]["start"].clone();
+    run(
+        "edit_frame",
+        json!({ "expected_revision": frame["revision"], "frame": frame["frame"],
+        "operations": [{ "op": "set_joint", "node": corner, "weld": true,
+            "prep": { "groove": "v", "angle_deg": 30, "land": mm(0.5) } }] }),
+    )
+    .unwrap();
+    let list = run("weldment_cut_list", json!({})).unwrap();
+    for (name, end) in [("Rail 1", "end"), ("Rail 2", "start")] {
+        let r = member(&list, name);
+        assert_eq!(r[end]["treatment"], "miter", "{name}");
+        assert_eq!(r[end]["prep"]["groove"], "v", "{name}");
+        near(&r[end]["prep"]["angle_deg"], 30.);
+        near(&r[end]["prep"]["land_mm"], 0.5);
+    }
+    let schedule = run("weld_schedule", json!({})).unwrap();
+    let welds = schedule["welds"].as_array().unwrap();
+    assert_eq!(welds.len(), 1, "{schedule}");
+    assert_eq!(welds[0]["joint"], "miter");
+    assert_eq!(welds[0]["symbol"], "VGroove");
+    assert_eq!(welds[0]["prep"]["groove"], "v");
+    assert_eq!(welds[0]["connection"], frame["frame"]);
+}
+
+/// A headless host on the Rust backend holding one steel Material.
+fn steel_host(name: &str) -> (Headless, String) {
+    let mut session = multicad_core::commands::Session::new(Document::new(name).unwrap()).unwrap();
+    let steel = multicad_core::document::Entity::new(
+        "S235 steel",
+        multicad_core::document::EntityData::Material {
+            density_kg_m3: Some(7850.),
+            color_rgba: [120, 124, 130, 255],
+            section_hatch: None,
+        },
+    );
+    let material = steel.id.to_string();
+    let prepared = session
+        .prepare(multicad_core::commands::Request {
+            expected_revision: 0,
+            actor: Actor::local(Channel::Ui),
+            label: "Add steel".into(),
+            edits: vec![multicad_core::document::Mutation::Insert(steel)],
+        })
+        .unwrap();
+    session.commit(prepared).unwrap();
+    (
+        Headless::with_geometry_backend(
+            Workspace::new(session.document().clone()).unwrap(),
+            None,
+            false,
+            multicad_model::GeometryBackend::Rust,
+        ),
+        material,
+    )
 }

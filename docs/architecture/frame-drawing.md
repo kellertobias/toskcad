@@ -372,6 +372,33 @@ construction. MCP `edit_frame` takes the same `corner` in `set_joint`.
   with a default symbol from the joint kind: fillet for butt and cope,
   V-groove for mitre with V prep.
 
+**As built (CAD-444, preparation and weld records).**
+- A node's joint override stores `prep` (`groove` bevel or V, `angle` from
+  the cut face, optional root face `land`) and `weld` (create weld
+  records). The joint editor has "Weld preparation" (None, Bevel,
+  V groove), "Bevel angle (deg)", "Root face (mm)" and "Create weld
+  record". MCP `set_joint` takes `prep` and `weld`.
+- A bevel chamfers the terminating member's cut end: the butt's
+  terminating member, the first mitre member, or the notch's butting
+  member. A V bevels both mitre ends. Every outside wall of the cut face is
+  cut by a plane through the root line, `wall − land` inside the wall's
+  outer face, leaning `angle` from the cut face. The corners meet as
+  mitres. These are exact plane cuts.
+- Built so far on square-cornered rectangular tubes. Other sections, a
+  V away from a mitre, preparation of copes and overlaps, and a land as
+  thick as the wall are refused at the node with the reason.
+- The cut list's end record carries the preparation, and cut groups name
+  it ("butt, bevel 45° land 0 mm").
+- With `weld`, every frame edit creates, keeps (with its mark and edited
+  annotations) or removes one `weldment.weld` per joint pair at the node.
+  The weld names the frame and the pair (`frame_joint`: node and first
+  member). Its default symbol is V groove for a V, bevel groove for a
+  bevel, and fillet otherwise. Marks are the next free `W<n>`.
+- Frame welds are not created by hand. Their annotations (size, process,
+  notes) are edited like any weld. The weld schedule resolves their joint
+  from the frame and reports the preparation.
+- Files using any of this require `weldment.joint_kinds.1`.
+
 ### 5.3 Fasteners for slot profiles
 
 For item Line 8 (and later other slot systems) the joint uses
