@@ -512,3 +512,49 @@ fn bores_that_differ_overlap_or_leave_the_axis_plane_are_refused() {
     crossing.axis = [0., 1., 0.];
     assert!(message(&crossing).contains("parallel axes"));
 }
+
+#[test]
+fn access_bores_across_a_line8_width_or_height_mesh_alike_in_either_order() {
+    // CAD-450: the core's ring starts along the section's `u`, so bores
+    // across the width meet its seam and bores across the height do not.
+    // Both, either end first, mesh to the same triangles within a tenth.
+    let (outer, holes) = line8();
+    let stock = sweep(outer, holes, 520.);
+    let mut counts = Vec::new();
+    for (axis, side) in [
+        ([0., 1., 0.], [0., -20., 0.]),
+        ([0., 0., 1.], [0., 0., -20.]),
+    ] {
+        let mut near = tool(&[
+            (-0.02, 16., 10.),
+            (-0.02, 33., 3.5),
+            (24., 40.02, 10.),
+            (7., 40.02, 3.5),
+        ]);
+        near.axis = axis;
+        near.origin_mm = [-240., side[1], side[2]];
+        let mut far = near.clone();
+        far.origin_mm[0] = 240.;
+        for (first, second) in [(&near, &far), (&far, &near)] {
+            let one = stock.rust_transverse_bore(first, policy()).unwrap();
+            let two = one.rust_transverse_bore(second, policy()).unwrap();
+            let triangles =
+                |solid: &Solid| solid.mesh(MeshOptions::default()).unwrap().indices.len() / 3;
+            counts.push([triangles(&one), triangles(&two)]);
+            close(
+                two.volume_mm3().unwrap(),
+                2. * one.volume_mm3().unwrap() - stock.volume_mm3().unwrap(),
+                1e-6 * stock.volume_mm3().unwrap(),
+            );
+        }
+    }
+    for k in 0..2 {
+        let each: Vec<usize> = counts.iter().map(|c| c[k]).collect();
+        let (low, high) = (each.iter().min().unwrap(), each.iter().max().unwrap());
+        assert!(
+            *high as f64 <= 1.1 * *low as f64,
+            "{} bore sets: {each:?} triangles",
+            k + 1
+        );
+    }
+}
