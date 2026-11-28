@@ -124,6 +124,9 @@ fn datum(scene: &Scene, attachment: &ProfileAttachment) -> Result<ProfileStation
                 v: cross(n, axis),
             }
         }
+        ProfileConnectorAnchor::Meeting {} => {
+            return Err("A frame fastener places its grooves where the members meet".into());
+        }
     };
     Ok(ProfileStationDatum {
         frame: ReferenceFrame {

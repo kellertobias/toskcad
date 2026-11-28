@@ -1016,7 +1016,10 @@ pub(crate) fn build(
                 let access = frames.access.ok_or_else(|| {
                     builder.fail("The end connection lost its access bore datums")
                 })?;
-                builder.rust_stepped_bores(builder.solid(target.producer)?, access)
+                builder.rust_stepped_bores(
+                    builder.solid(output.after.unwrap_or(target.producer))?,
+                    access,
+                )
             }
             ProfileOutputKind::Part { index } => match request.kind.roles()[index] {
                 ProfilePartRole::Connector(_) => match request.kind {
@@ -1081,7 +1084,10 @@ pub(crate) fn build(
         let access = frames
             .access
             .ok_or_else(|| builder.fail("The end connection lost its access bore datums"))?;
-        return builder.stepped_bores(builder.solid(target.producer)?, access);
+        return builder.stepped_bores(
+            builder.solid(output.after.unwrap_or(target.producer))?,
+            access,
+        );
     };
     let solid = match request.kind.roles()[index] {
         ProfilePartRole::Connector(index) => {

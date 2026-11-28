@@ -515,6 +515,9 @@ impl ProfileConnectionPanel {
                             changed = true;
                         }
                     }
+                    ProfileConnectorAnchor::Meeting {} => {
+                        ui.small("Placed where the members meet at the frame node.");
+                    }
                 }
             }
         }
