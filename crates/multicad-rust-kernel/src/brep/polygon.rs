@@ -140,24 +140,60 @@ fn unrolled(
         .collect()
 }
 
-/// Join a winding pair across the band between them at their closest points.
-fn band(a: &UvLoop, b: &UvLoop, periods: [Option<f64>; 2], metric: &Metric) -> Vec<Corner> {
+/// Join a winding pair across the band between them at their closest points
+/// whose bridge passes no hole: a bridge through a hole would split the hole
+/// across both copies of the bridge, where no ring can reach it.
+fn band(
+    a: &UvLoop,
+    b: &UvLoop,
+    holes: &[UvLoop],
+    periods: [Option<f64>; 2],
+    metric: &Metric,
+) -> Vec<Corner> {
     let axis = usize::from(a.winding[0] == 0);
     let period = periods[axis].unwrap_or(0.);
-    let mut best = (f64::INFINITY, 0, 0, 0.);
-    for i in 0..a.points.len() {
+    // The nearest point of `b` to each point of `a`, a period on.
+    let nearest = |i: usize| {
         let mut end = a.points[i].uv;
         end[axis] += period;
+        let mut best = (f64::INFINITY, i, 0, 0., end, end);
         for (j, point) in b.points.iter().enumerate() {
             let turns = ((end[axis] - point.uv[axis]) / period).round();
             let mut near = point.uv;
             near[axis] += turns * period;
             let d = metric.distance(end, near);
             if d < best.0 {
-                best = (d, i, j, turns * period);
+                best = (d, i, j, turns * period, end, near);
             }
         }
-    }
+        best
+    };
+    let clear = |end: [f64; 2], near: [f64; 2]| {
+        holes.iter().all(|hole| {
+            let n = hole.points.len();
+            (-2..=2).all(|k| {
+                let shift = f64::from(k) * period;
+                let at = |m: usize| {
+                    let mut uv = hole.points[m % n].uv;
+                    uv[axis] += shift;
+                    uv
+                };
+                (0..n).all(|m| !crosses(end, near, at(m), at(m + 1)))
+            })
+        })
+    };
+    let mut pairs: Vec<_> = (0..a.points.len()).map(nearest).collect();
+    // Closest first, the first point of `a` on a tie.
+    pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+    let best = if holes.is_empty() {
+        pairs[0]
+    } else {
+        pairs
+            .iter()
+            .find(|pair| clear(pair.4, pair.5))
+            .copied()
+            .unwrap_or(pairs[0])
+    };
     let mut shift = [0.; 2];
     shift[axis] = best.3;
     let mut ring = unrolled(a, best.1, periods, [0.; 2]);
@@ -263,12 +299,14 @@ fn bridge(
     Err(Error::Unsupported)
 }
 
+/// The face's loops merged into one ring, with the length of its first
+/// chain when the ring is a lone winding pair joined across its band.
 fn ring(
     loops: &[UvLoop],
     pole: &Option<(f64, Key)>,
     surface: &Surface,
     metric: &Metric,
-) -> Result<Vec<Corner>> {
+) -> Result<(Vec<Corner>, Option<usize>)> {
     let periods = surface.periods();
     let (mut ring, holes) = if let Some((v, key)) = pole {
         let mut ring = unrolled(&loops[0], 0, periods, [0.; 2]);
@@ -281,7 +319,11 @@ fn ring(
         }));
         (ring, &loops[1..])
     } else if loops[0].winding != [0, 0] {
-        (band(&loops[0], &loops[1], periods, metric), &loops[2..])
+        let ring = band(&loops[0], &loops[1], &loops[2..], periods, metric);
+        if loops.len() == 2 {
+            return Ok((ring, Some(loops[0].points.len() + 1)));
+        }
+        (ring, &loops[2..])
     } else {
         let outer = loops[0].points.iter().map(|p| corner(p, p.uv)).collect();
         (outer, &loops[1..])
@@ -295,7 +337,89 @@ fn ring(
     for index in 0..placed.len() {
         bridge(&mut ring, &placed, index, metric)?;
     }
-    Ok(ring)
+    Ok((ring, None))
+}
+
+/// The band of a lone winding pair zipped between its two chains in the
+/// order they wind, or `None` when that strip is not a valid
+/// triangulation. Clipping the shortest diagonal first would strip a
+/// finely sampled chain to its hull and leave long diagonals turning far
+/// across a long band, which refinement can only split everywhere.
+///
+/// `ring` runs along the first chain, across the band, back along the
+/// second chain and across again; `first` is the first chain's length.
+fn zipped(ring: &[Corner], first: usize, axis: usize) -> Option<Vec<Triangle>> {
+    let n = ring.len();
+    if first < 2 || n < first + 2 {
+        return None;
+    }
+    let left = &ring[..first];
+    let right: Vec<Corner> = ring[first..].iter().rev().copied().collect();
+    // Both chains wind the same way from the closing bridge.
+    let sense = (left[first - 1].uv[axis] - left[0].uv[axis]).signum();
+    let reach = right[right.len() - 1].uv[axis] - right[0].uv[axis];
+    if sense == 0. || reach.signum() != sense {
+        return None;
+    }
+    let (mut i, mut k) = (0, 0);
+    let mut triangles = Vec::with_capacity(n - 2);
+    while i + 1 < left.len() || k + 1 < right.len() {
+        let along = k + 1 == right.len()
+            || i + 1 < left.len() && sense * left[i + 1].uv[axis] <= sense * right[k + 1].uv[axis];
+        triangles.push(if along {
+            i += 1;
+            [left[i - 1], left[i], right[k]]
+        } else {
+            k += 1;
+            [left[i], right[k], right[k - 1]]
+        });
+    }
+    // Every triangle turns as the ring does and has three distinct points.
+    let extent = spread(ring);
+    let epsilon = 1e-13 * extent * extent;
+    if triangles.iter().any(|t| {
+        orient(t[0].uv, t[1].uv, t[2].uv) <= epsilon
+            || t[0].key == t[1].key
+            || t[1].key == t[2].key
+            || t[2].key == t[0].key
+    }) {
+        return None;
+    }
+    // Each diagonal joins its two points only where it lies, as a ring side
+    // across the seam would elsewhere, crosses no ring side and passes
+    // through no ring point.
+    let mut joined = BTreeMap::<(Key, Key), Vec<[[f64; 2]; 2]>>::new();
+    for i in 0..n {
+        let (keys, uv) = side(ring[i], ring[(i + 1) % n]);
+        joined.entry(keys).or_default().push(uv);
+    }
+    let mut grid = Grid::new(ring);
+    for i in 0..n {
+        grid.insert(i, ring[i].uv, ring[(i + 1) % n].uv);
+    }
+    let line = 1e-9 * extent;
+    for t in &triangles {
+        for (a, c) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (keys, uv) = side(a, c);
+            let laid = joined.entry(keys).or_default();
+            if laid.contains(&uv) {
+                continue;
+            }
+            if !laid.is_empty() {
+                return None;
+            }
+            laid.push(uv);
+            let low = [0, 1].map(|k| a.uv[k].min(c.uv[k]) - 4. * line);
+            let high = [0, 1].map(|k| a.uv[k].max(c.uv[k]) + 4. * line);
+            for s in grid.near(low, high) {
+                let (p, q) = (ring[s].uv, ring[(s + 1) % n].uv);
+                if crosses(a.uv, c.uv, p, q) || between(a.uv, c.uv, p, line) {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(triangles)
 }
 
 /// Cut every pole row into short pieces. All of them are the same point
@@ -535,7 +659,14 @@ pub(crate) fn triangulate(
         Domain::Trimmed { loops, pole } => (loops, pole),
     };
     let metric = Metric(scale(loops, surface));
-    let mut ring = rows(ring(loops, pole, surface, &metric)?, surface.periods()[0]);
+    let (ring, band) = ring(loops, pole, surface, &metric)?;
+    if let Some(first) = band {
+        let axis = usize::from(loops[0].winding[0] == 0);
+        if let Some(triangles) = zipped(&ring, first, axis) {
+            return Ok(triangles);
+        }
+    }
+    let mut ring = rows(ring, surface.periods()[0]);
     // Copies of a pole whole periods apart along u are one point of its
     // row: where a lone loop closes along its pole without a seam edge, the
     // seam sides at both ends of the row then share their corners, as the

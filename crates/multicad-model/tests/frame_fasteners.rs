@@ -504,3 +504,67 @@ fn removing_a_member_removes_its_fasteners_and_access_bores() {
     near(record(&list, "Front").length_mm, 1020.);
     near(record(&list, "Right").length_mm, 560.);
 }
+
+/// The display triangles of each Line 8 member's native solid.
+fn member_triangles(s: &Session, m: &Model) -> BTreeMap<String, usize> {
+    m.member_cut_list(s.document())
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let mesh = m
+                .solid(m.snapshot().bodies[&r.part])
+                .unwrap()
+                .mesh(multicad_kernel::MeshOptions::default())
+                .unwrap();
+            (r.name.clone(), mesh.indices.len() / 3)
+        })
+        .collect()
+}
+
+#[test]
+fn access_bores_across_the_width_and_the_height_mesh_alike_in_either_order() {
+    // CAD-450: the same rectangle with its sections turned a quarter about
+    // their axes moves every access bore from across the section's width
+    // to across its height; drawing it the other way round bores each
+    // member's ends in the opposite order.
+    let mut counts = Vec::new();
+    for roll in [0., 90.] {
+        for turn in [90., -90.] {
+            let (mut s, stock) = session();
+            let mut frame = FrameDefinition::new(FramePlane::xy());
+            let start = frame.add_node(NodePosition::Absolute {
+                u: length(0.),
+                v: length(0.),
+                w: None,
+            });
+            let members = frame
+                .add_chain(
+                    s.parameters(),
+                    start,
+                    &[seg(1000., 0.), seg(600., turn), seg(1000., 180.)],
+                    true,
+                )
+                .unwrap();
+            for member in &mut frame.members {
+                member.roll = Some(angle(roll));
+            }
+            let new: Vec<_> = members
+                .iter()
+                .zip(["Front", "Right", "Back", "Left"])
+                .map(|(m, n)| (*m, n, stock))
+                .collect();
+            commit(&mut s, EntityId::new(), &frame, &new);
+            assert_eq!(parts_named(&s, "Line 8 universal fastener").len(), 8);
+            let triangles = member_triangles(&s, &compile(&s));
+            counts.push(triangles);
+        }
+    }
+    for name in ["Front", "Right", "Back", "Left"] {
+        let each: Vec<usize> = counts.iter().map(|c| c[name]).collect();
+        let (low, high) = (each.iter().min().unwrap(), each.iter().max().unwrap());
+        assert!(
+            *high as f64 <= 1.1 * *low as f64,
+            "{name}: {each:?} triangles across the orientations and orders"
+        );
+    }
+}

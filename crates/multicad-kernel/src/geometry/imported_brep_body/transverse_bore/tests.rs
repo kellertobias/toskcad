@@ -192,6 +192,33 @@ fn a_plain_cylinder_takes_the_same_cross_bore() {
     close(cut.volume_mm3().unwrap(), expected, 1e-6);
 }
 
+#[test]
+fn a_plain_cylinder_cross_bored_through_its_seam_meshes() {
+    // The cylinder's seam lies along its frame's `u`; the bore leaves the
+    // barrel through the seam, the opposite side and both quarter turns.
+    let full = PI * 9.98 * 9.98 * 15.98;
+    let expected = full - half_cross_bore(7.04, 9.98) - half_cross_bore(4.1, 9.98);
+    for axis in [[0., 1., 0.], [0., -1., 0.], [0., 0., 1.], [0., 0., -1.]] {
+        let bar = crate::geometry::construction::cylinder(
+            PlaneFrame {
+                origin: [-7.99, 0., 0.],
+                u: [0., 1., 0.],
+                v: [0., 0., 1.],
+            },
+            9.98,
+            15.98,
+            EntityId::new(),
+            policy(),
+        )
+        .unwrap();
+        let mut bore = tool(&[(-12., 0., 7.04), (-0.02, 11.98, 4.1)]);
+        bore.axis = axis;
+        let cut = bar.rust_transverse_bore(&bore, policy()).unwrap();
+        close(cut.volume_mm3().unwrap(), expected, 1e-6);
+        close(mesh_volume(&cut), expected, 1e-2 * full);
+    }
+}
+
 const LINE8_FLANK: [[f64; 2]; 4] = [[9.25, 4.5], [7.75, 8.], [5.75, 10.], [2.75, 12.25]];
 
 /// The item Line 8 40x40 section about its centre, with its 6.8 mm core.
@@ -511,4 +538,50 @@ fn bores_that_differ_overlap_or_leave_the_axis_plane_are_refused() {
     crossing.origin_mm = [70., 0., 0.];
     crossing.axis = [0., 1., 0.];
     assert!(message(&crossing).contains("parallel axes"));
+}
+
+#[test]
+fn access_bores_across_a_line8_width_or_height_mesh_alike_in_either_order() {
+    // CAD-450: the core's ring starts along the section's `u`, so bores
+    // across the width meet its seam and bores across the height do not.
+    // Both, either end first, mesh to the same triangles within a tenth.
+    let (outer, holes) = line8();
+    let stock = sweep(outer, holes, 520.);
+    let mut counts = Vec::new();
+    for (axis, side) in [
+        ([0., 1., 0.], [0., -20., 0.]),
+        ([0., 0., 1.], [0., 0., -20.]),
+    ] {
+        let mut near = tool(&[
+            (-0.02, 16., 10.),
+            (-0.02, 33., 3.5),
+            (24., 40.02, 10.),
+            (7., 40.02, 3.5),
+        ]);
+        near.axis = axis;
+        near.origin_mm = [-240., side[1], side[2]];
+        let mut far = near.clone();
+        far.origin_mm[0] = 240.;
+        for (first, second) in [(&near, &far), (&far, &near)] {
+            let one = stock.rust_transverse_bore(first, policy()).unwrap();
+            let two = one.rust_transverse_bore(second, policy()).unwrap();
+            let triangles =
+                |solid: &Solid| solid.mesh(MeshOptions::default()).unwrap().indices.len() / 3;
+            counts.push([triangles(&one), triangles(&two)]);
+            close(
+                two.volume_mm3().unwrap(),
+                2. * one.volume_mm3().unwrap() - stock.volume_mm3().unwrap(),
+                1e-6 * stock.volume_mm3().unwrap(),
+            );
+        }
+    }
+    for k in 0..2 {
+        let each: Vec<usize> = counts.iter().map(|c| c[k]).collect();
+        let (low, high) = (each.iter().min().unwrap(), each.iter().max().unwrap());
+        assert!(
+            *high as f64 <= 1.1 * *low as f64,
+            "{} bore sets: {each:?} triangles",
+            k + 1
+        );
+    }
 }
