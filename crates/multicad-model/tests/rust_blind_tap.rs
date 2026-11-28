@@ -4,8 +4,7 @@ use multicad_core::{
 };
 use multicad_model::{Compiler, GeometryBackend};
 
-#[path = "../../multicad-mcp/tests/support/screw_connection.rs"]
-mod connection_fixture;
+use crate::screw_connection as connection_fixture;
 
 #[test]
 fn actual_blind_metric_connection_has_exact_floor_and_mating_receipt() {

@@ -4,21 +4,13 @@
 //! reuses every feature whose inputs are unchanged and re-runs only affected
 //! features, also across randomized edit/undo sequences, interruptions and
 //! memory-bounded eviction.
-#[path = "../examples/makerspace_review.rs"]
-#[allow(dead_code)]
-mod makerspace;
+use crate::makerspace_review as makerspace;
 
-#[path = "../examples/tool_case_review.rs"]
-#[allow(dead_code)]
-mod tool_case;
+use crate::tool_case_review as tool_case;
 
-#[path = "../examples/cabinetry_table_review.rs"]
-#[allow(dead_code)]
-mod cabinetry_table;
+use crate::cabinetry_table_review as cabinetry_table;
 
-#[path = "../examples/control_desk_review.rs"]
-#[allow(dead_code)]
-mod control_desk;
+use crate::control_desk_review as control_desk;
 
 #[path = "../examples/large_scenario.rs"]
 #[allow(dead_code)]

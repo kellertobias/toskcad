@@ -7,6 +7,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+autotests = false
 
 [[bin]]
 name = "multicad"
@@ -38,3 +39,63 @@ winresource = { version = "=0.1.31", default-features = false }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/main.rs"
+
+[[test]]
+name = "apartment_demo"
+path = "tests/apartment_demo.rs"
+
+[[test]]
+name = "cabinet_demo"
+path = "tests/cabinet_demo.rs"
+
+[[test]]
+name = "drill_guide_demo"
+path = "tests/drill_guide_demo.rs"
+
+[[test]]
+name = "equipment_library"
+path = "tests/equipment_library.rs"
+
+[[test]]
+name = "inspection_backend_selection"
+path = "tests/inspection_backend_selection.rs"
+
+[[test]]
+name = "mechanical_library"
+path = "tests/mechanical_library.rs"
+
+[[test]]
+name = "nut_catalog"
+path = "tests/nut_catalog.rs"
+
+[[test]]
+name = "occurrence_reference_backend"
+path = "tests/occurrence_reference_backend.rs"
+
+[[test]]
+name = "plant_library"
+path = "tests/plant_library.rs"
+
+[[test]]
+name = "screw_head_catalog"
+path = "tests/screw_head_catalog.rs"
+
+[[test]]
+name = "shared_workflow"
+path = "tests/shared_workflow.rs"
+
+[[test]]
+name = "werkzeugkoffer_2"
+path = "tests/werkzeugkoffer_2.rs"
+
+[[test]]
+name = "wood_screw_catalog"
+path = "tests/wood_screw_catalog.rs"
+
+[[test]]
+name = "workbench_demo"
+path = "tests/workbench_demo.rs"

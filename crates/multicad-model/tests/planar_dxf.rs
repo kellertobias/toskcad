@@ -1,3 +1,4 @@
+use crate::rust_panel;
 use ::dxf::{Drawing, entities::EntityType, enums::Units};
 use multicad_core::{
     commands::{Actor, Channel, Session},
@@ -20,8 +21,6 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-#[path = "support/rust_panel.rs"]
-mod rust_panel;
 
 fn actor() -> Actor {
     Actor::local(Channel::Mcp)

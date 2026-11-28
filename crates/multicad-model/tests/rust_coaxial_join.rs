@@ -1,10 +1,7 @@
 use multicad_core::{model, project_file};
 use multicad_precision::PortableMath as _;
 
-#[path = "support/axis_solids.rs"]
-mod axis_solids;
-#[path = "support/saved_prism.rs"]
-mod saved_prism;
+use crate::axis_solids;
 
 use axis_solids::{Tool, operand};
 use multicad_kernel::{MeshOptions, RigidTransform, Solid};

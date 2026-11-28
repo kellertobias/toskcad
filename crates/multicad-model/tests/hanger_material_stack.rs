@@ -1,3 +1,4 @@
+use crate::custom_screw_connections_support as support;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     document::Document,
@@ -8,8 +9,6 @@ use multicad_kernel::rust_kernel::wood_thread_contact::{
     HangerMatingRequirements, HangerStack, PassageRequirements, Requirements, StackRequirements,
 };
 use multicad_model::Compiler;
-#[path = "support/custom_screw_connections.rs"]
-mod support;
 #[test]
 fn actual_canonical_hanger_stack_has_no_related_material_intrusion() {
     let (doc, r) = support::fixture(ScrewConnectionMode::HangerBolt);

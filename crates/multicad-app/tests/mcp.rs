@@ -329,8 +329,7 @@ fn formula(expression: &str) -> Value {
     json!({ "expression": expression, "unit": "mm" })
 }
 
-#[path = "../../multicad-mcp/tests/support/screw_connection.rs"]
-mod washer_connection_fixture;
+use crate::screw_connection as washer_connection_fixture;
 
 #[test]
 fn default_app_creates_edits_exports_and_reopens_real_washer_connections_atomically() {

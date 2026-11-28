@@ -957,7 +957,7 @@ fn corpus_matches_the_pinned_ledger() {
             "historical": true,
             "measured_at": NATIVE_REFERENCE_COMMIT,
         },
-        "command": "cargo test --locked -p multicad-app --test exchange_corpus corpus_matches_the_pinned_ledger",
+        "command": "cargo test --locked -p multicad-app --test integration exchange_corpus::corpus_matches_the_pinned_ledger",
         "kicad_library": kicad_library().display().to_string(),
         "tolerances": tolerances(),
         "outcomes": totals,
@@ -1182,8 +1182,8 @@ fn categories(text: &str) -> Vec<&'static str> {
 
 /// Aggregate sweep over the installed KiCad 3D-model library.
 ///
-/// `cargo test --locked -p multicad-app --test exchange_corpus -- --ignored
-/// kicad_library_sweep --nocapture` writes `kicad-sweep.json` under the Cargo
+/// `cargo test --locked -p multicad-app --test integration -- --ignored
+/// exchange_corpus::kicad_library_sweep --nocapture` writes `kicad-sweep.json` under the Cargo
 /// test temporary directory and prints pass/unsupported/fail counts per
 /// producer and category. Set `MULTICAD_KICAD_3DMODELS` to another library
 /// root, and `MULTICAD_KICAD_SWEEP_LIMIT` to sample the first N files.
@@ -1320,7 +1320,7 @@ fn axial_inductors_that_opencascade_rejects_match_an_independent_volume() {
 }
 
 /// Developer probe: `MULTICAD_STEP_PROBE=a.step:b.step cargo test --locked -p
-/// multicad-app --test exchange_corpus -- --ignored probe --nocapture` prints
+/// multicad-app --test integration -- --ignored exchange_corpus::probe --nocapture` prints
 /// the Rust import outcome, volume and bounds of each file.
 #[test]
 #[ignore = "developer probe for explicit files"]

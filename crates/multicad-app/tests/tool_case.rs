@@ -8,10 +8,7 @@
 //! packages are read back by readers written here, independent of the
 //! writers; and an external MCP client changes the rail pitch through
 //! review with Undo and attributed activity.
-use multicad_precision::PortableMath as _;
-#[path = "../examples/tool_case_review.rs"]
-#[allow(dead_code)]
-mod review;
+use crate::tool_case_review as review;
 use multicad_core::{
     assembly_inspection::{InspectionFailureKind, PairRelation, RangeCoverage},
     commands::{Actor, Channel, Request, Session},
@@ -25,6 +22,7 @@ use multicad_core::{
 use multicad_kernel::SolidPairRelation;
 use multicad_mcp::tools::{Call, dispatch};
 use multicad_model::{Compiler, DrawingProviders, Model, schedules::Supply};
+use multicad_precision::PortableMath as _;
 use review::{
     CASE, DRAWER_D, DRAWER_W, DRAWER_X, FLOOR, HOLE_Z, PILOT_D, PLY, RAIL_HOLE_R, SIDE_DEPTH,
     SLIDE, Scenario, TRAVEL, WALL, WALL_DEPTH, actor,

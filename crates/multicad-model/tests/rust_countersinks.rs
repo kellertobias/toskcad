@@ -9,8 +9,7 @@ use multicad_kernel::{GeometryPolicy, MeshOptions, Solid};
 use multicad_model::{Compiler, GeometryBackend};
 use std::f64::consts::{PI, SQRT_2};
 
-#[path = "support/saved_prism.rs"]
-mod saved_prism;
+use crate::saved_prism;
 
 /// Independent expectation from the saved document: a profile cabinetry
 /// panel is its saved sketch region times the board thickness (surface: two

@@ -7,10 +7,7 @@
 //! folded, developed and scheduled values agree; the deliverables are read
 //! back by independent readers; and an external MCP client previews,
 //! applies and undoes a panel change with attributed activity.
-use multicad_precision::PortableMath as _;
-#[path = "../examples/control_desk_review.rs"]
-#[allow(dead_code)]
-mod review;
+use crate::control_desk_review as review;
 use ::dxf::{Drawing, entities::EntityType, enums::Units};
 use multicad_core::{
     commands::{Actor, Channel, Session},
@@ -22,6 +19,7 @@ use multicad_core::{
 use multicad_kernel::{BooleanOperation, GeometryPolicy, RigidTransform, Solid};
 use multicad_mcp::tools::{Call, dispatch};
 use multicad_model::{Compiler, DevelopedPattern, DrawingProviders, Model, SheetRecord};
+use multicad_precision::PortableMath as _;
 use review::{Finding, Scenario, actor};
 use serde_json::{Value, json};
 use std::{

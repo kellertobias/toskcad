@@ -8,9 +8,7 @@
 //! sets write PDF, drawing DXF, panel DXF and STEP files that are read back
 //! and compared with the editable project. An external MCP client makes a
 //! reviewed edit.
-#[path = "../examples/cabinetry_table_review.rs"]
-#[allow(dead_code)]
-mod review;
+use crate::cabinetry_table_review as review;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     document::{Document, EntityId},

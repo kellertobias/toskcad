@@ -2,7 +2,7 @@
 //! (CAD-396). Each compile uses a new revision, so the full-model replay
 //! misses and every feature is reused from the evaluation cache.
 //!
-//! cargo test -p multicad-model --release --test cached_compile_probe -- --ignored --nocapture
+//! cargo test -p multicad-model --release --test integration -- --ignored cached_compile_probe:: --nocapture
 //! Optional: CAD396_PROJECT=path.tcd, CAD396_COMPILES=n.
 use multicad_core::project_file;
 use multicad_model::{Compiler, EvaluationCache, GeometryBackend};

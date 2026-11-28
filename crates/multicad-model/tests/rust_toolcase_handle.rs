@@ -3,10 +3,7 @@ use multicad_core::{document::EntityId, project_file, references::AnalyticGeomet
 use multicad_kernel::{PlaneFrame, Solid};
 use multicad_model::{Compiler, GeometryBackend};
 
-#[path = "support/axis_solids.rs"]
-mod axis_solids;
-#[path = "support/saved_prism.rs"]
-mod saved_prism;
+use crate::axis_solids;
 
 use axis_solids::{Grid, Tool, operand};
 

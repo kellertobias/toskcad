@@ -1,9 +1,8 @@
+use crate::drawer_oracle;
+use drawer_oracle::{area, near};
 use multicad_core::{document::EntityId, project_file, references::AnalyticGeometry};
 use multicad_kernel::Solid;
 use multicad_model::{Compiler, GeometryBackend, export::verify_rust_step_shape};
-#[path = "support/drawer_oracle.rs"]
-mod drawer_oracle;
-use drawer_oracle::{area, near};
 
 #[test]
 fn saved_toolcase_cuts_bores_and_captive_nut_recesses_in_both_drawers() {

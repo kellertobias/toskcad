@@ -1,3 +1,4 @@
+use crate::rust_polygon;
 use multicad_core::{
     commands::{Actor, Channel, Request, Session},
     document::{Document, Entity, EntityData, EntityId, Mutation, Placement},
@@ -18,9 +19,6 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-#[allow(dead_code)]
-#[path = "support/rust_polygon.rs"]
-mod rust_polygon;
 
 fn actor() -> Actor {
     Actor::local(Channel::Mcp)

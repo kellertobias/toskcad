@@ -9,13 +9,9 @@
 //! `EvaluationCache` (as the model runtime does) re-runs only the features an
 //! edit affects plus providers that are never cached, and publishes exactly
 //! the cold result. `incremental_status_*` pins that observable behavior.
-#[path = "../examples/makerspace_review.rs"]
-#[allow(dead_code)]
-mod makerspace;
+use crate::makerspace_review as makerspace;
 
-#[path = "../examples/tool_case_review.rs"]
-#[allow(dead_code)]
-mod tool_case;
+use crate::tool_case_review as tool_case;
 
 use multicad_core::{
     commands::Session,

@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+autotests = false
 
 [features]
 default = []
@@ -27,3 +28,23 @@ workspace = true
 dxf = "=0.6.2"
 quick-xml = "=0.41.0"
 crc32fast = "=1.5.3"
+
+[[test]]
+name = "integration"
+path = "tests/main.rs"
+
+[[test]]
+name = "repair_set"
+path = "tests/repair_set.rs"
+
+[[test]]
+name = "rust_clamped_insert_contact"
+path = "tests/rust_clamped_insert_contact.rs"
+
+[[test]]
+name = "symbol_plans"
+path = "tests/symbol_plans.rs"
+
+[[test]]
+name = "symbols"
+path = "tests/symbols.rs"

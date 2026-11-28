@@ -1,11 +1,10 @@
+use crate::custom_screw_connections_support as support;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     model::*,
     project_file::{self, ProjectFile},
 };
 use multicad_model::{Compiler, GeometryBackend};
-#[path = "support/custom_screw_connections.rs"]
-mod support;
 fn actor() -> Actor {
     Actor::local(Channel::Mcp)
 }

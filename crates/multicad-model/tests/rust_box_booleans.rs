@@ -24,9 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[allow(dead_code)]
-#[path = "support/rust_polygon.rs"]
-mod rust_polygon;
+use crate::rust_polygon;
 
 type Point = [f64; 3];
 

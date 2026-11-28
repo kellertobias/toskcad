@@ -417,7 +417,7 @@ fn render_scenes_are_document_records_with_undo_save_and_refusals() {
 }
 
 /// Independent consumer: Blender's own glTF importer. Run with
-/// `cargo test -p multicad-model --test render_handoff -- --ignored` on a
+/// `cargo test -p multicad-model --test integration -- --ignored render_handoff::` on a
 /// machine with Blender; set MULTICAD_BLENDER to its executable if it is not
 /// `blender` on PATH.
 #[test]

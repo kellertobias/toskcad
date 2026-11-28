@@ -1,6 +1,5 @@
 //! A real insert connection must pass before negative candidates are meaningful.
-#[path = "support/custom_screw_connections.rs"]
-mod support;
+use crate::custom_screw_connections_support as support;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     model::*,

@@ -3,7 +3,7 @@
 //! stage. Headless; it excludes window, frame scheduling and model display
 //! work, so it is not a native interactive measurement.
 //!
-//! cargo test -p multicad-app --release --test rack_plate_timing -- --ignored --nocapture
+//! cargo test -p multicad-app --release --test integration -- --ignored rack_plate_timing:: --nocapture
 use multicad_core::{
     commands::{Actor, Channel},
     document::Document,

@@ -11,8 +11,7 @@ use multicad_kernel::{
 use multicad_model::{Compiler, GeometryBackend};
 use std::f64::consts::FRAC_PI_2;
 
-#[path = "support/saved_prism.rs"]
-mod saved_prism;
+use crate::saved_prism;
 
 fn toolcase() -> multicad_core::document::Document {
     project_file::read(

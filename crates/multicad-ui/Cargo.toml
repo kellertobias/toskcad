@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+autotests = false
 
 [features]
 # Native comparison fixtures opt in explicitly. Rust-only workspace tests must
@@ -48,3 +49,11 @@ naga = { version = "=30.0.1", features = ["wgsl-in"] }
 unsafe_code = "deny"
 [lints.clippy]
 all = "warn"
+
+[[test]]
+name = "integration"
+path = "tests/main.rs"
+
+[[test]]
+name = "exact_trim_worker"
+path = "tests/exact_trim_worker.rs"

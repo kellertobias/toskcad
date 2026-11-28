@@ -1,6 +1,5 @@
 //! Actual bearing material, supported seat geometry and post-seat usable thread intervals.
-#[path = "../../multicad-mcp/tests/support/screw_connection.rs"]
-mod fixture;
+use crate::screw_connection as fixture;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     document::{Document, EntityId},
@@ -218,8 +217,7 @@ fn tapped_counterbore_removes_material_from_the_usable_interval_without_rewritin
     assert!(failure.contains("insufficient engagement"), "{failure}");
 }
 
-#[path = "support/custom_screw_connections.rs"]
-mod custom_fixture;
+use crate::custom_screw_connections_support as custom_fixture;
 #[test]
 fn custom_wood_and_insert_modes_share_the_actual_front_counterbore_bearing_rules() {
     for insert in [false, true] {

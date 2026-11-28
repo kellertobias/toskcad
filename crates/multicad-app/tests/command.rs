@@ -180,8 +180,7 @@ fn command_dispatch_is_memory_only_unless_explicitly_saved_and_reopens_canonical
     }
 }
 
-#[path = "../../multicad-mcp/tests/support/screw_connection.rs"]
-mod connection_fixture;
+use crate::screw_connection as connection_fixture;
 
 #[test]
 fn built_rust_backend_saves_and_revalidates_metric_through_and_blind_connections() {

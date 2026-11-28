@@ -1,13 +1,12 @@
 //! Normal canonical connection compilation through a physical blind counterbore.
-use multicad_precision::PortableMath as _;
-#[path = "../../multicad-mcp/tests/support/screw_connection.rs"]
-mod fixture;
+use crate::screw_connection as fixture;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     document::{Document, EntityId},
     model::*,
 };
 use multicad_model::{Compiler, Model};
+use multicad_precision::PortableMath as _;
 fn actor() -> Actor {
     Actor::local(Channel::Ui)
 }

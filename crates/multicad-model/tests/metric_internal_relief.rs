@@ -1,5 +1,4 @@
-#[path = "metric_single_internal_support/mod.rs"]
-mod support;
+use crate::metric_single_internal_support as support;
 #[test]
 fn normal_metric_tail_only_receiving_cut_builds_for_both_hands_and_real_canonical_lengths() {
     support::require_positive(false);

@@ -1,7 +1,6 @@
 //! CAD-146: Extrude and Revolve directly from planar model faces. Every
 //! check reads genuine native solids (volumes and bounds), never meshes.
-#[allow(dead_code)]
-mod common;
+use crate::common;
 use common::{HEIGHT, INNER_AREA, SharedProfiles, WIDTH, actor, near, point_near};
 use multicad_core::{
     constraint_sketch::Dimension,

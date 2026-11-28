@@ -2,10 +2,7 @@ use multicad_core::{document::EntityId, project_file, references::AnalyticGeomet
 use multicad_kernel::Solid;
 use multicad_model::{Compiler, GeometryBackend, export::verify_rust_step_shape};
 
-#[path = "support/axis_solids.rs"]
-mod axis_solids;
-#[path = "support/saved_prism.rs"]
-mod saved_prism;
+use crate::axis_solids;
 
 use axis_solids::{Aabb, Cylinder, Grid, Prism, Tool, operand};
 use multicad_core::{

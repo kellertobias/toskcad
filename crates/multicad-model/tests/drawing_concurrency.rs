@@ -24,9 +24,14 @@ fn concurrent_first_use_preserves_independent_exact_drawing_vectors() {
     }
     // Each child starts with OCCT's process-global lazy plane uninitialized.
     // Repeating work in one process would exercise that race only once.
+    // The libtest name of this test: its module path below the crate root.
+    let name = match module_path!().split_once("::") {
+        Some((_, module)) => format!("{module}::{TEST}"),
+        None => TEST.to_owned(),
+    };
     for _ in 0..4 {
         let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", TEST, "--nocapture", "--test-threads=1"])
+            .args(["--exact", &name, "--nocapture", "--test-threads=1"])
             .env(CHILD, "1")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -48,6 +53,11 @@ fn concurrent_first_use_preserves_independent_exact_drawing_vectors() {
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("test result: ok. 1 passed"),
+            "the child ran exactly this test: {stdout}"
         );
     }
 }

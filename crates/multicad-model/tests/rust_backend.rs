@@ -19,10 +19,8 @@ use multicad_model::{Compiler, EvaluationCache, EvaluationScope, GeometryBackend
 use multicad_precision::PortableMath as _;
 use std::{f64::consts::PI, io::Cursor, sync::Arc};
 
-#[path = "support/rust_panel.rs"]
-mod rust_panel;
-#[path = "support/rust_polygon.rs"]
-mod rust_polygon;
+use crate::rust_panel;
+use crate::rust_polygon;
 use rust_panel::fixture;
 
 fn actor() -> Actor {

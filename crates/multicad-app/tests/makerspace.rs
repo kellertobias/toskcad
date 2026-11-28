@@ -4,9 +4,7 @@
 //! rotation moves an envelope with its machine; a shrunk room reports a real
 //! clearance conflict; Undo, save/reopen and the tag-selected export set keep
 //! the workflow; and an external MCP client makes a reviewed edit.
-#[path = "../examples/makerspace_review.rs"]
-#[allow(dead_code)]
-mod review;
+use crate::makerspace_review as review;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     document::EntityId,

@@ -1,7 +1,6 @@
 //! Serial/parallel COMMON equivalence on checked, world-placed connection solids.
 //! Timings are diagnostics under the current machine load, not latency promises.
-#[path = "../../multicad-mcp/tests/support/screw_connection.rs"]
-mod fixture;
+use crate::screw_connection as fixture;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     model::{OccurrencePath, prepare_screw_connection},

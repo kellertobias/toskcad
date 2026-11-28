@@ -1,9 +1,6 @@
 //! Real pinned mechanical Library roles remain associative connection sources.
-use multicad_precision::PortableMath as _;
-#[path = "support/custom_screw_connections.rs"]
-mod custom_fixture;
-#[path = "../../multicad-mcp/tests/support/screw_connection.rs"]
-mod fixture;
+use crate::custom_screw_connections_support as custom_fixture;
+use crate::screw_connection as fixture;
 use multicad_core::{
     commands::{Actor, Channel, Request, Session},
     constraint_sketch::Dimension,
@@ -17,6 +14,7 @@ use multicad_core::{
     },
 };
 use multicad_model::{Compiler, EvaluationCache, Model};
+use multicad_precision::PortableMath as _;
 use std::collections::BTreeMap;
 fn actor() -> Actor {
     Actor::local(Channel::Mcp)

@@ -2,10 +2,7 @@ use multicad_core::{model, project_file, references::TopologyKind};
 use multicad_kernel::Solid;
 use multicad_model::{Compiler, GeometryBackend};
 
-#[path = "support/axis_solids.rs"]
-mod axis_solids;
-#[path = "support/saved_prism.rs"]
-mod saved_prism;
+use crate::axis_solids;
 
 use axis_solids::{Tool, operand};
 

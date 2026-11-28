@@ -1,6 +1,5 @@
 //! Actual ring material, bearing lands and derived washer stack stations.
-#[path = "../../multicad-mcp/tests/support/screw_connection.rs"]
-mod fixture;
+use crate::screw_connection as fixture;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     document::{Document, EntityId},

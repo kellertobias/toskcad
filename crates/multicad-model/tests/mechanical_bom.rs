@@ -1,6 +1,5 @@
 //! The BOM reports native physical hardware leaves and their retained source.
-#[path = "../../multicad-mcp/tests/support/screw_connection.rs"]
-mod fixture;
+use crate::screw_connection as fixture;
 
 use multicad_core::{
     commands::{Actor, Channel, Request, Session},

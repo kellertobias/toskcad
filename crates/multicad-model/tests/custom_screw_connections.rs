@@ -13,8 +13,7 @@ fn compiler() -> Compiler {
         ..Default::default()
     }
 }
-#[path = "support/custom_screw_connections.rs"]
-mod support;
+use crate::custom_screw_connections_support as support;
 use support::fixture;
 #[test]
 fn all_three_custom_modes_require_actual_wood_material_and_independent_metric_mating() {

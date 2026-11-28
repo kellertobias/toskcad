@@ -1,5 +1,4 @@
-#[path = "metric_single_internal_support/mod.rs"]
-mod support;
+use crate::metric_single_internal_support as support;
 #[test]
 fn normal_mcp_metric_tail_only_receiving_cut_creates_actual_native_material() {
     support::require_positive(false);

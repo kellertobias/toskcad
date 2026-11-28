@@ -1,6 +1,5 @@
 //! Native face geometry, actual relief volumes and refusal before publication.
-#[allow(dead_code)]
-mod common;
+use crate::common;
 
 use common::{SharedProfiles, actor};
 use multicad_core::{
