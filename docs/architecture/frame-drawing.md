@@ -459,6 +459,27 @@ long-point side, the length, quantity and mark; cope templates on following
 pages. It uses the existing drawing tables and annotations and follows
 geometry edits like other generated drawing content.
 
+### 6.2a Implemented in CAD-443
+
+- `Model::cope_templates` samples each coped round end every 0.5° on the
+  exact cut solid: planes through the branch axis are crossed with the
+  boundary edges (`Solid::plane_edge_crossings`, bisection on the exact
+  saddle edge curve). Depth is measured along the tube from the tip; angles
+  run from the section +x toward +y. `frame_outputs::templates_pdf` lays
+  each strip out 1:1 on A4 landscape tiles with a 100 mm check bar and a
+  depth table every 15°, coordinates written to 1e-5 pt.
+- `Model::cutting_sheet` builds one drawing page: the member cut list as a
+  linked schedule table (stale after a geometry edit until the sheet is
+  placed again, which regenerates the page in place), the bar nesting, and
+  a row per cut group with a broken elevation (true end angles, long
+  points, overall length, quantity, mark). Cope templates stay in Export.
+- `Model::bar_nesting` nests per stock, first-fit decreasing, with the
+  stock's `saw_kerf_mm` (3 mm when unset) and reports a lower bound.
+- `Model::write_member_steps` writes `<mark>.step` per cut group, axis
+  along +X from 0 to the overall length, read back and checked.
+- MCP: `cope_templates`, `export_cope_templates`, `bar_nesting`,
+  `set_stock_kerf`, `place_cutting_sheet`, `export_member_steps`.
+
 ### 6.3 Tube laser export (feasibility)
 
 - **Per-member STEP**: feasible now; tube laser CAM (for example
