@@ -176,11 +176,12 @@ use walls::{
 };
 pub use weldment::{
     ConnectArgs, EditMemberArgs, EditProfileSectionArgs, MembersArgs, ProfileStockArgs,
-    SequenceArgs, WeldArgs, WeldPlanArgs,
+    SequenceArgs, StandardSectionsArgs, WeldArgs, WeldPlanArgs,
 };
 use weldment::{
     connect_members, create_members, create_profile_stock, edit_member, edit_profile_stock_section,
-    place_weld_plan, set_weld, set_weld_sequence, weld_schedule, weldment_cut_list,
+    list_standard_sections, place_weld_plan, set_weld, set_weld_sequence, weld_schedule,
+    weldment_cut_list,
 };
 
 pub type ToolResult = Result<Value, ToolError>;
@@ -651,8 +652,11 @@ tools! {
         "Write a render scene's Parts as NAME.glb (glTF 2.0 in meters, assembly groups, shared instance meshes, appearances, the scene camera and KHR_lights_punctual lights) and NAME.render.json (scope, units, revision, lights in Blender units, excluded aids, notes) into the export folder, built from the current native model. MultiCAD does not render; Blender does.",
         blender_handoff;
     "create_profile_stock" => ProfileStockArgs, "Create profile stock", false,
-        "Create tube, bar or angle profile stock (rectangular SHS/RHS or flat bar, round CHS or round bar, angle) with section size, optional wall and bar length, or custom sketch stock (shape \"sketch\") whose section is drawn from rectangles, circles, polygons, lines and arcs (one closed outline with optional holes; size derived), on an existing Material or a new one. Commits one transaction.",
+        "Create tube, bar or angle profile stock (rectangular SHS/RHS or flat bar, round CHS or round bar, angle) with section size, optional wall and bar length; parametric channel, tee or beam stock with flange and web thicknesses; a standard EN 10365 channel or beam size (standard_size such as \"IPE 200\", \"HE 200 A\", \"UPN 100\": every dimension, root and toe radii and designation come from the cited table); or custom sketch stock (shape \"sketch\") whose section is drawn from rectangles, circles, polygons, lines and arcs (one closed outline with optional holes; size derived), on an existing Material or a new one. Commits one transaction.",
         create_profile_stock;
+    "list_standard_sections" => StandardSectionsArgs, "List standard sections", true,
+        "The standard EN 10365 sizes create_profile_stock takes as standard_size: IPE, HE A and HE B beams and UPE and UPN channels, each with its plain description, depth, width, web and flange thickness, root radius, UPN toe radius and flange taper, tabulated area and the source the dimensions were copied from.",
+        list_standard_sections;
     "edit_profile_stock_section" => EditProfileSectionArgs, "Edit profile stock section", false,
         "Replace the section of sketch-based profile stock, from drawn elements or from its canonical constraint sketch with changed literal dimensions (re-solved). The section must be one closed outline with optional holes; open, crossing or spline sections are refused. Members using the stock are rebuilt natively before one transaction commits.",
         edit_profile_stock_section;

@@ -621,6 +621,13 @@ records, joints against channel, T and I/H sections.
 EN 10365 IPE, HEA/HEB, UPE/UPN size tables with root radii for the
 parametric shapes CAD-434 adds.
 
+Implemented in CAD-445: the stock form's Size dropdown and MCP
+`create_profile_stock` with `standard_size` (and `list_standard_sections`)
+fill every dimension and the root and toe radii from the cited table rows
+in `materials::section_tables`; members of these sizes are the exact
+filleted (UPN: tapered) sections and follow the §5.5 joint rules of their
+parametric shape.
+
 ## 10. Decisions (answered 2026-11-27)
 
 | # | Question | Answer |
