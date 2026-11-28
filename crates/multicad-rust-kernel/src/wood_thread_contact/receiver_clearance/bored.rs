@@ -209,6 +209,13 @@ pub fn certify_round_pieces_clearance(
             }
         }
     }
+    // The band across each mouth, and the ring's extent, are the same for
+    // every box.
+    let bands: Vec<Option<(usize, [Q; 2])>> = mouths
+        .iter()
+        .map(|&(first, second)| Cell::mouth_band(outer, first, second))
+        .collect::<R<_>>()?;
+    let mut outer_extent = None;
     let local = match bore {
         None => None,
         Some(bore) => {
@@ -298,20 +305,42 @@ pub fn certify_round_pieces_clearance(
                 continue;
             }
             let envelope = StockEnvelope::placed_box(&placement, bounds.clone(), &mut work)?;
-            let mut best = envelope.outer_cover_bound(receiver, &mut work)?;
+            if outer_extent.is_none() {
+                outer_extent = Some(StockEnvelope::outer_extent(receiver, &mut work)?);
+            }
+            let extent = outer_extent.as_ref().expect("the ring extent");
+            let mut best = envelope.outer_cover_bound_within(extent, receiver, &mut work)?;
+            // Above the depth limit a box only asks whether some cell proves
+            // it empty, so a cell that certainly cannot is not bounded. At the
+            // limit every bound counts towards the total.
+            let last = depth >= MAX_DEPTH;
             for cell in &cells {
                 if best.is_zero() {
                     break;
+                }
+                if !last && !envelope.may_lie_in(cell, &mut work)? {
+                    continue;
                 }
                 best = best.min(envelope.cell_bound(cell, &mut work)?);
             }
             if !best.is_zero() && !mouths.is_empty() {
                 let ranges = envelope.projected_ranges(&mut work)?;
-                for &(first, second) in &mouths {
+                for (&(first, second), band) in mouths.iter().zip(&bands) {
                     if best.is_zero() {
                         break;
                     }
+                    // A mouth cell spans its band across; a box reaching past
+                    // it holds a corner outside the cell.
+                    if !last
+                        && let Some((across, band)) = band
+                        && (ranges[*across][0] < band[0] || ranges[*across][1] > band[1])
+                    {
+                        continue;
+                    }
                     if let Some(cell) = Cell::mouth(outer, first, second, &ranges, &mut work)? {
+                        if !last && !envelope.may_lie_in(&cell, &mut work)? {
+                            continue;
+                        }
                         best = best.min(envelope.cell_bound(&cell, &mut work)?);
                     }
                 }
