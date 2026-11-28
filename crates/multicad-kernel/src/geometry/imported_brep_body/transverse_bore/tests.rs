@@ -399,3 +399,116 @@ fn double_entry_access_bores_across_a_line8_section_match_an_independent_oracle(
     .unwrap();
     assert!(!section.is_empty());
 }
+
+/// The signed volume of a display mesh.
+fn mesh_volume(solid: &Solid) -> f64 {
+    let mesh = solid.mesh(MeshOptions::default()).unwrap();
+    mesh.indices
+        .chunks(3)
+        .map(|t| {
+            let p = |i: u32| {
+                let i = i as usize * 3;
+                [mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2]]
+            };
+            let [a, b, c] = [p(t[0]), p(t[1]), p(t[2])];
+            (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                / 6.
+        })
+        .sum()
+}
+
+#[test]
+fn a_second_bore_along_a_bored_box_keeps_both_closed_form_volumes() {
+    // CAD-442: a member with an access bore at each end is the same tool
+    // moved along the extrusion.
+    let stock = sweep(square(20.), vec![], 200.);
+    let full = 40. * 40. * 200.;
+    let near = tool(&[(-25., 25., 5.)]);
+    let mut far = near.clone();
+    far.origin_mm = [70., 0., 0.];
+    let one = stock.rust_transverse_bore(&near, policy()).unwrap();
+    let two = one.rust_transverse_bore(&far, policy()).unwrap();
+    let hole = PI * 25. * 40.;
+    close(two.volume_mm3().unwrap(), full - 2. * hole, 1e-6);
+    assert_eq!(two.solid_count().unwrap(), 1);
+    assert!(!material(&two, [0., 0., 10.]));
+    assert!(!material(&two, [70., 0., 10.]));
+    assert!(material(&two, [35., 0., 10.]));
+    assert!(material(&two, [70., 6., 10.]));
+    close(mesh_volume(&two), full - 2. * hole, 1e-2 * full);
+    // Both copies keep the first tool's band record; each copy is found.
+    let record = two.transverse_record().unwrap();
+    assert_eq!(record.copies.len(), 2);
+    close(record.origin_near([69., 3., 0.])[0], 70., 1e-12);
+    // The same copy given with its axis reversed from the other face.
+    let mut reversed = near.clone();
+    reversed.origin_mm = [-60., 0., 0.];
+    reversed.axis = [0., 0., -1.];
+    let three = two.rust_transverse_bore(&reversed, policy()).unwrap();
+    close(three.volume_mm3().unwrap(), full - 3. * hole, 1e-6);
+    assert!(!material(&three, [-60., 0., -10.]));
+}
+
+#[test]
+fn stepped_double_entry_bores_at_both_ends_of_a_line8_member_mesh_and_match_twice_one() {
+    let (outer, holes) = line8();
+    let stock = sweep(outer, holes, 300.);
+    let mut near = tool(&[
+        (-0.02, 16., 10.),
+        (-0.02, 33., 3.5),
+        (24., 40.02, 10.),
+        (7., 40.02, 3.5),
+    ]);
+    near.origin_mm = [-130., 0., -20.];
+    let mut far = near.clone();
+    far.origin_mm = [130., 0., -20.];
+    let one = stock.rust_transverse_bore(&near, policy()).unwrap();
+    let two = one.rust_transverse_bore(&far, policy()).unwrap();
+    let full = stock.volume_mm3().unwrap();
+    let removed = full - one.volume_mm3().unwrap();
+    close(two.volume_mm3().unwrap(), full - 2. * removed, 1e-6 * full);
+    close(mesh_volume(&two), two.volume_mm3().unwrap(), 1e-2 * full);
+    // Every exact descriptor the viewport and picking read is valid, the
+    // window ellipses included.
+    let snapshot = two.topology_snapshot(EntityId::new(), 0).unwrap();
+    let mut ellipses = 0;
+    for element in &snapshot.elements {
+        if let Some(geometry) = element.geometry {
+            geometry.validate().unwrap();
+            ellipses += usize::from(matches!(geometry, AnalyticGeometry::EllipticArc { .. }));
+        }
+    }
+    assert!(ellipses > 0, "the windows carry exact ellipses");
+}
+
+#[test]
+fn bores_that_differ_overlap_or_leave_the_axis_plane_are_refused() {
+    let stock = sweep(square(20.), vec![], 200.);
+    let near = tool(&[(-25., 25., 5.)]);
+    let one = stock.rust_transverse_bore(&near, policy()).unwrap();
+    let message = |t: &TransverseBoreTool| {
+        one.rust_transverse_bore(t, policy())
+            .err()
+            .expect("refused")
+            .to_string()
+    };
+    let mut wider = near.clone();
+    wider.origin_mm = [70., 0., 0.];
+    wider.steps[0].radius_mm = 6.;
+    assert!(
+        message(&wider).contains("same stepped tool"),
+        "{}",
+        message(&wider)
+    );
+    let mut overlapping = near.clone();
+    overlapping.origin_mm = [8., 0., 0.];
+    assert!(message(&overlapping).contains("clear of each other"));
+    let mut aside = near.clone();
+    aside.origin_mm = [70., 3., 0.];
+    assert!(message(&aside).contains("one plane"));
+    let mut crossing = near.clone();
+    crossing.origin_mm = [70., 0., 0.];
+    crossing.axis = [0., 1., 0.];
+    assert!(message(&crossing).contains("parallel axes"));
+}

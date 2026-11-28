@@ -84,8 +84,10 @@ impl Solid {
                     .collect()
             })
             .unwrap_or_default();
+        // The copy of the tool nearest the hardware: the material without
+        // the others is a superset, so its clearance bounds the cut member's.
         let bore = record.map(|record| source::ReceivingBore {
-            origin_mm: record.origin_mm,
+            origin_mm: record.origin_near(frame.origin_mm),
             axis: record.axis,
             bands: &bands,
         });
