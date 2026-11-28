@@ -56,6 +56,7 @@ mod fdm_aids;
 mod fdm_contact;
 mod fences;
 mod filleted_box_face_circle;
+mod fixture_tables;
 mod fractional_cylinder;
 mod frame;
 mod frame_fasteners;

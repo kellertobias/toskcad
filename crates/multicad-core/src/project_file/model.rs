@@ -669,6 +669,8 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::WELD_CAPABILITY.into(),
         crate::model::SEQUENCE_CAPABILITY.into(),
         crate::model::FRAME_CAPABILITY.into(),
+        crate::model::FIXTURE_TABLE_CAPABILITY.into(),
+        crate::model::FIXTURE_SETUP_CAPABILITY.into(),
         crate::model::SHEET_CAPABILITY.into(),
         crate::model::SHEET_PROFILE_CUT_CAPABILITY.into(),
         crate::model::DEVELOPED_SHEET_SKETCH_CAPABILITY.into(),
