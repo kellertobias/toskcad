@@ -317,6 +317,7 @@ impl LibraryEditor {
                     section: None,
                     corner_radius_mm: None,
                     web_mm: None,
+                    saw_kerf_mm: None,
                 },
             ),
         }
@@ -1312,6 +1313,7 @@ fn stock_default(i: usize) -> StockKind {
             section: None,
             corner_radius_mm: None,
             web_mm: None,
+            saw_kerf_mm: None,
         },
         _ => StockKind::Print {
             process: "FDM".into(),
@@ -1471,6 +1473,7 @@ fn profile_controls(
         section,
         corner_radius_mm,
         web_mm,
+        saw_kerf_mm,
     } = spec
     else {
         return;
@@ -1590,6 +1593,7 @@ fn profile_controls(
                     section: None,
                     corner_radius_mm: *corner_radius_mm,
                     web_mm: *web_mm,
+                    saw_kerf_mm: None,
                 };
                 match corner_radius_mm.and_then(|r| {
                     multicad_core::materials::corner_radius_problem(
@@ -1614,6 +1618,12 @@ fn profile_controls(
         .on_hover_text("Your or your supplier's name for this stock, for example SHS 40×40×2");
     number(ui, "Stock length", length_mm, " mm");
     ui.small("The bar length you buy, for the cut list. Each member's length comes from its drawn path or placement.");
+    let mut kerf = saw_kerf_mm.unwrap_or(multicad_core::materials::DEFAULT_SAW_KERF_MM);
+    number(ui, "Saw kerf", &mut kerf, " mm");
+    if saw_kerf_mm.is_some() || kerf != multicad_core::materials::DEFAULT_SAW_KERF_MM {
+        *saw_kerf_mm = Some(kerf);
+    }
+    ui.small("The bar length each saw cut takes when cut lists nest members into bars.");
     picker::store_link(ui, link);
 }
 

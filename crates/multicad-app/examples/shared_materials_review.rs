@@ -103,6 +103,7 @@ pub fn fixture() -> Result<Fixture, Error> {
                 section: None,
                 corner_radius_mm: None,
                 web_mm: None,
+                saw_kerf_mm: None,
             },
         ),
     ];

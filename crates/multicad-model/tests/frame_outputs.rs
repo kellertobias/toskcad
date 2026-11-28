@@ -6,6 +6,7 @@ use multicad_core::{
     commands::{Actor, Channel, Prepared},
     document::EntityId,
     drawings::pdf::PT_PER_MM,
+    materials::{LibraryDefinition, ProfileShape, Stock, StockKind, prepare_library},
     model::{self, ConnectionDefinition, ConnectionKind, MemberEnd, MemberRequest, length},
 };
 use multicad_model::{
@@ -41,6 +42,37 @@ fn connect(f: &mut Fixture, name: &str, kind: ConnectionKind, members: [EntityId
     )
     .unwrap();
     checked(f, p);
+}
+/// Add a profile stock to the fixture's Project.
+fn profile_stock(
+    f: &mut Fixture,
+    name: &str,
+    shape: ProfileShape,
+    size: [f64; 2],
+    wall: Option<f64>,
+    saw_kerf_mm: Option<f64>,
+) -> EntityId {
+    let entity = LibraryDefinition::Stock(Stock {
+        material: f.steel,
+        specification: StockKind::Profile {
+            designation: name.into(),
+            length_mm: 6000.,
+            width_mm: size[0],
+            height_mm: size[1],
+            wall_mm: wall,
+            shape,
+            section: None,
+            corner_radius_mm: None,
+            web_mm: None,
+            saw_kerf_mm,
+        },
+    })
+    .entity(EntityId::new(), name)
+    .unwrap();
+    let id = entity.id;
+    let prepared = prepare_library(&f.s, f.s.revision(), actor(), &[entity]).unwrap();
+    f.s.commit(prepared).unwrap();
+    id
 }
 fn compile(f: &Fixture) -> Model {
     Compiler::default()
@@ -205,4 +237,87 @@ fn cope_templates_unroll_the_exact_saddle_at_full_size() {
     let text = String::from_utf8_lossy(&pdf);
     assert!(text.contains("PRINT AT 100 %"));
     assert!(text.contains("Check: 100 mm"));
+}
+
+/// A small welded frame: two SHS rails mitred at a corner, a square-cut
+/// SHS rail, and a CHS brace coped onto a CHS main.
+struct Frame {
+    f: Fixture,
+    shs: EntityId,
+}
+fn welded_frame(kerf: Option<f64>) -> Frame {
+    let mut f = fixture();
+    let shs = profile_stock(
+        &mut f,
+        "SHS 40×40×2 kerf",
+        ProfileShape::Rectangular,
+        [40.; 2],
+        Some(2.),
+        kerf,
+    );
+    let requests = [
+        MemberRequest::new("Rail A", points(shs, [0., 0., 0.], [1000., 0., 0.])),
+        MemberRequest::new("Rail B", points(shs, [1000., 0., 0.], [1000., 800., 0.])),
+        MemberRequest::new("Rail C", points(shs, [0., 1200., 0.], [1000., 1200., 0.])),
+        MemberRequest::new("Main", points(f.chs, [0., 2000., 0.], [600., 2000., 0.])),
+        MemberRequest::new(
+            "Brace",
+            points(f.chs, [300., 2000., 0.], [300., 2000., 400.]),
+        ),
+    ];
+    let members: Vec<EntityId> = requests.iter().map(|r| r.body).collect();
+    create(&mut f, &requests);
+    connect(
+        &mut f,
+        "Corner",
+        ConnectionKind::Miter,
+        [members[0], members[1]],
+        0.,
+    );
+    connect(
+        &mut f,
+        "Saddle",
+        ConnectionKind::Cope,
+        [members[4], members[3]],
+        0.,
+    );
+    Frame { f, shs }
+}
+
+#[test]
+fn bar_nesting_uses_the_stock_kerf() {
+    let frame = welded_frame(Some(5.));
+    let m = compile(&frame.f);
+    let plans = m.bar_nesting(frame.f.s.document()).unwrap();
+    let shs = plans.iter().find(|p| p.stock == frame.shs).unwrap();
+    assert_eq!(shs.kerf_mm, 5.);
+    assert!(!shs.default_kerf);
+    let list = m.member_cut_list(frame.f.s.document()).unwrap();
+    let lengths: Vec<f64> = list
+        .iter()
+        .filter(|r| r.stock == frame.shs)
+        .map(|r| r.length_mm)
+        .collect();
+    assert_eq!(lengths.len(), 3);
+    let placed: usize = shs.bars.iter().map(|b| b.pieces.len()).sum();
+    assert_eq!(placed, 3);
+    // Each bar: pieces + one kerf per cut (the last may end at the bar end)
+    // + offcut = bar length.
+    for b in &shs.bars {
+        let pieces: f64 = b.pieces.iter().map(|p| p.length_mm).sum();
+        assert!((pieces + b.kerf_total_mm + b.offcut_mm - 6000.).abs() < 1e-9);
+        assert!((b.kerf_total_mm - 5. * b.pieces.len() as f64).abs() < 1e-9);
+    }
+    // The CHS stock keeps the 3 mm default.
+    let chs = plans.iter().find(|p| p.stock == frame.f.chs).unwrap();
+    assert!(chs.default_kerf);
+    assert_eq!(chs.kerf_mm, 3.);
+    // Without a stock kerf the default applies.
+    let frame = welded_frame(None);
+    let m = compile(&frame.f);
+    let plans = m.bar_nesting(frame.f.s.document()).unwrap();
+    assert_eq!(
+        plans.iter().find(|p| p.stock == frame.shs).unwrap().kerf_mm,
+        3.
+    );
 }

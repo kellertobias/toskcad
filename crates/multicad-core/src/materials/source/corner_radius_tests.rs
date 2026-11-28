@@ -24,6 +24,7 @@ fn tube(
             section: None,
             corner_radius_mm: r,
             web_mm: None,
+            saw_kerf_mm: None,
         },
     })
 }

@@ -107,6 +107,7 @@ mod tests {
             section: None,
             corner_radius_mm: r,
             web_mm: None,
+            saw_kerf_mm: None,
         }
     }
     fn open(shape: ProfileShape, w: f64, h: f64, flange: f64, web: f64) -> StockKind {

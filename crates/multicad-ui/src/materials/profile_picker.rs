@@ -86,6 +86,7 @@ pub(crate) fn section(spec: &StockKind) -> Option<ProfileSection> {
         section,
         corner_radius_mm,
         web_mm,
+        saw_kerf_mm: _,
     } = spec
     else {
         return None;
