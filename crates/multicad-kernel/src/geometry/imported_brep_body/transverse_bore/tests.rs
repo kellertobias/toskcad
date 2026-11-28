@@ -192,6 +192,33 @@ fn a_plain_cylinder_takes_the_same_cross_bore() {
     close(cut.volume_mm3().unwrap(), expected, 1e-6);
 }
 
+#[test]
+fn a_plain_cylinder_cross_bored_through_its_seam_meshes() {
+    // The cylinder's seam lies along its frame's `u`; the bore leaves the
+    // barrel through the seam, the opposite side and both quarter turns.
+    let full = PI * 9.98 * 9.98 * 15.98;
+    let expected = full - half_cross_bore(7.04, 9.98) - half_cross_bore(4.1, 9.98);
+    for axis in [[0., 1., 0.], [0., -1., 0.], [0., 0., 1.], [0., 0., -1.]] {
+        let bar = crate::geometry::construction::cylinder(
+            PlaneFrame {
+                origin: [-7.99, 0., 0.],
+                u: [0., 1., 0.],
+                v: [0., 0., 1.],
+            },
+            9.98,
+            15.98,
+            EntityId::new(),
+            policy(),
+        )
+        .unwrap();
+        let mut bore = tool(&[(-12., 0., 7.04), (-0.02, 11.98, 4.1)]);
+        bore.axis = axis;
+        let cut = bar.rust_transverse_bore(&bore, policy()).unwrap();
+        close(cut.volume_mm3().unwrap(), expected, 1e-6);
+        close(mesh_volume(&cut), expected, 1e-2 * full);
+    }
+}
+
 const LINE8_FLANK: [[f64; 2]; 4] = [[9.25, 4.5], [7.75, 8.], [5.75, 10.], [2.75, 12.25]];
 
 /// The item Line 8 40x40 section about its centre, with its 6.8 mm core.

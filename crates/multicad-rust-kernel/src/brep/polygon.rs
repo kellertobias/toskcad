@@ -140,24 +140,60 @@ fn unrolled(
         .collect()
 }
 
-/// Join a winding pair across the band between them at their closest points.
-fn band(a: &UvLoop, b: &UvLoop, periods: [Option<f64>; 2], metric: &Metric) -> Vec<Corner> {
+/// Join a winding pair across the band between them at their closest points
+/// whose bridge passes no hole: a bridge through a hole would split the hole
+/// across both copies of the bridge, where no ring can reach it.
+fn band(
+    a: &UvLoop,
+    b: &UvLoop,
+    holes: &[UvLoop],
+    periods: [Option<f64>; 2],
+    metric: &Metric,
+) -> Vec<Corner> {
     let axis = usize::from(a.winding[0] == 0);
     let period = periods[axis].unwrap_or(0.);
-    let mut best = (f64::INFINITY, 0, 0, 0.);
-    for i in 0..a.points.len() {
+    // The nearest point of `b` to each point of `a`, a period on.
+    let nearest = |i: usize| {
         let mut end = a.points[i].uv;
         end[axis] += period;
+        let mut best = (f64::INFINITY, i, 0, 0., end, end);
         for (j, point) in b.points.iter().enumerate() {
             let turns = ((end[axis] - point.uv[axis]) / period).round();
             let mut near = point.uv;
             near[axis] += turns * period;
             let d = metric.distance(end, near);
             if d < best.0 {
-                best = (d, i, j, turns * period);
+                best = (d, i, j, turns * period, end, near);
             }
         }
-    }
+        best
+    };
+    let clear = |end: [f64; 2], near: [f64; 2]| {
+        holes.iter().all(|hole| {
+            let n = hole.points.len();
+            (-2..=2).all(|k| {
+                let shift = f64::from(k) * period;
+                let at = |m: usize| {
+                    let mut uv = hole.points[m % n].uv;
+                    uv[axis] += shift;
+                    uv
+                };
+                (0..n).all(|m| !crosses(end, near, at(m), at(m + 1)))
+            })
+        })
+    };
+    let mut pairs: Vec<_> = (0..a.points.len()).map(nearest).collect();
+    // Closest first, the first point of `a` on a tie.
+    pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+    let best = if holes.is_empty() {
+        pairs[0]
+    } else {
+        pairs
+            .iter()
+            .find(|pair| clear(pair.4, pair.5))
+            .copied()
+            .unwrap_or(pairs[0])
+    };
     let mut shift = [0.; 2];
     shift[axis] = best.3;
     let mut ring = unrolled(a, best.1, periods, [0.; 2]);
@@ -283,7 +319,7 @@ fn ring(
         }));
         (ring, &loops[1..])
     } else if loops[0].winding != [0, 0] {
-        let ring = band(&loops[0], &loops[1], periods, metric);
+        let ring = band(&loops[0], &loops[1], &loops[2..], periods, metric);
         if loops.len() == 2 {
             return Ok((ring, Some(loops[0].points.len() + 1)));
         }
