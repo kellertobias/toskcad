@@ -27,6 +27,7 @@ mod extrude;
 mod face_profile;
 mod fdm;
 mod fences;
+pub mod frame_outputs;
 mod gear_pairs;
 mod gears;
 mod mechanical_parts;

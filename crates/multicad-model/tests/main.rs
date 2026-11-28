@@ -59,6 +59,7 @@ mod filleted_box_face_circle;
 mod fractional_cylinder;
 mod frame;
 mod frame_fasteners;
+mod frame_outputs;
 mod gear_coverage;
 mod gear_pairs;
 mod gears;
