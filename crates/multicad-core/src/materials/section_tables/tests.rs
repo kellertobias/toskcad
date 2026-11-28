@@ -7,6 +7,7 @@ use crate::{
     },
     model::{ProfileSection, SectionEdge, SectionLoop, section_centroid, section_loop_moments},
 };
+use multicad_precision::PortableMath as _;
 use std::f64::consts::PI;
 
 fn stock(spec: StockKind) -> Stock {
@@ -21,7 +22,7 @@ fn section(row: &TableSize) -> ProfileSection {
 /// Material a circular fillet of `r` adds to (or, at a convex corner,
 /// removes from) a corner whose lines meet at `alpha` radians.
 fn fillet_area(r: f64, alpha: f64) -> f64 {
-    r * r * (1. / (alpha / 2.).tan() - (PI - alpha) / 2.)
+    r * r * (1. / (alpha / 2.).portable_tan() - (PI - alpha) / 2.)
 }
 /// The area of a row from its dimensions by closed-form geometry, derived
 /// independently of the outline the section builds.
@@ -46,7 +47,7 @@ fn closed_form_area_mm2(row: &TableSize) -> f64 {
             // the obtuse void corner) and two toe roundings (on the obtuse
             // material corner).
             let sharp = h * tw + 2. * (b - tw) * (t(tw) + t(b)) / 2.;
-            let alpha = right + taper.slope.atan();
+            let alpha = right + taper.slope.portable_atan();
             sharp + 2. * fillet_area(r, alpha) - 2. * fillet_area(row.toe_radius_mm.unwrap(), alpha)
         }
     }
@@ -195,7 +196,7 @@ fn standard_outlines_are_closed_tangent_and_fill_the_bounding_box() {
                 assert!((b[0] - a[0]).abs() + (b[1] - a[1]).abs() > 1e-9);
             }
             if let SectionEdge::Arc { center, a, b, .. } = *edge {
-                let r = |p: [f64; 2]| (p[0] - center[0]).hypot(p[1] - center[1]);
+                let r = |p: [f64; 2]| (p[0] - center[0]).portable_hypot(p[1] - center[1]);
                 assert!((r(a) - r(b)).abs() <= 1e-12, "{} arc", row.designation);
             }
         }
