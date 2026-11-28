@@ -119,6 +119,6 @@ Evidence from committed sources `1d17cc1` and `6666926`: the following commands
 report 18 passing core group tests and two passing native conversion/adoption tests.
 
 ```sh
-cargo test -p multicad-core --test model_extrude_group --locked --offline
-cargo test -p multicad-model --test extrude_group_conversion --locked --offline
+cargo test -p multicad-core --test integration --locked --offline model_extrude_group::
+cargo test -p multicad-model --test integration --locked --offline extrude_group_conversion::
 ```

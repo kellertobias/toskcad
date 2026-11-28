@@ -65,9 +65,9 @@ jobs:
       - run: node mockup/verify.mjs
 
   test_archive:
-    # Compile every workspace test once per platform and split the test
-    # binaries into one archive per test runner below. Doctests and the
-    # headless budget smoke reuse the same compiled dependencies here.
+    # Compile every workspace test once per platform into one archive that
+    # the test runners below share. Doctests and the headless budget smoke
+    # reuse the same compiled dependencies here.
     name: Compile tests / ${{ matrix.target }}
     needs: metadata
     runs-on: ${{ matrix.os }}
@@ -135,8 +135,8 @@ jobs:
       - name: Linux native window development libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev
-      - name: Compile every workspace test and split the binaries into one archive per runner
-        run: node tools/native-test-shard.mjs archive nextest && cat nextest/partitions.json && df -h .
+      - name: Compile every workspace test into one archive
+        run: node tools/native-test-shard.mjs archive nextest && ls -l nextest && df -h .
       - name: Doctests
         run: cargo test --workspace --doc --profile ci --locked
       - name: Headless budget smoke (ci profile, one run; not a performance result)
@@ -149,50 +149,19 @@ jobs:
           path: artifacts/benchmarks/
           if-no-files-found: warn
           retention-days: 7
-      - name: Share test archive 1
+      - name: Share the test archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: nextest-${{ matrix.target }}-1-${{ github.sha }}
-          path: nextest/nextest-1.tar.zst
+          name: nextest-${{ matrix.target }}-${{ github.sha }}
+          path: nextest/nextest.tar.zst
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
-      - name: Share test archive 2
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nextest-${{ matrix.target }}-2-${{ github.sha }}
-          path: nextest/nextest-2.tar.zst
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-      - name: Share test archive 3
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nextest-${{ matrix.target }}-3-${{ github.sha }}
-          path: nextest/nextest-3.tar.zst
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-      - name: Share test archive 4
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nextest-${{ matrix.target }}-4-${{ github.sha }}
-          path: nextest/nextest-4.tar.zst
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-      - name: Keep the partition manifest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nextest-${{ matrix.target }}-partitions-${{ github.sha }}
-          path: nextest/partitions.json
-          if-no-files-found: error
-          retention-days: 7
 
   test:
-    # Each runner runs one archive of the platform's test binaries. Every
-    # binary is in exactly one archive, so the runners together run every
-    # workspace test exactly once.
+    # Each runner runs one count partition of the platform's test archive.
+    # nextest deals every test to exactly one partition, so the runners
+    # together run every workspace test exactly once.
     name: Test / ${{ matrix.target }} / ${{ matrix.partition }}
     needs: test_archive
     runs-on: ${{ matrix.os }}
@@ -236,9 +205,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: nextest-${{ matrix.target }}-${{ matrix.partition }}-${{ github.sha }}
-      - name: Run test archive ${{ matrix.partition }}
-        run: node tools/native-test-shard.mjs shard "nextest-${{ matrix.partition }}.tar.zst"
+          name: nextest-${{ matrix.target }}-${{ github.sha }}
+      - name: Run test partition ${{ matrix.partition }}
+        run: node tools/native-test-shard.mjs shard nextest.tar.zst ${{ matrix.partition }}
 
   package:
     # Builds, smoke-checks and archives the shipped executable. The test jobs

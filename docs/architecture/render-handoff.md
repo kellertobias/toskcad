@@ -136,7 +136,7 @@ independently. Its ignored test runs Blender's own importer through
 `tools/blender/render_handoff_report.py`:
 
 ```bash
-cargo test -p multicad-model --test render_handoff -- --ignored
+cargo test -p multicad-model --test integration -- --ignored render_handoff::
 ```
 
 Set `MULTICAD_BLENDER` when Blender is not on `PATH`, and

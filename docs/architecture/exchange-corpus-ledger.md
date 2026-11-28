@@ -28,10 +28,10 @@ A **pass** means that every check below succeeded. **Unsupported** means that th
 
 | Command | Scope | Artifact | Time (debug build, shared host) |
 | --- | --- | --- | --- |
-| `cargo test --locked -p multicad-app --test exchange_corpus` | Pinned ledger with the source compared against the historical OpenCascade readings, manifest and provenance checks, and the real executable over MCP for six fixtures | `target/cargo/tmp/exchange-corpus-ledger.json`. Set `MULTICAD_CORPUS_LEDGER` to write the committed JSON. | 9 s alone; up to 93 s under parallel load |
-| `cargo test --locked -p multicad-app --test exchange_robustness` | Malformed, oversized, exhausting, healing, cancellation and damaged-project controls | `target/cargo/tmp/exchange-robustness-{malformed,healing,exhaustion}.json` | 13 s |
+| `cargo test --locked -p multicad-app --test integration exchange_corpus::` | Pinned ledger with the source compared against the historical OpenCascade readings, manifest and provenance checks, and the real executable over MCP for six fixtures | `target/cargo/tmp/exchange-corpus-ledger.json`. Set `MULTICAD_CORPUS_LEDGER` to write the committed JSON. | 9 s alone; up to 93 s under parallel load |
+| `cargo test --locked -p multicad-app --test integration exchange_robustness::` | Malformed, oversized, exhausting, healing, cancellation and damaged-project controls | `target/cargo/tmp/exchange-robustness-{malformed,healing,exhaustion}.json` | 13 s |
 | `cargo test --locked -p multicad-app --bin multicad exchange_recovery` | Recovery copies and pinned library definitions | — | 0.2 s |
-| `cargo test --locked -p multicad-app --test exchange_corpus -- --ignored kicad_library_sweep --nocapture` | Aggregate sweep over the whole KiCad library | `target/cargo/tmp/kicad-sweep.json` | 29.6 min wall (11.4 min CPU) under load |
+| `cargo test --locked -p multicad-app --test integration -- --ignored exchange_corpus::kicad_library_sweep --nocapture` | Aggregate sweep over the whole KiCad library | `target/cargo/tmp/kicad-sweep.json` | 29.6 min wall (11.4 min CPU) under load |
 | `node tools/verify-rust-runtime.mjs target/cargo/release/multicad` | Runtime contract of the compiled release executable | JSON report on stdout | < 1 s |
 
 ## Checks and tolerances

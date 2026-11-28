@@ -126,16 +126,20 @@ jobs:
         run: "cargo nextest run -p multicad-app --locked --no-fail-fast --bin multicad files::"
       - name: Project container codec and recovery identity
         if: matrix.group == 'files'
-        run: cargo nextest run -p multicad-core --locked --no-fail-fast --test project_file
+        run: >-
+          cargo nextest run -p multicad-core --locked --no-fail-fast
+          -E 'binary(integration) and test(/^project_file::/)'
       - name: Cancellation, runtime supersession and incremental status
         if: matrix.group == 'files'
-        run: cargo nextest run -p multicad-app --locked --no-fail-fast --test release_hardening
+        run: >-
+          cargo nextest run -p multicad-app --locked --no-fail-fast
+          -E 'binary(integration) and test(/^release_hardening::/)'
       - name: Model runtime and geometry worker cancellation
         if: matrix.group == 'kernel'
         run: >-
-          cargo nextest run --locked --no-fail-fast
-          -p multicad-model --test runtime --test drawing_concurrency
-          -p multicad-kernel --test worker --test advanced_concurrency
+          cargo nextest run --locked --no-fail-fast -p multicad-model -p multicad-kernel
+          -E 'binary(integration) and ((package(multicad-model) and test(/^(runtime|drawing_concurrency)::/))
+          or (package(multicad-kernel) and test(/^(worker|advanced_concurrency)::/)))'
       - name: Geometry validity (native kernel)
         if: matrix.group == 'kernel'
         run: cargo nextest run -p multicad-kernel --locked --no-fail-fast
@@ -143,14 +147,12 @@ jobs:
         if: matrix.group == 'files'
         run: >-
           cargo nextest run -p multicad-model --locked --no-fail-fast
-          --test drawing_exports --test mesh_exports --test export_sets
-          --test assembly_exports --test sheet_dxf --test planar_dxf
-          --test render_handoff
+          -E 'binary(integration) and test(/^(drawing_exports|mesh_exports|export_sets|assembly_exports|sheet_dxf|planar_dxf|render_handoff)::/)'
       - name: Acceptance scenarios (makerspace, cabinetry/table, tool case, control desk)
         if: matrix.group == 'files'
         run: >-
           cargo nextest run -p multicad-app --locked --no-fail-fast
-          --test makerspace --test cabinetry_table --test tool_case --test control_desk
+          -E 'binary(integration) and test(/^(makerspace|cabinetry_table|tool_case|control_desk)::/)'
       - name: UI workflow state and MCP tools
         if: matrix.group == 'interface'
         run: cargo nextest run --locked --no-fail-fast -p multicad-ui -p multicad-mcp
@@ -158,7 +160,7 @@ jobs:
         if: matrix.group == 'interface'
         run: >-
           cargo nextest run -p multicad-app --locked --no-fail-fast
-          --test mcp --test cli --test shared_workflow
+          -E 'binary(shared_workflow) or (binary(integration) and test(/^(mcp|cli)::/))'
       - name: Complete workspace tests
         if: ${{ matrix.group == 'files' && (!inputs.packaging_runs_full_workspace) }}
         run: cargo nextest run --workspace --locked --no-fail-fast

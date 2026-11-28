@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { githubRepositoryUrl, requirePublicationEnvironment, requireVersion } from './release-policy.mjs';
-import {archivePartitions,archiveRunArguments,archiveTargetDirectory,prepareArchiveRun,exampleGeneratorFilter,nextestVersion,packageTestArguments,partitionArchiveArguments,partitionArchiveName,partitionBinaries,testPartitions,workspaceDocTestArguments,workspaceListArguments,workspaceTestArguments} from './native-test-shard.mjs';
+import {archiveName,archiveRunArguments,archiveTargetDirectory,archiveWorkspace,prepareArchiveRun,exampleGeneratorFilter,nextestVersion,packageTestArguments,partitionArgument,testPartitions,workspaceArchiveArguments,workspaceDocTestArguments,workspaceTestArguments} from './native-test-shard.mjs';
 
 const require = createRequire(import.meta.url);
 const config = require('../release.config.cjs');
@@ -101,7 +101,9 @@ test('native regression suites are read-only and stay runnable by hand',()=>{
   assert.doesNotMatch(regression,/secrets\.|: *write|npm publish|semantic-release|git push|git tag/);
   assert.match(regression,/^ {2}workflow_dispatch:$/m);
   for(const os of ['ubuntu-24\\.04','macos-15','windows-2025'])assert.match(regression,new RegExp(`- os: ${os}\\n`));
-  for(const suite of ['--bin multicad files::','--test release_hardening','--test project_file','--test drawing_exports','--test control_desk','cargo nextest run --workspace --locked --no-fail-fast'])assert(regression.includes(suite),suite);
+  // Named suites are modules of each crate's merged integration binary.
+  for(const suite of ['--bin multicad files::','test(/^release_hardening::/)','test(/^project_file::/)','drawing_exports|','|control_desk)::/)','cargo nextest run --workspace --locked --no-fail-fast'])assert(regression.includes(suite),suite);
+  assert.doesNotMatch(regression,/--test (release_hardening|project_file|runtime|worker|drawing_exports|makerspace|mcp|cli)\b/);
   assert.doesNotMatch(regression,/cargo test /);
   for(const os of ['ubuntu-24\\.04','macos-15','windows-2025'])for(const group of ['kernel','files','interface'])assert.match(regression,new RegExp(`- os: ${os}\\n.*\\n {12}group: ${group}\\n`),`${os} ${group}`);
   // The partitioned complete-workspace archive runs every test these named
@@ -156,28 +158,16 @@ test('every platform compiles the workspace tests once and its archive runs all 
   assert.deepEqual(workspaceTestArguments('generators'),[...base,'-E',`test(${exampleGeneratorFilter})`]);
   assert.deepEqual(workspaceTestArguments('remaining'),[...base,'-E',`not test(${exampleGeneratorFilter})`]);
   assert.throws(()=>workspaceTestArguments('typo'));
-  assert.deepEqual(workspaceListArguments(),['nextest','list','--workspace','--cargo-profile','ci','--locked','--message-format','json']);
-  assert.deepEqual(partitionArchiveArguments(['a::x','b::y'],'p.tar.zst'),['nextest','archive','--workspace','--cargo-profile','ci','--locked','-E','binary_id(=a::x) | binary_id(=b::y)','--archive-file','p.tar.zst']);
-  assert.throws(()=>partitionArchiveArguments([],'p.tar.zst'));
-  assert.deepEqual(archiveRunArguments('p.tar.zst'),['nextest','run','--archive-file','p.tar.zst','--workspace-remap','.','--extract-to','.','--extract-overwrite','--no-fail-fast']);
+  // One archive holds every workspace test binary; each runner runs one
+  // count partition of it, so the runners together run every test once.
+  assert.deepEqual(workspaceArchiveArguments('a.tar.zst'),['nextest','archive','--workspace','--cargo-profile','ci','--locked','--archive-file','a.tar.zst']);
+  assert.equal(archiveName,'nextest.tar.zst');
   assert(Number.isInteger(testPartitions)&&testPartitions>1);
-  for(let k=1;k<=testPartitions;k++)assert.equal(partitionArchiveName(k),`nextest-${k}.tar.zst`);
-  for(const bad of [0,testPartitions+1,1.5])assert.throws(()=>partitionArchiveName(bad));
-  // Every listed binary lands in exactly one partition, whatever the weights
-  // say; weights only balance runtime, and the split is deterministic.
-  const suites={};
-  for(let i=0;i<37;i++)suites[`crate-${i%5}::bin_${i}`]={testcases:Object.fromEntries(Array.from({length:i%7},(_,t)=>[`t${t}`,{}]))};
-  const ids=Object.keys(suites).sort();
-  for(const weights of [{},{'crate-0::bin_0':10000},{'crate-1::bin_1':0.5,missing:99}]){
-    const bins=partitionBinaries(suites,weights);
-    assert.equal(bins.length,testPartitions);
-    const assigned=bins.flatMap(b=>b.binaries);
-    assert.deepEqual([...assigned].sort(),ids);
-    assert.equal(new Set(assigned).size,ids.length);
-    assert.deepEqual(partitionBinaries(suites,weights),bins);
+  for(let k=1;k<=testPartitions;k++){
+    assert.equal(partitionArgument(k),`count:${k}/${testPartitions}`);
+    assert.deepEqual(archiveRunArguments('a.tar.zst',k),['nextest','run','--archive-file','a.tar.zst','--workspace-remap','.','--extract-to','.','--extract-overwrite','--no-fail-fast','--partition',`count:${k}/${testPartitions}`]);
   }
-  const heavy=partitionBinaries(suites,{'crate-0::bin_0':10000});
-  assert(heavy.some(b=>b.binaries.length===1&&b.binaries[0]==='crate-0::bin_0'),'the heaviest binary gets its own runner');
+  for(const bad of [0,testPartitions+1,1.5,undefined,Number.NaN])assert.throws(()=>archiveRunArguments('a.tar.zst',bad),/Invalid test partition/);
   // Local packaging tests first; the CI package job leaves that to the
   // archive runs of the same commit.
   assert.deepEqual(packageTestArguments('full'),base);
@@ -205,26 +195,48 @@ test('every platform compiles the workspace tests once and its archive runs all 
   try{
     for(const wrong of [undefined,'target/cargo']){
       if(wrong===undefined)delete process.env.CARGO_TARGET_DIR;else process.env.CARGO_TARGET_DIR=wrong;
-      assert.throws(()=>archivePartitions('unused'),/CARGO_TARGET_DIR=/);
+      assert.throws(()=>archiveWorkspace('unused'),/CARGO_TARGET_DIR=/);
     }
   }finally{if(saved===undefined)delete process.env.CARGO_TARGET_DIR;else process.env.CARGO_TARGET_DIR=saved;}
   assert(archive.includes('run: cargo test --workspace --doc --profile ci --locked'));
   assert(archive.includes('run: node tools/release-budgets.mjs --profile ci --repeat 1'));
-  for(let k=1;k<=testPartitions;k++){
-    assert(archive.includes(`name: nextest-\${{ matrix.target }}-${k}-\${{ github.sha }}\n          path: nextest/nextest-${k}.tar.zst\n`),`upload ${k}`);
-  }
-  assert.equal(archive.match(/path: nextest\/nextest-\d+\.tar\.zst/g)?.length,testPartitions);
+  assert(archive.includes('name: nextest-${{ matrix.target }}-${{ github.sha }}\n          path: nextest/nextest.tar.zst\n'));
+  assert.equal(archive.match(/path: nextest\/[^\n]*\.tar\.zst/g)?.length,1);
   assert.match(test,/needs: test_archive\n/);
   assert(test.includes(`partition: [${Array.from({length:testPartitions},(_,i)=>i+1).join(', ')}]`));
-  assert(test.includes('name: nextest-${{ matrix.target }}-${{ matrix.partition }}-${{ github.sha }}'));
-  assert(test.includes('run: node tools/native-test-shard.mjs shard "nextest-${{ matrix.partition }}.tar.zst"'));
+  assert(test.includes('name: nextest-${{ matrix.target }}-${{ github.sha }}\n'));
+  assert(test.includes('run: node tools/native-test-shard.mjs shard nextest.tar.zst ${{ matrix.partition }}'));
   assert.doesNotMatch(pack,/nextest/);
   // Packaging runs `tar`; Git Bash's GNU tar misreads Windows drive paths.
   assert.doesNotMatch(pack,/shell: bash/);
   assert.match(release,/needs: \[metadata, quality, package, test, owned-kernel\]/);
-  const weights=JSON.parse(readFileSync(new URL('./test-weights.json',import.meta.url),'utf8'));
-  assert.match(weights.source,/never skips a test/);
-  for(const [id,seconds] of Object.entries(weights.seconds))assert(/^[a-z0-9-]+(::\S+)?$/.test(id)&&Number.isFinite(seconds)&&seconds>=0,id);
+});
+
+test('each crate links its integration tests into one test binary',()=>{
+  // One executable per test file made CI link about 660 test binaries; each
+  // crate now declares its test files as modules of tests/main.rs. A file
+  // whose helpers load further modules or crate sources may stay a [[test]]
+  // target of its own, and every test binary checks that no file is left out.
+  const crates=new URL('../crates/',import.meta.url);
+  let checked=0;
+  for(const crate of readdirSync(crates)){
+    const tests=new URL(`${crate}/tests/`,crates);
+    if(!existsSync(tests)||!readdirSync(tests).some(f=>f.endsWith('.rs')))continue;
+    const manifest=readFileSync(new URL(`${crate}/Cargo.toml`,crates),'utf8');
+    assert.match(manifest,/^autotests = false$/m,crate);
+    assert.match(manifest,/\[\[test\]\]\nname = "integration"\npath = "tests\/main\.rs"\n/,crate);
+    const main=readFileSync(new URL('main.rs',tests),'utf8');
+    assert.match(main,/fn every_test_file_is_built\(\)/,crate);
+    const separate=[...manifest.matchAll(/^path = "tests\/([a-z0-9_]+)\.rs"$/gm)].map(m=>m[1]).filter(n=>n!=='main');
+    const modules=new Set([...main.matchAll(/^mod ([a-z0-9_]+);$/gm)].map(m=>m[1]));
+    for(const file of readdirSync(tests).filter(f=>f.endsWith('.rs')&&f!=='main.rs')){
+      const stem=file.slice(0,-3);
+      assert(modules.has(stem)!==separate.includes(stem),`${crate}/tests/${file}: a module of main.rs or a [[test]] target, not both`);
+    }
+    assert(separate.length<=modules.size,`${crate}: most test files share the integration binary`);
+    checked++;
+  }
+  assert(checked>=8,`checked ${checked} crates`);
 });
 
 test('hosted release notes stay below GitHub\'s body limit and link the full change list',async()=>{
