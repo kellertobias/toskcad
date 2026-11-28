@@ -689,7 +689,21 @@ fn reference_up(axis: [f64; 3], reference: Option<[f64; 3]>) -> [f64; 3] {
 pub fn member_frame(axis: [f64; 3], reference: Option<[f64; 3]>, rotation_rad: f64) -> MemberFrame {
     let y0 = reference_up(axis, reference);
     let x0 = cross(y0, axis);
-    let (s, c) = rotation_rad.portable_sin_cos();
+    // Whole quarter turns keep the section axes exact: a rounding residue
+    // of cos(90°) would tilt them off the frame's own axes, which exact
+    // proofs against the turned member then refuse.
+    let quarters = rotation_rad / std::f64::consts::FRAC_PI_2;
+    let whole = quarters.round();
+    let (s, c) = if (quarters - whole).abs() <= 1e-12 {
+        match whole.rem_euclid(4.) as u8 {
+            0 => (0., 1.),
+            1 => (1., 0.),
+            2 => (0., -1.),
+            _ => (-1., 0.),
+        }
+    } else {
+        rotation_rad.portable_sin_cos()
+    };
     MemberFrame {
         axis,
         x: add(scale(x0, c), scale(y0, s)),
@@ -856,6 +870,25 @@ mod tests {
         );
         near(f.x[1], -1.);
         near(f.y[2], -1.);
+    }
+    #[test]
+    fn quarter_turns_keep_the_section_axes_exact() {
+        // CAD-450: exact proofs against a rolled member need its axes
+        // without the rounding residue of cos(90°).
+        for (degrees, x, y) in [
+            (90., [0., 0., 1.], [0., -1., 0.]),
+            (180., [0., -1., 0.], [0., 0., -1.]),
+            (270., [0., 0., -1.], [0., 1., 0.]),
+            (-90., [0., 0., -1.], [0., 1., 0.]),
+            (360., [0., 1., 0.], [0., 0., 1.]),
+        ] {
+            let f = member_frame([1., 0., 0.], None, f64::to_radians(degrees));
+            assert_eq!((f.x, f.y), (x, y), "{degrees}°");
+        }
+        // Other turns keep their trigonometry.
+        let f = member_frame([1., 0., 0.], None, f64::to_radians(30.));
+        near(f.x[1], 3f64.sqrt() / 2.);
+        near(f.x[2], 0.5);
     }
     #[test]
     fn section_areas_match_their_outlines() {
