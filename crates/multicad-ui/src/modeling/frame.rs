@@ -867,6 +867,8 @@ impl FramePanel {
             Some(ConnectionKind::Miter) => "M".to_owned(),
             Some(ConnectionKind::Butt) => "B→".to_owned(),
             Some(ConnectionKind::Cope) => "C".to_owned(),
+            Some(ConnectionKind::Overlap) => "O".to_owned(),
+            Some(ConnectionKind::Notch) => "N".to_owned(),
             None => "–".to_owned(),
         };
         if joint.overridden {
@@ -1774,11 +1776,13 @@ impl FramePanel {
                     (Some(ConnectionKind::Miter), "Mitre"),
                     (Some(ConnectionKind::Butt), "Butt"),
                     (Some(ConnectionKind::Cope), "Cope"),
+                    (Some(ConnectionKind::Overlap), "Overlap"),
+                    (Some(ConnectionKind::Notch), "Notch"),
                 ] {
                     if ui.selectable_label(joint.kind == kind, label).clicked() {
                         picked = true;
                         joint.kind = kind;
-                        if kind == Some(ConnectionKind::Miter) {
+                        if matches!(kind, Some(ConnectionKind::Miter | ConnectionKind::Overlap)) {
                             joint.through = None;
                         }
                     }

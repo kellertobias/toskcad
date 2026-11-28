@@ -1198,6 +1198,11 @@ pub fn frame_pairs(
         let kind_override = joint.and_then(|j| j.kind);
         let mut through = through;
         if let Some(order) = joint.and_then(|j| j.order.as_ref()) {
+            if kind_override.is_some_and(ConnectionKind::is_extended) {
+                return Err(invalid(
+                    "Overlaps and notches join two member ends; they cannot be combined with a member order",
+                ));
+            }
             if joint.is_some_and(|j| j.through.is_some() || j.corner.is_some()) {
                 return Err(invalid(
                     "A member order cannot be combined with a through member or a corner construction; choose one",
@@ -1278,6 +1283,45 @@ pub fn frame_pairs(
             return Err(invalid(
                 "A mitre has no through member; choose butt or cope, or clear the through member",
             ));
+        }
+        if let Some(kind @ (ConnectionKind::Overlap | ConnectionKind::Notch)) = kind_override {
+            let label = if kind == ConnectionKind::Overlap {
+                "An overlap"
+            } else {
+                "A notch"
+            };
+            if ends.len() != 2 || station.is_some() {
+                return Err(invalid(format!(
+                    "{label} joins two member ends at a corner; this node has {} members meeting",
+                    incident.len()
+                )));
+            }
+            let [a, b] = [ends[0], ends[1]];
+            let members = match (kind, through) {
+                (ConnectionKind::Overlap, Some(_)) => {
+                    return Err(invalid(
+                        "An overlap has no through member; clear the through member",
+                    ));
+                }
+                // The notched member runs on: the through member when one
+                // is chosen, else the one that can take the notch.
+                (ConnectionKind::Notch, Some(t)) => [t, if t == a { b } else { a }],
+                (ConnectionKind::Notch, None)
+                    if resolve_connection(kind, resolved(a)?, resolved(b)?, gap_mm).is_err()
+                        && resolve_connection(kind, resolved(b)?, resolved(a)?, gap_mm).is_ok() =>
+                {
+                    [b, a]
+                }
+                _ => [a, b],
+            };
+            out.push(FramePair {
+                node: node.id,
+                kind,
+                members,
+                gap_mm,
+                cuts: PairCuts::Both,
+            });
+            continue;
         }
         let through = match through {
             Some(t) => Some(t),

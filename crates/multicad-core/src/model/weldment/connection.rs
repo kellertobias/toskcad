@@ -29,6 +29,15 @@ pub enum ConnectionKind {
     /// The first member (branch) is fitted to the actual outside of the
     /// second (receiving) member, plus the gap.
     Cope,
+    /// Both members end at the joint, square, and run on past each other
+    /// to cover the partner's far side, side by side (flats, angles, bolted
+    /// frames). Nothing is cut away; the members must not intersect.
+    Overlap,
+    /// The first member, an angle or channel, runs on to cover the second;
+    /// its leg (or flanges) square to the second is removed over the
+    /// second's width so only the outside leg (or web) runs on. The second
+    /// ends square on the inside face of that leg.
+    Notch,
 }
 impl ConnectionKind {
     pub fn label(self) -> &'static str {
@@ -36,9 +45,19 @@ impl ConnectionKind {
             Self::Miter => "miter",
             Self::Butt => "butt",
             Self::Cope => "cope",
+            Self::Overlap => "overlap",
+            Self::Notch => "notch",
         }
     }
+    /// Kinds added after the first weldment connection file format; files
+    /// using them require [`JOINT_KINDS_CAPABILITY`].
+    pub fn is_extended(self) -> bool {
+        matches!(self, Self::Overlap | Self::Notch)
+    }
 }
+/// Required by files whose connections or frame joints use the joint kinds
+/// added by CAD-444 (overlap, notch).
+pub const JOINT_KINDS_CAPABILITY: &str = "weldment.joint_kinds.1";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectionDefinition {
@@ -163,6 +182,16 @@ pub enum EndCut {
         grow_mm: f64,
         point: [f64; 3],
         normal: [f64; 3],
+    },
+    /// A notched end: cut square on the plane through `point` (keep the
+    /// side `normal` points to, into the member), and remove the material
+    /// between that end and `corner` along `normal` that lies beyond
+    /// `corner` along `across`: the leg square to `across`.
+    Notch {
+        point: [f64; 3],
+        normal: [f64; 3],
+        corner: [f64; 3],
+        across: [f64; 3],
     },
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -509,7 +538,151 @@ pub fn resolve_connection(
                 ],
             })
         }
+        ConnectionKind::Overlap => overlap(a, b, p, gap_mm),
+        ConnectionKind::Notch => notch(a, b, p, gap_mm),
     }
+}
+
+/// Both member ends at the joint, with axes square to each other: the unit
+/// directions from the joint into each member.
+fn square_corner(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    what: &str,
+) -> Result<(MemberEnd, MemberEnd, [f64; 3], [f64; 3]), DocumentError> {
+    let (ea, eb) = (at_end(a, p, "first")?, at_end(b, p, "second")?);
+    let (ua, ub) = (away(a, ea), away(b, eb));
+    if dot(ua, ub).abs() > 1e-9 {
+        let angle = angle_between(ua, ub);
+        return Err(invalid(format!(
+            "{what} needs the members square to each other; they meet at {angle:.1}°"
+        )));
+    }
+    Ok((ea, eb, ua, ub))
+}
+
+/// An overlap: each member runs on, square, to the far side of the other.
+/// The members sit side by side across the plane of the corner, so they
+/// must not share any of their extent along its normal.
+fn overlap(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    gap_mm: f64,
+) -> Result<ResolvedConnection, DocumentError> {
+    if gap_mm != 0. {
+        return Err(invalid(
+            "An overlap has no weld gap: the members lie side by side; set the gap to 0 mm",
+        ));
+    }
+    let (ea, eb, ua, ub) = square_corner(a, b, p, "An overlap")?;
+    let n = unit(cross(ua, ub)).ok_or_else(|| invalid("Degenerate overlap"))?;
+    let span = |m: &ResolvedMember| (-extent(m, p, scale(n, -1.)), extent(m, p, n));
+    let ((a0, a1), (b0, b1)) = (span(a), span(b));
+    let shared = a1.min(b1) - a0.max(b0);
+    if shared > PATH_TOLERANCE_MM {
+        return Err(invalid(format!(
+            "Overlapping members must lie side by side, but they share {shared:.3} mm across the corner; offset one by the other's thickness along the plane normal, or use a butt or mitre joint"
+        )));
+    }
+    let cover = |end, u: [f64; 3], partner: &ResolvedMember| EndTreatment {
+        end,
+        kind: ConnectionKind::Overlap,
+        cut: EndCut::Plane {
+            point: sub(p, scale(u, extent(partner, p, scale(u, -1.)))),
+            normal: u,
+        },
+        angle_deg: 0.,
+        terminates: true,
+    };
+    Ok(ResolvedConnection {
+        kind: ConnectionKind::Overlap,
+        point: p,
+        angle_deg: 90.,
+        gap_mm,
+        treatments: [Some(cover(ea, ua, b)), Some(cover(eb, ub, a))],
+    })
+}
+
+/// The inside face of a notched member's outside leg: the wall of the
+/// angle or channel at its section's low side along `direction` (a section
+/// axis), as (section coordinates of a point on the face, wall thickness).
+fn notch_wall(m: &ResolvedMember, direction: [f64; 3]) -> Result<[f64; 2], DocumentError> {
+    use crate::materials::ProfileShape;
+    let shape = m.section.shape;
+    if m.section.is_sketch() || !matches!(shape, ProfileShape::Angle | ProfileShape::Channel) {
+        return Err(invalid(
+            "Notches are cut into angle and channel members; use a butt or mitre joint for other sections",
+        ));
+    }
+    let (dx, dy) = (dot(direction, m.frame.x), dot(direction, m.frame.y));
+    let square = 1. - 1e-9;
+    let wall = |t: Option<f64>| t.filter(|t| *t > 0.);
+    let face = match shape {
+        ProfileShape::Angle if dx >= square => wall(m.section.wall_mm).map(|t| [t, 0.]),
+        ProfileShape::Angle if dy >= square => wall(m.section.wall_mm).map(|t| [0., t]),
+        ProfileShape::Channel if dx >= square => wall(m.section.web_mm).map(|t| [t, 0.]),
+        _ => None,
+    };
+    face.ok_or_else(|| {
+        invalid(if shape == ProfileShape::Channel {
+            "A notched channel needs its web on the outside of the corner, facing away from the other member; roll the channel or swap the members"
+        } else {
+            "A notched angle needs one leg on the outside of the corner, facing away from the other member; roll the angle or swap the members"
+        })
+    })
+}
+
+/// A notch at an L corner: the first member (angle or channel) runs on to
+/// the second's far side with its outside leg; its other leg is removed
+/// over the second's width plus the gap. The second ends square on the
+/// inside face of that leg, the gap short of it.
+fn notch(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    gap_mm: f64,
+) -> Result<ResolvedConnection, DocumentError> {
+    let (ea, eb, ua, ub) = square_corner(a, b, p, "A notch")?;
+    let face = notch_wall(a, ub)?;
+    // Where the inside face of the outside leg lies, along `ub` from `p`.
+    let inside = dot(sub(a.point(face, a.axial(p)), p), ub);
+    let far = extent(b, p, ua) + gap_mm;
+    let corner = add(add(p, scale(ua, far)), scale(ub, inside));
+    if inside + gap_mm >= extent(a, p, ub) - PATH_TOLERANCE_MM {
+        return Err(invalid("The notched member has no leg to remove"));
+    }
+    Ok(ResolvedConnection {
+        kind: ConnectionKind::Notch,
+        point: p,
+        angle_deg: 90.,
+        gap_mm,
+        treatments: [
+            Some(EndTreatment {
+                end: ea,
+                kind: ConnectionKind::Notch,
+                cut: EndCut::Notch {
+                    point: sub(p, scale(ua, extent(b, p, scale(ua, -1.)))),
+                    normal: ua,
+                    corner,
+                    across: ub,
+                },
+                angle_deg: 0.,
+                terminates: false,
+            }),
+            Some(EndTreatment {
+                end: eb,
+                kind: ConnectionKind::Notch,
+                cut: EndCut::Plane {
+                    point: add(p, scale(ub, inside + gap_mm)),
+                    normal: ub,
+                },
+                angle_deg: 0.,
+                terminates: true,
+            }),
+        ],
+    })
 }
 
 /// A round branch coped onto a round receiver that ends at the joint (an L

@@ -61,6 +61,13 @@ pub enum JointKindArg {
     Miter,
     Butt,
     Cope,
+    /// Two square ends run past each other to the partner's far side,
+    /// side by side (no weld gap).
+    Overlap,
+    /// An angle or channel runs on with its outside leg (or web); its other
+    /// leg is removed over the partner's width and the partner ends on the
+    /// inside of that leg. `through` names the notched member.
+    Notch,
 }
 impl From<JointKindArg> for ConnectionKind {
     fn from(k: JointKindArg) -> Self {
@@ -68,6 +75,8 @@ impl From<JointKindArg> for ConnectionKind {
             JointKindArg::Miter => Self::Miter,
             JointKindArg::Butt => Self::Butt,
             JointKindArg::Cope => Self::Cope,
+            JointKindArg::Overlap => Self::Overlap,
+            JointKindArg::Notch => Self::Notch,
         }
     }
 }

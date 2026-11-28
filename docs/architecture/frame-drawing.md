@@ -299,9 +299,9 @@ same tool:
 | --- | --- | --- | --- |
 | **Mitre** | 2 ends | both on the bisector plane | yes, mirrored sections only |
 | **Butt, A through** / **B through** | 2 ends or end + station | the terminating member square (or angled, later) to the through member's face; the through member's end covers it | square, rectangular through only |
-| **Overlap** | 2 ends | none; members run past each other by their section size, side by side (flats, angles, bolted frames) | no |
+| **Overlap** | 2 ends | none; members run past each other by their section size, side by side (flats, angles, bolted frames) | yes (CAD-444) |
 | **Cope / saddle** | branch end + through | branch fitted to the through member's actual outside (fish-mouth for round) | yes |
-| **Notch** | angle or channel end | one leg removed over the partner's width so the other leg runs on (bent-angle corner) | no |
+| **Notch** | angle or channel end | one leg removed over the partner's width so the other leg runs on (bent-angle corner) | yes (CAD-444) |
 | **Tab and slot** | 2 | a tab on the branch end, a matching slot through the receiving wall (tube-laser style) | no |
 | **Gusset** | any, added to a joint | a plate Part from sheet stock, triangle with legs along both members, optional chamfer | no |
 | **End cap** | 1 end | a plate Part closing an open tube end | no |
@@ -338,6 +338,25 @@ cycle the entries and the highlighted one previews in the viewport, Enter
 applies it as one transaction, Esc restores the previous joint. Choosing a
 joint kind or through member in the joint editor replaces the corner
 construction. MCP `edit_frame` takes the same `corner` in `set_joint`.
+
+**As built (CAD-444, overlap and notch).**
+- Both are chosen in the joint editor ("Overlap", "Notch"; badges `O`, `N`)
+  or with MCP `set_joint` `kind`, and as stored `weldment.connection`
+  kinds. Neither is automatic. Files using them require
+  `weldment.joint_kinds.1`.
+- Both join exactly two member ends at a corner whose axes are square to
+  each other; other nodes are refused with the reason.
+- **Overlap:** each member ends square on the far side of the other. The
+  members must share none of their extent along the corner's normal
+  (offset one by the other's thickness); intersecting members are
+  refused, and so is a weld gap.
+- **Notch:** the notched member (an angle with a leg, or a channel with
+  its web, on the outside of the corner) runs on, square, to the partner's
+  far side. Its other leg (the channel's flanges) is removed over the
+  partner's width plus the gap. The partner ends square on the inside face
+  of the leg that runs on, the gap short of it. The through member names
+  the notched member; otherwise the member that can take the notch is
+  notched. Tubes, bars, T and I/H sections are refused.
 
 ### 5.2 Gap and weld preparation
 

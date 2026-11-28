@@ -342,3 +342,88 @@ fn mcp_shows_and_changes_the_fasteners_of_a_line_8_frame() {
         "{error}"
     );
 }
+
+/// CAD-444: MCP sets the new joint kinds through the same `set_joint`
+/// transaction as the Frame tool, and the cut list reports the treatment.
+#[test]
+fn mcp_notches_an_angle_corner_and_reads_the_treatment_in_the_cut_list() {
+    let mut session =
+        multicad_core::commands::Session::new(Document::new("MCP notch").unwrap()).unwrap();
+    let steel = multicad_core::document::Entity::new(
+        "S235 steel",
+        multicad_core::document::EntityData::Material {
+            density_kg_m3: Some(7850.),
+            color_rgba: [120, 124, 130, 255],
+            section_hatch: None,
+        },
+    );
+    let material = steel.id.to_string();
+    let prepared = session
+        .prepare(multicad_core::commands::Request {
+            expected_revision: 0,
+            actor: Actor::local(Channel::Ui),
+            label: "Add steel".into(),
+            edits: vec![multicad_core::document::Mutation::Insert(steel)],
+        })
+        .unwrap();
+    session.commit(prepared).unwrap();
+    let host = Headless::with_geometry_backend(
+        Workspace::new(session.document().clone()).unwrap(),
+        None,
+        false,
+        multicad_model::GeometryBackend::Rust,
+    );
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let angle = run(
+        "create_profile_stock",
+        json!({ "expected_revision": 0, "name": "L 40×40×4", "material": material,
+        "shape": "angle", "width_mm": 40, "height_mm": 40, "wall_mm": 4 }),
+    )
+    .unwrap();
+    let frame = run(
+        "create_frame",
+        json!({ "expected_revision": angle["revision"], "name": "Corner", "stock": angle["stock"],
+        "start": { "u": mm(0.), "v": mm(0.) },
+        "segments": [
+            { "length": mm(500.), "angle_deg": 0 },
+            { "length": mm(300.), "angle_deg": 90 },
+        ],
+        "name_prefix": "Rail" }),
+    )
+    .unwrap();
+    let corner = frame["frame_members"][1]["start"].clone();
+    let notched = run(
+        "edit_frame",
+        json!({ "expected_revision": frame["revision"], "frame": frame["frame"],
+        "operations": [{ "op": "set_joint", "node": corner, "kind": "notch" }] }),
+    )
+    .unwrap();
+    let joint = notched["joints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["node"] == corner)
+        .unwrap();
+    assert_eq!(joint["kind"], "notch");
+    let list = run("weldment_cut_list", json!({})).unwrap();
+    let area = 40. * 4. + 36. * 4.;
+    let rail = member(&list, "Rail 1");
+    assert_eq!(rail["end"]["treatment"], "notch");
+    near(&rail["length_mm"], 520.);
+    near(&rail["volume_mm3"], area * 520. - 36. * 4. * 40.);
+    let other = member(&list, "Rail 2");
+    assert_eq!(other["start"]["treatment"], "notch");
+    near(&other["length_mm"], 316.);
+    near(&other["volume_mm3"], area * 316.);
+
+    // An overlap of the two centred angles intersects: refused, unchanged.
+    let before = host.document();
+    let e = run(
+        "edit_frame",
+        json!({ "expected_revision": notched["revision"], "frame": frame["frame"],
+        "operations": [{ "op": "set_joint", "node": corner, "kind": "overlap" }] }),
+    )
+    .unwrap_err();
+    assert!(e.message.contains("side by side"), "{}", e.message);
+    assert_eq!(host.document(), before);
+}

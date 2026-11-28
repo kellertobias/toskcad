@@ -434,7 +434,7 @@ fn frame_joints(
             Some(i) => {
                 let reach = |j: &Joint| match j.treatment.cut {
                     model::EndCut::Plane { point, .. } => Some(member.axial(point)),
-                    model::EndCut::Cope { .. } => None,
+                    model::EndCut::Cope { .. } | model::EndCut::Notch { .. } => None,
                 };
                 let longer = match (reach(&out[i]), reach(&joint), treatment.end) {
                     (Some(old), Some(new), model::MemberEnd::End) => new > old,
@@ -442,7 +442,7 @@ fn frame_joints(
                     _ => {
                         return Err(error(
                             Some(frame),
-                            "Two frame joints cope the same member end; choose which member runs through",
+                            "Two frame joints cope or notch the same member end; choose which member runs through",
                         ));
                     }
                 };
@@ -519,6 +519,56 @@ fn cut_plane(
         })
         .collect();
     let displacement = normal.map(|n| -n * size);
+    let tool = if solid.uses_rust_geometry() {
+        Solid::rust_extrude_linear_named(&profile, displacement, 0., owner, &origins, policy)
+    } else {
+        Solid::extrude_curved_profile_vector_named(&profile, displacement, owner, &origins, policy)
+    }
+    .map_err(|e| error(Some(owner), e))?;
+    solid
+        .boolean(&tool, BooleanOperation::Subtract, policy)
+        .map_err(|e| error(Some(owner), e))
+}
+
+/// Remove the quarter-space behind `corner` along `normal` and beyond it
+/// along `across` (a notch): a box of edge `size` on that corner edge.
+#[allow(clippy::too_many_arguments)]
+fn cut_notch(
+    solid: Solid,
+    corner: [f64; 3],
+    normal: [f64; 3],
+    across: [f64; 3],
+    size: f64,
+    owner: EntityId,
+    role: &str,
+    policy: GeometryPolicy,
+) -> Result<Option<Solid>, ModelError> {
+    let along = normal.map(|c| -c);
+    let edge = [
+        along[1] * across[2] - along[2] * across[1],
+        along[2] * across[0] - along[0] * across[2],
+        along[0] * across[1] - along[1] * across[0],
+    ];
+    let profile = CurvedProfile {
+        frame: PlaneFrame {
+            origin: sub(corner, scale(edge, size)),
+            u: along,
+            v: across,
+        },
+        outer: [[0., 0.], [size, 0.], [size, size], [0., size]]
+            .iter()
+            .zip([[size, 0.], [size, size], [0., size], [0., 0.]])
+            .map(|(a, b)| CurvedEdge2d::Line { a: *a, b })
+            .collect(),
+        holes: vec![],
+    };
+    let origins: Vec<_> = (0..4)
+        .map(|i| Origin {
+            source: owner,
+            role: format!("{role}.side.{i}"),
+        })
+        .collect();
+    let displacement = scale(edge, 2. * size);
     let tool = if solid.uses_rust_geometry() {
         Solid::rust_extrude_linear_named(&profile, displacement, 0., owner, &origins, policy)
     } else {
@@ -928,6 +978,19 @@ fn rust_clipped_member(
     for joint in joints {
         let (point, normal) = match joint.treatment.cut {
             EndCut::Plane { point, normal } => (point, normal),
+            EndCut::Notch {
+                point,
+                normal,
+                corner,
+                across,
+            } => {
+                let role = format!("connection.{}.notch", joint.connection);
+                solid = cut_notch(solid, corner, normal, across, size, id, &role, policy)?
+                    .ok_or_else(|| {
+                        error(Some(joint.connection), "The notch removes the whole member")
+                    })?;
+                (point, normal)
+            }
             EndCut::Cope {
                 grow_mm,
                 point,
@@ -1033,6 +1096,25 @@ pub(crate) fn build(
         solid = match joint.treatment.cut {
             EndCut::Plane { point, normal } => {
                 cut_plane(solid, point, normal, size, id, &role, policy)?.ok_or_else(removed)?
+            }
+            EndCut::Notch {
+                point,
+                normal,
+                corner,
+                across,
+            } => {
+                let notched = cut_notch(
+                    solid,
+                    corner,
+                    normal,
+                    across,
+                    size,
+                    id,
+                    &format!("{role}.notch"),
+                    policy,
+                )?
+                .ok_or_else(removed)?;
+                cut_plane(notched, point, normal, size, id, &role, policy)?.ok_or_else(removed)?
             }
             EndCut::Cope {
                 grow_mm,

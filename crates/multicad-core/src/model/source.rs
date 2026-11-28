@@ -1037,6 +1037,20 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
         }
     }
     if saved_extension_matches(document, |type_id, data| {
+        let extended = |kind: Option<&serde_json::Value>| {
+            kind.and_then(serde_json::Value::as_str)
+                .is_some_and(|k| ["overlap", "notch"].contains(&k))
+        };
+        (type_id == super::CONNECTION_KIND && extended(data.get("kind")))
+            || (type_id == super::FRAME_KIND
+                && data
+                    .get("joints")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|joints| joints.iter().any(|j| extended(j.get("kind")))))
+    }) {
+        capabilities.insert(super::JOINT_KINDS_CAPABILITY.into());
+    }
+    if saved_extension_matches(document, |type_id, data| {
         type_id == super::PROFILE_CONNECTION_TYPE && data.pointer("/request/nut").is_some()
     }) {
         capabilities.insert(super::PROFILE_CONNECTION_NUT_CAPABILITY.into());

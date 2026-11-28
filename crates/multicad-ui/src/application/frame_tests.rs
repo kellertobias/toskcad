@@ -265,6 +265,40 @@ fn a_reopened_frame_shows_joint_badges_and_the_joint_editor_overrides_a_corner()
     assert_eq!(butts, 2, "both ends at the corner are butted");
 }
 
+/// CAD-444: the joint editor offers overlap and notch; a kind the corner's
+/// sections cannot take shows the red badge and the reason, and the stored
+/// override survives Apply only when it builds.
+#[test]
+fn the_joint_editor_offers_overlap_and_notch_and_names_why_tubes_refuse_them() {
+    let mut h = Harness::new(document());
+    typed_rectangle(&mut h);
+    let corner = [0., 0., 0.];
+    h.app.current_mut().sketch.camera.target = corner;
+    h.frame(vec![]);
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let s = h.app.current().sketch.camera.project(corner, viewport);
+    h.click_at(egui::pos2(s[0], s[1]));
+    assert!(h.texts().iter().any(|t| t == "Joint"), "joint editor opens");
+    h.click_label("Notch");
+    assert!(h.texts().iter().any(|t| t == "!"), "{:?}", h.texts());
+    assert!(
+        h.texts()
+            .iter()
+            .any(|t| t.contains("Notches are cut into angle and channel members")),
+        "{:?}",
+        h.texts()
+    );
+    // Two centred tubes overlapping at the corner would intersect.
+    h.click_label("Overlap");
+    assert!(
+        h.texts().iter().any(|t| t.contains("side by side")),
+        "{:?}",
+        h.texts()
+    );
+    h.click_label("Automatic");
+    assert_eq!(h.texts().iter().filter(|t| *t == "M").count(), 4);
+}
+
 fn outside(document: &Document) -> ([f64; 2], [f64; 2]) {
     let model = multicad_model::Compiler::default()
         .compile(document, 0)

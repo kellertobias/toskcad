@@ -126,9 +126,17 @@ pub fn slot_butts(
     };
     let joint = definition.joint(node);
     if let Some(j) = joint {
-        if matches!(j.kind, Some(ConnectionKind::Miter | ConnectionKind::Cope)) {
+        if matches!(
+            j.kind,
+            Some(
+                ConnectionKind::Miter
+                    | ConnectionKind::Cope
+                    | ConnectionKind::Overlap
+                    | ConnectionKind::Notch
+            )
+        ) {
             return Err(invalid(
-                "Slot profiles butt with a fastener; mitres and copes need welded or machined ends. Set the joint kind to automatic or butt.",
+                "Slot profiles butt with a fastener; mitres, copes, overlaps and notches need welded or machined ends. Set the joint kind to automatic or butt.",
             ));
         }
         if j.corner.is_some() || j.order.is_some() {

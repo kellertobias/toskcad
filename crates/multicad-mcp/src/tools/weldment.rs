@@ -223,6 +223,8 @@ pub enum ConnectionKindArg {
     Miter,
     Butt,
     Cope,
+    Overlap,
+    Notch,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -234,9 +236,9 @@ pub struct ConnectArgs {
     /// Name of a new connection.
     #[serde(default)]
     pub name: Option<String>,
-    /// miter (both members end at the joint, cut on the bisector plane), butt (first ends square against a flat face of the second, which continues) or cope (first is fitted to the actual outside of the second).
+    /// miter (both members end at the joint, cut on the bisector plane), butt (first ends square against a flat face of the second, which continues) cope (first is fitted to the actual outside of the second), overlap (both square ends run past each other to the partner's far side, side by side) or notch (the first, an angle or channel, runs on with its outside leg while its other leg is removed over the second's width; the second ends on the inside of that leg).
     pub kind: ConnectionKindArg,
-    /// Member Parts (or member features): miter either order; butt terminating then continuing; cope branch then receiving.
+    /// Member Parts (or member features): miter either order; butt terminating then continuing; cope branch then receiving; overlap either order; notch notched then butting.
     pub members: [String; 2],
     /// Clearance between the cut end and the face it meets (default 0).
     #[serde(default)]
@@ -650,6 +652,8 @@ pub(super) fn connect_members(host: &dyn Host, call: &Request, args: ConnectArgs
             ConnectionKindArg::Miter => ConnectionKind::Miter,
             ConnectionKindArg::Butt => ConnectionKind::Butt,
             ConnectionKindArg::Cope => ConnectionKind::Cope,
+            ConnectionKindArg::Overlap => ConnectionKind::Overlap,
+            ConnectionKindArg::Notch => ConnectionKind::Notch,
         },
         members: [part(&args.members[0])?, part(&args.members[1])?],
         gap: opt(&args.gap, d, e)?,

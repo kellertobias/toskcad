@@ -231,16 +231,16 @@ impl Model {
                     EndCut::Plane { point, normal } => {
                         Some(cut_perimeter(&a, point, normal, t.angle_deg))
                     }
-                    EndCut::Cope { .. } => None,
+                    EndCut::Cope { .. } | EndCut::Notch { .. } => None,
                 },
                 None => None,
             };
             let joint_plane =
                 resolved.treatments[0].map_or((resolved.point, a.frame.axis), |treatment| {
                     match treatment.cut {
-                        EndCut::Plane { point, normal } | EndCut::Cope { point, normal, .. } => {
-                            (point, normal)
-                        }
+                        EndCut::Plane { point, normal }
+                        | EndCut::Cope { point, normal, .. }
+                        | EndCut::Notch { point, normal, .. } => (point, normal),
                     }
                 });
             let (sequence, step, step_note) = match step {
