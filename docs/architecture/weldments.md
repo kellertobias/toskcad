@@ -416,7 +416,9 @@ contract for BOM, cut-list and weld schedule exports (CAD-89).
   sizes with their root and toe radii (CAD-445).
   Channel, T and I/H members mitre with a mirroring partner and butt as the
   terminating member only; copes against or of them, and butt joints with
-  them running through, are refused. The Rust evaluator does not mitre or
+  them running through, are refused. Standard-size channel and I/H members
+  keep their root and toe radius arcs through a mitre: the authored plane
+  sweep trims each arc exactly (CAD-445). The Rust evaluator does not mitre or
   cope arc-sided sections, so rounded tubes butt onto flat faces but cannot
   be mitred or coped yet. A custom section cannot receive a cope (it has no exact grown
   outline) or be the continuing member of a butt joint; arc-sided custom
