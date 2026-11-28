@@ -193,7 +193,7 @@ impl DrawingEditor {
             )),
         }
     }
-    fn commit_page(
+    pub(super) fn commit_page(
         &mut self,
         session: &mut Session,
         channel: Channel,

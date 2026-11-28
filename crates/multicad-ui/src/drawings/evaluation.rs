@@ -36,6 +36,20 @@ pub trait DrawingBackend {
     fn poll_schedules(&mut self) -> Option<crate::schedules::ScheduleReply> {
         None
     }
+    /// Evaluate a fixture setup for the snapshot on a native worker
+    /// (CAD-102): its report, optionally the auto-solver and plan
+    /// annotations. A newer request supersedes an older one.
+    fn request_fixture(
+        &mut self,
+        _document: &Document,
+        _stamp: DrawingStamp,
+        _request: &super::FixtureRequest,
+    ) -> Result<(), String> {
+        Err("Native fixture evaluation is unavailable".into())
+    }
+    fn poll_fixture(&mut self) -> Option<super::FixtureReply> {
+        None
+    }
 }
 pub type DrawingBackendFactory = Arc<dyn Fn() -> Box<dyn DrawingBackend>>;
 #[derive(Default)]

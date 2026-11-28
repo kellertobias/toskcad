@@ -9,25 +9,14 @@ use crate::FixtureReport;
 use multicad_core::{
     document::{Document, EntityId},
     drawings::{Annotation, AnnotationKind, DraftGeometry},
-    model::{FixtureKind, FixturePosition, Outline, PlacedBy, hole_center},
+    model::{
+        FixtureKind, FixturePosition, MAX_PLAN_ANNOTATIONS, Outline, PlacedBy,
+        fixture_plan_annotation_id, hole_center,
+    },
 };
 
 /// Holes drawn as circles up to this count; larger grids draw centerlines.
 pub const PLAN_HOLE_CIRCLES: u32 = 600;
-/// Annotations one plan may place.
-pub const MAX_PLAN_ANNOTATIONS: u32 = 1 << 16;
-const SALT: u128 = 0x6669_7874_7572_655f_706c_616e; // "fixture_plan"
-
-/// The identity of the `index`th annotation of `setup`'s plan.
-pub fn fixture_plan_annotation_id(setup: EntityId, index: u32) -> EntityId {
-    EntityId::from_uuid_bits(setup.uuid_bits() ^ ((SALT << 32) | u128::from(index)))
-}
-/// Whether an annotation belongs to `setup`'s plan.
-pub fn is_fixture_plan_annotation(setup: EntityId, annotation: EntityId) -> bool {
-    let x = annotation.uuid_bits() ^ setup.uuid_bits();
-    x >> 32 == SALT && (x & 0xffff_ffff) < u128::from(MAX_PLAN_ANNOTATIONS)
-}
-
 /// Where and how large the plan is drawn on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlanPlacement {

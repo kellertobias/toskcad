@@ -42,6 +42,19 @@ pub const MAX_TABLE_MM: f64 = 100_000.;
 /// The label every fixture plan and report carries (acceptance 3).
 pub const SETUP_GUIDANCE: &str = "Fixture positions are authored setup guidance. No distortion, strength, clamping or fixture-safety analysis is made.";
 const MAX_TEXT: usize = 1000;
+/// Annotations one fixture plan may place.
+pub const MAX_PLAN_ANNOTATIONS: u32 = 1 << 16;
+const PLAN_SALT: u128 = 0x6669_7874_7572_655f_706c_616e; // "fixture_plan"
+/// The identity of the `index`th drawing annotation of `setup`'s fixture
+/// plan. Placing a plan again reuses these, so it replaces that plan only.
+pub fn fixture_plan_annotation_id(setup: EntityId, index: u32) -> EntityId {
+    EntityId::from_uuid_bits(setup.uuid_bits() ^ ((PLAN_SALT << 32) | u128::from(index)))
+}
+/// Whether a drawing annotation belongs to `setup`'s fixture plan.
+pub fn is_fixture_plan_annotation(setup: EntityId, annotation: EntityId) -> bool {
+    let x = annotation.uuid_bits() ^ setup.uuid_bits();
+    x >> 32 == PLAN_SALT && (x & 0xffff_ffff) < u128::from(MAX_PLAN_ANNOTATIONS)
+}
 
 /// The hole grid of a fixture table. Hole (0, 0) lies at `first_hole_mm`
 /// from the table origin; hole (i, j) is `pitch_mm` further per step.

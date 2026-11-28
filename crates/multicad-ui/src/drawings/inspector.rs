@@ -65,6 +65,7 @@ impl DrawingEditor {
         }
         let Some(page) = &mut self.draft else {
             ui.label("Select a page or add a new page.");
+            self.fixture_inspector(ui, session);
             return;
         };
         ui.small("Paper dimensions and note positions use millimeters. Changes remain a draft until Apply.");
@@ -204,6 +205,7 @@ impl DrawingEditor {
             page.notes.remove(index);
         }
         self.schedule_inspector(ui, session);
+        self.fixture_inspector(ui, session);
         self.annotations_inspector(ui, session);
         self.pin_dimension_controls(ui, session);
         self.page_actions(ui, session);
