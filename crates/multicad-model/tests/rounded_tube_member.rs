@@ -155,7 +155,7 @@ fn a_rounded_tube_member_has_exactly_the_rounded_section() {
 }
 
 #[test]
-fn rounded_tubes_butt_onto_a_flat_face_and_refuse_rust_miters_at_the_connection() {
+fn rounded_tubes_butt_onto_a_flat_face_and_mitre_at_the_connection() {
     let (mut s, rounded, _) = session();
     let steel = s
         .document()
@@ -216,13 +216,13 @@ fn rounded_tubes_butt_onto_a_flat_face_and_refuse_rust_miters_at_the_connection(
             .any(|e| e.kind == Some(ConnectionKind::Butt))
     );
 
-    // Mitres of arc-sided sections are not built by the Rust evaluator yet;
-    // the refusal names the connection instead of producing wrong geometry.
+    // A mitre of the arc-sided section is an exact plane cut of the rounded
+    // sweep: each member keeps exactly the rounded section up to the mitre.
     let a = MemberRequest::new("A", member(rounded, [0., 1000., 0.], [800., 1000., 0.]));
     let b = MemberRequest::new("B", member(rounded, [800., 1000., 0.], [800., 1500., 0.]));
     let (pa, pb) = (a.body, b.body);
     create(&mut s, &[a, b]);
-    let (miter, prepared) = model::prepare_connection(
+    let (_, prepared) = model::prepare_connection(
         &s,
         s.revision(),
         actor(),
@@ -234,14 +234,20 @@ fn rounded_tubes_butt_onto_a_flat_face_and_refuse_rust_miters_at_the_connection(
         },
     )
     .unwrap();
-    let error = Compiler::default()
-        .compile(prepared.document(), s.revision() + 1)
-        .err()
-        .expect("rounded miters are refused");
-    assert_eq!(error.entity, Some(miter));
-    assert!(
-        error.message.contains("straight-sided"),
-        "{}",
-        error.message
-    );
+    checked(&mut s, prepared);
+    let m = compile(&s);
+    rel(volume(&m, pa), rounded_area() * 800.);
+    rel(volume(&m, pb), rounded_area() * 500.);
+    let list = m.member_cut_list(s.document()).unwrap();
+    for name in ["A", "B"] {
+        let record = list.iter().find(|r| r.name == name).unwrap();
+        assert!(record.issues.is_empty(), "{name}: {:?}", record.issues);
+        let miters: Vec<_> = record
+            .ends
+            .iter()
+            .filter(|e| e.kind == Some(ConnectionKind::Miter))
+            .collect();
+        assert_eq!(miters.len(), 1, "{name}: {:?}", record.ends);
+        near(miters[0].angle_deg, 45.);
+    }
 }
