@@ -19,6 +19,7 @@ fn resolved(start: Point, end: Point) -> ResolvedMember {
             section: None,
             corner_radius_mm: None,
             web_mm: None,
+            standard_size: None,
         },
     };
     let delta = std::array::from_fn::<_, 3, _>(|i| end[i] - start[i]);

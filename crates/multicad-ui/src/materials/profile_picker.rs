@@ -86,6 +86,7 @@ pub(crate) fn section(spec: &StockKind) -> Option<ProfileSection> {
         section,
         corner_radius_mm,
         web_mm,
+        standard_size: _,
     } = spec
     else {
         return None;
@@ -131,6 +132,7 @@ pub(crate) fn section(spec: &StockKind) -> Option<ProfileSection> {
         custom,
         corner_radius_mm,
         web_mm,
+        standard: None,
     })
 }
 
@@ -165,6 +167,7 @@ pub(crate) fn sample(shape: ProfileShape, hollow: bool) -> ProfileSection {
         custom: None,
         corner_radius_mm: r,
         web_mm: web,
+        standard: None,
     }
 }
 

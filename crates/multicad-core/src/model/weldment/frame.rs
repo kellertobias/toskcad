@@ -961,37 +961,25 @@ pub(super) fn frame_roll(
         .map_or(Ok(0.), |r| number(r, Unit::Radian, parameters))
 }
 /// The area centroid of a section in its own coordinates: the outside less
-/// its holes, from boundaries sampled at most 1° apart on arcs.
+/// its holes, integrated exactly over their lines and arcs.
 pub fn section_centroid(section: &ProfileSection) -> [f64; 2] {
     let outer = section
         .custom
         .as_ref()
         .map_or_else(|| section.outer(0.), |c| c.outer.clone());
-    let holes = section.holes();
-    let moment = |points: &[[f64; 2]]| {
-        let mut area = 0.;
-        let mut c = [0.; 2];
-        for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
-            let cross = a[0] * b[1] - b[0] * a[1];
-            area += cross;
-            c[0] += (a[0] + b[0]) * cross;
-            c[1] += (a[1] + b[1]) * cross;
-        }
-        (area / 2., [c[0] / 6., c[1] / 6.])
-    };
-    let (mut area, mut c) = moment(&sample_section_loop(&outer));
-    for hole in &holes {
-        let (a, m) = moment(&sample_section_loop(hole));
+    let [mut area, mut mx, mut my] = section_loop_moments(&outer);
+    for hole in section.holes() {
+        let [a, x, y] = section_loop_moments(&hole);
         // Holes subtract whatever their winding.
         let sign = if a.signum() == area.signum() { -1. } else { 1. };
         area += sign * a;
-        c[0] += sign * m[0];
-        c[1] += sign * m[1];
+        mx += sign * x;
+        my += sign * y;
     }
     if area.abs() < 1e-12 {
         return [section.width_mm / 2., section.height_mm / 2.];
     }
-    [c[0] / area, c[1] / area]
+    [mx / area, my / area]
 }
 
 /// One derived joint between two frame members at a node, in the order

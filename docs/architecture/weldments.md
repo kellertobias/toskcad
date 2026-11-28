@@ -32,8 +32,21 @@ is defined in Project → Materials or with `create_profile_stock`, and holds:
     centred web below; an I/H beam has flanges at both ends of the height and
     a centred web. Validation names the problem in plain words (a web as wide
     as the section, flanges that do not fit the height). Files with such
-    stock require `materials.profile.channel_tee_beam.1`. Standard size
-    tables (IPE, HEA, UPE) are CAD-445;
+    stock require `materials.profile.channel_tee_beam.1`;
+  - **standard sizes** (CAD-445): channel and I/H stock can instead be
+    picked from the EN 10365 tables (IPE 80–600, HE 100–1000 A and B,
+    UPE 80–400, UPN 50–400 without UPN 280) in `materials::section_tables`.
+    The size fills the width, height, flange and web thickness and the
+    designation, and stores `standard_size` with the designation and the
+    root (and UPN toe) radius; validation refuses stock whose dimensions no
+    longer equal its table row. The section is then exact: root fillets
+    between web and flanges, and for UPN the tapered inner flange faces
+    (8 % with `tf` at `b/2` from the toe for h ≤ 300, 5 % with `tf` at
+    `(b − tw)/2` above) and toe radii. Every row's integrated area matches
+    its tabulated area within the table's rounding. Sources (bauforumstahl /
+    DSTV Digitale Stahlbautabellen; ArcelorMittal Orange Book for IPE 600
+    and the taper rule) are cited per row in the module. Files with such
+    stock require `materials.profile.standard_section.1`;
   - **based on sketch** (CAD-385): a custom section the stock owns as an
     editable constraint sketch (lines, arcs, circles, dimensions). It must
     enclose one closed outline, optionally with holes; open, crossing,
@@ -65,9 +78,11 @@ the member geometry. Model tool stock lists show the same picture and plain
 description with the stock name as secondary text.
 
 A rectangular section with a corner radius is modeled with exact arcs; its
-area subtracts (4 − π)·r² per outline. Sections without a radius, angles
-(no root radius), channels, T sections and beams have sharp corners, so
-their volumes and masses are slightly high against rolled stock.
+area subtracts (4 − π)·r² per outline. Sections without a radius have
+sharp corners, so their volumes are slightly high against rolled tubes;
+angles (no root radius) and parametric channels, T sections and beams have
+sharp roots, so theirs are slightly low (the missing root fillets).
+Standard-size channels and beams include their radii and tapers exactly.
 
 ## Members
 
@@ -397,7 +412,8 @@ contract for BOM, cut-list and weld schedule exports (CAD-89).
   yet supported.
 - **Sections.** Rectangular (optionally with a corner radius), round and
   angle sections, parametric channel, T and I/H sections, and custom sections
-  based on a sketch. No standard channel or beam size tables yet (CAD-445).
+  based on a sketch, and standard EN 10365 IPE, HE A, HE B, UPE and UPN
+  sizes with their root and toe radii (CAD-445).
   Channel, T and I/H members mitre with a mirroring partner and butt as the
   terminating member only; copes against or of them, and butt joints with
   them running through, are refused. The Rust evaluator does not mitre or

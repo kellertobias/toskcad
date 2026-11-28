@@ -317,6 +317,7 @@ impl LibraryEditor {
                     section: None,
                     corner_radius_mm: None,
                     web_mm: None,
+                    standard_size: None,
                 },
             ),
         }
@@ -1312,6 +1313,7 @@ fn stock_default(i: usize) -> StockKind {
             section: None,
             corner_radius_mm: None,
             web_mm: None,
+            standard_size: None,
         },
         _ => StockKind::Print {
             process: "FDM".into(),
@@ -1471,6 +1473,7 @@ fn profile_controls(
         section,
         corner_radius_mm,
         web_mm,
+        standard_size: _,
     } = spec
     else {
         return;
@@ -1590,6 +1593,7 @@ fn profile_controls(
                     section: None,
                     corner_radius_mm: *corner_radius_mm,
                     web_mm: *web_mm,
+                    standard_size: None,
                 };
                 match corner_radius_mm.and_then(|r| {
                     multicad_core::materials::corner_radius_problem(

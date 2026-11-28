@@ -57,6 +57,7 @@ fn build() -> Result<ProjectFile, Error> {
             section: None,
             corner_radius_mm: None,
             web_mm: None,
+            standard_size: None,
         },
     })
     .entity(identity(3)?, "Line 8 40 × 40 stock")?;

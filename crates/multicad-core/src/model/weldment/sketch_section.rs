@@ -360,6 +360,71 @@ pub(crate) fn support(section_loop: &SectionLoop, direction: [f64; 2]) -> f64 {
     }
 }
 
+/// Exact signed area and first moments of a closed section boundary:
+/// `[A, ∫x dA, ∫y dA]` over the enclosed region, by Green's theorem on its
+/// lines and circular arcs (no sampling). Counterclockwise boundaries are
+/// positive.
+pub fn section_loop_moments(section_loop: &SectionLoop) -> [f64; 3] {
+    let line = |a: [f64; 2], b: [f64; 2]| {
+        [
+            (a[0] * b[1] - b[0] * a[1]) / 2.,
+            (b[1] - a[1]) * (a[0] * a[0] + a[0] * b[0] + b[0] * b[0]) / 6.,
+            -(b[0] - a[0]) * (a[1] * a[1] + a[1] * b[1] + b[1] * b[1]) / 6.,
+        ]
+    };
+    let arc = |c: [f64; 2], a: [f64; 2], b: [f64; 2], clockwise: bool| {
+        let r = (a[0] - c[0]).portable_hypot(a[1] - c[1]);
+        let start = angle(c, a);
+        let mut sweep = (angle(c, b) - start).rem_euclid(TAU);
+        if sweep == 0. {
+            sweep = TAU;
+        }
+        if clockwise {
+            sweep -= TAU;
+        }
+        // Endpoint sines and cosines from the exact endpoints.
+        let (ca, sa) = ((a[0] - c[0]) / r, (a[1] - c[1]) / r);
+        let (cb, sb) = ((b[0] - c[0]) / r, (b[1] - c[1]) / r);
+        let area = (r * r * sweep + c[0] * (b[1] - a[1]) - c[1] * (b[0] - a[0])) / 2.;
+        // ½∮x² dy with x = cx + r cos t, dy = r cos t dt.
+        let mx = (c[0] * c[0] * r * (sb - sa)
+            + 2. * c[0] * r * r * (sweep / 2. + (sb * cb - sa * ca) / 2.)
+            + r * r * r * ((sb - sb * sb * sb / 3.) - (sa - sa * sa * sa / 3.)))
+            / 2.;
+        // −½∮y² dx with y = cy + r sin t, dx = −r sin t dt.
+        let my = (-c[1] * c[1] * r * (cb - ca)
+            + 2. * c[1] * r * r * (sweep / 2. - (sb * cb - sa * ca) / 2.)
+            + r * r * r * ((-cb + cb * cb * cb / 3.) - (-ca + ca * ca * ca / 3.)))
+            / 2.;
+        [area, mx, my]
+    };
+    let add = |m: [f64; 3], d: [f64; 3]| [m[0] + d[0], m[1] + d[1], m[2] + d[2]];
+    match section_loop {
+        SectionLoop::Polygon(points) => points
+            .iter()
+            .zip(points.iter().cycle().skip(1))
+            .fold([0.; 3], |m, (a, b)| add(m, line(*a, *b))),
+        SectionLoop::Circle { center, radius_mm } => {
+            let area = std::f64::consts::PI * radius_mm * radius_mm;
+            [area, area * center[0], area * center[1]]
+        }
+        SectionLoop::Curved(edges) => edges.iter().fold([0.; 3], |m, edge| {
+            add(
+                m,
+                match *edge {
+                    SectionEdge::Line { a, b } => line(a, b),
+                    SectionEdge::Arc {
+                        center,
+                        a,
+                        b,
+                        clockwise,
+                    } => arc(center, a, b, clockwise),
+                },
+            )
+        }),
+    }
+}
+
 /// Boundary points for comparing placed sections and measuring cut
 /// perimeters: every vertex, plus points at most 1° apart along arcs and
 /// circles. Never used as geometry.

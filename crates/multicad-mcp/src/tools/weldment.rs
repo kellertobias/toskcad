@@ -471,6 +471,7 @@ pub(super) fn create_profile_stock(
                 section: None,
                 corner_radius_mm: args.corner_radius_mm,
                 web_mm: args.web_mm,
+                standard_size: None,
             }
         };
         let stock = LibraryDefinition::Stock(Stock {
@@ -989,6 +990,7 @@ fn sketch_spec(
         })),
         corner_radius_mm: None,
         web_mm: None,
+        standard_size: None,
     }
 }
 
