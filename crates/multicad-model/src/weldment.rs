@@ -561,7 +561,10 @@ fn rust_member(
         }
         return crate::rust_backend::stock_profile(id, &profile, &origins, height, policy);
     };
-    if !straight {
+    // A rounded-corner rectangular section is lines and corner arcs: the
+    // authored plane sweep keeps each arc as an exact cylinder trimmed by
+    // the mitre plane (an ellipse arc), so the cut face stays planar.
+    if !straight && !is_rounded_rectangle(&member.section) {
         return Err(error(
             Some(connection),
             "Rust weldment miters require a straight-sided section",
@@ -715,6 +718,136 @@ fn rust_round_cope(
     )
 }
 
+/// A rectangular parametric section (bar or tube) with rounded corners.
+fn is_rounded_rectangle(section: &model::ProfileSection) -> bool {
+    section.shape == ProfileShape::Rectangular
+        && !section.is_sketch()
+        && section.corner_radius_mm.is_some()
+}
+
+/// A round branch with one cope onto a rounded-corner rectangular member,
+/// where the branch meets only one flat face of the grown receiving
+/// outside. The receiving outside is convex and that face is a supporting
+/// plane of it, so the exact cope is the branch terminated by the face
+/// plane: everything beyond the face is outside the receiving member, and
+/// everything between the face and the cope plane lies over the flat part
+/// of the face, inside the receiving member. `None` leaves every other case
+/// to the clipped stock.
+fn rust_flat_face_cope(
+    member: &ResolvedMember,
+    joints: &[Joint],
+    id: EntityId,
+    policy: GeometryPolicy,
+) -> Option<Result<Solid, ModelError>> {
+    let [joint] = joints else {
+        return None;
+    };
+    let EndCut::Cope {
+        grow_mm,
+        point: cope_point,
+        normal,
+    } = joint.treatment.cut
+    else {
+        return None;
+    };
+    let partner = &joint.partner_member;
+    if !is_rounded_rectangle(&partner.section) {
+        return None;
+    }
+    let from = member.start_offset_mm();
+    let to = from + member.length_mm();
+    let profile = section_profile(member, from, None);
+    let (center, radius) = circle(&profile, &profile.outer)?;
+    if !profile
+        .holes
+        .iter()
+        .all(|hole| circle(&profile, hole).is_some())
+    {
+        return None;
+    }
+    let corner = partner.section.corner_radius_mm?;
+    let (width, height) = (partner.section.width_mm, partner.section.height_mm);
+    let (x, y) = (partner.frame.x, partner.frame.y);
+    // The face the branch meets: its outward normal is the cope normal,
+    // which must be one of the receiving section axes.
+    let square = 1. - 1e-12;
+    let (face, along, extent) = if dot(normal, x).abs() >= square {
+        let at = if dot(normal, x) > 0. {
+            width + grow_mm
+        } else {
+            -grow_mm
+        };
+        ([at, 0.], y, height)
+    } else if dot(normal, y).abs() >= square {
+        let at = if dot(normal, y) > 0. {
+            height + grow_mm
+        } else {
+            -grow_mm
+        };
+        ([0., at], x, width)
+    } else {
+        return None;
+    };
+    let face_point = partner.point(face, 0.);
+    let axis = member.frame.axis;
+    let magnitude = center
+        .into_iter()
+        .chain(face_point)
+        .map(f64::abs)
+        .fold(radius.max(extent), f64::max);
+    let rounding = 64. * f64::EPSILON * magnitude;
+    // The branch axis has no component along the face, across the
+    // receiving axis, so the branch spans exactly its radius there.
+    if dot(axis, along).abs() > 1e-12 {
+        return None;
+    }
+    let lateral = dot(sub(center, partner.section_origin(0.)), along);
+    // The grown corner arcs (radius r + g about the stock corner centres)
+    // leave the flat part of the face between r and extent − r.
+    if lateral - radius < corner - rounding || lateral + radius > extent - corner + rounding {
+        return None;
+    }
+    // Along the receiving axis, the removed material lies between the
+    // branch's sections on the face and on the cope plane: ellipses with a
+    // semi-axis of radius / |cos| along the receiving axis.
+    let crossing = dot(axis, normal);
+    if crossing.abs() <= 1e-6 {
+        return None;
+    }
+    let reach = radius / crossing.abs() + policy.linear_tolerance_mm;
+    let axial = |plane: [f64; 3]| {
+        let s = dot(sub(plane, center), normal) / crossing;
+        partner.axial(add(center, scale(axis, s)))
+    };
+    let (a, b) = (axial(face_point), axial(cope_point));
+    let span = partner.start_offset_mm();
+    if a.min(b) - reach < span || a.max(b) + reach > span + partner.length_mm() {
+        return None;
+    }
+    let face_plane = plane_frame(face_point, normal);
+    let planes = match joint.treatment.end {
+        MemberEnd::Start => [
+            face_plane,
+            PlaneFrame {
+                origin: member.section_origin(to),
+                ..profile.frame
+            },
+        ],
+        MemberEnd::End => [profile.frame, face_plane],
+    };
+    Some(
+        Solid::rust_extrude_between_planes_named(
+            &profile,
+            axis,
+            planes,
+            id,
+            &origins(id, member, &profile, "member"),
+            policy,
+        )
+        .map_err(|cause| error(Some(joint.connection), cause)),
+    )
+}
+
 fn rust_clipped_member(
     member: &ResolvedMember,
     joints: &[Joint],
@@ -722,6 +855,9 @@ fn rust_clipped_member(
     policy: GeometryPolicy,
 ) -> Result<Solid, ModelError> {
     if let Some(coped) = rust_round_cope(member, joints, id, policy) {
+        return coped;
+    }
+    if let Some(coped) = rust_flat_face_cope(member, joints, id, policy) {
         return coped;
     }
     let (from, to, size) = cut_stock_extent(member, joints);
