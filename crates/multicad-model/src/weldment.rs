@@ -679,9 +679,20 @@ fn rust_round_cope(
     // (R + |cos| Rc) / sin of the axes' meeting point.
     let sin = denominator.sqrt();
     let reach = (outer + ab.abs() * radius) / sin + policy.linear_tolerance_mm;
+    // At an L corner the receiver runs on past the joint by exactly that
+    // reach (plus the gap), so that side is covered by construction.
+    let extended = joint
+        .resolved
+        .treatments
+        .iter()
+        .flatten()
+        .find(|t| !t.terminates && t.kind == ConnectionKind::Cope)
+        .map(|t| t.end);
     let along = partner.axial(on_branch);
     let span = partner.start_offset_mm();
-    if along - reach < span || along + reach > span + partner.length_mm() {
+    if (extended != Some(MemberEnd::Start) && along - reach < span)
+        || (extended != Some(MemberEnd::End) && along + reach > span + partner.length_mm())
+    {
         return None;
     }
     let (axis, length) = match joint.treatment.end {

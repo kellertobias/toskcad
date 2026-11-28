@@ -466,7 +466,7 @@ pub fn resolve_connection(
                 ));
             }
             let eb = at_end(a, p, "branch")?;
-            position(b, p)?;
+            let receiver_end = position(b, p)?;
             let ub = away(a, eb);
             let axis = b.frame.axis;
             let angle_deg = angle_between(ub, axis).min(angle_between(ub, scale(axis, -1.)));
@@ -505,11 +505,63 @@ pub fn resolve_connection(
                         angle_deg,
                         terminates: true,
                     }),
-                    None,
+                    round_corner_extension(a, b, p, receiver_end, gap_mm, kind),
                 ],
             })
         }
     }
+}
+
+/// A round branch coped onto a round receiver that ends at the joint (an L
+/// corner, CAD-448): the receiver runs on past the joint, cut square and
+/// left open, far enough for the whole saddle to sit on it. Along the
+/// receiving axis, the material the cope removes lies within
+/// `(r + |cos| Rc) / sin` of where the axes meet, with `r` the branch
+/// radius and `Rc` the receiver's radius grown by the gap; the receiver
+/// extends that far plus the gap. A receiver passing through (a T) is
+/// unchanged.
+fn round_corner_extension(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    receiver: Position,
+    gap_mm: f64,
+    kind: ConnectionKind,
+) -> Option<EndTreatment> {
+    use crate::materials::ProfileShape::Round;
+    let Position::At(ec) = receiver else {
+        return None;
+    };
+    if a.section.shape != Round || b.section.shape != Round {
+        return None;
+    }
+    let uc = away(b, ec);
+    let center = |m: &ResolvedMember| {
+        m.point(
+            [m.section.width_mm / 2., m.section.height_mm / 2.],
+            m.axial(p),
+        )
+    };
+    // Where the branch's centre line meets the receiver's, on the receiver.
+    let (da, db) = (a.frame.axis, b.frame.axis);
+    let (ca, cb) = (center(a), center(b));
+    let cos = dot(da, db);
+    let sin2 = 1. - cos * cos;
+    let w = sub(ca, cb);
+    let along = (dot(db, w) - cos * dot(da, w)) / sin2;
+    let meet = add(cb, scale(db, along));
+    let (r, rc) = (a.section.width_mm / 2., b.section.width_mm / 2. + gap_mm);
+    let reach = (r + cos.abs() * rc) / sin2.sqrt() + gap_mm;
+    Some(EndTreatment {
+        end: ec,
+        kind,
+        cut: EndCut::Plane {
+            point: sub(meet, scale(uc, reach)),
+            normal: uc,
+        },
+        angle_deg: 0.,
+        terminates: false,
+    })
 }
 
 /// A joint at a frame node (CAD-441). As `resolve_connection`, except that

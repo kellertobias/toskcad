@@ -963,41 +963,101 @@ fn rust_short_parallel_miters_do_not_require_a_section_between_the_caps() {
 
 #[test]
 fn rust_reports_curved_miters_and_copes_at_their_connection() {
-    for (kind, diagnostic) in [
-        (ConnectionKind::Miter, "straight-sided section"),
-        (ConnectionKind::Cope, "coped ends"),
-    ] {
-        let mut f = fixture();
-        let main = MemberRequest::new("Main", points(f.chs, [0., 0., 0.], [500., 0., 0.]));
-        let branch = MemberRequest::new("Branch", points(f.chs, [500., 0., 0.], [500., 500., 0.]));
-        let members = [branch.body, main.body];
-        create(&mut f, &[main, branch]);
-        let before = f.s.document().clone();
-        let (connection, prepared) = model::prepare_connection(
-            &f.s,
-            f.s.revision(),
-            actor(),
-            "Joint",
-            &ConnectionDefinition {
-                kind,
-                members,
-                gap: None,
-            },
+    // A round miter is refused at its connection; a round L-corner cope
+    // (CAD-448) builds, the receiver extended past the joint.
+    let mut f = fixture();
+    let main = MemberRequest::new("Main", points(f.chs, [0., 0., 0.], [500., 0., 0.]));
+    let branch = MemberRequest::new("Branch", points(f.chs, [500., 0., 0.], [500., 500., 0.]));
+    let members = [branch.body, main.body];
+    create(&mut f, &[main, branch]);
+    let before = f.s.document().clone();
+    let (connection, prepared) = model::prepare_connection(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        "Joint",
+        &ConnectionDefinition {
+            kind: ConnectionKind::Miter,
+            members,
+            gap: None,
+        },
+    )
+    .unwrap();
+    let refusal = Compiler::default()
+        .compile_with_backend(
+            prepared.document(),
+            f.s.revision() + 1,
+            GeometryBackend::Rust,
+            None,
+        )
+        .err()
+        .expect("unsupported Rust connection");
+    assert_eq!(refusal.entity, Some(connection));
+    assert!(
+        refusal.message.contains("straight-sided section"),
+        "{}",
+        refusal.message
+    );
+    assert_eq!(f.s.document(), &before);
+
+    let (connection, prepared) = model::prepare_connection(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        "Joint",
+        &ConnectionDefinition {
+            kind: ConnectionKind::Cope,
+            members,
+            gap: None,
+        },
+    )
+    .unwrap();
+    let m = Compiler::default()
+        .compile_with_backend(
+            prepared.document(),
+            f.s.revision() + 1,
+            GeometryBackend::Rust,
+            None,
         )
         .unwrap();
-        let refusal = Compiler::default()
-            .compile_with_backend(
-                prepared.document(),
-                f.s.revision() + 1,
-                GeometryBackend::Rust,
-                None,
-            )
-            .err()
-            .expect("unsupported Rust connection");
-        assert_eq!(refusal.entity, Some(connection));
-        assert!(refusal.message.contains(diagnostic), "{}", refusal.message);
-        assert_eq!(f.s.document(), &before);
-    }
+    let list = m.member_cut_list(prepared.document()).unwrap();
+    let (r, ri) = (33.7 / 2., 33.7 / 2. - 2.6);
+    let area = std::f64::consts::PI * (r * r - ri * ri);
+    // The receiver runs on past the joint by (r + |cos| Rc) / sin + gap,
+    // here the branch radius.
+    let main = record(&list, "Main");
+    assert_eq!(main.ends[1].kind, Some(ConnectionKind::Cope));
+    assert!(!main.ends[1].terminates);
+    near(main.length_mm, 500. + r);
+    rel(main.volume_mm3, area * (500. + r));
+    // The branch is one closed solid with the exact saddle of two equal
+    // tubes: generators start at sqrt(r^2 - rho^2 sin^2 theta).
+    let coped = m.solid(m.snapshot().bodies[&members[0]]).unwrap();
+    assert_eq!(coped.solid_count().unwrap(), 1);
+    let nodes = 1 << 12;
+    let saddle = (0..nodes)
+        .map(|k| {
+            let s = (std::f64::consts::TAU * k as f64 / nodes as f64).portable_sin();
+            let (a, b) = (r * r - s * s * ri * ri, r * r - s * s * r * r);
+            (r * r - ri * ri) * (a + (a * b).sqrt() + b) / (3. * (a.sqrt() + b.sqrt()))
+        })
+        .sum::<f64>()
+        * std::f64::consts::TAU
+        / nodes as f64;
+    rel(coped.volume_mm3().unwrap(), area * 500. - saddle);
+    rel(record(&list, "Branch").volume_mm3, area * 500. - saddle);
+    let role = format!("connection.{connection}.cope");
+    assert!(
+        m.snapshot().shapes[&m.snapshot().bodies[&members[0]]]
+            .topology
+            .elements
+            .iter()
+            .any(|e| e.origins.iter().any(|o| o.role == role)),
+        "the saddle face is named {role}"
+    );
+    let b = coped.bounds().unwrap();
+    near(b.min[1], 0.);
+    near(b.max[0], 500. + r);
 }
 
 #[test]
