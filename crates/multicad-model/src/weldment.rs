@@ -15,7 +15,7 @@ use multicad_core::{
 };
 use multicad_kernel::{
     BooleanOperation, CopedTube, CopedTubeNames, CurvedEdge2d, CurvedProfile, GeometryErrorKind,
-    GeometryPolicy, PlaneFrame, RigidTransform, Solid,
+    GeometryPolicy, PlaneFrame, PrismCopedTube, RigidTransform, RoundedPrism, Solid,
 };
 use multicad_precision::PortableMath as _;
 use multicad_solver::SketchEvaluationContext;
@@ -884,6 +884,131 @@ fn rust_flat_face_cope(
     )
 }
 
+/// A round branch with one cope onto a rounded-corner rectangular member
+/// that does not fit one flat face: it reaches the corner arcs, or it is
+/// aimed toward a corner. The kernel fits the branch exactly to the grown
+/// receiving outside, its flats and corner cylinders. The stock's coped end
+/// must lie inside that outside, so the cope only removes material, and all
+/// of the removed material must lie within the receiving member's length.
+/// `None` leaves every other case to the clipped stock.
+fn rust_prism_cope(
+    member: &ResolvedMember,
+    joints: &[Joint],
+    id: EntityId,
+    policy: GeometryPolicy,
+) -> Option<Result<Solid, ModelError>> {
+    let [joint] = joints else {
+        return None;
+    };
+    let EndCut::Cope { grow_mm, .. } = joint.treatment.cut else {
+        return None;
+    };
+    let partner = &joint.partner_member;
+    if !is_rounded_rectangle(&partner.section) {
+        return None;
+    }
+    let corner = partner.section.corner_radius_mm?;
+    let from = member.start_offset_mm();
+    let to = from + member.length_mm();
+    let profile = section_profile(member, from, None);
+    let (start, outer) = circle(&profile, &profile.outer)?;
+    let rounding = 64. * f64::EPSILON * start.into_iter().map(f64::abs).fold(outer, f64::max);
+    let inner = match profile.holes.as_slice() {
+        [] => None,
+        [hole] => {
+            let (center, radius) = circle(&profile, hole)?;
+            if distance(center, start) > rounding {
+                return None;
+            }
+            Some(radius)
+        }
+        _ => return None,
+    };
+    let a = member.frame.axis;
+    let (near, axis) = match joint.treatment.end {
+        MemberEnd::Start => (start, a),
+        MemberEnd::End => (add(start, scale(a, to - from)), scale(a, -1.)),
+    };
+    let (width, height) = (partner.section.width_mm, partner.section.height_mm);
+    let span = partner.start_offset_mm();
+    let center = partner.point([width / 2., height / 2.], span);
+    let b = partner.frame.axis;
+    let half = [width / 2. + grow_mm, height / 2. + grow_mm];
+    let radius = corner + grow_mm;
+    let inset = [half[0] - radius, half[1] - radius];
+    // The coped end's disc projects across the receiving axis into the
+    // circle of the branch radius about its centre, which must lie within
+    // the grown section.
+    let w = sub(near, center);
+    let s = [dot(w, partner.frame.x).abs(), dot(w, partner.frame.y).abs()];
+    let beyond = [(s[0] - inset[0]).max(0.), (s[1] - inset[1]).max(0.)];
+    let depth = if beyond == [0., 0.] {
+        radius + (inset[0] - s[0]).min(inset[1] - s[1])
+    } else {
+        radius - (beyond[0] * beyond[0] + beyond[1] * beyond[1]).sqrt()
+    };
+    if depth < outer + policy.linear_tolerance_mm {
+        return Some(Err(error(
+            Some(joint.connection),
+            "A cope onto a rounded rectangular member needs the coped branch end inside the receiving member",
+        )));
+    }
+    // Points inside both the branch and the grown prism lie within
+    // `sqrt((r + Rp)^2 - delta^2) / sin` along the receiving axis of the
+    // axes' common perpendicular, `Rp` the section's circumradius.
+    let cos = dot(axis, b);
+    let sin2 = 1. - cos * cos;
+    if sin2 <= 1e-6 {
+        return None;
+    }
+    let (aw, bw) = (dot(axis, w), dot(b, w));
+    let on_branch = (cos * bw - aw) / sin2;
+    let on_receiver = (bw - cos * aw) / sin2;
+    let delta = distance(add(w, scale(axis, on_branch)), scale(b, on_receiver));
+    let circumradius = (inset[0] * inset[0] + inset[1] * inset[1]).sqrt() + radius;
+    let reach = ((outer + circumradius).powi(2) - delta * delta)
+        .max(0.)
+        .sqrt()
+        / sin2.sqrt()
+        + policy.linear_tolerance_mm;
+    let along = partner.axial(add(center, scale(b, on_receiver)));
+    if along - reach < span || along + reach > span + partner.length_mm() {
+        return Some(Err(error(
+            Some(joint.connection),
+            "A cope onto a rounded rectangular member needs the receiving member to run past the whole cope",
+        )));
+    }
+    let tube = PrismCopedTube {
+        origin_mm: near,
+        axis,
+        outer_radius_mm: outer,
+        inner_radius_mm: inner,
+        length_mm: to - from,
+        envelope: RoundedPrism {
+            center_mm: center,
+            axis: b,
+            x: partner.frame.x,
+            half_extents_mm: half,
+            corner_radius_mm: radius,
+        },
+    };
+    let roles = origins(id, member, &profile, "member");
+    let role = |role: String| Origin { source: id, role };
+    let names = CopedTubeNames {
+        outer: roles[0].clone(),
+        inner: roles.get(1).unwrap_or(&roles[0]).clone(),
+        end: role(match joint.treatment.end {
+            MemberEnd::Start => "member.end".into(),
+            MemberEnd::End => "member.start".into(),
+        }),
+        saddle: role(format!("connection.{}.cope", joint.connection)),
+    };
+    Some(
+        Solid::rust_coped_tube_on_rounded_prism(&tube, &names, id, policy)
+            .map_err(|cause| error(Some(joint.connection), cause)),
+    )
+}
+
 fn rust_clipped_member(
     member: &ResolvedMember,
     joints: &[Joint],
@@ -894,6 +1019,9 @@ fn rust_clipped_member(
         return coped;
     }
     if let Some(coped) = rust_flat_face_cope(member, joints, id, policy) {
+        return coped;
+    }
+    if let Some(coped) = rust_prism_cope(member, joints, id, policy) {
         return coped;
     }
     let (from, to, size) = cut_stock_extent(member, joints);
