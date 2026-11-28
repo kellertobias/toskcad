@@ -1409,6 +1409,7 @@ fn profile_controls(
             section,
             corner_radius_mm,
             web_mm,
+            standard_size,
             ..
         } = spec
         else {
@@ -1442,6 +1443,8 @@ fn profile_controls(
             if *shape != ProfileShape::Rectangular {
                 *corner_radius_mm = None;
             }
+            // A table size belongs to one shape; the new shape starts custom.
+            *standard_size = None;
             if shape.has_web() {
                 // Start from a section that validates: flanges and web of a
                 // tenth of the smaller side.
@@ -1459,7 +1462,11 @@ fn profile_controls(
             }
         }
     }
+    if !solid_rectangular {
+        picker::size_picker(ui, spec);
+    }
     let current = spec.clone();
+    let standard = picker::standard_row(&current);
     if let Some(text) = picker::description(&current) {
         ui.label(egui::RichText::new(text).strong());
     }
@@ -1517,55 +1524,84 @@ fn profile_controls(
                 200.,
                 &|key| picker::callout_value(&current, key),
             );
-            if *shape == ProfileShape::Round {
-                let previous_diameter = *width_mm;
-                picker::linked_number(
-                    ui,
-                    &mut link,
-                    picker::DIAMETER,
-                    "Outside diameter",
-                    width_mm,
-                    "Outside diameter of the round section",
-                );
-                if previous_diameter != *width_mm {
-                    *height_mm = *width_mm;
+            if let Some(row) = standard {
+                ui.small(picker::standard_note(row));
+                ui.small("Table sizes fix every dimension. Choose Custom size to edit them; custom sections have sharp corners.");
+            }
+            // A table size's dimensions are shown, linked, but not edited.
+            let editable = standard.is_none();
+            ui.add_enabled_ui(editable, |ui| {
+                if *shape == ProfileShape::Round {
+                    let previous_diameter = *width_mm;
+                    picker::linked_number(
+                        ui,
+                        &mut link,
+                        picker::DIAMETER,
+                        "Outside diameter",
+                        width_mm,
+                        "Outside diameter of the round section",
+                    );
+                    if previous_diameter != *width_mm {
+                        *height_mm = *width_mm;
+                    }
+                } else {
+                    picker::linked_number(
+                        ui,
+                        &mut link,
+                        picker::WIDTH,
+                        "Width",
+                        width_mm,
+                        "Section width across the bottom",
+                    );
+                    picker::linked_number(
+                        ui,
+                        &mut link,
+                        picker::HEIGHT,
+                        "Height",
+                        height_mm,
+                        "Section height",
+                    );
                 }
-            } else {
-                picker::linked_number(
-                    ui,
-                    &mut link,
-                    picker::WIDTH,
-                    "Width",
-                    width_mm,
-                    "Section width across the bottom",
-                );
-                picker::linked_number(
-                    ui,
-                    &mut link,
-                    picker::HEIGHT,
-                    "Height",
-                    height_mm,
-                    "Section height",
-                );
-            }
-            if let Some(v) = wall_mm {
-                let (label, help) = match *shape {
-                    ProfileShape::Angle => ("Leg thickness", "Thickness of both legs"),
-                    _ if shape.has_web() => ("Flange thickness", "Thickness of the flanges"),
-                    _ => ("Wall", "Tube wall thickness"),
-                };
-                picker::linked_number(ui, &mut link, picker::WALL, label, v, help);
-            }
-            if let Some(v) = web_mm.as_mut().filter(|_| shape.has_web()) {
-                picker::linked_number(
-                    ui,
-                    &mut link,
-                    picker::WEB,
-                    "Web thickness",
-                    v,
-                    "Thickness of the web between or below the flanges",
-                );
-            }
+                if let Some(v) = wall_mm {
+                    let (label, help) = match *shape {
+                        ProfileShape::Angle => ("Leg thickness", "Thickness of both legs"),
+                        _ if shape.has_web() => ("Flange thickness", "Thickness of the flanges"),
+                        _ => ("Wall", "Tube wall thickness"),
+                    };
+                    picker::linked_number(ui, &mut link, picker::WALL, label, v, help);
+                }
+                if let Some(v) = web_mm.as_mut().filter(|_| shape.has_web()) {
+                    picker::linked_number(
+                        ui,
+                        &mut link,
+                        picker::WEB,
+                        "Web thickness",
+                        v,
+                        "Thickness of the web between or below the flanges",
+                    );
+                }
+                if let Some(row) = standard {
+                    let mut root = row.root_radius_mm;
+                    picker::linked_number(
+                        ui,
+                        &mut link,
+                        picker::ROOT,
+                        "Root radius",
+                        &mut root,
+                        "Radius between web and flanges, from the standard table",
+                    );
+                    if let Some(mut toe) = row.toe_radius_mm {
+                        picker::linked_number(
+                            ui,
+                            &mut link,
+                            picker::TOE,
+                            "Toe radius",
+                            &mut toe,
+                            "Radius at the tapered flange tips, from the standard table",
+                        );
+                    }
+                }
+            });
             if let Some(problem) = multicad_core::materials::web_problem(
                 *shape, *width_mm, *height_mm, *wall_mm, *web_mm,
             ) {
@@ -1623,5 +1659,7 @@ fn profile_controls(
 
 #[cfg(test)]
 mod cad434_tests;
+#[cfg(test)]
+mod cad445_tests;
 #[cfg(test)]
 mod tests;
