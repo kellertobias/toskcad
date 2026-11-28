@@ -7,7 +7,8 @@ use crate::{Model, ModelError, WeldRecord, error};
 use multicad_core::{
     document::{Document, DocumentError, EntityId},
     model::{
-        self, Analysis, FixtureSetup, FixtureTable, MemberFootprint, SETUP_GUIDANCE, TableMap,
+        self, Analysis, FixtureSetup, FixtureTable, MemberFootprint, SETUP_GUIDANCE, SolveResult,
+        TableMap,
     },
 };
 use multicad_kernel::RigidTransform;
@@ -214,5 +215,19 @@ impl Model {
             findings,
             guidance: SETUP_GUIDANCE,
         })
+    }
+
+    /// Run the auto-solver on a setup against the current members.
+    pub fn solve_fixture_setup(
+        &self,
+        document: &Document,
+        setup_id: EntityId,
+        replace_solved: bool,
+    ) -> Result<SolveResult, ModelError> {
+        let e = |x: DocumentError| error(Some(setup_id), x);
+        let setup = model::read_fixture_setup(document, setup_id).map_err(e)?;
+        let table = model::read_fixture_table(document, setup.table).map_err(e)?;
+        let (_, members) = self.fixture_footprints(document, &setup)?;
+        model::solve_fixtures(&table, &setup, &members, replace_solved).map_err(e)
     }
 }

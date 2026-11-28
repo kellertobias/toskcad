@@ -13,8 +13,10 @@
 //! table origin (a table corner) and z up from the table top.
 mod analysis;
 mod geometry;
+mod solver;
 pub use analysis::*;
 pub use geometry::*;
+pub use solver::*;
 
 use super::{
     common::{error, revision},

@@ -1061,3 +1061,216 @@ fn fixture_plans_draw_locations_and_weld_steps_on_svg_pdf_and_dxf_pages() {
     let pdf = pdf::book_pdf(s.document(), s.revision(), &[(book, page_id)], &e).unwrap();
     assert!(pdf.starts_with(b"%PDF"));
 }
+
+// ---- Auto-solver -----------------------------------------------------------
+
+/// The table with 50 mm spacers for the measured solver case.
+fn solver_table() -> (FixtureTable, Kit) {
+    let (mut t, kit) = table();
+    t.fixtures[2].kind = FixtureKind::Spacer {
+        thickness_mm: 50.,
+        length_mm: 40.,
+    };
+    t.fixtures[2].quantity = 4;
+    (t, kit)
+}
+fn hole_of(f: &PlacedFixture) -> Option<[u32; 2]> {
+    match f.position {
+        FixturePosition::Hole { hole, .. } => Some(hole),
+        FixturePosition::Free { .. } => None,
+    }
+}
+
+/// The measured case. The 1000 × 600 outside frame lies at (75, 75) on a
+/// 100 mm grid with holes from 50 mm: the Left and Front outside faces
+/// (x = 75, y = 75) are tangent to Ø50 pegs in the first column and row;
+/// the Right and Back faces (x = 1075, y = 675) are 50 mm short of pegs in
+/// the next column and row out, so each needs a 50 mm spacer. The best
+/// solution holds every member twice at its outermost reachable points:
+/// Front by a peg at x = 1050 and a 2 × 1 stop over holes 0–1 whose face
+/// reaches the corner (stations 975 and 50, spread 925 / 1000), Back by
+/// pegs with spacers at x = 150 and 1050 (spread 900 / 1000), Left and
+/// Right at y = 150 and 650 (spread 500 / 600), with no gap left: 7 pegs,
+/// 1 stop and 4 spacers.
+#[test]
+fn the_solver_holds_every_member_twice_at_maximum_spread() {
+    let Bench {
+        session: mut s,
+        frame,
+        parts,
+    } = bench();
+    let (t, kit) = solver_table();
+    let table_id = add_table(&mut s, &t);
+    let mut setup = FixtureSetup::new(table_id, SetupScope::Frame { frame });
+    setup.placement.position_mm = [75., 75.];
+    let id = add_setup(&mut s, &setup);
+    let m = compile(&s);
+    let solved = m.solve_fixture_setup(s.document(), id, true).unwrap();
+    let o = &solved.objective;
+    assert_eq!(o.missing_contacts, 0);
+    near(o.total_gap_mm, 0.);
+    assert_eq!(solved.added, 12);
+    assert_eq!(o.fixtures_used, 12);
+    let spread = |part: EntityId| o.spread.iter().find(|(p, _)| *p == part).unwrap().1;
+    let [front, right, back, left] = [parts[0], parts[1], parts[2], parts[3]];
+    near(spread(front), 0.925);
+    near(spread(back), 0.9);
+    near(spread(left), 500. / 600.);
+    near(spread(right), 500. / 600.);
+    near(o.total_spread(), 1.825 + 1000. / 600.);
+    assert!(solved.findings.is_empty(), "{:?}", solved.findings);
+    let pegs: Vec<([u32; 2], Option<EntityId>)> = solved
+        .fixtures
+        .iter()
+        .filter_map(|f| hole_of(f).map(|h| (h, f.member)))
+        .collect();
+    let mut holes: Vec<[u32; 2]> = pegs.iter().map(|(h, _)| *h).collect();
+    holes.sort();
+    assert_eq!(
+        holes,
+        vec![
+            [0, 0],
+            [0, 1],
+            [0, 6],
+            [1, 7],
+            [10, 0],
+            [10, 7],
+            [11, 1],
+            [11, 6]
+        ]
+    );
+    let stops: Vec<[u32; 2]> = solved
+        .fixtures
+        .iter()
+        .filter(|f| f.fixture == kit.stop)
+        .filter_map(hole_of)
+        .collect();
+    assert_eq!(stops, vec![[0, 0]]);
+    for (hole, member) in &pegs {
+        // Pegs behind spacers locate nothing themselves.
+        if matches!(hole, [_, 7] | [11, _]) {
+            assert_eq!(*member, None, "{hole:?}");
+            continue;
+        }
+        let expected = match hole {
+            [_, 0] => front,
+            [_, 7] => back,
+            [0, _] => left,
+            _ => right,
+        };
+        assert_eq!(*member, Some(expected), "{hole:?}");
+    }
+    // Spacers stand between the outer pegs and the Right and Back faces.
+    let spacers: Vec<[f64; 2]> = solved
+        .fixtures
+        .iter()
+        .filter_map(|f| match f.position {
+            FixturePosition::Free { center_mm, .. } => Some(center_mm),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(spacers.len(), 4);
+    let spacer_members: Vec<Option<EntityId>> = solved
+        .fixtures
+        .iter()
+        .filter(|f| f.fixture == kit.spacer)
+        .map(|f| f.member)
+        .collect();
+    assert_eq!(
+        spacer_members.iter().filter(|m| **m == Some(back)).count(),
+        2
+    );
+    assert_eq!(
+        spacer_members.iter().filter(|m| **m == Some(right)).count(),
+        2
+    );
+    assert!(
+        solved
+            .fixtures
+            .iter()
+            .filter(|f| f.fixture == kit.peg && f.member.is_none())
+            .all(|f| f.notes.starts_with("Backs spacer F"))
+    );
+    for c in &spacers {
+        let at_right =
+            (c[0] - 1100.).abs() < 1e-6 && [150., 650.].iter().any(|y| (c[1] - y).abs() < 1e-6);
+        let at_back =
+            (c[1] - 700.).abs() < 1e-6 && [150., 1050.].iter().any(|x| (c[0] - x).abs() < 1e-6);
+        assert!(at_right || at_back, "{c:?}");
+    }
+    assert!(
+        solved
+            .fixtures
+            .iter()
+            .all(|f| f.placed_by == model::PlacedBy::Solver)
+    );
+    let marks: Vec<&str> = solved.fixtures.iter().map(|f| f.mark.as_str()).collect();
+    assert_eq!(marks.len(), 12);
+    assert!(marks.contains(&"F1") && marks.contains(&"F12"));
+
+    // Committed, the setup reports the same objective; solving again is
+    // deterministic and replaces the solver's own fixtures.
+    setup.fixtures = solved.fixtures.clone();
+    let (_, p) =
+        model::prepare_fixture_setup(&s, s.revision(), actor(), Some(id), "Setup", &setup).unwrap();
+    checked(&mut s, p);
+    let m = compile(&s);
+    let report = m.fixture_report(s.document(), id).unwrap();
+    assert_eq!(report.analysis.objective, solved.objective);
+    let again = m.solve_fixture_setup(s.document(), id, true).unwrap();
+    let positions = |r: &model::SolveResult| -> Vec<FixturePosition> {
+        r.fixtures.iter().map(|f| f.position.clone()).collect()
+    };
+    assert_eq!(positions(&again), positions(&solved));
+    // Kept, nothing is missing, so nothing is added.
+    let kept = m.solve_fixture_setup(s.document(), id, false).unwrap();
+    assert_eq!(kept.added, 0);
+}
+
+#[test]
+fn the_solver_keeps_authored_fixtures_and_reports_what_the_inventory_cannot_hold() {
+    let Bench {
+        session: mut s,
+        frame,
+        parts,
+    } = bench();
+    let (mut t, kit) = solver_table();
+    // Only 6 pegs and no spacers: Right and Back cannot be reached.
+    t.fixtures[0].quantity = 6;
+    t.fixtures[2].quantity = 0;
+    let table_id = add_table(&mut s, &t);
+    let mut setup = FixtureSetup::new(table_id, SetupScope::Frame { frame });
+    setup.placement.position_mm = [75., 75.];
+    let mut authored = peg("A1", kit.peg, [0, 3]);
+    authored.notes = "Kept".into();
+    setup.fixtures = vec![authored.clone()];
+    let id = add_setup(&mut s, &setup);
+    let solved = compile(&s)
+        .solve_fixture_setup(s.document(), id, true)
+        .unwrap();
+    assert_eq!(solved.fixtures[0], authored);
+    // Left: A1 at y = 350 and one more; Front twice; Right and Back none.
+    assert_eq!(solved.objective.missing_contacts, 4);
+    let left = solved
+        .objective
+        .spread
+        .iter()
+        .find(|(p, _)| *p == parts[3])
+        .unwrap()
+        .1;
+    // A1 at station 325 and the farthest other hole, y = 650 (station 25).
+    near(left, 300. / 600.);
+    // Stops are not used where pegs reach: they add no spread.
+    let used: Vec<EntityId> = solved.fixtures.iter().map(|f| f.fixture).collect();
+    assert!(used.iter().filter(|f| **f == kit.peg).count() <= 6);
+    assert!(!used.contains(&kit.spacer));
+    // The objective is compared lexicographically.
+    let better = model::Objective {
+        missing_contacts: 3,
+        spread: vec![],
+        total_gap_mm: 9.,
+        fixtures_used: 20,
+    };
+    assert!(better.better_than(&solved.objective));
+    assert!(!solved.objective.better_than(&better));
+}

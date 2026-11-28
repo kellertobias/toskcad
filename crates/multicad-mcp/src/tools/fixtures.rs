@@ -492,3 +492,62 @@ pub(super) fn place_fixture_plan(
         }))
     })?
 }
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SolveFixturesArgs {
+    pub expected_revision: u64,
+    pub setup: String,
+    /// Replace fixtures the solver placed before (default true); authored
+    /// fixtures always stay.
+    #[serde(default)]
+    pub replace_solved: Option<bool>,
+    /// Only report the solution without changing the setup (default false).
+    #[serde(default)]
+    pub preview: bool,
+}
+pub(super) fn solve_fixtures(
+    host: &dyn Host,
+    call: &Request,
+    args: SolveFixturesArgs,
+) -> ToolResult {
+    let (document, revision, _) = snapshot(host)?;
+    stale(args.expected_revision, revision)?;
+    let setup_id = id(&args.setup)?;
+    let model = compile(&document, revision, call)?;
+    let solved =
+        model.solve_fixture_setup(&document, setup_id, args.replace_solved.unwrap_or(true))?;
+    let objective = &solved.objective;
+    let mut out = json!({
+        "objective_definition": "Lexicographic: hard constraints (real holes, one peg per hole, inventory, on the table, no overlaps with members or fixtures); then fewest locating contacts missing for two per member; then most contact spread along members; then least remaining gap; then fewest fixtures. The frame placement is not moved.",
+        "added": solved.added,
+        "missing_contacts": objective.missing_contacts,
+        "total_spread": objective.total_spread(),
+        "total_gap_mm": objective.total_gap_mm,
+        "fixtures_used": objective.fixtures_used,
+        "findings": solved.findings,
+        "scope": model::SETUP_GUIDANCE,
+    });
+    if args.preview {
+        out["revision"] = json!(revision);
+        out["fixtures"] = json!(solved.fixtures.iter().map(|f| json!({
+            "id": f.id, "mark": f.mark, "fixture": f.fixture,
+            "position": serde_json::to_value(&f.position).unwrap_or(Value::Null),
+            "member": f.member,
+            "placed_by": match f.placed_by { PlacedBy::Authored => "authored", PlacedBy::Solver => "solver" },
+        })).collect::<Vec<_>>());
+        return Ok(out);
+    }
+    let mut setup = model::read_fixture_setup(&document, setup_id).map_err(ToolError::from)?;
+    setup.fixtures = solved.fixtures;
+    let name = document
+        .get(setup_id)
+        .map(|e| e.name.clone())
+        .unwrap_or_default();
+    let (_, committed, report) = commit_setup(host, call, revision, Some(setup_id), name, setup)?;
+    let report = report_json(&document, &report);
+    out["revision"] = json!(committed);
+    out["setup"] = json!(setup_id);
+    out["fixtures"] = report["fixtures"].clone();
+    Ok(out)
+}

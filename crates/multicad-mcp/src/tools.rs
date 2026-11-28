@@ -136,9 +136,11 @@ use threads::{inspect_thread, set_thread, thread_profiles};
 mod fixtures;
 pub use fixtures::{
     FixtureKindArg, FixturePlanArgs, FixtureReportArgs, FixtureSetupArgs, FixtureTableArgs,
-    FixtureTypeArg, PlacedFixtureArg,
+    FixtureTypeArg, PlacedFixtureArg, SolveFixturesArgs,
 };
-use fixtures::{fixture_report, place_fixture_plan, set_fixture_setup, set_fixture_table};
+use fixtures::{
+    fixture_report, place_fixture_plan, set_fixture_setup, set_fixture_table, solve_fixtures,
+};
 mod frame;
 pub use frame::{CreateFrameArgs, EditFrameArgs};
 use frame::{create_frame, edit_frame};
@@ -701,6 +703,9 @@ tools! {
     "fixture_report" => FixtureReportArgs, "Fixture setup report", true,
         "A fixture setup evaluated against the current members: member footprints on the table (exact vertex hull for planar-faced sections, else the bounding rectangle in the member axis frame), fixture outlines, heights and contacts (gap, station along the member), welds of the setup located in table coordinates in sequence order, the locating objective (missing contacts for two per member, spread, gap, fixtures used) and findings such as overlaps or fixtures past the table edge. Authored setup guidance only.",
         fixture_report;
+    "solve_fixtures" => SolveFixturesArgs, "Auto-place fixtures", false,
+        "Auto-place fixtures from the table inventory around a setup's members, keeping authored fixtures and the authored frame placement. Objective, lexicographic: hard constraints (real holes, one peg per hole, inventory counts, on the table, no overlap with members or fixtures); then fewest locating contacts missing for two per member (directly, or a round peg with a spacer closing the grid gap); then most contact spread along members; then least remaining gap; then fewest fixtures. Deterministic greedy search; reports the objective. Preview leaves the document unchanged. Authored setup guidance only: no distortion, strength, clamping or fixture-safety analysis.",
+        solve_fixtures;
     "place_fixture_plan" => FixturePlanArgs, "Place fixture plan", false,
         "Place a fixture-table location plan on a drawing page at a scale: table outline and hole grid, member footprints, fixture outlines with IDs, weld positions with marks and sequence steps, a fixture location table (ID, type, hole, X, Y, height, located member, welds, notes), a weld sequence table and the setup-guidance note. Ordinary page content, drawn by the SVG, PDF and drawing-DXF exports; placing again replaces that setup's plan only.",
         place_fixture_plan;

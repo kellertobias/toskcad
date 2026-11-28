@@ -34,13 +34,28 @@ pub(crate) struct Setup {
     pub frame: Value,
     pub table: Value,
     pub revision: Value,
+    /// An empty A3 landscape drawing page, without a title block.
+    pub book: String,
+    pub page: String,
 }
 /// A 1000 × 600 outside SHS 40 frame and a 1200 × 800 table with a 100 mm
 /// grid of Ø28 holes, 8 Ø50 pegs, 2 stops over 2 × 1 holes and 4 spacers
 /// of 50 mm.
 pub(crate) fn setup() -> Setup {
+    use multicad_core::{
+        commands::Session,
+        drawings::{Orientation, Page, PaperSize, prepare_create},
+    };
+    let mut session = Session::new(Document::new("Fixtures").unwrap()).unwrap();
+    let mut page = Page::new("1");
+    page.settings.paper = PaperSize::A3;
+    page.settings.orientation = Orientation::Landscape;
+    page.settings.title_block = false;
+    let page_id = page.id;
+    let (book, p) = prepare_create(&session, 0, call().actor, "Fixture plan", Some(page)).unwrap();
+    session.commit(p).unwrap();
     let host = Headless::with_geometry_backend(
-        Workspace::new(Document::new("Fixtures").unwrap()).unwrap(),
+        Workspace::new(session.document().clone()).unwrap(),
         None,
         false,
         multicad_model::GeometryBackend::Rust,
@@ -87,6 +102,8 @@ pub(crate) fn setup() -> Setup {
         frame: frame["frame"].clone(),
         table: table["table"].clone(),
         revision,
+        book: book.to_string(),
+        page: page_id.to_string(),
     }
 }
 
@@ -165,4 +182,90 @@ fn a_frame_is_placed_on_a_fixture_table_with_fixtures_placed_by_hand() {
         unknown.to_string().contains("no fixture type Clamp"),
         "{unknown}"
     );
+}
+
+#[test]
+fn the_solver_places_fixtures_and_the_plan_goes_on_a_drawing_page() {
+    let Setup {
+        host,
+        frame,
+        table,
+        revision,
+        book,
+        page,
+    } = setup();
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let placed = run(
+        "set_fixture_setup",
+        json!({ "expected_revision": revision, "name": "Setup A", "table": table, "frame": frame,
+        "position_mm": [75, 75],
+        "fixtures": [{ "mark": "A1", "fixture": "Peg Ø50", "hole": [0, 1], "notes": "Authored" }] }),
+    )
+    .unwrap();
+    let setup_id = placed["setup"].clone();
+    // A preview reports the solution and changes nothing.
+    let preview = run(
+        "solve_fixtures",
+        json!({ "expected_revision": placed["revision"], "setup": setup_id, "preview": true }),
+    )
+    .unwrap();
+    assert_eq!(preview["revision"], placed["revision"]);
+    assert_eq!(preview["missing_contacts"], 0);
+    assert!(
+        preview["objective_definition"]
+            .as_str()
+            .unwrap()
+            .starts_with("Lexicographic")
+    );
+    assert!(preview["scope"].as_str().unwrap().contains("No distortion"));
+    let report = run("fixture_report", json!({ "setup": setup_id })).unwrap();
+    assert_eq!(report["fixtures"].as_array().unwrap().len(), 1);
+    // Solved and committed: the authored peg stays first.
+    let solved = run(
+        "solve_fixtures",
+        json!({ "expected_revision": placed["revision"], "setup": setup_id }),
+    )
+    .unwrap();
+    assert_eq!(solved["missing_contacts"], 0);
+    near(&solved["total_gap_mm"], 0.);
+    let fixtures = solved["fixtures"].as_array().unwrap();
+    assert_eq!(fixtures[0]["mark"], "A1");
+    assert_eq!(fixtures[0]["placed_by"], "authored");
+    assert!(fixtures[1..].iter().all(|f| f["placed_by"] == "solver"));
+    assert_eq!(
+        fixtures.len(),
+        1 + solved["added"].as_u64().unwrap() as usize
+    );
+
+    // The plan at 1:5 on the A3 page; placing it again replaces it.
+    let args = json!({ "expected_revision": solved["revision"], "drawing": book, "page": page,
+        "setup": setup_id, "origin_mm": [20, 190], "scale": 0.2, "table_mm": [20, 200] });
+    let plan = run("place_fixture_plan", args.clone()).unwrap();
+    let count = plan["annotations"].as_u64().unwrap() as usize;
+    let mut again = args;
+    again["expected_revision"] = plan["revision"].clone();
+    let plan = run("place_fixture_plan", again).unwrap();
+    let document = host.document();
+    let pages = multicad_core::drawings::read(
+        &document,
+        multicad_core::document::EntityId::parse(&book).unwrap(),
+    )
+    .unwrap()
+    .pages;
+    assert_eq!(pages[0].annotations.len(), count);
+    assert!(
+        plan["scope"]
+            .as_str()
+            .unwrap()
+            .contains("authored setup guidance")
+    );
+    // A plan that does not fit on the paper is refused; the page is kept.
+    let before = host.document();
+    let refused = run(
+        "place_fixture_plan",
+        json!({ "expected_revision": plan["revision"], "drawing": book, "page": page,
+        "setup": setup_id, "origin_mm": [20, 190], "scale": 1.0, "table_mm": [20, 200] }),
+    );
+    assert!(refused.is_err());
+    assert_eq!(host.document(), before);
 }
