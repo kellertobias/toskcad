@@ -31,7 +31,7 @@ fn near(v: &Value, expected: f64) {
 }
 
 #[test]
-fn mcp_creates_channel_and_beam_stock_builds_members_and_refuses_what_frames_cannot() {
+fn mcp_creates_channel_and_beam_stock_builds_members_and_butts_a_post_on_the_beam() {
     let host = Headless::with_geometry_backend(
         Workspace::new(Document::new("Open sections").unwrap()).unwrap(),
         None,
@@ -127,19 +127,24 @@ fn mcp_creates_channel_and_beam_stock_builds_members_and_refuses_what_frames_can
         (2. * 100. * 8.5 + 5.6 * (200. - 17.)) * 800.,
     );
 
-    // A post butted onto the beam running through is refused; nothing changes.
-    let before = host.document();
-    let e = run(
+    // A post butted onto the beam running through (CAD-444): it ends on the
+    // beam's top flange, 100 mm above the beam's axis.
+    run(
         "connect_members",
         json!({ "expected_revision": 6, "name": "Post to beam", "kind": "butt",
         "members": [post, rail] }),
     )
-    .unwrap_err();
-    assert!(
-        e.message
-            .contains("Butt joints with an I/H beam running through are not supported yet"),
-        "{}",
-        e.message
-    );
-    assert_eq!(host.document(), before);
+    .unwrap();
+    let list = run("weldment_cut_list", json!({})).unwrap();
+    let post = list["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "Post")
+        .unwrap();
+    assert_eq!(post["start"]["treatment"], "butt");
+    assert_eq!(post["issues"], json!([]));
+    near(&post["length_mm"], 500.);
+    near(&post["span_mm"][0], 100.);
+    near(&post["volume_mm3"], (1600. - 36. * 36.) * 500.);
 }

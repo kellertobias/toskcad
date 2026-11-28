@@ -443,14 +443,13 @@ pub fn resolve_connection(
         ConnectionKind::Butt => {
             let et = at_end(a, p, "terminating")?;
             let ut = away(a, et);
-            if let Some(name) = b.section.shape.open_section_name() {
-                return Err(invalid(format!(
-                    "Butt joints with {name} running through are not supported yet; end {name} on the joint, or butt onto a tube or bar"
-                )));
-            }
-            if b.section.shape != crate::materials::ProfileShape::Rectangular {
+            // Channel, T and I/H members run through too (CAD-444): the
+            // terminating member ends on the plane of their outermost face.
+            if b.section.shape != crate::materials::ProfileShape::Rectangular
+                && !b.section.is_open_section()
+            {
                 return Err(invalid(
-                    "Butt joints need a rectangular continuing member with flat faces; use a cope against round or angle members",
+                    "Butt joints need a rectangular, channel, T or I/H continuing member with flat faces; use a cope against round or angle members",
                 ));
             }
             let face = [b.frame.x, b.frame.y]
@@ -502,16 +501,6 @@ pub fn resolve_connection(
             })
         }
         ConnectionKind::Cope => {
-            if let Some(name) = b.section.shape.open_section_name() {
-                return Err(invalid(format!(
-                    "Copes against {name} are not supported yet; use a butt joint onto a flat face"
-                )));
-            }
-            if let Some(name) = a.section.shape.open_section_name() {
-                return Err(invalid(format!(
-                    "Coping {name} is not supported yet; end it with a butt joint onto a flat face, or mitre it to a matching member"
-                )));
-            }
             if b.section.is_sketch() {
                 // A cope follows the receiving outside grown by the gap; a
                 // custom section has no exact offset outline to cut with.
@@ -542,6 +531,9 @@ pub fn resolve_connection(
             }
             let s = b.axial(p);
             let center = b.point([b.section.width_mm / 2., b.section.height_mm / 2.], s);
+            if b.section.is_open_section() {
+                return open_cope(a, b, p, eb, ub, w, angle_deg, gap_mm);
+            }
             Ok(ResolvedConnection {
                 kind,
                 point: p,
@@ -868,6 +860,98 @@ fn notch(
     })
 }
 
+/// A cope against a channel, T or I/H member (CAD-444). The branch is fitted
+/// to the receiving member's outside grown by the gap, as seen from the
+/// branch: its `shadow` swept along the receiving axis. The branch must come
+/// square to a flange or web face (`w` a section axis). Where the branch's
+/// footprint lands on one flat level of that outside and it meets it square,
+/// the cope is exactly a plane cut on that face; otherwise the branch keeps
+/// what lies outside the shadow, up to the receiving member's far side.
+#[allow(clippy::too_many_arguments)]
+fn open_cope(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    eb: MemberEnd,
+    ub: [f64; 3],
+    w: [f64; 3],
+    angle_deg: f64,
+    gap_mm: f64,
+) -> Result<ResolvedConnection, DocumentError> {
+    let name = b
+        .section
+        .shape
+        .open_section_name()
+        .unwrap_or("this section");
+    if let Some(problem) = b.section.grow_problem(gap_mm) {
+        return Err(invalid(problem));
+    }
+    let toward = [dot(w, b.frame.x), dot(w, b.frame.y)];
+    let outline = b.section.shadow(gap_mm, toward).ok_or_else(|| {
+        invalid(format!(
+            "A cope against {name} needs the branch square to its flanges or web; turn the branch or use a butt joint"
+        ))
+    })?;
+    // Across the receiving section (the other section axis), where the
+    // branch lies, and the shadow's height over that span.
+    let k = usize::from(toward[0].abs() < 0.5);
+    let j = 1 - k;
+    let across = if j == 0 { b.frame.x } else { b.frame.y };
+    let s = b.axial(p);
+    let origin = b.section_origin(s);
+    let lo = dot(sub(p, origin), across) - extent(a, p, scale(across, -1.));
+    let hi = dot(sub(p, origin), across) + extent(a, p, across);
+    let sign = toward[k].signum();
+    let n = outline.len();
+    let levels: Vec<f64> = (0..n)
+        .filter_map(|i| {
+            let (q, r) = (outline[i], outline[(i + 1) % n]);
+            // Sides square to `toward` that overlap the branch's span.
+            let flat = (q[k] - r[k]).abs() < 1e-12;
+            let (q0, q1) = (q[j].min(r[j]), q[j].max(r[j]));
+            (flat && q1 > lo + PATH_TOLERANCE_MM && q0 < hi - PATH_TOLERANCE_MM)
+                .then_some(sign * q[k])
+        })
+        .collect();
+    let top = levels.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let bottom = levels.iter().cloned().fold(f64::INFINITY, f64::min);
+    let square = dot(ub, w).abs() > 1. - 1e-9;
+    // The face plane: section coordinate `top` along `toward`.
+    let mut face = [0.; 2];
+    face[k] = sign * top;
+    let face_point = add(origin, scale(w, dot(sub(b.point(face, s), origin), w)));
+    let face_point = add(face_point, scale(across, dot(sub(p, face_point), across)));
+    let cut = if square && (top - bottom).abs() < PATH_TOLERANCE_MM {
+        EndCut::Plane {
+            point: face_point,
+            normal: w,
+        }
+    } else {
+        // The far side of the receiving member, where the shadow ends.
+        EndCut::Cope {
+            grow_mm: gap_mm,
+            point: sub(p, scale(w, extent(b, p, scale(w, -1.)))),
+            normal: w,
+        }
+    };
+    Ok(ResolvedConnection {
+        kind: ConnectionKind::Cope,
+        point: p,
+        angle_deg,
+        gap_mm,
+        treatments: [
+            Some(EndTreatment {
+                end: eb,
+                kind: ConnectionKind::Cope,
+                cut,
+                angle_deg,
+                terminates: true,
+            }),
+            None,
+        ],
+    })
+}
+
 /// A round branch coped onto a round receiver that ends at the joint (an L
 /// corner, CAD-448): the receiver runs on past the joint, cut square and
 /// left open, far enough for the whole saddle to sit on it. Along the
@@ -934,7 +1018,7 @@ pub fn resolve_frame_connection(
         return resolve_connection(kind, a, b, gap_mm);
     }
     let strict = resolve_connection(kind, a, b, gap_mm);
-    if strict.is_ok() || b.section.shape.open_section_name().is_some() || b.section.is_sketch() {
+    if strict.is_ok() || b.section.is_sketch() {
         return strict;
     }
     let p = meeting_point(a, b)?;

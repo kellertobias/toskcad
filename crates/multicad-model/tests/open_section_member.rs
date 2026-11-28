@@ -1,7 +1,7 @@
 //! CAD-434 (Q11): parametric channel, T and I/H members. The native solid is
 //! the exact section swept along the path, mitres between matching members
-//! and square butts as the terminating member are built, and the joints the
-//! frame slice does not handle yet are refused with the reason.
+//! and square butts as the terminating member are built, and since CAD-444
+//! copes and through butts against them too.
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Session},
     document::{Document, Entity, EntityData, EntityId},
@@ -280,7 +280,7 @@ fn beams_mitre_and_tees_butt_as_the_terminating_member() {
 }
 
 #[test]
-fn joints_frames_cannot_build_on_open_sections_yet_are_refused_with_the_reason() {
+fn joints_on_open_sections_build_exact_cuts() {
     let (mut s, [channel, tee, beam, shs]) = session();
     let rail = MemberRequest::new("Beam rail", member(beam, [0.; 3], [800., 0., 0.]));
     let post = MemberRequest::new("Post", member(shs, [400., 0., 0.], [400., 600., 0.]));
@@ -298,6 +298,14 @@ fn joints_frames_cannot_build_on_open_sections_yet_are_refused_with_the_reason()
         "Tee post",
         member(tee, [400., 4000., 0.], [400., 4600., 0.]),
     );
+    let beam_rail = MemberRequest::new(
+        "Second beam",
+        member(beam, [0., 6000., 0.], [800., 6000., 0.]),
+    );
+    let tee_on_beam = MemberRequest::new(
+        "Tee on beam",
+        member(tee, [400., 6000., 0.], [400., 6600., 0.]),
+    );
     let ids = [
         &rail,
         &post,
@@ -305,32 +313,105 @@ fn joints_frames_cannot_build_on_open_sections_yet_are_refused_with_the_reason()
         &tube_post,
         &tube_rail,
         &tee_post,
+        &beam_rail,
+        &tee_on_beam,
     ]
     .map(|r| r.body);
     create(
         &mut s,
-        &[rail, post, channel_rail, tube_post, tube_rail, tee_post],
+        &[
+            rail,
+            post,
+            channel_rail,
+            tube_post,
+            tube_rail,
+            tee_post,
+            beam_rail,
+            tee_on_beam,
+        ],
     );
-    let before = s.document().clone();
-    for (kind, members, needle) in [
+    // Each joint builds exactly (CAD-444); the record is measured from the
+    // solid: (kind, members, member name, start of the span, length, area).
+    for (kind, members, name, start, length, area) in [
+        // The post meets the beam's open side and ends on the plane of its
+        // flange tips, 50 mm from the beam's axis.
         (
             ConnectionKind::Butt,
             [ids[1], ids[0]],
-            "Butt joints with an I/H beam running through are not supported yet",
+            "Post",
+            50.,
+            550.,
+            SHS.area(),
         ),
+        // The tube is fitted into the channel's opening, to the inside face
+        // of its web 23 mm behind the channel's axis.
         (
             ConnectionKind::Cope,
             [ids[3], ids[2]],
-            "Copes against a channel are not supported yet; use a butt joint onto a flat face",
+            "Tube post",
+            -23.,
+            623.,
+            SHS.area(),
         ),
+        // A T section is coped like any straight-sided branch: onto the
+        // beam's web face, 2.8 mm from its axis, between the flanges.
         (
             ConnectionKind::Cope,
-            [ids[5], ids[4]],
-            "Coping a T section is not supported yet",
+            [ids[7], ids[6]],
+            "Tee on beam",
+            2.8,
+            597.2,
+            TEE.area(),
         ),
     ] {
-        let message = refusal(&s, kind, members);
-        assert!(message.contains(needle), "{kind:?}: {message}");
+        let prepared = connect(&s, kind, members).unwrap();
+        let built = Compiler::default()
+            .compile(prepared.document(), s.revision() + 1)
+            .unwrap();
+        let list = built.member_cut_list(prepared.document()).unwrap();
+        let record = list.iter().find(|r| r.name == name).unwrap();
+        assert!(record.issues.is_empty(), "{name}: {:?}", record.issues);
+        assert_eq!(record.ends[0].kind, Some(kind), "{name}");
+        near(record.span_mm[0], start);
+        near(record.length_mm, length);
+        rel(record.volume_mm3, area * length);
     }
+    // The T post is no longer refused for being a T section; 50 mm wide it
+    // cannot saddle the 40 mm tube, the rule for every cope.
+    let message = refusal(&s, ConnectionKind::Cope, [ids[5], ids[4]]);
+    assert!(
+        message.contains("The branch is 50.0 mm wide across the receiving member"),
+        "{message}"
+    );
+
+    // A round branch across the channel's flange and opening has no exact
+    // boundary yet: refused with the reason, and nothing changes.
+    let steel = s
+        .document()
+        .entities()
+        .find(|e| matches!(e.data, EntityData::Material { .. }))
+        .unwrap()
+        .id;
+    let chs = Size {
+        shape: ProfileShape::Round,
+        w: 60.3,
+        h: 60.3,
+        flange: Some(3.),
+        web: None,
+    }
+    .stock(steel, "CHS 60.3×3");
+    let chs_id = chs.id;
+    s.commit(prepare_library(&s, s.revision(), actor(), &[chs]).unwrap())
+        .unwrap();
+    let mut round = member(chs_id, [400., 2000., 0.], [400., 2600., 0.]);
+    // Its lowest point on the path: it spans z ∈ [0, 60.3], past the flange
+    // at z = 42.5.
+    round.anchor = [AxisAnchor::Center, AxisAnchor::Min];
+    let round = MemberRequest::new("Round post", round);
+    let round_id = round.body;
+    create(&mut s, &[round]);
+    let before = s.document().clone();
+    let message = refusal(&s, ConnectionKind::Cope, [round_id, ids[2]]);
+    assert!(message.contains("straight-sided"), "{message}");
     assert_eq!(s.document(), &before, "refused joints change nothing");
 }

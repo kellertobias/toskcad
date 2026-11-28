@@ -93,6 +93,7 @@ mod nut_representation_binding;
 mod occurrence_external;
 mod occurrence_external_review;
 mod occurrences;
+mod open_section_joints;
 mod open_section_member;
 mod overrun_thread_prefix;
 mod panel_grain_drawings;

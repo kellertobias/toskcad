@@ -296,11 +296,104 @@ impl ProfileSection {
             || (self.wall_mm.is_some()
                 && matches!(self.shape, ProfileShape::Rectangular | ProfileShape::Round))
     }
-    /// A parametric channel, T or I/H section: straight-sided and open, so
-    /// it mitres and butts as the terminating member, but has no exact
-    /// grown outside for copes or running-through butts yet.
+    /// A parametric channel, T or I/H section: straight-sided and open.
     pub fn is_open_section(&self) -> bool {
         self.shape.has_web()
+    }
+    /// Why a channel, T or I/H section cannot be grown by `grow_mm` without
+    /// its flanges' inner faces meeting, if it cannot.
+    pub fn grow_problem(&self, grow_mm: f64) -> Option<String> {
+        let (h, tf) = (self.height_mm, self.wall_mm.unwrap_or(0.));
+        let gap = match self.shape {
+            ProfileShape::Channel | ProfileShape::Beam => h - 2. * tf,
+            _ => return None,
+        };
+        (gap <= 2. * grow_mm).then(|| {
+            format!(
+                "A {grow_mm} mm clearance closes the {gap} mm opening between the flanges; use a smaller gap"
+            )
+        })
+    }
+    /// Whether the side of this section facing `direction` (a section
+    /// axis, in section coordinates) is one flat face across the whole
+    /// section: a beam's flanges, a channel's web back and flange faces, a
+    /// T's flange top.
+    pub fn full_flat_face(&self, direction: [f64; 2]) -> bool {
+        let square = 1. - 1e-9;
+        let (dx, dy) = (direction[0], direction[1]);
+        match self.shape {
+            ProfileShape::Beam => dy.abs() >= square,
+            ProfileShape::Channel => dy.abs() >= square || dx <= -square,
+            ProfileShape::Tee => dy >= square,
+            _ => true,
+        }
+    }
+    /// The grown outside of a straight-sided section swept away from
+    /// `toward` (a section axis pointing from the section to a branch) to
+    /// its far side: everything a branch coming from `toward` is fitted
+    /// against (CAD-444). Counterclockwise section coordinates, or none
+    /// when `toward` is not a section axis.
+    pub fn shadow(&self, grow_mm: f64, toward: [f64; 2]) -> Option<Vec<[f64; 2]>> {
+        let SectionLoop::Polygon(points) = self.outer(grow_mm) else {
+            return None;
+        };
+        let square = 1. - 1e-9;
+        let (k, sign) = if toward[0].abs() >= square {
+            (0, toward[0].signum())
+        } else if toward[1].abs() >= square {
+            (1, toward[1].signum())
+        } else {
+            return None;
+        };
+        let j = 1 - k;
+        let n = points.len();
+        let mut breaks: Vec<f64> = points.iter().map(|p| p[j]).collect();
+        breaks.sort_by(f64::total_cmp);
+        breaks.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+        let far = points
+            .iter()
+            .map(|p| sign * p[k])
+            .fold(f64::INFINITY, f64::min);
+        // The highest crossing (toward the branch) over each interval.
+        let mut steps: Vec<(f64, f64, f64)> = vec![];
+        for w in breaks.windows(2) {
+            let m = (w[0] + w[1]) / 2.;
+            let top = (0..n)
+                .filter_map(|i| {
+                    let (a, b) = (points[i], points[(i + 1) % n]);
+                    ((a[j] - m) * (b[j] - m) < 0.).then(|| {
+                        let t = (m - a[j]) / (b[j] - a[j]);
+                        sign * (a[k] + t * (b[k] - a[k]))
+                    })
+                })
+                .fold(f64::NEG_INFINITY, f64::max);
+            match steps.last_mut() {
+                Some(last) if (last.2 - top).abs() < 1e-12 => last.1 = w[1],
+                _ => steps.push((w[0], w[1], top)),
+            }
+        }
+        let point = |t: f64, c: f64| {
+            let mut q = [0.; 2];
+            q[j] = t;
+            q[k] = sign * c;
+            q
+        };
+        let mut outline = vec![point(steps[0].0, far)];
+        for (a, b, top) in &steps {
+            outline.push(point(*a, *top));
+            outline.push(point(*b, *top));
+        }
+        outline.push(point(steps.last()?.1, far));
+        let area: f64 = (0..outline.len())
+            .map(|i| {
+                let (p, q) = (outline[i], outline[(i + 1) % outline.len()]);
+                p[0] * q[1] - q[0] * p[1]
+            })
+            .sum();
+        if area < 0. {
+            outline.reverse();
+        }
+        Some(outline)
     }
     /// The straight-sided outline of a channel, T or I/H section,
     /// counterclockwise, with flanges of `wall_mm` and a web of `web_mm`.
@@ -386,10 +479,11 @@ impl ProfileSection {
             ProfileShape::Channel | ProfileShape::Tee | ProfileShape::Beam if g == 0. => {
                 SectionLoop::Polygon(self.open_section_outline())
             }
-            // A conservative outside cover. Copes against these sections
-            // are refused, so this never shapes a cut.
+            // Every straight side moves out by the clearance; convex corners
+            // stay square and concave ones move in, so the clearance to the
+            // section is at least `g` everywhere (CAD-444).
             ProfileShape::Channel | ProfileShape::Tee | ProfileShape::Beam => {
-                SectionLoop::Polygon(vec![[-g, -g], [w + g, -g], [w + g, h + g], [-g, h + g]])
+                SectionLoop::Polygon(grow_rectilinear(&self.open_section_outline(), g))
             }
             // A conservative outside cover. The native evaluator refuses
             // weld/cope operations on the slotted mounting section.
@@ -830,6 +924,25 @@ pub(super) fn resolve_member_plain(
         rotation_rad,
         extend_mm,
     })
+}
+
+/// A counterclockwise rectilinear polygon with every side moved outward by
+/// `g`: each vertex moves by `g` along both of its sides' outward normals.
+fn grow_rectilinear(points: &[[f64; 2]], g: f64) -> Vec<[f64; 2]> {
+    let n = points.len();
+    let normal = |a: [f64; 2], b: [f64; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        // Rectilinear sides: one of dx, dy is zero.
+        let l = dx.abs().max(dy.abs());
+        [dy / l, -dx / l]
+    };
+    (0..n)
+        .map(|i| {
+            let (prev, here, next) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+            let (a, b) = (normal(prev, here), normal(here, next));
+            [here[0] + g * (a[0] + b[0]), here[1] + g * (a[1] + b[1])]
+        })
+        .collect()
 }
 
 #[cfg(test)]

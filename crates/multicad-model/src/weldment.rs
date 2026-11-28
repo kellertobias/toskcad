@@ -141,6 +141,26 @@ pub(crate) fn section_profile(
         holes,
     }
 }
+/// The outline a cope removes from a branch, at the receiving member's
+/// start: its outside grown by the gap, or for a channel, T or I/H member
+/// that outside swept away from the branch (`normal` points to it) to the
+/// member's far side, so the branch is fitted into openings (CAD-444).
+fn cope_profile(partner: &ResolvedMember, grow_mm: f64, normal: [f64; 3]) -> CurvedProfile {
+    let start = partner.start_offset_mm();
+    let mut profile = section_profile(partner, start, Some(grow_mm));
+    if partner.section.is_open_section() {
+        let toward = [dot(normal, partner.frame.x), dot(normal, partner.frame.y)];
+        if let Some(outline) = partner.section.shadow(grow_mm, toward) {
+            profile.outer = (0..outline.len())
+                .map(|i| CurvedEdge2d::Line {
+                    a: outline[i],
+                    b: outline[(i + 1) % outline.len()],
+                })
+                .collect();
+        }
+    }
+    profile
+}
 fn origins(
     owner: EntityId,
     member: &ResolvedMember,
@@ -1104,7 +1124,7 @@ fn rust_clipped_member(
                 normal,
             } => {
                 let partner = &joint.partner_member;
-                let profile = section_profile(partner, partner.start_offset_mm(), Some(grow_mm));
+                let profile = cope_profile(partner, grow_mm, normal);
                 if !straight(&profile) {
                     return Err(error(
                         Some(joint.connection),
@@ -1254,15 +1274,15 @@ pub(crate) fn build(
                 normal,
             } => {
                 let partner = &joint.partner_member;
-                let envelope = prism(
-                    partner,
-                    partner.start_offset_mm(),
-                    partner.length_mm(),
-                    Some(grow_mm),
+                let profile = cope_profile(partner, grow_mm, normal);
+                let envelope = Solid::extrude_curved_profile_vector_named(
+                    &profile,
+                    partner.frame.axis.map(|a| a * partner.length_mm()),
                     id,
-                    &format!("{role}.cope"),
+                    &origins(id, partner, &profile, &format!("{role}.cope")),
                     policy,
-                )?;
+                )
+                .map_err(|e| error(Some(joint.connection), e))?;
                 let coped = solid
                     .boolean(&envelope, BooleanOperation::Subtract, policy)
                     .map_err(|e| error(Some(joint.connection), e))?

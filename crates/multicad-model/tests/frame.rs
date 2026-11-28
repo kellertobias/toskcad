@@ -927,7 +927,8 @@ fn joints_a_section_or_angle_cannot_take_are_refused_at_the_node() {
     assert!(message.contains("at least 15°"), "{message}");
     assert!(message.contains("frame node"), "{message}");
 
-    // A tube branch on a channel would be coped against it: refused.
+    // A tube branch into a channel's open side (CAD-444): coped to the
+    // channel's outside, reaching its web's inside face at y = −23.
     let mut frame = FrameDefinition::new(FramePlane::xy());
     let start = origin(&mut frame, 0., 0.);
     let rail = frame
@@ -943,8 +944,36 @@ fn joints_a_section_or_angle_cannot_take_are_refused_at_the_node() {
         &frame,
         &[(rail, "Channel", st.channel), (branch, "Post", st.shs)],
     );
-    let message = refused(&s, &prepared);
-    assert!(message.contains("Copes against a channel"), "{message}");
+    let built = Compiler::default()
+        .compile(prepared.document(), s.revision() + 1)
+        .unwrap();
+    let list = built.member_cut_list(prepared.document()).unwrap();
+    let post = record(&list, "Post");
+    assert_eq!(post.ends[0].kind, Some(ConnectionKind::Cope));
+    near(post.span_mm[0], -23.);
+    near(post.length_mm, 423.);
+    rel(post.volume_mm3, shs_area() * 423.);
+    // Butted instead, it ends on the plane of the flange faces, y = 27.5.
+    frame.set_joint(JointOverride {
+        node: station,
+        kind: Some(ConnectionKind::Butt),
+        ..Default::default()
+    });
+    let prepared = prepare(
+        &s,
+        EntityId::new(),
+        &frame,
+        &[(rail, "Channel", st.channel), (branch, "Post", st.shs)],
+    );
+    let built = Compiler::default()
+        .compile(prepared.document(), s.revision() + 1)
+        .unwrap();
+    let list = built.member_cut_list(prepared.document()).unwrap();
+    let post = record(&list, "Post");
+    assert_eq!(post.ends[0].kind, Some(ConnectionKind::Butt));
+    near(post.span_mm[0], 27.5);
+    near(post.length_mm, 372.5);
+    rel(post.volume_mm3, shs_area() * 372.5);
 
     // Two separate nodes at one place: their members do not meet.
     let mut frame = FrameDefinition::new(FramePlane::xy());

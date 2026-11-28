@@ -1234,6 +1234,43 @@ fn bigger(a: &ResolvedMember, b: &ResolvedMember) -> bool {
     };
     size(a) > size(b)
 }
+/// The automatic joint of a branch ending at `node` on a member running
+/// through (§5.4 rules 4 and 7): round branches and members without flat
+/// faces cope; a branch meeting one full flat face of a rectangular,
+/// channel, T or I/H member butts (CAD-444).
+fn branch_kind(
+    definition: &FrameDefinition,
+    node: EntityId,
+    branch: EntityId,
+    bm: &ResolvedMember,
+    tm: &ResolvedMember,
+) -> ConnectionKind {
+    use crate::materials::ProfileShape;
+    if is_round(bm) {
+        return ConnectionKind::Cope;
+    }
+    match tm.section.shape {
+        ProfileShape::Rectangular => ConnectionKind::Butt,
+        _ if tm.section.is_open_section() => {
+            let into = match definition.member(branch) {
+                Some(m) if m.start == node => bm.frame.axis,
+                _ => scale(bm.frame.axis, -1.),
+            };
+            let (x, y) = (dot(into, tm.frame.x), dot(into, tm.frame.y));
+            let face = if x.abs() >= y.abs() {
+                [x.signum(), 0.]
+            } else {
+                [0., y.signum()]
+            };
+            if tm.section.full_flat_face(face) {
+                ConnectionKind::Butt
+            } else {
+                ConnectionKind::Cope
+            }
+        }
+        _ => ConnectionKind::Cope,
+    }
+}
 fn is_round(m: &ResolvedMember) -> bool {
     m.section.shape == crate::materials::ProfileShape::Round
 }
@@ -1402,15 +1439,8 @@ fn derived_pairs(
             for (k, later) in order.iter().enumerate().skip(1) {
                 for (j, earlier) in order.iter().enumerate().take(k) {
                     let (lm, em) = (resolved(*later)?, resolved(*earlier)?);
-                    let kind = kind_override.unwrap_or(
-                        if is_round(lm)
-                            || em.section.shape != crate::materials::ProfileShape::Rectangular
-                        {
-                            ConnectionKind::Cope
-                        } else {
-                            ConnectionKind::Butt
-                        },
-                    );
+                    let kind = kind_override
+                        .unwrap_or_else(|| branch_kind(definition, node.id, *later, lm, em));
                     out.push(FramePair {
                         node: node.id,
                         kind,
@@ -1531,15 +1561,8 @@ fn derived_pairs(
             Some(t) => {
                 for branch in ends.iter().copied().filter(|b| *b != t) {
                     let (bm, tm) = (resolved(branch)?, resolved(t)?);
-                    let kind = kind_override.unwrap_or(
-                        if is_round(bm)
-                            || tm.section.shape != crate::materials::ProfileShape::Rectangular
-                        {
-                            ConnectionKind::Cope
-                        } else {
-                            ConnectionKind::Butt
-                        },
-                    );
+                    let kind = kind_override
+                        .unwrap_or_else(|| branch_kind(definition, node.id, branch, bm, tm));
                     out.push(FramePair {
                         node: node.id,
                         kind,
@@ -1573,8 +1596,17 @@ fn derived_pairs(
                     }
                     // Rule 6: different sections, or equal ones placed so they
                     // do not mirror (a brace onto a leg), butt with the larger
-                    // through.
-                    None => ConnectionKind::Butt,
+                    // through; onto a channel, T or I/H side that is not one
+                    // flat face, cope (CAD-444).
+                    None => {
+                        let (f, t) = if bigger(am, bm) { (b, a) } else { (a, b) };
+                        let (fm, tm) = (resolved(f)?, resolved(t)?);
+                        if tm.section.is_open_section() {
+                            branch_kind(definition, node.id, f, fm, tm)
+                        } else {
+                            ConnectionKind::Butt
+                        }
+                    }
                 };
                 // Between equal sections a leg along the plane normal runs
                 // through (rule 8).

@@ -509,12 +509,27 @@ member as a toggle, and gap and prep fields linked to the diagram.
 
 ### 5.5 Joints on channel, T and I/H sections
 
-CAD-434 adds parametric channel, T and I/H stock (Q11). Until a later
-slice adds their joint rules, members of these sections can be placed and
-mitred when mirrored, and they butt square onto a flat face only as the
-terminating member. Copes against them and butt joints with them running
-through are refused with the reason, for example "Copes against a channel
-are not supported yet; use a butt joint onto a flat face".
+CAD-434 adds parametric channel, T and I/H stock (Q11). Since CAD-444 they
+also run through butt joints and take copes, exactly:
+
+- **Butt onto them:** the terminating member ends on the plane of their
+  outermost face, square or at an angle (frame butts). A branch meeting a
+  full flat face is butted automatically: a beam's flanges, a channel's
+  web back and flange faces, a T's flange top (§5.4 rule 7).
+- **Cope against them:** the branch is fitted to the section's real
+  outside grown by the gap, as seen from the branch. That is the outline
+  swept away from the branch to the far side, along the receiving axis,
+  so it reaches into a beam's web or a channel's opening.
+  - The branch must come square to a flange or web face.
+  - Where its footprint lands on one flat level and it meets it square,
+    the cut is exactly a plane on that face; otherwise the stock is clipped
+    by the swept outline.
+  - A branch meeting an open side is coped automatically.
+- **Coping them:** a channel, T or I/H branch is coped like any
+  straight-sided branch.
+- Still refused with the reason: a gap that closes a channel's or beam's
+  opening, a branch not square to a face, and a round branch whose
+  footprint spans more than one level (no exact Rust boundary yet).
 
 ## 6. Outputs
 
