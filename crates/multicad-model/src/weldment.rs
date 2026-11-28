@@ -348,6 +348,31 @@ fn frame_joints(
         parts.insert(id, body);
         resolved.insert(id, r);
     }
+    // Slot-profile nodes butt with fasteners and cut nothing here; their
+    // ends moved when the members resolved (CAD-442). A node that cannot
+    // be built is refused with the reason.
+    let text = |err: DocumentError| match err {
+        DocumentError::Invalid(m) => m,
+        other => other.to_string(),
+    };
+    for node in nodes.iter().chain(&stations) {
+        let butts = model::slot_butts(document, &definition, *node, &resolved)
+            .map_err(|err| error(Some(frame), format!("At a frame node: {}", text(err))))?;
+        for butt in butts.iter().flatten() {
+            if butt.member == this || butt.through == this {
+                model::slot_fastener(
+                    document,
+                    parameters,
+                    frame,
+                    &definition,
+                    *node,
+                    butt,
+                    &resolved,
+                )
+                .map_err(|err| error(Some(frame), format!("At a frame node: {}", text(err))))?;
+            }
+        }
+    }
     let pairs =
         model::frame_pairs(document, &definition, parameters, &resolved, Some(this)).map_err(e)?;
     for pair in pairs {

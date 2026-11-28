@@ -525,7 +525,13 @@ pub fn prepare_frame(
     let carried: BTreeMap<EntityId, EntityId> = frame_member_features(document, request.frame)
         .into_iter()
         .collect();
-    let mut edits = vec![];
+    // Fasteners at nodes or on members that go are removed first, while
+    // their Parts exist (CAD-442).
+    let mut edits = if existing.is_some() {
+        stale_fastener_edits(document, request.frame, definition)?
+    } else {
+        vec![]
+    };
     let mut frame = Entity::new(request.name.clone(), definition.entity_data()?);
     frame.id = request.frame;
     edits.push(if existing.is_some() {
@@ -581,11 +587,11 @@ pub fn prepare_frame(
     } else {
         "Create frame"
     };
-    let prepared = session.prepare_scoped(Request {
+    let mut prepared = session.prepare_scoped(Request {
         expected_revision,
-        actor,
+        actor: actor.clone(),
         label: label.into(),
-        edits,
+        edits: edits.clone(),
     })?;
     // The candidate must resolve: node cycles, stations and side rules are
     // checked on the document that will be committed.
@@ -596,6 +602,28 @@ pub fn prepare_frame(
         let member = read_member(candidate, feature)?;
         let segment = frame_member_path(candidate, parameters, request.frame, m.id)?;
         resolve_member(candidate, parameters, &member, segment)?;
+    }
+    // Slot-profile nodes get, keep or lose their fasteners in the same
+    // transaction.
+    let (fasteners, parts) = fastener_edits(candidate, parameters, request.frame)?;
+    if !fasteners.is_empty() {
+        edits.extend(fasteners);
+        outputs.extend(parts);
+        prepared = session.prepare_scoped(Request {
+            expected_revision,
+            actor,
+            label: label.into(),
+            edits,
+        })?;
+        // A member Part with access bores is produced by its last bores.
+        for output in &mut outputs {
+            if let Some(EntityData::Part { features, .. }) =
+                prepared.document().get(output.body).map(|e| &e.data)
+                && let Some(last) = features.last()
+            {
+                output.feature = *last;
+            }
+        }
     }
     Ok(ModelPrepared { prepared, outputs })
 }

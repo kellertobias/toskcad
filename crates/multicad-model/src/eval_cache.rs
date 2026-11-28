@@ -1136,8 +1136,18 @@ fn hidden_inputs(document: &Document, feature: EntityId, type_id: &str) -> Optio
     }
     // A member's end cuts come from every connection naming its Part and
     // from each connected partner member's resolved path and profile.
-    let part = model::read_member(document, feature).ok()?.output.body;
+    let source = model::read_member(document, feature).ok()?;
+    let part = source.output.body;
     let mut inputs = vec![];
+    // A frame member's ends follow the members it meets at its nodes.
+    if let model::MemberPath::FrameMember { frame, .. } = source.path {
+        inputs.extend(
+            model::frame_member_features(document, frame)
+                .into_iter()
+                .map(|(_, f)| f)
+                .filter(|f| *f != feature),
+        );
+    }
     for (connection, definition) in model::member_connections(document, part).ok()? {
         inputs.push(connection);
         for member in definition.members {

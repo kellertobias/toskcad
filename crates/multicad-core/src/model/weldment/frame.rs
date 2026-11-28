@@ -147,6 +147,10 @@ pub struct JointOverride {
     /// Excludes `through` and `corner`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<Vec<EntityId>>,
+    /// The fastener at a node where item Line 8 members meet (CAD-442):
+    /// automatic when empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fastener: Option<FrameFastener>,
 }
 impl JointOverride {
     pub fn is_automatic(&self) -> bool {
@@ -155,6 +159,7 @@ impl JointOverride {
             && self.gap.is_none()
             && self.corner.is_none()
             && self.order.is_none()
+            && self.fastener.is_none()
     }
 }
 /// The constructions of a leg corner: one leg along the plane normal and
@@ -1151,12 +1156,23 @@ pub fn frame_pairs(
         }
         let joint = definition.joint(node.id);
         if incident.len() < 2 {
-            if joint.is_some_and(|j| j.through.is_some() || j.kind.is_some()) {
+            if joint
+                .is_some_and(|j| j.through.is_some() || j.kind.is_some() || j.fastener.is_some())
+            {
                 return Err(invalid(
                     "A joint override is stored at a node where fewer than two members meet now; remove the override",
                 ));
             }
             continue;
+        }
+        // Slot profiles butt with fasteners (CAD-442, `frame_slots`).
+        if super::frame_slots::is_slot_node(members, &incident)? {
+            continue;
+        }
+        if joint.is_some_and(|j| j.fastener.is_some()) {
+            return Err(invalid(
+                "A fastener override applies only where item Line 8 profiles meet; remove it",
+            ));
         }
         let resolved = |id: EntityId| {
             members
@@ -1365,7 +1381,7 @@ pub fn frame_pairs(
     Ok(out)
 }
 /// The Part name of a frame member, for messages.
-fn frame_member_part_name(document: &Document, member: EntityId) -> Option<String> {
+pub(super) fn frame_member_part_name(document: &Document, member: EntityId) -> Option<String> {
     let feature = members(document).find(|e| {
         read_member(document, e.id).is_ok_and(
             |m| matches!(m.path, MemberPath::FrameMember { member: x, .. } if x == member),
@@ -1416,6 +1432,8 @@ pub struct NodeJoint {
     pub pairs: Vec<FramePair>,
     pub overridden: bool,
     pub problem: Option<String>,
+    /// At a slot-profile node, the fastener of each butt (CAD-442).
+    pub fasteners: Vec<NodeFastener>,
 }
 /// The derived joint at every node where two or more members meet, checked
 /// against the same cut builders the evaluator uses, on a document that
@@ -1450,6 +1468,64 @@ pub fn frame_joint_report(
             continue;
         }
         single.nodes.retain(|n| n.id == node.id);
+        let overridden = definition.joint(node.id).is_some();
+        let text = |e: DocumentError| match e {
+            DocumentError::Invalid(m) => m,
+            other => other.to_string(),
+        };
+        match super::frame_slots::slot_butts(document, &definition, node.id, &resolved) {
+            Ok(None) => {}
+            Err(e) => {
+                out.push(NodeJoint {
+                    node: node.id,
+                    pairs: vec![],
+                    overridden,
+                    problem: Some(text(e)),
+                    fasteners: vec![],
+                });
+                continue;
+            }
+            Ok(Some(butts)) => {
+                if butts.is_empty() && !overridden {
+                    continue;
+                }
+                let mut problem = None;
+                let mut fasteners = vec![];
+                for butt in &butts {
+                    match slot_fastener(
+                        document,
+                        parameters,
+                        frame,
+                        &definition,
+                        node.id,
+                        butt,
+                        &resolved,
+                    ) {
+                        Ok(kind) => fasteners.push(NodeFastener { butt: *butt, kind }),
+                        Err(e) => {
+                            problem.get_or_insert(text(e));
+                        }
+                    }
+                }
+                out.push(NodeJoint {
+                    node: node.id,
+                    pairs: butts
+                        .iter()
+                        .map(|b| FramePair {
+                            node: node.id,
+                            kind: ConnectionKind::Butt,
+                            members: [b.member, b.through],
+                            gap_mm: 0.,
+                            cuts: PairCuts::Both,
+                        })
+                        .collect(),
+                    overridden,
+                    problem,
+                    fasteners,
+                });
+                continue;
+            }
+        }
         let pairs = node_pairs(
             document,
             &definition,
@@ -1458,7 +1534,6 @@ pub fn frame_joint_report(
             &resolved,
             node.id,
         );
-        let overridden = definition.joint(node.id).is_some();
         match pairs {
             Ok(pairs) => {
                 let problem = pairs.iter().find_map(|p| {
@@ -1482,16 +1557,15 @@ pub fn frame_joint_report(
                     pairs,
                     overridden,
                     problem,
+                    fasteners: vec![],
                 });
             }
             Err(e) => out.push(NodeJoint {
                 node: node.id,
                 pairs: vec![],
                 overridden,
-                problem: Some(match e {
-                    DocumentError::Invalid(m) => m,
-                    other => other.to_string(),
-                }),
+                problem: Some(text(e)),
+                fasteners: vec![],
             }),
         }
     }
