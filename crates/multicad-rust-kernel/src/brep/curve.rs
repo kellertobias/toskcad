@@ -202,6 +202,59 @@ impl Curve {
         Ok(parameters)
     }
 
+    /// [`Self::sample`] for display: a spline's knot spans may share one
+    /// chord. A run of samples is joined while every sample and every
+    /// sample's midpoint inside it lies within `deflection` of the joined
+    /// chord and the tangent turns by at most `angle` from its start. Other
+    /// curves keep their samples.
+    pub(crate) fn display_sample(
+        &self,
+        a: f64,
+        b: f64,
+        deflection: f64,
+        angle: f64,
+    ) -> Result<Vec<f64>> {
+        let fine = self.sample(a, b, deflection, angle)?;
+        if !matches!(self, Self::Nurbs { .. }) || fine.len() < 3 {
+            return Ok(fine);
+        }
+        let points: Vec<(Point, Point)> = fine.iter().map(|&t| self.evaluate(t)).collect();
+        let middles: Vec<Point> = fine
+            .windows(2)
+            .map(|w| self.evaluate(0.5 * (w[0] + w[1])).0)
+            .collect();
+        // Distance from `p` to the segment from `a` to `b`.
+        let off = |p: Point, a: Point, b: Point| {
+            let d = sub(b, a);
+            let length = dot(d, d);
+            let s = if length > 0. {
+                (dot(sub(p, a), d) / length).clamp(0., 1.)
+            } else {
+                0.
+            };
+            distance(p, add(a, scale(d, s)))
+        };
+        let joins = |start: usize, end: usize| {
+            let (from, to) = (points[start].0, points[end].0);
+            (start..end).all(|k| {
+                off(middles[k], from, to) <= deflection
+                    && (k == start || off(points[k].0, from, to) <= deflection)
+                    && turn(points[start].1, points[k + 1].1) <= angle
+            })
+        };
+        let mut kept = vec![fine[0]];
+        let mut start = 0;
+        while start + 1 < fine.len() {
+            let mut end = start + 1;
+            while end + 1 < fine.len() && joins(start, end + 1) {
+                end += 1;
+            }
+            kept.push(fine[end]);
+            start = end;
+        }
+        Ok(kept)
+    }
+
     fn flat(&self, a: f64, b: f64, pieces: usize, deflection: f64, angle: f64) -> bool {
         let width = (b - a) / pieces as f64;
         (0..pieces).all(|k| {

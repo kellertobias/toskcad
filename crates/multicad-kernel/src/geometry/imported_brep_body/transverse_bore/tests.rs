@@ -585,3 +585,87 @@ fn access_bores_across_a_line8_width_or_height_mesh_alike_in_either_order() {
         );
     }
 }
+
+/// The signed volume of a mesh.
+fn enclosed(mesh: &Mesh) -> f64 {
+    mesh.indices
+        .chunks(3)
+        .map(|t| {
+            let p = |i: u32| {
+                let i = i as usize * 3;
+                [mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2]]
+            };
+            let [a, b, c] = [p(t[0]), p(t[1]), p(t[2])];
+            (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                / 6.
+        })
+        .sum()
+}
+
+#[test]
+fn display_meshes_join_window_spans_and_enclose_the_same_volume() {
+    // CAD-451: the windows are fitted far below the display deflection, so
+    // a mesh with a vertex on every knot span lays thousands of triangles
+    // along them. The viewport mesh joins the spans; manufacturing keeps them.
+    let (outer, holes) = line8();
+    let stock = sweep(outer, holes, 300.);
+    let mut near = tool(&[
+        (-0.02, 16., 10.),
+        (-0.02, 33., 3.5),
+        (24., 40.02, 10.),
+        (7., 40.02, 3.5),
+    ]);
+    near.origin_mm = [-130., 0., -20.];
+    let mut far = near.clone();
+    far.origin_mm = [130., 0., -20.];
+    let member = stock
+        .rust_transverse_bore(&near, policy())
+        .unwrap()
+        .rust_transverse_bore(&far, policy())
+        .unwrap();
+    let barrel = crate::geometry::construction::cylinder(
+        PlaneFrame {
+            origin: [-7.99, 0., 0.],
+            u: [0., 1., 0.],
+            v: [0., 0., 1.],
+        },
+        9.98,
+        15.98,
+        EntityId::new(),
+        policy(),
+    )
+    .unwrap()
+    .rust_transverse_bore(&tool(&[(-12., 0., 7.04), (-0.02, 11.98, 4.1)]), policy())
+    .unwrap();
+    let q = Tessellation {
+        deflection: 0.1,
+        angle: 0.3,
+        triangle_limit: 4_000_000,
+    };
+    for solid in [&member, &barrel] {
+        let SolidBody::ImportedBrep(body) = &solid.body else {
+            panic!("a retained boundary")
+        };
+        let full = body.mesh(q).unwrap();
+        let display = body.display_mesh(q).unwrap();
+        assert!(
+            display.indices.len() * 4 < full.indices.len(),
+            "{} display against {} triangles",
+            display.indices.len() / 3,
+            full.indices.len() / 3
+        );
+        let exact = solid.volume_mm3().unwrap();
+        close(enclosed(&display), exact, 1e-2 * exact);
+        close(enclosed(&full), exact, 1e-2 * exact);
+        // The default viewport mesh is the display one.
+        assert_eq!(solid.mesh(MeshOptions::default()).unwrap().indices.len(), {
+            let q = Tessellation {
+                deflection: 0.1,
+                angle: 0.3,
+                triangle_limit: 1_000_000,
+            };
+            body.display_mesh(q).unwrap().indices.len()
+        });
+    }
+}

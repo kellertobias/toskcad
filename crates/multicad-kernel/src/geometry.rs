@@ -3085,7 +3085,10 @@ impl Solid {
             SolidBody::Worm(body, frame) => body.mesh(*frame, rust_options),
             SolidBody::InterferenceVolume(_) => Err(InterferenceVolumeBody::unsupported("mesh")),
             SolidBody::HealedImport(..) => Err(HealedImportBody::unsupported("mesh")),
-            SolidBody::ImportedBrep(body) => body.mesh(rust_options),
+            SolidBody::ImportedBrep(body) => match usage {
+                MeshUse::Display => body.display_mesh(rust_options),
+                MeshUse::Manufacturing => body.mesh(rust_options),
+            },
             SolidBody::Sphere(body, frame) => {
                 crate::rust_display::placed_mesh(body.geometry.mesh(rust_options), *frame, false)
             }

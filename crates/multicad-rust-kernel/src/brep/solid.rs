@@ -194,6 +194,35 @@ impl Boundary {
             .collect()
     }
 
+    /// [`Self::sample`] for display meshes: a spline edge between analytic
+    /// faces may join knot spans into one chord (see
+    /// [`Curve::display_sample`]). Edges of spline faces keep every span,
+    /// whose fixed chords the refinement of a strongly curved face needs.
+    pub(crate) fn display_sample(&self, deflection: f64, angle: f64) -> Result<Vec<Vec<f64>>> {
+        let mut spline = vec![false; self.edges.len()];
+        for face in &self.faces {
+            if matches!(face.surface, Surface::Nurbs { .. }) {
+                for trim in &face.loops {
+                    for &(edge, _) in &trim.uses {
+                        spline[edge] = true;
+                    }
+                }
+            }
+        }
+        self.edges
+            .iter()
+            .zip(spline)
+            .map(|(edge, spline)| {
+                let [a, b] = edge.range;
+                if spline {
+                    edge.curve.sample(a, b, deflection, angle)
+                } else {
+                    edge.curve.display_sample(a, b, deflection, angle)
+                }
+            })
+            .collect()
+    }
+
     /// Outward sign of each face: surface sense combined with a void shell.
     pub(crate) fn signs(&self) -> Vec<f64> {
         let mut signs = vec![1.; self.faces.len()];
