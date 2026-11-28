@@ -418,3 +418,77 @@ pub(super) fn fixture_report(
     out["revision"] = json!(revision);
     Ok(out)
 }
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FixturePlanArgs {
+    pub expected_revision: u64,
+    /// Drawing document holding the page.
+    pub drawing: String,
+    pub page: String,
+    pub setup: String,
+    /// Paper position of the table origin (lower-left table corner; table
+    /// y runs up the page), in millimeters.
+    pub origin_mm: [f64; 2],
+    /// Paper millimeters per table millimeter (0.1 for 1:10); the page
+    /// scale when omitted.
+    #[serde(default)]
+    pub scale: Option<f64>,
+    /// Top-left paper position of the fixture location table.
+    pub table_mm: [f64; 2],
+}
+pub(super) fn place_fixture_plan(
+    host: &dyn Host,
+    call: &Request,
+    args: FixturePlanArgs,
+) -> ToolResult {
+    use multicad_core::drawings::{self, PageAction};
+    let (document, revision, _) = snapshot(host)?;
+    stale(args.expected_revision, revision)?;
+    let (book_id, page_id, setup_id) = (id(&args.drawing)?, id(&args.page)?, id(&args.setup)?);
+    let book = drawings::read(&document, book_id).map_err(ToolError::from)?;
+    let mut page = book
+        .pages
+        .iter()
+        .find(|p| p.id == page_id)
+        .cloned()
+        .ok_or_else(|| ToolError::invalid("The page is not in this drawing"))?;
+    let model = compile(&document, revision, call)?;
+    let report = model.fixture_report(&document, setup_id)?;
+    let scale = args.scale.unwrap_or_else(|| {
+        let s = page.settings.scale;
+        f64::from(s.numerator) / f64::from(s.denominator)
+    });
+    let placed = multicad_model::fixture_plan_annotations(
+        &document,
+        &report,
+        multicad_model::PlanPlacement {
+            origin_mm: args.origin_mm,
+            scale,
+            table_mm: args.table_mm,
+        },
+    )
+    .map_err(ToolError::invalid)?;
+    // This setup's earlier plan is replaced; other content stays.
+    page.annotations
+        .retain(|a| !multicad_model::is_fixture_plan_annotation(setup_id, a.id));
+    let count = placed.len();
+    page.annotations.extend(placed);
+    let call = call.clone();
+    with(host, move |target| {
+        revision_guard(target, revision)?;
+        let prepared = drawings::prepare(
+            target.session(),
+            revision,
+            call.actor.clone(),
+            book_id,
+            PageAction::Replace(page),
+        )
+        .map_err(ToolError::from)?;
+        let revision = commit(target, &call, prepared)?;
+        Ok(json!({
+            "revision": revision, "annotations": count, "scale": scale,
+            "scope": model::SETUP_GUIDANCE,
+        }))
+    })?
+}

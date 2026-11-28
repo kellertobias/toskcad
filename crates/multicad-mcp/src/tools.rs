@@ -135,10 +135,10 @@ pub use threads::{InspectThreadArgs, ThreadArgs};
 use threads::{inspect_thread, set_thread, thread_profiles};
 mod fixtures;
 pub use fixtures::{
-    FixtureKindArg, FixtureReportArgs, FixtureSetupArgs, FixtureTableArgs, FixtureTypeArg,
-    PlacedFixtureArg,
+    FixtureKindArg, FixturePlanArgs, FixtureReportArgs, FixtureSetupArgs, FixtureTableArgs,
+    FixtureTypeArg, PlacedFixtureArg,
 };
-use fixtures::{fixture_report, set_fixture_setup, set_fixture_table};
+use fixtures::{fixture_report, place_fixture_plan, set_fixture_setup, set_fixture_table};
 mod frame;
 pub use frame::{CreateFrameArgs, EditFrameArgs};
 use frame::{create_frame, edit_frame};
@@ -701,6 +701,9 @@ tools! {
     "fixture_report" => FixtureReportArgs, "Fixture setup report", true,
         "A fixture setup evaluated against the current members: member footprints on the table (exact vertex hull for planar-faced sections, else the bounding rectangle in the member axis frame), fixture outlines, heights and contacts (gap, station along the member), welds of the setup located in table coordinates in sequence order, the locating objective (missing contacts for two per member, spread, gap, fixtures used) and findings such as overlaps or fixtures past the table edge. Authored setup guidance only.",
         fixture_report;
+    "place_fixture_plan" => FixturePlanArgs, "Place fixture plan", false,
+        "Place a fixture-table location plan on a drawing page at a scale: table outline and hole grid, member footprints, fixture outlines with IDs, weld positions with marks and sequence steps, a fixture location table (ID, type, hole, X, Y, height, located member, welds, notes), a weld sequence table and the setup-guidance note. Ordinary page content, drawn by the SVG, PDF and drawing-DXF exports; placing again replaces that setup's plan only.",
+        place_fixture_plan;
     "create_sheet_stock" => SheetStockArgs, "Create sheet stock", false,
         "Create a sheet-metal stock definition (thickness, sheet size, default inside bend radius and K-factor) on an existing Material or a new one. Commits one transaction.",
         create_sheet_stock;

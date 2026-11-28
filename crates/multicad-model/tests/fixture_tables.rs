@@ -909,3 +909,155 @@ fn welds_of_the_setup_are_located_on_the_table_in_sequence_order() {
     let message = refused_setup(&s, &setup);
     assert!(message.contains("missing weld"), "{message}");
 }
+
+// ---- Plans on drawing pages ------------------------------------------------
+
+#[test]
+fn fixture_plans_draw_locations_and_weld_steps_on_svg_pdf_and_dxf_pages() {
+    use multicad_core::drawings::{
+        self, AnnotationKind, DraftGeometry, Orientation, Page, PaperSize, dxf, pdf, render, svg,
+    };
+    use multicad_model::{PlanPlacement, fixture_plan_annotations, is_fixture_plan_annotation};
+    let Welded {
+        session: mut s,
+        parts,
+        welds,
+    } = welded();
+    let (t, kit) = table();
+    let table_id = add_table(&mut s, &t);
+    let mut setup = FixtureSetup::new(
+        table_id,
+        SetupScope::Parts {
+            parts: parts.clone(),
+        },
+    );
+    setup.placement.position_mm = [75., 75.];
+    let mut f1 = peg("F1", kit.peg, [0, 1]);
+    f1.member = Some(parts[3]);
+    f1.welds = vec![welds[3]];
+    f1.notes = "Remove after W4".into();
+    let mut f2 = PlacedFixture::new(
+        "F2",
+        kit.stop,
+        FixturePosition::Hole {
+            hole: [3, 0],
+            quarter_turn: false,
+        },
+    );
+    f2.height_mm = Some(45.);
+    setup.fixtures = vec![f1, f2];
+    let setup_id = add_setup(&mut s, &setup);
+    let report = compile(&s).fixture_report(s.document(), setup_id).unwrap();
+    let placement = PlanPlacement {
+        origin_mm: [20., 190.],
+        scale: 0.2,
+        table_mm: [20., 200.],
+    };
+    let plan = fixture_plan_annotations(s.document(), &report, placement).unwrap();
+    assert!(
+        plan.iter()
+            .all(|a| is_fixture_plan_annotation(setup_id, a.id))
+    );
+    assert!(!is_fixture_plan_annotation(EntityId::new(), plan[0].id));
+    // Placing again gives the same identities, so it replaces in place.
+    let again = fixture_plan_annotations(s.document(), &report, placement).unwrap();
+    assert_eq!(plan, again);
+    // 96 holes as circles; peg F1 at (50, 150) is drawn at 1:5 from the
+    // origin at (20, 190).
+    let circles: Vec<([f64; 2], f64)> = plan
+        .iter()
+        .filter_map(|a| match &a.kind {
+            AnnotationKind::Draft {
+                geometry: DraftGeometry::Circle { center, radius_mm },
+                ..
+            } => Some((*center, *radius_mm)),
+            _ => None,
+        })
+        .collect();
+    let holes = circles
+        .iter()
+        .filter(|(_, r)| (*r - 2.8).abs() < 1e-9)
+        .count();
+    assert_eq!(holes, 96);
+    assert!(circles.iter().any(|(c, r)| (c[0] - 30.).abs() < 1e-9
+        && (c[1] - 160.).abs() < 1e-9
+        && (*r - 5.).abs() < 1e-9));
+    let notes: Vec<&str> = plan
+        .iter()
+        .filter_map(|a| match &a.kind {
+            AnnotationKind::Note { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    for expected in ["F1", "F2", "W2 (1)", "W1 (2)", "W4 (3)", "W3 (4)"] {
+        assert!(notes.contains(&expected), "{expected}: {notes:?}");
+    }
+    assert!(notes.contains(&model::SETUP_GUIDANCE));
+    let tables: Vec<(&String, &Vec<Vec<String>>)> = plan
+        .iter()
+        .filter_map(|a| match &a.kind {
+            AnnotationKind::Table { title, rows, .. } => Some((title, rows)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tables[0].0, "Fixture locations — Setup");
+    assert_eq!(
+        tables[0].1[0],
+        [
+            "F1",
+            "Round peg Ø50 (Ø50)",
+            "0,1",
+            "50",
+            "150",
+            "50",
+            "West",
+            "W4",
+            "Remove after W4"
+        ]
+        .map(String::from)
+        .to_vec()
+    );
+    assert_eq!(
+        tables[0].1[1][2..6],
+        ["3,0", "400", "50", "45"].map(String::from)
+    );
+    assert_eq!(tables[1].0, "Weld sequence on the table");
+    assert_eq!(tables[1].1[0][0..2], ["1", "W2"].map(String::from));
+    assert_eq!(tables[1].1[2][5], "F1");
+
+    // The plan is ordinary page content: the page validates and the SVG,
+    // PDF and drawing-DXF writers draw it.
+    let mut page = Page::new("1");
+    page.settings.paper = PaperSize::A3;
+    page.settings.orientation = Orientation::Landscape;
+    page.settings.title_block = false;
+    page.annotations = plan;
+    let (book, p) =
+        drawings::prepare_create(&s, s.revision(), actor(), "Fixture plan", Some(page)).unwrap();
+    checked(&mut s, p);
+    let e = compile(&s)
+        .drawings(s.document(), s.revision(), &Default::default())
+        .unwrap();
+    let page_id = drawings::read(s.document(), book).unwrap().pages[0].id;
+    let rendered = render::render_page(s.document(), s.revision(), book, page_id, &e).unwrap();
+    let texts: Vec<&str> = rendered.texts.iter().map(|t| t.text.as_str()).collect();
+    for expected in [
+        "F1",
+        "W2 (1)",
+        "Fixture locations — Setup",
+        "Remove after W4",
+    ] {
+        assert!(texts.contains(&expected), "{expected}");
+    }
+    assert!(rendered.arcs.iter().any(|a| a.layer == render::Layer::Draft
+        && (a.center[0] - 30.).abs() < 1e-9
+        && (a.center[1] - 160.).abs() < 1e-9
+        && (a.radius_mm - 5.).abs() < 1e-9));
+    let svg = svg::page_svg(s.document(), s.revision(), book, page_id, &e).unwrap();
+    assert!(svg.contains("Fixture locations") && svg.contains("W2 (1)"));
+    assert!(svg.contains("authored setup guidance"));
+    let dxf = dxf::render_dxf(&rendered, 1., 4);
+    assert!(dxf.contains("W2 (1)") && dxf.contains("Fixture locations"));
+    let pdf = pdf::book_pdf(s.document(), s.revision(), &[(book, page_id)], &e).unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+}

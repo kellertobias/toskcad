@@ -27,6 +27,7 @@ mod extrude;
 mod face_profile;
 mod fdm;
 mod fences;
+mod fixture_plan;
 mod fixture_setup;
 mod gear_pairs;
 mod gears;
@@ -77,6 +78,10 @@ pub use eval_cache::{
 pub use external::*;
 pub use external_repair::*;
 pub use fdm::{AidContact, AidInspection, TabContact};
+pub use fixture_plan::{
+    MAX_PLAN_ANNOTATIONS, PLAN_HOLE_CIRCLES, PlanPlacement, fixture_plan_annotation_id,
+    fixture_plan_annotations, is_fixture_plan_annotation,
+};
 pub use fixture_setup::{FixtureReport, TableWeld};
 pub use levels::EnvelopeEvaluation;
 pub use occurrences::{MAX_MODEL_OCCURRENCES, OccurrenceSnapshot};
