@@ -6,7 +6,8 @@
 //! same point and the loops close.
 use super::mesh::{self, Mesh};
 use super::{
-    Interrupt, Point, Result, Solid, Surface, add, cross, distance, dot, norm, scale, sub,
+    Interrupt, Point, Result, Solid, Surface, add, checkpoint, cross, distance, dot, norm, scale,
+    sub,
 };
 use crate::trim_curve::{Ellipse, EllipseArc};
 use crate::warped_union::{Curve as SectionCurve, SectionEdge};
@@ -127,6 +128,66 @@ fn crossings(
         loops.push(ring);
     }
     Ok(loops)
+}
+
+/// Samples of an edge this close to a plane lie on it: an edge that only
+/// touches the plane at a vertex (two arcs meeting on it, each on one
+/// side) is crossed there, though rounding leaves the vertex a few ulps
+/// off the plane.
+const ON_PLANE_MM: f64 = 1e-9;
+
+/// Where each plane `(origin, unit normal)` crosses the solid's boundary
+/// edges. Every edge is sampled once within `deflection` and `angle`; a
+/// sign change of the plane height between neighbouring samples is solved
+/// by bisection on the exact edge curve, and a sample within
+/// `ON_PLANE_MM` of the plane is itself a crossing. The sampling bounds how close two crossings of one
+/// edge may lie and still both be found, not where a crossing lies.
+pub fn edge_crossings(
+    solid: &Solid,
+    planes: &[(Point, Point)],
+    deflection: f64,
+    angle: f64,
+    interrupt: Interrupt<'_>,
+) -> Result<Vec<Vec<Point>>> {
+    let edges = &solid.boundary().edges;
+    let mut sampled = Vec::with_capacity(edges.len());
+    for edge in edges {
+        checkpoint(interrupt)?;
+        let parameters = edge
+            .curve
+            .sample(edge.range[0], edge.range[1], deflection, angle)?;
+        let points: Vec<Point> = parameters
+            .iter()
+            .map(|&t| edge.curve.evaluate(t).0)
+            .collect();
+        sampled.push((&edge.curve, parameters, points));
+    }
+    let mut out = Vec::with_capacity(planes.len());
+    for &(origin, normal) in planes {
+        checkpoint(interrupt)?;
+        let height = |p: Point| dot(sub(p, origin), normal);
+        let mut found = Vec::new();
+        for (curve, parameters, points) in &sampled {
+            let heights: Vec<f64> = points.iter().map(|&p| height(p)).collect();
+            let on = |h: f64| h.abs() <= ON_PLANE_MM;
+            for i in 0..heights.len() {
+                if on(heights[i]) {
+                    found.push(points[i]);
+                    continue;
+                }
+                if i + 1 < heights.len()
+                    && !on(heights[i + 1])
+                    && (heights[i] > 0.) != (heights[i + 1] > 0.)
+                {
+                    let (a, b) = (parameters[i], parameters[i + 1]);
+                    let at = |s: f64| curve.evaluate(a + (b - a) * s).0;
+                    found.push(at(crossing(heights[i] >= 0., |s| height(at(s)))));
+                }
+            }
+        }
+        out.push(found);
+    }
+    Ok(out)
 }
 
 /// Section loops as exact curves where the plane meets a face in a line or
