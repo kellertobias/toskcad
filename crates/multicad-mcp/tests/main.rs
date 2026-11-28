@@ -19,6 +19,7 @@ mod fdm;
 mod fences;
 mod filleted_box_face_circle;
 mod frame;
+mod frame_outputs;
 mod gear_coverage;
 mod gear_pairs;
 mod gears;
