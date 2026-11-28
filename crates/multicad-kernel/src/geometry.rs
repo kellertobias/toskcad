@@ -170,7 +170,8 @@ mod internal_thread_treatment_body;
 pub(crate) use healed_import_body::HealedImportBody;
 use imported_brep_body::ImportedBrepBody;
 pub use imported_brep_body::{
-    AssemblyOccurrence, BoreStep, CopedTube, CopedTubeNames, TransverseBoreTool,
+    AssemblyOccurrence, BoreStep, CopedTube, CopedTubeNames, PrismCopedTube, RoundedPrism,
+    TransverseBoreTool,
 };
 use interference_volume_body::InterferenceVolumeBody;
 use internal_thread_treatment_body::InternalThreadTreatmentBody;

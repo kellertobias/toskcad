@@ -12,10 +12,12 @@ use multicad_rust_kernel::step_read;
 use std::collections::BTreeMap;
 
 mod affine;
+mod coped_prism;
 mod coped_tube;
 mod rounded_box;
 mod transverse_bore;
 
+pub use coped_prism::{PrismCopedTube, RoundedPrism};
 pub use coped_tube::{CopedTube, CopedTubeNames};
 pub(crate) use transverse_bore::TransverseRecord;
 pub use transverse_bore::{BoreStep, TransverseBoreTool};
