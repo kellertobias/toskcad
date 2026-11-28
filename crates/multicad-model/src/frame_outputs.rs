@@ -11,10 +11,12 @@ use multicad_core::{
 mod cope_pdf;
 mod cope_template;
 mod cutting_sheet;
+mod member_step;
 mod nesting;
 pub use cope_pdf::{REFERENCE_BAND_MM, TEMPLATE_PAGE_MM, cut_line, template_pages, templates_pdf};
 pub use cope_template::{CopeSample, CopeTemplate, TABLE_STEP_DEG, TEMPLATE_SAMPLES};
 pub use cutting_sheet::{CUTTING_SHEET_TITLE, SheetSource, cutting_sheet_page, end_text};
+pub use member_step::{MemberStepFile, cam_frame};
 pub use nesting::{DEFAULT_KERF_MM, NestPiece, NestedBar, StockNesting, nest};
 
 /// The mark of the cut group at `index` in [`group_cuts`] order.

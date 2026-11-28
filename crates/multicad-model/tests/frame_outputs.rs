@@ -9,6 +9,7 @@ use multicad_core::{
     materials::{LibraryDefinition, ProfileShape, Stock, StockKind, prepare_library},
     model::{self, ConnectionDefinition, ConnectionKind, MemberEnd, MemberRequest, length},
 };
+use multicad_kernel::{GeometryPolicy, Solid};
 use multicad_model::{
     Compiler, Model,
     frame_outputs::{self, CopeTemplate, TEMPLATE_SAMPLES},
@@ -456,4 +457,42 @@ fn the_cutting_sheet_lists_every_cut_group_and_follows_edits() {
         .unwrap();
     fresh.check_table(&table.kind).unwrap();
     assert!(notes(&again).contains("1250"), "{}", notes(&again));
+}
+
+#[test]
+fn member_step_files_hold_one_member_in_its_member_frame() {
+    let frame = welded_frame(None);
+    let m = compile(&frame.f);
+    let document = frame.f.s.document();
+    let list = m.member_cut_list(document).unwrap();
+    let groups = multicad_model::group_cuts(&list);
+    let dir = std::env::temp_dir().join(format!("multicad-member-steps-{}", EntityId::new()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let files = m.write_member_steps(document, &dir).unwrap();
+    assert_eq!(files.len(), groups.len());
+    for (i, file) in files.iter().enumerate() {
+        assert_eq!(file.mark, frame_outputs::cut_group_mark(i));
+        assert_eq!(file.path, dir.join(format!("{}.step", file.mark)));
+        let record = list.iter().find(|r| r.part == file.part).unwrap();
+        // One solid with the member's volume, axis along +X from 0 to the
+        // overall length, the section centred on the axis.
+        let back = Solid::read_step(&file.path, GeometryPolicy::default()).unwrap();
+        assert_eq!(back.solid_count().unwrap(), 1);
+        assert!((back.volume_mm3().unwrap() - record.volume_mm3).abs() <= 1e-9 * record.volume_mm3);
+        let b = back.bounds().unwrap();
+        assert!(
+            b.min[0].abs() <= 1e-5,
+            "{} starts at {}",
+            file.mark,
+            b.min[0]
+        );
+        assert!((b.max[0] - record.length_mm).abs() <= 1e-5);
+        let [w, h] = record.section_mm;
+        assert!((b.max[1] - b.min[1] - w).abs() <= 1e-5);
+        assert!((b.max[2] - b.min[2] - h).abs() <= 1e-5);
+        assert!((b.max[1] + b.min[1]).abs() <= 1e-5 && (b.max[2] + b.min[2]).abs() <= 1e-5);
+    }
+    // Nothing else is left in the folder.
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), files.len());
+    std::fs::remove_dir_all(&dir).unwrap();
 }
