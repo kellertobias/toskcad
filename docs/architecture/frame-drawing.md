@@ -303,8 +303,8 @@ same tool:
 | **Cope / saddle** | branch end + through | branch fitted to the through member's actual outside (fish-mouth for round) | yes |
 | **Notch** | angle or channel end | one leg removed over the partner's width so the other leg runs on (bent-angle corner) | yes (CAD-444) |
 | **Tab and slot** | 2 | a tab on the branch end, a matching slot through the receiving wall (tube-laser style) | no |
-| **Gusset** | any, added to a joint | a plate Part from sheet stock, triangle with legs along both members, optional chamfer | no |
-| **End cap** | 1 end | a plate Part closing an open tube end | no |
+| **Gusset** | any, added to a joint | a plate Part from sheet stock, triangle with legs along both members, optional chamfer | yes (CAD-444, two-member corners) |
+| **End cap** | 1 end | a plate Part closing an open tube end | yes (CAD-444) |
 | **Slot fastener** | slot profiles | butt cut plus an item Line 8 recipe (universal end fastener, angle bracket, joining plate) | recipes yes, auto placement no |
 
 **T joint:** one member runs through the node (an `Along` station or two
@@ -357,6 +357,29 @@ construction. MCP `edit_frame` takes the same `corner` in `set_joint`.
   of the leg that runs on, the gap short of it. The through member names
   the notched member; otherwise the member that can take the notch is
   notched. Tubes, bars, T and I/H sections are refused.
+
+**As built (CAD-444, gussets and end caps).**
+- A node's override stores `gusset` (sheet `stock`, `leg`, optional
+  `chamfer`) or `end_cap` (sheet `stock`). The stock is Project sheet
+  stock. The joint editor has "Gusset" with its stock, "Gusset leg (mm)"
+  and "Corner chamfer (mm)", and "End cap" with its stock. MCP `set_joint`
+  takes `gusset` and `end_cap`.
+- Every frame edit creates, keeps or removes one `weldment.plate` feature
+  with its own Part ("Gusset n", "End cap n"). The Part takes the sheet's
+  material and records the stock assignment, so it is a BOM row of that
+  stock. A changed stock replaces the plate.
+- **Gusset:** the two members ending at a corner, meeting at 15°–165°. A
+  flat polygon, centred on the plane of both members: its corner is where
+  their inner faces meet, its legs run `leg` along each face, and the
+  chamfer clips that corner. It touches both members without overlapping
+  them.
+- **End cap:** the free end of a rectangular or round tube: the outside of
+  the section, extruded the sheet thickness beyond the end.
+- Both follow node moves and parameter edits. Other nodes, sections and
+  non-sheet stock are refused with the reason.
+- `Model::plate_list` and MCP `weldment_cut_list` `plates` report each
+  plate's kind, stock, thickness, measured volume and mass. Files with
+  plates require `weldment.plate.1`.
 
 ### 5.2 Gap and weld preparation
 

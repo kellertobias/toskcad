@@ -87,6 +87,7 @@ pub(crate) fn validate_document(
                         model::SHEET_PROFILE_CUT_SCHEMA
                     )
                     | (model::MEMBER_TYPE, model::MEMBER_SCHEMA)
+                    | (model::PLATE_TYPE, model::PLATE_SCHEMA)
                     | (model::PROFILE_CONNECTION_OUTPUT_TYPE, 1)
                     | (model::AID_TYPE, model::AID_SCHEMA)
                     | (model::SURFACE_STRUCTURE_TYPE, 1)

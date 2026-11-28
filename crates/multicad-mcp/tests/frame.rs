@@ -517,3 +517,56 @@ fn steel_host(name: &str) -> (Headless, String) {
         material,
     )
 }
+
+/// CAD-444: MCP adds a gusset and an end cap from Project sheet stock; the
+/// cut list lists them as plates.
+#[test]
+fn mcp_adds_a_gusset_and_an_end_cap_of_sheet_stock() {
+    let (host, material) = steel_host("MCP plates");
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let shs = run(
+        "create_profile_stock",
+        json!({ "expected_revision": 0, "name": "SHS 40×40×2", "material": material,
+        "shape": "rectangular", "width_mm": 40, "height_mm": 40, "wall_mm": 2 }),
+    )
+    .unwrap();
+    let sheet = run(
+        "create_sheet_stock",
+        json!({ "expected_revision": shs["revision"], "name": "Plate 5 mm", "material": material,
+        "thickness_mm": 5, "sheet_length_mm": 2000, "sheet_width_mm": 1000,
+        "inside_bend_radius_mm": 5, "k_factor": 0.44 }),
+    )
+    .unwrap();
+    let frame = run(
+        "create_frame",
+        json!({ "expected_revision": sheet["revision"], "name": "Corner", "stock": shs["stock"],
+        "start": { "u": mm(0.), "v": mm(0.) },
+        "segments": [
+            { "length": mm(500.), "angle_deg": 0 },
+            { "length": mm(300.), "angle_deg": 90 },
+        ],
+        "name_prefix": "Rail" }),
+    )
+    .unwrap();
+    let corner = frame["frame_members"][1]["start"].clone();
+    let free = frame["frame_members"][1]["end"].clone();
+    run(
+        "edit_frame",
+        json!({ "expected_revision": frame["revision"], "frame": frame["frame"],
+        "operations": [
+            { "op": "set_joint", "node": corner,
+              "gusset": { "stock": sheet["stock"], "leg": mm(80.) } },
+            { "op": "set_joint", "node": free, "end_cap": { "stock": sheet["stock"] } },
+        ] }),
+    )
+    .unwrap();
+    let list = run("weldment_cut_list", json!({})).unwrap();
+    let plates = list["plates"].as_array().unwrap();
+    assert_eq!(plates.len(), 2, "{list}");
+    let gusset = plates.iter().find(|p| p["kind"] == "gusset").unwrap();
+    assert_eq!(gusset["stock"], sheet["stock"]);
+    near(&gusset["volume_mm3"], 80. * 80. / 2. * 5.);
+    let cap = plates.iter().find(|p| p["kind"] == "end cap").unwrap();
+    near(&cap["volume_mm3"], 40. * 40. * 5.);
+    near(&cap["thickness_mm"], 5.);
+}

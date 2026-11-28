@@ -332,6 +332,61 @@ fn the_joint_editor_prepares_a_mitre_for_a_v_groove_and_creates_its_weld() {
     assert_eq!(weld.connection, the_frame(&document));
 }
 
+/// CAD-444: the joint editor adds a gusset of Project sheet stock at a
+/// corner; Apply creates its own Part.
+#[test]
+fn the_joint_editor_adds_a_gusset_part_of_sheet_stock() {
+    let mut session = Session::new(document()).unwrap();
+    let steel = session
+        .document()
+        .entities()
+        .find(|e| matches!(e.data, EntityData::Material { .. }))
+        .unwrap()
+        .id;
+    let sheet = LibraryDefinition::Stock(Stock {
+        material: steel,
+        specification: StockKind::Sheet {
+            thickness_mm: 5.,
+            length_mm: 2000.,
+            width_mm: 1000.,
+            inside_bend_radius_mm: 5.,
+            k_factor: 0.44,
+        },
+    })
+    .entity(EntityId::new(), "Plate 5 mm")
+    .unwrap();
+    let sheet_id = sheet.id;
+    session
+        .commit(
+            prepare_library(
+                &session,
+                session.revision(),
+                Actor::local(Channel::Ui),
+                &[sheet],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let mut h = Harness::new(session.document().clone());
+    typed_rectangle(&mut h);
+    let corner = [0., 0., 0.];
+    h.app.current_mut().sketch.camera.target = corner;
+    h.frame(vec![]);
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let s = h.app.current().sketch.camera.project(corner, viewport);
+    h.click_at(egui::pos2(s[0], s[1]));
+    h.click_label("Gusset");
+    apply(&mut h);
+    let document = h.app.current().session.document().clone();
+    let plates = model::frame_plates(&document, the_frame(&document));
+    assert_eq!(plates.len(), 1);
+    let feature = *plates.values().next().unwrap();
+    let plate = model::read_plate(&document, feature).unwrap();
+    assert_eq!(plate.stock, sheet_id);
+    assert_eq!(plate.kind, model::PlateKind::Gusset);
+    assert_eq!(document.get(plate.output.body).unwrap().name, "Gusset 1");
+}
+
 fn outside(document: &Document) -> ([f64; 2], [f64; 2]) {
     let model = multicad_model::Compiler::default()
         .compile(document, 0)

@@ -2,6 +2,7 @@
 //! a native evaluator must still solve sketch paths and build every member
 //! solid before the transaction is offered for Apply.
 use super::*;
+use crate::model::read_sheet_stock;
 use crate::{
     commands::{Actor, CommandError, Request, Session},
     document::Mutation,
@@ -627,7 +628,11 @@ pub fn prepare_frame(
     }
     // Nodes asking for weld records get, keep or lose them in the same
     // transaction (CAD-444).
-    let welds = frame_weld_edits(candidate, parameters, request.frame)?;
+    let mut welds = frame_weld_edits(candidate, parameters, request.frame)?;
+    // Gussets and end caps, each its own Part of sheet stock (CAD-444).
+    let (plates, plate_parts) = frame_plate_edits(candidate, request.frame)?;
+    welds.extend(plates);
+    outputs.extend(plate_parts);
     // Slot-profile nodes get, keep or lose their fasteners in the same
     // transaction.
     let (fasteners, parts) = fastener_edits(candidate, parameters, request.frame)?;
@@ -734,4 +739,100 @@ fn frame_weld_edits(
         )));
     }
     Ok(edits)
+}
+
+/// Mutations that make a frame's gusset and end cap Parts match the nodes
+/// asking for them, computed on `candidate`, the document after the frame
+/// edit. A plate whose node still asks for it from the same stock keeps its
+/// feature and Part; a changed stock replaces it.
+fn frame_plate_edits(
+    candidate: &Document,
+    frame: EntityId,
+) -> Result<(Vec<Mutation>, Vec<CreatedBody>), CommandError> {
+    let definition = read_frame(candidate, frame)?;
+    let existing = frame_plates(candidate, frame);
+    let mut wanted = BTreeMap::new();
+    for joint in &definition.joints {
+        if let Some(g) = &joint.gusset {
+            wanted.insert((joint.node, PlateKind::Gusset), g.stock);
+        }
+        if let Some(c) = &joint.end_cap {
+            wanted.insert((joint.node, PlateKind::EndCap), c.stock);
+        }
+    }
+    let mut edits = vec![];
+    let mut outputs = vec![];
+    for (key, feature) in &existing {
+        let plate = read_plate(candidate, *feature)?;
+        if wanted.get(key) == Some(&plate.stock) && definition.node(key.0).is_some() {
+            wanted.remove(key);
+            continue;
+        }
+        edits.extend([
+            Mutation::Remove(plate.output.body),
+            Mutation::Remove(*feature),
+        ]);
+        if let Some((id, _)) = materials::part_properties(candidate, plate.output.body)? {
+            edits.push(Mutation::Remove(id));
+        }
+    }
+    let mut names: BTreeSet<String> = candidate.entities().map(|e| e.name.clone()).collect();
+    for ((node, kind), stock) in wanted {
+        if definition.node(node).is_none() {
+            continue;
+        }
+        let spec = read_sheet_stock(candidate, stock)?;
+        let base = match kind {
+            PlateKind::Gusset => "Gusset",
+            PlateKind::EndCap => "End cap",
+        };
+        let name = (1..)
+            .map(|n| format!("{base} {n}"))
+            .find(|n| !names.contains(n))
+            .expect("a free name");
+        names.insert(name.clone());
+        let body = EntityId::new();
+        let plate = PlateDefinition {
+            output: BodyOutput { body },
+            stock,
+            frame,
+            node,
+            kind,
+        };
+        let feature = Entity::new(
+            format!("{name} feature"),
+            EntityData::Feature {
+                definition: plate.definition()?,
+                inputs: plate.inputs(),
+                suppressed: false,
+            },
+        );
+        let mut part = Entity::new(
+            name.clone(),
+            EntityData::Part {
+                features: vec![feature.id],
+                material: Some(spec.material),
+                tags: BTreeSet::new(),
+            },
+        );
+        part.id = body;
+        let properties = LibraryDefinition::PartProperties(PartProperties {
+            part: body,
+            material: Some(LibraryRef::capture(candidate, spec.material)?),
+            stock: Some(LibraryRef::capture(candidate, stock)?),
+            appearance: None,
+            hatch: None,
+        })
+        .entity(EntityId::new(), format!("{name} manufacturing properties"))?;
+        outputs.push(CreatedBody {
+            feature: feature.id,
+            body,
+        });
+        edits.extend([
+            Mutation::Insert(feature),
+            Mutation::Insert(part),
+            Mutation::Insert(properties),
+        ]);
+    }
+    Ok((edits, outputs))
 }

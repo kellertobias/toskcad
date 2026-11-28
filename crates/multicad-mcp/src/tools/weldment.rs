@@ -886,6 +886,7 @@ pub(super) fn weldment_cut_list(host: &dyn Host, call: &Request, _: super::NoArg
     let (document, revision, _) = snapshot(host)?;
     let model = compile(&document, revision, call)?;
     let records = model.member_cut_list(&document)?;
+    let plates = model.plate_list(&document)?;
     Ok(json!({
         "revision": revision,
         "scope": "Lengths measured from the evaluated member solids along each member axis (overall length, farthest point to farthest point; span is the measured axial range from the path start). End angles: plane cuts from square (0 = square, 45 = right-angle miter); copes give the branch angle to the receiving axis. Rectangular sections use their stock's outside corner radius (inside radius = radius less wall); round sections are exact; angle root radii are not modeled. A geometric record, not a nesting plan, certified procedure or structural check.",
@@ -906,6 +907,13 @@ pub(super) fn weldment_cut_list(host: &dyn Host, call: &Request, _: super::NoArg
             "span_mm": r.span_mm,
             "start": end_json(&r.ends[0]), "end": end_json(&r.ends[1]),
             "volume_mm3": r.volume_mm3, "mass_kg": r.mass_kg, "fits_stock": r.fits_stock, "issues": r.issues,
+        })).collect::<Vec<_>>(),
+        // Frame gussets and end caps (CAD-444): Parts of Project sheet stock.
+        "plates": plates.iter().map(|p| json!({
+            "part": p.part, "feature": p.feature, "name": p.name,
+            "kind": p.kind.label(), "frame": p.frame, "node": p.node,
+            "stock": p.stock, "stock_name": p.stock_name,
+            "thickness_mm": p.thickness_mm, "volume_mm3": p.volume_mm3, "mass_kg": p.mass_kg,
         })).collect::<Vec<_>>(),
     }))
 }

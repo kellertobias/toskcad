@@ -139,9 +139,9 @@ pub fn slot_butts(
                 "Slot profiles butt with a fastener; mitres, copes, overlaps and notches need welded or machined ends. Set the joint kind to automatic or butt.",
             ));
         }
-        if j.prep.is_some() || j.weld {
+        if j.prep.is_some() || j.weld || j.gusset.is_some() {
             return Err(invalid(
-                "Slot profiles are joined with fasteners, not welded; remove the weld preparation and weld record from this node",
+                "Slot profiles are joined with fasteners, not welded; remove the weld preparation, weld record and gusset from this node",
             ));
         }
         if j.corner.is_some() || j.order.is_some() {

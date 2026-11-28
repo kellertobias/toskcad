@@ -1224,6 +1224,82 @@ pub(crate) fn build(
     Ok((solid, member))
 }
 
+/// Build a frame gusset or end cap (CAD-444) from its node's current
+/// geometry: an exact planar outline extruded the sheet thickness.
+pub(crate) fn build_plate(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    id: EntityId,
+    policy: GeometryPolicy,
+    backend: GeometryBackend,
+) -> Result<Solid, ModelError> {
+    let (plate, resolved) =
+        model::resolve_plate_feature(document, parameters, id).map_err(|e| error(Some(id), e))?;
+    let role = |i: usize| Origin {
+        source: id,
+        role: format!("plate.{}.{i}", plate.kind.label().replace(' ', "_")),
+    };
+    match resolved {
+        model::ResolvedPlate::Polygon {
+            origin,
+            u,
+            v,
+            outline,
+            thickness_mm,
+        } => {
+            let profile = CurvedProfile {
+                frame: PlaneFrame { origin, u, v },
+                outer: (0..outline.len())
+                    .map(|i| CurvedEdge2d::Line {
+                        a: outline[i],
+                        b: outline[(i + 1) % outline.len()],
+                    })
+                    .collect(),
+                holes: vec![],
+            };
+            let origins: Vec<_> = (0..outline.len()).map(role).collect();
+            let w = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            let displacement = scale(w, thickness_mm);
+            if backend == GeometryBackend::Rust {
+                Solid::rust_extrude_linear_named(&profile, displacement, 0., id, &origins, policy)
+            } else {
+                Solid::extrude_curved_profile_vector_named(
+                    &profile,
+                    displacement,
+                    id,
+                    &origins,
+                    policy,
+                )
+            }
+            .map_err(|cause| error(Some(id), cause))
+        }
+        model::ResolvedPlate::Section {
+            member,
+            from_mm,
+            thickness_mm,
+        } => {
+            let profile = section_profile(&member, from_mm, Some(0.));
+            let origins: Vec<_> = (0..profile.outer.len()).map(role).collect();
+            if backend == GeometryBackend::Rust {
+                crate::rust_backend::stock_profile(id, &profile, &origins, thickness_mm, policy)
+            } else {
+                Solid::extrude_curved_profile_vector_named(
+                    &profile,
+                    member.frame.axis.map(|a| a * thickness_mm),
+                    id,
+                    &origins,
+                    policy,
+                )
+                .map_err(|cause| error(Some(id), cause))
+            }
+        }
+    }
+}
+
 /// The world-to-member transform: x, y and the axis become X, Y and Z, with
 /// the path start at the origin.
 pub(crate) fn into_member(frame: &MemberFrame, start: [f64; 3]) -> RigidTransform {
@@ -1472,6 +1548,72 @@ impl Model {
                 mass_kg,
                 fits_stock: length <= section.stock_length_mm + TOLERANCE_MM,
                 issues,
+            });
+        }
+        Ok(out)
+    }
+}
+
+/// One frame gusset or end cap Part (CAD-444), measured from its solid.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlateRecord {
+    pub part: EntityId,
+    pub feature: EntityId,
+    pub name: String,
+    pub kind: model::PlateKind,
+    pub frame: EntityId,
+    pub node: EntityId,
+    pub stock: EntityId,
+    pub stock_name: String,
+    pub thickness_mm: f64,
+    pub volume_mm3: f64,
+    /// Mass from the volume and the Part material's density, if it has one.
+    pub mass_kg: Option<f64>,
+}
+impl Model {
+    /// Every evaluated frame gusset and end cap, in document order.
+    pub fn plate_list(&self, document: &Document) -> Result<Vec<PlateRecord>, ModelError> {
+        let parameters =
+            multicad_core::parameters::evaluate(document).map_err(|e| error(None, e))?;
+        let mut out = vec![];
+        for entity in model::plates(document) {
+            let id = entity.id;
+            let (plate, resolved) = model::resolve_plate_feature(document, &parameters, id)
+                .map_err(|e| error(Some(id), e))?;
+            let part = plate.output.body;
+            let Some(solid) = self
+                .snapshot()
+                .bodies
+                .get(&part)
+                .and_then(|head| self.solid(*head))
+            else {
+                continue;
+            };
+            let volume_mm3 = solid.volume_mm3().map_err(|e| error(Some(id), e))?;
+            let material = match document.get(part).map(|e| &e.data) {
+                Some(EntityData::Part { material, .. }) => *material,
+                _ => None,
+            };
+            let mass_kg = material.and_then(|m| match document.get(m).map(|e| &e.data) {
+                Some(EntityData::Material {
+                    density_kg_m3: Some(density),
+                    ..
+                }) => Some(volume_mm3 * 1e-9 * density),
+                _ => None,
+            });
+            let name = |id: EntityId| document.get(id).map(|e| e.name.clone()).unwrap_or_default();
+            out.push(PlateRecord {
+                part,
+                feature: id,
+                name: name(part),
+                kind: plate.kind,
+                frame: plate.frame,
+                node: plate.node,
+                stock: plate.stock,
+                stock_name: name(plate.stock),
+                thickness_mm: resolved.thickness_mm(),
+                volume_mm3,
+                mass_kg,
             });
         }
         Ok(out)

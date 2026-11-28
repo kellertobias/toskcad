@@ -901,6 +901,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::imports::COMPONENT_TYPE,
                     super::AID_TYPE,
                     super::MEMBER_TYPE,
+                    super::PLATE_TYPE,
                     super::SHEET_TYPE,
                     super::SHEET_PROFILE_CUT_TYPE,
                     super::HARDWARE_TYPE,

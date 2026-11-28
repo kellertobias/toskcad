@@ -1913,6 +1913,112 @@ impl FramePanel {
                     });
                 }
                 ui.checkbox(&mut joint.weld, "Create weld record");
+                // Gussets and end caps are Parts of Project sheet stock.
+                let sheets: Vec<(EntityId, String)> = document
+                    .entities()
+                    .filter(|e| {
+                        matches!(
+                            multicad_core::materials::read(e).ok().flatten(),
+                            Some(multicad_core::materials::LibraryDefinition::Stock(
+                                multicad_core::materials::Stock {
+                                    specification:
+                                        multicad_core::materials::StockKind::Sheet { .. },
+                                    ..
+                                }
+                            ))
+                        )
+                    })
+                    .map(|e| (e.id, e.name.clone()))
+                    .collect();
+                let sheet_name = |id: EntityId| {
+                    sheets
+                        .iter()
+                        .find(|(s, _)| *s == id)
+                        .map_or("Missing sheet stock".to_owned(), |(_, n)| n.clone())
+                };
+                if incident.len() == 2 {
+                    let mut on = joint.gusset.is_some();
+                    if ui.checkbox(&mut on, "Gusset").changed() {
+                        joint.gusset = match (on, sheets.first()) {
+                            (true, Some((stock, _))) => Some(model::GussetSpec {
+                                stock: *stock,
+                                leg: model::length(100.),
+                                chamfer: None,
+                            }),
+                            (true, None) => {
+                                self.error = Some(
+                                    "Add sheet stock in Project → Materials for gussets".into(),
+                                );
+                                None
+                            }
+                            (false, _) => None,
+                        };
+                    }
+                    if let Some(g) = joint.gusset.as_mut() {
+                        controls::inspector_combo(ui, "frame-gusset-stock")
+                            .selected_text(sheet_name(g.stock))
+                            .show_ui(ui, |ui| {
+                                for (id, name) in &sheets {
+                                    if ui.selectable_label(g.stock == *id, name).clicked() {
+                                        g.stock = *id;
+                                    }
+                                }
+                            });
+                        let mm = |d: &multicad_core::constraint_sketch::Dimension| {
+                            d.value_in(
+                                multicad_core::parameters::Unit::Millimeter,
+                                Some(parameters),
+                            )
+                            .unwrap_or_default()
+                        };
+                        let mut leg = mm(&g.leg);
+                        let mut chamfer = g.chamfer.as_ref().map_or(0., mm);
+                        ui.horizontal(|ui| {
+                            ui.label("Gusset leg (mm)");
+                            if ui
+                                .add(egui::DragValue::new(&mut leg).range(1.0..=5000.0))
+                                .changed()
+                            {
+                                g.leg = model::length(leg);
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Corner chamfer (mm)");
+                            if ui
+                                .add(egui::DragValue::new(&mut chamfer).range(0.0..=5000.0))
+                                .changed()
+                            {
+                                g.chamfer = (chamfer > 0.).then(|| model::length(chamfer));
+                            }
+                        });
+                    }
+                }
+                if incident.len() == 1 {
+                    let mut on = joint.end_cap.is_some();
+                    if ui.checkbox(&mut on, "End cap").changed() {
+                        joint.end_cap = match (on, sheets.first()) {
+                            (true, Some((stock, _))) => Some(model::EndCapSpec { stock: *stock }),
+                            (true, None) => {
+                                self.error = Some(
+                                    "Add sheet stock in Project → Materials for end caps".into(),
+                                );
+                                None
+                            }
+                            (false, _) => None,
+                        };
+                    }
+                    if let Some(c) = joint.end_cap.as_mut() {
+                        controls::inspector_combo(ui, "frame-end-cap-stock")
+                            .selected_text(sheet_name(c.stock))
+                            .show_ui(ui, |ui| {
+                                for (id, name) in &sheets {
+                                    if ui.selectable_label(c.stock == *id, name).clicked() {
+                                        c.stock = *id;
+                                    }
+                                }
+                            });
+                    }
+                }
             }
             // Member order where three or more members end here.
             let ends: Vec<EntityId> = incident.clone();

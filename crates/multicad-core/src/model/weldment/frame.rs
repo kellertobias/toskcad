@@ -159,6 +159,12 @@ pub struct JointOverride {
     /// pair, with a default symbol from the joint kind and preparation.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub weld: bool,
+    /// A gusset Part from sheet stock in the corner of two members.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gusset: Option<GussetSpec>,
+    /// An end cap Part from sheet stock closing a member's free end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_cap: Option<EndCapSpec>,
 }
 impl JointOverride {
     pub fn is_automatic(&self) -> bool {
@@ -170,6 +176,8 @@ impl JointOverride {
             && self.fastener.is_none()
             && self.prep.is_none()
             && !self.weld
+            && self.gusset.is_none()
+            && self.end_cap.is_none()
     }
 }
 /// Weld preparation of a cut end: every outside edge of the cut face is
@@ -386,6 +394,10 @@ impl FrameDefinition {
                 .filter_map(|j| j.prep.as_ref())
                 .map(|p| (&p.angle, Unit::Degree)),
         );
+        for g in self.joints.iter().filter_map(|j| j.gusset.as_ref()) {
+            out.push((&g.leg, Unit::Millimeter));
+            out.extend(g.chamfer.iter().map(|d| (d, Unit::Millimeter)));
+        }
         out
     }
     /// Structural checks that need no evaluation. Joint overrides naming a
@@ -1237,6 +1249,10 @@ pub fn frame_pairs(
     focus: Option<EntityId>,
 ) -> Result<Vec<FramePair>, DocumentError> {
     let pairs = derived_pairs(document, definition, parameters, members, focus)?;
+    // Gussets and end caps must fit their nodes (CAD-444).
+    if focus.is_none() {
+        check_plates(document, parameters, definition, members)?;
+    }
     // Weld preparation must apply to every pair at its node.
     for joint in &definition.joints {
         let Some(prep) = &joint.prep else {

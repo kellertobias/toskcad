@@ -39,6 +39,8 @@ struct Stocks {
     angle: EntityId,
     channel: EntityId,
     shs: EntityId,
+    chs: EntityId,
+    sheet: EntityId,
 }
 fn stock(
     material: EntityId,
@@ -108,6 +110,26 @@ fn session() -> (Session, Stocks) {
             Some(2.),
             None,
         ),
+        stock(
+            steel.id,
+            "CHS 42.4×3",
+            ProfileShape::Round,
+            [42.4, 42.4],
+            Some(3.),
+            None,
+        ),
+        LibraryDefinition::Stock(Stock {
+            material: steel.id,
+            specification: StockKind::Sheet {
+                thickness_mm: 5.,
+                length_mm: 2000.,
+                width_mm: 1000.,
+                inside_bend_radius_mm: 5.,
+                k_factor: 0.44,
+            },
+        })
+        .entity(EntityId::new(), "Plate 5 mm")
+        .unwrap(),
     ];
     let ids: Vec<EntityId> = entities.iter().map(|e| e.id).collect();
     let mut all = vec![steel];
@@ -121,6 +143,8 @@ fn session() -> (Session, Stocks) {
             angle: ids[1],
             channel: ids[2],
             shs: ids[3],
+            chs: ids[4],
+            sheet: ids[5],
         },
     )
 }
@@ -660,5 +684,277 @@ fn weld_preparation_a_joint_or_section_cannot_take_is_refused_with_the_reason() 
     c.definition.joints[0].prep = Some(prep(model::Groove::Bevel, 30., 2.));
     let message = build(&mut s, &c, [st.shs, st.shs], false).unwrap_err();
     assert!(message.contains("thinner than the 2 mm wall"), "{message}");
+    assert_eq!(s.document(), &before);
+}
+
+// ---- Gussets and end caps -----------------------------------------------
+
+#[test]
+fn a_gusset_and_end_caps_are_their_own_parts_of_project_sheet_stock() {
+    let (mut s, st) = session();
+    let mut c = corner(None);
+    c.definition.set_joint(JointOverride {
+        node: c.node,
+        gusset: Some(model::GussetSpec {
+            stock: st.sheet,
+            leg: length(100.),
+            chamfer: Some(length(10.)),
+        }),
+        ..Default::default()
+    });
+    // The long member's free end at (500, 0) gets a cap.
+    let free = c.definition.members[0].end;
+    c.definition.set_joint(JointOverride {
+        node: free,
+        end_cap: Some(model::EndCapSpec { stock: st.sheet }),
+        ..Default::default()
+    });
+    build(&mut s, &c, [st.shs, st.shs], false).unwrap();
+    let m = compile(&s);
+    let plates = m.plate_list(s.document()).unwrap();
+    assert_eq!(plates.len(), 2);
+    // The gusset sits in the inside corner (20, 20), centred on the plane:
+    // a right triangle of 100 mm legs less the 10 mm chamfer, 5 mm thick.
+    let gusset = plates
+        .iter()
+        .find(|p| p.kind == model::PlateKind::Gusset)
+        .unwrap();
+    assert_eq!(gusset.name, "Gusset 1");
+    assert_eq!(gusset.stock, st.sheet);
+    near(gusset.thickness_mm, 5.);
+    rel(gusset.volume_mm3, (100. * 100. / 2. - 10. * 10. / 2.) * 5.);
+    rel(gusset.mass_kg.unwrap(), gusset.volume_mm3 * 1e-9 * 7850.);
+    let b = m
+        .solid(m.snapshot().bodies[&gusset.part])
+        .unwrap()
+        .bounds()
+        .unwrap();
+    for (got, want) in b.min.iter().zip([20., 20., -2.5]) {
+        near(*got, want);
+    }
+    for (got, want) in b.max.iter().zip([120., 120., 2.5]) {
+        near(*got, want);
+    }
+    // The cap closes the 40 × 40 end, 5 mm beyond it.
+    let cap = plates
+        .iter()
+        .find(|p| p.kind == model::PlateKind::EndCap)
+        .unwrap();
+    assert_eq!(cap.name, "End cap 1");
+    rel(cap.volume_mm3, 40. * 40. * 5.);
+    let b = m
+        .solid(m.snapshot().bodies[&cap.part])
+        .unwrap()
+        .bounds()
+        .unwrap();
+    near(b.min[0], 500.);
+    near(b.max[0], 505.);
+    // Neither plate shares material with the members.
+    let list = m.member_cut_list(s.document()).unwrap();
+    for plate in [gusset, cap] {
+        let p = m.solid(m.snapshot().bodies[&plate.part]).unwrap();
+        for r in &list {
+            let common = p
+                .boolean(
+                    m.solid(m.snapshot().bodies[&r.part]).unwrap(),
+                    multicad_kernel::BooleanOperation::Intersect,
+                    Default::default(),
+                )
+                .unwrap();
+            assert!(
+                common.map_or(0., |c| c.volume_mm3().unwrap()) < 1e-6,
+                "{} and {} do not intersect",
+                plate.name,
+                r.name
+            );
+        }
+    }
+    // Each plate is a BOM row of its sheet stock.
+    let bom = m
+        .bom(
+            s.document(),
+            &multicad_model::schedules::BomOptions::default(),
+        )
+        .unwrap();
+    for name in ["Gusset 1", "End cap 1"] {
+        let row = bom.rows.iter().find(|r| r.name == name).unwrap();
+        assert_eq!(row.quantity, 1);
+        assert_eq!(row.stock.as_ref().map(|s| s.0), Some(st.sheet), "{name}");
+    }
+
+    // The plates follow a node move and keep their Parts; removing the
+    // override removes the Part.
+    let (gusset_part, cap_part) = (gusset.part, cap.part);
+    c.definition.nodes[1].position = NodePosition::Absolute {
+        u: length(600.),
+        v: length(0.),
+        w: None,
+    };
+    build(&mut s, &c, [st.shs, st.shs], true).unwrap();
+    let m = compile(&s);
+    let plates = m.plate_list(s.document()).unwrap();
+    let cap = plates.iter().find(|p| p.part == cap_part).unwrap();
+    let b = m
+        .solid(m.snapshot().bodies[&cap.part])
+        .unwrap()
+        .bounds()
+        .unwrap();
+    near(b.max[0], 605.);
+    assert!(plates.iter().any(|p| p.part == gusset_part));
+    c.definition.joints.retain(|j| j.node != c.node);
+    build(&mut s, &c, [st.shs, st.shs], true).unwrap();
+    assert!(
+        s.document().get(gusset_part).is_none(),
+        "the gusset is removed"
+    );
+    assert_eq!(compile(&s).plate_list(s.document()).unwrap().len(), 1);
+    let project = ProjectFile::new(s.document().clone()).unwrap();
+    assert!(project.capabilities().contains(model::PLATE_CAPABILITY));
+}
+
+#[test]
+fn round_tube_end_caps_close_both_ends_exactly() {
+    let (mut s, st) = session();
+    let mut definition = FrameDefinition::new(FramePlane::xy());
+    let a = point(&mut definition, 0., 0.);
+    let b = point(&mut definition, 800., 0.);
+    let tube = definition.add_member(a, b);
+    for node in [a, b] {
+        definition.set_joint(JointOverride {
+            node,
+            end_cap: Some(model::EndCapSpec { stock: st.sheet }),
+            ..Default::default()
+        });
+    }
+    let prepared = model::prepare_frame(
+        &s,
+        s.revision(),
+        actor(),
+        &FrameRequest {
+            frame: EntityId::new(),
+            name: "Post".into(),
+            definition,
+            members: vec![FrameMemberRequest::new(tube, "Tube", st.chs)],
+        },
+    )
+    .unwrap()
+    .prepared;
+    Compiler::default()
+        .compile(prepared.document(), s.revision() + 1)
+        .unwrap();
+    s.commit(prepared).unwrap();
+    let m = compile(&s);
+    let plates = m.plate_list(s.document()).unwrap();
+    assert_eq!(plates.len(), 2);
+    let disc = std::f64::consts::PI * 21.2 * 21.2 * 5.;
+    let mut spans = vec![];
+    for p in &plates {
+        rel(p.volume_mm3, disc);
+        let b = m
+            .solid(m.snapshot().bodies[&p.part])
+            .unwrap()
+            .bounds()
+            .unwrap();
+        spans.push([b.min[0], b.max[0]]);
+    }
+    spans.sort_by(|x, y| x[0].total_cmp(&y[0]));
+    near(spans[0][0], -5.);
+    near(spans[0][1], 0.);
+    near(spans[1][0], 800.);
+    near(spans[1][1], 805.);
+}
+
+/// A change to the test corner's definition.
+type Edit<'a> = Box<dyn Fn(&mut Corner) + 'a>;
+
+#[test]
+fn plates_a_node_cannot_take_are_refused_with_the_reason() {
+    let (mut s, st) = session();
+    let before = s.document().clone();
+    let cases: [(Edit, [EntityId; 2], &str); 4] = [
+        (
+            Box::new(|c: &mut Corner| {
+                let free = c.definition.members[0].end;
+                c.definition.set_joint(JointOverride {
+                    node: free,
+                    gusset: Some(model::GussetSpec {
+                        stock: st.sheet,
+                        leg: length(100.),
+                        chamfer: None,
+                    }),
+                    ..Default::default()
+                });
+            }),
+            [st.shs, st.shs],
+            "A gusset joins the two members of a corner",
+        ),
+        (
+            Box::new(|c: &mut Corner| {
+                c.definition.set_joint(JointOverride {
+                    node: c.node,
+                    end_cap: Some(model::EndCapSpec { stock: st.sheet }),
+                    ..Default::default()
+                });
+            }),
+            [st.shs, st.shs],
+            "closes a member's free end",
+        ),
+        (
+            Box::new(|c: &mut Corner| {
+                let free = c.definition.members[0].end;
+                c.definition.set_joint(JointOverride {
+                    node: free,
+                    end_cap: Some(model::EndCapSpec { stock: st.sheet }),
+                    ..Default::default()
+                });
+            }),
+            [st.angle, st.angle],
+            "End caps close rectangular or round tubes",
+        ),
+        (
+            Box::new(|c: &mut Corner| {
+                c.definition.set_joint(JointOverride {
+                    node: c.node,
+                    gusset: Some(model::GussetSpec {
+                        stock: st.shs,
+                        leg: length(100.),
+                        chamfer: None,
+                    }),
+                    ..Default::default()
+                });
+            }),
+            [st.shs, st.shs],
+            "not sheet stock",
+        ),
+    ];
+    for (edit, stocks, needle) in cases {
+        let mut c = corner(None);
+        edit(&mut c);
+        let message = match model::prepare_frame(
+            &s,
+            s.revision(),
+            actor(),
+            &FrameRequest {
+                frame: c.frame,
+                name: "Corner".into(),
+                definition: c.definition.clone(),
+                members: vec![
+                    FrameMemberRequest::new(c.long, "Long", stocks[0]),
+                    FrameMemberRequest::new(c.short, "Short", stocks[1]),
+                ],
+            },
+        ) {
+            Err(e) => e.to_string(),
+            Ok(p) => {
+                Compiler::default()
+                    .compile(p.prepared.document(), s.revision() + 1)
+                    .err()
+                    .expect("refused")
+                    .message
+            }
+        };
+        assert!(message.contains(needle), "{needle}: {message}");
+    }
+    let _ = &mut s;
     assert_eq!(s.document(), &before);
 }

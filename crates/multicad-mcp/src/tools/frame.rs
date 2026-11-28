@@ -96,6 +96,22 @@ pub struct WeldPrepArg {
     #[serde(default)]
     pub land: Option<Quantity>,
 }
+/// A gusset: sheet stock, leg length along each member's inner face and an
+/// optional corner chamfer.
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GussetArg {
+    pub stock: String,
+    pub leg: Quantity,
+    #[serde(default)]
+    pub chamfer: Option<Quantity>,
+}
+/// An end cap from sheet stock.
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EndCapArg {
+    pub stock: String,
+}
 /// How a leg corner is built (one leg along the plane normal and two
 /// members in the plane): `leg_through` (automatic: rails butt onto the
 /// leg), `mitre_on_leg` (rails mitre, leg below) or `mitre_around_leg`
@@ -265,6 +281,14 @@ pub enum FrameOperationArg {
         /// default symbol from the kind and preparation.
         #[serde(default)]
         weld: bool,
+        /// A gusset Part from Project sheet stock in the corner of the two
+        /// members ending at the node.
+        #[serde(default)]
+        gusset: Option<GussetArg>,
+        /// An end cap Part from Project sheet stock closing the free end of
+        /// the one tube ending at the node.
+        #[serde(default)]
+        end_cap: Option<EndCapArg>,
     },
     /// Split a member at a node on it: the member keeps its Part up to the
     /// node, a new member and Part continue to its end.
@@ -529,6 +553,8 @@ pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -
                 fastener,
                 prep,
                 weld,
+                gusset,
+                end_cap,
             } => definition.set_joint(JointOverride {
                 node: id(node)?,
                 kind: kind.map(Into::into),
@@ -554,6 +580,24 @@ pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -
                     })
                     .transpose()?,
                 weld: *weld,
+                gusset: gusset
+                    .as_ref()
+                    .map(|g| -> Result<_, ToolError> {
+                        Ok(model::GussetSpec {
+                            stock: id(&g.stock)?,
+                            leg: q(&g.leg, d, e)?,
+                            chamfer: opt(&g.chamfer, d, e)?,
+                        })
+                    })
+                    .transpose()?,
+                end_cap: end_cap
+                    .as_ref()
+                    .map(|c| -> Result<_, ToolError> {
+                        Ok(model::EndCapSpec {
+                            stock: id(&c.stock)?,
+                        })
+                    })
+                    .transpose()?,
             }),
             FrameOperationArg::SetSide { member, side } => match member {
                 Some(m) => {
