@@ -764,13 +764,32 @@ impl ImportedBrepBody {
                 }),
                 Curve::Ellipse {
                     frame: placement,
-                    semiaxes,
-                } => Some(AnalyticGeometry::EllipticArc {
+                    semiaxes: [a, b],
+                } if a >= b => Some(AnalyticGeometry::EllipticArc {
                     frame: frame(placement, false),
-                    semiaxes_mm: *semiaxes,
+                    semiaxes_mm: [*a, *b],
                     start_rad: start,
                     sweep_rad: end - start,
                 }),
+                Curve::Ellipse {
+                    frame: placement,
+                    semiaxes: [a, b],
+                } => {
+                    // The descriptor names the major axis first: turn the
+                    // frame a quarter so `y` becomes `u`, and the parameter
+                    // with it (`t' = t - π/2`); the curve is unchanged.
+                    let quarter = std::f64::consts::FRAC_PI_2;
+                    Some(AnalyticGeometry::EllipticArc {
+                        frame: ReferenceFrame {
+                            origin_mm: placement.origin,
+                            u: placement.y,
+                            v: placement.x.map(|x| -x),
+                        },
+                        semiaxes_mm: [*b, *a],
+                        start_rad: start - quarter,
+                        sweep_rad: end - start,
+                    })
+                }
                 Curve::Hyperbola { .. } | Curve::Parabola { .. } | Curve::Nurbs { .. } => None,
             };
             elements.push(TopologyElement {
