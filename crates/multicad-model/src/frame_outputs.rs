@@ -10,9 +10,11 @@ use multicad_core::{
 
 mod cope_pdf;
 mod cope_template;
+mod cutting_sheet;
 mod nesting;
 pub use cope_pdf::{REFERENCE_BAND_MM, TEMPLATE_PAGE_MM, cut_line, template_pages, templates_pdf};
 pub use cope_template::{CopeSample, CopeTemplate, TABLE_STEP_DEG, TEMPLATE_SAMPLES};
+pub use cutting_sheet::{CUTTING_SHEET_TITLE, SheetSource, cutting_sheet_page, end_text};
 pub use nesting::{DEFAULT_KERF_MM, NestPiece, NestedBar, StockNesting, nest};
 
 /// The mark of the cut group at `index` in [`group_cuts`] order.
@@ -86,6 +88,41 @@ pub fn nest_records(
 }
 
 impl Model {
+    /// The cutting sheet page of the current model: `page` is regenerated
+    /// in place (identity and number kept), else a new page numbered
+    /// `number`.
+    pub fn cutting_sheet(
+        &self,
+        document: &Document,
+        revision: u64,
+        page: Option<&multicad_core::drawings::Page>,
+        number: &str,
+    ) -> Result<multicad_core::drawings::Page, ModelError> {
+        let records = self.member_cut_list(document)?;
+        if records.is_empty() {
+            return Err(error(
+                None,
+                "There are no members to put on a cutting sheet",
+            ));
+        }
+        let groups = group_cuts(&records);
+        let schedule = crate::schedules::member_cut_schedule(document, revision, &groups)?;
+        let nesting = nest_records(document, &records)?;
+        let templates = self.cope_templates(document)?;
+        let name = |id: EntityId| document.get(id).map(|e| e.name.clone()).unwrap_or_default();
+        Ok(cutting_sheet_page(
+            page,
+            number,
+            &SheetSource {
+                schedule: &schedule,
+                records: &records,
+                groups: &groups,
+                nesting: &nesting,
+                templates: &templates,
+                partner: &name,
+            },
+        ))
+    }
     /// Bar nesting of every member, per stock, with each stock's kerf.
     pub fn bar_nesting(&self, document: &Document) -> Result<Vec<StockNesting>, ModelError> {
         nest_records(document, &self.member_cut_list(document)?)

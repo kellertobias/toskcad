@@ -5,7 +5,7 @@ use crate::weldment::{Fixture, fixture, points};
 use multicad_core::{
     commands::{Actor, Channel, Prepared},
     document::EntityId,
-    drawings::pdf::PT_PER_MM,
+    drawings::{AnnotationKind, pdf::PT_PER_MM},
     materials::{LibraryDefinition, ProfileShape, Stock, StockKind, prepare_library},
     model::{self, ConnectionDefinition, ConnectionKind, MemberEnd, MemberRequest, length},
 };
@@ -244,6 +244,7 @@ fn cope_templates_unroll_the_exact_saddle_at_full_size() {
 struct Frame {
     f: Fixture,
     shs: EntityId,
+    members: Vec<EntityId>,
 }
 fn welded_frame(kerf: Option<f64>) -> Frame {
     let mut f = fixture();
@@ -281,7 +282,7 @@ fn welded_frame(kerf: Option<f64>) -> Frame {
         [members[4], members[3]],
         0.,
     );
-    Frame { f, shs }
+    Frame { f, shs, members }
 }
 
 #[test]
@@ -320,4 +321,139 @@ fn bar_nesting_uses_the_stock_kerf() {
         plans.iter().find(|p| p.stock == frame.shs).unwrap().kerf_mm,
         3.
     );
+}
+
+fn sheet_rows(page: &multicad_core::drawings::Page) -> Vec<Vec<String>> {
+    page.annotations
+        .iter()
+        .find_map(|a| match &a.kind {
+            AnnotationKind::Table {
+                schedule: Some(_),
+                rows,
+                ..
+            } => Some(rows.clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+fn notes(page: &multicad_core::drawings::Page) -> String {
+    page.annotations
+        .iter()
+        .filter_map(|a| match &a.kind {
+            AnnotationKind::Note { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn the_cutting_sheet_lists_every_cut_group_and_follows_edits() {
+    let mut frame = welded_frame(None);
+    let m = compile(&frame.f);
+    let document = frame.f.s.document().clone();
+    let list = m.member_cut_list(&document).unwrap();
+    let groups = multicad_model::group_cuts(&list);
+    let page = m
+        .cutting_sheet(&document, frame.f.s.revision(), None, "1")
+        .unwrap();
+    assert_eq!(page.info.title, frame_outputs::CUTTING_SHEET_TITLE);
+    multicad_core::drawings::DrawingBook {
+        pages: vec![page.clone()],
+    }
+    .validate()
+    .unwrap();
+    // The linked cut-list table has one row per cut group with its length,
+    // both end cuts and the long points; it checks current.
+    let rows = sheet_rows(&page);
+    assert_eq!(rows.len(), groups.len());
+    let schedule =
+        multicad_model::schedules::member_cut_schedule(&document, frame.f.s.revision(), &groups)
+            .unwrap();
+    let table = page
+        .annotations
+        .iter()
+        .find(|a| {
+            matches!(
+                a.kind,
+                AnnotationKind::Table {
+                    schedule: Some(_),
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    schedule.check_table(&table.kind).unwrap();
+    // Every cut group has an elevation row: its mark, quantity, length and
+    // both ends in words.
+    let text = notes(&page);
+    for (i, g) in groups.iter().enumerate() {
+        let mark = frame_outputs::cut_group_mark(i);
+        assert!(text.contains(&format!("{mark} × {}", g.quantity)), "{text}");
+        let length = format!("{:.1}", g.length_mm);
+        let length = length.trim_end_matches('0').trim_end_matches('.');
+        assert!(text.contains(length), "{length} missing:\n{text}");
+    }
+    let rail = list.iter().find(|r| r.name == "Rail A").unwrap();
+    assert!(
+        text.contains(&format!(
+            "miter 45° · long point {}",
+            rail.ends[1].long_point.unwrap().face
+        )),
+        "{text}"
+    );
+    assert!(text.contains("cope 90° onto Main"), "{text}");
+    assert!(text.contains("Start: square"), "{text}");
+    // The nesting table is on the page.
+    assert!(page.annotations.iter().any(|a| matches!(
+        &a.kind,
+        AnnotationKind::Table { title, .. } if title.starts_with("Bar nesting")
+    )));
+
+    // A geometry edit: Rail C gets 250 mm longer. The placed table is now
+    // stale; regenerating keeps the page and shows the new length.
+    let rail_c = frame.members[2];
+    let feature = model::member_feature(frame.f.s.document(), rail_c).unwrap();
+    let mut definition = model::read_member(frame.f.s.document(), feature).unwrap();
+    definition.path = points(frame.shs, [0., 1200., 0.], [1250., 1200., 0.]).path;
+    let prepared = model::prepare_member_edit(
+        &frame.f.s,
+        frame.f.s.revision(),
+        actor(),
+        feature,
+        &definition,
+    )
+    .unwrap();
+    checked(&mut frame.f, prepared.prepared);
+    let m = compile(&frame.f);
+    let document = frame.f.s.document().clone();
+    let groups = multicad_model::group_cuts(&m.member_cut_list(&document).unwrap());
+    let fresh =
+        multicad_model::schedules::member_cut_schedule(&document, frame.f.s.revision(), &groups)
+            .unwrap();
+    assert!(
+        fresh
+            .check_table(&table.kind)
+            .unwrap_err()
+            .contains("stale")
+    );
+    let again = m
+        .cutting_sheet(&document, frame.f.s.revision(), Some(&page), "1")
+        .unwrap();
+    assert_eq!(again.id, page.id);
+    let table = again
+        .annotations
+        .iter()
+        .find(|a| {
+            matches!(
+                a.kind,
+                AnnotationKind::Table {
+                    schedule: Some(_),
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    fresh.check_table(&table.kind).unwrap();
+    assert!(notes(&again).contains("1250"), "{}", notes(&again));
 }
