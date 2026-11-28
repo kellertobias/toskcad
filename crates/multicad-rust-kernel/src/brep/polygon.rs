@@ -336,6 +336,89 @@ struct Clip<'a> {
     epsilon: f64,
     /// How far from a diagonal a ring point still lies on it.
     line: f64,
+    /// Ring sides by the grid cells their boxes touch.
+    grid: Grid,
+}
+
+/// A uniform grid over the ring's parameter box. A cell lists the start of
+/// every side whose box touched it; a side moved by clipping is listed again
+/// and stale listings are checked against the current side.
+struct Grid {
+    low: [f64; 2],
+    step: [f64; 2],
+    size: [usize; 2],
+    cells: Vec<Vec<usize>>,
+    seen: std::cell::RefCell<(Vec<u32>, u32)>,
+}
+
+impl Grid {
+    fn new(ring: &[Corner]) -> Self {
+        let mut low = [f64::INFINITY; 2];
+        let mut high = [f64::NEG_INFINITY; 2];
+        for c in ring {
+            for k in 0..2 {
+                low[k] = low[k].min(c.uv[k]);
+                high[k] = high[k].max(c.uv[k]);
+            }
+        }
+        let side = ((ring.len() as f64).sqrt().ceil() as usize).clamp(1, 256);
+        let size = [side, side];
+        let step = [0, 1].map(|k| ((high[k] - low[k]) / side as f64).max(f64::MIN_POSITIVE));
+        Self {
+            low,
+            step,
+            size,
+            cells: vec![vec![]; side * side],
+            seen: std::cell::RefCell::new((vec![0; ring.len()], 0)),
+        }
+    }
+    /// Cell ranges a box touches, clamped to the grid.
+    fn span(&self, low: [f64; 2], high: [f64; 2]) -> [[usize; 2]; 2] {
+        [0, 1].map(|k| {
+            let at = |v: f64| {
+                let x = ((v - self.low[k]) / self.step[k]).floor();
+                if x.is_nan() {
+                    0
+                } else {
+                    x.clamp(0., (self.size[k] - 1) as f64) as usize
+                }
+            };
+            [at(low[k]), at(high[k])]
+        })
+    }
+    fn insert(&mut self, i: usize, p: [f64; 2], q: [f64; 2]) {
+        let low = [p[0].min(q[0]), p[1].min(q[1])];
+        let high = [p[0].max(q[0]), p[1].max(q[1])];
+        let [x, y] = self.span(low, high);
+        for cx in x[0]..=x[1] {
+            for cy in y[0]..=y[1] {
+                self.cells[cx * self.size[1] + cy].push(i);
+            }
+        }
+    }
+    /// Every side start listed in the cells a box touches, once each.
+    fn near(&self, low: [f64; 2], high: [f64; 2]) -> Vec<usize> {
+        let [x, y] = self.span(low, high);
+        let mut seen = self.seen.borrow_mut();
+        seen.1 = seen.1.wrapping_add(1);
+        if seen.1 == 0 {
+            seen.0.iter_mut().for_each(|s| *s = 0);
+            seen.1 = 1;
+        }
+        let stamp = seen.1;
+        let mut out = Vec::new();
+        for cx in x[0]..=x[1] {
+            for cy in y[0]..=y[1] {
+                for &i in &self.cells[cx * self.size[1] + cy] {
+                    if seen.0[i] != stamp {
+                        seen.0[i] = stamp;
+                        out.push(i);
+                    }
+                }
+            }
+        }
+        out
+    }
 }
 
 /// The ordered key pair of a side with its parameters in the same order.
@@ -390,11 +473,29 @@ impl Clip<'_> {
         {
             return None;
         }
-        let mut i = c;
-        while i != a {
+        // Ring sides whose box misses the triangle's box, grown past the
+        // diagonal tolerance, can neither cross the diagonal, nor end on
+        // it, nor inside the triangle: skip them without the exact tests.
+        let size = [pa.uv, pb.uv, pc.uv]
+            .iter()
+            .flatten()
+            .fold(0., |m: f64, v| m.max(v.abs()));
+        let grow = 4. * self.line + 64. * f64::EPSILON * size;
+        let low = [0, 1].map(|k| pa.uv[k].min(pb.uv[k]).min(pc.uv[k]) - grow);
+        let high = [0, 1].map(|k| pa.uv[k].max(pb.uv[k]).max(pc.uv[k]) + grow);
+        // Sides away from the triangle are never listed near it; the
+        // order of the sides tried does not change the answer.
+        for i in self.grid.near(low, high) {
+            if !self.active[i] || i == a || i == b {
+                continue;
+            }
+            let (p, q) = (self.ring[i].uv, self.ring[self.next[i]].uv);
+            if (0..2).any(|k| p[k].max(q[k]) < low[k] || p[k].min(q[k]) > high[k]) {
+                continue;
+            }
             // A side through the diagonal shows a ring pinched at a shared
             // point, where the triangle would leave the region.
-            if crosses(pa.uv, pc.uv, self.ring[i].uv, self.ring[self.next[i]].uv) {
+            if crosses(pa.uv, pc.uv, p, q) {
                 return None;
             }
             let p = self.ring[i].uv;
@@ -413,7 +514,6 @@ impl Clip<'_> {
             if !outside {
                 return None;
             }
-            i = self.next[i];
         }
         let chord = self.chord(pa.key, pb.key, pc.key);
         Some((chord, self.metric.distance(pa.uv, pc.uv)))
@@ -478,12 +578,41 @@ pub(crate) fn triangulate(
         metric: &metric,
         epsilon: 1e-13 * extent * extent / (metric.0[0] * metric.0[1]),
         line: 1e-9 * spread(&ring),
+        grid: Grid::new(&ring),
     };
+    for i in 0..n {
+        clip.grid.insert(i, ring[i].uv, ring[(i + 1) % n].uv);
+    }
     for i in 0..n {
         let (keys, uv) = side(ring[i], ring[(i + 1) % n]);
         clip.sides.entry(keys).or_default().push(uv);
     }
     let mut ears: Vec<Option<(bool, f64)>> = (0..n).map(|b| clip.ear(b)).collect();
+    // Candidate ears by cost, then index: the cheapest admissible ear, the
+    // first on a tie. Entries go stale as ears are judged again and are
+    // skipped when they no longer match.
+    #[derive(PartialEq)]
+    struct Candidate(bool, f64, usize);
+    impl Eq for Candidate {}
+    impl PartialOrd for Candidate {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl Ord for Candidate {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+            // Reversed for the max-heap: least cost and index first.
+            (other.0, other.1)
+                .partial_cmp(&(self.0, self.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(other.2.cmp(&self.2))
+        }
+    }
+    let mut heap: std::collections::BinaryHeap<Candidate> = ears
+        .iter()
+        .enumerate()
+        .filter_map(|(b, ear)| ear.map(|(chord, cost)| Candidate(chord, cost, b)))
+        .collect();
     let mut triangles = Vec::with_capacity(n - 2);
     // Twice the area still to cover. A ring pinched at a shared boundary
     // point leaves slivers without area, whose sides are already covered.
@@ -493,18 +622,12 @@ pub(crate) fn triangulate(
     let enough = clip.epsilon.max(1e-9 * left);
     let mut count = n;
     while count > 3 && left > enough {
-        let mut best: Option<((bool, f64), usize)> = None;
-        for (b, ear) in ears.iter().enumerate() {
-            if let (true, Some(cost)) = (clip.active[b], *ear)
-                && best.is_none_or(|(least, _)| {
-                    (cost.0, cost.1).partial_cmp(&(least.0, least.1))
-                        == Some(std::cmp::Ordering::Less)
-                })
-            {
-                best = Some((cost, b));
+        let b = loop {
+            let Candidate(chord, cost, b) = heap.pop().ok_or(Error::Unsupported)?;
+            if clip.active[b] && ears[b] == Some((chord, cost)) {
+                break b;
             }
-        }
-        let (_, b) = best.ok_or(Error::Unsupported)?;
+        };
         // A diagonal laid since this ear was judged may now forbid it.
         ears[b] = clip.ear(b);
         if ears[b].is_none() {
@@ -519,8 +642,14 @@ pub(crate) fn triangulate(
         clip.active[b] = false;
         clip.next[a] = c;
         clip.previous[c] = a;
+        clip.grid.insert(a, ring[a].uv, ring[c].uv);
         ears[a] = clip.ear(a);
         ears[c] = clip.ear(c);
+        for x in [a, c] {
+            if let Some((chord, cost)) = ears[x] {
+                heap.push(Candidate(chord, cost, x));
+            }
+        }
     }
     if left > enough {
         let a = clip.active.iter().position(|&active| active).unwrap_or(0);

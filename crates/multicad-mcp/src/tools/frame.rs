@@ -11,8 +11,9 @@ use multicad_core::{
     constraint_sketch::Dimension,
     document::{Document, EntityId},
     model::{
-        self, ChainSegment, ConnectionKind, FrameCorner, FrameDefinition, FrameMemberRequest,
-        FramePlane, FrameRequest, FrameSide, JointOverride, NodePosition, angle, length,
+        self, ChainSegment, ConnectionKind, FrameCorner, FrameDefinition, FrameFastener,
+        FrameMemberRequest, FramePlane, FrameRequest, FrameSide, JointOverride, NodePosition,
+        ProfileConnectionKind, angle, length,
     },
     parameters::EvaluatedParameters,
 };
@@ -88,6 +89,34 @@ impl From<FrameCornerArg> for FrameCorner {
             FrameCornerArg::MitreOnLeg => Self::MitreOnLeg,
             FrameCornerArg::MitreAroundLeg => Self::MitreAroundLeg,
         }
+    }
+}
+/// The fastener at a node where item Line 8 members meet: `universal_end`,
+/// `angle_bracket`, or `none` to leave the butt without one. Automatic
+/// when omitted: the universal end fastener where it fits, else the angle
+/// bracket.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameFastenerArg {
+    UniversalEnd,
+    AngleBracket,
+    None,
+}
+impl From<FrameFastenerArg> for FrameFastener {
+    fn from(f: FrameFastenerArg) -> Self {
+        match f {
+            FrameFastenerArg::UniversalEnd => Self::UniversalEnd,
+            FrameFastenerArg::AngleBracket => Self::AngleBracket,
+            FrameFastenerArg::None => Self::None,
+        }
+    }
+}
+fn fastener_token(kind: Option<ProfileConnectionKind>) -> &'static str {
+    match kind {
+        Some(ProfileConnectionKind::UniversalEnd) => "universal_end",
+        Some(ProfileConnectionKind::AngleBracket) => "angle_bracket",
+        Some(ProfileConnectionKind::JoiningPlate) => "joining_plate",
+        None => "none",
     }
 }
 /// One drawn segment: in-plane length along `angle_deg` (from the plane u
@@ -199,6 +228,9 @@ pub enum FrameOperationArg {
         /// against every earlier one; excludes `through` and `corner`.
         #[serde(default)]
         order: Option<Vec<String>>,
+        /// Slot-profile (item Line 8) nodes only.
+        #[serde(default)]
+        fastener: Option<FrameFastenerArg>,
     },
     /// Split a member at a node on it: the member keeps its Part up to the
     /// node, a new member and Part continue to its end.
@@ -243,11 +275,38 @@ fn segments(
         })
         .collect()
 }
-fn frame_json(frame: EntityId, definition: &FrameDefinition, document: &Document) -> Value {
+/// Each node's derived joint and, at slot-profile nodes, its fasteners
+/// with the connections that build them.
+fn joints_json(frame: EntityId, document: &Document, parameters: &EvaluatedParameters) -> Value {
+    let connections = model::frame_fastener_connections(document, frame);
+    let Ok(report) = model::frame_joint_report(document, parameters, frame) else {
+        return json!([]);
+    };
+    json!(report.iter().map(|j| json!({
+        "node": j.node,
+        "kind": j.pairs.first().map(|p| p.kind.label()),
+        "pairs": j.pairs.iter().map(|p| json!({ "kind": p.kind.label(), "members": p.members })).collect::<Vec<_>>(),
+        "overridden": j.overridden,
+        "problem": j.problem,
+        "fasteners": j.fasteners.iter().map(|f| json!({
+            "member": f.butt.member,
+            "through": f.butt.through,
+            "fastener": fastener_token(f.kind),
+            "connection": connections.get(&(j.node, f.butt.member)),
+        })).collect::<Vec<_>>(),
+    })).collect::<Vec<_>>())
+}
+fn frame_json(
+    frame: EntityId,
+    definition: &FrameDefinition,
+    document: &Document,
+    parameters: &EvaluatedParameters,
+) -> Value {
     let carried: std::collections::BTreeMap<_, _> = model::frame_member_features(document, frame)
         .into_iter()
         .collect();
     json!({
+        "joints": joints_json(frame, document, parameters),
         "frame": frame,
         "nodes": definition.nodes.iter().map(|n| n.id).collect::<Vec<_>>(),
         "frame_members": definition.members.iter().map(|m| {
@@ -264,6 +323,7 @@ fn apply(
     revision: u64,
     request: FrameRequest,
     created: Vec<EntityId>,
+    parameters: &EvaluatedParameters,
 ) -> ToolResult {
     let call_owned = call.clone();
     let request_owned = request.clone();
@@ -281,7 +341,12 @@ fn apply(
     })??;
     let model = compile(prepared.document(), revision, call)?;
     let records = model.member_cut_list(prepared.document())?;
-    let mut out = frame_json(request.frame, &request.definition, prepared.document());
+    let mut out = frame_json(
+        request.frame,
+        &request.definition,
+        prepared.document(),
+        parameters,
+    );
     out["created_members"] = json!(created);
     let call = call.clone();
     let committed = with(host, move |target| commit(target, &call, prepared))??;
@@ -344,7 +409,7 @@ pub(super) fn create_frame(host: &dyn Host, call: &Request, args: CreateFrameArg
         definition,
         members,
     };
-    apply(host, call, revision, request, created)
+    apply(host, call, revision, request, created, &evaluated)
 }
 
 pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -> ToolResult {
@@ -427,6 +492,7 @@ pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -
                 gap,
                 corner,
                 order,
+                fastener,
             } => definition.set_joint(JointOverride {
                 node: id(node)?,
                 kind: kind.map(Into::into),
@@ -437,6 +503,7 @@ pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -
                     .as_ref()
                     .map(|o| o.iter().map(|m| id(m)).collect::<Result<Vec<_>, _>>())
                     .transpose()?,
+                fastener: fastener.map(Into::into),
             }),
             FrameOperationArg::SetSide { member, side } => match member {
                 Some(m) => {
@@ -469,7 +536,7 @@ pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -
         definition,
         members,
     };
-    let mut out = apply(host, call, revision, request, created)?;
+    let mut out = apply(host, call, revision, request, created, &evaluated)?;
     out["created_stations"] = json!(stations);
     Ok(out)
 }

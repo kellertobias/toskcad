@@ -725,7 +725,39 @@ pub fn point_path(
 }
 
 /// Resolve a member against its stock, parameters and solved path segment.
+/// A slot-profile frame member's ends move to the faces it butts at its
+/// nodes (CAD-442).
 pub fn resolve_member(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    member: &MemberDefinition,
+    path: PathSegment,
+) -> Result<ResolvedMember, DocumentError> {
+    let mut resolved = resolve_member_plain(document, parameters, member, path)?;
+    if let MemberPath::FrameMember { frame, member: m } = &member.path
+        && resolved.section.is_item_line_8_40x40()
+    {
+        let moved =
+            super::frame_slots::slot_extension(document, parameters, *frame, *m, &resolved)?;
+        resolved.extend_mm = [
+            resolved.extend_mm[0] + moved[0],
+            resolved.extend_mm[1] + moved[1],
+        ];
+        if resolved.length_mm() < PATH_TOLERANCE_MM {
+            return Err(invalid(
+                "The members it butts at its nodes leave nothing of this member",
+            ));
+        }
+        if resolved.length_mm() > resolved.section.stock_length_mm + PATH_TOLERANCE_MM {
+            return Err(invalid(
+                "The item Line 8 member exceeds the selected stock length",
+            ));
+        }
+    }
+    Ok(resolved)
+}
+/// [`resolve_member`] without the slot-profile end moves.
+pub(super) fn resolve_member_plain(
     document: &Document,
     parameters: &EvaluatedParameters,
     member: &MemberDefinition,

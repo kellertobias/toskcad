@@ -14,7 +14,7 @@ use crate::{
 };
 pub use frames::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const PROFILE_CONNECTION_TYPE: &str = "model.profile_connection";
 pub const PROFILE_CONNECTION_CAPABILITY: &str = "model.profile_connection.1";
@@ -155,6 +155,22 @@ pub enum ProfileConnectorAnchor {
     End {
         end: MemberEnd,
     },
+    /// The groove where this member meets its partner at a frame node,
+    /// derived from the current geometry of both members (CAD-442): the
+    /// face the partner's end lies against, or for an angle bracket the
+    /// inside corner of the joint. Only frame fasteners use it.
+    Meeting {},
+}
+
+/// The frame node a fastener belongs to (CAD-442). The frame creates,
+/// keeps and removes these connections with its own edits; `member` is the
+/// frame member that butts at the node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrameNodeLink {
+    pub frame: EntityId,
+    pub node: EntityId,
+    pub member: EntityId,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -193,8 +209,11 @@ impl ProfileAttachment {
             ProfileConnectorAnchor::Groove { station, .. } => {
                 Ok(Some(number(station, Unit::Millimeter, parameters)?))
             }
-            ProfileConnectorAnchor::End { .. } => Ok(None),
+            ProfileConnectorAnchor::End { .. } | ProfileConnectorAnchor::Meeting {} => Ok(None),
         }
+    }
+    fn is_root(&self) -> bool {
+        self.occurrence.root == self.member.body && self.occurrence.members.is_empty()
     }
 
     fn validate_member(&self, document: &Document) -> Result<(), DocumentError> {
@@ -232,6 +251,9 @@ pub struct ProfileConnectionRequest {
     pub second: ProfileAttachment,
     #[serde(default, skip_serializing_if = "ProfileConnectionNut::is_default")]
     pub nut: ProfileConnectionNut,
+    /// Set when a frame node owns this connection (CAD-442).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_node: Option<FrameNodeLink>,
 }
 impl ProfileConnectionRequest {
     pub fn new(
@@ -247,6 +269,7 @@ impl ProfileConnectionRequest {
             first,
             second,
             nut: ProfileConnectionNut::default(),
+            frame_node: None,
         }
     }
 
@@ -269,16 +292,34 @@ impl ProfileConnectionRequest {
                 "The stainless T-slot nut is available for the angle bracket and joining plate. The universal end connection uses its original fastener set.",
             ));
         }
-        let compatible = match self.kind {
-            ProfileConnectionKind::AngleBracket | ProfileConnectionKind::JoiningPlate => {
-                matches!(self.first.anchor, ProfileConnectorAnchor::Groove { .. })
-                    && matches!(self.second.anchor, ProfileConnectorAnchor::Groove { .. })
-            }
-            ProfileConnectionKind::UniversalEnd => {
-                matches!(self.first.anchor, ProfileConnectorAnchor::End { .. })
-                    && matches!(self.second.anchor, ProfileConnectorAnchor::Groove { .. })
-            }
-        };
+        use ProfileConnectorAnchor::{End, Groove, Meeting};
+        let meeting = [&self.first, &self.second]
+            .iter()
+            .any(|site| matches!(site.anchor, Meeting {}));
+        if meeting && (self.frame_node.is_none() || !self.first.is_root() || !self.second.is_root())
+        {
+            return Err(invalid(
+                "A meeting groove is derived at a frame node; choose a groove and station instead",
+            ));
+        }
+        if let Some(link) = &self.frame_node
+            && (link.frame.is_nil() || link.node.is_nil() || link.member.is_nil())
+        {
+            return Err(invalid("A frame fastener needs its frame, node and member"));
+        }
+        let compatible = matches!(
+            (self.kind, &self.first.anchor, &self.second.anchor),
+            (
+                ProfileConnectionKind::JoiningPlate | ProfileConnectionKind::AngleBracket,
+                Groove { .. },
+                Groove { .. }
+            ) | (ProfileConnectionKind::AngleBracket, Meeting {}, Meeting {})
+                | (
+                    ProfileConnectionKind::UniversalEnd,
+                    End { .. },
+                    Groove { .. } | Meeting {}
+                )
+        );
         if !compatible {
             return Err(invalid(match self.kind {
                 ProfileConnectionKind::AngleBracket | ProfileConnectionKind::JoiningPlate => {
@@ -304,6 +345,9 @@ impl ProfileConnectionRequest {
                 })
                 .collect(),
         );
+        if let Some(link) = &self.frame_node {
+            links.push(Link::new(link.frame, "profile_connection/frame"));
+        }
         for (index, site) in sites.into_iter().enumerate() {
             links.push(Link::new(
                 site.member.producer,
@@ -460,6 +504,11 @@ pub struct ProfileConnectionOutput {
     pub geometry: ProfileOutputKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_bores: Option<EntityId>,
+    /// The access bores of another end connection on the same Part that
+    /// these access bores cut after (CAD-442): a member with an end
+    /// fastener at each end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<EntityId>,
 }
 impl ProfileConnectionOutput {
     fn definition(&self) -> Result<Definition, DocumentError> {
@@ -477,6 +526,9 @@ impl ProfileConnectionOutput {
         }
         if let Some(cut) = self.access_bores {
             links.push(Link::new(cut, "profile_access_bores"));
+        }
+        if let Some(previous) = self.after {
+            links.push(Link::new(previous, "profile_access_bores/after"));
         }
         links
     }
@@ -515,21 +567,30 @@ pub fn read_profile_connection_output(
     let output: ProfileConnectionOutput = serde_json::from_value(definition.data.clone())
         .map_err(|error| invalid(error.to_string()))?;
     let source = read_source(document, output.connection)?;
-    let valid = match &output.geometry {
-        ProfileOutputKind::Part { index } => {
-            output.access_bores == source.machining
-                && source
-                    .parts
-                    .get(*index)
-                    .is_some_and(|part| part.feature == id && part.body == output.output.body)
-        }
-        ProfileOutputKind::AccessBores { target } => {
-            source.machining == Some(id)
+    let valid =
+        match &output.geometry {
+            ProfileOutputKind::AccessBores { target } => source.machining == Some(id)
                 && target == &source.request.first.member
                 && target.body == output.output.body
                 && output.access_bores.is_none()
-        }
-    };
+                && output.after.is_none_or(|previous| {
+                    previous != id
+                        && matches!(
+                            document.get(target.body).map(|e| &e.data),
+                            Some(EntityData::Part { features, .. }) if features.contains(&previous)
+                        )
+                }),
+            ProfileOutputKind::Part { .. } => output.after.is_none(),
+        } && match &output.geometry {
+            ProfileOutputKind::Part { index } => {
+                output.access_bores == source.machining
+                    && source
+                        .parts
+                        .get(*index)
+                        .is_some_and(|part| part.feature == id && part.body == output.output.body)
+            }
+            ProfileOutputKind::AccessBores { .. } => true,
+        };
     if !valid || output.inputs() != *inputs {
         return Err(invalid(
             "Profile connection output ownership disagrees with its source",
@@ -584,10 +645,16 @@ fn machining_body(
     let EntityData::Part { features, .. } = &body.data else {
         return Err(invalid("The machined profile member is missing"));
     };
-    if !features
-        .iter()
-        .copied()
-        .eq(std::iter::once(site.member.producer).chain(existing))
+    // The member feature first, then only access bores: this connection's
+    // and other end connections' at the member's other end (CAD-442).
+    let bores = |id: &EntityId| {
+        Some(*id) == existing
+            || read_profile_connection_output(document, *id)
+                .is_ok_and(|o| matches!(o.geometry, ProfileOutputKind::AccessBores { .. }))
+    };
+    if features.first() != Some(&site.member.producer)
+        || !features[1..].iter().all(bores)
+        || existing.is_some_and(|id| !features.contains(&id))
     {
         return Err(invalid(
             "The receiving member has other body operations. Repair or remove those operations before cutting connector access bores.",
@@ -603,11 +670,36 @@ pub fn prepare_profile_connection(
     request: &ProfileConnectionRequest,
 ) -> Result<ModelPrepared, CommandError> {
     revision(session, expected_revision)?;
-    request.validate()?;
     let document = session.document();
+    let owned = document
+        .get(request.connection)
+        .and_then(|_| read_source(document, request.connection).ok())
+        .is_some_and(|s| s.request.frame_node.is_some());
+    if request.frame_node.is_some() || owned {
+        return Err(error(FRAME_OWNED));
+    }
+    let (edits, outputs) = profile_connection_edits(document, session.parameters(), request)?;
+    let prepared = session.prepare(Request {
+        expected_revision,
+        actor,
+        label: "Set profile connection".into(),
+        edits,
+    })?;
+    Ok(ModelPrepared { prepared, outputs })
+}
+const FRAME_OWNED: &str =
+    "This fastener belongs to a frame node; change it in the frame's joint editor";
+
+/// The mutations that create or update one connection on `document`.
+pub(crate) fn profile_connection_edits(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    request: &ProfileConnectionRequest,
+) -> Result<(Vec<Mutation>, Vec<CreatedBody>), CommandError> {
+    request.validate()?;
     for site in [&request.first, &request.second] {
         site.validate_member(document)?;
-        site.groove_station(session.parameters())?;
+        site.groove_station(parameters)?;
     }
     let prior = document
         .get(request.connection)
@@ -664,6 +756,11 @@ pub fn prepare_profile_connection(
             let EntityData::Part { features, .. } = &mut body.data else {
                 unreachable!()
             };
+            // Bores of the member's other end come first; these cut after.
+            let after = features
+                .last()
+                .copied()
+                .filter(|last| *last != request.first.member.producer);
             features.push(feature);
             let output = ProfileConnectionOutput {
                 connection: request.connection,
@@ -672,6 +769,7 @@ pub fn prepare_profile_connection(
                     target: request.first.member.clone(),
                 },
                 access_bores: None,
+                after,
             };
             edits.push(Mutation::Insert(
                 output.entity(feature, "Line 8 universal access bores")?,
@@ -707,6 +805,7 @@ pub fn prepare_profile_connection(
                 output: BodyOutput { body: part.body },
                 geometry: ProfileOutputKind::Part { index },
                 access_bores: source.machining,
+                after: None,
             };
             edits.push(Mutation::Insert(
                 output.entity(part.feature, format!("{name} feature"))?,
@@ -731,13 +830,7 @@ pub fn prepare_profile_connection(
             body: part.body,
         })
         .collect();
-    let prepared = session.prepare(Request {
-        expected_revision,
-        actor,
-        label: "Set profile connection".into(),
-        edits,
-    })?;
-    Ok(ModelPrepared { prepared, outputs })
+    Ok((edits, outputs))
 }
 
 pub fn prepare_remove_profile_connection(
@@ -748,6 +841,28 @@ pub fn prepare_remove_profile_connection(
 ) -> Result<Prepared, CommandError> {
     revision(session, expected_revision)?;
     let document = session.document();
+    if read_source(document, connection)?
+        .request
+        .frame_node
+        .is_some()
+    {
+        return Err(error(FRAME_OWNED));
+    }
+    let edits = remove_profile_connection_edits(document, connection)?;
+    session.prepare(Request {
+        expected_revision,
+        actor,
+        label: "Remove profile connection".into(),
+        edits,
+    })
+}
+
+/// The mutations that remove one connection, its Parts and its access
+/// bores from `document`.
+pub(crate) fn remove_profile_connection_edits(
+    document: &Document,
+    connection: EntityId,
+) -> Result<Vec<Mutation>, DocumentError> {
     let source = read_source(document, connection)?;
     let mut ids = BTreeSet::from([connection]);
     let mut edits = vec![];
@@ -759,6 +874,25 @@ pub fn prepare_remove_profile_connection(
         let EntityData::Part { features, .. } = &mut body.data else {
             unreachable!()
         };
+        // Bores that cut after these now cut after what these followed.
+        let previous = read_profile_connection_output(document, cut)?.after;
+        for id in features.iter().copied().filter(|id| *id != cut) {
+            if let Ok(mut next) = read_profile_connection_output(document, id)
+                && next.after == Some(cut)
+            {
+                next.after = previous;
+                let mut entity = document
+                    .get(id)
+                    .cloned()
+                    .ok_or(DocumentError::Missing(id))?;
+                entity.data = EntityData::Feature {
+                    definition: next.definition()?,
+                    inputs: next.inputs(),
+                    suppressed: false,
+                };
+                edits.push(Mutation::Replace(entity));
+            }
+        }
         features.retain(|id| *id != cut);
         edits.push(Mutation::Replace(body));
         ids.insert(cut);
@@ -772,10 +906,25 @@ pub fn prepare_remove_profile_connection(
         edits.push(Mutation::SetHierarchy(hierarchy));
     }
     edits.extend(ids.into_iter().map(Mutation::Remove));
-    session.prepare(Request {
-        expected_revision,
-        actor,
-        label: "Remove profile connection".into(),
-        edits,
-    })
+    Ok(edits)
+}
+
+/// Every connection a frame node owns, by node and butting member.
+pub fn frame_fastener_connections(
+    document: &Document,
+    frame: EntityId,
+) -> BTreeMap<(EntityId, EntityId), EntityId> {
+    document
+        .entities()
+        .filter_map(|e| {
+            let EntityData::Extension { definition, .. } = &e.data else {
+                return None;
+            };
+            if definition.type_id != PROFILE_CONNECTION_TYPE {
+                return None;
+            }
+            let link = read_source(document, e.id).ok()?.request.frame_node?;
+            (link.frame == frame).then_some(((link.node, link.member), e.id))
+        })
+        .collect()
 }

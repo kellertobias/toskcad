@@ -21,9 +21,9 @@ use multicad_core::{
     commands::{Actor, Session},
     document::{Document, EntityId},
     model::{
-        self, ChainSegment, ConnectionKind, FrameCorner, FrameDefinition, FrameMemberRequest,
-        FramePlane, FrameRequest, FrameSide, JointOverride, ModelPrepared, NodeJoint, NodePosition,
-        angle, length,
+        self, ChainSegment, ConnectionKind, FrameCorner, FrameDefinition, FrameFastener,
+        FrameMemberRequest, FramePlane, FrameRequest, FrameSide, JointOverride, ModelPrepared,
+        NodeJoint, NodePosition, ProfileConnectionKind, angle, length,
     },
     parameters::{EvaluatedParameters, Unit},
     sketch::Frame,
@@ -848,6 +848,21 @@ impl FramePanel {
         if joint.problem.is_some() {
             return ("!".into(), true);
         }
+        // Slot profiles (CAD-442): F universal end fastener, F∟ angle
+        // bracket, B→ a butt left without a fastener.
+        let fastener = joint.fasteners.iter().find_map(|f| f.kind);
+        let mut text = match (joint.fasteners.is_empty(), fastener) {
+            (false, Some(ProfileConnectionKind::AngleBracket)) => "F∟".to_owned(),
+            (false, Some(_)) => "F".to_owned(),
+            (false, None) => "B→".to_owned(),
+            (true, _) => String::new(),
+        };
+        if !text.is_empty() {
+            if joint.overridden {
+                text.push('*');
+            }
+            return (text, false);
+        }
         let mut text = match joint.pairs.first().map(|p| p.kind) {
             Some(ConnectionKind::Miter) => "M".to_owned(),
             Some(ConnectionKind::Butt) => "B→".to_owned(),
@@ -1501,6 +1516,28 @@ impl FramePanel {
     // --- Inspector ---------------------------------------------------------------
 
     /// The stock a frame member is made of: requested, or its feature's.
+    /// Whether only item Line 8 members meet at `node` (CAD-442).
+    fn is_slot_node(&self, document: &Document, node: EntityId) -> bool {
+        let station = match self.definition.node(node).map(|n| &n.position) {
+            Some(NodePosition::Along { member, .. }) => Some(*member),
+            _ => None,
+        };
+        let ids: Vec<EntityId> = self
+            .definition
+            .members
+            .iter()
+            .filter(|m| m.start == node || m.end == node)
+            .map(|m| m.id)
+            .chain(station)
+            .collect();
+        ids.len() >= 2
+            && ids.iter().all(|m| {
+                self.member_stock(document, *m)
+                    .and_then(|stock| model::read_profile_stock(document, stock).ok())
+                    .and_then(|stock| model::ProfileSection::from_stock(&stock).ok())
+                    .is_some_and(|section| section.is_item_line_8_40x40())
+            })
+    }
     fn member_stock(&self, document: &Document, member: EntityId) -> Option<EntityId> {
         if let Some(r) = self.new_members.get(&member) {
             return Some(r.stock);
@@ -1778,20 +1815,46 @@ impl FramePanel {
                         }
                     }
                 });
-            ui.label("Weld gap (mm, empty = frame default 0 mm)");
-            let gap = ui.add(
-                egui::TextEdit::singleline(&mut self.gap_text)
-                    .id_salt("frame-joint-gap")
-                    .hint_text("0"),
-            );
-            if gap.changed() {
-                joint.gap = if self.gap_text.trim().is_empty() {
-                    None
-                } else {
-                    let mut field = self.segment_length.clone();
-                    field.text = self.gap_text.clone();
-                    field.resolve(document).ok()
+            // Slot profiles butt with a fastener instead of a weld gap.
+            let slot = self.is_slot_node(document, node);
+            if slot {
+                ui.label("Fastener");
+                let label = |f: Option<FrameFastener>| {
+                    f.map_or(
+                        "Automatic (universal end, else angle bracket)",
+                        FrameFastener::label,
+                    )
                 };
+                controls::inspector_combo(ui, "frame-joint-fastener")
+                    .selected_text(label(joint.fastener))
+                    .show_ui(ui, |ui| {
+                        for choice in std::iter::once(None).chain(FrameFastener::ALL.map(Some)) {
+                            if ui
+                                .selectable_label(joint.fastener == choice, label(choice))
+                                .clicked()
+                            {
+                                picked = true;
+                                joint.fastener = choice;
+                            }
+                        }
+                    });
+            }
+            if !slot {
+                ui.label("Weld gap (mm, empty = frame default 0 mm)");
+                let gap = ui.add(
+                    egui::TextEdit::singleline(&mut self.gap_text)
+                        .id_salt("frame-joint-gap")
+                        .hint_text("0"),
+                );
+                if gap.changed() {
+                    joint.gap = if self.gap_text.trim().is_empty() {
+                        None
+                    } else {
+                        let mut field = self.segment_length.clone();
+                        field.text = self.gap_text.clone();
+                        field.resolve(document).ok()
+                    };
+                }
             }
             // Member order where three or more members end here.
             let ends: Vec<EntityId> = incident.clone();
@@ -1799,7 +1862,7 @@ impl FramePanel {
                 self.definition.node(node).map(|n| &n.position),
                 Some(NodePosition::Along { .. })
             );
-            if ends.len() >= 3 && !station {
+            if ends.len() >= 3 && !station && !slot {
                 let mut order = joint.order.clone().unwrap_or_else(|| {
                     // The derived order: the member others are cut against
                     // first.

@@ -1374,3 +1374,107 @@ fn the_joint_editor_reorders_a_three_member_node_with_preview() {
         "leg 1 stops under the rails"
     );
 }
+
+/// The CAD-440 document with item Line 8 40×40 stock instead of steel.
+fn line8_document() -> Document {
+    let mut session = Session::new(document()).unwrap();
+    let material = session
+        .document()
+        .entities()
+        .find(|e| matches!(e.data, EntityData::Material { .. }))
+        .unwrap()
+        .id;
+    let shs: Vec<EntityId> = session
+        .document()
+        .entities()
+        .filter(|e| e.name == "SHS 40×40×2")
+        .map(|e| e.id)
+        .collect();
+    let line8 = LibraryDefinition::Stock(Stock {
+        material,
+        specification: StockKind::Profile {
+            designation: "item 0.0.026.03".into(),
+            length_mm: 6000.,
+            width_mm: 40.,
+            height_mm: 40.,
+            wall_mm: None,
+            shape: ProfileShape::ItemLine8_40x40,
+            section: None,
+            corner_radius_mm: None,
+            web_mm: None,
+        },
+    })
+    .entity(EntityId::new(), "Line 8 40×40")
+    .unwrap();
+    let mut edits: Vec<Mutation> = shs.into_iter().map(Mutation::Remove).collect();
+    edits.push(Mutation::Insert(line8));
+    let p = session
+        .prepare(multicad_core::commands::Request {
+            expected_revision: session.revision(),
+            actor: Actor::local(Channel::Ui),
+            label: "Line 8 stock".into(),
+            edits,
+        })
+        .unwrap();
+    session.commit(p).unwrap();
+    session.document().clone()
+}
+
+#[test]
+fn a_line_8_rectangle_shows_fastener_badges_and_the_joint_editor_removes_one() {
+    let mut h = Harness::new(line8_document());
+    typed_rectangle(&mut h);
+    apply(&mut h);
+    let document = h.app.current().session.document().clone();
+    let frame_id = the_frame(&document);
+    assert_eq!(
+        model::frame_fastener_connections(&document, frame_id).len(),
+        4
+    );
+    let lengths: Vec<f64> = cut_list(&document)
+        .iter()
+        .map(|r| r.length_mm.round())
+        .collect();
+    // Drawn inner: the long members run through to the corners and the
+    // short ones butt between them, 1000 × 600 outside.
+    assert_eq!(
+        lengths.iter().filter(|l| **l == 1000.).count(),
+        2,
+        "{lengths:?}"
+    );
+    assert_eq!(
+        lengths.iter().filter(|l| **l == 520.).count(),
+        2,
+        "{lengths:?}"
+    );
+    reopen(&mut h);
+    let texts = h.texts();
+    assert_eq!(texts.iter().filter(|t| *t == "F").count(), 4, "{texts:?}");
+    let frame = model::read_frame(&document, frame_id).unwrap();
+    let corner = frame.members[0].start;
+    h.click_at(screen_of(&h, node_world(&document, &h, corner)));
+    let texts = h.texts();
+    assert!(texts.iter().any(|t| t == "Fastener"), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.starts_with("Weld gap")),
+        "{texts:?}"
+    );
+    h.click_label("Automatic (universal end, else angle bracket)");
+    h.click_label("No fastener");
+    let texts = h.texts();
+    assert!(texts.iter().any(|t| t == "B→*"), "{texts:?}");
+    assert_eq!(texts.iter().filter(|t| *t == "F").count(), 3, "{texts:?}");
+    let revision = h.revision();
+    apply(&mut h);
+    assert_eq!(h.revision(), revision + 1, "one transaction");
+    let after = h.app.current().session.document().clone();
+    let stored = model::read_frame(&after, frame_id).unwrap();
+    assert_eq!(
+        stored.joint(corner).and_then(|j| j.fastener),
+        Some(model::FrameFastener::None)
+    );
+    let connections = model::frame_fastener_connections(&after, frame_id);
+    assert_eq!(connections.len(), 3);
+    assert!(!connections.keys().any(|(node, _)| *node == corner));
+    assert_eq!(model::welds(&after).count(), 0, "no weld records");
+}

@@ -13,12 +13,14 @@
 //! records from them.
 mod connection;
 mod frame;
+mod frame_slots;
 mod prepare;
 mod resolve;
 mod sketch_section;
 mod weld;
 pub use connection::*;
 pub use frame::*;
+pub use frame_slots::*;
 pub use prepare::*;
 pub use resolve::*;
 pub use sketch_section::*;

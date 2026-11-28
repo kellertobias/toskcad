@@ -100,25 +100,56 @@ pub struct TransverseBoreTool {
     pub shoulder: Origin,
 }
 
-/// The original prism and the tool of a transverse bore, kept with its
-/// retained boundary for later proofs about the cut material.
+/// The original prism and the tools of a transverse bore, kept with its
+/// retained boundary for later proofs about the cut material. Several tools
+/// are copies of one stepped tool along the extrusion (CAD-442: a member
+/// with access bores at both ends).
 pub(crate) struct TransverseRecord {
     pub(crate) source: Solid,
     pub(crate) origin_mm: P,
     pub(crate) axis: P,
     /// `(start, end, radius)` along the axis from the origin.
     pub(crate) bands: Vec<[f64; 3]>,
+    /// The origin of every copy, `origin_mm` first: the same bands apply
+    /// along `axis` from each.
+    pub(crate) copies: Vec<P>,
+    /// The tools as given, to cut again with one more.
+    pub(crate) tools: Vec<TransverseBoreTool>,
 }
 
 impl TransverseRecord {
     pub(super) fn transformed(&self, transform: RigidTransform) -> Result<Self, GeometryError> {
-        let turned = transform.vector(self.origin_mm);
+        let point = |p: P| {
+            let turned = transform.vector(p);
+            std::array::from_fn(|i| turned[i] + transform.translation_mm[i])
+        };
         Ok(Self {
             source: self.source.transformed(transform)?,
-            origin_mm: std::array::from_fn(|i| turned[i] + transform.translation_mm[i]),
+            origin_mm: point(self.origin_mm),
             axis: transform.vector(self.axis),
             bands: self.bands.clone(),
+            copies: self.copies.iter().map(|p| point(*p)).collect(),
+            tools: self
+                .tools
+                .iter()
+                .map(|t| TransverseBoreTool {
+                    origin_mm: point(t.origin_mm),
+                    axis: transform.vector(t.axis),
+                    ..t.clone()
+                })
+                .collect(),
         })
+    }
+
+    /// The origin of the copy nearest to `p`. Proofs about material near
+    /// one copy may ignore the others: the material without them is a
+    /// superset.
+    pub(crate) fn origin_near(&self, p: P) -> P {
+        self.copies
+            .iter()
+            .copied()
+            .min_by(|a, b| norm(sub(*a, p)).total_cmp(&norm(sub(*b, p))))
+            .unwrap_or(self.origin_mm)
     }
 }
 
@@ -291,17 +322,25 @@ enum Pid {
 enum Xk {
     Low,
     High,
-    Zero,
-    Pos(usize),
-    Neg(usize),
+    /// `(copy)`: on the axis of a copy.
+    Zero(usize),
+    /// On the plane halfway between copies `j` and `j + 1`.
+    Mid(usize),
+    /// `(copy, band)`: on the far or near tool wall of a copy.
+    Pos(usize, usize),
+    Neg(usize, usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Surf {
     Cap(bool),
-    Side(usize),
-    Wall(usize),
-    Shoulder(usize),
+    /// `(side, piece)`: with several copies each side face is split at the
+    /// planes halfway between them, so every piece holds one copy's windows.
+    Side(usize, usize),
+    /// `(copy, band)`.
+    Wall(usize, usize),
+    /// `(copy, level)`.
+    Shoulder(usize, usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,6 +376,10 @@ struct Cut {
     /// Flattened side index of each ring edge.
     side: Vec<Vec<usize>>,
     x: [f64; 2],
+    /// The chart `x` of every copy of the tool, ascending, `0` among them.
+    copies: Vec<f64>,
+    /// The planes halfway between consecutive copies.
+    mids: Vec<f64>,
     bands: Vec<Band>,
     levels: Vec<Level>,
     margin: f64,
@@ -387,7 +430,13 @@ impl Cut {
     /// The exact material indicator of the cut prism.
     fn inside(&self, [x, y, z]: P) -> bool {
         let r = self.radius_at(z);
-        x > self.x[0] && x < self.x[1] && self.in_profile(y, z) && x * x + y * y >= r * r
+        x > self.x[0]
+            && x < self.x[1]
+            && self.in_profile(y, z)
+            && self
+                .copies
+                .iter()
+                .all(|c| (x - c) * (x - c) + y * y >= r * r)
     }
 
     fn level_radius(&self, level: &Level) -> [f64; 2] {
@@ -662,7 +711,7 @@ impl Cut {
 
     fn vertex(&mut self, pid: Pid, xk: Xk) -> usize {
         let xk = match xk {
-            Xk::Pos(k) | Xk::Neg(k) if self.on_silhouette(pid, k) => Xk::Zero,
+            Xk::Pos(j, k) | Xk::Neg(j, k) if self.on_silhouette(pid, k) => Xk::Zero(j),
             other => other,
         };
         if let Some(&v) = self.lifted.get(&(pid, xk)) {
@@ -672,9 +721,10 @@ impl Cut {
         let x = match xk {
             Xk::Low => self.x[0],
             Xk::High => self.x[1],
-            Xk::Zero => 0.,
-            Xk::Pos(k) => self.half(k, y),
-            Xk::Neg(k) => -self.half(k, y),
+            Xk::Zero(j) => self.copies[j],
+            Xk::Mid(j) => self.mids[j],
+            Xk::Pos(j, k) => self.copies[j] + self.half(k, y),
+            Xk::Neg(j, k) => self.copies[j] - self.half(k, y),
         };
         self.vertices.push([x, y, z]);
         self.lifted.insert((pid, xk), self.vertices.len() - 1);
@@ -717,8 +767,9 @@ impl Cut {
 
     /// Order the ends of a periodic `theta` curve so that its forward range
     /// passes through `middle`.
-    fn periodic_ends(&self, ends: [usize; 2], middle: P) -> [usize; 2] {
-        let angle = |p: P| p[1].portable_atan2(p[0]);
+    fn periodic_ends(&self, j: usize, ends: [usize; 2], middle: P) -> [usize; 2] {
+        let c = self.copies[j];
+        let angle = |p: P| p[1].portable_atan2(p[0] - c);
         let [a, b] = ends.map(|v| angle(self.vertices[v]));
         let m = angle(middle);
         if (m - a).rem_euclid(TAU) < (b - a).rem_euclid(TAU) {
@@ -729,50 +780,69 @@ impl Cut {
     }
 
     fn cap_edges(&mut self) -> Result<(), GeometryError> {
+        let last = self.mids.len();
+        self.ring_edges(Xk::Low, self.x[0], |side| {
+            [Surf::Cap(false), Surf::Side(side, 0)]
+        })?;
+        self.ring_edges(Xk::High, self.x[1], |side| {
+            [Surf::Cap(true), Surf::Side(side, last)]
+        })?;
+        // The cuts between pieces of every side.
+        for j in 0..self.mids.len() {
+            self.ring_edges(Xk::Mid(j), self.mids[j], |side| {
+                [Surf::Side(side, j), Surf::Side(side, j + 1)]
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The profile lifted to the plane `x`: one edge per ring edge.
+    fn ring_edges(
+        &mut self,
+        xk: Xk,
+        x: f64,
+        surfaces: impl Fn(usize) -> [Surf; 2],
+    ) -> Result<(), GeometryError> {
         for ring in 0..self.rings.len() {
             for index in 0..self.rings[ring].len() {
                 let seg = self.rings[ring][index];
-                let side = Surf::Side(self.side[ring][index]);
-                for (end, xk) in [(false, Xk::Low), (true, Xk::High)] {
-                    let x = self.x[usize::from(end)];
-                    let start = if seg.full() {
-                        // A closed ring keeps one vertex at its start.
-                        self.points
-                            .entry(Pid::Vertex(ring, index))
-                            .or_insert(Point2 {
-                                yz: seg.ends()[0],
-                                kind: Kind::Free,
-                            });
-                        self.vertex(Pid::Vertex(ring, index), xk)
-                    } else {
-                        self.vertex(Pid::Vertex(ring, index), xk)
-                    };
-                    let finish = if seg.full() {
-                        start
-                    } else {
-                        let next = (index + 1) % self.rings[ring].len();
-                        self.vertex(Pid::Vertex(ring, next), xk)
-                    };
-                    let surfaces = [Surf::Cap(end), side];
-                    match seg {
-                        Seg::Line { .. } => self.line([start, finish], surfaces)?,
-                        Seg::Arc { c, r, sweep, .. } => {
-                            let s = sweep.signum();
-                            self.add(
-                                Curve::Circle {
-                                    frame: Frame {
-                                        origin: [x, c[0], c[1]],
-                                        x: [0., 1., 0.],
-                                        y: [0., 0., s],
-                                        z: [s, 0., 0.],
-                                    },
-                                    radius: r,
+                let surfaces = surfaces(self.side[ring][index]);
+                let start = if seg.full() {
+                    // A closed ring keeps one vertex at its start.
+                    self.points
+                        .entry(Pid::Vertex(ring, index))
+                        .or_insert(Point2 {
+                            yz: seg.ends()[0],
+                            kind: Kind::Free,
+                        });
+                    self.vertex(Pid::Vertex(ring, index), xk)
+                } else {
+                    self.vertex(Pid::Vertex(ring, index), xk)
+                };
+                let finish = if seg.full() {
+                    start
+                } else {
+                    let next = (index + 1) % self.rings[ring].len();
+                    self.vertex(Pid::Vertex(ring, next), xk)
+                };
+                match seg {
+                    Seg::Line { .. } => self.line([start, finish], surfaces)?,
+                    Seg::Arc { c, r, sweep, .. } => {
+                        let s = sweep.signum();
+                        self.add(
+                            Curve::Circle {
+                                frame: Frame {
+                                    origin: [x, c[0], c[1]],
+                                    x: [0., 1., 0.],
+                                    y: [0., 0., s],
+                                    z: [s, 0., 0.],
                                 },
-                                [start, finish],
-                                surfaces,
-                                Family::Frame,
-                            )?;
-                        }
+                                radius: r,
+                            },
+                            [start, finish],
+                            surfaces,
+                            Family::Frame,
+                        )?;
                     }
                 }
             }
@@ -787,19 +857,32 @@ impl Cut {
                 continue;
             }
             for index in 0..count {
-                let previous = Surf::Side(self.side[ring][(index + count - 1) % count]);
-                let next = Surf::Side(self.side[ring][index]);
+                let (previous, next) = (
+                    self.side[ring][(index + count - 1) % count],
+                    self.side[ring][index],
+                );
                 let pid = Pid::Vertex(ring, index);
-                let low = self.vertex(pid, Xk::Low);
-                let high = self.vertex(pid, Xk::High);
-                match self.points[&pid].kind {
-                    Kind::Inside(k) | Kind::Silhouette(k) => {
-                        let neg = self.vertex(pid, Xk::Neg(k));
-                        let pos = self.vertex(pid, Xk::Pos(k));
-                        self.line([low, neg], [previous, next])?;
-                        self.line([pos, high], [previous, next])?;
+                let band = match self.points[&pid].kind {
+                    Kind::Inside(k) | Kind::Silhouette(k) => Some(k),
+                    _ => None,
+                };
+                // Along the extrusion the line breaks at each copy's tool
+                // and at each plane between pieces.
+                let mut from = self.vertex(pid, Xk::Low);
+                for j in 0..self.copies.len() {
+                    let piece = [Surf::Side(previous, j), Surf::Side(next, j)];
+                    if let Some(k) = band {
+                        let neg = self.vertex(pid, Xk::Neg(j, k));
+                        self.line([from, neg], piece)?;
+                        from = self.vertex(pid, Xk::Pos(j, k));
                     }
-                    _ => self.line([low, high], [previous, next])?,
+                    let to = if j < self.mids.len() {
+                        self.vertex(pid, Xk::Mid(j))
+                    } else {
+                        self.vertex(pid, Xk::High)
+                    };
+                    self.line([from, to], piece)?;
+                    from = to;
                 }
             }
         }
@@ -810,11 +893,12 @@ impl Cut {
     fn round_window(
         &self,
         seg: &Seg,
-        k: usize,
+        (j, k): (usize, usize),
         branch: f64,
         by_tool: Option<f64>,
         s: f64,
     ) -> (P, P) {
+        let x0 = self.copies[j];
         let Seg::Arc { c, r: radius, .. } = *seg else {
             unreachable!("round window on an arc");
         };
@@ -827,7 +911,7 @@ impl Cut {
             let root = (radius * radius - dy * dy).max(0.).sqrt();
             let z = c[1] + lobe * root;
             let dz = -lobe * dy * r * cos / root;
-            ([r * cos, y, z], [-r * sin, r * cos, dz])
+            ([x0 + r * cos, y, z], [-r * sin, r * cos, dz])
         } else {
             // Profile angle: y and z on the circle, x on the tool wall.
             let (sin, cos) = s.portable_sin_cos();
@@ -836,19 +920,19 @@ impl Cut {
             let dy = -radius * sin;
             let root = (r * r - y * y).max(0.).sqrt();
             (
-                [branch * root, y, z],
+                [x0 + branch * root, y, z],
                 [-branch * y * dy / root, dy, radius * cos],
             )
         }
     }
 
     /// Residual of a point from the tool wall and the round side.
-    fn round_residual(&self, seg: &Seg, k: usize, p: P) -> f64 {
+    fn round_residual(&self, seg: &Seg, (j, k): (usize, usize), p: P) -> f64 {
         let Seg::Arc { c, r: radius, .. } = *seg else {
             return f64::INFINITY;
         };
         let r = self.bands[k].r;
-        let tool = (p[0].portable_hypot(p[1]) - r).abs();
+        let tool = ((p[0] - self.copies[j]).portable_hypot(p[1]) - r).abs();
         let side = ((p[1] - c[0]).portable_hypot(p[2] - c[1]) - radius).abs();
         tool.max(side)
     }
@@ -857,7 +941,7 @@ impl Cut {
     fn hermite(
         &self,
         seg: &Seg,
-        k: usize,
+        k: (usize, usize),
         branch: f64,
         by_tool: Option<f64>,
         range: [f64; 2],
@@ -924,18 +1008,27 @@ impl Cut {
     fn window(
         &mut self,
         seg: Seg,
-        k: usize,
+        (j, k): (usize, usize),
         branch: f64,
         f: [f64; 2],
         pids: [Pid; 2],
         side: usize,
     ) -> Result<(), GeometryError> {
-        let xk = if branch > 0. { Xk::Pos(k) } else { Xk::Neg(k) };
+        let xk = if branch > 0. {
+            Xk::Pos(j, k)
+        } else {
+            Xk::Neg(j, k)
+        };
         let ends = pids.map(|pid| self.vertex(pid, xk));
-        let surfaces = [Surf::Side(side), Surf::Wall(k)];
+        let surfaces = [Surf::Side(side, j), Surf::Wall(j, k)];
         let r = self.bands[k].r;
+        let x0 = self.copies[j];
         let middle2 = seg.point(0.5 * (f[0] + f[1]));
-        let middle = [branch * self.half(k, middle2[0]), middle2[0], middle2[1]];
+        let middle = [
+            x0 + branch * self.half(k, middle2[0]),
+            middle2[0],
+            middle2[1],
+        ];
         match seg {
             Seg::Line { a, b } => {
                 let (dy, dz) = (b[0] - a[0], b[1] - a[1]);
@@ -950,11 +1043,11 @@ impl Cut {
                         Family::Window,
                     )
                 } else if dz.abs() <= self.snap {
-                    let ordered = self.periodic_ends(ends, middle);
+                    let ordered = self.periodic_ends(j, ends, middle);
                     self.add(
                         Curve::Circle {
                             frame: Frame {
-                                origin: [0., 0., a[1]],
+                                origin: [x0, 0., a[1]],
                                 x: [1., 0., 0.],
                                 y: [0., 1., 0.],
                                 z: [0., 0., 1.],
@@ -969,11 +1062,11 @@ impl Cut {
                     let m = dz / dy;
                     let stretch = m.portable_hypot(1.);
                     let y = [0., 1. / stretch, m / stretch];
-                    let ordered = self.periodic_ends(ends, middle);
+                    let ordered = self.periodic_ends(j, ends, middle);
                     self.add(
                         Curve::Ellipse {
                             frame: Frame {
-                                origin: [0., 0., a[1] - a[0] * m],
+                                origin: [x0, 0., a[1] - a[0] * m],
                                 x: [1., 0., 0.],
                                 y,
                                 z: cross([1., 0., 0.], y),
@@ -993,7 +1086,7 @@ impl Cut {
                     // without a y extreme of the profile circle.
                     let lobe = (middle2[1] - c[1]).signum();
                     let angle = |p: P| {
-                        let t = p[1].portable_atan2(p[0]);
+                        let t = p[1].portable_atan2(p[0] - x0);
                         if branch < 0. { t.rem_euclid(TAU) } else { t }
                     };
                     (Some(lobe), ends.map(|v| angle(self.vertices[v])))
@@ -1008,7 +1101,8 @@ impl Cut {
                     points.swap(0, 1);
                     ordered.swap(0, 1);
                 }
-                let curve = self.hermite(&seg, k, branch, by_tool, range, points[0], points[1])?;
+                let curve =
+                    self.hermite(&seg, (j, k), branch, by_tool, range, points[0], points[1])?;
                 self.add(
                     Curve::nurbs(curve, self.tolerance),
                     ordered,
@@ -1032,8 +1126,10 @@ impl Cut {
                         && y.abs() < self.bands[k].r
                     {
                         let pid = Pid::Vertex(ring, index);
-                        for branch in [1., -1.] {
-                            self.window(seg, k, branch, [0., 1.], [pid, pid], side)?;
+                        for j in 0..self.copies.len() {
+                            for branch in [1., -1.] {
+                                self.window(seg, (j, k), branch, [0., 1.], [pid, pid], side)?;
+                            }
                         }
                     }
                     continue;
@@ -1043,8 +1139,10 @@ impl Cut {
                     let Some(k) = self.piece_band(&seg, f0, f1) else {
                         continue;
                     };
-                    for branch in [1., -1.] {
-                        self.window(seg, k, branch, [f0, f1], [p0, p1], side)?;
+                    for j in 0..self.copies.len() {
+                        for branch in [1., -1.] {
+                            self.window(seg, (j, k), branch, [f0, f1], [p0, p1], side)?;
+                        }
                     }
                 }
             }
@@ -1070,26 +1168,28 @@ impl Cut {
             bands.sort_by(|a, b| self.bands[*a].r.total_cmp(&self.bands[*b].r));
             let outer = *bands.last().expect("a level bounds a band");
             let inner = (bands.len() == 2 && y < self.bands[bands[0]].r).then_some(bands[0]);
-            let surfaces = [Surf::Side(side), Surf::Shoulder(s)];
-            match inner {
-                Some(inner) => {
-                    let ends = [
-                        self.vertex(pid, Xk::Pos(inner)),
-                        self.vertex(pid, Xk::Pos(outer)),
-                    ];
-                    self.line(ends, surfaces)?;
-                    let ends = [
-                        self.vertex(pid, Xk::Neg(outer)),
-                        self.vertex(pid, Xk::Neg(inner)),
-                    ];
-                    self.line(ends, surfaces)?;
-                }
-                None => {
-                    let ends = [
-                        self.vertex(pid, Xk::Neg(outer)),
-                        self.vertex(pid, Xk::Pos(outer)),
-                    ];
-                    self.line(ends, surfaces)?;
+            for j in 0..self.copies.len() {
+                let surfaces = [Surf::Side(side, j), Surf::Shoulder(j, s)];
+                match inner {
+                    Some(inner) => {
+                        let ends = [
+                            self.vertex(pid, Xk::Pos(j, inner)),
+                            self.vertex(pid, Xk::Pos(j, outer)),
+                        ];
+                        self.line(ends, surfaces)?;
+                        let ends = [
+                            self.vertex(pid, Xk::Neg(j, outer)),
+                            self.vertex(pid, Xk::Neg(j, inner)),
+                        ];
+                        self.line(ends, surfaces)?;
+                    }
+                    None => {
+                        let ends = [
+                            self.vertex(pid, Xk::Neg(j, outer)),
+                            self.vertex(pid, Xk::Pos(j, outer)),
+                        ];
+                        self.line(ends, surfaces)?;
+                    }
                 }
             }
         }
@@ -1120,20 +1220,22 @@ impl Cut {
                     if !self.in_profile(0.5 * (ya + yb), level.z) {
                         continue;
                     }
-                    let circle = Curve::Circle {
-                        frame: Frame {
-                            origin: [0., 0., level.z],
-                            x: [1., 0., 0.],
-                            y: [0., 1., 0.],
-                            z: [0., 0., 1.],
-                        },
-                        radius: r,
-                    };
-                    let surfaces = [Surf::Shoulder(s), Surf::Wall(k)];
-                    let front = [self.vertex(a, Xk::Pos(k)), self.vertex(b, Xk::Pos(k))];
-                    self.add(circle.clone(), front, surfaces, Family::Frame)?;
-                    let back = [self.vertex(b, Xk::Neg(k)), self.vertex(a, Xk::Neg(k))];
-                    self.add(circle, back, surfaces, Family::Frame)?;
+                    for j in 0..self.copies.len() {
+                        let circle = Curve::Circle {
+                            frame: Frame {
+                                origin: [self.copies[j], 0., level.z],
+                                x: [1., 0., 0.],
+                                y: [0., 1., 0.],
+                                z: [0., 0., 1.],
+                            },
+                            radius: r,
+                        };
+                        let surfaces = [Surf::Shoulder(j, s), Surf::Wall(j, k)];
+                        let front = [self.vertex(a, Xk::Pos(j, k)), self.vertex(b, Xk::Pos(j, k))];
+                        self.add(circle.clone(), front, surfaces, Family::Frame)?;
+                        let back = [self.vertex(b, Xk::Neg(j, k)), self.vertex(a, Xk::Neg(j, k))];
+                        self.add(circle, back, surfaces, Family::Frame)?;
+                    }
                 }
             }
         }
@@ -1148,7 +1250,7 @@ impl Cut {
                 y: [0., 0., 1.],
                 z: [1., 0., 0.],
             }),
-            Surf::Side(side) => {
+            Surf::Side(side, _) => {
                 let seg = self.seg_of(side);
                 match seg {
                     Seg::Line { a, b } => {
@@ -1172,17 +1274,17 @@ impl Cut {
                     },
                 }
             }
-            Surf::Wall(k) => Surface::Cylinder {
+            Surf::Wall(j, k) => Surface::Cylinder {
                 frame: Frame {
-                    origin: [0.; 3],
+                    origin: [self.copies[j], 0., 0.],
                     x: [1., 0., 0.],
                     y: [0., 1., 0.],
                     z: [0., 0., 1.],
                 },
                 radius: self.bands[k].r,
             },
-            Surf::Shoulder(s) => Surface::Plane(Frame {
-                origin: [0., 0., self.levels[s].z],
+            Surf::Shoulder(j, s) => Surface::Plane(Frame {
+                origin: [self.copies[j], 0., self.levels[s].z],
                 x: [1., 0., 0.],
                 y: [0., 1., 0.],
                 z: [0., 0., 1.],
@@ -1197,7 +1299,13 @@ impl Cut {
     fn on_patch(&self, surf: Surf, p: P) -> bool {
         match surf {
             Surf::Cap(_) => true,
-            Surf::Side(side) => match self.seg_of(side) {
+            Surf::Side(_, piece)
+                if piece > 0 && p[0] <= self.mids[piece - 1]
+                    || piece < self.mids.len() && p[0] >= self.mids[piece] =>
+            {
+                false
+            }
+            Surf::Side(side, _) => match self.seg_of(side) {
                 Seg::Line { a, b } => {
                     let d = [b[0] - a[0], b[1] - a[1]];
                     let t =
@@ -1211,8 +1319,8 @@ impl Cut {
                             .is_some_and(|t| t > 0. && t < 1.)
                 }
             },
-            Surf::Wall(k) => p[2] > self.bands[k].z[0] && p[2] < self.bands[k].z[1],
-            Surf::Shoulder(s) => {
+            Surf::Wall(_, k) => p[2] > self.bands[k].z[0] && p[2] < self.bands[k].z[1],
+            Surf::Shoulder(j, s) => {
                 let level = &self.levels[s];
                 let [inner, outer] = self.level_radius(level);
                 let inner = if level.below.is_some() && level.above.is_some() {
@@ -1220,7 +1328,7 @@ impl Cut {
                 } else {
                     0.
                 };
-                let rho = p[0].portable_hypot(p[1]);
+                let rho = (p[0] - self.copies[j]).portable_hypot(p[1]);
                 rho > inner && rho < outer
             }
         }
@@ -1657,22 +1765,27 @@ impl Solid {
     /// crossing its extrusion at a right angle; see the module notes.
     pub(crate) fn rust_transverse_bore_from(
         source: &PrismSource,
-        tool: &TransverseBoreTool,
+        tools: &[TransverseBoreTool],
         policy: GeometryPolicy,
         interrupt: Option<&dyn Fn() -> bool>,
     ) -> Result<Self, GeometryError> {
         policy.validate()?;
         let tolerance = policy.linear_tolerance_mm;
-        policy.point(tool.origin_mm)?;
-        if tool.steps.is_empty()
-            || tool.steps.iter().any(|s| {
-                !(s.start_mm.is_finite() && s.end_mm.is_finite() && s.end_mm > s.start_mm)
-                    || policy.length(s.radius_mm).is_err()
-            })
-        {
-            return Err(invalid(
-                "A transverse bore needs finite steps with positive radii",
-            ));
+        let Some(tool) = tools.first() else {
+            return Err(invalid("A transverse bore needs a tool"));
+        };
+        for tool in tools {
+            policy.point(tool.origin_mm)?;
+            if tool.steps.is_empty()
+                || tool.steps.iter().any(|s| {
+                    !(s.start_mm.is_finite() && s.end_mm.is_finite() && s.end_mm > s.start_mm)
+                        || policy.length(s.radius_mm).is_err()
+                })
+            {
+                return Err(invalid(
+                    "A transverse bore needs finite steps with positive radii",
+                ));
+            }
         }
         source.frame.checked(policy)?;
         let frame = source.frame;
@@ -1698,6 +1811,62 @@ impl Solid {
         let ez = unit(mix(ez, -dot(ex, ez), ex)).expect("perpendicular axis");
         let ey = cross(ez, ex);
         let o = tool.origin_mm;
+        // Every further tool must be the first one moved along the
+        // extrusion: the same axis line in the profile chart and the same
+        // bands, so one planar arrangement serves them all.
+        let (first_bands, _) = bands(&tool.steps);
+        let mut copies = vec![0.];
+        for other in &tools[1..] {
+            let axis =
+                unit(other.axis).ok_or_else(|| invalid("A transverse bore needs an axis"))?;
+            let along = dot(axis, ez);
+            if (along.abs() - 1.).abs() > 32. * f64::EPSILON * magnitude.max(1.) {
+                return Err(refused(
+                    "Several transverse bores need parallel axes crossing the extrusion",
+                ));
+            }
+            let d = sub(other.origin_mm, o);
+            if dot(d, ey).abs() > tolerance {
+                return Err(refused(
+                    "Several transverse bores need axes in one plane through the extrusion",
+                ));
+            }
+            // The other tool's steps from the first tool's origin plane.
+            let shift = dot(d, ez);
+            let steps: Vec<BoreStep> = other
+                .steps
+                .iter()
+                .map(|s| {
+                    let [a, b] = if along > 0. {
+                        [shift + s.start_mm, shift + s.end_mm]
+                    } else {
+                        [shift - s.end_mm, shift - s.start_mm]
+                    };
+                    BoreStep {
+                        start_mm: a,
+                        end_mm: b,
+                        radius_mm: s.radius_mm,
+                    }
+                })
+                .collect();
+            let (other_bands, _) = bands(&steps);
+            let same = other_bands.len() == first_bands.len()
+                && other_bands.iter().zip(&first_bands).all(|(a, b)| {
+                    (a.r - b.r).abs() <= tolerance
+                        && (a.z[0] - b.z[0]).abs() <= tolerance
+                        && (a.z[1] - b.z[1]).abs() <= tolerance
+                });
+            if !same {
+                return Err(refused(
+                    "Several transverse bores need the same stepped tool along their axis",
+                ));
+            }
+            copies.push(dot(d, ex));
+        }
+        let mut order: Vec<usize> = (0..copies.len()).collect();
+        order.sort_by(|a, b| copies[*a].total_cmp(&copies[*b]));
+        let copies_sorted: Vec<f64> = order.iter().map(|&i| copies[i]).collect();
+        let tools_sorted: Vec<&TransverseBoreTool> = order.iter().map(|&i| &tools[i]).collect();
         let to_chart = |p: P| {
             let d = sub(p, o);
             [dot(d, ex), dot(d, ey), dot(d, ez)]
@@ -1780,17 +1949,31 @@ impl Solid {
         let (bands, levels) = bands(&tool.steps);
         let reach = bands.iter().map(|b| b.r).fold(0., f64::max);
         let margin = RESOLUTION * scale_mm;
-        if policy.length(-x[0] - reach - margin).is_err()
-            || policy.length(x[1] - reach - margin).is_err()
+        let (low, high) = (copies_sorted[0], copies_sorted[copies_sorted.len() - 1]);
+        if policy.length(low - x[0] - reach - margin).is_err()
+            || policy.length(x[1] - high - reach - margin).is_err()
         {
             return Err(refused(format!(
                 "A transverse bore must stay clear of the prism ends (extent {x:?}, tool radius {reach})"
             )));
         }
+        if copies_sorted
+            .windows(2)
+            .any(|w| policy.length(w[1] - w[0] - 2. * reach - margin).is_err())
+        {
+            return Err(refused(
+                "Several transverse bores must stay clear of each other along the extrusion",
+            ));
+        }
         let mut cut = Cut {
             rings,
             side: grouped,
             x,
+            mids: copies_sorted
+                .windows(2)
+                .map(|w| 0.5 * (w[0] + w[1]))
+                .collect(),
+            copies: copies_sorted,
             bands,
             levels,
             margin,
@@ -1820,16 +2003,16 @@ impl Solid {
             }
             faces.extend(cut.faces_of(surf, step)?);
         }
-        let removed = cut.removed_volume();
+        let removed = cut.removed_volume() * cut.copies.len() as f64;
         let expected = cut.profile_area() * (x[1] - x[0]) - removed;
         let names: Vec<FaceName> = faces
             .iter()
             .map(|(_, surf)| FaceName {
                 origins: match *surf {
                     Surf::Cap(end) => source.caps[usize::from(end)].clone(),
-                    Surf::Side(side) => source.sides[side].clone(),
-                    Surf::Wall(_) => vec![tool.wall.clone()],
-                    Surf::Shoulder(_) => vec![tool.shoulder.clone()],
+                    Surf::Side(side, _) => source.sides[side].clone(),
+                    Surf::Wall(j, _) => vec![tools_sorted[j].wall.clone()],
+                    Surf::Shoulder(j, _) => vec![tools_sorted[j].shoulder.clone()],
                 },
                 support: None,
                 anchor: None,
@@ -1883,16 +2066,37 @@ impl Solid {
                 "A transverse bore requires the source policy without Boolean fuzz",
             ));
         }
-        let source = self.prism_source()?.ok_or_else(|| {
+        // A prism already bored is cut again from its original sweep with
+        // every tool: one more copy of the same tool along the extrusion.
+        let (original, tools) = match self.transverse_record() {
+            Some(record) => {
+                let mut tools = record.tools.clone();
+                tools.push(tool.clone());
+                (record.source.share()?, tools)
+            }
+            None => (self.share()?, vec![tool.clone()]),
+        };
+        let source = original.prism_source()?.ok_or_else(|| {
             refused("A transverse bore needs an unpierced normal sweep or a plain cylinder")
         })?;
-        let mut result = Self::rust_transverse_bore_from(&source, tool, policy, None)?;
-        let (bands, _) = bands(&tool.steps);
+        let mut result = Self::rust_transverse_bore_from(&source, &tools, policy, None)?;
+        let first = &tools[0];
+        let (bands, _) = bands(&first.steps);
+        let axis = unit(first.axis).expect("validated tool axis");
         let record = TransverseRecord {
-            source: self.share()?,
-            origin_mm: tool.origin_mm,
-            axis: unit(tool.axis).expect("validated tool axis"),
+            source: original,
+            origin_mm: first.origin_mm,
+            axis,
             bands: bands.iter().map(|b| [b.z[0], b.z[1], b.r]).collect(),
+            // Each copy's point on the first tool's origin plane.
+            copies: tools
+                .iter()
+                .map(|t| {
+                    let d = sub(t.origin_mm, first.origin_mm);
+                    mix(t.origin_mm, -dot(d, axis), axis)
+                })
+                .collect(),
+            tools,
         };
         if let SolidBody::ImportedBrep(body) = &mut result.body {
             Rc::get_mut(body).expect("a fresh retained body").transverse = Some(Rc::new(record));

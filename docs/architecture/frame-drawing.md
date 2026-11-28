@@ -362,6 +362,41 @@ station (end, or `Along` distance); the recipe validates the footprint
 the connector, screw and nut Parts with their exact mounting frames and
 access bores. No welding records are made for slot profiles.
 
+**As built (CAD-442).**
+- A node where only item Line 8 40×40 members meet is a slot node
+  (`weldment/frame_slots.rs`); a node mixing Line 8 with other stock is
+  refused. One member runs through: the override's, a station's member, a
+  leg where three or more meet, otherwise the longer member (the first on a
+  tie). Every other member butts square onto it; members not square to it
+  are refused.
+- The butt is not a weld cut. When a slot-profile frame member resolves,
+  its end moves to the near face of the member it butts, and a through
+  member ending at the node runs on to cover the butting members' far
+  faces. The solid stays plain stock with square ends, and the cut list
+  shows saw lengths: a 1000 × 600 rectangle on its centre lines is 2 ×
+  1040 and 2 × 560, 1040 × 640 outside.
+- Each butt gets a `model.profile_connection` the frame owns
+  (`frame_node` names frame, node and butting member). Its sites are the
+  new `meeting` anchor: derived where the members meet from current
+  geometry, so they follow node moves and parameter changes. A universal
+  end fastener turns its T-slot nuts' long side away from the nearer end
+  of the through member, so a flush corner holds them: it needs 19.5 mm to
+  the nearer and 27.5 mm to the farther end. The angle bracket sits in the
+  inside corner on the side where more of the through member lies.
+- Automatic: the universal end fastener where it fits, else the angle
+  bracket; neither fitting refuses the node with both reasons. The
+  override `fastener` (`universal_end`, `angle_bracket`, `none`) is stored
+  on the node's joint override, survives node edits and shows on the badge
+  (`F`, `F∟`, `B→` for none, `*` overridden). Weld gap, mitre, cope, corner
+  and member order overrides are refused at slot nodes.
+- Every frame edit creates, keeps (same request, same ids and Parts) or
+  removes the fasteners in the same transaction. Frame-owned fasteners are
+  changed only through the frame; the profile connection editor refuses
+  them.
+- A member with an end fastener at each end carries both access bore sets:
+  the Rust transverse bore cuts copies of one stepped tool along the
+  extrusion in one exact boundary.
+
 ### 5.4 Automatic defaults
 
 Evaluated per node from current geometry; shown as a badge in the viewport

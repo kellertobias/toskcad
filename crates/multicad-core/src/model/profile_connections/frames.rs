@@ -1,6 +1,7 @@
 use super::{
     ProfileAttachment, ProfileConnectionKind, ProfileConnectionRequest, ProfileConnectorAnchor,
 };
+use crate::model::{MemberEnd, ProfileGrooveSide};
 use crate::{
     document::{Document, DocumentError, EntityId},
     model::{
@@ -149,6 +150,9 @@ fn site(
             member.groove_frame(*side, station)
         }
         ProfileConnectorAnchor::End { end } => member.slotted_end_frame(*end),
+        ProfileConnectorAnchor::Meeting {} => Err(invalid(
+            "A meeting groove is derived together with its partner member",
+        )),
     }
 }
 
@@ -186,11 +190,128 @@ pub fn resolve_profile_connection_frames(
             v: pose.vector(local.v),
         })
     };
-    let sites = [
-        resolve(&request.first, members[0])?,
-        resolve(&request.second, members[1])?,
-    ];
+    let meeting = matches!(request.second.anchor, ProfileConnectorAnchor::Meeting {});
+    let sites = if meeting {
+        for attachment in [&request.first, &request.second] {
+            attachment.validate_member(document)?;
+        }
+        meeting_sites(request, members)?
+    } else {
+        [
+            resolve(&request.first, members[0])?,
+            resolve(&request.second, members[1])?,
+        ]
+    };
     validate_mount(request.kind, sites, members[0].length_mm())
+}
+
+/// The groove of `member` whose outward normal is `normal`.
+fn facing_groove(member: &ResolvedMember, normal: [f64; 3]) -> Option<ProfileGrooveSide> {
+    ProfileGrooveSide::ALL.into_iter().find(|side| {
+        member
+            .groove_frame(*side, 0.)
+            .is_ok_and(|f| dot(f.normal(), normal) > 1.0 - ALIGNMENT_TOLERANCE)
+    })
+}
+/// The groove station of world point `p` on `member`, from its extended start.
+fn station_of(member: &ResolvedMember, p: [f64; 3]) -> f64 {
+    member.axial(p) - member.start_offset_mm()
+}
+/// Universal end fastener T-slot nuts reach this far from their station
+/// toward the nearer and the farther end of the through member: the outer
+/// screw sits half the barrel depth inside the profile half width, and each
+/// nut extends its bore offset one way and its long side the other.
+pub const MEETING_NUT_NEAR_MM: f64 =
+    ITEM_LINE_8_WIDTH_MM / 2.0 - PROFILE_BARREL_DEPTH_MM / 2.0 + NUT_BORE_FROM_END_MM;
+pub const MEETING_NUT_FAR_MM: f64 =
+    ITEM_LINE_8_WIDTH_MM / 2.0 - PROFILE_BARREL_DEPTH_MM / 2.0 + NUT_LONG_SIDE_MM;
+const NUT_BORE_FROM_END_MM: f64 = 7.5;
+
+/// Sites of a frame fastener derived where the two members meet (CAD-442).
+/// The first member butts onto the second; for a universal end fastener the
+/// T-slot nuts turn their long side away from the nearer end of the through
+/// member, so a flush corner holds them.
+fn meeting_sites(
+    request: &ProfileConnectionRequest,
+    [first, second]: [&ResolvedMember; 2],
+) -> Result<[ReferenceFrame; 2], DocumentError> {
+    let end = match &request.first.anchor {
+        ProfileConnectorAnchor::End { end } => *end,
+        _ => {
+            // The butting end is the one nearer the through member's axis.
+            let off_axis = |end| {
+                first.slotted_end_frame(end).map(|f| {
+                    let d = sub(f.origin_mm, second.path.start);
+                    let along = dot(d, second.frame.axis);
+                    distance(d, scale(second.frame.axis, along))
+                })
+            };
+            if off_axis(MemberEnd::Start)? <= off_axis(MemberEnd::End)? {
+                MemberEnd::Start
+            } else {
+                MemberEnd::End
+            }
+        }
+    };
+    let face = first.slotted_end_frame(end)?;
+    let toward = face.normal();
+    let receiving = facing_groove(second, scale(toward, -1.0)).ok_or_else(|| {
+        invalid(
+            "The member end does not lie square against a groove of the member it meets; Line 8 fasteners need members square to each other",
+        )
+    })?;
+    let length = second.length_mm();
+    let meet = station_of(second, face.origin_mm);
+    match request.kind {
+        ProfileConnectionKind::UniversalEnd => {
+            let near = meet.min(length - meet);
+            let far = meet.max(length - meet);
+            if near < MEETING_NUT_NEAR_MM - MOUNT_TOLERANCE_MM
+                || far < MEETING_NUT_FAR_MM - MOUNT_TOLERANCE_MM
+            {
+                return Err(invalid(format!(
+                    "The universal end fastener's T-slot nuts need {MEETING_NUT_NEAR_MM} mm to the nearer and {MEETING_NUT_FAR_MM} mm to the farther end of the through member; it has {near:.1} mm and {far:.1} mm"
+                )));
+            }
+            let mut groove = second.groove_frame(receiving, meet)?;
+            if length - meet < meet {
+                // Nearer the end: turn the nuts' long side toward the start.
+                groove.u = scale(groove.u, -1.0);
+                groove.v = scale(groove.v, -1.0);
+            }
+            Ok([face, groove])
+        }
+        ProfileConnectionKind::AngleBracket => {
+            // The bracket sits in the inside corner, on the side where more
+            // of the through member lies.
+            let inside = if length - meet >= meet {
+                second.frame.axis
+            } else {
+                scale(second.frame.axis, -1.0)
+            };
+            let side = facing_groove(first, inside).ok_or_else(|| {
+                invalid(
+                    "The butting member has no groove facing along the through member; Line 8 brackets need members square to each other",
+                )
+            })?;
+            let station = match end {
+                MemberEnd::Start => BRACKET_STATION_MM,
+                MemberEnd::End => first.length_mm() - BRACKET_STATION_MM,
+            };
+            validate_station(station, first.length_mm(), BRACKET_STATION_MM)?;
+            let a = first.groove_frame(side, station)?;
+            let target = add(
+                a.origin_mm,
+                scale(sub(inside, scale(toward, -1.0)), BRACKET_STATION_MM),
+            );
+            let at = station_of(second, target);
+            validate_station(at, length, BRACKET_STATION_MM)?;
+            Ok([a, second.groove_frame(receiving, at)?])
+        }
+        ProfileConnectionKind::JoiningPlate => Err(invalid(
+            "A joining plate does not join members at a frame node",
+        )),
+    }
 }
 
 fn validate_mount(
