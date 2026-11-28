@@ -213,3 +213,132 @@ fn mcp_draws_a_mitred_rectangle_adds_legs_and_reads_the_cut_list_with_mass() {
     let list = run("weldment_cut_list", json!({})).unwrap();
     near(&member(&list, "Rail 1")["length_mm"], 1000.);
 }
+
+/// CAD-442: an item Line 8 rectangle gets the same fastener joints through
+/// MCP as in the UI, and `set_joint` changes them.
+#[test]
+fn mcp_shows_and_changes_the_fasteners_of_a_line_8_frame() {
+    use multicad_core::{
+        document::{Entity, EntityData, EntityId, Mutation},
+        materials::{LibraryDefinition, ProfileShape, Stock, StockKind},
+    };
+    let mut session =
+        multicad_core::commands::Session::new(Document::new("MCP Line 8").unwrap()).unwrap();
+    let aluminium = Entity::new(
+        "Aluminium",
+        EntityData::Material {
+            density_kg_m3: Some(2700.),
+            color_rgba: [160, 165, 170, 255],
+            section_hatch: None,
+        },
+    );
+    let stock = LibraryDefinition::Stock(Stock {
+        material: aluminium.id,
+        specification: StockKind::Profile {
+            designation: "item 0.0.026.03".into(),
+            length_mm: 6000.,
+            width_mm: 40.,
+            height_mm: 40.,
+            wall_mm: None,
+            shape: ProfileShape::ItemLine8_40x40,
+            section: None,
+            corner_radius_mm: None,
+            web_mm: None,
+        },
+    })
+    .entity(EntityId::new(), "Line 8 40×40")
+    .unwrap();
+    let stock_id = stock.id.to_string();
+    let prepared = session
+        .prepare(multicad_core::commands::Request {
+            expected_revision: 0,
+            actor: Actor::local(Channel::Ui),
+            label: "Line 8 stock".into(),
+            edits: vec![Mutation::Insert(aluminium), Mutation::Insert(stock)],
+        })
+        .unwrap();
+    session.commit(prepared).unwrap();
+    let host = Headless::with_geometry_backend(
+        Workspace::new(session.document().clone()).unwrap(),
+        None,
+        false,
+        multicad_model::GeometryBackend::Rust,
+    );
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let frame = run(
+        "create_frame",
+        json!({ "expected_revision": 0, "name": "Line 8 frame", "stock": stock_id,
+        "start": { "u": mm(0.), "v": mm(0.) },
+        "segments": [
+            { "length": mm(1000.), "angle_deg": 0 },
+            { "length": mm(600.), "angle_deg": 90 },
+            { "length": mm(1000.), "angle_deg": 180 },
+        ],
+        "close": true, "name_prefix": "Rail" }),
+    )
+    .unwrap();
+    let joints = frame["joints"].as_array().unwrap();
+    assert_eq!(joints.len(), 4);
+    for joint in joints {
+        assert_eq!(joint["kind"], "butt");
+        assert!(joint["problem"].is_null(), "{joint}");
+        let fasteners = joint["fasteners"].as_array().unwrap();
+        assert_eq!(fasteners.len(), 1);
+        assert_eq!(fasteners[0]["fastener"], "universal_end");
+        assert!(fasteners[0]["connection"].is_string());
+    }
+    let list = run("weldment_cut_list", json!({})).unwrap();
+    for (name, length) in [
+        ("Rail 1", 1040.),
+        ("Rail 2", 560.),
+        ("Rail 3", 1040.),
+        ("Rail 4", 560.),
+    ] {
+        near(&member(&list, name)["length_mm"], length);
+    }
+
+    // Remove one fastener and choose an angle bracket at another.
+    let nodes = frame["nodes"].as_array().unwrap().clone();
+    let edited = run(
+        "edit_frame",
+        json!({ "expected_revision": frame["revision"], "frame": frame["frame"],
+        "operations": [
+            { "op": "set_joint", "node": nodes[0], "fastener": "none" },
+            { "op": "set_joint", "node": nodes[1], "fastener": "angle_bracket" },
+        ] }),
+    )
+    .unwrap();
+    let joint = |node: &Value| {
+        edited["joints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["node"] == *node)
+            .unwrap()
+            .clone()
+    };
+    let removed = joint(&nodes[0]);
+    assert_eq!(removed["overridden"], true);
+    assert_eq!(removed["fasteners"][0]["fastener"], "none");
+    assert!(removed["fasteners"][0]["connection"].is_null());
+    assert_eq!(
+        joint(&nodes[1])["fasteners"][0]["fastener"],
+        "angle_bracket"
+    );
+    assert_eq!(
+        joint(&nodes[2])["fasteners"][0]["fastener"],
+        "universal_end"
+    );
+    // An override that cannot apply is refused with the reason.
+    let error = run(
+        "edit_frame",
+        json!({ "expected_revision": edited["revision"], "frame": frame["frame"],
+        "operations": [{ "op": "set_joint", "node": nodes[2], "kind": "miter" }] }),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("Slot profiles butt with a fastener"),
+        "{error}"
+    );
+}
