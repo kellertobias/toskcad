@@ -216,16 +216,21 @@ pub(crate) struct Joint {
     /// Weld preparation bevelling this cut end (CAD-444).
     pub prep: Option<model::ResolvedPrep>,
 }
-/// Every connection that cuts an end of the member Part `part`. Two
-/// connections cutting the same end are refused.
-pub(crate) fn joints(
+/// A slot a tab-and-slot joint cuts through this member's wall, with the
+/// connection or frame that makes it.
+pub(crate) type Slot = (EntityId, model::SlotHole);
+/// Every connection that cuts an end of the member Part `part`, and the
+/// slots tab-and-slot joints cut through it (CAD-444). Two connections
+/// cutting the same end are refused.
+pub(crate) fn joints_with_slots(
     document: &Document,
     parameters: &EvaluatedParameters,
     part: EntityId,
     member: &ResolvedMember,
     other: &mut dyn FnMut(EntityId) -> Result<ResolvedMember, ModelError>,
-) -> Result<Vec<Joint>, ModelError> {
+) -> Result<(Vec<Joint>, Vec<Slot>), ModelError> {
     let mut out: Vec<Joint> = vec![];
+    let mut slots: Vec<Slot> = vec![];
     for (id, connection) in
         model::member_connections(document, part).map_err(|e| error(Some(part), e))?
     {
@@ -252,6 +257,11 @@ pub(crate) fn joints(
             (&partner_member, member)
         };
         let resolved = model::resolve_connection(connection.kind, a, b, gap).map_err(e)?;
+        if index == 1 && connection.kind == ConnectionKind::TabSlot {
+            for hole in model::tab_slot_holes(a, b, gap).map_err(e)? {
+                slots.push((id, hole));
+            }
+        }
         let Some(treatment) = resolved.treatments[index] else {
             continue;
         };
@@ -280,8 +290,10 @@ pub(crate) fn joints(
             prep: None,
         });
     }
-    frame_joints(document, parameters, part, member, other, &mut out)?;
-    Ok(out)
+    frame_joints(
+        document, parameters, part, member, other, &mut out, &mut slots,
+    )?;
+    Ok((out, slots))
 }
 /// Joints derived at the nodes of the member's frame (CAD-439). Each node's
 /// pair goes through the same builders as a stored connection; the frame
@@ -296,6 +308,7 @@ fn frame_joints(
     member: &ResolvedMember,
     other: &mut dyn FnMut(EntityId) -> Result<ResolvedMember, ModelError>,
     out: &mut Vec<Joint>,
+    slots: &mut Vec<Slot>,
 ) -> Result<(), ModelError> {
     let Some(feature) = model::member_feature(document, part) else {
         return Ok(());
@@ -417,6 +430,11 @@ fn frame_joints(
                     ),
                 )
             })?;
+        if index == 1 && pair.kind == ConnectionKind::TabSlot {
+            for hole in model::tab_slot_holes(a, b, pair.gap_mm).map_err(e)? {
+                slots.push((frame, hole));
+            }
+        }
         let Some(treatment) = joined.treatments[index] else {
             continue;
         };
@@ -439,7 +457,9 @@ fn frame_joints(
             Some(i) => {
                 let reach = |j: &Joint| match j.treatment.cut {
                     model::EndCut::Plane { point, .. } => Some(member.axial(point)),
-                    model::EndCut::Cope { .. } | model::EndCut::Notch { .. } => None,
+                    model::EndCut::Cope { .. }
+                    | model::EndCut::Notch { .. }
+                    | model::EndCut::Tabbed { .. } => None,
                 };
                 let longer = match (reach(&out[i]), reach(&joint), treatment.end) {
                     (Some(old), Some(new), model::MemberEnd::End) => new > old,
@@ -1051,6 +1071,20 @@ fn rust_clipped_member(
     for joint in joints {
         let (point, normal) = match joint.treatment.cut {
             EndCut::Plane { point, normal } => (point, normal),
+            EndCut::Tabbed {
+                point,
+                normal,
+                notches,
+            } => {
+                for (i, (corner, across)) in notches.into_iter().enumerate() {
+                    let role = format!("connection.{}.tab.{i}", joint.connection);
+                    solid = cut_notch(solid, corner, normal, across, size, id, &role, policy)?
+                        .ok_or_else(|| {
+                            error(Some(joint.connection), "The tabs remove the whole member")
+                        })?;
+                }
+                (point, normal)
+            }
             EndCut::Notch {
                 point,
                 normal,
@@ -1146,7 +1180,7 @@ pub(crate) fn build(
 ) -> Result<(Solid, ResolvedMember), ModelError> {
     let member = resolve(document, parameters, id, paths, interrupt)?;
     let source = model::read_member(document, id).map_err(|e| error(Some(id), e))?;
-    let joints = joints(
+    let (joints, slots) = joints_with_slots(
         document,
         parameters,
         source.output.body,
@@ -1154,7 +1188,8 @@ pub(crate) fn build(
         &mut |feature| resolve(document, parameters, feature, paths, interrupt),
     )?;
     if backend == GeometryBackend::Rust {
-        return Ok((rust_member(&member, &joints, id, policy)?, member));
+        let solid = rust_member(&member, &joints, id, policy)?;
+        return Ok((cut_slots(solid, &member, &slots, id, policy)?, member));
     }
     // Connected ends start long enough to be cut back to their joint.
     let (from, to, size) = cut_stock_extent(&member, &joints);
@@ -1172,6 +1207,27 @@ pub(crate) fn build(
                 let cut = cut_plane(solid, point, normal, size, id, &role, policy)?
                     .ok_or_else(removed)?;
                 bevel(cut, &member, joint, size, id, policy)?
+            }
+            EndCut::Tabbed {
+                point,
+                normal,
+                notches,
+            } => {
+                let mut tabbed = solid;
+                for (i, (corner, across)) in notches.into_iter().enumerate() {
+                    tabbed = cut_notch(
+                        tabbed,
+                        corner,
+                        normal,
+                        across,
+                        size,
+                        id,
+                        &format!("{role}.tab.{i}"),
+                        policy,
+                    )?
+                    .ok_or_else(removed)?;
+                }
+                cut_plane(tabbed, point, normal, size, id, &role, policy)?.ok_or_else(removed)?
             }
             EndCut::Notch {
                 point,
@@ -1221,7 +1277,63 @@ pub(crate) fn build(
             "Connection cuts split the member into separate pieces; check the joint geometry",
         ));
     }
-    Ok((solid, member))
+    Ok((cut_slots(solid, &member, &slots, id, policy)?, member))
+}
+
+/// Cut tab-and-slot slots through a member's wall (CAD-444). Each tool box
+/// starts outside the face and ends inside the bore, so no tool face lies
+/// on a face of the member; the slot itself is exactly the rectangle
+/// through the wall.
+fn cut_slots(
+    solid: Solid,
+    member: &ResolvedMember,
+    slots: &[Slot],
+    id: EntityId,
+    policy: GeometryPolicy,
+) -> Result<Solid, ModelError> {
+    let bore = member.section.width_mm.min(member.section.height_mm)
+        - 2. * member.section.wall_mm.unwrap_or(0.);
+    let mut solid = solid;
+    for (i, (owner, hole)) in slots.iter().enumerate() {
+        let w = [
+            hole.u[1] * hole.v[2] - hole.u[2] * hole.v[1],
+            hole.u[2] * hole.v[0] - hole.u[0] * hole.v[2],
+            hole.u[0] * hole.v[1] - hole.u[1] * hole.v[0],
+        ];
+        let over = (hole.depth_mm / 2.).min(bore / 4.);
+        let [a, b] = hole.size_mm;
+        let profile = CurvedProfile {
+            frame: PlaneFrame {
+                origin: sub(hole.corner, scale(w, over)),
+                u: hole.u,
+                v: hole.v,
+            },
+            outer: [[0., 0.], [a, 0.], [a, b], [0., b]]
+                .iter()
+                .zip([[a, 0.], [a, b], [0., b], [0., 0.]])
+                .map(|(p, q)| CurvedEdge2d::Line { a: *p, b: q })
+                .collect(),
+            holes: vec![],
+        };
+        let origins: Vec<_> = (0..4)
+            .map(|k| Origin {
+                source: id,
+                role: format!("connection.{owner}.slot.{i}.side.{k}"),
+            })
+            .collect();
+        let displacement = scale(w, hole.depth_mm + 2. * over);
+        let tool = if solid.uses_rust_geometry() {
+            Solid::rust_extrude_linear_named(&profile, displacement, 0., id, &origins, policy)
+        } else {
+            Solid::extrude_curved_profile_vector_named(&profile, displacement, id, &origins, policy)
+        }
+        .map_err(|e| error(Some(*owner), e))?;
+        solid = solid
+            .boolean(&tool, BooleanOperation::Subtract, policy)
+            .map_err(|e| error(Some(*owner), e))?
+            .ok_or_else(|| error(Some(*owner), "The slots remove the whole member"))?;
+    }
+    Ok(solid)
 }
 
 /// Build a frame gusset or end cap (CAD-444) from its node's current
@@ -1429,6 +1541,9 @@ pub struct MemberRecord {
     pub fits_stock: bool,
     /// Review findings: section or stock assignment that disagree.
     pub issues: Vec<String>,
+    /// Slots tab-and-slot joints cut through this member's wall, each with
+    /// its frame or connection (CAD-444).
+    pub slots: Vec<(EntityId, model::SlotHole)>,
 }
 
 impl Model {
@@ -1463,15 +1578,15 @@ impl Model {
                 .map_err(|e| error(Some(id), e))?;
             let length = b.max[2] - b.min[2];
             let snapshot = self.snapshot();
-            let joints = joints(document, &parameters, part, &member, &mut |feature| {
-                let e = |e: DocumentError| error(Some(feature), e);
-                let other = model::read_member(document, feature).map_err(e)?;
-                let segment = snapshot
-                    .member_paths
-                    .get(&feature)
-                    .ok_or_else(|| error(Some(feature), "Connected member was not evaluated"))?;
-                model::resolve_member(document, &parameters, &other, *segment).map_err(e)
-            })?;
+            let (joints, slots) =
+                joints_with_slots(document, &parameters, part, &member, &mut |feature| {
+                    let e = |e: DocumentError| error(Some(feature), e);
+                    let other = model::read_member(document, feature).map_err(e)?;
+                    let segment = snapshot.member_paths.get(&feature).ok_or_else(|| {
+                        error(Some(feature), "Connected member was not evaluated")
+                    })?;
+                    model::resolve_member(document, &parameters, &other, *segment).map_err(e)
+                })?;
             let mut ends = [EndRecord::square(), EndRecord::square()];
             for j in &joints {
                 ends[usize::from(j.treatment.end == model::MemberEnd::End)] = EndRecord {
@@ -1548,6 +1663,7 @@ impl Model {
                 mass_kg,
                 fits_stock: length <= section.stock_length_mm + TOLERANCE_MM,
                 issues,
+                slots,
             });
         }
         Ok(out)

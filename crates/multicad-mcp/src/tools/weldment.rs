@@ -225,6 +225,7 @@ pub enum ConnectionKindArg {
     Cope,
     Overlap,
     Notch,
+    TabSlot,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -236,9 +237,9 @@ pub struct ConnectArgs {
     /// Name of a new connection.
     #[serde(default)]
     pub name: Option<String>,
-    /// miter (both members end at the joint, cut on the bisector plane), butt (first ends square against a flat face of the second, which continues) cope (first is fitted to the actual outside of the second), overlap (both square ends run past each other to the partner's far side, side by side) or notch (the first, an angle or channel, runs on with its outside leg while its other leg is removed over the second's width; the second ends on the inside of that leg).
+    /// miter (both members end at the joint, cut on the bisector plane), butt (first ends square against a flat face of the second, which continues) cope (first is fitted to the actual outside of the second), overlap (both square ends run past each other to the partner's far side, side by side) tab_slot (the first, a rectangular tube, ends on a face of the second with two tabs through slots in its wall; the gap is the slot clearance) or notch (the first, an angle or channel, runs on with its outside leg while its other leg is removed over the second's width; the second ends on the inside of that leg).
     pub kind: ConnectionKindArg,
-    /// Member Parts (or member features): miter either order; butt terminating then continuing; cope branch then receiving; overlap either order; notch notched then butting.
+    /// Member Parts (or member features): miter either order; butt terminating then continuing; cope branch then receiving; overlap either order; notch notched then butting; tab_slot tabbed then slotted.
     pub members: [String; 2],
     /// Clearance between the cut end and the face it meets (default 0).
     #[serde(default)]
@@ -654,6 +655,7 @@ pub(super) fn connect_members(host: &dyn Host, call: &Request, args: ConnectArgs
             ConnectionKindArg::Cope => ConnectionKind::Cope,
             ConnectionKindArg::Overlap => ConnectionKind::Overlap,
             ConnectionKindArg::Notch => ConnectionKind::Notch,
+            ConnectionKindArg::TabSlot => ConnectionKind::TabSlot,
         },
         members: [part(&args.members[0])?, part(&args.members[1])?],
         gap: opt(&args.gap, d, e)?,
@@ -907,6 +909,9 @@ pub(super) fn weldment_cut_list(host: &dyn Host, call: &Request, _: super::NoArg
             "span_mm": r.span_mm,
             "start": end_json(&r.ends[0]), "end": end_json(&r.ends[1]),
             "volume_mm3": r.volume_mm3, "mass_kg": r.mass_kg, "fits_stock": r.fits_stock, "issues": r.issues,
+            "slots": r.slots.iter().map(|(owner, h)| json!({
+                "connection": owner, "size_mm": h.size_mm, "depth_mm": h.depth_mm,
+            })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         // Frame gussets and end caps (CAD-444): Parts of Project sheet stock.
         "plates": plates.iter().map(|p| json!({

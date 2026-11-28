@@ -156,6 +156,7 @@ impl ConnectionPanel {
                 (ConnectionKind::Cope, "Cope"),
                 (ConnectionKind::Overlap, "Overlap"),
                 (ConnectionKind::Notch, "Notch"),
+                (ConnectionKind::TabSlot, "Tab and slot"),
             ] {
                 changed |= ui.radio_value(&mut self.kind, k, text).changed();
             }
@@ -166,6 +167,7 @@ impl ConnectionPanel {
             ConnectionKind::Cope => ("Branch", "Receiving member"),
             ConnectionKind::Overlap => ("First member", "Second member"),
             ConnectionKind::Notch => ("Notched member", "Butting member"),
+            ConnectionKind::TabSlot => ("Tabbed tube", "Slotted tube"),
         };
         ui.small(match self.kind {
             ConnectionKind::Miter => "Both members end at the joint and are cut on the bisecting plane. Their sections must mirror each other.",
@@ -173,6 +175,7 @@ impl ConnectionPanel {
             ConnectionKind::Cope => "The branch is fitted to the actual outside of the receiving member, plus the gap.",
             ConnectionKind::Overlap => "Both members end square and run past each other to the far side of the other, side by side. They must not intersect.",
             ConnectionKind::Notch => "The angle or channel runs on with its outside leg; its other leg is removed over the butting member's width. The butting member ends on the inside of that leg.",
+            ConnectionKind::TabSlot => "The tabbed tube ends on a face of the slotted tube; two tabs of its walls run through slots in that wall. The gap is the slot clearance.",
         });
         let parts = member_parts(document);
         if parts.len() < 2 {

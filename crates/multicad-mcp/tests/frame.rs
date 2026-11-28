@@ -570,3 +570,53 @@ fn mcp_adds_a_gusset_and_an_end_cap_of_sheet_stock() {
     near(&cap["volume_mm3"], 40. * 40. * 5.);
     near(&cap["thickness_mm"], 5.);
 }
+
+/// CAD-444: a stored tab-and-slot connection through MCP; the cut list
+/// reports the tabbed end and the slots through the rail.
+#[test]
+fn mcp_connects_a_tab_and_slot_tee_and_lists_the_slots() {
+    let (host, material) = steel_host("MCP tab and slot");
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let big = run(
+        "create_profile_stock",
+        json!({ "expected_revision": 0, "name": "SHS 40×40×2", "material": material,
+        "shape": "rectangular", "width_mm": 40, "height_mm": 40, "wall_mm": 2 }),
+    )
+    .unwrap();
+    let small = run(
+        "create_profile_stock",
+        json!({ "expected_revision": big["revision"], "name": "SHS 30×30×2", "material": material,
+        "shape": "rectangular", "width_mm": 30, "height_mm": 30, "wall_mm": 2 }),
+    )
+    .unwrap();
+    let rail = run(
+        "create_members",
+        json!({ "expected_revision": small["revision"], "stock": big["stock"],
+        "segments": [{ "name": "Rail", "start_mm": [0, 0, 0], "end_mm": [800, 0, 0] }] }),
+    )
+    .unwrap();
+    let branch = run(
+        "create_members",
+        json!({ "expected_revision": rail["revision"], "stock": small["stock"],
+        "segments": [{ "name": "Branch", "start_mm": [400, 0, 0], "end_mm": [400, 500, 0] }] }),
+    )
+    .unwrap();
+    run(
+        "connect_members",
+        json!({ "expected_revision": branch["revision"], "name": "Tab", "kind": "tab_slot",
+        "members": [branch["parts"][0]["part"], rail["parts"][0]["part"]], "gap": mm(0.5) }),
+    )
+    .unwrap();
+    let list = run("weldment_cut_list", json!({})).unwrap();
+    let b = member(&list, "Branch");
+    assert_eq!(b["start"]["treatment"], "tab and slot");
+    near(&b["length_mm"], 482.);
+    let r = member(&list, "Rail");
+    let slots = r["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 2);
+    near(&slots[0]["depth_mm"], 2.);
+    near(
+        &r["volume_mm3"],
+        (1600. - 36. * 36.) * 800. - 2. * 14. * 3. * 2.,
+    );
+}

@@ -1040,7 +1040,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
     if saved_extension_matches(document, |type_id, data| {
         let extended = |kind: Option<&serde_json::Value>| {
             kind.and_then(serde_json::Value::as_str)
-                .is_some_and(|k| ["overlap", "notch"].contains(&k))
+                .is_some_and(|k| ["overlap", "notch", "tab_slot"].contains(&k))
         };
         (type_id == super::CONNECTION_KIND && extended(data.get("kind")))
             || (type_id == super::WELD_KIND && data.get("frame_joint").is_some())

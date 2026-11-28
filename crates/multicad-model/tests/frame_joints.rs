@@ -958,3 +958,146 @@ fn plates_a_node_cannot_take_are_refused_with_the_reason() {
     let _ = &mut s;
     assert_eq!(s.document(), &before);
 }
+
+// ---- Tab and slot ---------------------------------------------------------
+
+/// A 40 mm rail along +x (800 mm) and a 30 mm branch from a station at
+/// x = 400 to y = 500, tab-and-slot with a 0.5 mm clearance.
+fn tabbed_tee(
+    s: &mut Session,
+    st: &Stocks,
+    branch_stock: EntityId,
+    rise: f64,
+) -> Result<EntityId, String> {
+    let mut definition = FrameDefinition::new(FramePlane::xy());
+    let a = point(&mut definition, 0., 0.);
+    let b = point(&mut definition, 800., 0.);
+    let rail = definition.add_member(a, b);
+    let station = definition.add_station(rail, length(400.), false).unwrap();
+    let tip = point(&mut definition, 400., 500.);
+    let branch = definition.add_member(station, tip);
+    if rise != 0. {
+        definition.members[1].offset = Some([length(0.), length(rise)]);
+    }
+    definition.set_joint(JointOverride {
+        node: station,
+        kind: Some(ConnectionKind::TabSlot),
+        gap: Some(length(0.5)),
+        ..Default::default()
+    });
+    let frame = EntityId::new();
+    let prepared = model::prepare_frame(
+        s,
+        s.revision(),
+        actor(),
+        &FrameRequest {
+            frame,
+            name: "Tee".into(),
+            definition,
+            members: vec![
+                FrameMemberRequest::new(rail, "Rail", st.shs),
+                FrameMemberRequest::new(branch, "Branch", branch_stock),
+            ],
+        },
+    )
+    .unwrap()
+    .prepared;
+    Compiler::default()
+        .compile(prepared.document(), s.revision() + 1)
+        .map_err(|e| e.message)?;
+    s.commit(prepared).unwrap();
+    Ok(frame)
+}
+
+#[test]
+fn a_tab_and_slot_tee_tabs_the_branch_through_slots_in_the_rail() {
+    let (mut s, st) = session();
+    // A 30 × 30 × 2 branch from the shared stock list.
+    let small = {
+        let steel = s
+            .document()
+            .entities()
+            .find(|e| matches!(e.data, EntityData::Material { .. }))
+            .unwrap()
+            .id;
+        let e = stock(
+            steel,
+            "SHS 30×30×2",
+            ProfileShape::Rectangular,
+            [30., 30.],
+            Some(2.),
+            None,
+        );
+        let id = e.id;
+        s.commit(prepare_library(&s, s.revision(), actor(), &[e]).unwrap())
+            .unwrap();
+        id
+    };
+    let frame = tabbed_tee(&mut s, &st, small, 0.).unwrap();
+    let m = compile(&s);
+    let list = m.member_cut_list(s.document()).unwrap();
+    // The branch ends on the rail's face y = 20; two tabs 13 mm wide (half
+    // its inside width) of its walls square to the rail run on 2 mm through
+    // the rail's wall.
+    let branch = record(&list, "Branch");
+    assert!(branch.issues.is_empty(), "{:?}", branch.issues);
+    assert_eq!(branch.ends[0].kind, Some(ConnectionKind::TabSlot));
+    assert_eq!(branch.ends[0].connection, Some(frame));
+    near(branch.span_mm[0], 18.);
+    near(branch.length_mm, 482.);
+    let tube = |w: f64| w * w - (w - 4.) * (w - 4.);
+    rel(branch.volume_mm3, tube(30.) * 480. + 2. * 13. * 2. * 2.);
+    // The rail gets a slot around each tab, 0.5 mm clear: 14 × 3 through
+    // its 2 mm wall.
+    let rail = record(&list, "Rail");
+    assert_eq!(rail.slots.len(), 2);
+    for (owner, hole) in &rail.slots {
+        assert_eq!(*owner, frame);
+        near(hole.size_mm[0], 14.);
+        near(hole.size_mm[1], 3.);
+        near(hole.depth_mm, 2.);
+    }
+    rel(rail.volume_mm3, tube(40.) * 800. - 2. * 14. * 3. * 2.);
+    // The tabs sit in the slots without touching the rail.
+    let solid = |r: &MemberRecord| m.solid(m.snapshot().bodies[&r.part]).unwrap();
+    let common = solid(branch)
+        .boolean(
+            solid(rail),
+            multicad_kernel::BooleanOperation::Intersect,
+            Default::default(),
+        )
+        .unwrap();
+    assert!(common.map_or(0., |c| c.volume_mm3().unwrap()) < 1e-6);
+    // The cut groups name the treatment.
+    assert!(
+        multicad_model::group_cuts(&list)
+            .iter()
+            .any(|g| g.ends.iter().any(|e| e.0 == "tab and slot"))
+    );
+    let project = ProjectFile::new(s.document().clone()).unwrap();
+    assert!(
+        project
+            .capabilities()
+            .contains(model::JOINT_KINDS_CAPABILITY)
+    );
+}
+
+#[test]
+fn tab_and_slot_on_other_sections_or_an_l_corner_is_refused_with_the_reason() {
+    let (mut s, st) = session();
+    let before = s.document().clone();
+    let message = tabbed_tee(&mut s, &st, st.angle, 0.).unwrap_err();
+    assert!(
+        message.contains("square-cornered rectangular tubes"),
+        "{message}"
+    );
+    // At an L corner neither member runs through.
+    let c = corner(Some(ConnectionKind::TabSlot));
+    let message = build(&mut s, &c, [st.shs, st.shs], false).unwrap_err();
+    assert!(message.contains("run through the joint"), "{message}");
+    // Raised 15 mm on the rail's face, the tabs' slots (18 mm wide tabs of
+    // the 40 mm branch) would reach the rail's side walls.
+    let message = tabbed_tee(&mut s, &st, st.shs, 15.).unwrap_err();
+    assert!(message.contains("side walls"), "{message}");
+    assert_eq!(s.document(), &before);
+}

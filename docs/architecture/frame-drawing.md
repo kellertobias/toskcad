@@ -302,7 +302,7 @@ same tool:
 | **Overlap** | 2 ends | none; members run past each other by their section size, side by side (flats, angles, bolted frames) | yes (CAD-444) |
 | **Cope / saddle** | branch end + through | branch fitted to the through member's actual outside (fish-mouth for round) | yes |
 | **Notch** | angle or channel end | one leg removed over the partner's width so the other leg runs on (bent-angle corner) | yes (CAD-444) |
-| **Tab and slot** | 2 | a tab on the branch end, a matching slot through the receiving wall (tube-laser style) | no |
+| **Tab and slot** | 2 | a tab on the branch end, a matching slot through the receiving wall (tube-laser style) | yes (CAD-444, rectangular tubes) |
 | **Gusset** | any, added to a joint | a plate Part from sheet stock, triangle with legs along both members, optional chamfer | yes (CAD-444, two-member corners) |
 | **End cap** | 1 end | a plate Part closing an open tube end | yes (CAD-444) |
 | **Slot fastener** | slot profiles | butt cut plus an item Line 8 recipe (universal end fastener, angle bracket, joining plate) | recipes yes, auto placement no |
@@ -394,6 +394,22 @@ construction. MCP `edit_frame` takes the same `corner` in `set_joint`.
 - A joint can create its **weld** record (the existing `weldment.weld`)
   with a default symbol from the joint kind: fillet for butt and cope,
   V-groove for mitre with V prep.
+
+**As built (CAD-444, tab and slot).**
+- Chosen in the joint editor ("Tab and slot", badge `T`) or with MCP
+  `set_joint` `kind: tab_slot`; also a stored `weldment.connection` kind.
+  It is never automatic.
+- The branch, a square-cornered rectangular tube, ends square on a flat
+  face of the through member, also a square-cornered rectangular tube.
+  Its two walls square to the through member's axis each keep a centred
+  tab, half the branch's inside width wide. The tab runs on through the
+  through member's wall to its inside face.
+- The through member gets a slot around each tab, with the joint's gap as
+  clearance on every side. The cut list lists the slots on the member
+  (`slots`; MCP `weldment_cut_list` `slots`).
+- Refused with the reason: other sections, a through member that ends at
+  the node, a branch not square to a face or rolled off the axis, and
+  slots that would reach the side walls.
 
 **As built (CAD-444, preparation and weld records).**
 - A node's joint override stores `prep` (`groove` bevel or V, `angle` from

@@ -68,6 +68,10 @@ pub enum JointKindArg {
     /// leg is removed over the partner's width and the partner ends on the
     /// inside of that leg. `through` names the notched member.
     Notch,
+    /// Tube-laser tab and slot: the branch tube ends on a face of the
+    /// through tube with two tabs running through slots in its wall; the
+    /// gap is the slot clearance.
+    TabSlot,
 }
 impl From<JointKindArg> for ConnectionKind {
     fn from(k: JointKindArg) -> Self {
@@ -77,6 +81,7 @@ impl From<JointKindArg> for ConnectionKind {
             JointKindArg::Cope => Self::Cope,
             JointKindArg::Overlap => Self::Overlap,
             JointKindArg::Notch => Self::Notch,
+            JointKindArg::TabSlot => Self::TabSlot,
         }
     }
 }

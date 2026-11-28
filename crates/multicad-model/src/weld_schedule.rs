@@ -252,7 +252,7 @@ impl Model {
                     EndCut::Plane { point, normal } => {
                         Some(cut_perimeter(&a, point, normal, t.angle_deg))
                     }
-                    EndCut::Cope { .. } | EndCut::Notch { .. } => None,
+                    EndCut::Cope { .. } | EndCut::Notch { .. } | EndCut::Tabbed { .. } => None,
                 },
                 None => None,
             };
@@ -261,7 +261,8 @@ impl Model {
                     match treatment.cut {
                         EndCut::Plane { point, normal }
                         | EndCut::Cope { point, normal, .. }
-                        | EndCut::Notch { point, normal, .. } => (point, normal),
+                        | EndCut::Notch { point, normal, .. }
+                        | EndCut::Tabbed { point, normal, .. } => (point, normal),
                     }
                 });
             let (sequence, step, step_note) = match step {

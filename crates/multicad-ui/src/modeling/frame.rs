@@ -869,6 +869,7 @@ impl FramePanel {
             Some(ConnectionKind::Cope) => "C".to_owned(),
             Some(ConnectionKind::Overlap) => "O".to_owned(),
             Some(ConnectionKind::Notch) => "N".to_owned(),
+            Some(ConnectionKind::TabSlot) => "T".to_owned(),
             None => "–".to_owned(),
         };
         if joint.overridden {
@@ -1778,6 +1779,7 @@ impl FramePanel {
                     (Some(ConnectionKind::Cope), "Cope"),
                     (Some(ConnectionKind::Overlap), "Overlap"),
                     (Some(ConnectionKind::Notch), "Notch"),
+                    (Some(ConnectionKind::TabSlot), "Tab and slot"),
                 ] {
                     if ui.selectable_label(joint.kind == kind, label).clicked() {
                         picked = true;

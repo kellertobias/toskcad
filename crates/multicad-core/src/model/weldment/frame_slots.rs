@@ -133,6 +133,7 @@ pub fn slot_butts(
                     | ConnectionKind::Cope
                     | ConnectionKind::Overlap
                     | ConnectionKind::Notch
+                    | ConnectionKind::TabSlot
             )
         ) {
             return Err(invalid(

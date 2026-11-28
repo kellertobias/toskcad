@@ -265,6 +265,11 @@ the member. Members are refused when:
   face of that leg, short by the gap. Other sections, and an angle or
   channel without such an outside leg, are refused.
 
+- **Tab and slot** (CAD-444). The first member, a square-cornered
+  rectangular tube, ends square on a flat face of the second, which runs
+  through. Two tabs of its walls run on through slots in the second
+  member's wall; the gap is the slot clearance.
+
 Two connections may not cut the same end of a member, and two connections
 may not join the same pair of members.
 

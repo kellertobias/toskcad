@@ -38,6 +38,11 @@ pub enum ConnectionKind {
     /// second's width so only the outside leg (or web) runs on. The second
     /// ends square on the inside face of that leg.
     Notch,
+    /// Tube-laser style: the first, a rectangular tube, ends square on a
+    /// flat face of the second, a rectangular tube, with two tabs of its
+    /// walls running on through matching slots in the second's wall. The
+    /// gap is the slot clearance around each tab.
+    TabSlot,
 }
 impl ConnectionKind {
     pub fn label(self) -> &'static str {
@@ -47,16 +52,18 @@ impl ConnectionKind {
             Self::Cope => "cope",
             Self::Overlap => "overlap",
             Self::Notch => "notch",
+            Self::TabSlot => "tab and slot",
         }
     }
     /// Kinds added after the first weldment connection file format; files
     /// using them require [`JOINT_KINDS_CAPABILITY`].
     pub fn is_extended(self) -> bool {
-        matches!(self, Self::Overlap | Self::Notch)
+        matches!(self, Self::Overlap | Self::Notch | Self::TabSlot)
     }
 }
-/// Required by files using what CAD-444 adds to weldments: the overlap and
-/// notch joint kinds, weld preparation and weld records at frame nodes.
+/// Required by files using what CAD-444 adds to weldments: the overlap,
+/// notch and tab-and-slot joint kinds, weld preparation and weld records at
+/// frame nodes.
 pub const JOINT_KINDS_CAPABILITY: &str = "weldment.joint_kinds.1";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -193,6 +200,24 @@ pub enum EndCut {
         corner: [f64; 3],
         across: [f64; 3],
     },
+    /// A tabbed end: cut square on the plane through `point` (keep the side
+    /// `normal` points to), and each notch removed as in `Notch`, leaving
+    /// the tabs between them standing out of the end.
+    Tabbed {
+        point: [f64; 3],
+        normal: [f64; 3],
+        notches: [([f64; 3], [f64; 3]); 2],
+    },
+}
+/// A rectangular slot through a receiving member's wall: the rectangle
+/// `size` from `corner` along `u` and `v`, through `depth` along `u × v`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SlotHole {
+    pub corner: [f64; 3],
+    pub u: [f64; 3],
+    pub v: [f64; 3],
+    pub size_mm: [f64; 2],
+    pub depth_mm: f64,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EndTreatment {
@@ -540,7 +565,165 @@ pub fn resolve_connection(
         }
         ConnectionKind::Overlap => overlap(a, b, p, gap_mm),
         ConnectionKind::Notch => notch(a, b, p, gap_mm),
+        ConnectionKind::TabSlot => tab_slot(a, b, p, gap_mm).map(|(c, _)| c),
     }
+}
+
+/// The slots a tab-and-slot joint cuts through the receiving (second)
+/// member's wall.
+pub fn tab_slot_holes(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    gap_mm: f64,
+) -> Result<Vec<SlotHole>, DocumentError> {
+    let p = meeting_point(a, b)?;
+    Ok(tab_slot(a, b, p, gap_mm)?.1)
+}
+
+/// A square-cornered rectangular tube's wall thickness, if it is one.
+fn plain_tube_wall(m: &ResolvedMember) -> Option<f64> {
+    let s = &m.section;
+    (s.shape == crate::materials::ProfileShape::Rectangular
+        && !s.is_sketch()
+        && s.corner_radius_mm.is_none())
+    .then_some(s.wall_mm)
+    .flatten()
+    .filter(|t| *t > 0.)
+}
+/// Tab and slot: the branch `a` ends square on a flat face of `b`; its two
+/// walls square to `b`'s axis each keep a centred tab, half the tube's
+/// inside width wide, running on through `b`'s wall to its inside face.
+/// `b` gets a slot around each tab, `gap_mm` clear on every side.
+fn tab_slot(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    gap_mm: f64,
+) -> Result<(ResolvedConnection, Vec<SlotHole>), DocumentError> {
+    let (Some(ta), Some(tb)) = (plain_tube_wall(a), plain_tube_wall(b)) else {
+        return Err(invalid(
+            "Tab and slot joins square-cornered rectangular tubes; use a butt joint for other sections",
+        ));
+    };
+    let et = at_end(a, p, "tabbed")?;
+    let ut = away(a, et);
+    if !matches!(position(b, p)?, Position::Interior) {
+        return Err(invalid(
+            "Tab and slot needs the slotted member to run through the joint; it ends there",
+        ));
+    }
+    let square = 1. - 1e-9;
+    let face_axis = [b.frame.x, b.frame.y]
+        .into_iter()
+        .position(|f| dot(f, ut).abs() >= square)
+        .ok_or_else(|| {
+            invalid("Tab and slot needs the tabbed tube square to a face of the slotted tube")
+        })?;
+    // The tabbed walls face along b's axis; the tabs run across b's face.
+    let along = b.frame.axis;
+    let (wall_normal, across, half_wall, half_across) = if dot(a.frame.x, along).abs() >= square {
+        (
+            a.frame.x,
+            a.frame.y,
+            a.section.width_mm / 2.,
+            a.section.height_mm / 2.,
+        )
+    } else if dot(a.frame.y, along).abs() >= square {
+        (
+            a.frame.y,
+            a.frame.x,
+            a.section.height_mm / 2.,
+            a.section.width_mm / 2.,
+        )
+    } else {
+        return Err(invalid(
+            "Tab and slot needs the tabbed tube's walls square to the slotted tube's axis; roll it",
+        ));
+    };
+    // Half the inside width, centred on each tabbed wall.
+    let tab = half_across - ta;
+    let s = a.axial(p);
+    let center = a.point([a.section.width_mm / 2., a.section.height_mm / 2.], s);
+    // The face of b the branch meets, and the inside of that wall.
+    let h = extent(b, p, ut);
+    let face = add(p, scale(ut, h));
+    let inside = add(p, scale(ut, h - tb));
+    // The slots must open into b's bore, across its face.
+    let b_across = if face_axis == 0 { b.frame.y } else { b.frame.x };
+    let b_half = if face_axis == 0 {
+        b.section.height_mm / 2.
+    } else {
+        b.section.width_mm / 2.
+    };
+    let b_center = b.point(
+        [b.section.width_mm / 2., b.section.height_mm / 2.],
+        b.axial(p),
+    );
+    let offset = dot(sub(center, b_center), b_across);
+    let reach = dot(across, b_across).abs() * (tab / 2. + gap_mm)
+        + dot(wall_normal, b_across).abs() * (half_wall + gap_mm);
+    if offset.abs() + reach > b_half - tb + PATH_TOLERANCE_MM {
+        return Err(invalid(
+            "The tabs' slots would cut into the slotted tube's side walls; centre the tabbed tube on its face",
+        ));
+    }
+    // A point on the face plane, at the branch's axis.
+    let on_face = add(center, scale(ut, dot(sub(face, center), ut)));
+    let notches = [1., -1.].map(|side: f64| {
+        (
+            add(on_face, scale(across, side * tab / 2.)),
+            scale(across, side),
+        )
+    });
+    let cut = EndCut::Tabbed {
+        point: inside,
+        normal: ut,
+        notches,
+    };
+    // One slot per tab, `gap` clear around it, from the face through b's
+    // wall.
+    let slots = [1., -1.]
+        .map(|side: f64| {
+            let wall = add(on_face, scale(wall_normal, side * (half_wall - ta / 2.)));
+            let size_mm = [tab + 2. * gap_mm, ta + 2. * gap_mm];
+            // Oriented so u × v points from the face into b's wall (−ut).
+            let (u, v) = if dot(cross(across, wall_normal), ut) < 0. {
+                (across, wall_normal)
+            } else {
+                (scale(across, -1.), wall_normal)
+            };
+            let corner = sub(
+                sub(wall, scale(u, size_mm[0] / 2.)),
+                scale(v, size_mm[1] / 2.),
+            );
+            SlotHole {
+                corner,
+                u,
+                v,
+                size_mm,
+                depth_mm: tb,
+            }
+        })
+        .to_vec();
+    Ok((
+        ResolvedConnection {
+            kind: ConnectionKind::TabSlot,
+            point: p,
+            angle_deg: 90.,
+            gap_mm,
+            treatments: [
+                Some(EndTreatment {
+                    end: et,
+                    kind: ConnectionKind::TabSlot,
+                    cut,
+                    angle_deg: 0.,
+                    terminates: true,
+                }),
+                None,
+            ],
+        },
+        slots,
+    ))
 }
 
 /// Both member ends at the joint, with axes square to each other: the unit
