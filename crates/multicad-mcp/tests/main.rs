@@ -58,6 +58,7 @@ mod screw_profiles;
 mod sheet_metal;
 mod sketch_profile_stock;
 mod standard_section_stock;
+mod surface_bodies;
 mod surface_structure;
 mod symbol_plans;
 mod symbols;
