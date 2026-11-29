@@ -53,6 +53,8 @@ fn stock(
     LibraryDefinition::Stock(Stock {
         material,
         specification: StockKind::Profile {
+            saw_kerf_mm: None,
+            standard_size: None,
             designation: name.into(),
             length_mm: 6000.,
             width_mm: w,
