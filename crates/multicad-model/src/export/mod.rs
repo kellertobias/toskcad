@@ -1096,6 +1096,23 @@ impl GeometryExporter<'_> {
             set,
             plan_hash: ContentHash::of(&bytes),
         };
+        // A whole-project scope also holds the surface bodies; say which
+        // ones its outputs leave out and why, instead of dropping them.
+        let whole_project = matches!(
+            multicad_core::exchange::read(document, set)?.scope.root,
+            multicad_core::exchange::ScopeRoot::Project
+        );
+        let excluded_surfaces = if whole_project {
+            multicad_core::model::imports::step_surfaces(document)
+                .map(|entity| multicad_core::exchange::ExcludedSurface {
+                    surface: entity.id,
+                    name: entity.name.clone(),
+                    reason: multicad_core::exchange::SURFACE_EXCLUSION.into(),
+                })
+                .collect()
+        } else {
+            vec![]
+        };
         Ok(Built {
             backend: self.backend,
             model,
@@ -1108,6 +1125,7 @@ impl GeometryExporter<'_> {
                 recipes,
                 artifacts,
                 excluded,
+                excluded_surfaces,
             },
         })
     }

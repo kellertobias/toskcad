@@ -608,6 +608,38 @@ pub(crate) fn build_component(
         .map_err(|e| error(Some(id), e))
 }
 
+impl crate::Model {
+    /// STEP text of `parts` and `surfaces` in one representation: each
+    /// Part's current solid, each surface body as a surface model. The
+    /// written surfaces are read back and verified before returning.
+    pub fn step_with_surfaces(
+        &self,
+        parts: &[EntityId],
+        surfaces: &[EntityId],
+    ) -> Result<String, ModelError> {
+        let snapshot = self.snapshot();
+        let solids = parts
+            .iter()
+            .map(|part| {
+                let producer = snapshot
+                    .bodies
+                    .get(part)
+                    .ok_or_else(|| error(Some(*part), "Choose a current final Part"))?;
+                self.solid(*producer)
+                    .ok_or_else(|| error(Some(*part), "The Part has no current solid"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let sheets = surfaces
+            .iter()
+            .map(|id| {
+                self.surface(*id)
+                    .ok_or_else(|| error(Some(*id), "Choose a current surface body"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        multicad_kernel::step_model_text(&solids, &sheets).map_err(|e| error(None, e))
+    }
+}
+
 #[cfg(test)]
 mod path_tests {
     use super::resolve_model;

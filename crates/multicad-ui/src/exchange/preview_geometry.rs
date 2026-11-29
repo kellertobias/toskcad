@@ -316,6 +316,7 @@ mod tests {
                 schedule: None,
             }],
             excluded: vec![],
+            excluded_surfaces: vec![],
         };
         assert!(is_current(&source, &preview));
         let projected = build(&source, &preview).unwrap();

@@ -120,6 +120,18 @@ pub struct PlanarEvidence {
     pub inner_loops: usize,
     pub geometry_hash: ContentHash,
 }
+/// A surface body in the export scope that no recipe writes: open sheets
+/// have no volume, so mesh, print and planar outputs cannot take them, and
+/// export-set STEP recipes write Parts only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExcludedSurface {
+    pub surface: EntityId,
+    pub name: String,
+    pub reason: String,
+}
+/// Why export sets leave surface bodies out.
+pub const SURFACE_EXCLUSION: &str = "Surface bodies are open sheets without volume or mass: export sets write Parts only, so mesh, 3MF/STL, print and planar outputs leave them out. Export them to STEP with the surfaces' own STEP export.";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExportPreview {
@@ -130,6 +142,8 @@ pub struct ExportPreview {
     pub recipes: Vec<RecipeReport>,
     pub artifacts: Vec<ExportArtifact>,
     pub excluded: Vec<ExcludedPart>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_surfaces: Vec<ExcludedSurface>,
 }
 impl ExportPreview {
     pub fn can_run(&self) -> bool {

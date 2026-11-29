@@ -206,6 +206,7 @@ pub(super) fn preview(state: &Rc<RefCell<State>>, index: usize) -> ExportReply {
             solid_count: 1,
         }],
         excluded: vec![],
+        excluded_surfaces: vec![],
     };
     ExportReply {
         id: *id,
