@@ -215,12 +215,54 @@ mod tests {
             seal_tensor_lift_receipt(&extra, &decoded_extra, &lifts_extra, 1e-7, None).unwrap_err();
         assert_eq!(refusal.kind, ReadError::Unsupported);
         assert!(!refusal.cancelled);
+        // A stray EDGE_CURVE the solid never reaches is an edge without a
+        // lift, and a stated SEAM_CURVE or INTERSECTION_CURVE is a trim kind
+        // this reader does not prove: both stay unsupported.
+        let edge = text
+            .lines()
+            .find(|l| l.contains("=EDGE_CURVE("))
+            .expect("a written edge");
+        let edge = &edge[edge.find("=EDGE_CURVE(").unwrap()..];
+        let curve = text
+            .lines()
+            .find(|l| l.contains("=B_SPLINE_CURVE_WITH_KNOTS(") || l.contains("=PCURVE("))
+            .map(|l| &l[..l.find('=').unwrap()])
+            .expect("a written curve id");
+        let pcurve_id = &line[..line.find('=').unwrap()];
+        for stray in [
+            format!("#99999991{edge}"),
+            format!("#99999992=SEAM_CURVE('',{curve},({pcurve_id},{pcurve_id}),.PCURVE_S1.);"),
+            format!(
+                "#99999993=INTERSECTION_CURVE('',{curve},({pcurve_id},{pcurve_id}),.PCURVE_S1.);"
+            ),
+        ] {
+            let mutated = text.replacen(marker, &format!("{stray}\n{marker}"), 1);
+            let decoded = tensor::decode(&mutated, Default::default(), None).unwrap();
+            let lifts = decoded.surface_lifts(Default::default(), None).unwrap();
+            assert_eq!(lifts.edges().len(), decoded.edges().len());
+            let refusal =
+                seal_tensor_lift_receipt(&mutated, &decoded, &lifts, 1e-7, None).unwrap_err();
+            assert_eq!(refusal.kind, ReadError::Unsupported, "{stray}");
+            assert!(!refusal.cancelled);
+        }
         // Cancellation is reported as such and seals nothing.
         let cancelled =
             seal_tensor_lift_receipt(&text, &decoded, &lifts, 1e-7, Some(&|| true)).unwrap_err();
         assert!(cancelled.cancelled);
         let cancelled = validate_tensor_lift_input(&text, 1e-7, Some(&|| true)).unwrap_err();
         assert!(cancelled.cancelled);
+        // A request that arrives only after every entity was checked still
+        // cancels: the receipt is sealed after the last poll, not before it.
+        let entities = part21::parse(&text).unwrap().len();
+        let polls = std::cell::Cell::new(0_usize);
+        let late = || {
+            polls.set(polls.get() + 1);
+            polls.get() > entities
+        };
+        let cancelled =
+            seal_tensor_lift_receipt(&text, &decoded, &lifts, 1e-7, Some(&late)).unwrap_err();
+        assert!(cancelled.cancelled);
+        assert_eq!(polls.get(), entities + 1);
         // Text that is not a literal trimmed-tensor solid keeps its refusal.
         let unrelated = validate_tensor_lift_input("ISO-10303-21;", 1e-7, None).unwrap_err();
         assert!(!unrelated.cancelled);
