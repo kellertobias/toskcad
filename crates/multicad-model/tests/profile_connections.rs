@@ -47,6 +47,7 @@ fn prepare_members(paths: [([f64; 3], [f64; 3]); 2]) -> (Session, [MemberRequest
             section: None,
             corner_radius_mm: None,
             web_mm: None,
+            standard_size: None,
         },
     })
     .entity(stock, "Line 8 section")
@@ -321,6 +322,7 @@ fn joining_plate_uses_exact_rust_bores_and_countersinks_on_rotated_profile_stock
         custom: None,
         corner_radius_mm: None,
         web_mm: None,
+        standard: None,
     };
     for member in members {
         let stock = rust.solid(member.feature).unwrap();

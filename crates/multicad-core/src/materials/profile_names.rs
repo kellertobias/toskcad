@@ -48,11 +48,30 @@ pub fn profile_description(specification: &StockKind) -> Option<String> {
         shape,
         corner_radius_mm,
         web_mm,
+        standard_size,
         ..
     } = specification
     else {
         return None;
     };
+    if let Some(row) = standard_size
+        .as_ref()
+        .and_then(|size| super::table_size(&size.designation))
+    {
+        // A standard size: what it is, depth first as people read beams,
+        // without the catalogue designation (shown beside it instead).
+        let mut text = format!(
+            "{} {} mm deep, {} mm wide, root radius R{} mm",
+            row.series.plain_name(),
+            format_mm(row.height_mm),
+            format_mm(row.width_mm),
+            format_mm(row.root_radius_mm)
+        );
+        if let Some(r2) = row.toe_radius_mm {
+            text.push_str(&format!(", toe radius R{} mm", format_mm(r2)));
+        }
+        return Some(text);
+    }
     let (w, h) = (format_mm(*width_mm), format_mm(*height_mm));
     let square = width_mm == height_mm;
     let family = profile_family(*shape, *wall_mm, square);
@@ -107,6 +126,7 @@ mod tests {
             section: None,
             corner_radius_mm: r,
             web_mm: None,
+            standard_size: None,
         }
     }
     fn open(shape: ProfileShape, w: f64, h: f64, flange: f64, web: f64) -> StockKind {
@@ -178,6 +198,38 @@ mod tests {
             }),
             None
         );
+    }
+    #[test]
+    fn standard_sizes_are_described_in_plain_words_without_their_designation() {
+        for (designation, expected) in [
+            (
+                "IPE 100",
+                "I beam 100 mm deep, 55 mm wide, root radius R7 mm",
+            ),
+            (
+                "HE 200 A",
+                "Light wide-flange H beam 190 mm deep, 200 mm wide, root radius R18 mm",
+            ),
+            (
+                "HE 200 B",
+                "Wide-flange H beam 200 mm deep, 200 mm wide, root radius R18 mm",
+            ),
+            (
+                "UPE 100",
+                "Channel with parallel flanges 100 mm deep, 55 mm wide, root radius R10 mm",
+            ),
+            (
+                "UPN 100",
+                "Channel with tapered flanges 100 mm deep, 50 mm wide, root radius R8.5 mm, toe radius R4.5 mm",
+            ),
+        ] {
+            let spec = crate::materials::table_size(designation)
+                .unwrap()
+                .specification(6000.);
+            let text = profile_description(&spec).unwrap();
+            assert_eq!(text, expected);
+            assert!(!text.contains(designation));
+        }
     }
     #[test]
     fn millimetres_are_written_without_trailing_zeros() {

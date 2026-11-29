@@ -132,6 +132,20 @@ pub struct ProfileStockArgs {
     /// wall (sharp when not positive). Omit for sharp corners.
     #[serde(default)]
     pub corner_radius_mm: Option<f64>,
+    /// Channel and beam only: a standard EN 10365 size such as "IPE 200",
+    /// "HE 200 A" (or "HEA 200"), "HE 300 B", "UPE 100" or "UPN 100" (see
+    /// `list_standard_sections`). It fills every dimension, the root and toe
+    /// radii and the designation from the table; omit width_mm, height_mm,
+    /// wall_mm and web_mm or give the same values.
+    #[serde(default)]
+    pub standard_size: Option<String>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StandardSectionsArgs {
+    /// Only sizes of this shape (channel or beam); omit for every size.
+    #[serde(default)]
+    pub shape: Option<ProfileShapeArg>,
 }
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -449,28 +463,33 @@ pub(super) fn create_profile_stock(
                     "section and section_sketch need shape \"sketch\"",
                 ));
             }
-            let (Some(width_mm), Some(height_mm)) = (args.width_mm, args.height_mm) else {
-                return Err(ToolError::invalid(
-                    "Give width_mm and height_mm for rectangular, round, angle, channel, tee and beam stock",
-                ));
-            };
-            StockKind::Profile {
-                designation: args.name.clone(),
-                length_mm: args.bar_length_mm.unwrap_or(6000.),
-                width_mm,
-                height_mm,
-                wall_mm: args.wall_mm,
-                shape: match args.shape {
-                    ProfileShapeArg::Rectangular => ProfileShape::Rectangular,
-                    ProfileShapeArg::Round => ProfileShape::Round,
-                    ProfileShapeArg::Angle | ProfileShapeArg::Sketch => ProfileShape::Angle,
-                    ProfileShapeArg::Channel => ProfileShape::Channel,
-                    ProfileShapeArg::Tee => ProfileShape::Tee,
-                    ProfileShapeArg::Beam => ProfileShape::Beam,
-                },
-                section: None,
-                corner_radius_mm: args.corner_radius_mm,
-                web_mm: args.web_mm,
+            if let Some(size) = &args.standard_size {
+                standard_spec(&args, size)?
+            } else {
+                let (Some(width_mm), Some(height_mm)) = (args.width_mm, args.height_mm) else {
+                    return Err(ToolError::invalid(
+                        "Give width_mm and height_mm for rectangular, round, angle, channel, tee and beam stock",
+                    ));
+                };
+                StockKind::Profile {
+                    designation: args.name.clone(),
+                    length_mm: args.bar_length_mm.unwrap_or(6000.),
+                    width_mm,
+                    height_mm,
+                    wall_mm: args.wall_mm,
+                    shape: match args.shape {
+                        ProfileShapeArg::Rectangular => ProfileShape::Rectangular,
+                        ProfileShapeArg::Round => ProfileShape::Round,
+                        ProfileShapeArg::Angle | ProfileShapeArg::Sketch => ProfileShape::Angle,
+                        ProfileShapeArg::Channel => ProfileShape::Channel,
+                        ProfileShapeArg::Tee => ProfileShape::Tee,
+                        ProfileShapeArg::Beam => ProfileShape::Beam,
+                    },
+                    section: None,
+                    corner_radius_mm: args.corner_radius_mm,
+                    web_mm: args.web_mm,
+                    standard_size: None,
+                }
             }
         };
         let stock = LibraryDefinition::Stock(Stock {
@@ -498,8 +517,102 @@ pub(super) fn create_profile_stock(
             &entities,
         )?;
         let revision = commit(target, &call, prepared)?;
-        Ok(json!({ "revision": revision, "stock": stock_id, "material": material }))
+        let mut result = json!({ "revision": revision, "stock": stock_id, "material": material });
+        if let Some(row) = args
+            .standard_size
+            .as_deref()
+            .and_then(materials::table_size)
+        {
+            result["standard_size"] = json!(row.designation);
+        }
+        Ok(result)
     })?
+}
+
+/// The specification of a standard-size stock: the table row, checked
+/// against any dimensions also given.
+fn standard_spec(args: &ProfileStockArgs, size: &str) -> Result<StockKind, ToolError> {
+    let row = materials::table_size(size).ok_or_else(|| {
+        ToolError::invalid(format!(
+            "\"{size}\" is not a standard size; list_standard_sections lists the IPE, HE A, HE B, UPE and UPN sizes"
+        ))
+    })?;
+    let shape = match args.shape {
+        ProfileShapeArg::Channel => ProfileShape::Channel,
+        ProfileShapeArg::Beam => ProfileShape::Beam,
+        _ => ProfileShape::Rectangular,
+    };
+    if shape != row.series.shape() {
+        return Err(ToolError::invalid(format!(
+            "{} is {} section; give shape \"{}\"",
+            row.designation,
+            row.series.shape().open_section_name().unwrap_or("another"),
+            if row.series.shape() == ProfileShape::Beam {
+                "beam"
+            } else {
+                "channel"
+            }
+        )));
+    }
+    if args.corner_radius_mm.is_some() {
+        return Err(ToolError::invalid(
+            "Standard sizes have their own root radii; omit corner_radius_mm",
+        ));
+    }
+    for (given, table, name) in [
+        (args.width_mm, row.width_mm, "width_mm"),
+        (args.height_mm, row.height_mm, "height_mm"),
+        (args.wall_mm, row.flange_mm, "wall_mm"),
+        (args.web_mm, row.web_mm, "web_mm"),
+    ] {
+        if given.is_some_and(|g| g != table) {
+            return Err(ToolError::invalid(format!(
+                "{name} of {} is {table} mm; omit it or give the same value",
+                row.designation
+            )));
+        }
+    }
+    Ok(row.specification(args.bar_length_mm.unwrap_or(6000.)))
+}
+
+pub(super) fn list_standard_sections(
+    _host: &dyn Host,
+    _call: &Request,
+    args: StandardSectionsArgs,
+) -> ToolResult {
+    let shape = match args.shape {
+        None => None,
+        Some(ProfileShapeArg::Channel) => Some(ProfileShape::Channel),
+        Some(ProfileShapeArg::Beam) => Some(ProfileShape::Beam),
+        Some(_) => {
+            return Err(ToolError::invalid(
+                "Standard sizes exist for shape channel (UPE, UPN) and beam (IPE, HE A, HE B)",
+            ));
+        }
+    };
+    let sizes: Vec<Value> = materials::table_sizes()
+        .iter()
+        .filter(|row| shape.is_none_or(|shape| row.series.shape() == shape))
+        .map(|row| {
+            json!({
+                "designation": row.designation,
+                "series": row.series.code(),
+                "description": materials::profile_description(&row.specification(6000.)),
+                "shape": if row.series.shape() == ProfileShape::Beam { "beam" } else { "channel" },
+                "height_mm": row.height_mm,
+                "width_mm": row.width_mm,
+                "web_mm": row.web_mm,
+                "flange_mm": row.flange_mm,
+                "root_radius_mm": row.root_radius_mm,
+                "toe_radius_mm": row.toe_radius_mm,
+                "flange_taper_percent": row.taper().map(|t| t.slope * 100.),
+                "tabulated_area_cm2": row.area_cm2,
+                "source": row.source.name,
+                "source_url": row.source.url,
+            })
+        })
+        .collect();
+    Ok(json!({ "sizes": sizes }))
 }
 
 pub(super) fn create_members(host: &dyn Host, call: &Request, args: MembersArgs) -> ToolResult {
@@ -989,6 +1102,7 @@ fn sketch_spec(
         })),
         corner_radius_mm: None,
         web_mm: None,
+        standard_size: None,
     }
 }
 

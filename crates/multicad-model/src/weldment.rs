@@ -586,10 +586,11 @@ fn rust_member(
         }
         return crate::rust_backend::stock_profile(id, &profile, &origins, height, policy);
     };
-    // A rounded-corner rectangular section is lines and corner arcs: the
-    // authored plane sweep keeps each arc as an exact cylinder trimmed by
-    // the mitre plane (an ellipse arc), so the cut face stays planar.
-    if !straight && !is_rounded_rectangle(&member.section) {
+    // A rounded-corner rectangular section, and a standard-size channel or
+    // I/H section with its root and toe radii (CAD-445), is lines and arcs:
+    // the authored plane sweep keeps each arc as an exact cylinder trimmed
+    // by the mitre plane (an ellipse arc), so the cut face stays planar.
+    if !straight && !is_rounded_rectangle(&member.section) && member.section.standard.is_none() {
         return Err(error(
             Some(connection),
             "Rust weldment miters require a straight-sided section",

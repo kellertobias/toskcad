@@ -12,8 +12,9 @@ use crate::{
 };
 use multicad_core::{
     materials::{
-        ProfileShape, StockKind, corner_radius_problem, format_mm, inner_corner_radius,
-        profile_description, web_problem,
+        ProfileShape, SectionSeries, StockKind, TableSize, corner_radius_problem, format_mm,
+        inner_corner_radius, profile_description, series_for, series_sizes, standard_size_problem,
+        table_size, web_problem,
     },
     model::{ProfileSection, resolve_sketch_section, sample_section_loop},
 };
@@ -24,6 +25,8 @@ pub(crate) const DIAMETER: Key = "stock.diameter";
 pub(crate) const WALL: Key = "stock.wall";
 pub(crate) const RADIUS: Key = "stock.corner_radius";
 pub(crate) const WEB: Key = "stock.web";
+pub(crate) const ROOT: Key = "stock.root_radius";
+pub(crate) const TOE: Key = "stock.toe_radius";
 
 /// Shape families in picker order, with their accessible label and the
 /// plain-language types each covers.
@@ -86,6 +89,7 @@ pub(crate) fn section(spec: &StockKind) -> Option<ProfileSection> {
         section,
         corner_radius_mm,
         web_mm,
+        standard_size,
     } = spec
     else {
         return None;
@@ -94,6 +98,21 @@ pub(crate) fn section(spec: &StockKind) -> Option<ProfileSection> {
     if !positive(*width_mm) || !positive(*height_mm) {
         return None;
     }
+    // Radii and tapers only while the stock still is its table row.
+    let standard = standard_size.as_ref().and_then(|size| {
+        standard_size_problem(
+            *shape,
+            *width_mm,
+            *height_mm,
+            *wall_mm,
+            *web_mm,
+            *corner_radius_mm,
+            size,
+        )
+        .is_none()
+        .then(|| table_size(&size.designation))
+        .flatten()
+    });
     let custom = match (shape, section) {
         (ProfileShape::Sketch, Some(section)) => {
             Some(resolve_sketch_section(&section.sketch).ok()?)
@@ -131,7 +150,13 @@ pub(crate) fn section(spec: &StockKind) -> Option<ProfileSection> {
         custom,
         corner_radius_mm,
         web_mm,
+        standard,
     })
+}
+
+/// The table row a profile was picked as, while it still matches it.
+pub(crate) fn standard_row(spec: &StockKind) -> Option<&'static TableSize> {
+    section(spec)?.standard
 }
 
 /// A representative section of a family, for the type picker.
@@ -165,6 +190,7 @@ pub(crate) fn sample(shape: ProfileShape, hollow: bool) -> ProfileSection {
         custom: None,
         corner_radius_mm: r,
         web_mm: web,
+        standard: None,
     }
 }
 
@@ -233,7 +259,13 @@ pub(crate) fn keys(spec: &StockKind) -> Vec<Key> {
         ProfileShape::Round => vec![DIAMETER],
         ProfileShape::Angle => vec![WIDTH, HEIGHT, WALL],
         ProfileShape::Channel | ProfileShape::Tee | ProfileShape::Beam => {
-            vec![WIDTH, HEIGHT, WALL, WEB]
+            match standard_row(spec) {
+                Some(row) if row.toe_radius_mm.is_some() => {
+                    vec![WIDTH, HEIGHT, WALL, WEB, ROOT, TOE]
+                }
+                Some(_) => vec![WIDTH, HEIGHT, WALL, WEB, ROOT],
+                None => vec![WIDTH, HEIGHT, WALL, WEB],
+            }
         }
         ProfileShape::ItemLine8_40x40 | ProfileShape::Sketch => vec![],
     }
@@ -317,6 +349,35 @@ pub(crate) fn diagram(spec: &StockKind) -> Diagram {
             "Corner radius",
         );
     }
+    if let Some(row) = section.standard {
+        // Leaders touch the upper root fillet and the upper flange toe,
+        // at the middle of each arc.
+        let (tw, tf) = (row.web_mm as f32, row.flange_mm as f32);
+        let r = row.root_radius_mm as f32;
+        let c = std::f32::consts::FRAC_1_SQRT_2;
+        let web_face = if *shape == ProfileShape::Channel {
+            tw
+        } else {
+            (w + tw) / 2.
+        };
+        let root = [web_face + r - r * c, h - tf - r + r * c];
+        d = d.leader(
+            ROOT,
+            root,
+            [w + 0.3 * s, h * 0.55],
+            Notation::Radius,
+            "Root radius",
+        );
+        if keys.contains(&TOE) {
+            d = d.leader(
+                TOE,
+                [w, h - tf * 0.6],
+                [w + 0.3 * s, h + 0.2 * s],
+                Notation::Radius,
+                "Toe radius",
+            );
+        }
+    }
     if *shape == ProfileShape::ItemLine8_40x40 {
         d = d.note([w / 2., -0.2 * s], "40 × 40 mm · four 8 mm slots");
     }
@@ -342,6 +403,15 @@ pub(crate) fn callout_value(spec: &StockKind, key: Key) -> String {
         WALL => wall_mm.map_or("?".into(), |t| format!("{} mm", format_mm(t))),
         RADIUS => corner_radius_mm.map_or("sharp".into(), |r| format!("{} mm", format_mm(r))),
         WEB => web_mm.map_or("?".into(), |t| format!("{} mm", format_mm(t))),
+        ROOT | TOE => {
+            let row = standard_row(spec);
+            let r = if key == ROOT {
+                row.map(|row| row.root_radius_mm)
+            } else {
+                row.and_then(|row| row.toe_radius_mm)
+            };
+            r.map_or("?".into(), |r| format!("{} mm", format_mm(r)))
+        }
         _ => "?".into(),
     }
 }
@@ -449,6 +519,121 @@ pub(crate) fn type_picker(ui: &mut egui::Ui, spec: &StockKind, shape: &mut Profi
             });
     });
     *shape != before
+}
+
+/// The standard size choice of a channel or I/H section: a Series dropdown
+/// ("Custom size" or a table series) and, for a series, a Size dropdown of
+/// its sizes. Picking a series takes its size nearest the current depth;
+/// picking a size replaces every dimension and the designation with the
+/// table row's, keeping the bar length; "Custom size" keeps the dimensions
+/// as sharp parametric ones. Returns whether the size changed.
+pub(crate) fn size_picker(ui: &mut egui::Ui, spec: &mut StockKind) -> bool {
+    let StockKind::Profile {
+        shape,
+        length_mm,
+        height_mm,
+        ..
+    } = spec
+    else {
+        return false;
+    };
+    let (shape, length_mm, height_mm) = (*shape, *length_mm, *height_mm);
+    if series_for(shape).next().is_none() {
+        return false;
+    }
+    let current = standard_row(spec);
+    let series_text =
+        |series: SectionSeries| format!("{} ({})", series.plain_name(), series.code());
+    let width = (ui.available_width() - 8.).clamp(80., 260.);
+    let mut picked: Option<Option<&'static TableSize>> = None;
+    let series_label = ui.label("Series");
+    egui::ComboBox::from_id_salt("profile-standard-series")
+        .selected_text(current.map_or("Custom size".into(), |row| series_text(row.series)))
+        .width(width)
+        .height(f32::INFINITY)
+        .show_ui(ui, |ui| {
+            ui.set_min_width(240.);
+            if ui
+                .selectable_label(current.is_none(), "Custom size")
+                .on_hover_text("Enter your own dimensions; corners stay sharp")
+                .clicked()
+            {
+                picked = Some(None);
+            }
+            for series in series_for(shape) {
+                if ui
+                    .selectable_label(
+                        current.is_some_and(|row| row.series == series),
+                        series_text(series),
+                    )
+                    .on_hover_text("Standard EN 10365 sizes with their root radii")
+                    .clicked()
+                {
+                    // The size of the series nearest the current depth.
+                    picked = Some(series_sizes(series).min_by(|a, b| {
+                        (a.height_mm - height_mm)
+                            .abs()
+                            .total_cmp(&(b.height_mm - height_mm).abs())
+                    }));
+                }
+            }
+        })
+        .response
+        .labelled_by(series_label.id);
+    if let Some(row) = current {
+        let size_label = ui.label("Size");
+        egui::ComboBox::from_id_salt("profile-standard-size")
+            .selected_text(row.designation)
+            .width(width)
+            // Every size of the series stays in view; the list never scrolls.
+            .height(f32::INFINITY)
+            .show_ui(ui, |ui| {
+                for size in series_sizes(row.series) {
+                    if ui
+                        .selectable_label(size.designation == row.designation, size.designation)
+                        .on_hover_text(
+                            profile_description(&size.specification(length_mm)).unwrap_or_default(),
+                        )
+                        .clicked()
+                    {
+                        picked = Some(Some(size));
+                    }
+                }
+            })
+            .response
+            .labelled_by(size_label.id);
+    }
+    let current = current.map(|row| row.designation);
+    match picked {
+        Some(Some(row)) if current != Some(row.designation) => {
+            *spec = row.specification(length_mm);
+            true
+        }
+        Some(None) if current.is_some() => {
+            if let StockKind::Profile { standard_size, .. } = spec {
+                *standard_size = None;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Where a standard size's dimensions come from, for the stock form.
+pub(crate) fn standard_note(row: &TableSize) -> String {
+    let mut text = format!(
+        "{} {} · dimensions from {}",
+        row.series.plain_name(),
+        row.designation,
+        row.source.name
+    );
+    if let Some(taper) = row.taper() {
+        text.push_str(&format!(
+            " · flanges taper {} %",
+            format_mm(taper.slope * 100.)
+        ));
+    }
+    text
 }
 
 /// The current field being edited, for the label highlight.

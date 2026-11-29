@@ -215,6 +215,7 @@ mod spline_cap_relief;
 mod spline_trim;
 mod split;
 mod split_explicit;
+mod standard_section_member;
 mod surface_structure;
 mod symbol_definition_gate;
 mod symbol_occurrence_cache;

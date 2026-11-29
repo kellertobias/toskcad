@@ -201,6 +201,57 @@ fn rounded_rect(min: [f64; 2], max: [f64; 2], radius: f64) -> SectionLoop {
     SectionLoop::Curved(edges)
 }
 
+/// A counterclockwise polygon whose vertex `i` is rounded by a circular
+/// fillet of `radii[i]` (0 keeps it sharp): a convex corner gets a
+/// counterclockwise arc, a concave one a clockwise arc, each tangent to both
+/// neighbouring edges. Callers keep the fillets within their edges.
+pub(crate) fn filleted_polygon(points: &[[f64; 2]], radii: &[f64]) -> SectionLoop {
+    let n = points.len();
+    let unit = |v: [f64; 2]| {
+        let l = v[0].portable_hypot(v[1]);
+        [v[0] / l, v[1] / l]
+    };
+    // Each corner: where it starts and ends, and its arc if rounded.
+    let corners: Vec<_> = (0..n)
+        .map(|i| {
+            let (a, p, b) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+            let r = radii[i];
+            if r <= 0. {
+                return (p, p, None);
+            }
+            let d1 = unit([a[0] - p[0], a[1] - p[1]]);
+            let d2 = unit([b[0] - p[0], b[1] - p[1]]);
+            let cos = d1[0] * d2[0] + d1[1] * d2[1];
+            // Tangent distance r / tan(φ/2) and centre distance r / sin(φ/2).
+            let tangent = r * ((1. + cos) / (1. - cos)).sqrt();
+            let centre = r / ((1. - cos) / 2.).sqrt();
+            let bisector = unit([d1[0] + d2[0], d1[1] + d2[1]]);
+            let t1 = [p[0] + d1[0] * tangent, p[1] + d1[1] * tangent];
+            let t2 = [p[0] + d2[0] * tangent, p[1] + d2[1] * tangent];
+            let center = [p[0] + bisector[0] * centre, p[1] + bisector[1] * centre];
+            let turn = (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]);
+            (t1, t2, Some((center, turn < 0.)))
+        })
+        .collect();
+    let mut edges = vec![];
+    for i in 0..n {
+        let (start, end, arc) = corners[i];
+        if let Some((center, clockwise)) = arc {
+            edges.push(SectionEdge::Arc {
+                center,
+                a: start,
+                b: end,
+                clockwise,
+            });
+        }
+        let next = corners[(i + 1) % n].0;
+        if (next[0] - end[0]).abs() + (next[1] - end[1]).abs() > 1e-12 {
+            edges.push(SectionEdge::Line { a: end, b: next });
+        }
+    }
+    SectionLoop::Curved(edges)
+}
+
 fn item_line_8_area() -> f64 {
     let r = ITEM_LINE_8_CORNER_RADIUS_MM;
     let core = ITEM_LINE_8_CORE_DIAMETER_MM / 2.;
@@ -235,6 +286,10 @@ pub struct ProfileSection {
     /// Web thickness of a channel, T or I/H section (`wall_mm` is then the
     /// flange thickness); none for every other shape.
     pub web_mm: Option<f64>,
+    /// The standard table row of a channel or I/H section picked as a
+    /// standard size (CAD-445): its root radii, toe radii and flange taper
+    /// shape the exact section. None for a parametric, sharp section.
+    pub standard: Option<&'static crate::materials::TableSize>,
 }
 impl ProfileSection {
     pub fn from_stock(stock: &Stock) -> Result<Self, DocumentError> {
@@ -248,6 +303,7 @@ impl ProfileSection {
             section,
             corner_radius_mm,
             web_mm,
+            standard_size,
         } = &stock.specification
         else {
             return Err(invalid("Members need profile stock"));
@@ -271,6 +327,10 @@ impl ProfileSection {
             custom,
             corner_radius_mm: corner_radius_mm.filter(|_| *shape == ProfileShape::Rectangular),
             web_mm: web_mm.filter(|_| shape.has_web()),
+            standard: standard_size
+                .as_ref()
+                .and_then(|size| crate::materials::table_size(&size.designation))
+                .filter(|row| row.series.shape() == *shape),
         })
     }
     pub fn is_sketch(&self) -> bool {
@@ -307,6 +367,9 @@ impl ProfileSection {
     fn open_section_outline(&self) -> Vec<[f64; 2]> {
         let (w, h) = (self.width_mm, self.height_mm);
         let (tf, tw) = (self.wall_mm.unwrap_or(0.), self.web_mm.unwrap_or(0.));
+        self.open_section_outline_of(w, h, tf, tw)
+    }
+    fn open_section_outline_of(&self, w: f64, h: f64, tf: f64, tw: f64) -> Vec<[f64; 2]> {
         let (a, b) = ((w - tw) / 2., (w + tw) / 2.);
         match self.shape {
             // Web on the −x side, flanges reaching toward +x.
@@ -347,6 +410,36 @@ impl ProfileSection {
             ],
         }
     }
+    /// The exact outline of a standard-size channel or I/H section: the
+    /// sharp outline with its root radii, and for a tapered-flange channel
+    /// the sloped inner flange faces and toe radii.
+    fn standard_outline(&self, row: &crate::materials::TableSize) -> SectionLoop {
+        let (w, h, tw, tf) = (row.width_mm, row.height_mm, row.web_mm, row.flange_mm);
+        let (r, r2) = (row.root_radius_mm, row.toe_radius_mm.unwrap_or(0.));
+        if self.shape == ProfileShape::Channel {
+            // Inner flange face: thickness tf at `from_toe_mm` from the toe,
+            // growing toward the web by `slope` per millimetre.
+            let t = |x: f64| {
+                row.taper()
+                    .map_or(tf, |taper| tf + taper.slope * (w - taper.from_toe_mm - x))
+            };
+            return filleted_polygon(
+                &[
+                    [0., 0.],
+                    [w, 0.],
+                    [w, t(w)],
+                    [tw, t(tw)],
+                    [tw, h - t(tw)],
+                    [w, h - t(w)],
+                    [w, h],
+                    [0., h],
+                ],
+                &[0., 0., r2, r, r, r2, 0., 0.],
+            );
+        }
+        let radii = [0., 0., 0., r, r, 0., 0., 0., 0., r, r, 0.];
+        filleted_polygon(&self.open_section_outline_of(w, h, tf, tw), &radii)
+    }
     /// The outside boundary, grown outward by `grow_mm` (0 for the section
     /// itself; a positive value for a clearance envelope).
     pub fn outer(&self, grow_mm: f64) -> SectionLoop {
@@ -384,7 +477,10 @@ impl ProfileSection {
             }
             ProfileShape::ItemLine8_40x40 if g == 0. => SectionLoop::Curved(item_line_8_outer()),
             ProfileShape::Channel | ProfileShape::Tee | ProfileShape::Beam if g == 0. => {
-                SectionLoop::Polygon(self.open_section_outline())
+                match self.standard {
+                    Some(row) => self.standard_outline(row),
+                    None => SectionLoop::Polygon(self.open_section_outline()),
+                }
             }
             // A conservative outside cover. Copes against these sections
             // are refused, so this never shapes a cut.
@@ -468,6 +564,10 @@ impl ProfileSection {
         if let Some(custom) = &self.custom {
             return custom.area_mm2;
         }
+        if let Some(row) = self.standard {
+            // Exact: the filleted (and for UPN tapered) outline, integrated.
+            return super::section_loop_moments(&self.standard_outline(row))[0];
+        }
         let (w, h) = (self.width_mm, self.height_mm);
         // A rounded corner removes (4 − π)·r² from its rectangle.
         let corners = |r: Option<f64>| (4. - std::f64::consts::PI) * r.map_or(0., |r| r * r);
@@ -511,7 +611,7 @@ impl ProfileSection {
         if let Some(custom) = &self.custom {
             return super::sketch_section::sampled(&custom.outer);
         }
-        if self.corner_radius_mm.is_some() {
+        if self.corner_radius_mm.is_some() || self.standard.is_some() {
             // Rounded corners are sampled at most 1° apart, so perimeters
             // and extents measured on these points include the arcs.
             return super::sketch_section::sampled(&self.outer(0.));
@@ -902,6 +1002,7 @@ mod tests {
             custom: None,
             corner_radius_mm: None,
             web_mm: None,
+            standard: None,
         };
         near(
             s(ProfileShape::Rectangular, 40., 20., Some(2.)).area_mm2(),

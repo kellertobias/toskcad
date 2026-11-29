@@ -67,6 +67,7 @@ fn line_8_member_has_four_native_open_grooves_through_core_and_stable_datums() {
             section: None,
             corner_radius_mm: None,
             web_mm: None,
+            standard_size: None,
         },
     };
     let valid_stock = LibraryDefinition::Stock(stock.clone())

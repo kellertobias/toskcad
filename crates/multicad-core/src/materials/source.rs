@@ -124,6 +124,76 @@ pub enum ProfileShape {
     Beam,
 }
 
+/// A standard section size of profile stock (CAD-445): the EN 10365
+/// designation and the radii copied from its table row, so the stored stock
+/// states every dimension of its section.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StandardSize {
+    /// The table designation, e.g. "IPE 100".
+    pub designation: String,
+    /// r (r1): root radius between web and flange.
+    pub root_radius_mm: f64,
+    /// r2: toe radius of a tapered flange; none for parallel flanges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toe_radius_mm: Option<f64>,
+}
+impl StandardSize {
+    /// The size as stored for a table row.
+    pub fn of(size: &super::TableSize) -> Self {
+        Self {
+            designation: size.designation.into(),
+            root_radius_mm: size.root_radius_mm,
+            toe_radius_mm: size.toe_radius_mm,
+        }
+    }
+}
+/// Required by files with profile stock picked from a standard size table.
+pub const STANDARD_SECTION_PROFILE_CAPABILITY: &str = "materials.profile.standard_section.1";
+
+/// Why a standard size does not describe this profile, if it does not: the
+/// designation must name a table row of this shape, and the stored
+/// dimensions and radii must be that row's.
+#[allow(clippy::too_many_arguments)]
+pub fn standard_size_problem(
+    shape: ProfileShape,
+    width_mm: f64,
+    height_mm: f64,
+    flange_mm: Option<f64>,
+    web_mm: Option<f64>,
+    corner_radius_mm: Option<f64>,
+    size: &StandardSize,
+) -> Option<String> {
+    let Some(row) = super::table_size(&size.designation) else {
+        return Some(format!(
+            "\"{}\" is not a standard size; pick one from the IPE, HE A, HE B, UPE or UPN tables",
+            size.designation
+        ));
+    };
+    if row.series.shape() != shape {
+        return Some(format!(
+            "{} is {} section, not {}",
+            row.designation,
+            row.series.shape().open_section_name().unwrap_or("another"),
+            shape.open_section_name().unwrap_or("this shape")
+        ));
+    }
+    if size.designation != row.designation
+        || [width_mm, height_mm] != [row.width_mm, row.height_mm]
+        || flange_mm != Some(row.flange_mm)
+        || web_mm != Some(row.web_mm)
+        || size.root_radius_mm != row.root_radius_mm
+        || size.toe_radius_mm != row.toe_radius_mm
+        || corner_radius_mm.is_some()
+    {
+        return Some(format!(
+            "The stock dimensions differ from the {} table row; pick the size again or choose a custom size",
+            row.designation
+        ));
+    }
+    None
+}
+
 pub const SKETCH_PROFILE_CAPABILITY: &str = "materials.profile.sketch_section.1";
 
 /// The canonical, editable source of a sketch-based profile section. The
@@ -277,6 +347,11 @@ pub enum StockKind {
         /// `wall_mm` is the flange thickness; none for every other shape.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         web_mm: Option<f64>,
+        /// The standard table size a channel or I/H section was picked as
+        /// (CAD-445), with its radii; none for a parametric section. The
+        /// width, height and thicknesses then equal that table row.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        standard_size: Option<StandardSize>,
     },
     Print {
         process: String,
@@ -446,6 +521,8 @@ impl LibraryDefinition {
                             section,
                             corner_radius_mm,
                             web_mm,
+                            // Checked with its plain-language reason below.
+                            standard_size: _,
                         } => {
                             web_problem(*shape, *width_mm, *height_mm, *wall_mm, *web_mm).is_none()
                                 && corner_radius_mm.is_none_or(|r| {
@@ -524,6 +601,32 @@ impl LibraryDefinition {
             ..
         }) = self
             && let Some(problem) = web_problem(*shape, *width_mm, *height_mm, *wall_mm, *web_mm)
+        {
+            return Err(DocumentError::Invalid(problem));
+        }
+        if let Self::Stock(Stock {
+            specification:
+                StockKind::Profile {
+                    width_mm,
+                    height_mm,
+                    wall_mm,
+                    shape,
+                    web_mm,
+                    corner_radius_mm,
+                    standard_size: Some(size),
+                    ..
+                },
+            ..
+        }) = self
+            && let Some(problem) = standard_size_problem(
+                *shape,
+                *width_mm,
+                *height_mm,
+                *wall_mm,
+                *web_mm,
+                *corner_radius_mm,
+                size,
+            )
         {
             return Err(DocumentError::Invalid(problem));
         }
@@ -652,6 +755,14 @@ pub fn requires_open_section_profile(document: &Document) -> bool {
                 .and_then(serde_json::Value::as_str),
             Some("channel" | "tee" | "beam")
         )
+    })
+}
+/// Whether any stock, including stock inside symbol templates, was picked
+/// from a standard section size table.
+pub fn requires_standard_section_profile(document: &Document) -> bool {
+    any_stock_data(document, |data| {
+        data.pointer("/value/specification/standard_size")
+            .is_some_and(|v| !v.is_null())
     })
 }
 /// Whether the stored data of any stock definition, direct or in a symbol
