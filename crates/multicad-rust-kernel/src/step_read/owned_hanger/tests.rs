@@ -689,3 +689,37 @@ fn actual_trimmed_candidate_is_independently_decoded_from_literal_step_entities(
         ));
     }
 }
+#[test]
+fn mapped_placements_accept_only_finite_bounded_right_handed_orthonormal_frames() {
+    const I: [[f64; 3]; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    let origin = [12.5, -3., 1e7];
+    let placement = Placement::new(origin, I).unwrap();
+    assert_eq!(placement.origin_mm(), origin);
+    assert_eq!(placement.axes(), I);
+    // A rotation about z by one radian, stated with rounding, is rigid.
+    let (s, c) = (1_f64.portable_sin(), 1_f64.portable_cos());
+    let turned = [[c, s, 0.], [-s, c, 0.], [0., 0., 1.]];
+    assert_eq!(Placement::new([0.; 3], turned).unwrap().axes(), turned);
+    // Each condition that would change the local volume or leave the frame
+    // undefined is refused on its own.
+    let mut refused = Vec::new();
+    for x in [f64::NAN, f64::INFINITY] {
+        refused.push(([x, 0., 0.], I));
+        refused.push(([0.; 3], [[x, 0., 0.], I[1], I[2]]));
+    }
+    refused.push(([0., 0., -1.000_000_1e7], I));
+    refused.push(([0.; 3], [[1. + 1e-9, 0., 0.], I[1], I[2]]));
+    refused.push(([0.; 3], [I[0], [0., 1. + 1e-9, 0.], I[2]]));
+    refused.push(([0.; 3], [I[0], I[1], [0., 0., 1. + 1e-9]]));
+    let skew = [1e-6, (1. - 1e-12_f64).sqrt(), 0.];
+    refused.push(([0.; 3], [I[0], skew, I[2]]));
+    refused.push(([0.; 3], [I[0], I[1], [0., 0., -1.]]));
+    refused.push(([0.; 3], [I[1], I[0], I[2]]));
+    for (origin, axes) in refused {
+        assert_eq!(
+            Placement::new(origin, axes),
+            Err(Error::Unsupported),
+            "{origin:?} {axes:?}"
+        );
+    }
+}
