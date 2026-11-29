@@ -38,6 +38,7 @@ mod panel_grain;
 mod parameter_preflight;
 mod plants;
 mod profile_connections;
+mod raw_step_boundary;
 mod reference_repair;
 mod render;
 mod rounded_threads;

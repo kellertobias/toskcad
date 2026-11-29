@@ -36,6 +36,33 @@ pub enum StepVerificationMethod {
     AuthoredRetainedHexStock,
     RegeneratedRoundedBlindCanonical,
 }
+/// The retained provider's volume of the written file's own raw faces, with
+/// its error bound (measured quadrature convergence plus tolerance swept over
+/// the area). This is not a certified enclosure; decoded, healed and repaired
+/// member volumes stay in their own receipts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepRawBoundaryReceipt {
+    pub volume_mm3: f64,
+    pub volume_error_mm3: f64,
+    pub trim_edges_checked: usize,
+    pub trim_maximum_deviation_mm: f64,
+}
+/// Read back the actual written bytes' raw boundary, when the retained
+/// provider admits them; `None` reports nothing rather than a guess.
+fn raw_boundary(input: &str, tolerance: f64) -> Option<StepRawBoundaryReceipt> {
+    let policy = multicad_kernel::GeometryPolicy {
+        linear_tolerance_mm: tolerance,
+        ..Default::default()
+    };
+    Solid::raw_step_boundary_volume_mm3(input, policy)
+        .ok()
+        .map(|raw| StepRawBoundaryReceipt {
+            volume_mm3: raw.volume_mm3,
+            volume_error_mm3: raw.error_mm3,
+            trim_edges_checked: raw.trim_edges_checked,
+            trim_maximum_deviation_mm: raw.trim_maximum_deviation_mm,
+        })
+}
 /// Independently decoded periodic material after the bounded source repair.
 /// Volume belongs to that material, not the exact occupied raw STEP surfaces.
 /// Chart derivatives and staged resource counts retain their separate units.
@@ -227,6 +254,10 @@ pub struct StepVerificationReceipt {
     pub document_ownership: Option<StepDocumentOwnershipReceipt>,
     pub method: StepVerificationMethod,
     pub decoded_volume_mm3: Option<f64>,
+    /// The written file's own raw boundary read by the retained provider.
+    /// A scalar report beside, never instead of, decoded or healed mass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_boundary: Option<StepRawBoundaryReceipt>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retained_members: Vec<StepRetainedMemberReceipt>,
     /// Separate existing decoded scalar contracts; never treated as exact
@@ -260,6 +291,7 @@ impl StepVerificationReceipt {
             document_ownership: None,
             method: StepVerificationMethod::DecodedBoundary,
             decoded_volume_mm3: Some(volume),
+            raw_boundary: None,
             retained_members: vec![],
             decoded_scalar_members: vec![],
             source_correspondence: vec![],
@@ -808,6 +840,7 @@ fn verify_actual_head_step(
             document_ownership: None,
             method: StepVerificationMethod::ActualMappedHeadReference,
             decoded_volume_mm3: None,
+            raw_boundary: None,
             retained_members: vec![],
             decoded_scalar_members: vec![],
             source_correspondence: vec![],
@@ -922,6 +955,13 @@ fn verify_partitioned_step(
                 StepVerificationMethod::MixedMemberBoundary
             },
             decoded_volume_mm3: None,
+            // Repaired or healed members also report the written file's raw
+            // boundary; other members keep their existing receipts only.
+            raw_boundary: (!proof.periodic_members.is_empty()
+                || !proof.authored_phillips_members.is_empty()
+                || !proof.healed_members.is_empty())
+            .then(|| raw_boundary(&input, tolerance))
+            .flatten(),
             retained_members: proof
                 .members
                 .retained_members
@@ -1050,6 +1090,7 @@ fn verify_periodic_step(
             document_ownership: None,
             method: StepVerificationMethod::DecodedPeriodicRepair,
             decoded_volume_mm3: None,
+            raw_boundary: raw_boundary(&input, tolerance),
             retained_members: vec![],
             decoded_scalar_members: vec![],
             source_correspondence: vec![],
@@ -1116,6 +1157,7 @@ fn verify_degree11_step(
             document_ownership: None,
             method: StepVerificationMethod::DecodedDegree11Repair,
             decoded_volume_mm3: None,
+            raw_boundary: raw_boundary(&input, tolerance),
             retained_members: vec![],
             decoded_scalar_members: vec![],
             source_correspondence: vec![],
@@ -1221,6 +1263,7 @@ fn verify_retained_step(
             document_ownership: None,
             method: StepVerificationMethod::DecodedBoundaryEnclosure,
             decoded_volume_mm3: None,
+            raw_boundary: None,
             retained_members: proof
                 .retained_members
                 .into_iter()
@@ -1309,6 +1352,7 @@ fn verify_source_known_step(
             document_ownership: None,
             method: StepVerificationMethod::SourceKnownBoundary,
             decoded_volume_mm3: None,
+            raw_boundary: None,
             retained_members: vec![],
             decoded_scalar_members: vec![],
             source_correspondence: vec![],
@@ -1389,6 +1433,7 @@ fn verify_rounded_blind_canonical_step(
             document_ownership: None,
             method: StepVerificationMethod::RegeneratedRoundedBlindCanonical,
             decoded_volume_mm3: None,
+            raw_boundary: None,
             retained_members: vec![],
             decoded_scalar_members: vec![],
             source_correspondence: vec![],
