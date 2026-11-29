@@ -531,11 +531,33 @@ mod tests {
         let mut backend = Backend::with_cache_and_backend(None, GeometryBackend::Rust);
         let start = Instant::now();
         let evaluation = preview(&mut backend, &session, page.id);
-        eprintln!(
-            "Cold apartment {} backend preview: {:.3?}",
-            page.number,
-            start.elapsed()
-        );
+        let cold = start.elapsed();
+        eprintln!("Cold apartment {} backend preview: {cold:.3?}", page.number);
+        // CAD-317: the cold AP-101 preview took 18.5 s; the shipped Rust kernel
+        // previews it within five seconds in an optimized build.
+        if !cfg!(debug_assertions) {
+            assert!(cold < Duration::from_secs(5), "{cold:?}");
+        }
+        // The preview compiles only the drawn sources; that scoped result must
+        // equal full evaluation in every vector and dimension.
+        let roots = multicad_model::drawing_preview_sources(document, page.id).unwrap();
+        let scoped = Compiler {
+            omit_display: true,
+            ..Default::default()
+        }
+        .compile_sources_with_backend(
+            document,
+            session.revision(),
+            &roots,
+            GeometryBackend::Rust,
+            None,
+        )
+        .unwrap();
+        let scoped_page = scoped
+            .drawing_page_preview(document, session.revision(), &Default::default(), page.id)
+            .unwrap();
+        assert_eq!(scoped_page.views, evaluation.views);
+        assert_eq!(scoped_page.annotations, evaluation.annotations);
         assert_eq!(evaluation.annotations.len(), 8);
         assert!(
             evaluation.annotations.values().all(|annotation| matches!(
@@ -683,6 +705,11 @@ mod tests {
         let started = Instant::now();
         let result = preview(&mut backend, &session, page.id);
         let elapsed = started.elapsed();
+        // CAD-317: the expanded 22 m plan also previews within five seconds in
+        // an optimized build.
+        if !cfg!(debug_assertions) {
+            assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+        }
         assert!(
             matches!(&result.views[&page.views[0].id], drawings::ViewEvaluation::Ready { vectors, .. } if !vectors.is_empty())
         );
