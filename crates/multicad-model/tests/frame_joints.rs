@@ -1103,3 +1103,153 @@ fn tab_and_slot_on_other_sections_or_an_l_corner_is_refused_with_the_reason() {
     assert!(message.contains("side walls"), "{message}");
     assert_eq!(s.document(), &before);
 }
+
+/// CAD-453: a frame butt at a non-right angle ends on the receiving face
+/// plane, not square at that plane's station along the axis.
+#[test]
+fn an_angled_frame_butt_ends_exactly_on_the_receiving_face_plane() {
+    for theta in [60f64, 75.] {
+        let (mut s, st) = session();
+        let (sin, cos) = (
+            theta.to_radians().portable_sin(),
+            theta.to_radians().portable_cos(),
+        );
+        // "Long" along +x; "Short" leaves the corner at `theta` from it and
+        // runs on. Long butts onto Short's face toward it: outward normal
+        // n = (sin θ, −cos θ, 0), the plane n · q = 20.
+        let mut definition = FrameDefinition::new(FramePlane::xy());
+        let node = point(&mut definition, 0., 0.);
+        let x = point(&mut definition, 500., 0.);
+        let y = point(&mut definition, 500. * cos, 500. * sin);
+        let long = definition.add_member(node, x);
+        let short = definition.add_member(node, y);
+        definition.set_joint(JointOverride {
+            node,
+            kind: Some(ConnectionKind::Butt),
+            ..Default::default()
+        });
+        let c = Corner {
+            frame: EntityId::new(),
+            definition,
+            node,
+            long,
+            short,
+        };
+        build(&mut s, &c, [st.shs, st.shs], false).unwrap();
+        let m = compile(&s);
+        let list = m.member_cut_list(s.document()).unwrap();
+        let area = 1600. - 36. * 36.;
+
+        let long = record(&list, "Long");
+        assert!(long.issues.is_empty(), "{:?}", long.issues);
+        assert!(long.ends[0].terminates);
+        assert_eq!(long.ends[0].kind, Some(ConnectionKind::Butt));
+        // The plane crosses Long's axis at x = 20 / sin θ. The cut is linear
+        // across the symmetric section, so the volume is the area times the
+        // axis length from there to the square far end at x = 500.
+        rel(long.volume_mm3, area * (500. - 20. / sin));
+        let solid = m.solid(m.snapshot().bodies[&long.part]).unwrap();
+        let bounds = solid.bounds().unwrap();
+        // The nearest corner (y = −20) reaches x = 20 tan(θ/2).
+        let reach = 20. * (theta / 2.).to_radians().portable_tan();
+        near(bounds.min[0], reach);
+        near(bounds.max[0], 500.);
+        // The cut list carries that long-point length and the cut angle.
+        near(long.length_mm, 500. - reach);
+        near(long.span_mm[0], reach);
+        near(long.ends[0].angle_deg, 90. - theta);
+        assert!(long.ends[0].long_point.is_some());
+        // One end face on n · q = 20, facing −n, with the section area over
+        // the cosine between n and the axis, sin θ.
+        let faces = solid.faces().unwrap();
+        let end: Vec<_> = faces
+            .iter()
+            .filter(|f| {
+                f.plane.is_some_and(|(o, n)| {
+                    (o[0] * sin - o[1] * cos - 20.).abs() <= 1e-9
+                        && (n[0] + sin).abs() <= 1e-9
+                        && (n[1] - cos).abs() <= 1e-9
+                        && n[2].abs() <= 1e-9
+                })
+            })
+            .collect();
+        assert_eq!(end.len(), 1, "{faces:?}");
+        rel(end[0].area_mm2, area / sin);
+
+        // Short runs on, cut square to cover Long's far side, 20 sin θ
+        // behind the node along its axis.
+        let short = record(&list, "Short");
+        assert!(short.issues.is_empty(), "{:?}", short.issues);
+        assert!(!short.ends[0].terminates);
+        near(short.span_mm[0], -20. * sin);
+        rel(short.volume_mm3, area * (500. + 20. * sin));
+        // The two members share no material.
+        let common = solid
+            .boolean(
+                m.solid(m.snapshot().bodies[&short.part]).unwrap(),
+                multicad_kernel::BooleanOperation::Intersect,
+                Default::default(),
+            )
+            .unwrap();
+        assert!(
+            common.map_or(0., |c| c.volume_mm3().unwrap()) < 1e-6,
+            "the members overlap"
+        );
+    }
+}
+
+/// CAD-453: a round tube butted onto a flat face at an angle ends on that
+/// plane in an exact ellipse.
+#[test]
+fn an_angled_frame_butt_of_a_round_tube_ends_on_the_receiving_face_plane() {
+    let theta = 60f64;
+    let (mut s, st) = session();
+    let (sin, cos) = (
+        theta.to_radians().portable_sin(),
+        theta.to_radians().portable_cos(),
+    );
+    let mut definition = FrameDefinition::new(FramePlane::xy());
+    let node = point(&mut definition, 0., 0.);
+    let x = point(&mut definition, 500., 0.);
+    let y = point(&mut definition, 500. * cos, 500. * sin);
+    let long = definition.add_member(node, x);
+    let short = definition.add_member(node, y);
+    definition.set_joint(JointOverride {
+        node,
+        kind: Some(ConnectionKind::Butt),
+        through: Some(short),
+        ..Default::default()
+    });
+    let c = Corner {
+        frame: EntityId::new(),
+        definition,
+        node,
+        long,
+        short,
+    };
+    build(&mut s, &c, [st.chs, st.shs], false).unwrap();
+    let m = compile(&s);
+    let list = m.member_cut_list(s.document()).unwrap();
+    let long = record(&list, "Long");
+    assert!(long.issues.is_empty(), "{:?}", long.issues);
+    assert!(long.ends[0].terminates);
+    let area = std::f64::consts::PI * (21.2f64.powi(2) - 18.2f64.powi(2));
+    rel(long.volume_mm3, area * (500. - 20. / sin));
+    let solid = m.solid(m.snapshot().bodies[&long.part]).unwrap();
+    let faces = solid.faces().unwrap();
+    let end: Vec<_> = faces
+        .iter()
+        .filter(|f| {
+            f.plane.is_some_and(|(o, n)| {
+                (o[0] * sin - o[1] * cos - 20.).abs() <= 1e-9
+                    && (n[0] + sin).abs() <= 1e-9
+                    && (n[1] - cos).abs() <= 1e-9
+                    && n[2].abs() <= 1e-9
+            })
+        })
+        .collect();
+    assert_eq!(end.len(), 1, "{faces:?}");
+    rel(end[0].area_mm2, area / sin);
+    let short = record(&list, "Short");
+    rel(short.volume_mm3, (1600. - 36. * 36.) * (500. + 21.2));
+}
