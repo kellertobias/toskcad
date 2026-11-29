@@ -305,6 +305,21 @@ fn step_preview(ui: &mut egui::Ui, file: &StepFile) {
                 ui.small(format!("… and {} more", file.solids.len() - ROWS));
             }
         });
+    if !file.surfaces.is_empty() {
+        // Open sheets become surface bodies beside the Parts, not Parts.
+        ui.strong(format!("Surfaces ({})", file.surfaces.len()));
+        for (i, (_, sig)) in file.surfaces.iter().enumerate().take(ROWS) {
+            ui.small(format!(
+                "{}. surface · {:.3} mm² · {} · no volume",
+                i + 1,
+                sig.area_mm2,
+                size(sig.min, sig.max)
+            ));
+        }
+        if file.surfaces.len() > ROWS {
+            ui.small(format!("… and {} more", file.surfaces.len() - ROWS));
+        }
+    }
 }
 
 fn report(ui: &mut egui::Ui, report: &Report, file: &ReadFile) {
