@@ -182,9 +182,10 @@ impl Solid {
             Ok(verified) => verified,
             // Rational helical tensor trims are outside the generic pcurve
             // families. A single literal radial-graph tensor solid proves its
-            // own whole edge lifts, sewing and healed volume instead.
+            // own whole edge lifts; they admit its retained boundary, else
+            // its sewing and healed volume.
             Err(refusal) if refusal.kind == GeometryErrorKind::Unsupported => {
-                return match Self::import_healed_tensor_step(input, feature, policy)? {
+                return match Self::import_tensor_step(input, feature, policy)? {
                     Some(solid) => Ok(solid),
                     None => Err(refusal),
                 };

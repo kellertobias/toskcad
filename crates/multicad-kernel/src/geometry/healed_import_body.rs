@@ -2,12 +2,14 @@
 //!
 //! `step_read::owned_hanger` decodes the literal file (a product item or one
 //! declared rigid `MAPPED_ITEM`), recovers its exact pole grid, polar
-//! supports and whole finite edge lifts, heals the cap sewing and integrates
-//! the occupied material. That is the same independent proof the qualified
-//! hanger export runs on its own bytes before writing them; no source recipe,
-//! header or label is read. The admitted solid keeps the healed volume
-//! interval and a conservative radial envelope. Its boundary is not rebuilt,
-//! so meshes, faces, topology and re-export are typed refusals.
+//! supports and whole finite edge lifts. No source recipe, header or label is
+//! read. The lifts prove every stated PCURVE against its 3D curve, which is
+//! the trim receipt the generic retained B-rep provider needs: when that
+//! provider admits the file, the solid is its actual raw-file boundary with
+//! faces, meshes and re-export. Otherwise the reader heals the cap sewing and
+//! integrates the occupied material; that admitted solid keeps the healed
+//! volume interval and a conservative radial envelope, and its meshes, faces,
+//! topology and re-export are typed refusals.
 use super::*;
 use multicad_rust_kernel::step_read::owned_hanger as read;
 
@@ -89,27 +91,57 @@ impl Solid {
     }
 
     /// `Ok(None)` when the text is not a single literal trimmed-tensor
-    /// radial-graph solid; the caller then keeps its own refusal.
+    /// radial-graph solid; the caller then keeps its own refusal. The lifts
+    /// first seal the text's trim receipt for the retained raw-file
+    /// boundary; only when that provider refuses is the healed material
+    /// admitted.
+    pub(super) fn import_tensor_step(
+        input: &str,
+        feature: EntityId,
+        policy: GeometryPolicy,
+    ) -> Result<Option<Self>, GeometryError> {
+        let Some(decoded) = decode(input)? else {
+            return Ok(None);
+        };
+        let lifts = lifts(&decoded)?;
+        // A retained raw-file boundary outranks the healed envelope; its own
+        // closure, incidence and orientation checks still decide admission.
+        if let Ok(verified) = multicad_rust_kernel::step_read::brep::seal_tensor_lift_receipt(
+            input,
+            &decoded,
+            &lifts,
+            policy.linear_tolerance_mm,
+            None,
+        ) && let Ok(solid) = Self::import_rust_brep_validated(&verified, feature, policy)
+        {
+            return Ok(Some(solid));
+        }
+        Self::healed(&decoded, &lifts, feature, policy).map(Some)
+    }
+
+    /// The healed provider alone, without the retained boundary attempt.
+    #[cfg(test)]
     pub(super) fn import_healed_tensor_step(
         input: &str,
         feature: EntityId,
         policy: GeometryPolicy,
     ) -> Result<Option<Self>, GeometryError> {
-        let decoded = match read::decode(
-            input,
-            read::ReadOptions {
-                maximum_work: 128_000_000,
-                retained_budget_bytes: 64 * 1024 * 1024,
-            },
-            None,
-        ) {
-            Ok(decoded) => decoded,
-            Err(read::Error::Unsupported | read::Error::Invalid) => return Ok(None),
-            Err(cause) => return Err(failure("decode", cause)),
+        let Some(decoded) = decode(input)? else {
+            return Ok(None);
         };
-        let bytes = 64 * 1024 * 1024;
+        let lifts = lifts(&decoded)?;
+        Self::healed(&decoded, &lifts, feature, policy).map(Some)
+    }
+
+    fn healed(
+        decoded: &read::Decoded<'_>,
+        lifts: &read::SurfaceLifts<'_, '_>,
+        feature: EntityId,
+        policy: GeometryPolicy,
+    ) -> Result<Self, GeometryError> {
+        let bytes = BYTES;
         let grid = read::ExactPoleGrid::prepare(
-            &decoded,
+            decoded,
             read::GridOptions {
                 maximum_preparation_work: 224_000_000,
                 maximum_bytes: bytes,
@@ -126,19 +158,9 @@ impl Solid {
             None,
         )
         .map_err(|e| failure("polar supports", e))?;
-        let lifts = decoded
-            .surface_lifts(
-                read::LiftOptions {
-                    maximum_work: 160_000_000,
-                    maximum_bytes: bytes,
-                    ..read::LiftOptions::default()
-                },
-                None,
-            )
-            .map_err(|e| failure("edge lifts", e))?;
         let healed = read::HealedMaterial::prepare(
             &polar,
-            &lifts,
+            lifts,
             read::HealingOptions {
                 maximum_work: 64_000_000,
                 maximum_bytes: bytes,
@@ -205,7 +227,7 @@ impl Solid {
             }
         };
         frame.checked(policy)?;
-        Ok(Some(Self {
+        Ok(Self {
             body: SolidBody::HealedImport(
                 Rc::new(HealedImportBody {
                     feature,
@@ -220,6 +242,38 @@ impl Solid {
             provenance: vec![],
             rust_origins: vec![],
             retained_placement: None,
-        }))
+        })
     }
+}
+
+const BYTES: usize = 64 * 1024 * 1024;
+
+fn decode(input: &str) -> Result<Option<read::Decoded<'_>>, GeometryError> {
+    match read::decode(
+        input,
+        read::ReadOptions {
+            maximum_work: 128_000_000,
+            retained_budget_bytes: BYTES,
+        },
+        None,
+    ) {
+        Ok(decoded) => Ok(Some(decoded)),
+        Err(read::Error::Unsupported | read::Error::Invalid) => Ok(None),
+        Err(cause) => Err(failure("decode", cause)),
+    }
+}
+
+fn lifts<'d, 'i>(
+    decoded: &'d read::Decoded<'i>,
+) -> Result<read::SurfaceLifts<'d, 'i>, GeometryError> {
+    decoded
+        .surface_lifts(
+            read::LiftOptions {
+                maximum_work: 160_000_000,
+                maximum_bytes: BYTES,
+                ..read::LiftOptions::default()
+            },
+            None,
+        )
+        .map_err(|e| failure("edge lifts", e))
 }

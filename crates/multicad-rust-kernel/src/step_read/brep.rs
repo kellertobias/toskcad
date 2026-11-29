@@ -17,7 +17,8 @@ pub use assembly::{Assembly, Instance, MAX_DEPTH, Node, Occurrence, Placement};
 mod pcurve;
 pub use pcurve::{
     PcurveDisagreement, PcurveValidatedInput, PcurveValidationError, PcurveValidationReport,
-    validate_pcurve_input, validate_pcurves, validate_pcurves_with_interrupt,
+    seal_tensor_lift_receipt, validate_pcurve_input, validate_pcurves,
+    validate_pcurves_with_interrupt, validate_tensor_lift_input,
 };
 
 /// The largest number of solids read from one file.

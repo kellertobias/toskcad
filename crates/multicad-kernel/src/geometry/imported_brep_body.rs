@@ -24,6 +24,17 @@ pub use transverse_bore::{BoreStep, TransverseBoreTool};
 
 const OPERATION: &str = "imported boundary";
 
+/// The retained provider's volume of a file's own raw boundary.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RawStepBoundaryVolume {
+    pub volume_mm3: f64,
+    /// The provider's bound: measured quadrature convergence plus the
+    /// positional tolerance swept over the boundary area. Not a certificate.
+    pub error_mm3: f64,
+    pub trim_edges_checked: usize,
+    pub trim_maximum_deviation_mm: f64,
+}
+
 /// The most topology elements one retained solid may publish.
 const MAX_ELEMENTS: usize = 100_000;
 
@@ -175,6 +186,56 @@ impl Solid {
     ) -> Result<Self, GeometryError> {
         let verified = super::step_import::pcurve_validation::validate(input, policy)?;
         Self::import_rust_brep_validated(&verified, feature, policy)
+    }
+
+    /// Volume of the raw boundary that STEP text states for its single solid,
+    /// as the retained provider reads it, with that provider's error bound
+    /// (measured quadrature convergence plus tolerance swept over the area).
+    /// Trims are proved by the generic families or, for rational helical
+    /// tensors, by the literal reader's edge lifts. This is a scalar report of
+    /// the file's own faces; it is not a certified enclosure and it is
+    /// distinct from any decoded, healed or repaired material volume.
+    pub fn raw_step_boundary_volume_mm3(
+        input: &str,
+        policy: GeometryPolicy,
+    ) -> Result<RawStepBoundaryVolume, GeometryError> {
+        policy.validate()?;
+        let tolerance = policy.linear_tolerance_mm;
+        let verified = match super::step_import::pcurve_validation::validate(input, policy) {
+            Ok(verified) => verified,
+            Err(refusal) if refusal.kind == GeometryErrorKind::Unsupported => {
+                step_read::brep::validate_tensor_lift_input(input, tolerance, None)
+                    .map_err(|_| refusal)?
+            }
+            Err(refusal) => return Err(refusal),
+        };
+        let assembly =
+            step_read::brep::read_assembly_validated(&verified, None).map_err(failure)?;
+        // One placed use of one solid. Placements are rigid and orientation
+        // preserving, so the placed volume is the definition's own.
+        let occurrences = assembly.occurrences();
+        let [occurrence] = occurrences.as_slice() else {
+            return Err(error(
+                OPERATION,
+                GeometryErrorKind::Unsupported,
+                "Raw STEP boundary volume needs exactly one placed solid",
+            ));
+        };
+        let solid = &assembly.nodes[occurrence.node].solids[occurrence.solid];
+        let (volume_mm3, error_mm3) = (solid.volume_mm3(), solid.volume_error_mm3());
+        if !volume_mm3.is_finite() || volume_mm3 <= 0. || !error_mm3.is_finite() || error_mm3 < 0. {
+            return Err(error(
+                OPERATION,
+                GeometryErrorKind::InvalidResult,
+                "Raw STEP boundary has no finite positive volume",
+            ));
+        }
+        Ok(RawStepBoundaryVolume {
+            volume_mm3,
+            error_mm3,
+            trim_edges_checked: verified.report().edges_checked,
+            trim_maximum_deviation_mm: verified.report().certified_maximum_deviation_mm,
+        })
     }
 
     pub(super) fn import_rust_brep_validated(
