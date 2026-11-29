@@ -395,6 +395,15 @@ impl Surface {
         })
     }
 
+    /// The same sheet named for another source identity: its roles keep
+    /// their geometry and take `feature` as their source.
+    pub fn with_feature(&self, feature: EntityId) -> Self {
+        Self {
+            feature,
+            ..self.clone()
+        }
+    }
+
     /// True when both keep the same sheet.
     pub fn same_geometry(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.sheet, &other.sheet)

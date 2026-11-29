@@ -941,6 +941,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::MACHINING_KIND,
                     super::HARDWARE_PATTERN_KIND,
                     super::imports::STEP_SOURCE_KIND,
+                    super::imports::STEP_SURFACE_KIND,
                     super::PROCESS_KIND,
                     super::RENDER_SCENE_KIND,
                     super::CONNECTION_KIND,

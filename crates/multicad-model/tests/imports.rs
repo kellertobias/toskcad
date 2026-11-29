@@ -91,6 +91,8 @@ fn named_solids_match_by_name_when_their_geometry_changes() {
             brep: String::new(),
             missing: false,
         }],
+        surfaces: vec![],
+        surface_text: None,
     };
     let file = StepFile {
         file_name: "a.step".into(),
@@ -98,6 +100,8 @@ fn named_solids_match_by_name_when_their_geometry_changes() {
         content: multicad_core::project_file::ContentHash::of(b"b"),
         encoding: StepEncoding::OpenCascadeBrep,
         solids: vec![("Lid".into(), String::new(), sig(12.))],
+        surfaces: vec![],
+        surface_text: None,
     };
     let plan = plan_step_update(&source, &file);
     assert_eq!(plan.matched, vec![("solid-1".to_string(), 0, true)]);

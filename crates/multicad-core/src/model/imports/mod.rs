@@ -8,6 +8,11 @@
 //! Parts of everything that still matches.
 pub mod compact;
 pub mod kicad;
+mod surfaces;
+pub use surfaces::{
+    ImportedSurface, RUST_STEP_SURFACE_SOURCE_CAPABILITY, STEP_SURFACE_CAPABILITY,
+    STEP_SURFACE_KIND, StepSurfaceDefinition, SurfaceSignature, read_step_surface, step_surfaces,
+};
 
 use super::{
     BodyOutput, CreatedBody, ModelPrepared,
@@ -114,6 +119,15 @@ pub struct StepSource {
     #[serde(default, skip_serializing_if = "StepEncoding::is_native")]
     pub encoding: StepEncoding,
     pub solids: Vec<ImportedSolid>,
+    /// Open sheets of the file's surface models, each its own surface
+    /// body. Their geometry is the stored Rust STEP text: the solid's text,
+    /// or [`Self::surface_text`] when the file holds no solid.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub surfaces: Vec<ImportedSurface>,
+    /// The stored STEP text of a file holding surfaces and no solid, in the
+    /// source's encoding. Absent whenever a solid stores the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_text: Option<String>,
 }
 /// A STEP file with verified embedded geometry, before it enters a document.
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +138,11 @@ pub struct StepFile {
     pub encoding: StepEncoding,
     /// (name, embedded geometry text, signature) per solid.
     pub solids: Vec<(String, String, SolidSignature)>,
+    /// (name, signature) per open sheet, in file order. Sheets read their
+    /// geometry from the solid's text, or from `surface_text`.
+    pub surfaces: Vec<(String, SurfaceSignature)>,
+    /// The stored text when the file holds sheets and no solid.
+    pub surface_text: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -202,12 +221,16 @@ fn finite(v: f64) -> bool {
 
 impl StepSource {
     pub fn validate(&self) -> Result<(), DocumentError> {
-        if self.solids.is_empty() || self.solids.len() > MAX_STEP_SOLIDS {
+        if self.solids.len() > MAX_STEP_SOLIDS
+            || (self.solids.is_empty() && self.surfaces.is_empty())
+        {
             return Err(invalid(format!(
-                "A STEP import needs 1–{MAX_STEP_SOLIDS} solids"
+                "A STEP import needs 1–{MAX_STEP_SOLIDS} solids or surfaces"
             )));
         }
-        let bytes: usize = self.solids.iter().map(|s| s.brep.len()).sum();
+        self.validate_surfaces()?;
+        let bytes: usize =
+            self.solids.iter().map(|s| s.brep.len()).sum::<usize>() + self.surface_bytes();
         if bytes > MAX_STEP_BREP_BYTES {
             return Err(invalid(format!(
                 "The STEP geometry is {:.1} MiB; imports are limited to {} MiB per file",
@@ -258,7 +281,7 @@ impl StepSource {
     fn entity_data(&self) -> Result<EntityData, DocumentError> {
         self.validate()?;
         let mut definition = definition(STEP_SOURCE_KIND, self)?;
-        definition.schema_version = self.encoding.schema_version();
+        definition.schema_version = self.schema_version();
         Ok(EntityData::Extension {
             definition,
             inputs: vec![],
@@ -323,13 +346,13 @@ pub fn components(document: &Document) -> impl Iterator<Item = &Entity> {
 pub fn read_step_source(document: &Document, id: EntityId) -> Result<StepSource, DocumentError> {
     match document.get(id).map(|e| &e.data) {
         Some(EntityData::Extension { definition, .. }) => {
-            if definition.type_id != STEP_SOURCE_KIND || !matches!(definition.schema_version, 1..=3)
+            if definition.type_id != STEP_SOURCE_KIND || !matches!(definition.schema_version, 1..=4)
             {
                 return Err(invalid("Expected a supported STEP source schema"));
             }
             let value: StepSource = serde_json::from_value(definition.data.clone())
                 .map_err(|e| invalid(e.to_string()))?;
-            if value.encoding.schema_version() != definition.schema_version {
+            if value.schema_version() != definition.schema_version {
                 return Err(invalid("STEP source encoding does not match its schema"));
             }
             value.validate()?;
@@ -371,6 +394,9 @@ pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError
     }
     for e in step_bodies(document) {
         read_step_body(document, e.id)?;
+    }
+    for e in step_surfaces(document) {
+        read_step_surface(document, e.id)?;
     }
     for e in boards(document) {
         read_board(document, e.id)?;
@@ -416,6 +442,14 @@ fn new_output() -> CreatedBody {
         body: EntityId::new(),
     }
 }
+fn surface_name(file: &str, name: &str, index: usize) -> String {
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    if name.trim().is_empty() {
+        format!("{stem} surface {}", index + 1)
+    } else {
+        format!("{stem} {name}")
+    }
+}
 fn solid_name(file: &str, name: &str, index: usize) -> String {
     let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
     if name.trim().is_empty() {
@@ -429,6 +463,9 @@ fn solid_name(file: &str, name: &str, index: usize) -> String {
 pub struct StepImportPrepared {
     pub source: EntityId,
     pub model: ModelPrepared,
+    /// The surface bodies of the source after this transaction, created or
+    /// kept: reference bodies, not Parts.
+    pub surfaces: Vec<EntityId>,
 }
 fn step_source(file: &StepFile, ids: impl Iterator<Item = String>) -> StepSource {
     StepSource {
@@ -436,6 +473,19 @@ fn step_source(file: &StepFile, ids: impl Iterator<Item = String>) -> StepSource
         path: file.path.clone(),
         content: file.content,
         encoding: file.encoding,
+        surfaces: file
+            .surfaces
+            .iter()
+            .enumerate()
+            .map(|(i, (name, signature))| ImportedSurface {
+                id: format!("surface-{}", i + 1),
+                name: name.clone(),
+                signature: *signature,
+                missing: false,
+                retained_text: None,
+            })
+            .collect(),
+        surface_text: file.surface_text.clone(),
         solids: file
             .solids
             .iter()
@@ -481,6 +531,16 @@ pub fn prepare_step_import(
         )?;
         outputs.push(output);
     }
+    let mut surfaces = vec![];
+    for (i, surface) in source.surfaces.iter().enumerate() {
+        let entity = StepSurfaceDefinition {
+            source: id,
+            surface: surface.id.clone(),
+        }
+        .entity(surface_name(&file.file_name, &surface.name, i))?;
+        surfaces.push(entity.id);
+        edits.push(Mutation::Insert(entity));
+    }
     let prepared = session.prepare_scoped(Request {
         expected_revision,
         actor,
@@ -490,6 +550,7 @@ pub fn prepare_step_import(
     Ok(StepImportPrepared {
         source: id,
         model: ModelPrepared { prepared, outputs },
+        surfaces,
     })
 }
 
@@ -501,6 +562,11 @@ pub struct StepUpdatePlan {
     pub added: Vec<usize>,
     /// Stored solids not found again; their Parts are kept.
     pub missing: Vec<String>,
+    /// (stored surface id, new surface index), matched by shape, then name.
+    pub matched_surfaces: Vec<(String, usize)>,
+    pub added_surfaces: Vec<usize>,
+    /// Stored surfaces not found again; their bodies are kept.
+    pub missing_surfaces: Vec<String>,
 }
 /// Match a reimported file against a stored source: identical shapes first
 /// (volume and bounds), then equal non-empty names with changed geometry.
@@ -545,6 +611,41 @@ pub fn plan_step_update(source: &StepSource, file: &StepFile) -> StepUpdatePlan 
         .map(|s| s.id.clone())
         .collect();
     plan.added = (0..file.solids.len())
+        .filter(|i| !used.contains(i))
+        .collect();
+    let mut used = BTreeSet::new();
+    for pass in 0..2 {
+        for old in &source.surfaces {
+            if plan.matched_surfaces.iter().any(|(id, _)| *id == old.id)
+                || (pass == 1 && old.name.trim().is_empty())
+            {
+                continue;
+            }
+            let found = file
+                .surfaces
+                .iter()
+                .enumerate()
+                .position(|(i, (name, sig))| {
+                    !used.contains(&i)
+                        && if pass == 0 {
+                            old.signature.same_shape(sig)
+                        } else {
+                            *name == old.name
+                        }
+                });
+            if let Some(i) = found {
+                used.insert(i);
+                plan.matched_surfaces.push((old.id.clone(), i));
+            }
+        }
+    }
+    plan.missing_surfaces = source
+        .surfaces
+        .iter()
+        .filter(|s| !plan.matched_surfaces.iter().any(|(id, _)| *id == s.id))
+        .map(|s| s.id.clone())
+        .collect();
+    plan.added_surfaces = (0..file.surfaces.len())
         .filter(|i| !used.contains(i))
         .collect();
     plan
@@ -624,12 +725,59 @@ pub fn prepare_step_update(
         )?;
         outputs.push(output);
     }
+    let mut surfaces = vec![];
+    for s in &old.surfaces {
+        let found = plan.matched_surfaces.iter().find(|(id, _)| *id == s.id);
+        surfaces.push(match found {
+            Some((_, i)) => {
+                let (name, signature) = &file.surfaces[*i];
+                ImportedSurface {
+                    id: s.id.clone(),
+                    name: name.clone(),
+                    signature: *signature,
+                    missing: false,
+                    retained_text: None,
+                }
+            }
+            None => s.kept_missing(old.surface_text_of(s)),
+        });
+    }
+    let next_surface = old
+        .surfaces
+        .iter()
+        .filter_map(|s| s.id.strip_prefix("surface-")?.parse::<usize>().ok())
+        .max()
+        .unwrap_or(0);
+    let mut surface_bodies: Vec<EntityId> = step_surfaces(document)
+        .filter(|e| read_step_surface(document, e.id).is_ok_and(|d| d.source == source_id))
+        .map(|e| e.id)
+        .collect();
+    for (k, &i) in plan.added_surfaces.iter().enumerate() {
+        let (name, signature) = &file.surfaces[i];
+        let id = format!("surface-{}", next_surface + k + 1);
+        surfaces.push(ImportedSurface {
+            id: id.clone(),
+            name: name.clone(),
+            signature: *signature,
+            missing: false,
+            retained_text: None,
+        });
+        let entity = StepSurfaceDefinition {
+            source: source_id,
+            surface: id,
+        }
+        .entity(surface_name(&file.file_name, name, i))?;
+        surface_bodies.push(entity.id);
+        edits.push(Mutation::Insert(entity));
+    }
     let source = StepSource {
         file_name: file.file_name.clone(),
         path: file.path.clone().or(old.path),
         content: file.content,
         encoding: file.encoding,
         solids,
+        surfaces,
+        surface_text: file.surface_text.clone(),
     };
     let mut entity = document
         .get(source_id)
@@ -657,6 +805,7 @@ pub fn prepare_step_update(
         StepImportPrepared {
             source: source_id,
             model: ModelPrepared { prepared, outputs },
+            surfaces: surface_bodies,
         },
     ))
 }

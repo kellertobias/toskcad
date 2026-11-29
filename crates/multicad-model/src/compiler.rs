@@ -38,6 +38,22 @@ pub struct ShapeSnapshot {
     pub edges: Arc<Vec<DisplayEdge>>,
     pub vertices: Arc<Vec<DisplayVertex>>,
 }
+/// One surface body as published for display, picking and inspection. A
+/// surface has area and no volume; it is never a physical Part.
+#[derive(Clone, Debug)]
+pub struct SurfaceShapeSnapshot {
+    pub producer: EntityId,
+    /// The STEP import the surface came from.
+    pub source: EntityId,
+    pub bounds: Bounds,
+    pub area_mm2: f64,
+    /// Triangles about each face's stated normal; draw both sides.
+    pub mesh: Arc<Mesh>,
+    pub topology: TopologySnapshot,
+    pub edges: Arc<Vec<DisplayEdge>>,
+    /// Ordinals of the edges on the sheet's free border.
+    pub border_edges: Vec<u32>,
+}
 /// Source inspection is deliberately incomplete and cannot authorize a full-model operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EvaluationScope {
@@ -83,6 +99,9 @@ pub struct ModelSnapshot {
     /// FDM aid inspections of a full evaluation, so a preview can show and
     /// gate an aid's contacts; an inspection failure is kept as its message.
     pub fdm_aids: Result<Vec<crate::AidInspection>, String>,
+    /// Surface bodies by their `import.step_surface` entity: reference
+    /// bodies beside the physical Parts, absent from `shapes` and `bodies`.
+    pub surface_shapes: BTreeMap<EntityId, Arc<SurfaceShapeSnapshot>>,
 }
 impl ModelSnapshot {
     /// A complete, exact developed-contour proof already built by the
@@ -269,6 +288,7 @@ pub struct ModelTimings {
 pub struct Model {
     pub(crate) policy: GeometryPolicy,
     pub(crate) solids: Rc<BTreeMap<EntityId, Solid>>,
+    pub(crate) surfaces: Rc<BTreeMap<EntityId, multicad_kernel::Surface>>,
     snapshot: Arc<ModelSnapshot>,
     leaves: Rc<crate::assemblies::LeafStore>,
     gear_pair_checks: Rc<BTreeMap<EntityId, crate::GearPairCheck>>,
@@ -279,6 +299,7 @@ impl Model {
         Self {
             policy: self.policy,
             solids: self.solids.clone(),
+            surfaces: self.surfaces.clone(),
             snapshot: self.snapshot.clone(),
             leaves: self.leaves.clone(),
             gear_pair_checks: self.gear_pair_checks.clone(),
@@ -324,6 +345,14 @@ impl Model {
     }
     pub fn snapshot(&self) -> &ModelSnapshot {
         &self.snapshot
+    }
+    /// A surface body by its `import.step_surface` entity.
+    pub fn surface(&self, id: EntityId) -> Option<&multicad_kernel::Surface> {
+        self.surfaces.get(&id)
+    }
+    /// Every surface body, by entity.
+    pub fn surfaces(&self) -> &BTreeMap<EntityId, multicad_kernel::Surface> {
+        &self.surfaces
     }
     pub fn solid(&self, source: EntityId) -> Option<&Solid> {
         self.solids.get(&source).or_else(|| {
@@ -1975,6 +2004,62 @@ impl Compiler {
             solids.insert(id, solid);
         }
         drop(cached);
+        // Surface bodies are reference geometry beside the Parts: they take
+        // no part in features, Booleans, mass or physical leaves, but their
+        // topology can be referenced like any other evaluated shape.
+        let mut surfaces = BTreeMap::new();
+        let mut surface_shapes = BTreeMap::new();
+        if roots.is_none() {
+            let started = std::time::Instant::now();
+            for (id, (source, surface)) in
+                crate::imports::build_step_surfaces(document, self.policy)?
+            {
+                checkpoint(interrupt)?;
+                let topology = surface.topology(id, revision);
+                let (mesh, edges) = if self.omit_display {
+                    (
+                        Mesh {
+                            vertices: vec![],
+                            indices: vec![],
+                            face_indices: vec![],
+                        },
+                        vec![],
+                    )
+                } else {
+                    (
+                        surface
+                            .display_mesh(self.mesh)
+                            .map_err(|e| error(Some(id), e))?,
+                        surface
+                            .display_edges(self.mesh.linear_deflection_mm)
+                            .map_err(|e| error(Some(id), e))?,
+                    )
+                };
+                triangles = triangles.saturating_add(mesh.indices.len() / 3);
+                if triangles > MAX_MODEL_TRIANGLES {
+                    return Err(error(
+                        Some(id),
+                        "Model display exceeds the triangle budget; use coarser detail",
+                    ));
+                }
+                topologies.insert(id, topology.clone());
+                surface_shapes.insert(
+                    id,
+                    Arc::new(SurfaceShapeSnapshot {
+                        producer: id,
+                        source,
+                        bounds: surface.bounds(),
+                        area_mm2: surface.area_mm2(),
+                        mesh: Arc::new(mesh),
+                        topology,
+                        edges: Arc::new(edges),
+                        border_edges: surface.border_edges(),
+                    }),
+                );
+                surfaces.insert(id, surface);
+            }
+            timings.shape_publication_ms += started.elapsed().as_secs_f64() * 1000.;
+        }
         let pair_started = std::time::Instant::now();
         let gear_pair_checks = if roots.is_none() {
             let inputs = crate::gear_pairs::ValidationInputs {
@@ -2110,6 +2195,7 @@ impl Compiler {
         let mut model = Model {
             policy: self.policy,
             solids: Rc::new(solids),
+            surfaces: Rc::new(surfaces),
             leaves: Rc::new(leaves),
             gear_pair_checks: Rc::new(gear_pair_checks),
             timings,
@@ -2132,6 +2218,7 @@ impl Compiler {
                 member_paths,
                 sheet_layouts,
                 fdm_aids: Ok(vec![]),
+                surface_shapes,
             }),
         };
         if full {
