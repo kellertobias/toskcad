@@ -49,6 +49,7 @@ fn shs(material: EntityId, name: &str, radius: Option<f64>) -> Entity {
             corner_radius_mm: radius,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(EntityId::new(), name)

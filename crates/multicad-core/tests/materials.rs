@@ -397,6 +397,7 @@ fn every_stock_family_is_reusable_and_changed_material_requires_acknowledgement(
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
         StockKind::Print {
             process: "Resin".into(),

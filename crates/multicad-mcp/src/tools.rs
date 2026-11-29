@@ -134,9 +134,15 @@ use text::{sketch_add_text, sketch_edit_text, sketch_remove_text};
 pub use threads::{InspectThreadArgs, ThreadArgs};
 use threads::{inspect_thread, set_thread, thread_profiles};
 mod frame;
+mod frame_outputs;
 pub use frame::{CreateFrameArgs, EditFrameArgs};
 use frame::{create_frame, edit_frame};
 mod weldment;
+pub use frame_outputs::{CopeTemplatePdfArgs, CuttingSheetArgs, MemberStepArgs, StockKerfArgs};
+use frame_outputs::{
+    bar_nesting, cope_templates, export_cope_templates, export_member_steps, place_cutting_sheet,
+    set_stock_kerf,
+};
 use guides::set_drawing_guide;
 pub use guides::{GuideArgs, GuideKindArg};
 pub use imports::{KicadImportArgs, StepImportArgs};
@@ -687,6 +693,24 @@ tools! {
     "weld_schedule" => NoArgs, "Weld schedule", true,
         "Welds in authored sequence order with marks, connections, members, joint positions and plane-cut joint perimeters resolved from the current members, plus identical member cuts grouped with quantities, lengths and end treatments.",
         weld_schedule;
+    "cope_templates" => NoArgs, "Cope templates", true,
+        "Cope wrap templates of every coped round member end: the cut line measured on the exact cut solid every 0.5° and unrolled on the outside circumference, with the cut-group mark, outside diameter, circumference, deepest cut and a depth-per-angle table every 15°.",
+        cope_templates;
+    "export_cope_templates" => CopeTemplatePdfArgs, "Export cope templates PDF", true,
+        "Write every cope wrap template as a 1:1 printable PDF (A4 landscape tiles, a 100 mm check bar on every page, then the depth-per-angle table) into the export folder.",
+        export_cope_templates;
+    "bar_nesting" => NoArgs, "Bar nesting", true,
+        "Nest every member into stock bars per profile stock with the stock's saw kerf (default 3 mm): bars used, the pieces of each bar by cut-group mark, offcuts, pieces too long for one bar, and a lower bound on the bars needed.",
+        bar_nesting;
+    "set_stock_kerf" => StockKerfArgs, "Set stock saw kerf", false,
+        "Set or clear (back to the 3 mm default) the saw kerf of a profile stock, used by bar nesting. Commits one transaction.",
+        set_stock_kerf;
+    "place_cutting_sheet" => CuttingSheetArgs, "Place cutting sheet", false,
+        "Generate the cutting sheet drawing page: the member cut list as a linked schedule table, the bar nesting per stock, and one row per cut group with a dimensioned member elevation (both end cuts at their angle, long points marked, overall length, quantity and mark). Regenerates the drawing's existing cutting sheet page in place, else adds one. One transaction.",
+        place_cutting_sheet;
+    "export_member_steps" => MemberStepArgs, "Export member STEP files", true,
+        "Write one STEP file per cut group (named by its mark, e.g. M1.step) into the export folder: the group's first member alone, axis along +X from 0 to its overall length, width along +Y and height along +Z, for tube-laser CAM. Every file is read back and checked before it is kept.",
+        export_member_steps;
     "place_weld_plan" => WeldPlanArgs, "Place weld plan", false,
         "Place weld symbols pointing at each weld's joint in a drawing view, tailed with the weld mark and process, and a weld sequence table on the page. Replaces earlier symbols with the same marks and earlier weld sequence tables by default. Placed annotations are page content and are refreshed by placing the plan again.",
         place_weld_plan;

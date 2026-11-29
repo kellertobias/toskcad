@@ -135,6 +135,7 @@ fn sketch_stock(
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(id, name)
@@ -287,6 +288,7 @@ fn invalid_section_edits_never_reach_the_document_or_geometry() {
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     });
     assert!(stale.entity(f.slot, "Slot tube").is_err());
@@ -333,6 +335,7 @@ fn custom_sections_miter_and_butt_but_refuse_copes() {
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(EntityId::new(), "SHS 40×40×2")

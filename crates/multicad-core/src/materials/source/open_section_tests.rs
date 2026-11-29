@@ -25,6 +25,7 @@ fn open(
             corner_radius_mm: None,
             web_mm: web,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
 }

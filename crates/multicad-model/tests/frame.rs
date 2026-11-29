@@ -72,6 +72,7 @@ fn stock(material: EntityId, name: &str, shape: ProfileShape, w: f64, h: f64, wa
             corner_radius_mm: None,
             web_mm: (shape == ProfileShape::Channel).then_some(4.5),
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(EntityId::new(), name)

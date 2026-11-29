@@ -376,6 +376,7 @@ mod tests {
                 corner_radius_mm: None,
                 web_mm: None,
                 standard_size: None,
+                saw_kerf_mm: None,
             },
         })
         .entity(EntityId::new(), "SHS 30")

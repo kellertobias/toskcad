@@ -94,6 +94,7 @@ impl Size {
                 corner_radius_mm: None,
                 web_mm: self.web,
                 standard_size: None,
+                saw_kerf_mm: None,
             },
         })
         .entity(EntityId::new(), name)

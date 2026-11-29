@@ -25,6 +25,7 @@ fn profile(shape: ProfileShape, w: f64, h: f64, wall: Option<f64>, r: Option<f64
         corner_radius_mm: r,
         web_mm: None,
         standard_size: None,
+        saw_kerf_mm: None,
     }
 }
 

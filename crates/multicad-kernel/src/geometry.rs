@@ -3446,6 +3446,52 @@ impl Solid {
         Ok(())
     }
 
+    /// Where each plane `(origin, normal)` crosses the edges of the exact
+    /// retained Rust boundary. Each point lies on an exact edge curve,
+    /// solved by bisection on it; `deflection_mm` only spaces the samples
+    /// that find the sign changes. Solids that do not retain an exact Rust
+    /// boundary are refused.
+    pub fn plane_edge_crossings(
+        &self,
+        planes: &[([f64; 3], [f64; 3])],
+        deflection_mm: f64,
+    ) -> Result<Vec<Vec<[f64; 3]>>, GeometryError> {
+        self.validate_display_deflection(deflection_mm)?;
+        let planes: Vec<([f64; 3], [f64; 3])> = planes
+            .iter()
+            .map(|&(origin, normal)| {
+                let length =
+                    (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+                if !(length.is_finite() && length > 0.) || origin.iter().any(|v| !v.is_finite()) {
+                    return Err(input("A section plane needs a finite origin and a normal"));
+                }
+                Ok((origin, normal.map(|v| v / length)))
+            })
+            .collect::<Result<_, _>>()?;
+        let bodies: Vec<_> = match self.imported_brep_body() {
+            Some(body) => vec![body],
+            None => self
+                .rust_compound()
+                .and_then(|c| c.members().map(Solid::imported_brep_body).collect())
+                .ok_or_else(|| {
+                    error(
+                        "plane section",
+                        GeometryErrorKind::Unsupported,
+                        "Exact plane crossings need a solid that retains its exact Rust boundary",
+                    )
+                })?,
+        };
+        let mut out = vec![Vec::new(); planes.len()];
+        for body in bodies {
+            for (points, more) in out
+                .iter_mut()
+                .zip(body.edge_crossings(&planes, deflection_mm)?)
+            {
+                points.extend(more);
+            }
+        }
+        Ok(out)
+    }
     pub fn display_edges(&self, deflection_mm: f64) -> Result<Vec<DisplayEdge>, GeometryError> {
         self.validate_display_deflection(deflection_mm)?;
         if let Some(body) = self.pipe_hardware_body() {

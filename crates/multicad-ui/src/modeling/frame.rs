@@ -2247,6 +2247,7 @@ mod tests {
                 corner_radius_mm: None,
                 web_mm: None,
                 standard_size: None,
+                saw_kerf_mm: None,
             },
         })
         .entity(EntityId::new(), "L 40×40×4")

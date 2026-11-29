@@ -253,6 +253,7 @@ fn stock(section: Option<Sketch>, shape: ProfileShape, size: [f64; 2]) -> Librar
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
 }

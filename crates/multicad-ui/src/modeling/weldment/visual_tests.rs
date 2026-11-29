@@ -24,6 +24,7 @@ fn profile(name: &str, w: f64, h: f64, wall: Option<f64>, shape: ProfileShape) -
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(EntityId::new(), name)

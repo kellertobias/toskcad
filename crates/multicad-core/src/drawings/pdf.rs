@@ -13,9 +13,18 @@ pub const PT_PER_MM: f64 = 72. / 25.4;
 /// Arc segments per full turn when arcs are written as polylines.
 const ARC_SEGMENTS: f64 = 96.;
 
-fn n(v: f64) -> String {
-    let r = (v * 1000.).round() / 1000.;
+/// Coordinate steps per PDF point of ordinary drawing output.
+const DRAWING_STEPS: f64 = 1000.;
+/// Coordinate steps per PDF point of 1:1 shop templates: 1e-5 pt is
+/// 3.5e-6 mm, below the 1e-5 mm uncertainty of the template geometry.
+const TEMPLATE_STEPS: f64 = 100_000.;
+
+fn rounded(v: f64, steps: f64) -> String {
+    let r = (v * steps).round() / steps;
     if r == 0. { "0".into() } else { format!("{r}") }
+}
+fn n(v: f64) -> String {
+    rounded(v, DRAWING_STEPS)
 }
 fn paint_color(path: String, rgb: Option<[u8; 3]>, operator: &str) -> String {
     let Some(rgb) = rgb else {
@@ -55,8 +64,9 @@ fn literal(text: &str) -> Vec<u8> {
     out
 }
 
-fn content(page: &PageRender) -> Vec<u8> {
+fn content(page: &PageRender, steps: f64) -> Vec<u8> {
     let h = page.size_mm[1];
+    let n = |v: f64| rounded(v, steps);
     let p = |q: [f64; 2]| format!("{} {}", n(q[0] * PT_PER_MM), n((h - q[1]) * PT_PER_MM));
     let mut out = Vec::new();
     let mut line = |s: String| {
@@ -157,6 +167,17 @@ fn logo_image() -> Vec<u8> {
 
 /// A PDF document from page renders, in the given order.
 pub fn render_pdf(pages: &[PageRender], title: &str) -> Vec<u8> {
+    write_pdf(pages, title, DRAWING_STEPS)
+}
+
+/// A PDF document of 1:1 shop templates: as [`render_pdf`], with page
+/// coordinates written to 1e-5 pt so that printed lengths keep the
+/// template's 1e-5 mm accuracy in the file.
+pub fn render_template_pdf(pages: &[PageRender], title: &str) -> Vec<u8> {
+    write_pdf(pages, title, TEMPLATE_STEPS)
+}
+
+fn write_pdf(pages: &[PageRender], title: &str, steps: f64) -> Vec<u8> {
     let mut objects: Vec<Vec<u8>> = vec![];
     // 1 catalog, 2 page tree, 3 font, 4 info, then a page and content per page.
     let kids: Vec<String> = (0..pages.len())
@@ -196,7 +217,7 @@ pub fn render_pdf(pages: &[PageRender], title: &str) -> Vec<u8> {
             )
             .into_bytes(),
         );
-        let stream = content(page);
+        let stream = content(page, steps);
         let mut object = format!("<< /Length {} >>\nstream\n", stream.len()).into_bytes();
         object.extend(stream);
         object.extend(b"endstream");

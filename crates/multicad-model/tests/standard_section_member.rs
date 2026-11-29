@@ -78,6 +78,7 @@ fn session() -> (Session, Vec<EntityId>) {
         LibraryDefinition::Stock(Stock {
             material: steel.id,
             specification: StockKind::Profile {
+                saw_kerf_mm: None,
                 designation: "SHS 100×100×5".into(),
                 length_mm: 6000.,
                 width_mm: 100.,

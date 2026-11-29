@@ -304,6 +304,7 @@ impl ProfileSection {
             corner_radius_mm,
             web_mm,
             standard_size,
+            saw_kerf_mm: _,
         } = &stock.specification
         else {
             return Err(invalid("Members need profile stock"));

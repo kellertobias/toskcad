@@ -311,6 +311,8 @@ impl ProfileShape {
         }
     }
 }
+/// The saw kerf of profile stock that sets none (CAD-443).
+pub const DEFAULT_SAW_KERF_MM: f64 = 3.;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StockKind {
@@ -352,6 +354,10 @@ pub enum StockKind {
         /// width, height and thicknesses then equal that table row.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         standard_size: Option<StandardSize>,
+        /// Saw kerf of bar nesting (CAD-443): the bar length each cut
+        /// takes. None uses the 3 mm default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        saw_kerf_mm: Option<f64>,
     },
     Print {
         process: String,
@@ -523,6 +529,7 @@ impl LibraryDefinition {
                             web_mm,
                             // Checked with its plain-language reason below.
                             standard_size: _,
+                            saw_kerf_mm: _,
                         } => {
                             web_problem(*shape, *width_mm, *height_mm, *wall_mm, *web_mm).is_none()
                                 && corner_radius_mm.is_none_or(|r| {
@@ -629,6 +636,21 @@ impl LibraryDefinition {
             )
         {
             return Err(DocumentError::Invalid(problem));
+        }
+        if let Self::Stock(Stock {
+            specification:
+                StockKind::Profile {
+                    length_mm,
+                    saw_kerf_mm: Some(kerf),
+                    ..
+                },
+            ..
+        }) = self
+            && !(kerf.is_finite() && *kerf >= 0. && kerf < length_mm)
+        {
+            return Err(DocumentError::Invalid(format!(
+                "Enter a saw kerf from 0 mm to under the {length_mm} mm bar length"
+            )));
         }
         if !valid || self.links().iter().any(|l| l.target.is_nil()) {
             return Err(DocumentError::Invalid(format!(

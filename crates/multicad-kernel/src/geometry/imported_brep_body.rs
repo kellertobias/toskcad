@@ -604,6 +604,16 @@ impl ImportedBrepBody {
         brep::section::section_edges(&self.solid, origin, normal, options, None).map_err(failure)
     }
 
+    /// Where several planes cross the exact boundary edges.
+    pub(crate) fn edge_crossings(
+        &self,
+        planes: &[([f64; 3], [f64; 3])],
+        deflection_mm: f64,
+    ) -> Result<Vec<Vec<[f64; 3]>>, GeometryError> {
+        brep::section::edge_crossings(&self.solid, planes, deflection_mm, 0.05, None)
+            .map_err(failure)
+    }
+
     /// Sample an edge whose curve has no analytic display form.
     pub(super) fn sample_edge(
         &self,

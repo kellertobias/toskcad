@@ -320,6 +320,7 @@ mod tests {
                 corner_radius_mm: None,
                 web_mm: None,
                 standard_size: None,
+                saw_kerf_mm: None,
             },
         })
         .entity(stock, "Line 8")

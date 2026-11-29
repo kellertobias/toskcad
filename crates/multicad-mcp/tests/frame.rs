@@ -245,6 +245,7 @@ fn mcp_shows_and_changes_the_fasteners_of_a_line_8_frame() {
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(EntityId::new(), "Line 8 40×40")

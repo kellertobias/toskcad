@@ -159,6 +159,7 @@ impl TableSize {
     /// dimension, the radii and the designation copied from the row.
     pub fn specification(&self, length_mm: f64) -> super::StockKind {
         super::StockKind::Profile {
+            saw_kerf_mm: None,
             designation: self.designation.into(),
             length_mm,
             width_mm: self.width_mm,

@@ -139,6 +139,10 @@ pub struct ProfileStockArgs {
     /// wall_mm and web_mm or give the same values.
     #[serde(default)]
     pub standard_size: Option<String>,
+    /// Saw kerf per cut for bar nesting, 0 to under the bar length. Omit
+    /// for the 3 mm default.
+    #[serde(default)]
+    pub saw_kerf_mm: Option<f64>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -455,6 +459,7 @@ pub(super) fn create_profile_stock(
             sketch_spec(
                 args.name.clone(),
                 args.bar_length_mm.unwrap_or(6000.),
+                args.saw_kerf_mm,
                 solved,
             )
         } else {
@@ -489,6 +494,7 @@ pub(super) fn create_profile_stock(
                     corner_radius_mm: args.corner_radius_mm,
                     web_mm: args.web_mm,
                     standard_size: None,
+                    saw_kerf_mm: args.saw_kerf_mm,
                 }
             }
         };
@@ -572,7 +578,11 @@ fn standard_spec(args: &ProfileStockArgs, size: &str) -> Result<StockKind, ToolE
             )));
         }
     }
-    Ok(row.specification(args.bar_length_mm.unwrap_or(6000.)))
+    let mut specification = row.specification(args.bar_length_mm.unwrap_or(6000.));
+    if let StockKind::Profile { saw_kerf_mm, .. } = &mut specification {
+        *saw_kerf_mm = args.saw_kerf_mm;
+    }
+    Ok(specification)
 }
 
 pub(super) fn list_standard_sections(
@@ -1087,6 +1097,7 @@ fn section_sketch(
 fn sketch_spec(
     designation: String,
     length_mm: f64,
+    saw_kerf_mm: Option<f64>,
     solved: multicad_solver::profile_section::SolvedSection,
 ) -> StockKind {
     let [width_mm, height_mm] = solved.section.size_mm;
@@ -1103,6 +1114,7 @@ fn sketch_spec(
         corner_radius_mm: None,
         web_mm: None,
         standard_size: None,
+        saw_kerf_mm,
     }
 }
 
@@ -1129,6 +1141,7 @@ pub(super) fn edit_profile_stock_section(
             designation,
             length_mm,
             shape: ProfileShape::Sketch,
+            saw_kerf_mm,
             ..
         } = &stock.specification
         else {
@@ -1139,7 +1152,8 @@ pub(super) fn edit_profile_stock_section(
         let solved = section_sketch(args.section.as_deref(), args.section_sketch.as_ref())?;
         let edited = LibraryDefinition::Stock(Stock {
             material: stock.material,
-            specification: sketch_spec(designation.clone(), *length_mm, solved),
+            // The section edit keeps the stock's saw kerf.
+            specification: sketch_spec(designation.clone(), *length_mm, *saw_kerf_mm, solved),
         });
         let mut replacement = entity.clone();
         let EntityData::Extension { definition, .. } = &mut replacement.data else {

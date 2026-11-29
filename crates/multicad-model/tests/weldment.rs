@@ -90,6 +90,7 @@ fn profile(
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(EntityId::new(), name)
@@ -562,6 +563,7 @@ fn invalid_paths_and_stock_are_diagnosed() {
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     });
     assert!(oval.entity(EntityId::new(), "Oval").is_err());

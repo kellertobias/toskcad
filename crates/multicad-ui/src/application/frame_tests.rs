@@ -38,6 +38,7 @@ fn document() -> Document {
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(EntityId::new(), "SHS 40×40×2")
@@ -1404,6 +1405,7 @@ fn line8_document() -> Document {
             corner_radius_mm: None,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(EntityId::new(), "Line 8 40×40")

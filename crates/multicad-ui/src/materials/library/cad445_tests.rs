@@ -10,6 +10,7 @@ use multicad_core::materials::table_size;
 
 fn beam(w: f64, h: f64, flange: f64, web: f64) -> StockKind {
     StockKind::Profile {
+        saw_kerf_mm: None,
         designation: "My beam".into(),
         length_mm: 12000.,
         width_mm: w,

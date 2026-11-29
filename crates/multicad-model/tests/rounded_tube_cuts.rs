@@ -45,6 +45,7 @@ fn profile(
             corner_radius_mm: radius,
             web_mm: None,
             standard_size: None,
+            saw_kerf_mm: None,
         },
     })
     .entity(EntityId::new(), name)
