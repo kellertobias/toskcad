@@ -109,6 +109,33 @@ impl Cell {
         }
         Self::qualify(outer, vertices, owners, work)
     }
+    /// The section axis across a mouth and the exact range between its two
+    /// sides, as [`Self::mouth`] would build it: a mouth cell lies within it
+    /// whatever box it is stretched over.
+    pub fn mouth_band(outer: &[Edge], first: usize, second: usize) -> R<Option<(usize, [Q; 2])>> {
+        let (Edge::Line { a, b }, Edge::Line { a: c, b: d }) = (outer[first], outer[second]) else {
+            return Ok(None);
+        };
+        let [a, b, c, d] = [point(a)?, point(b)?, point(c)?, point(d)?];
+        for along in 0..2 {
+            let across = 1 - along;
+            if a[across] != b[across]
+                || c[across] != d[across]
+                || a[along] != d[along]
+                || b[along] != c[along]
+                || a[along] == b[along]
+                || a[across] == c[across]
+            {
+                continue;
+            }
+            let band = [
+                a[across].clone().min(c[across].clone()),
+                a[across].clone().max(c[across].clone()),
+            ];
+            return Ok(Some((across, band)));
+        }
+        Ok(None)
+    }
     pub fn mouth(
         outer: &[Edge],
         first: usize,

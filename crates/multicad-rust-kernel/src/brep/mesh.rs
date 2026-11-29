@@ -460,6 +460,27 @@ impl Builder<'_> {
 
 /// Tessellate the solid within `options.deflection_mm`.
 pub fn tessellate(solid: &Solid, options: Options, interrupt: Interrupt<'_>) -> Result<Mesh> {
+    tessellate_sampled(solid, options, interrupt, false)
+}
+
+/// [`tessellate`] for display: spline edges may join knot spans into one
+/// chord within the deflection, so a finely fitted intersection curve does
+/// not lay a vertex on every span. Sections, containment and manufacturing
+/// keep [`tessellate`].
+pub fn tessellate_display(
+    solid: &Solid,
+    options: Options,
+    interrupt: Interrupt<'_>,
+) -> Result<Mesh> {
+    tessellate_sampled(solid, options, interrupt, true)
+}
+
+fn tessellate_sampled(
+    solid: &Solid,
+    options: Options,
+    interrupt: Interrupt<'_>,
+    display: bool,
+) -> Result<Mesh> {
     ensure(
         options.deflection_mm.is_finite()
             && options.deflection_mm > 0.
@@ -470,7 +491,11 @@ pub fn tessellate(solid: &Solid, options: Options, interrupt: Interrupt<'_>) -> 
     let boundary = solid.boundary();
     let mut builder = Builder {
         solid,
-        samples: boundary.sample(options.deflection_mm, options.angle_rad)?,
+        samples: if display {
+            boundary.display_sample(options.deflection_mm, options.angle_rad)?
+        } else {
+            boundary.sample(options.deflection_mm, options.angle_rad)?
+        },
         vertices: BTreeMap::new(),
         mesh: Mesh::default(),
     };

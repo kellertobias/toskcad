@@ -7,15 +7,48 @@ fn facet(v: &[f64], ids: [u32; 3]) -> Result<[I; 3], GeometryError> {
         .map(|n| n.map(iv))
         .map_err(|_| unresolved())
 }
+/// Local candidates of the nuts meshed last on this thread, by their
+/// complete source and quality.
+const CANDIDATES: usize = 4;
+thread_local! {
+    static MEMO: std::cell::RefCell<Vec<(String, multicad_rust_kernel::line8_nut::Candidate)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
 impl Line8NutBody {
+    /// The source's local mesh candidate. It depends on the source and the
+    /// quality alone, so equal nuts in other placements share it; each
+    /// placement's world embedding is still proved afresh.
+    fn candidate(
+        &self,
+        q: Tessellation,
+    ) -> Result<multicad_rust_kernel::line8_nut::Candidate, GeometryError> {
+        let key = format!("{:?}|{q:?}", self.source);
+        if let Some(found) = MEMO.with(|memo| {
+            memo.borrow()
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, c)| c.clone())
+        }) {
+            return Ok(found);
+        }
+        let fresh = self
+            .source
+            .mesh_candidate(q, 64_000_000, None)
+            .map_err(fail)?;
+        MEMO.with(|memo| {
+            let mut memo = memo.borrow_mut();
+            if memo.len() >= CANDIDATES {
+                memo.remove(0);
+            }
+            memo.push((key, fresh.clone()));
+        });
+        Ok(fresh)
+    }
     fn proved(&self, q: Tessellation) -> Result<(Mesh, MeshProof), GeometryError> {
         // The source already reserves steering headroom; actual world C0
         // and normal checks below independently decide the requested quality.
         let inner = q;
-        let c = self
-            .source
-            .mesh_candidate(inner, 64_000_000, None)
-            .map_err(fail)?;
+        let c = self.candidate(inner)?;
         let proof = c.connectivity();
         let mut remaining = 128_000_000usize
             .checked_sub(c.work_used())

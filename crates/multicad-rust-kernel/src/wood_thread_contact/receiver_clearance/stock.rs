@@ -282,6 +282,12 @@ impl StockEnvelope {
         Ok(bounded(maximum / coefficient * area * &self.jacobian)?.min(full))
     }
     pub fn outer_cover_bound(&self, receiver: ReceivingSweep<'_>, work: &mut Work<'_>) -> R<Q> {
+        let xy = Self::outer_extent(receiver, work)?;
+        self.outer_cover_bound_within(&xy, receiver, work)
+    }
+    /// The exact section-plane extent of the receiver's outer ring, the same
+    /// for every box of one proof.
+    pub fn outer_extent(receiver: ReceivingSweep<'_>, work: &mut Work<'_>) -> R<[[Q; 2]; 2]> {
         let mut bounds: Option<[[Q; 2]; 2]> = None;
         for edge in &receiver.source.rings()[0] {
             let next = cells::edge_bounds(*edge, work)?;
@@ -294,7 +300,15 @@ impl StockEnvelope {
                 bounds = Some(next);
             }
         }
-        let xy = bounds.ok_or(Error::Unsupported)?;
+        bounds.ok_or(Error::Unsupported)
+    }
+    /// [`Self::outer_cover_bound`] with the ring's [`Self::outer_extent`].
+    pub fn outer_cover_bound_within(
+        &self,
+        xy: &[[Q; 2]; 2],
+        receiver: ReceivingSweep<'_>,
+        work: &mut Work<'_>,
+    ) -> R<Q> {
         let h = q(receiver.source.height_mm())?;
         let z = if receiver.reverse {
             [-h, Q::zero()]
@@ -320,6 +334,26 @@ impl StockEnvelope {
             }
         }
         Ok(best)
+    }
+    /// False only when a corner lies certainly outside one of the cell's
+    /// planes: every plane's slab is then positive, so the cell cannot prove
+    /// this nondegenerate box empty. Outward-rounded enclosures decide it.
+    pub fn may_lie_in(&self, cell: &Cell, work: &mut Work<'_>) -> R<bool> {
+        if self.volume_box()?.is_zero() {
+            return Ok(true);
+        }
+        for p in &cell.planes {
+            work.charge(16)?;
+            let coefficients = [cache(&p[0])?, cache(&p[1])?, cache(&p[2])?];
+            for corner in &self.caches {
+                let value =
+                    coefficients[2] + coefficients[0] * corner[0] + coefficients[1] * corner[1];
+                if finite(value)?.lo > 0. {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
     pub fn cell_bound(&self, cell: &Cell, work: &mut Work<'_>) -> R<Q> {
         let mut bound = Q::zero();

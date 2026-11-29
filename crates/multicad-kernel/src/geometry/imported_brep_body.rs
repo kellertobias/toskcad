@@ -571,6 +571,23 @@ impl ImportedBrepBody {
         crate::rust_display::mesh(Ok(mesh.display()))
     }
 
+    /// [`Self::mesh`] for the viewport, whose spline edges may join knot
+    /// spans within the deflection.
+    pub(super) fn display_mesh(&self, options: Tessellation) -> Result<Mesh, GeometryError> {
+        let options = brep::mesh::Options {
+            deflection_mm: options.deflection,
+            angle_rad: options.angle,
+            triangle_limit: options.triangle_limit,
+        };
+        // The joined chords are fewer constraints, not new ones; where they
+        // still leave a face unresolved the full sampling stands.
+        let mesh = match brep::mesh::tessellate_display(&self.solid, options, None) {
+            Ok(mesh) => mesh,
+            Err(_) => brep::mesh::tessellate(&self.solid, options, None).map_err(failure)?,
+        };
+        crate::rust_display::mesh(Ok(mesh.display()))
+    }
+
     /// Plane section loops with exact lines and ellipses where the plane
     /// meets a face in one, chords elsewhere.
     pub(crate) fn section_edges(

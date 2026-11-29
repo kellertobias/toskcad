@@ -194,6 +194,35 @@ impl Boundary {
             .collect()
     }
 
+    /// [`Self::sample`] for display meshes: a spline edge between analytic
+    /// faces may join knot spans into one chord (see
+    /// [`Curve::display_sample`]). Edges of spline faces keep every span,
+    /// whose fixed chords the refinement of a strongly curved face needs.
+    pub(crate) fn display_sample(&self, deflection: f64, angle: f64) -> Result<Vec<Vec<f64>>> {
+        let mut spline = vec![false; self.edges.len()];
+        for face in &self.faces {
+            if matches!(face.surface, Surface::Nurbs { .. }) {
+                for trim in &face.loops {
+                    for &(edge, _) in &trim.uses {
+                        spline[edge] = true;
+                    }
+                }
+            }
+        }
+        self.edges
+            .iter()
+            .zip(spline)
+            .map(|(edge, spline)| {
+                let [a, b] = edge.range;
+                if spline {
+                    edge.curve.sample(a, b, deflection, angle)
+                } else {
+                    edge.curve.display_sample(a, b, deflection, angle)
+                }
+            })
+            .collect()
+    }
+
     /// Outward sign of each face: surface sense combined with a void shell.
     pub(crate) fn signs(&self) -> Vec<f64> {
         let mut signs = vec![1.; self.faces.len()];
@@ -326,13 +355,38 @@ fn prepare_boundary(
 /// Faces below which one thread integrates them all.
 pub(super) const PARALLEL_FACES: usize = 8;
 
-/// Threads that integrate `count` faces: one below `2 * PARALLEL_FACES`,
-/// otherwise up to eight.
-fn face_workers(count: usize) -> usize {
-    std::thread::available_parallelism()
+/// Curve spans on a boundary's edges above which even a few faces are
+/// integrated on several threads: each span is a quadrature panel of every
+/// face it bounds.
+pub(super) const PARALLEL_SPANS: usize = 1024;
+
+/// Threads that integrate the boundary's faces: up to eight, one per
+/// `PARALLEL_FACES` faces, or one per face where few faces carry many curve
+/// spans, as a cross-bored cylinder does. The result is the same bits on
+/// any number of threads.
+fn face_workers(boundary: &Boundary) -> usize {
+    let count = boundary.faces.len();
+    let threads = std::thread::available_parallelism()
         .map_or(1, usize::from)
-        .min(8)
-        .min(count / PARALLEL_FACES.max(1))
+        .min(8);
+    if count >= 2 * PARALLEL_FACES {
+        return threads.min(count / PARALLEL_FACES.max(1));
+    }
+    let spans: usize = boundary
+        .edges
+        .iter()
+        .map(|edge| {
+            edge.curve
+                .breaks(edge.range[0], edge.range[1])
+                .len()
+                .saturating_sub(1)
+        })
+        .sum();
+    if spans >= PARALLEL_SPANS {
+        threads.min(count)
+    } else {
+        1
+    }
 }
 
 /// `f` of every face index, computed on `workers` threads. Each result is
@@ -425,7 +479,7 @@ impl Solid {
     /// Validate the boundary and integrate its properties. `tolerance` is
     /// the largest admitted gap between a vertex, its edges and their faces.
     pub fn new(boundary: Boundary, tolerance: f64, interrupt: Interrupt<'_>) -> Result<Self> {
-        let workers = face_workers(boundary.faces.len());
+        let workers = face_workers(&boundary);
         Self::build(boundary, tolerance, interrupt, workers)
     }
 

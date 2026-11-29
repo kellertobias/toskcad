@@ -8,7 +8,7 @@ use crate::{
 };
 use spade::Point2;
 use std::collections::BTreeMap;
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Candidate {
     source: Nut,
     mesh: DisplayMesh,

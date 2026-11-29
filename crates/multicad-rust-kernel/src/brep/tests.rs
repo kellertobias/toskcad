@@ -3528,3 +3528,77 @@ fn parallel_faces_keep_order_first_failure_and_cancellation() {
         );
     }
 }
+
+/// A quarter circle of radius `r` about the z axis as `segments` cubic
+/// Hermite pieces, the way a fitted intersection curve is stored.
+fn hermite_quarter(r: f64, segments: usize) -> Curve {
+    let h = std::f64::consts::FRAC_PI_2 / segments as f64;
+    let at = |a: f64| {
+        let (s, c) = multicad_precision::PortableMath::portable_sin_cos(a);
+        ([r * c, r * s, 0.], [-r * s, r * c, 0.])
+    };
+    let mut points = Vec::new();
+    for i in 0..segments {
+        let (p0, d0) = at(h * i as f64);
+        let (p1, d1) = at(h * (i + 1) as f64);
+        if i == 0 {
+            points.push(p0);
+        }
+        points.push(add(p0, scale(d0, h / 3.)));
+        points.push(sub(p1, scale(d1, h / 3.)));
+        points.push(p1);
+    }
+    let mut multiplicities = vec![3; segments + 1];
+    multiplicities[0] = 4;
+    multiplicities[segments] = 4;
+    let distinct = (0..=segments).map(|i| i as f64).collect();
+    Curve::nurbs(
+        NurbsCurve::new(3, points, None, distinct, multiplicities).unwrap(),
+        TOLERANCE,
+    )
+}
+
+#[test]
+fn display_samples_join_the_knot_spans_of_a_finely_fitted_spline() {
+    // CAD-451: a window curve fitted far below the display deflection lays
+    // a sample on every knot span; display meshes join them into chords.
+    let segments = 512;
+    let curve = hermite_quarter(10., segments);
+    let end = segments as f64;
+    let (deflection, angle) = (0.1, 0.3);
+    let fine = curve.sample(0., end, deflection, angle).unwrap();
+    let display = curve.display_sample(0., end, deflection, angle).unwrap();
+    assert!(fine.len() > segments);
+    assert!(
+        display.len() * 16 < fine.len(),
+        "{} of {}",
+        display.len(),
+        fine.len()
+    );
+    assert_eq!((display[0], *display.last().unwrap()), (0., end));
+    // Every joined chord keeps the curve within the deflection and turns by
+    // at most the angle, sampled far finer than the spans.
+    for pair in display.windows(2) {
+        let (a, b) = (curve.evaluate(pair[0]), curve.evaluate(pair[1]));
+        assert!(turn(a.1, b.1) <= angle);
+        for k in 0..=64 {
+            let t = pair[0] + (pair[1] - pair[0]) * k as f64 / 64.;
+            let p = curve.evaluate(t).0;
+            let d = sub(b.0, a.0);
+            let s = (dot(sub(p, a.0), d) / dot(d, d)).clamp(0., 1.);
+            assert!(distance(p, add(a.0, scale(d, s))) <= deflection * 1.01);
+        }
+    }
+    // Conics and lines keep their samples.
+    let frame = Frame {
+        origin: [0.; 3],
+        x: [1., 0., 0.],
+        y: [0., 1., 0.],
+        z: [0., 0., 1.],
+    };
+    let circle = Curve::Circle { frame, radius: 10. };
+    assert_eq!(
+        circle.display_sample(0., 6., deflection, angle).unwrap(),
+        circle.sample(0., 6., deflection, angle).unwrap()
+    );
+}
