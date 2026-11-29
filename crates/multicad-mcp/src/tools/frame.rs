@@ -61,6 +61,17 @@ pub enum JointKindArg {
     Miter,
     Butt,
     Cope,
+    /// Two square ends run past each other to the partner's far side,
+    /// side by side (no weld gap).
+    Overlap,
+    /// An angle or channel runs on with its outside leg (or web); its other
+    /// leg is removed over the partner's width and the partner ends on the
+    /// inside of that leg. `through` names the notched member.
+    Notch,
+    /// Tube-laser tab and slot: the branch tube ends on a face of the
+    /// through tube with two tabs running through slots in its wall; the
+    /// gap is the slot clearance.
+    TabSlot,
 }
 impl From<JointKindArg> for ConnectionKind {
     fn from(k: JointKindArg) -> Self {
@@ -68,8 +79,43 @@ impl From<JointKindArg> for ConnectionKind {
             JointKindArg::Miter => Self::Miter,
             JointKindArg::Butt => Self::Butt,
             JointKindArg::Cope => Self::Cope,
+            JointKindArg::Overlap => Self::Overlap,
+            JointKindArg::Notch => Self::Notch,
+            JointKindArg::TabSlot => Self::TabSlot,
         }
     }
+}
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GrooveArg {
+    Bevel,
+    V,
+}
+/// A weld preparation: the bevel angle of each prepared end from its cut
+/// face and the root face (land) left at the inside of the wall.
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WeldPrepArg {
+    pub groove: GrooveArg,
+    pub angle_deg: f64,
+    #[serde(default)]
+    pub land: Option<Quantity>,
+}
+/// A gusset: sheet stock, leg length along each member's inner face and an
+/// optional corner chamfer.
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GussetArg {
+    pub stock: String,
+    pub leg: Quantity,
+    #[serde(default)]
+    pub chamfer: Option<Quantity>,
+}
+/// An end cap from sheet stock.
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EndCapArg {
+    pub stock: String,
 }
 /// How a leg corner is built (one leg along the plane normal and two
 /// members in the plane): `leg_through` (automatic: rails butt onto the
@@ -231,6 +277,23 @@ pub enum FrameOperationArg {
         /// Slot-profile (item Line 8) nodes only.
         #[serde(default)]
         fastener: Option<FrameFastenerArg>,
+        /// Weld preparation of the cut ends: `bevel` on the terminating
+        /// member (butt, mitre, notch) or `v` on both mitre ends, built as
+        /// exact chamfers on square-cornered rectangular tubes.
+        #[serde(default)]
+        prep: Option<WeldPrepArg>,
+        /// Create a weld record for every joint pair at the node, with a
+        /// default symbol from the kind and preparation.
+        #[serde(default)]
+        weld: bool,
+        /// A gusset Part from Project sheet stock in the corner of the two
+        /// members ending at the node.
+        #[serde(default)]
+        gusset: Option<GussetArg>,
+        /// An end cap Part from Project sheet stock closing the free end of
+        /// the one tube ending at the node.
+        #[serde(default)]
+        end_cap: Option<EndCapArg>,
     },
     /// Split a member at a node on it: the member keeps its Part up to the
     /// node, a new member and Part continue to its end.
@@ -493,6 +556,10 @@ pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -
                 corner,
                 order,
                 fastener,
+                prep,
+                weld,
+                gusset,
+                end_cap,
             } => definition.set_joint(JointOverride {
                 node: id(node)?,
                 kind: kind.map(Into::into),
@@ -504,6 +571,38 @@ pub(super) fn edit_frame(host: &dyn Host, call: &Request, args: EditFrameArgs) -
                     .map(|o| o.iter().map(|m| id(m)).collect::<Result<Vec<_>, _>>())
                     .transpose()?,
                 fastener: fastener.map(Into::into),
+                prep: prep
+                    .as_ref()
+                    .map(|p| -> Result<_, ToolError> {
+                        Ok(model::WeldPrep {
+                            groove: match p.groove {
+                                GrooveArg::Bevel => model::Groove::Bevel,
+                                GrooveArg::V => model::Groove::V,
+                            },
+                            angle: angle(p.angle_deg),
+                            land: opt(&p.land, d, e)?,
+                        })
+                    })
+                    .transpose()?,
+                weld: *weld,
+                gusset: gusset
+                    .as_ref()
+                    .map(|g| -> Result<_, ToolError> {
+                        Ok(model::GussetSpec {
+                            stock: id(&g.stock)?,
+                            leg: q(&g.leg, d, e)?,
+                            chamfer: opt(&g.chamfer, d, e)?,
+                        })
+                    })
+                    .transpose()?,
+                end_cap: end_cap
+                    .as_ref()
+                    .map(|c| -> Result<_, ToolError> {
+                        Ok(model::EndCapSpec {
+                            stock: id(&c.stock)?,
+                        })
+                    })
+                    .transpose()?,
             }),
             FrameOperationArg::SetSide { member, side } => match member {
                 Some(m) => {

@@ -527,6 +527,7 @@ fn build_frame(
                 field: false,
                 process: "135 MAG".into(),
                 notes: String::new(),
+                frame_joint: None,
             },
         )?;
         // A weld record changes no geometry; the next native check covers it.

@@ -269,6 +269,21 @@ the member. Members are refused when:
   and a square notch against a flat face. A branch wider than the receiving
   member across both axes is refused. Copes against or of channel, T and I/H
   members are refused with the reason until frames add their joint rules.
+- **Overlap** (CAD-444). Both members end at the joint, square to each
+  other, and each is cut square on the far side of the other: they run past
+  each other side by side. Members sharing any extent along the corner's
+  normal intersect and are refused; an overlap takes no gap.
+- **Notch** (CAD-444). The first member, an angle or channel, runs on to
+  the second member's far side with the leg (the channel's web) on the
+  outside of the corner. The rest of its section is removed over the second
+  member's width plus the gap. The second member ends square on the inside
+  face of that leg, short by the gap. Other sections, and an angle or
+  channel without such an outside leg, are refused.
+
+- **Tab and slot** (CAD-444). The first member, a square-cornered
+  rectangular tube, ends square on a flat face of the second, which runs
+  through. Two tabs of its walls run on through slots in the second
+  member's wall; the gap is the slot clearance.
 
 Two connections may not cut the same end of a member, and two connections
 may not join the same pair of members.

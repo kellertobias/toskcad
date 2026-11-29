@@ -901,6 +901,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::imports::COMPONENT_TYPE,
                     super::AID_TYPE,
                     super::MEMBER_TYPE,
+                    super::PLATE_TYPE,
                     super::SHEET_TYPE,
                     super::SHEET_PROFILE_CUT_TYPE,
                     super::HARDWARE_TYPE,
@@ -1035,6 +1036,27 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
         if saved_extension_matches(document, |type_id, _| type_id == provider) {
             capabilities.insert(capability.into());
         }
+    }
+    if saved_extension_matches(document, |type_id, data| {
+        let extended = |kind: Option<&serde_json::Value>| {
+            kind.and_then(serde_json::Value::as_str)
+                .is_some_and(|k| ["overlap", "notch", "tab_slot"].contains(&k))
+        };
+        (type_id == super::CONNECTION_KIND && extended(data.get("kind")))
+            || (type_id == super::WELD_KIND && data.get("frame_joint").is_some())
+            || (type_id == super::FRAME_KIND
+                && data
+                    .get("joints")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|joints| {
+                        joints.iter().any(|j| {
+                            extended(j.get("kind"))
+                                || j.get("prep").is_some()
+                                || j.get("weld").is_some()
+                        })
+                    }))
+    }) {
+        capabilities.insert(super::JOINT_KINDS_CAPABILITY.into());
     }
     if saved_extension_matches(document, |type_id, data| {
         type_id == super::PROFILE_CONNECTION_TYPE && data.pointer("/request/nut").is_some()

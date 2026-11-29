@@ -241,6 +241,9 @@ pub enum ConnectionKindArg {
     Miter,
     Butt,
     Cope,
+    Overlap,
+    Notch,
+    TabSlot,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -252,9 +255,9 @@ pub struct ConnectArgs {
     /// Name of a new connection.
     #[serde(default)]
     pub name: Option<String>,
-    /// miter (both members end at the joint, cut on the bisector plane), butt (first ends square against a flat face of the second, which continues) or cope (first is fitted to the actual outside of the second).
+    /// miter (both members end at the joint, cut on the bisector plane), butt (first ends square against a flat face of the second, which continues) cope (first is fitted to the actual outside of the second), overlap (both square ends run past each other to the partner's far side, side by side) tab_slot (the first, a rectangular tube, ends on a face of the second with two tabs through slots in its wall; the gap is the slot clearance) or notch (the first, an angle or channel, runs on with its outside leg while its other leg is removed over the second's width; the second ends on the inside of that leg).
     pub kind: ConnectionKindArg,
-    /// Member Parts (or member features): miter either order; butt terminating then continuing; cope branch then receiving.
+    /// Member Parts (or member features): miter either order; butt terminating then continuing; cope branch then receiving; overlap either order; notch notched then butting; tab_slot tabbed then slotted.
     pub members: [String; 2],
     /// Clearance between the cut end and the face it meets (default 0).
     #[serde(default)]
@@ -773,6 +776,9 @@ pub(super) fn connect_members(host: &dyn Host, call: &Request, args: ConnectArgs
             ConnectionKindArg::Miter => ConnectionKind::Miter,
             ConnectionKindArg::Butt => ConnectionKind::Butt,
             ConnectionKindArg::Cope => ConnectionKind::Cope,
+            ConnectionKindArg::Overlap => ConnectionKind::Overlap,
+            ConnectionKindArg::Notch => ConnectionKind::Notch,
+            ConnectionKindArg::TabSlot => ConnectionKind::TabSlot,
         },
         members: [part(&args.members[0])?, part(&args.members[1])?],
         gap: opt(&args.gap, d, e)?,
@@ -811,6 +817,7 @@ fn end_json(e: &multicad_model::EndRecord) -> Value {
         "connection": e.connection, "partner": e.partner,
         "angle_deg": e.angle_deg, "terminates": e.terminates,
         "long_point": e.long_point.map(|p| json!({ "face": p.face, "direction": p.direction })),
+        "prep": prep_json(e.prep),
     })
 }
 
@@ -842,8 +849,16 @@ pub(super) fn set_weld(host: &dyn Host, call: &Request, args: WeldArgs) -> ToolR
         field: args.field,
         process: args.process.clone().unwrap_or_default(),
         notes: args.notes.clone().unwrap_or_default(),
+        frame_joint: None,
     };
     let edit = args.weld.as_deref().map(id).transpose()?;
+    // A frame weld keeps the frame joint it documents (CAD-444).
+    let mut weld = weld;
+    if let Some(existing) = edit {
+        weld.frame_joint = model::read_weld(d, existing)
+            .ok()
+            .and_then(|w| w.frame_joint);
+    }
     let call_owned = call.clone();
     let (weld_id, prepared) = with(host, move |target| {
         revision_guard(target, revision)?;
@@ -907,6 +922,16 @@ fn weld_json(r: &multicad_model::WeldRecord) -> Value {
         "size_mm": r.size_mm, "length_mm": r.length_mm,
         "all_around": r.all_around, "field": r.field,
         "process": r.process, "notes": r.notes,
+        "prep": prep_json(r.prep),
+    })
+}
+/// A weld preparation in tool output (CAD-444).
+fn prep_json(p: Option<model::ResolvedPrep>) -> Value {
+    p.map_or(Value::Null, |p| {
+        json!({ "groove": match p.groove {
+            model::Groove::Bevel => "bevel",
+            model::Groove::V => "v",
+        }, "angle_deg": p.angle_deg, "land_mm": p.land_mm })
     })
 }
 
@@ -986,6 +1011,7 @@ pub(super) fn weldment_cut_list(host: &dyn Host, call: &Request, _: super::NoArg
     let (document, revision, _) = snapshot(host)?;
     let model = compile(&document, revision, call)?;
     let records = model.member_cut_list(&document)?;
+    let plates = model.plate_list(&document)?;
     Ok(json!({
         "revision": revision,
         "scope": "Lengths measured from the evaluated member solids along each member axis (overall length, farthest point to farthest point; span is the measured axial range from the path start). End angles: plane cuts from square (0 = square, 45 = right-angle miter); copes give the branch angle to the receiving axis. Rectangular sections use their stock's outside corner radius (inside radius = radius less wall); round sections are exact; angle root radii are not modeled. A geometric record, not a nesting plan, certified procedure or structural check.",
@@ -1006,6 +1032,16 @@ pub(super) fn weldment_cut_list(host: &dyn Host, call: &Request, _: super::NoArg
             "span_mm": r.span_mm,
             "start": end_json(&r.ends[0]), "end": end_json(&r.ends[1]),
             "volume_mm3": r.volume_mm3, "mass_kg": r.mass_kg, "fits_stock": r.fits_stock, "issues": r.issues,
+            "slots": r.slots.iter().map(|(owner, h)| json!({
+                "connection": owner, "size_mm": h.size_mm, "depth_mm": h.depth_mm,
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        // Frame gussets and end caps (CAD-444): Parts of Project sheet stock.
+        "plates": plates.iter().map(|p| json!({
+            "part": p.part, "feature": p.feature, "name": p.name,
+            "kind": p.kind.label(), "frame": p.frame, "node": p.node,
+            "stock": p.stock, "stock_name": p.stock_name,
+            "thickness_mm": p.thickness_mm, "volume_mm3": p.volume_mm3, "mass_kg": p.mass_kg,
         })).collect::<Vec<_>>(),
     }))
 }

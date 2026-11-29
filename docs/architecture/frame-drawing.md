@@ -299,12 +299,12 @@ same tool:
 | --- | --- | --- | --- |
 | **Mitre** | 2 ends | both on the bisector plane | yes, mirrored sections only |
 | **Butt, A through** / **B through** | 2 ends or end + station | the terminating member square (or angled, later) to the through member's face; the through member's end covers it | square, rectangular through only |
-| **Overlap** | 2 ends | none; members run past each other by their section size, side by side (flats, angles, bolted frames) | no |
+| **Overlap** | 2 ends | none; members run past each other by their section size, side by side (flats, angles, bolted frames) | yes (CAD-444) |
 | **Cope / saddle** | branch end + through | branch fitted to the through member's actual outside (fish-mouth for round) | yes |
-| **Notch** | angle or channel end | one leg removed over the partner's width so the other leg runs on (bent-angle corner) | no |
-| **Tab and slot** | 2 | a tab on the branch end, a matching slot through the receiving wall (tube-laser style) | no |
-| **Gusset** | any, added to a joint | a plate Part from sheet stock, triangle with legs along both members, optional chamfer | no |
-| **End cap** | 1 end | a plate Part closing an open tube end | no |
+| **Notch** | angle or channel end | one leg removed over the partner's width so the other leg runs on (bent-angle corner) | yes (CAD-444) |
+| **Tab and slot** | 2 | a tab on the branch end, a matching slot through the receiving wall (tube-laser style) | yes (CAD-444, rectangular tubes) |
+| **Gusset** | any, added to a joint | a plate Part from sheet stock, triangle with legs along both members, optional chamfer | yes (CAD-444, two-member corners) |
+| **End cap** | 1 end | a plate Part closing an open tube end | yes (CAD-444) |
 | **Slot fastener** | slot profiles | butt cut plus an item Line 8 recipe (universal end fastener, angle bracket, joining plate) | recipes yes, auto placement no |
 
 **T joint:** one member runs through the node (an `Along` station or two
@@ -339,6 +339,48 @@ applies it as one transaction, Esc restores the previous joint. Choosing a
 joint kind or through member in the joint editor replaces the corner
 construction. MCP `edit_frame` takes the same `corner` in `set_joint`.
 
+**As built (CAD-444, overlap and notch).**
+- Both are chosen in the joint editor ("Overlap", "Notch"; badges `O`, `N`)
+  or with MCP `set_joint` `kind`, and as stored `weldment.connection`
+  kinds. Neither is automatic. Files using them require
+  `weldment.joint_kinds.1`.
+- Both join exactly two member ends at a corner whose axes are square to
+  each other; other nodes are refused with the reason.
+- **Overlap:** each member ends square on the far side of the other. The
+  members must share none of their extent along the corner's normal
+  (offset one by the other's thickness); intersecting members are
+  refused, and so is a weld gap.
+- **Notch:** the notched member (an angle with a leg, or a channel with
+  its web, on the outside of the corner) runs on, square, to the partner's
+  far side. Its other leg (the channel's flanges) is removed over the
+  partner's width plus the gap. The partner ends square on the inside face
+  of the leg that runs on, the gap short of it. The through member names
+  the notched member; otherwise the member that can take the notch is
+  notched. Tubes, bars, T and I/H sections are refused.
+
+**As built (CAD-444, gussets and end caps).**
+- A node's override stores `gusset` (sheet `stock`, `leg`, optional
+  `chamfer`) or `end_cap` (sheet `stock`). The stock is Project sheet
+  stock. The joint editor has "Gusset" with its stock, "Gusset leg (mm)"
+  and "Corner chamfer (mm)", and "End cap" with its stock. MCP `set_joint`
+  takes `gusset` and `end_cap`.
+- Every frame edit creates, keeps or removes one `weldment.plate` feature
+  with its own Part ("Gusset n", "End cap n"). The Part takes the sheet's
+  material and records the stock assignment, so it is a BOM row of that
+  stock. A changed stock replaces the plate.
+- **Gusset:** the two members ending at a corner, meeting at 15°–165°. A
+  flat polygon, centred on the plane of both members: its corner is where
+  their inner faces meet, its legs run `leg` along each face, and the
+  chamfer clips that corner. It touches both members without overlapping
+  them.
+- **End cap:** the free end of a rectangular or round tube: the outside of
+  the section, extruded the sheet thickness beyond the end.
+- Both follow node moves and parameter edits. Other nodes, sections and
+  non-sheet stock are refused with the reason.
+- `Model::plate_list` and MCP `weldment_cut_list` `plates` report each
+  plate's kind, stock, thickness, measured volume and mass. Files with
+  plates require `weldment.plate.1`.
+
 ### 5.2 Gap and weld preparation
 
 - **Gap** (Q9: "make configurable weld gap, defaults to 0") is a value on
@@ -352,6 +394,49 @@ construction. MCP `edit_frame` takes the same `corner` in `set_joint`.
 - A joint can create its **weld** record (the existing `weldment.weld`)
   with a default symbol from the joint kind: fillet for butt and cope,
   V-groove for mitre with V prep.
+
+**As built (CAD-444, tab and slot).**
+- Chosen in the joint editor ("Tab and slot", badge `T`) or with MCP
+  `set_joint` `kind: tab_slot`; also a stored `weldment.connection` kind.
+  It is never automatic.
+- The branch, a square-cornered rectangular tube, ends square on a flat
+  face of the through member, also a square-cornered rectangular tube.
+  Its two walls square to the through member's axis each keep a centred
+  tab, half the branch's inside width wide. The tab runs on through the
+  through member's wall to its inside face.
+- The through member gets a slot around each tab, with the joint's gap as
+  clearance on every side. The cut list lists the slots on the member
+  (`slots`; MCP `weldment_cut_list` `slots`).
+- Refused with the reason: other sections, a through member that ends at
+  the node, a branch not square to a face or rolled off the axis, and
+  slots that would reach the side walls.
+
+**As built (CAD-444, preparation and weld records).**
+- A node's joint override stores `prep` (`groove` bevel or V, `angle` from
+  the cut face, optional root face `land`) and `weld` (create weld
+  records). The joint editor has "Weld preparation" (None, Bevel,
+  V groove), "Bevel angle (deg)", "Root face (mm)" and "Create weld
+  record". MCP `set_joint` takes `prep` and `weld`.
+- A bevel chamfers the terminating member's cut end: the butt's
+  terminating member, the first mitre member, or the notch's butting
+  member. A V bevels both mitre ends. Every outside wall of the cut face is
+  cut by a plane through the root line, `wall − land` inside the wall's
+  outer face, leaning `angle` from the cut face. The corners meet as
+  mitres. These are exact plane cuts.
+- Built so far on square-cornered rectangular tubes. Other sections, a
+  V away from a mitre, preparation of copes and overlaps, and a land as
+  thick as the wall are refused at the node with the reason.
+- The cut list's end record carries the preparation, and cut groups name
+  it ("butt, bevel 45° land 0 mm").
+- With `weld`, every frame edit creates, keeps (with its mark and edited
+  annotations) or removes one `weldment.weld` per joint pair at the node.
+  The weld names the frame and the pair (`frame_joint`: node and first
+  member). Its default symbol is V groove for a V, bevel groove for a
+  bevel, and fillet otherwise. Marks are the next free `W<n>`.
+- Frame welds are not created by hand. Their annotations (size, process,
+  notes) are edited like any weld. The weld schedule resolves their joint
+  from the frame and reports the preparation.
+- Files using any of this require `weldment.joint_kinds.1`.
 
 ### 5.3 Fasteners for slot profiles
 
@@ -424,12 +509,27 @@ member as a toggle, and gap and prep fields linked to the diagram.
 
 ### 5.5 Joints on channel, T and I/H sections
 
-CAD-434 adds parametric channel, T and I/H stock (Q11). Until a later
-slice adds their joint rules, members of these sections can be placed and
-mitred when mirrored, and they butt square onto a flat face only as the
-terminating member. Copes against them and butt joints with them running
-through are refused with the reason, for example "Copes against a channel
-are not supported yet; use a butt joint onto a flat face".
+CAD-434 adds parametric channel, T and I/H stock (Q11). Since CAD-444 they
+also run through butt joints and take copes, exactly:
+
+- **Butt onto them:** the terminating member ends on the plane of their
+  outermost face, square or at an angle (frame butts). A branch meeting a
+  full flat face is butted automatically: a beam's flanges, a channel's
+  web back and flange faces, a T's flange top (§5.4 rule 7).
+- **Cope against them:** the branch is fitted to the section's real
+  outside grown by the gap, as seen from the branch. That is the outline
+  swept away from the branch to the far side, along the receiving axis,
+  so it reaches into a beam's web or a channel's opening.
+  - The branch must come square to a flange or web face.
+  - Where its footprint lands on one flat level and it meets it square,
+    the cut is exactly a plane on that face; otherwise the stock is clipped
+    by the swept outline.
+  - A branch meeting an open side is coped automatically.
+- **Coping them:** a channel, T or I/H branch is coped like any
+  straight-sided branch.
+- Still refused with the reason: a gap that closes a channel's or beam's
+  opening, a branch not square to a face, and a round branch whose
+  footprint spans more than one level (no exact Rust boundary yet).
 
 ## 6. Outputs
 

@@ -412,6 +412,7 @@ fn welded_corner() -> Corner {
             field: false,
             process: "135".into(),
             notes: String::new(),
+            frame_joint: None,
         },
     )
     .unwrap();

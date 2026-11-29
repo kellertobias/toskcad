@@ -2,6 +2,7 @@
 //! a native evaluator must still solve sketch paths and build every member
 //! solid before the transaction is offered for Apply.
 use super::*;
+use crate::model::read_sheet_stock;
 use crate::{
     commands::{Actor, CommandError, Request, Session},
     document::Mutation,
@@ -357,6 +358,11 @@ pub fn prepare_connection_edit(
 
 fn check_weld(document: &Document, weld: &WeldDefinition) -> Result<(), CommandError> {
     weld.validate()?;
+    if weld.frame_joint.is_some() {
+        return Err(error(
+            "Frame welds are created by their frame node; turn on its weld record in the joint editor",
+        ));
+    }
     read_connection(document, weld.connection)
         .map_err(|_| error("A weld attaches to a member connection; connect the members first"))?;
     Ok(())
@@ -391,8 +397,19 @@ pub fn prepare_weld_edit(
 ) -> Result<crate::commands::Prepared, CommandError> {
     revision(session, expected_revision)?;
     let document = session.document();
-    read_weld(document, id)?;
-    check_weld(document, weld)?;
+    let existing = read_weld(document, id)?;
+    if existing.frame_joint.is_some() || weld.frame_joint.is_some() {
+        // A frame weld keeps the joint it documents; only its annotations
+        // change.
+        if existing.frame_joint != weld.frame_joint || existing.connection != weld.connection {
+            return Err(error(
+                "A frame weld stays on its frame joint; change the joint in the frame",
+            ));
+        }
+        weld.validate()?;
+    } else {
+        check_weld(document, weld)?;
+    }
     let mut entity = document
         .get(id)
         .cloned()
@@ -532,6 +549,12 @@ pub fn prepare_frame(
     } else {
         vec![]
     };
+    // Welds documenting a node or member that goes are removed with it.
+    for (joint, weld) in frame_welds(document, request.frame) {
+        if definition.node(joint.node).is_none() || definition.member(joint.member).is_none() {
+            edits.push(Mutation::Remove(weld));
+        }
+    }
     let mut frame = Entity::new(request.name.clone(), definition.entity_data()?);
     frame.id = request.frame;
     edits.push(if existing.is_some() {
@@ -603,10 +626,18 @@ pub fn prepare_frame(
         let segment = frame_member_path(candidate, parameters, request.frame, m.id)?;
         resolve_member(candidate, parameters, &member, segment)?;
     }
+    // Nodes asking for weld records get, keep or lose them in the same
+    // transaction (CAD-444).
+    let mut welds = frame_weld_edits(candidate, parameters, request.frame)?;
+    // Gussets and end caps, each its own Part of sheet stock (CAD-444).
+    let (plates, plate_parts) = frame_plate_edits(candidate, request.frame)?;
+    welds.extend(plates);
+    outputs.extend(plate_parts);
     // Slot-profile nodes get, keep or lose their fasteners in the same
     // transaction.
     let (fasteners, parts) = fastener_edits(candidate, parameters, request.frame)?;
-    if !fasteners.is_empty() {
+    if !fasteners.is_empty() || !welds.is_empty() {
+        edits.extend(welds);
         edits.extend(fasteners);
         outputs.extend(parts);
         prepared = session.prepare_scoped(Request {
@@ -626,4 +657,182 @@ pub fn prepare_frame(
         }
     }
     Ok(ModelPrepared { prepared, outputs })
+}
+
+/// Mutations that make a frame's weld records match the nodes asking for
+/// them, computed on `candidate`, the document after the frame edit. A weld
+/// whose joint pair remains keeps its identity, mark and annotations. When
+/// the frame's joints cannot be derived, the welds are left as they are:
+/// the evaluator refuses that frame with the reason.
+fn frame_weld_edits(
+    candidate: &Document,
+    parameters: &crate::parameters::EvaluatedParameters,
+    frame: EntityId,
+) -> Result<Vec<Mutation>, CommandError> {
+    let definition = read_frame(candidate, frame)?;
+    let existing = frame_welds(candidate, frame);
+    if existing.is_empty() && !definition.joints.iter().any(|j| j.weld) {
+        return Ok(vec![]);
+    }
+    let mut members = BTreeMap::new();
+    for (member, feature) in frame_member_features(candidate, frame) {
+        let source = read_member(candidate, feature)?;
+        let segment = frame_member_path(candidate, parameters, frame, member)?;
+        members.insert(
+            member,
+            resolve_member(candidate, parameters, &source, segment)?,
+        );
+    }
+    let Ok(pairs) = frame_pairs(candidate, &definition, parameters, &members, None) else {
+        return Ok(vec![]);
+    };
+    let mut wanted = BTreeMap::new();
+    for pair in &pairs {
+        let Some(joint) = definition.joint(pair.node).filter(|j| j.weld) else {
+            continue;
+        };
+        let groove = joint.prep.as_ref().map(|p| p.groove);
+        wanted.insert(
+            FrameWeld {
+                node: pair.node,
+                member: pair.members[0],
+            },
+            groove,
+        );
+    }
+    let mut edits = vec![];
+    for (joint, id) in &existing {
+        if !wanted.contains_key(joint) {
+            edits.push(Mutation::Remove(*id));
+        }
+    }
+    let mut marks: BTreeSet<String> = welds(candidate)
+        .filter_map(|e| read_weld(candidate, e.id).ok())
+        .map(|w| w.mark.trim().to_owned())
+        .collect();
+    let mut next = 1;
+    for (joint, groove) in wanted {
+        if existing.contains_key(&joint) {
+            continue;
+        }
+        while marks.contains(&format!("W{next}")) {
+            next += 1;
+        }
+        let mark = format!("W{next}");
+        marks.insert(mark.clone());
+        let weld = WeldDefinition {
+            connection: frame,
+            mark: mark.clone(),
+            symbol: default_weld_symbol(groove),
+            side: crate::drawings::WeldSide::Arrow,
+            size: None,
+            length: None,
+            all_around: false,
+            field: false,
+            process: String::new(),
+            notes: String::new(),
+            frame_joint: Some(joint),
+        };
+        edits.push(Mutation::Insert(Entity::new(
+            format!("Weld {mark}"),
+            weld.entity_data()?,
+        )));
+    }
+    Ok(edits)
+}
+
+/// Mutations that make a frame's gusset and end cap Parts match the nodes
+/// asking for them, computed on `candidate`, the document after the frame
+/// edit. A plate whose node still asks for it from the same stock keeps its
+/// feature and Part; a changed stock replaces it.
+fn frame_plate_edits(
+    candidate: &Document,
+    frame: EntityId,
+) -> Result<(Vec<Mutation>, Vec<CreatedBody>), CommandError> {
+    let definition = read_frame(candidate, frame)?;
+    let existing = frame_plates(candidate, frame);
+    let mut wanted = BTreeMap::new();
+    for joint in &definition.joints {
+        if let Some(g) = &joint.gusset {
+            wanted.insert((joint.node, PlateKind::Gusset), g.stock);
+        }
+        if let Some(c) = &joint.end_cap {
+            wanted.insert((joint.node, PlateKind::EndCap), c.stock);
+        }
+    }
+    let mut edits = vec![];
+    let mut outputs = vec![];
+    for (key, feature) in &existing {
+        let plate = read_plate(candidate, *feature)?;
+        if wanted.get(key) == Some(&plate.stock) && definition.node(key.0).is_some() {
+            wanted.remove(key);
+            continue;
+        }
+        edits.extend([
+            Mutation::Remove(plate.output.body),
+            Mutation::Remove(*feature),
+        ]);
+        if let Some((id, _)) = materials::part_properties(candidate, plate.output.body)? {
+            edits.push(Mutation::Remove(id));
+        }
+    }
+    let mut names: BTreeSet<String> = candidate.entities().map(|e| e.name.clone()).collect();
+    for ((node, kind), stock) in wanted {
+        if definition.node(node).is_none() {
+            continue;
+        }
+        let spec = read_sheet_stock(candidate, stock)?;
+        let base = match kind {
+            PlateKind::Gusset => "Gusset",
+            PlateKind::EndCap => "End cap",
+        };
+        let name = (1..)
+            .map(|n| format!("{base} {n}"))
+            .find(|n| !names.contains(n))
+            .expect("a free name");
+        names.insert(name.clone());
+        let body = EntityId::new();
+        let plate = PlateDefinition {
+            output: BodyOutput { body },
+            stock,
+            frame,
+            node,
+            kind,
+        };
+        let feature = Entity::new(
+            format!("{name} feature"),
+            EntityData::Feature {
+                definition: plate.definition()?,
+                inputs: plate.inputs(),
+                suppressed: false,
+            },
+        );
+        let mut part = Entity::new(
+            name.clone(),
+            EntityData::Part {
+                features: vec![feature.id],
+                material: Some(spec.material),
+                tags: BTreeSet::new(),
+            },
+        );
+        part.id = body;
+        let properties = LibraryDefinition::PartProperties(PartProperties {
+            part: body,
+            material: Some(LibraryRef::capture(candidate, spec.material)?),
+            stock: Some(LibraryRef::capture(candidate, stock)?),
+            appearance: None,
+            hatch: None,
+        })
+        .entity(EntityId::new(), format!("{name} manufacturing properties"))?;
+        outputs.push(CreatedBody {
+            feature: feature.id,
+            body,
+        });
+        edits.extend([
+            Mutation::Insert(feature),
+            Mutation::Insert(part),
+            Mutation::Insert(properties),
+        ]);
+    }
+    Ok((edits, outputs))
 }

@@ -29,6 +29,20 @@ pub enum ConnectionKind {
     /// The first member (branch) is fitted to the actual outside of the
     /// second (receiving) member, plus the gap.
     Cope,
+    /// Both members end at the joint, square, and run on past each other
+    /// to cover the partner's far side, side by side (flats, angles, bolted
+    /// frames). Nothing is cut away; the members must not intersect.
+    Overlap,
+    /// The first member, an angle or channel, runs on to cover the second;
+    /// its leg (or flanges) square to the second is removed over the
+    /// second's width so only the outside leg (or web) runs on. The second
+    /// ends square on the inside face of that leg.
+    Notch,
+    /// Tube-laser style: the first, a rectangular tube, ends square on a
+    /// flat face of the second, a rectangular tube, with two tabs of its
+    /// walls running on through matching slots in the second's wall. The
+    /// gap is the slot clearance around each tab.
+    TabSlot,
 }
 impl ConnectionKind {
     pub fn label(self) -> &'static str {
@@ -36,9 +50,21 @@ impl ConnectionKind {
             Self::Miter => "miter",
             Self::Butt => "butt",
             Self::Cope => "cope",
+            Self::Overlap => "overlap",
+            Self::Notch => "notch",
+            Self::TabSlot => "tab and slot",
         }
     }
+    /// Kinds added after the first weldment connection file format; files
+    /// using them require [`JOINT_KINDS_CAPABILITY`].
+    pub fn is_extended(self) -> bool {
+        matches!(self, Self::Overlap | Self::Notch | Self::TabSlot)
+    }
 }
+/// Required by files using what CAD-444 adds to weldments: the overlap,
+/// notch and tab-and-slot joint kinds, weld preparation and weld records at
+/// frame nodes.
+pub const JOINT_KINDS_CAPABILITY: &str = "weldment.joint_kinds.1";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectionDefinition {
@@ -164,6 +190,34 @@ pub enum EndCut {
         point: [f64; 3],
         normal: [f64; 3],
     },
+    /// A notched end: cut square on the plane through `point` (keep the
+    /// side `normal` points to, into the member), and remove the material
+    /// between that end and `corner` along `normal` that lies beyond
+    /// `corner` along `across`: the leg square to `across`.
+    Notch {
+        point: [f64; 3],
+        normal: [f64; 3],
+        corner: [f64; 3],
+        across: [f64; 3],
+    },
+    /// A tabbed end: cut square on the plane through `point` (keep the side
+    /// `normal` points to), and each notch removed as in `Notch`, leaving
+    /// the tabs between them standing out of the end.
+    Tabbed {
+        point: [f64; 3],
+        normal: [f64; 3],
+        notches: [([f64; 3], [f64; 3]); 2],
+    },
+}
+/// A rectangular slot through a receiving member's wall: the rectangle
+/// `size` from `corner` along `u` and `v`, through `depth` along `u × v`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SlotHole {
+    pub corner: [f64; 3],
+    pub u: [f64; 3],
+    pub v: [f64; 3],
+    pub size_mm: [f64; 2],
+    pub depth_mm: f64,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EndTreatment {
@@ -389,14 +443,13 @@ pub fn resolve_connection(
         ConnectionKind::Butt => {
             let et = at_end(a, p, "terminating")?;
             let ut = away(a, et);
-            if let Some(name) = b.section.shape.open_section_name() {
-                return Err(invalid(format!(
-                    "Butt joints with {name} running through are not supported yet; end {name} on the joint, or butt onto a tube or bar"
-                )));
-            }
-            if b.section.shape != crate::materials::ProfileShape::Rectangular {
+            // Channel, T and I/H members run through too (CAD-444): the
+            // terminating member ends on the plane of their outermost face.
+            if b.section.shape != crate::materials::ProfileShape::Rectangular
+                && !b.section.is_open_section()
+            {
                 return Err(invalid(
-                    "Butt joints need a rectangular continuing member with flat faces; use a cope against round or angle members",
+                    "Butt joints need a rectangular, channel, T or I/H continuing member with flat faces; use a cope against round or angle members",
                 ));
             }
             let face = [b.frame.x, b.frame.y]
@@ -448,16 +501,6 @@ pub fn resolve_connection(
             })
         }
         ConnectionKind::Cope => {
-            if let Some(name) = b.section.shape.open_section_name() {
-                return Err(invalid(format!(
-                    "Copes against {name} are not supported yet; use a butt joint onto a flat face"
-                )));
-            }
-            if let Some(name) = a.section.shape.open_section_name() {
-                return Err(invalid(format!(
-                    "Coping {name} is not supported yet; end it with a butt joint onto a flat face, or mitre it to a matching member"
-                )));
-            }
             if b.section.is_sketch() {
                 // A cope follows the receiving outside grown by the gap; a
                 // custom section has no exact offset outline to cut with.
@@ -488,6 +531,9 @@ pub fn resolve_connection(
             }
             let s = b.axial(p);
             let center = b.point([b.section.width_mm / 2., b.section.height_mm / 2.], s);
+            if b.section.is_open_section() {
+                return open_cope(a, b, p, eb, ub, w, angle_deg, gap_mm);
+            }
             Ok(ResolvedConnection {
                 kind,
                 point: p,
@@ -509,7 +555,401 @@ pub fn resolve_connection(
                 ],
             })
         }
+        ConnectionKind::Overlap => overlap(a, b, p, gap_mm),
+        ConnectionKind::Notch => notch(a, b, p, gap_mm),
+        ConnectionKind::TabSlot => tab_slot(a, b, p, gap_mm).map(|(c, _)| c),
     }
+}
+
+/// The slots a tab-and-slot joint cuts through the receiving (second)
+/// member's wall.
+pub fn tab_slot_holes(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    gap_mm: f64,
+) -> Result<Vec<SlotHole>, DocumentError> {
+    let p = meeting_point(a, b)?;
+    Ok(tab_slot(a, b, p, gap_mm)?.1)
+}
+
+/// A square-cornered rectangular tube's wall thickness, if it is one.
+fn plain_tube_wall(m: &ResolvedMember) -> Option<f64> {
+    let s = &m.section;
+    (s.shape == crate::materials::ProfileShape::Rectangular
+        && !s.is_sketch()
+        && s.corner_radius_mm.is_none())
+    .then_some(s.wall_mm)
+    .flatten()
+    .filter(|t| *t > 0.)
+}
+/// Tab and slot: the branch `a` ends square on a flat face of `b`; its two
+/// walls square to `b`'s axis each keep a centred tab, half the tube's
+/// inside width wide, running on through `b`'s wall to its inside face.
+/// `b` gets a slot around each tab, `gap_mm` clear on every side.
+fn tab_slot(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    gap_mm: f64,
+) -> Result<(ResolvedConnection, Vec<SlotHole>), DocumentError> {
+    let (Some(ta), Some(tb)) = (plain_tube_wall(a), plain_tube_wall(b)) else {
+        return Err(invalid(
+            "Tab and slot joins square-cornered rectangular tubes; use a butt joint for other sections",
+        ));
+    };
+    let et = at_end(a, p, "tabbed")?;
+    let ut = away(a, et);
+    if !matches!(position(b, p)?, Position::Interior) {
+        return Err(invalid(
+            "Tab and slot needs the slotted member to run through the joint; it ends there",
+        ));
+    }
+    let square = 1. - 1e-9;
+    let face_axis = [b.frame.x, b.frame.y]
+        .into_iter()
+        .position(|f| dot(f, ut).abs() >= square)
+        .ok_or_else(|| {
+            invalid("Tab and slot needs the tabbed tube square to a face of the slotted tube")
+        })?;
+    // The tabbed walls face along b's axis; the tabs run across b's face.
+    let along = b.frame.axis;
+    let (wall_normal, across, half_wall, half_across) = if dot(a.frame.x, along).abs() >= square {
+        (
+            a.frame.x,
+            a.frame.y,
+            a.section.width_mm / 2.,
+            a.section.height_mm / 2.,
+        )
+    } else if dot(a.frame.y, along).abs() >= square {
+        (
+            a.frame.y,
+            a.frame.x,
+            a.section.height_mm / 2.,
+            a.section.width_mm / 2.,
+        )
+    } else {
+        return Err(invalid(
+            "Tab and slot needs the tabbed tube's walls square to the slotted tube's axis; roll it",
+        ));
+    };
+    // Half the inside width, centred on each tabbed wall.
+    let tab = half_across - ta;
+    let s = a.axial(p);
+    let center = a.point([a.section.width_mm / 2., a.section.height_mm / 2.], s);
+    // The face of b the branch meets, and the inside of that wall.
+    let h = extent(b, p, ut);
+    let face = add(p, scale(ut, h));
+    let inside = add(p, scale(ut, h - tb));
+    // The slots must open into b's bore, across its face.
+    let b_across = if face_axis == 0 { b.frame.y } else { b.frame.x };
+    let b_half = if face_axis == 0 {
+        b.section.height_mm / 2.
+    } else {
+        b.section.width_mm / 2.
+    };
+    let b_center = b.point(
+        [b.section.width_mm / 2., b.section.height_mm / 2.],
+        b.axial(p),
+    );
+    let offset = dot(sub(center, b_center), b_across);
+    let reach = dot(across, b_across).abs() * (tab / 2. + gap_mm)
+        + dot(wall_normal, b_across).abs() * (half_wall + gap_mm);
+    if offset.abs() + reach > b_half - tb + PATH_TOLERANCE_MM {
+        return Err(invalid(
+            "The tabs' slots would cut into the slotted tube's side walls; centre the tabbed tube on its face",
+        ));
+    }
+    // A point on the face plane, at the branch's axis.
+    let on_face = add(center, scale(ut, dot(sub(face, center), ut)));
+    let notches = [1., -1.].map(|side: f64| {
+        (
+            add(on_face, scale(across, side * tab / 2.)),
+            scale(across, side),
+        )
+    });
+    let cut = EndCut::Tabbed {
+        point: inside,
+        normal: ut,
+        notches,
+    };
+    // One slot per tab, `gap` clear around it, from the face through b's
+    // wall.
+    let slots = [1., -1.]
+        .map(|side: f64| {
+            let wall = add(on_face, scale(wall_normal, side * (half_wall - ta / 2.)));
+            let size_mm = [tab + 2. * gap_mm, ta + 2. * gap_mm];
+            // Oriented so u × v points from the face into b's wall (−ut).
+            let (u, v) = if dot(cross(across, wall_normal), ut) < 0. {
+                (across, wall_normal)
+            } else {
+                (scale(across, -1.), wall_normal)
+            };
+            let corner = sub(
+                sub(wall, scale(u, size_mm[0] / 2.)),
+                scale(v, size_mm[1] / 2.),
+            );
+            SlotHole {
+                corner,
+                u,
+                v,
+                size_mm,
+                depth_mm: tb,
+            }
+        })
+        .to_vec();
+    Ok((
+        ResolvedConnection {
+            kind: ConnectionKind::TabSlot,
+            point: p,
+            angle_deg: 90.,
+            gap_mm,
+            treatments: [
+                Some(EndTreatment {
+                    end: et,
+                    kind: ConnectionKind::TabSlot,
+                    cut,
+                    angle_deg: 0.,
+                    terminates: true,
+                }),
+                None,
+            ],
+        },
+        slots,
+    ))
+}
+
+/// Both member ends at the joint, with axes square to each other: the unit
+/// directions from the joint into each member.
+fn square_corner(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    what: &str,
+) -> Result<(MemberEnd, MemberEnd, [f64; 3], [f64; 3]), DocumentError> {
+    let (ea, eb) = (at_end(a, p, "first")?, at_end(b, p, "second")?);
+    let (ua, ub) = (away(a, ea), away(b, eb));
+    if dot(ua, ub).abs() > 1e-9 {
+        let angle = angle_between(ua, ub);
+        return Err(invalid(format!(
+            "{what} needs the members square to each other; they meet at {angle:.1}°"
+        )));
+    }
+    Ok((ea, eb, ua, ub))
+}
+
+/// An overlap: each member runs on, square, to the far side of the other.
+/// The members sit side by side across the plane of the corner, so they
+/// must not share any of their extent along its normal.
+fn overlap(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    gap_mm: f64,
+) -> Result<ResolvedConnection, DocumentError> {
+    if gap_mm != 0. {
+        return Err(invalid(
+            "An overlap has no weld gap: the members lie side by side; set the gap to 0 mm",
+        ));
+    }
+    let (ea, eb, ua, ub) = square_corner(a, b, p, "An overlap")?;
+    let n = unit(cross(ua, ub)).ok_or_else(|| invalid("Degenerate overlap"))?;
+    let span = |m: &ResolvedMember| (-extent(m, p, scale(n, -1.)), extent(m, p, n));
+    let ((a0, a1), (b0, b1)) = (span(a), span(b));
+    let shared = a1.min(b1) - a0.max(b0);
+    if shared > PATH_TOLERANCE_MM {
+        return Err(invalid(format!(
+            "Overlapping members must lie side by side, but they share {shared:.3} mm across the corner; offset one by the other's thickness along the plane normal, or use a butt or mitre joint"
+        )));
+    }
+    let cover = |end, u: [f64; 3], partner: &ResolvedMember| EndTreatment {
+        end,
+        kind: ConnectionKind::Overlap,
+        cut: EndCut::Plane {
+            point: sub(p, scale(u, extent(partner, p, scale(u, -1.)))),
+            normal: u,
+        },
+        angle_deg: 0.,
+        terminates: true,
+    };
+    Ok(ResolvedConnection {
+        kind: ConnectionKind::Overlap,
+        point: p,
+        angle_deg: 90.,
+        gap_mm,
+        treatments: [Some(cover(ea, ua, b)), Some(cover(eb, ub, a))],
+    })
+}
+
+/// The inside face of a notched member's outside leg: the wall of the
+/// angle or channel at its section's low side along `direction` (a section
+/// axis), as (section coordinates of a point on the face, wall thickness).
+fn notch_wall(m: &ResolvedMember, direction: [f64; 3]) -> Result<[f64; 2], DocumentError> {
+    use crate::materials::ProfileShape;
+    let shape = m.section.shape;
+    if m.section.is_sketch() || !matches!(shape, ProfileShape::Angle | ProfileShape::Channel) {
+        return Err(invalid(
+            "Notches are cut into angle and channel members; use a butt or mitre joint for other sections",
+        ));
+    }
+    let (dx, dy) = (dot(direction, m.frame.x), dot(direction, m.frame.y));
+    let square = 1. - 1e-9;
+    let wall = |t: Option<f64>| t.filter(|t| *t > 0.);
+    let face = match shape {
+        ProfileShape::Angle if dx >= square => wall(m.section.wall_mm).map(|t| [t, 0.]),
+        ProfileShape::Angle if dy >= square => wall(m.section.wall_mm).map(|t| [0., t]),
+        ProfileShape::Channel if dx >= square => wall(m.section.web_mm).map(|t| [t, 0.]),
+        _ => None,
+    };
+    face.ok_or_else(|| {
+        invalid(if shape == ProfileShape::Channel {
+            "A notched channel needs its web on the outside of the corner, facing away from the other member; roll the channel or swap the members"
+        } else {
+            "A notched angle needs one leg on the outside of the corner, facing away from the other member; roll the angle or swap the members"
+        })
+    })
+}
+
+/// A notch at an L corner: the first member (angle or channel) runs on to
+/// the second's far side with its outside leg; its other leg is removed
+/// over the second's width plus the gap. The second ends square on the
+/// inside face of that leg, the gap short of it.
+fn notch(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    gap_mm: f64,
+) -> Result<ResolvedConnection, DocumentError> {
+    let (ea, eb, ua, ub) = square_corner(a, b, p, "A notch")?;
+    let face = notch_wall(a, ub)?;
+    // Where the inside face of the outside leg lies, along `ub` from `p`.
+    let inside = dot(sub(a.point(face, a.axial(p)), p), ub);
+    let far = extent(b, p, ua) + gap_mm;
+    let corner = add(add(p, scale(ua, far)), scale(ub, inside));
+    if inside + gap_mm >= extent(a, p, ub) - PATH_TOLERANCE_MM {
+        return Err(invalid("The notched member has no leg to remove"));
+    }
+    Ok(ResolvedConnection {
+        kind: ConnectionKind::Notch,
+        point: p,
+        angle_deg: 90.,
+        gap_mm,
+        treatments: [
+            Some(EndTreatment {
+                end: ea,
+                kind: ConnectionKind::Notch,
+                cut: EndCut::Notch {
+                    point: sub(p, scale(ua, extent(b, p, scale(ua, -1.)))),
+                    normal: ua,
+                    corner,
+                    across: ub,
+                },
+                angle_deg: 0.,
+                terminates: false,
+            }),
+            Some(EndTreatment {
+                end: eb,
+                kind: ConnectionKind::Notch,
+                cut: EndCut::Plane {
+                    point: add(p, scale(ub, inside + gap_mm)),
+                    normal: ub,
+                },
+                angle_deg: 0.,
+                terminates: true,
+            }),
+        ],
+    })
+}
+
+/// A cope against a channel, T or I/H member (CAD-444). The branch is fitted
+/// to the receiving member's outside grown by the gap, as seen from the
+/// branch: its `shadow` swept along the receiving axis. The branch must come
+/// square to a flange or web face (`w` a section axis). Where the branch's
+/// footprint lands on one flat level of that outside and it meets it square,
+/// the cope is exactly a plane cut on that face; otherwise the branch keeps
+/// what lies outside the shadow, up to the receiving member's far side.
+#[allow(clippy::too_many_arguments)]
+fn open_cope(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    p: [f64; 3],
+    eb: MemberEnd,
+    ub: [f64; 3],
+    w: [f64; 3],
+    angle_deg: f64,
+    gap_mm: f64,
+) -> Result<ResolvedConnection, DocumentError> {
+    let name = b
+        .section
+        .shape
+        .open_section_name()
+        .unwrap_or("this section");
+    if let Some(problem) = b.section.grow_problem(gap_mm) {
+        return Err(invalid(problem));
+    }
+    let toward = [dot(w, b.frame.x), dot(w, b.frame.y)];
+    let outline = b.section.shadow(gap_mm, toward).ok_or_else(|| {
+        invalid(format!(
+            "A cope against {name} needs the branch square to its flanges or web; turn the branch or use a butt joint"
+        ))
+    })?;
+    // Across the receiving section (the other section axis), where the
+    // branch lies, and the shadow's height over that span.
+    let k = usize::from(toward[0].abs() < 0.5);
+    let j = 1 - k;
+    let across = if j == 0 { b.frame.x } else { b.frame.y };
+    let s = b.axial(p);
+    let origin = b.section_origin(s);
+    let lo = dot(sub(p, origin), across) - extent(a, p, scale(across, -1.));
+    let hi = dot(sub(p, origin), across) + extent(a, p, across);
+    let sign = toward[k].signum();
+    let n = outline.len();
+    let levels: Vec<f64> = (0..n)
+        .filter_map(|i| {
+            let (q, r) = (outline[i], outline[(i + 1) % n]);
+            // Sides square to `toward` that overlap the branch's span.
+            let flat = (q[k] - r[k]).abs() < 1e-12;
+            let (q0, q1) = (q[j].min(r[j]), q[j].max(r[j]));
+            (flat && q1 > lo + PATH_TOLERANCE_MM && q0 < hi - PATH_TOLERANCE_MM)
+                .then_some(sign * q[k])
+        })
+        .collect();
+    let top = levels.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let bottom = levels.iter().cloned().fold(f64::INFINITY, f64::min);
+    let square = dot(ub, w).abs() > 1. - 1e-9;
+    // The face plane: section coordinate `top` along `toward`.
+    let mut face = [0.; 2];
+    face[k] = sign * top;
+    let face_point = add(origin, scale(w, dot(sub(b.point(face, s), origin), w)));
+    let face_point = add(face_point, scale(across, dot(sub(p, face_point), across)));
+    let cut = if square && (top - bottom).abs() < PATH_TOLERANCE_MM {
+        EndCut::Plane {
+            point: face_point,
+            normal: w,
+        }
+    } else {
+        // The far side of the receiving member, where the shadow ends.
+        EndCut::Cope {
+            grow_mm: gap_mm,
+            point: sub(p, scale(w, extent(b, p, scale(w, -1.)))),
+            normal: w,
+        }
+    };
+    Ok(ResolvedConnection {
+        kind: ConnectionKind::Cope,
+        point: p,
+        angle_deg,
+        gap_mm,
+        treatments: [
+            Some(EndTreatment {
+                end: eb,
+                kind: ConnectionKind::Cope,
+                cut,
+                angle_deg,
+                terminates: true,
+            }),
+            None,
+        ],
+    })
 }
 
 /// A round branch coped onto a round receiver that ends at the joint (an L
@@ -578,7 +1018,7 @@ pub fn resolve_frame_connection(
         return resolve_connection(kind, a, b, gap_mm);
     }
     let strict = resolve_connection(kind, a, b, gap_mm);
-    if strict.is_ok() || b.section.shape.open_section_name().is_some() || b.section.is_sketch() {
+    if strict.is_ok() || b.section.is_sketch() {
         return strict;
     }
     let p = meeting_point(a, b)?;

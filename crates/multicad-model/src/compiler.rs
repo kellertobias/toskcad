@@ -1426,6 +1426,13 @@ impl Compiler {
                         backend,
                     )?
                 }
+                (model::PLATE_TYPE, model::PLATE_SCHEMA) => crate::weldment::build_plate(
+                    document,
+                    context.parameters(),
+                    id,
+                    self.policy,
+                    backend,
+                )?,
                 (model::MEMBER_TYPE, model::MEMBER_SCHEMA) => {
                     let (solid, member) = crate::weldment::build(
                         document,

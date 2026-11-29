@@ -267,6 +267,128 @@ fn a_reopened_frame_shows_joint_badges_and_the_joint_editor_overrides_a_corner()
     assert_eq!(butts, 2, "both ends at the corner are butted");
 }
 
+/// CAD-444: the joint editor offers overlap and notch; a kind the corner's
+/// sections cannot take shows the red badge and the reason, and the stored
+/// override survives Apply only when it builds.
+#[test]
+fn the_joint_editor_offers_overlap_and_notch_and_names_why_tubes_refuse_them() {
+    let mut h = Harness::new(document());
+    typed_rectangle(&mut h);
+    let corner = [0., 0., 0.];
+    h.app.current_mut().sketch.camera.target = corner;
+    h.frame(vec![]);
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let s = h.app.current().sketch.camera.project(corner, viewport);
+    h.click_at(egui::pos2(s[0], s[1]));
+    assert!(h.texts().iter().any(|t| t == "Joint"), "joint editor opens");
+    h.click_label("Notch");
+    assert!(h.texts().iter().any(|t| t == "!"), "{:?}", h.texts());
+    assert!(
+        h.texts()
+            .iter()
+            .any(|t| t.contains("Notches are cut into angle and channel members")),
+        "{:?}",
+        h.texts()
+    );
+    // Two centred tubes overlapping at the corner would intersect.
+    h.click_label("Overlap");
+    assert!(
+        h.texts().iter().any(|t| t.contains("side by side")),
+        "{:?}",
+        h.texts()
+    );
+    h.click_label("Automatic");
+    assert_eq!(h.texts().iter().filter(|t| *t == "M").count(), 4);
+}
+
+/// CAD-444: the joint editor sets a V preparation and a weld record at a
+/// mitre corner; Apply stores both, bevels both ends and creates the weld.
+#[test]
+fn the_joint_editor_prepares_a_mitre_for_a_v_groove_and_creates_its_weld() {
+    let mut h = Harness::new(document());
+    typed_rectangle(&mut h);
+    let corner = [0., 0., 0.];
+    h.app.current_mut().sketch.camera.target = corner;
+    h.frame(vec![]);
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let s = h.app.current().sketch.camera.project(corner, viewport);
+    h.click_at(egui::pos2(s[0], s[1]));
+    h.click_label("V groove");
+    h.click_label("Create weld record");
+    apply(&mut h);
+    let document = h.app.current().session.document().clone();
+    let frame = model::read_frame(&document, the_frame(&document)).unwrap();
+    let joint = frame.joints.iter().find(|j| j.prep.is_some()).unwrap();
+    assert_eq!(joint.prep.as_ref().unwrap().groove, model::Groove::V);
+    assert!(joint.weld);
+    let prepared = cut_list(&document)
+        .iter()
+        .flat_map(|r| r.ends.clone())
+        .filter(|e| e.prep.is_some_and(|p| p.groove == model::Groove::V))
+        .count();
+    assert_eq!(prepared, 2, "both mitre ends at the corner are bevelled");
+    let welds: Vec<_> = model::welds(&document).collect();
+    assert_eq!(welds.len(), 1);
+    let weld = model::read_weld(&document, welds[0].id).unwrap();
+    assert_eq!(weld.symbol, multicad_core::drawings::WeldSymbol::VGroove);
+    assert_eq!(weld.connection, the_frame(&document));
+}
+
+/// CAD-444: the joint editor adds a gusset of Project sheet stock at a
+/// corner; Apply creates its own Part.
+#[test]
+fn the_joint_editor_adds_a_gusset_part_of_sheet_stock() {
+    let mut session = Session::new(document()).unwrap();
+    let steel = session
+        .document()
+        .entities()
+        .find(|e| matches!(e.data, EntityData::Material { .. }))
+        .unwrap()
+        .id;
+    let sheet = LibraryDefinition::Stock(Stock {
+        material: steel,
+        specification: StockKind::Sheet {
+            thickness_mm: 5.,
+            length_mm: 2000.,
+            width_mm: 1000.,
+            inside_bend_radius_mm: 5.,
+            k_factor: 0.44,
+        },
+    })
+    .entity(EntityId::new(), "Plate 5 mm")
+    .unwrap();
+    let sheet_id = sheet.id;
+    session
+        .commit(
+            prepare_library(
+                &session,
+                session.revision(),
+                Actor::local(Channel::Ui),
+                &[sheet],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let mut h = Harness::new(session.document().clone());
+    typed_rectangle(&mut h);
+    let corner = [0., 0., 0.];
+    h.app.current_mut().sketch.camera.target = corner;
+    h.frame(vec![]);
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let s = h.app.current().sketch.camera.project(corner, viewport);
+    h.click_at(egui::pos2(s[0], s[1]));
+    h.click_label("Gusset");
+    apply(&mut h);
+    let document = h.app.current().session.document().clone();
+    let plates = model::frame_plates(&document, the_frame(&document));
+    assert_eq!(plates.len(), 1);
+    let feature = *plates.values().next().unwrap();
+    let plate = model::read_plate(&document, feature).unwrap();
+    assert_eq!(plate.stock, sheet_id);
+    assert_eq!(plate.kind, model::PlateKind::Gusset);
+    assert_eq!(document.get(plate.output.body).unwrap().name, "Gusset 1");
+}
+
 fn outside(document: &Document) -> ([f64; 2], [f64; 2]) {
     let model = multicad_model::Compiler::default()
         .compile(document, 0)

@@ -867,6 +867,9 @@ impl FramePanel {
             Some(ConnectionKind::Miter) => "M".to_owned(),
             Some(ConnectionKind::Butt) => "B→".to_owned(),
             Some(ConnectionKind::Cope) => "C".to_owned(),
+            Some(ConnectionKind::Overlap) => "O".to_owned(),
+            Some(ConnectionKind::Notch) => "N".to_owned(),
+            Some(ConnectionKind::TabSlot) => "T".to_owned(),
             None => "–".to_owned(),
         };
         if joint.overridden {
@@ -1774,11 +1777,14 @@ impl FramePanel {
                     (Some(ConnectionKind::Miter), "Mitre"),
                     (Some(ConnectionKind::Butt), "Butt"),
                     (Some(ConnectionKind::Cope), "Cope"),
+                    (Some(ConnectionKind::Overlap), "Overlap"),
+                    (Some(ConnectionKind::Notch), "Notch"),
+                    (Some(ConnectionKind::TabSlot), "Tab and slot"),
                 ] {
                     if ui.selectable_label(joint.kind == kind, label).clicked() {
                         picked = true;
                         joint.kind = kind;
-                        if kind == Some(ConnectionKind::Miter) {
+                        if matches!(kind, Some(ConnectionKind::Miter | ConnectionKind::Overlap)) {
                             joint.through = None;
                         }
                     }
@@ -1854,6 +1860,166 @@ impl FramePanel {
                         field.text = self.gap_text.clone();
                         field.resolve(document).ok()
                     };
+                }
+                // Weld preparation, built as exact chamfers on the cut
+                // ends (CAD-444), and the node's weld records.
+                ui.label("Weld preparation");
+                let groove = joint.prep.as_ref().map(|p| p.groove);
+                ui.horizontal_wrapped(|ui| {
+                    for (choice, label) in [
+                        (None, "None"),
+                        (Some(model::Groove::Bevel), "Bevel"),
+                        (Some(model::Groove::V), "V groove"),
+                    ] {
+                        if ui.selectable_label(groove == choice, label).clicked() {
+                            joint.prep = choice.map(|groove| model::WeldPrep {
+                                groove,
+                                angle: joint
+                                    .prep
+                                    .as_ref()
+                                    .map_or_else(|| model::angle(30.), |p| p.angle.clone()),
+                                land: joint.prep.as_ref().and_then(|p| p.land.clone()),
+                            });
+                        }
+                    }
+                });
+                if let Some(prep) = joint.prep.as_mut() {
+                    let value = |d: &multicad_core::constraint_sketch::Dimension, unit| {
+                        d.value_in(unit, Some(parameters)).unwrap_or_default()
+                    };
+                    let mut angle = value(&prep.angle, multicad_core::parameters::Unit::Degree);
+                    let mut land = prep.land.as_ref().map_or(0., |d| {
+                        value(d, multicad_core::parameters::Unit::Millimeter)
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Bevel angle (deg)");
+                        if ui
+                            .add(egui::DragValue::new(&mut angle).range(1.0..=89.0))
+                            .changed()
+                        {
+                            prep.angle = model::angle(angle);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Root face (mm)");
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut land)
+                                    .range(0.0..=100.0)
+                                    .speed(0.1),
+                            )
+                            .changed()
+                        {
+                            prep.land = (land > 0.).then(|| model::length(land));
+                        }
+                    });
+                }
+                ui.checkbox(&mut joint.weld, "Create weld record");
+                // Gussets and end caps are Parts of Project sheet stock.
+                let sheets: Vec<(EntityId, String)> = document
+                    .entities()
+                    .filter(|e| {
+                        matches!(
+                            multicad_core::materials::read(e).ok().flatten(),
+                            Some(multicad_core::materials::LibraryDefinition::Stock(
+                                multicad_core::materials::Stock {
+                                    specification:
+                                        multicad_core::materials::StockKind::Sheet { .. },
+                                    ..
+                                }
+                            ))
+                        )
+                    })
+                    .map(|e| (e.id, e.name.clone()))
+                    .collect();
+                let sheet_name = |id: EntityId| {
+                    sheets
+                        .iter()
+                        .find(|(s, _)| *s == id)
+                        .map_or("Missing sheet stock".to_owned(), |(_, n)| n.clone())
+                };
+                if incident.len() == 2 {
+                    let mut on = joint.gusset.is_some();
+                    if ui.checkbox(&mut on, "Gusset").changed() {
+                        joint.gusset = match (on, sheets.first()) {
+                            (true, Some((stock, _))) => Some(model::GussetSpec {
+                                stock: *stock,
+                                leg: model::length(100.),
+                                chamfer: None,
+                            }),
+                            (true, None) => {
+                                self.error = Some(
+                                    "Add sheet stock in Project → Materials for gussets".into(),
+                                );
+                                None
+                            }
+                            (false, _) => None,
+                        };
+                    }
+                    if let Some(g) = joint.gusset.as_mut() {
+                        controls::inspector_combo(ui, "frame-gusset-stock")
+                            .selected_text(sheet_name(g.stock))
+                            .show_ui(ui, |ui| {
+                                for (id, name) in &sheets {
+                                    if ui.selectable_label(g.stock == *id, name).clicked() {
+                                        g.stock = *id;
+                                    }
+                                }
+                            });
+                        let mm = |d: &multicad_core::constraint_sketch::Dimension| {
+                            d.value_in(
+                                multicad_core::parameters::Unit::Millimeter,
+                                Some(parameters),
+                            )
+                            .unwrap_or_default()
+                        };
+                        let mut leg = mm(&g.leg);
+                        let mut chamfer = g.chamfer.as_ref().map_or(0., mm);
+                        ui.horizontal(|ui| {
+                            ui.label("Gusset leg (mm)");
+                            if ui
+                                .add(egui::DragValue::new(&mut leg).range(1.0..=5000.0))
+                                .changed()
+                            {
+                                g.leg = model::length(leg);
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Corner chamfer (mm)");
+                            if ui
+                                .add(egui::DragValue::new(&mut chamfer).range(0.0..=5000.0))
+                                .changed()
+                            {
+                                g.chamfer = (chamfer > 0.).then(|| model::length(chamfer));
+                            }
+                        });
+                    }
+                }
+                if incident.len() == 1 {
+                    let mut on = joint.end_cap.is_some();
+                    if ui.checkbox(&mut on, "End cap").changed() {
+                        joint.end_cap = match (on, sheets.first()) {
+                            (true, Some((stock, _))) => Some(model::EndCapSpec { stock: *stock }),
+                            (true, None) => {
+                                self.error = Some(
+                                    "Add sheet stock in Project → Materials for end caps".into(),
+                                );
+                                None
+                            }
+                            (false, _) => None,
+                        };
+                    }
+                    if let Some(c) = joint.end_cap.as_mut() {
+                        controls::inspector_combo(ui, "frame-end-cap-stock")
+                            .selected_text(sheet_name(c.stock))
+                            .show_ui(ui, |ui| {
+                                for (id, name) in &sheets {
+                                    if ui.selectable_label(c.stock == *id, name).clicked() {
+                                        c.stock = *id;
+                                    }
+                                }
+                            });
+                    }
                 }
             }
             // Member order where three or more members end here.

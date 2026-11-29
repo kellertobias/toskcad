@@ -6,6 +6,7 @@
 //! computes distortion, strength, heat input or structural safety.
 use super::*;
 use crate::drawings::{WeldSide, WeldSymbol};
+use std::collections::BTreeMap;
 
 pub const WELD_KIND: &str = "weldment.weld";
 pub const WELD_CAPABILITY: &str = "weldment.weld.1";
@@ -41,6 +42,21 @@ pub struct WeldDefinition {
     /// Access, position and orientation notes.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// A weld a frame node created (CAD-444): `connection` names the frame,
+    /// and this names the node and the joint pair's first member. Such a
+    /// weld is created and removed by its frame; its annotations can be
+    /// edited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_joint: Option<FrameWeld>,
+}
+/// The frame joint a frame-created weld documents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrameWeld {
+    pub node: EntityId,
+    /// The pair's first member: the terminating member, the branch or the
+    /// first mitre partner.
+    pub member: EntityId,
 }
 fn arrow_side() -> WeldSide {
     WeldSide::Arrow
@@ -170,7 +186,20 @@ pub(super) fn validate_welds(document: &Document) -> Result<(), DocumentError> {
     for e in welds(document) {
         let w = read_weld(document, e.id)?;
         if document.get(w.connection).is_some() {
-            read_connection(document, w.connection)?;
+            match w.frame_joint {
+                Some(joint) => {
+                    let frame = read_frame(document, w.connection)?;
+                    if frame.node(joint.node).is_none() || frame.member(joint.member).is_none() {
+                        return Err(invalid(format!(
+                            "Weld {} documents a frame joint that is gone; edit the frame",
+                            w.mark
+                        )));
+                    }
+                }
+                None => {
+                    read_connection(document, w.connection)?;
+                }
+            }
         }
         if !marks.insert(w.mark.trim().to_owned()) {
             return Err(invalid(format!(
@@ -195,4 +224,24 @@ pub(super) fn validate_welds(document: &Document) -> Result<(), DocumentError> {
         }
     }
     Ok(())
+}
+
+/// The welds a frame created, keyed by the joint they document.
+pub fn frame_welds(document: &Document, frame: EntityId) -> BTreeMap<FrameWeld, EntityId> {
+    welds(document)
+        .filter_map(|e| {
+            let w = read_weld(document, e.id).ok()?;
+            (w.connection == frame).then_some((w.frame_joint?, e.id))
+        })
+        .collect()
+}
+/// The default symbol of a weld a frame joint creates: a V groove where
+/// both ends are bevelled into a V, a bevel groove for a single bevel, and
+/// a fillet otherwise.
+pub fn default_weld_symbol(prep: Option<Groove>) -> WeldSymbol {
+    match prep {
+        Some(Groove::V) => WeldSymbol::VGroove,
+        Some(Groove::Bevel) => WeldSymbol::BevelGroove,
+        None => WeldSymbol::Fillet,
+    }
 }

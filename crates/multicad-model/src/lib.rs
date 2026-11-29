@@ -88,5 +88,5 @@ pub use sheet_unfold::{
 };
 pub use targets::*;
 pub use weld_schedule::{CutGroup, WeldRecord, group_cuts, weld_plan_annotations};
-pub use weldment::{EndRecord, LongPoint, MemberRecord};
+pub use weldment::{EndRecord, LongPoint, MemberRecord, PlateRecord};
 pub use worker_cache::with_evaluation_cache;

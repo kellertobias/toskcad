@@ -149,6 +149,11 @@ impl WeldPanel {
                     field: self.field,
                     process: self.process.trim().to_owned(),
                     notes: self.notes.trim().to_owned(),
+                    // A frame weld keeps the frame joint it documents.
+                    frame_joint: self
+                        .existing
+                        .and_then(|w| model::read_weld(document, w).ok())
+                        .and_then(|w| w.frame_joint),
                 };
                 weld.validate().map_err(|e| e.to_string())?;
                 Ok(WeldmentCommand::Weld {

@@ -1484,6 +1484,7 @@ fn weld(connection: EntityId, mark: &str, size: f64) -> WeldDefinition {
         field: false,
         process: "135 MAG".into(),
         notes: String::new(),
+        frame_joint: None,
     }
 }
 fn add_weld(f: &mut Fixture, w: &WeldDefinition) -> EntityId {
@@ -2029,6 +2030,7 @@ mod workbench {
                         position: joint.position,
                         joint_plane: (joint.point, joint.normal),
                         joint_perimeter_mm: Some(perimeter),
+                        prep: None,
                         symbol: weld.symbol,
                         side: weld.side,
                         size_mm: weld.size.as_ref().map(mm),

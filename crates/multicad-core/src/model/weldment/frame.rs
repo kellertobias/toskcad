@@ -151,6 +151,20 @@ pub struct JointOverride {
     /// automatic when empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fastener: Option<FrameFastener>,
+    /// Weld preparation of the cut ends at this node (CAD-444), modelled
+    /// as exact chamfers on the cut faces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prep: Option<WeldPrep>,
+    /// Whether the node creates a `weldment.weld` record for each joint
+    /// pair, with a default symbol from the joint kind and preparation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub weld: bool,
+    /// A gusset Part from sheet stock in the corner of two members.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gusset: Option<GussetSpec>,
+    /// An end cap Part from sheet stock closing a member's free end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_cap: Option<EndCapSpec>,
 }
 impl JointOverride {
     pub fn is_automatic(&self) -> bool {
@@ -160,7 +174,108 @@ impl JointOverride {
             && self.corner.is_none()
             && self.order.is_none()
             && self.fastener.is_none()
+            && self.prep.is_none()
+            && !self.weld
+            && self.gusset.is_none()
+            && self.end_cap.is_none()
     }
+}
+/// Weld preparation of a cut end: every outside edge of the cut face is
+/// chamfered at `angle` from the cut face, leaving a root face (land) of
+/// `land` at the inside of the wall.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct WeldPrep {
+    pub groove: Groove,
+    /// Bevel angle of each prepared end from its cut face, in degrees.
+    pub angle: Dimension,
+    /// Root face left unbevelled at the inside of the wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land: Option<Dimension>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Groove {
+    /// The terminating member's cut end is bevelled.
+    Bevel,
+    /// Both cut ends are bevelled into a V (mitres).
+    V,
+}
+impl Groove {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Bevel => "bevel",
+            Self::V => "V",
+        }
+    }
+}
+/// A weld preparation with its values evaluated.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedPrep {
+    pub groove: Groove,
+    pub angle_deg: f64,
+    pub land_mm: f64,
+}
+impl WeldPrep {
+    pub fn resolve(&self, parameters: &EvaluatedParameters) -> Result<ResolvedPrep, DocumentError> {
+        let angle_deg = number(&self.angle, Unit::Degree, parameters)?;
+        let land_mm = self
+            .land
+            .as_ref()
+            .map_or(Ok(0.), |d| number(d, Unit::Millimeter, parameters))?;
+        if !(angle_deg > 0. && angle_deg < 90.) {
+            return Err(invalid(
+                "A bevel angle lies strictly between 0° and 90° from the cut face",
+            ));
+        }
+        if land_mm < 0. {
+            return Err(invalid("A root face (land) must be 0 mm or more"));
+        }
+        Ok(ResolvedPrep {
+            groove: self.groove,
+            angle_deg,
+            land_mm,
+        })
+    }
+}
+/// The members of a frame pair whose cut ends a preparation bevels, as
+/// indices into the pair, or why the joint cannot take it.
+pub fn prepared_ends(
+    kind: ConnectionKind,
+    groove: Groove,
+) -> Result<&'static [usize], DocumentError> {
+    match (kind, groove) {
+        (ConnectionKind::Miter, Groove::V) => Ok(&[0, 1]),
+        (ConnectionKind::Miter | ConnectionKind::Butt, Groove::Bevel) => Ok(&[0]),
+        (ConnectionKind::Notch, Groove::Bevel) => Ok(&[1]),
+        (_, Groove::V) => Err(invalid(
+            "A V groove needs two cut ends meeting, as at a mitre; use a bevel on the terminating member",
+        )),
+        (kind, Groove::Bevel) => Err(invalid(format!(
+            "Weld preparation applies to plane cut ends; a {} has none to bevel",
+            kind.label()
+        ))),
+    }
+}
+/// Why a member's cut end cannot be bevelled exactly, if it cannot: the
+/// bevel follows each straight wall of a hollow rectangular section.
+pub fn prep_problem(member: &ResolvedMember, prep: &ResolvedPrep) -> Option<String> {
+    let section = &member.section;
+    let ok = section.shape == crate::materials::ProfileShape::Rectangular
+        && !section.is_sketch()
+        && section.corner_radius_mm.is_none();
+    let Some(wall) = section.wall_mm.filter(|_| ok) else {
+        return Some(
+            "Weld preparation is built on square-cornered rectangular tubes; other sections are not supported yet".into(),
+        );
+    };
+    if prep.land_mm >= wall {
+        return Some(format!(
+            "The root face ({} mm) must be thinner than the {wall} mm wall",
+            prep.land_mm
+        ));
+    }
+    None
 }
 /// The constructions of a leg corner: one leg along the plane normal and
 /// two rails in the plane meeting at one node.
@@ -265,9 +380,24 @@ impl FrameDefinition {
             self.joints
                 .iter()
                 .filter_map(|j| j.gap.as_ref())
+                .chain(
+                    self.joints
+                        .iter()
+                        .filter_map(|j| j.prep.as_ref()?.land.as_ref()),
+                )
                 .chain(&self.gap)
                 .map(|d| (d, Unit::Millimeter)),
         );
+        out.extend(
+            self.joints
+                .iter()
+                .filter_map(|j| j.prep.as_ref())
+                .map(|p| (&p.angle, Unit::Degree)),
+        );
+        for g in self.joints.iter().filter_map(|j| j.gusset.as_ref()) {
+            out.push((&g.leg, Unit::Millimeter));
+            out.extend(g.chamfer.iter().map(|d| (d, Unit::Millimeter)));
+        }
         out
     }
     /// Structural checks that need no evaluation. Joint overrides naming a
@@ -1092,6 +1222,43 @@ fn bigger(a: &ResolvedMember, b: &ResolvedMember) -> bool {
     };
     size(a) > size(b)
 }
+/// The automatic joint of a branch ending at `node` on a member running
+/// through (§5.4 rules 4 and 7): round branches and members without flat
+/// faces cope; a branch meeting one full flat face of a rectangular,
+/// channel, T or I/H member butts (CAD-444).
+fn branch_kind(
+    definition: &FrameDefinition,
+    node: EntityId,
+    branch: EntityId,
+    bm: &ResolvedMember,
+    tm: &ResolvedMember,
+) -> ConnectionKind {
+    use crate::materials::ProfileShape;
+    if is_round(bm) {
+        return ConnectionKind::Cope;
+    }
+    match tm.section.shape {
+        ProfileShape::Rectangular => ConnectionKind::Butt,
+        _ if tm.section.is_open_section() => {
+            let into = match definition.member(branch) {
+                Some(m) if m.start == node => bm.frame.axis,
+                _ => scale(bm.frame.axis, -1.),
+            };
+            let (x, y) = (dot(into, tm.frame.x), dot(into, tm.frame.y));
+            let face = if x.abs() >= y.abs() {
+                [x.signum(), 0.]
+            } else {
+                [0., y.signum()]
+            };
+            if tm.section.full_flat_face(face) {
+                ConnectionKind::Butt
+            } else {
+                ConnectionKind::Cope
+            }
+        }
+        _ => ConnectionKind::Cope,
+    }
+}
 fn is_round(m: &ResolvedMember) -> bool {
     m.section.shape == crate::materials::ProfileShape::Round
 }
@@ -1100,6 +1267,54 @@ fn is_round(m: &ResolvedMember) -> bool {
 /// A node whose joint cannot be made is an error naming the reason; a
 /// stale override is an error too, never silently dropped.
 pub fn frame_pairs(
+    document: &Document,
+    definition: &FrameDefinition,
+    parameters: &EvaluatedParameters,
+    members: &BTreeMap<EntityId, ResolvedMember>,
+    focus: Option<EntityId>,
+) -> Result<Vec<FramePair>, DocumentError> {
+    let pairs = derived_pairs(document, definition, parameters, members, focus)?;
+    // Gussets and end caps must fit their nodes (CAD-444).
+    if focus.is_none() {
+        check_plates(document, parameters, definition, members)?;
+    }
+    // Weld preparation must apply to every pair at its node.
+    for joint in &definition.joints {
+        let Some(prep) = &joint.prep else {
+            continue;
+        };
+        let prep = prep.resolve(parameters)?;
+        for pair in pairs.iter().filter(|p| p.node == joint.node) {
+            for index in prepared_ends(pair.kind, prep.groove)? {
+                let id = pair.members[*index];
+                let member = members
+                    .get(&id)
+                    .ok_or_else(|| invalid("A frame member has no member feature"))?;
+                if let Some(problem) = prep_problem(member, &prep) {
+                    return Err(invalid(problem));
+                }
+            }
+        }
+    }
+    Ok(pairs)
+}
+/// The weld preparation of one frame pair's member, if the node's override
+/// prepares that member's end.
+pub fn pair_prep(
+    definition: &FrameDefinition,
+    parameters: &EvaluatedParameters,
+    pair: &FramePair,
+    index: usize,
+) -> Result<Option<ResolvedPrep>, DocumentError> {
+    let Some(prep) = definition.joint(pair.node).and_then(|j| j.prep.as_ref()) else {
+        return Ok(None);
+    };
+    let prep = prep.resolve(parameters)?;
+    Ok(prepared_ends(pair.kind, prep.groove)?
+        .contains(&index)
+        .then_some(prep))
+}
+fn derived_pairs(
     document: &Document,
     definition: &FrameDefinition,
     parameters: &EvaluatedParameters,
@@ -1144,9 +1359,13 @@ pub fn frame_pairs(
         }
         let joint = definition.joint(node.id);
         if incident.len() < 2 {
-            if joint
-                .is_some_and(|j| j.through.is_some() || j.kind.is_some() || j.fastener.is_some())
-            {
+            if joint.is_some_and(|j| {
+                j.through.is_some()
+                    || j.kind.is_some()
+                    || j.fastener.is_some()
+                    || j.prep.is_some()
+                    || j.weld
+            }) {
                 return Err(invalid(
                     "A joint override is stored at a node where fewer than two members meet now; remove the override",
                 ));
@@ -1186,6 +1405,11 @@ pub fn frame_pairs(
         let kind_override = joint.and_then(|j| j.kind);
         let mut through = through;
         if let Some(order) = joint.and_then(|j| j.order.as_ref()) {
+            if kind_override.is_some_and(ConnectionKind::is_extended) {
+                return Err(invalid(
+                    "Overlaps and notches join two member ends; they cannot be combined with a member order",
+                ));
+            }
             if joint.is_some_and(|j| j.through.is_some() || j.corner.is_some()) {
                 return Err(invalid(
                     "A member order cannot be combined with a through member or a corner construction; choose one",
@@ -1203,15 +1427,8 @@ pub fn frame_pairs(
             for (k, later) in order.iter().enumerate().skip(1) {
                 for (j, earlier) in order.iter().enumerate().take(k) {
                     let (lm, em) = (resolved(*later)?, resolved(*earlier)?);
-                    let kind = kind_override.unwrap_or(
-                        if is_round(lm)
-                            || em.section.shape != crate::materials::ProfileShape::Rectangular
-                        {
-                            ConnectionKind::Cope
-                        } else {
-                            ConnectionKind::Butt
-                        },
-                    );
+                    let kind = kind_override
+                        .unwrap_or_else(|| branch_kind(definition, node.id, *later, lm, em));
                     out.push(FramePair {
                         node: node.id,
                         kind,
@@ -1267,6 +1484,45 @@ pub fn frame_pairs(
                 "A mitre has no through member; choose butt or cope, or clear the through member",
             ));
         }
+        if let Some(kind @ (ConnectionKind::Overlap | ConnectionKind::Notch)) = kind_override {
+            let label = if kind == ConnectionKind::Overlap {
+                "An overlap"
+            } else {
+                "A notch"
+            };
+            if ends.len() != 2 || station.is_some() {
+                return Err(invalid(format!(
+                    "{label} joins two member ends at a corner; this node has {} members meeting",
+                    incident.len()
+                )));
+            }
+            let [a, b] = [ends[0], ends[1]];
+            let members = match (kind, through) {
+                (ConnectionKind::Overlap, Some(_)) => {
+                    return Err(invalid(
+                        "An overlap has no through member; clear the through member",
+                    ));
+                }
+                // The notched member runs on: the through member when one
+                // is chosen, else the one that can take the notch.
+                (ConnectionKind::Notch, Some(t)) => [t, if t == a { b } else { a }],
+                (ConnectionKind::Notch, None)
+                    if resolve_connection(kind, resolved(a)?, resolved(b)?, gap_mm).is_err()
+                        && resolve_connection(kind, resolved(b)?, resolved(a)?, gap_mm).is_ok() =>
+                {
+                    [b, a]
+                }
+                _ => [a, b],
+            };
+            out.push(FramePair {
+                node: node.id,
+                kind,
+                members,
+                gap_mm,
+                cuts: PairCuts::Both,
+            });
+            continue;
+        }
         let through = match through {
             Some(t) => Some(t),
             None if ends.len() >= 3 => {
@@ -1293,15 +1549,8 @@ pub fn frame_pairs(
             Some(t) => {
                 for branch in ends.iter().copied().filter(|b| *b != t) {
                     let (bm, tm) = (resolved(branch)?, resolved(t)?);
-                    let kind = kind_override.unwrap_or(
-                        if is_round(bm)
-                            || tm.section.shape != crate::materials::ProfileShape::Rectangular
-                        {
-                            ConnectionKind::Cope
-                        } else {
-                            ConnectionKind::Butt
-                        },
-                    );
+                    let kind = kind_override
+                        .unwrap_or_else(|| branch_kind(definition, node.id, branch, bm, tm));
                     out.push(FramePair {
                         node: node.id,
                         kind,
@@ -1335,8 +1584,17 @@ pub fn frame_pairs(
                     }
                     // Rule 6: different sections, or equal ones placed so they
                     // do not mirror (a brace onto a leg), butt with the larger
-                    // through.
-                    None => ConnectionKind::Butt,
+                    // through; onto a channel, T or I/H side that is not one
+                    // flat face, cope (CAD-444).
+                    None => {
+                        let (f, t) = if bigger(am, bm) { (b, a) } else { (a, b) };
+                        let (fm, tm) = (resolved(f)?, resolved(t)?);
+                        if tm.section.is_open_section() {
+                            branch_kind(definition, node.id, f, fm, tm)
+                        } else {
+                            ConnectionKind::Butt
+                        }
+                    }
                 };
                 // Between equal sections a leg along the plane normal runs
                 // through (rule 8).
@@ -1575,4 +1833,56 @@ fn node_pairs(
         .into_iter()
         .filter(|p| p.node == node)
         .collect())
+}
+
+/// The joint a frame-created weld documents, resolved from current
+/// geometry (CAD-444).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameWeldJoint {
+    pub pair: FramePair,
+    pub connection: ResolvedConnection,
+    /// The pair's members, resolved, and their Parts.
+    pub members: [ResolvedMember; 2],
+    pub parts: [EntityId; 2],
+    /// The preparation of the first member's end, or of the second's when
+    /// only that end is bevelled (a notch).
+    pub prep: Option<ResolvedPrep>,
+}
+pub fn frame_weld_joint(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    frame: EntityId,
+    weld: FrameWeld,
+) -> Result<FrameWeldJoint, DocumentError> {
+    let definition = read_frame(document, frame)?;
+    let mut resolved = BTreeMap::new();
+    let mut parts = BTreeMap::new();
+    for (member, feature) in frame_member_features(document, frame) {
+        let source = read_member(document, feature)?;
+        let segment = frame_member_path(document, parameters, frame, member)?;
+        parts.insert(member, source.output.body);
+        resolved.insert(
+            member,
+            resolve_member(document, parameters, &source, segment)?,
+        );
+    }
+    let pair = frame_pairs(document, &definition, parameters, &resolved, None)?
+        .into_iter()
+        .find(|p| p.node == weld.node && p.members[0] == weld.member)
+        .ok_or_else(|| {
+            invalid("The frame joint this weld documents no longer exists; edit the frame")
+        })?;
+    let members = pair.members.map(|m| resolved[&m].clone());
+    let connection = resolve_frame_connection(pair.kind, &members[0], &members[1], pair.gap_mm)?;
+    let prep = match pair_prep(&definition, parameters, &pair, 0)? {
+        Some(p) => Some(p),
+        None => pair_prep(&definition, parameters, &pair, 1)?,
+    };
+    Ok(FrameWeldJoint {
+        parts: pair.members.map(|m| parts[&m]),
+        pair,
+        connection,
+        members,
+        prep,
+    })
 }
