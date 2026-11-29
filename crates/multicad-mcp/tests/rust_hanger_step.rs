@@ -300,3 +300,82 @@ fn placed_mcp_hanger_exports_one_mapped_member_and_reads_it_back() {
     );
     assert_eq!(host.document(), before);
 }
+#[test]
+fn exported_hangers_import_their_raw_boundary_in_a_fresh_project() {
+    let mm = |v: f64| json!({"value":v,"unit":"mm"});
+    for (name, recipe) in [
+        ("local", json!({"kind":"hanger_bolt"})),
+        (
+            "placed",
+            json!({"kind":"hanger_bolt","origin":[mm(10.),mm(20.),mm(30.)],"plane":"yz"}),
+        ),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let open = |title: &str| {
+            Headless::with_geometry_backend(
+                Workspace::new(Document::new(title).unwrap()).unwrap(),
+                Some(directory.path().into()),
+                false,
+                GeometryBackend::Rust,
+            )
+        };
+        let host = open("Exported hanger");
+        let profiles = run(&host, "mechanical_part_profiles", json!({}));
+        assert_eq!(
+            profiles["active_geometry_support"]["hanger_bolt"]["step_import"],
+            true
+        );
+        let created = run(
+            &host,
+            "set_mechanical_part",
+            json!({"expected_revision":0,"name":"Hanger","recipe":recipe}),
+        );
+        let file_name = format!("{name}.step");
+        let exported = run(
+            &host,
+            "export_step",
+            json!({"part":created["part"],"file_name":file_name}),
+        );
+        let healed = &exported["step_verification"]["healed_members"][0];
+        let [lo, hi] = [0, 1].map(|i| healed["healed_volume_bounds_mm3"][i].as_f64().unwrap());
+        let source = run(&host, "evaluate_model", json!({}))["parts"][0].clone();
+        // A fresh project has neither the recipe nor the source document.
+        let importer = open("Imported hanger");
+        let empty = importer.document();
+        let imported = run(
+            &importer,
+            "import_step",
+            json!({"expected_revision":0,"file_name":file_name}),
+        );
+        assert_eq!(imported["parts"].as_array().unwrap().len(), 1, "{name}");
+        assert_ne!(importer.document(), empty);
+        let part = run(&importer, "evaluate_model", json!({}))["parts"][0].clone();
+        assert_eq!(part["solid_count"], 1);
+        // The raw-file boundary's volume lies inside the export's
+        // independently healed interval, which also holds the source volume.
+        let volume = part["volume_mm3"].as_f64().unwrap();
+        let expected = source["volume_mm3"].as_f64().unwrap();
+        assert!(lo <= volume && volume <= hi, "{name} {lo} {volume} {hi}");
+        assert!(lo <= expected && expected <= hi);
+        for side in ["min", "max"] {
+            for axis in 0..3 {
+                let a = part["bounds_mm"][side][axis].as_f64().unwrap();
+                let b = source["bounds_mm"][side][axis].as_f64().unwrap();
+                assert!((a - b).abs() <= 1e-9, "{name} {side} {axis} {a} {b}");
+            }
+        }
+        // A cancelled import leaves the fresh project untouched.
+        let other = open("Cancelled hanger import");
+        let before = other.document();
+        assert!(
+            dispatch(
+                &other,
+                &call(true),
+                "import_step",
+                json!({"expected_revision":0,"file_name":file_name}),
+            )
+            .is_err()
+        );
+        assert_eq!(other.document(), before);
+    }
+}

@@ -307,7 +307,7 @@ fn placed_hanger_step_holds_the_local_qualified_records_through_one_map_and_read
     );
 }
 #[test]
-fn written_local_and_placed_hangers_read_back_with_their_healed_volume() {
+fn written_local_and_placed_hangers_read_back_as_their_raw_boundary_inside_the_healed_volume() {
     let dir = tempfile::tempdir().unwrap();
     let source = solid(false, false);
     let (body, frame) = source.hanger_body().unwrap();
@@ -330,13 +330,29 @@ fn written_local_and_placed_hangers_read_back_with_their_healed_volume() {
         };
         let path = dir.path().join(format!("{name}.step"));
         shape.write_step(&path).unwrap();
-        let back = Solid::read_step(&path, Default::default()).unwrap();
-        assert_eq!(back.solid_count().unwrap(), 1);
-        // The independent readback earns the same healed interval the
-        // qualified export proved on its own bytes, in any declared pose.
-        let (bounds, sewing) = back.healed_import_proof().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        // The healed provider alone still earns the same interval the
+        // qualified export proved on its own bytes, in any declared pose,
+        // and still rebuilds no boundary.
+        let healed = Solid::import_healed_tensor_step(&text, EntityId::new(), Default::default())
+            .unwrap()
+            .unwrap();
+        let (bounds, sewing) = healed.healed_import_proof().unwrap();
         assert_eq!(bounds, [lo, hi]);
         assert!(sewing <= source.policy.linear_tolerance_mm);
+        assert_eq!(
+            healed.mesh(Default::default()).err().unwrap().kind,
+            GeometryErrorKind::Unsupported
+        );
+        assert!(healed.faces().is_err());
+        assert!(!healed.supports_step_export());
+        // Its edge lifts are also the file's complete trim receipt, so the
+        // public import is the retained raw-file boundary itself.
+        let back = Solid::read_step(&path, Default::default()).unwrap();
+        assert_eq!(back.solid_count().unwrap(), 1);
+        assert!(back.healed_import_proof().is_none());
+        assert_eq!(back.faces().unwrap().len(), 18);
+        // Its raw-boundary volume lies inside the independently healed one.
         let volume = back.volume_mm3().unwrap();
         assert!(lo <= volume && volume <= hi && hi - lo <= 1e-6);
         // The radial envelope encloses the placed source material.
@@ -365,13 +381,34 @@ fn written_local_and_placed_hangers_read_back_with_their_healed_volume() {
             .unwrap();
         assert_eq!(moved.volume_mm3().unwrap(), volume);
         assert!((moved.bounds().unwrap().min[2] - actual.min[2] - 3.).abs() < 1e-9);
-        // No boundary is rebuilt: display, faces and re-export stay refusals.
-        assert_eq!(
-            back.mesh(Default::default()).err().unwrap().kind,
-            GeometryErrorKind::Unsupported
+        // The rebuilt boundary displays, manufactures and re-exports.
+        let display = back.mesh(Default::default()).unwrap();
+        assert!(!display.indices.is_empty());
+        let manufacturing = back.manufacturing_mesh(Default::default()).unwrap();
+        assert!(!manufacturing.indices.is_empty());
+        // Closed and consistently oriented: every directed edge occurs once
+        // and its reverse occurs once.
+        let mut directed = std::collections::BTreeMap::new();
+        for t in manufacturing.indices.as_chunks::<3>().0 {
+            for k in 0..3 {
+                *directed.entry((t[k], t[(k + 1) % 3])).or_insert(0_u32) += 1;
+            }
+        }
+        assert!(
+            directed
+                .iter()
+                .all(|(&(a, b), &n)| n == 1 && directed.get(&(b, a)) == Some(&1)),
+            "{name} manufacturing mesh is not a closed oriented manifold"
         );
-        assert!(back.faces().is_err());
-        assert!(!back.supports_step_export());
+        assert!(back.supports_step_export());
+        let again = dir.path().join(format!("{name}-again.step"));
+        back.write_step(&again).unwrap();
+        let reread = Solid::read_step(&again, Default::default()).unwrap();
+        let reread_volume = reread.volume_mm3().unwrap();
+        assert!(
+            (reread_volume - volume).abs() <= 1e-9 * volume,
+            "{name} {reread_volume} {volume}"
+        );
     }
     // Only the declared rigid unit-scale map is read; any other operator is
     // refused with the original trim refusal rather than a guessed pose.
