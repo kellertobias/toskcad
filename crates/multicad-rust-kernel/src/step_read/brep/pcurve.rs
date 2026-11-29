@@ -8,6 +8,8 @@ mod finite_analytic;
 mod finite_axis;
 mod precision;
 mod sweep;
+mod tensor_lift;
+pub use tensor_lift::{seal_tensor_lift_receipt, validate_tensor_lift_input};
 mod trim_surface;
 mod units;
 mod uv;
