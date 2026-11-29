@@ -582,6 +582,23 @@ fn encode_circular_between(
     Ok(file.solid(&faces))
 }
 
+/// Write retained solids and open sheets into one flat representation:
+/// each solid as its own boundary, each sheet as a
+/// `SHELL_BASED_SURFACE_MODEL` beside them.
+pub fn write_model(
+    solids: &[&crate::brep::Solid],
+    sheets: &[&crate::brep::Sheet],
+) -> Result<String, StepError> {
+    let mut writer = Writer::new();
+    for solid in solids {
+        writer.append_brep(solid)?;
+    }
+    for sheet in sheets {
+        writer.append_sheet(sheet)?;
+    }
+    writer.finish()
+}
+
 pub fn write_box(
     size: [Rational; 3],
     origin: Point,
@@ -966,6 +983,11 @@ impl StepFile {
     }
 
     fn finish(&mut self, solids: Vec<Entity>) {
+        self.finish_as(solids, "ADVANCED_BREP_SHAPE_REPRESENTATION");
+    }
+
+    /// [`Self::finish`] with a representation of the named type.
+    fn finish_as(&mut self, solids: Vec<Entity>, representation: &str) {
         let context = self.entity(format_args!(
             "APPLICATION_CONTEXT('core data for automotive mechanical design processes')"
         ));
@@ -1002,7 +1024,7 @@ impl StepFile {
         items.push(axis);
         items.extend(solids);
         let representation = self.entity(format_args!(
-            "ADVANCED_BREP_SHAPE_REPRESENTATION('',{},{spatial_context})",
+            "{representation}('',{},{spatial_context})",
             Entities(&items),
         ));
         self.entity(format_args!(

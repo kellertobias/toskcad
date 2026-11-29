@@ -16,6 +16,7 @@ pub mod mesh;
 pub mod nurbs;
 mod polygon;
 pub mod section;
+pub mod sheet;
 pub mod solid;
 pub mod surface;
 pub mod vertex;
@@ -24,6 +25,7 @@ pub use affine::Affine;
 pub use containment::BoxSide;
 pub use curve::Curve;
 pub use nurbs::{NurbsCurve, NurbsSurface};
+pub use sheet::{Sheet, SheetFace};
 pub use solid::{Boundary, Edge, Face, FaceProperties, Loop, Shell, Solid};
 pub use surface::{Frame, Surface};
 
