@@ -716,7 +716,11 @@ fn rust_member(
             return rust_clipped_member(member, joints, id, policy);
         };
         let end = usize::from(joint.treatment.end == MemberEnd::End);
-        if joint.treatment.kind == ConnectionKind::Miter {
+        // A mitre, or any other plane cut not square to the axis (a frame
+        // butt onto a face at an angle, CAD-453), ends the sweep on its
+        // plane; a square cut is a station along the axis.
+        let square = dot(normal, member.frame.axis).abs() >= 1. - 1e-12;
+        if joint.treatment.kind == ConnectionKind::Miter || !square {
             miters[end] = Some((joint.connection, plane_frame(point, normal)));
         } else {
             stations[end] = member.axial(point);
@@ -752,7 +756,10 @@ fn rust_member(
     // A rounded-corner rectangular section is lines and corner arcs: the
     // authored plane sweep keeps each arc as an exact cylinder trimmed by
     // the mitre plane (an ellipse arc), so the cut face stays planar.
-    if !straight && !is_rounded_rectangle(&member.section) {
+    let mitred = joints
+        .iter()
+        .any(|joint| joint.treatment.kind == ConnectionKind::Miter);
+    if mitred && !straight && !is_rounded_rectangle(&member.section) {
         return Err(error(
             Some(connection),
             "Rust weldment miters require a straight-sided section",
