@@ -8,12 +8,15 @@ use multicad_core::{
 };
 use multicad_model::{Compiler, DrawingProviders, GeometryBackend, ModelError, Runtime, schedules};
 use multicad_ui::{
-    drawings::{DrawingBackend, DrawingReply},
+    drawings::{DrawingBackend, DrawingReply, FixtureOutcome, FixtureReply, FixtureRequest},
     schedules::{ScheduleReply, ScheduleTable},
 };
 use std::sync::Arc;
 #[path = "drawings/cache.rs"]
 mod cache;
+#[path = "drawings/fixtures.rs"]
+mod fixtures;
+type FixtureRequests = Arc<std::sync::Mutex<std::collections::BTreeMap<u64, FixtureRequest>>>;
 type Tables = Vec<(ScheduleSpec, Result<ScheduleTable, String>)>;
 pub struct Backend {
     geometry_backend: GeometryBackend,
@@ -24,6 +27,12 @@ pub struct Backend {
     /// previews and schedule checks never supersede each other.
     schedules: Option<Result<Runtime<Tables>, String>>,
     expected_schedules: Option<(u64, DrawingStamp, u64)>,
+    /// Fixture setups (CAD-102) run on their own worker, created on first
+    /// use; requests are looked up by tag.
+    fixtures: Option<Result<Runtime<FixtureOutcome>, String>>,
+    fixture_requests: FixtureRequests,
+    fixture_tag: u64,
+    expected_fixture: Option<(u64, DrawingStamp, FixtureRequest)>,
 }
 /// Every schedule named by the request mask, built on the model worker.
 fn build_tables(document: &Document, model: &multicad_model::Model, mask: u64) -> Tables {
@@ -129,6 +138,10 @@ impl Backend {
             expected: None,
             schedules: None,
             expected_schedules: None,
+            fixtures: None,
+            fixture_requests: Default::default(),
+            fixture_tag: 0,
+            expected_fixture: None,
         }
     }
 }
@@ -212,6 +225,76 @@ impl DrawingBackend for Backend {
         });
         Some(ScheduleReply { stamp, tables })
     }
+    fn request_fixture(
+        &mut self,
+        document: &Document,
+        stamp: DrawingStamp,
+        request: &FixtureRequest,
+    ) -> Result<(), String> {
+        stamp.check(document, stamp.revision)?;
+        let requests = self.fixture_requests.clone();
+        let runtime = self
+            .fixtures
+            .get_or_insert_with(|| {
+                let create = || {
+                    Runtime::with_model_and_snapshot_backend(
+                        Compiler {
+                            omit_display: true,
+                            ..Default::default()
+                        },
+                        self.geometry_backend,
+                        move |document, model, _, tag| {
+                            let request = requests
+                                .lock()
+                                .map_err(|_| ModelError {
+                                    entity: None,
+                                    message: "Fixture request store is unavailable".into(),
+                                })?
+                                .remove(&tag)
+                                .ok_or_else(|| ModelError {
+                                    entity: None,
+                                    message: "The fixture request was superseded".into(),
+                                })?;
+                            fixtures::build(document, model, &request)
+                        },
+                    )
+                };
+                if let Some(store) = &self.pair_cycle_proofs {
+                    multicad_model::with_pair_cycle_proofs(store.clone(), create)
+                } else {
+                    create()
+                }
+            })
+            .as_mut()
+            .map_err(|e| e.clone())?;
+        self.fixture_tag += 1;
+        let tag = self.fixture_tag;
+        {
+            let mut map = self
+                .fixture_requests
+                .lock()
+                .map_err(|_| "Fixture request store is unavailable".to_string())?;
+            map.clear();
+            map.insert(tag, request.clone());
+        }
+        let generation = runtime.request_tagged(document, stamp.revision, tag)?;
+        self.expected_fixture = Some((generation, stamp, request.clone()));
+        Ok(())
+    }
+    fn poll_fixture(&mut self) -> Option<FixtureReply> {
+        let (generation, stamp, _) = self.expected_fixture.as_ref()?;
+        let (generation, stamp) = (*generation, *stamp);
+        let reply = self.fixtures.as_mut()?.as_mut().ok()?.poll()?;
+        if reply.generation != generation {
+            return None;
+        }
+        let (_, _, request) = self.expected_fixture.take()?;
+        Some(FixtureReply {
+            stamp,
+            request,
+            result: reply.result.map_err(|e| e.message),
+        })
+    }
     fn poll(&mut self) -> Option<DrawingReply> {
         let (generation, stamp) = self.expected?;
         let reply = self.runtime.as_mut().ok()?.poll()?;
@@ -229,6 +312,9 @@ impl DrawingBackend for Backend {
         Some(DrawingReply { stamp, result })
     }
 }
+#[cfg(test)]
+#[path = "drawings/fixture_tests.rs"]
+mod fixture_tests;
 #[cfg(test)]
 #[path = "drawings/guided_view_tests.rs"]
 mod guided_view_tests;

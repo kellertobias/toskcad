@@ -3,6 +3,8 @@
 /artifacts/
 /node_modules/
 /spikes/native-foundation/target/
+# Scratch Cargo target directories (CARGO_TARGET_DIR=target-*) anywhere in the tree
+target-*/
 
 # Local configuration, credentials and editor state
 .env

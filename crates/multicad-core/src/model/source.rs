@@ -692,6 +692,7 @@ pub(crate) fn validate(document: &Document) -> Result<(), DocumentError> {
     super::fdm::validate_document(document)?;
     super::render::validate_document(document)?;
     super::weldment::validate_document(document)?;
+    super::fixture_table::validate_document(document)?;
     super::sheet_metal::validate_document(document)?;
     for entity in document.entities() {
         if let EntityData::Feature { definition, .. } = &entity.data {
@@ -946,6 +947,8 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::WELD_KIND,
                     super::SEQUENCE_KIND,
                     super::FRAME_KIND,
+                    super::FIXTURE_TABLE_KIND,
+                    super::FIXTURE_SETUP_KIND,
                 ]
                 .contains(&definition.type_id.as_str()) =>
             {

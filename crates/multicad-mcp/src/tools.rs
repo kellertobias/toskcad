@@ -133,6 +133,14 @@ pub use text::{
 use text::{sketch_add_text, sketch_edit_text, sketch_remove_text};
 pub use threads::{InspectThreadArgs, ThreadArgs};
 use threads::{inspect_thread, set_thread, thread_profiles};
+mod fixtures;
+pub use fixtures::{
+    FixtureKindArg, FixturePlanArgs, FixtureReportArgs, FixtureSetupArgs, FixtureTableArgs,
+    FixtureTypeArg, PlacedFixtureArg, SolveFixturesArgs,
+};
+use fixtures::{
+    fixture_report, place_fixture_plan, set_fixture_setup, set_fixture_table, solve_fixtures,
+};
 mod frame;
 mod frame_outputs;
 pub use frame::{CreateFrameArgs, EditFrameArgs};
@@ -714,6 +722,21 @@ tools! {
     "place_weld_plan" => WeldPlanArgs, "Place weld plan", false,
         "Place weld symbols pointing at each weld's joint in a drawing view, tailed with the weld mark and process, and a weld sequence table on the page. Replaces earlier symbols with the same marks and earlier weld sequence tables by default. Placed annotations are page content and are refreshed by placing the plan again.",
         place_weld_plan;
+    "set_fixture_table" => FixtureTableArgs, "Create or edit fixture table", false,
+        "Create or replace a weld fixture table (CAD-102, optional): hole grid (pitch x/y, hole diameter, holes x/y, first hole from the table origin corner), table size, and the fixture inventory of round pegs (outer diameter), rectangular pegs spanning two or more holes and distance spacers, each with height and quantity. Keep fixture type IDs when editing; setups on the table must still fit. Commits one transaction.",
+        set_fixture_table;
+    "set_fixture_setup" => FixtureSetupArgs, "Create or edit fixture setup", false,
+        "Place a weldment frame (or member Parts) on a fixture table by position, rotation, flip and lift, and place fixtures by hand: pegs in holes, rectangular pegs by their lowest hole (optionally quarter-turned), spacers by center and angle, each with an ID, optional height, located member, related welds and notes. The fixture list replaces the setup's list. Evaluated against the current members before commit; returns the setup report. Authored setup guidance only: no distortion, strength, clamping or fixture-safety analysis.",
+        set_fixture_setup;
+    "fixture_report" => FixtureReportArgs, "Fixture setup report", true,
+        "A fixture setup evaluated against the current members: member footprints on the table (exact vertex hull for planar-faced sections, else the bounding rectangle in the member axis frame), fixture outlines, heights and contacts (gap, station along the member), welds of the setup located in table coordinates in sequence order, the locating objective (missing contacts for two per member, spread, gap, fixtures used) and findings such as overlaps or fixtures past the table edge. Authored setup guidance only.",
+        fixture_report;
+    "solve_fixtures" => SolveFixturesArgs, "Auto-place fixtures", false,
+        "Auto-place fixtures from the table inventory around a setup's members, keeping authored fixtures and the authored frame placement. Objective, lexicographic: hard constraints (real holes, one peg per hole, inventory counts, on the table, no overlap with members or fixtures); then fewest locating contacts missing for two per member (directly, or a round peg with a spacer closing the grid gap); then most contact spread along members; then least remaining gap; then fewest fixtures. Deterministic greedy search; reports the objective. Preview leaves the document unchanged. Authored setup guidance only: no distortion, strength, clamping or fixture-safety analysis.",
+        solve_fixtures;
+    "place_fixture_plan" => FixturePlanArgs, "Place fixture plan", false,
+        "Place a fixture-table location plan on a drawing page at a scale: table outline and hole grid, member footprints, fixture outlines with IDs, weld positions with marks and sequence steps, a fixture location table (ID, type, hole, X, Y, height, located member, welds, notes), a weld sequence table and the setup-guidance note. Ordinary page content, drawn by the SVG, PDF and drawing-DXF exports; placing again replaces that setup's plan only.",
+        place_fixture_plan;
     "create_sheet_stock" => SheetStockArgs, "Create sheet stock", false,
         "Create a sheet-metal stock definition (thickness, sheet size, default inside bend radius and K-factor) on an existing Material or a new one. Commits one transaction.",
         create_sheet_stock;

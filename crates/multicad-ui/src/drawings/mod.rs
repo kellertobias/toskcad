@@ -2,6 +2,7 @@
 mod annotations;
 mod canvas;
 mod evaluation;
+mod fixtures;
 mod guided;
 mod inspector;
 mod loading;
@@ -10,6 +11,7 @@ mod schedules;
 mod sidebar;
 mod views;
 pub use evaluation::{DrawingBackend, DrawingBackendFactory, DrawingReply};
+pub use fixtures::{FixtureOutcome, FixturePlanSpec, FixtureReply, FixtureRequest};
 pub use guided::{StandardView, whole_model};
 pub use placement::Placement;
 pub use schedules::ScheduleStatus;
@@ -228,6 +230,8 @@ pub struct DrawingEditor {
     section_pick: Option<(EntityId, Option<[f64; 2]>)>,
     selected_annotation: Option<EntityId>,
     schedules: schedules::ScheduleState,
+    /// The optional fixture-table setup editor (CAD-102).
+    fixtures: fixtures::FixtureState,
     /// How Fit view to page chooses the view scale.
     fit_mode: drawings::FitMode,
     /// A note or sheet drafting being placed on the paper; not yet in the draft.
@@ -592,6 +596,7 @@ impl DrawingEditor {
         self.tick_views(ui.ctx(), session);
         self.tick_view_placement(session);
         self.tick_schedules(session);
+        self.tick_fixtures(session);
         let mut event = canvas::CanvasEvent::default();
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some(page) = &self.draft {
