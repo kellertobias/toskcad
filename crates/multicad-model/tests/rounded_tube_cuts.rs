@@ -346,7 +346,7 @@ fn round_branches_cope_onto_the_flat_face_of_a_rounded_shs() {
 }
 
 #[test]
-fn round_branches_that_reach_the_corner_arcs_are_refused_at_the_connection() {
+fn round_branches_that_reach_the_corner_arcs_cope_onto_them_at_the_connection() {
     let mut f = fixture();
     let rail = MemberRequest::new("Rail", member(f.shs, [0.; 3], [800., 0., 0.]));
     let branch = MemberRequest::new(
@@ -355,9 +355,25 @@ fn round_branches_that_reach_the_corner_arcs_are_refused_at_the_connection() {
     );
     let (pr, pb) = (rail.body, branch.body);
     create(&mut f.s, &[rail, branch]);
-    let before = f.s.document().clone();
     let (connection, compiled) = connect(&mut f.s, ConnectionKind::Cope, [pb, pr], None);
-    let error = compiled.err().expect("the saddle over the arcs is refused");
-    assert_eq!(error.entity, Some(connection));
-    assert_eq!(f.s.document(), &before);
+    let m = compiled.expect("the saddle over the arcs copes onto them");
+    // The 33.7 mm branch is wider than the 32 mm flat: its outer wall at
+    // x = ±16.85 lands on the 4 mm corner arcs centred at x = ±16, y = 16.
+    let volume = crate::rounded_tube_corner_copes::square_oracle(16.85, 14.25, 0., 500.);
+    let solid = body(&m, pb);
+    assert_valid(solid, volume);
+    near(
+        solid.bounds().unwrap().min[1],
+        16. + (16f64 - 0.85 * 0.85).sqrt(),
+    );
+    // The rail is unchanged.
+    rel(
+        body(&m, pr).volume_mm3().unwrap(),
+        rounded_area(40., 40., 2., 4.) * 800.,
+    );
+    let list = m.member_cut_list(f.s.document()).unwrap();
+    let record = list.iter().find(|r| r.name == "Branch").unwrap();
+    assert!(record.issues.is_empty(), "{:?}", record.issues);
+    assert_eq!(record.ends[0].kind, Some(ConnectionKind::Cope));
+    assert_eq!(record.ends[0].connection, Some(connection));
 }

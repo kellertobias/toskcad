@@ -211,7 +211,7 @@ fn tanh_sinh(a: f64, b: f64, f: &dyn Fn(f64) -> f64) -> f64 {
 /// axis. At `x` from the branch axis the wall occupies
 /// `ri^2 <= x^2 + z^2 <= ro^2`, and each `z` line keeps the branch from the
 /// rounded top `y(z)` of the grown section to the far end at `length`.
-fn square_oracle(outer: f64, inner: f64, gap: f64, length: f64) -> f64 {
+pub(crate) fn square_oracle(outer: f64, inner: f64, gap: f64, length: f64) -> f64 {
     let (top, r) = (HALF + gap, CORNER + gap);
     let rise = |z: f64| {
         if z <= INSET {
