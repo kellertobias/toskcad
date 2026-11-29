@@ -323,3 +323,61 @@ fn original_pipe_hardware_commands_edit_undo_reopen_and_export_supported_npt_hea
         }
     }
 }
+
+#[test]
+fn exported_clipped_npt_heads_import_from_their_mapped_file_in_a_fresh_project() {
+    for (plane, origin) in [("xy", [0., 0., 0.]), ("yz", [11., -7., 5.])] {
+        let directory = tempfile::tempdir().unwrap();
+        let open = |title: &str| {
+            Headless::with_geometry_backend(
+                Workspace::new(Document::new(title).unwrap()).unwrap(),
+                Some(directory.path().into()),
+                false,
+                GeometryBackend::Rust,
+            )
+        };
+        let host = open("Clipped NPT head");
+        let mut recipe = recipe(true, true);
+        recipe["thread"]["plane"] = json!(plane);
+        recipe["thread"]["origin"] = json!(origin.map(mm));
+        let created = run(
+            &host,
+            "set_mechanical_part",
+            json!({"expected_revision":0,"name":"NPT head","recipe":recipe}),
+        );
+        let exported = run(
+            &host,
+            "export_step",
+            json!({"part":created["part"],"file_name":"head.step"}),
+        );
+        assert_eq!(
+            exported["step_verification"]["method"],
+            "authored_mapped_head_reference"
+        );
+        let text = std::fs::read_to_string(directory.path().join("head.step")).unwrap();
+        assert_eq!(text.matches("MAPPED_ITEM(").count(), 1);
+        let source = run(&host, "evaluate_model", json!({}))["parts"][0].clone();
+        let importer = open("Imported NPT head");
+        let imported = run(
+            &importer,
+            "import_step",
+            json!({"expected_revision":0,"file_name":"head.step"}),
+        );
+        assert_eq!(imported["parts"].as_array().unwrap().len(), 1, "{plane}");
+        let part = run(&importer, "evaluate_model", json!({}))["parts"][0].clone();
+        assert_eq!(part["solid_count"], 1);
+        let volume = part["volume_mm3"].as_f64().unwrap();
+        let expected = source["volume_mm3"].as_f64().unwrap();
+        assert!(
+            (volume - expected).abs() <= 1e-9 * expected,
+            "{plane} {volume} {expected}"
+        );
+        for side in ["min", "max"] {
+            for axis in 0..3 {
+                let a = part["bounds_mm"][side][axis].as_f64().unwrap();
+                let b = source["bounds_mm"][side][axis].as_f64().unwrap();
+                assert!((a - b).abs() <= 1e-9, "{plane} {side} {axis} {a} {b}");
+            }
+        }
+    }
+}
