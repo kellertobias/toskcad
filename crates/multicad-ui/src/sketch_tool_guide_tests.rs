@@ -189,7 +189,7 @@ fn rectangle_inspector_prompts_corners_without_apply_and_commits_on_the_second_c
     h.editor.element = Some(curve);
     h.editor.constraints.clear_geometry_selection();
     h.settle();
-    assert!(h.editor.message.starts_with("1 selected sketch entities"));
+    assert_eq!(h.editor.constraints.selection(), &[curve]);
 }
 
 #[test]

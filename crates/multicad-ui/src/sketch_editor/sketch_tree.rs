@@ -1,8 +1,8 @@
-//! Sketch-mode left sidebar (CAD-415): Model and Sketch tabs. The Sketch tab
+//! Sketch-mode left sidebar (CAD-415): Model, Sketch and Constraints tabs. The Sketch tab
 //! is an icon tree of the open sketch's elements, in the model tree's row
 //! style, built on the canonical `Sketch::shapes` record (CAD-398). Elements
-//! that modify a shape (fillets, chamfers) are listed as its children;
-//! constraints and dimensions sit in a collapsible group.
+//! that modify a shape (fillets, chamfers) are listed as its children.
+//! Constraints and dimensions have their own Constraints tab.
 use super::shape_list::{ElementKey, ListedElement, canonical, elements};
 use super::*;
 use multicad_core::constraint_sketch::{CurveKind, Shape, ShapeKind};
@@ -14,12 +14,14 @@ pub(crate) enum SidebarTab {
     Model,
     #[default]
     Sketch,
+    Constraints,
 }
 impl SidebarTab {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Model => "Model",
             Self::Sketch => "Sketch",
+            Self::Constraints => "Constraints",
         }
     }
 }
@@ -132,14 +134,6 @@ pub(crate) enum TreeEntry {
         depth: usize,
         children: bool,
     },
-    ConstraintGroup {
-        count: usize,
-    },
-    Constraint {
-        id: EntityId,
-        dimension: bool,
-        label: String,
-    },
 }
 /// Flatten `listed` into rows: each element is followed by the elements
 /// that modify it, one level deeper, unless it is collapsed. An element
@@ -194,7 +188,6 @@ pub(crate) struct SketchSidebar {
     /// Sketch the tab choice belongs to; opening another resets to Sketch.
     open: Option<EntityId>,
     collapsed: BTreeSet<ElementKey>,
-    constraints_open: bool,
     /// Last selection scrolled into view, so canvas picks reveal their row.
     revealed: Option<ElementKey>,
     /// Rows painted in the last frame (tests read icons and depth here).
@@ -244,6 +237,9 @@ fn tab_button(ui: &mut egui::Ui, tab: SidebarTab, selected: bool) -> egui::Respo
     response.on_hover_text(match tab {
         SidebarTab::Model => "Show the model tree",
         SidebarTab::Sketch => "Show the elements of the open sketch",
+        SidebarTab::Constraints => {
+            "Add, edit and remove the constraints and dimensions of the open sketch"
+        }
     })
 }
 
@@ -261,7 +257,11 @@ impl SketchEditor {
             return SidebarTab::Model;
         }
         ui.horizontal(|ui| {
-            for tab in [SidebarTab::Model, SidebarTab::Sketch] {
+            for tab in [
+                SidebarTab::Model,
+                SidebarTab::Sketch,
+                SidebarTab::Constraints,
+            ] {
                 let selected = self.sketch_sidebar.tab == tab;
                 if tab_button(ui, tab, selected).clicked() {
                     self.sketch_sidebar.tab = tab;
@@ -269,7 +269,47 @@ impl SketchEditor {
             }
         });
         ui.separator();
+        // A constraint draft waits for Apply or Discard in the Constraints tab.
+        if self.constraints.dirty() {
+            self.sketch_sidebar.tab = SidebarTab::Constraints;
+        }
         self.sketch_sidebar.tab
+    }
+    /// Constraints tab: the open sketch's constraints and dimensions, adding
+    /// new ones from the canvas selection, and their Apply or Discard. They are
+    /// kept out of the Sketch tab and the Inspector.
+    pub(crate) fn constraint_panel(&mut self, ui: &mut egui::Ui, session: &mut Session) {
+        let Some(id) = self.open_sketch() else {
+            return;
+        };
+        let before = session.revision();
+        let selection_before = self.constraints.selection().to_vec();
+        egui::ScrollArea::vertical()
+            .id_salt("sketch-constraint-panel")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                crate::controls::inspector_layout(ui);
+                ui.add_enabled_ui(!self.repair.has_pending(), |ui| {
+                    self.constraints.show(ui, session, id, self.element)
+                });
+            });
+        if self.constraints.selection() != selection_before {
+            self.profiles.clear();
+            self.cancel_profile_clicks();
+            if self.tool.is_none() {
+                self.message = format!(
+                    "{} selected sketch entities · Shift-click adds or removes",
+                    self.constraints.selection().len()
+                );
+            }
+        }
+        if session.revision() != before {
+            self.message = "Sketch edit applied · one undoable source edit".into();
+        }
+        if self.constraints.dirty() {
+            self.tool = None;
+            self.clear_drawing_progress();
+        }
     }
     /// Sketch tab: the open sketch's elements as an icon tree.
     pub(crate) fn sketch_tree(&mut self, ui: &mut egui::Ui, session: &Session) {
@@ -294,31 +334,7 @@ impl SketchEditor {
         {
             self.sketch_sidebar.collapsed.remove(&parent);
         }
-        let mut rows = element_rows(&listed, &self.sketch_sidebar.collapsed);
-        let constraints: Vec<_> = source
-            .sketch
-            .constraints
-            .iter()
-            .map(|c| (c.id, c.kind.dimension().is_some(), c.kind.clone()))
-            .collect();
-        if !constraints.is_empty() {
-            rows.push(TreeEntry::ConstraintGroup {
-                count: constraints.len(),
-            });
-            if self.sketch_sidebar.constraints_open {
-                let mut counts = std::collections::BTreeMap::<&str, usize>::new();
-                for (id, dimension, kind) in &constraints {
-                    let name = crate::sketch_constraints::label(kind);
-                    let n = counts.entry(name).or_default();
-                    *n += 1;
-                    rows.push(TreeEntry::Constraint {
-                        id: *id,
-                        dimension: *dimension,
-                        label: format!("{name} {n}"),
-                    });
-                }
-            }
-        }
+        let rows = element_rows(&listed, &self.sketch_sidebar.collapsed);
         ui.strong("Sketch elements");
         if listed.is_empty() {
             ui.small("Nothing drawn yet");
@@ -329,7 +345,6 @@ impl SketchEditor {
         self.sketch_sidebar.revealed = self.shape;
         let mut clicked = None;
         let mut toggle = None;
-        let mut toggle_constraints = false;
         egui::ScrollArea::vertical()
             .id_salt("sketch-element-tree")
             .auto_shrink([false, true])
@@ -398,71 +413,6 @@ impl SketchEditor {
                                 }
                             });
                         }
-                        TreeEntry::ConstraintGroup { count } => {
-                            let label = format!("Constraints and dimensions ({count})");
-                            if crate::model_tree::disclosure_button(
-                                ui,
-                                self.sketch_sidebar.constraints_open,
-                                &label,
-                            )
-                            .clicked()
-                            {
-                                toggle_constraints = true;
-                            }
-                            let icon = icons::model_tree_icon(
-                                ui,
-                                Icon::SketchConstraint,
-                                &label,
-                                false,
-                            );
-                            let width = (ui.available_width() - trailing).max(0.);
-                                let color = ui.visuals().text_color();
-                            let response = crate::model_tree::flat_row_label(
-                                ui,
-                                width,
-                                &label,
-                                true,
-                                false,
-                                color,
-                                false,
-                            );
-                            if response.clicked() || icon.clicked() {
-                                toggle_constraints = true;
-                            }
-                        }
-                        TreeEntry::Constraint {
-                            id,
-                            dimension,
-                            label,
-                        } => {
-                            ui.push_id(("sketch-tree-constraint", *id), |ui| {
-                                ui.add_space(26.);
-                                icons::model_tree_icon(
-                                    ui,
-                                    if *dimension {
-                                        Icon::SketchDimension
-                                    } else {
-                                        Icon::SketchConstraint
-                                    },
-                                    label,
-                                    false,
-                                );
-                                let width = (ui.available_width() - trailing).max(0.);
-                                let color = ui.visuals().text_color();
-                                crate::model_tree::flat_row_label(
-                                    ui,
-                                    width,
-                                    label,
-                                    false,
-                                    false,
-                                    color,
-                                    false,
-                                )
-                                .on_hover_text(
-                                    "Select its geometry in the canvas to edit or remove it",
-                                );
-                            });
-                        }
                     }
                 }
             });
@@ -471,9 +421,6 @@ impl SketchEditor {
             && !self.sketch_sidebar.collapsed.remove(&key)
         {
             self.sketch_sidebar.collapsed.insert(key);
-        }
-        if toggle_constraints {
-            self.sketch_sidebar.constraints_open = !self.sketch_sidebar.constraints_open;
         }
         if let Some(key) = clicked {
             self.select_element(key);

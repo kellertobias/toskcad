@@ -3513,6 +3513,7 @@ impl SketchEditor {
                 .begin_dimension_exact(session, id, element, value)?;
         } else {
             self.constraints.begin_dimension(session, id, element)?;
+            self.sketch_sidebar.tab = sketch_tree::SidebarTab::Constraints;
         }
         self.tool = None;
         self.clear_drawing_progress();
@@ -3841,6 +3842,10 @@ impl SketchEditor {
                         self.sketch_tree(ui, session);
                         return;
                     }
+                    if tab == sketch_tree::SidebarTab::Constraints {
+                        self.constraint_panel(ui, session);
+                        return;
+                    }
                     let options = crate::model_tree::TreeOptions {
                         enabled: (!self.has_pending_edits() || self.acquisition.is_some())
                             && !self.measurement.active(),
@@ -4160,25 +4165,9 @@ impl SketchEditor {
                                             if let Some(error)=&self.operation_error {ui.colored_label(Color32::LIGHT_RED,error);}
                                             self.show_operation_report(ui);
                                         }
-                                        let before = session.revision();
-                                        let selection_before=self.constraints.selection().to_vec();
-                                        ui.add_enabled_ui(!self.repair.has_pending(),|ui|self.constraints.show(ui, session, id, self.element));
-                                        if self.constraints.selection()!=selection_before {
-                                            self.profiles.clear();
-                                            self.cancel_profile_clicks();
-                                            if self.tool.is_none() {
-                                                self.message=format!("{} selected sketch entities · Shift-click adds or removes",self.constraints.selection().len());
-                                            }
-                                        }
-                                        if session.revision() != before {
-                                            self.message =
-                                                "Sketch edit applied · one undoable source edit"
-                                                    .into();
-                                        }
-                                        if self.constraints.dirty() {
-                                            self.tool = None;
-                                            self.clear_drawing_progress();
-                                        }
+                                        // Constraints live in the sidebar's Constraints tab;
+                                        // the selection still follows the canvas here.
+                                        self.constraints.follow_element(session, id, self.element);
                                     }
                                     if self.moving {
                                         ui.separator();
@@ -4222,7 +4211,7 @@ impl SketchEditor {
                                 Err(e) => {
                                     ui.colored_label(Color32::LIGHT_RED, e.to_string());
                                     if self.editing && !self.moving {
-                                        self.constraints.show(ui,session,id,self.element);
+                                        ui.small("Open the Constraints tab in the sidebar to repair this sketch.");
                                     }
                                 }
                             }

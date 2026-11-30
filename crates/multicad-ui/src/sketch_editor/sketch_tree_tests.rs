@@ -59,11 +59,10 @@ fn element_rows_painted(h: &Host) -> Vec<(ElementType, String, usize)> {
         .sketch_sidebar
         .rows
         .iter()
-        .filter_map(|row| match row {
+        .map(|row| match row {
             TreeEntry::Element {
                 kind, label, depth, ..
-            } => Some((*kind, label.clone(), *depth)),
-            _ => None,
+            } => (*kind, label.clone(), *depth),
         })
         .collect()
 }
@@ -341,14 +340,13 @@ fn fillets_and_chamfers_are_children_of_the_shape_they_modify() {
     let shown = |collapsed: &BTreeSet<ElementKey>| -> Vec<(String, usize, bool)> {
         element_rows(&elements, collapsed)
             .into_iter()
-            .filter_map(|row| match row {
+            .map(|row| match row {
                 TreeEntry::Element {
                     label,
                     depth,
                     children,
                     ..
-                } => Some((label, depth, children)),
-                _ => None,
+                } => (label, depth, children),
             })
             .collect()
     };
@@ -578,7 +576,7 @@ fn clicking_a_hidden_corner_helper_selects_and_reveals_its_fillet() {
 }
 
 #[test]
-fn constraints_and_dimensions_are_one_collapsible_group() {
+fn constraints_have_their_own_tab_and_stay_out_of_sketch_tab_and_inspector() {
     let mut h = Host::new();
     h.editor
         .add(
@@ -595,27 +593,67 @@ fn constraints_and_dimensions_are_one_collapsible_group() {
         count > 0,
         "a rectangle carries its horizontal/vertical constraints"
     );
-    let header = format!("Constraints and dimensions ({count})");
+    assert!(tab_shown(&mut h, SidebarTab::Constraints));
+    // Sketch tab and Inspector: elements only, no constraint list or editor.
     let labels = h.labels();
-    assert!(labels.contains(&header), "{labels:?}");
+    assert!(labels.iter().any(|l| l == "Rectangle 1"), "{labels:?}");
+    for hidden in ["Select geometry (in order)", "1 Horizontal", "Add"] {
+        assert!(!labels.iter().any(|l| l == hidden), "{hidden}: {labels:?}");
+    }
     assert!(
-        !labels.iter().any(|l| l == "Horizontal 1"),
-        "collapsed by default: {labels:?}"
-    );
-    h.click_label(&header);
-    let labels = h.labels();
-    assert!(labels.iter().any(|l| l == "Horizontal 1"), "{labels:?}");
-    assert!(
-        h.editor
-            .sketch_sidebar
-            .rows
+        !labels
             .iter()
-            .filter(|r| matches!(r, TreeEntry::Constraint { .. }))
-            .count()
-            == count
+            .any(|l| l.starts_with("Constraints and dimensions")),
+        "{labels:?}"
     );
-    h.click_label(&header);
-    assert!(!h.labels().iter().any(|l| l == "Horizontal 1"));
+    // Constraints tab: the status, the Add control and every constraint.
+    click_tab(&mut h, SidebarTab::Constraints);
+    assert_eq!(h.editor.sketch_sidebar.tab, SidebarTab::Constraints);
+    let labels = h.labels();
+    for shown in ["Select geometry (in order)", "Add"] {
+        assert!(labels.iter().any(|l| l == shown), "{shown}: {labels:?}");
+    }
+    for (i, constraint) in h.source().sketch.constraints.iter().enumerate() {
+        let row = format!(
+            "{} {}",
+            i + 1,
+            crate::sketch_constraints::label(&constraint.kind)
+        );
+        assert!(labels.contains(&row), "{row}: {labels:?}");
+    }
+    assert!(!labels.iter().any(|l| l == "Rectangle 1"), "{labels:?}");
+}
+
+#[test]
+fn a_dimension_draft_opens_the_constraints_tab_until_applied_or_discarded() {
+    let mut h = Host::new();
+    h.editor
+        .add(
+            &mut h.session,
+            DrawTool::Line,
+            [0., 0.],
+            [40., 0.],
+            Channel::Ui,
+        )
+        .unwrap();
+    h.settle();
+    let line = h.source().sketch.curves[0].id;
+    h.editor.element = Some(line);
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.editor.sketch_sidebar.tab, SidebarTab::Sketch);
+    h.editor
+        .dimension(&mut h.session, None, "mm", Channel::Ui)
+        .unwrap();
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.editor.sketch_sidebar.tab, SidebarTab::Constraints);
+    h.click_label("Add");
+    assert!(h.editor.constraints.dirty(), "{}", h.editor.message);
+    // While the draft is pending the tab cannot be left.
+    click_tab(&mut h, SidebarTab::Sketch);
+    assert_eq!(h.editor.sketch_sidebar.tab, SidebarTab::Constraints);
+    h.editor.constraints.discard();
+    click_tab(&mut h, SidebarTab::Sketch);
+    assert_eq!(h.editor.sketch_sidebar.tab, SidebarTab::Sketch);
 }
 
 #[test]
