@@ -197,6 +197,7 @@ schema is generated from the Rust argument types with schemars and returned by
 | `activity` | no | Append-only control audit and the review queue |
 | `save_project` | yes | Save to the scoped project file |
 | `export_step` | no | STEP of one final part into the export folder, with readback volume and SHA-256 |
+| `cut_with_surface` | yes | Split one Part with a surface body into front and back Parts, keeping both or one; or point an existing cut at another surface. Refusals carry `unsupported_cutter`, `nonintersecting`, `tangent`, `not_spanning`, `disconnected_side` or `invalid` (see [ADR-0043](0043-typed-surface-cuts.md)) |
 | `export_surface_step` | no | STEP of surface bodies, optionally with final Parts, into the export folder; surfaces are read back and verified first (see [STEP surfaces](imports.md#surface-bodies)) |
 | `import_sketch_artwork` | yes | DXF or SVG text into an existing or new sketch, with provenance (see [sketch import](sketch-import.md)) |
 | `set_level` | yes | Create or edit a building level; hosted slabs, stairs and walls rebuild (see [levels and stairs](levels.md)) |

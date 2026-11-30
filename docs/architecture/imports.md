@@ -103,6 +103,11 @@ Part.
 - **Pieces.** A shell whose faces do not all share edges becomes one
   surface body per connected piece, every face kept and none merged. Each
   piece is validated alone, and a malformed piece refuses the file.
+- **Cutting.** A surface body can cut one Part into a front and a back
+  Part, keeping both or one, through Model's Split tool or MCP
+  `cut_with_surface` (CAD-366). The surface is used as it is and stays for
+  reuse. Supported cutters, limits and refusals are in
+  [ADR-0043](0043-typed-surface-cuts.md).
 - **Limits.** Sheets in files with product structure and oriented open
   shells are refused. The export-set STEP recipe does not include surfaces
   yet.
