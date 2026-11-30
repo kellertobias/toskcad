@@ -103,6 +103,14 @@ Part.
 - **Pieces.** A shell whose faces do not all share edges becomes one
   surface body per connected piece, every face kept and none merged. Each
   piece is validated alone, and a malformed piece refuses the file.
+- **Placement.** A surface body moves rigidly through Model's Move tool or
+  MCP `move_surface` (CAD-454). Its entity records the moves in order
+  (rotation about a pivot, then translation; no scale or mirror) as schema
+  2, capability `import.step_surface.2`, which older readers refuse. The
+  composed pose moves the exact sheet on every compile, so display,
+  reports, drawings, export and surface cuts use the placed surface, and
+  the surface keeps its identity. Copy refuses surface bodies; `reset`
+  returns one to its imported position.
 - **Cutting.** A surface body can cut one Part into a front and a back
   Part, keeping both or one, through Model's Split tool or MCP
   `cut_with_surface` (CAD-366). The surface is used as it is and stays for

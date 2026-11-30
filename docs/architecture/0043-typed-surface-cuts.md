@@ -63,7 +63,8 @@ Refusals are typed and leave the document unchanged: `unsupported_cutter`,
 - Other surface families (cones, spheres, splines), concave or holed
   planar cutters, multi-face sheets and cylinders oblique to the target's
   axis are refused with a reason, not approximated.
-- Surface bodies have no placement of their own. A reimported moved sheet
-  without a name becomes a new surface body and the old one keeps its last
-  geometry, so the cut keeps cutting with it until it is pointed at the new
-  surface.
+- Surface bodies move rigidly with a placement of their own (CAD-454). A
+  cut rebuilds from the placed sheet with the same Parts, or fails with
+  the refusal code when the move breaks it; MCP refuses such a move before
+  it commits. A reimported moved sheet without a name still becomes a new
+  surface body.
