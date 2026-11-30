@@ -731,6 +731,9 @@ pub(crate) fn validate(document: &Document) -> Result<(), DocumentError> {
                         super::read_split(document, entity.id)?;
                     }
                 }
+                super::SURFACE_SPLIT_TYPE => {
+                    super::read_surface_split(document, entity.id)?;
+                }
                 super::ALIGN_TYPE => {
                     super::read_alignment(document, entity.id)?;
                 }
@@ -880,6 +883,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::REVOLVE_TYPE,
                     super::BOOLEAN_TYPE,
                     super::SPLIT_TYPE,
+                    super::SURFACE_SPLIT_TYPE,
                     super::TRANSFORM_TYPE,
                     super::SCALE_TYPE,
                     super::EDGE_TREATMENT_TYPE,

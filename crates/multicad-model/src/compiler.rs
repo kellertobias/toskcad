@@ -828,6 +828,9 @@ impl Compiler {
             cache: BTreeMap::new(),
         };
         let mut solids: BTreeMap<EntityId, Solid> = BTreeMap::new();
+        // Surface bodies, read once when a surface cut first needs its cutter.
+        let mut step_surfaces: Option<BTreeMap<EntityId, (EntityId, multicad_kernel::Surface)>> =
+            None;
         let mut consumed_versions = BTreeSet::new();
         let mut shapes = BTreeMap::new();
         let mut occurrences = BTreeMap::new();
@@ -1768,6 +1771,30 @@ impl Compiler {
                     );
                     solid
                 }
+                (model::SURFACE_SPLIT_TYPE, model::SURFACE_SPLIT_SCHEMA) => {
+                    let source =
+                        model::read_surface_split(document, id).map_err(|e| error(Some(id), e))?;
+                    if step_surfaces.is_none() {
+                        step_surfaces =
+                            Some(crate::imports::build_step_surfaces(document, self.policy)?);
+                    }
+                    let solid = crate::split::surface(
+                        document,
+                        id,
+                        &source,
+                        &solids,
+                        step_surfaces.as_ref().expect("read above"),
+                        self.policy,
+                        interrupt,
+                    )?;
+                    consumed_by_feature.extend(
+                        source
+                            .consumed_inputs()
+                            .iter()
+                            .map(|input| (input.body, input.producer)),
+                    );
+                    solid
+                }
                 (model::SPLIT_TYPE, model::SPLIT_SCHEMA) => {
                     let source = model::read_split(document, id).map_err(|e| error(Some(id), e))?;
                     let solid = crate::split::build(
@@ -2011,9 +2038,11 @@ impl Compiler {
         let mut surface_shapes = BTreeMap::new();
         if roots.is_none() {
             let started = std::time::Instant::now();
-            for (id, (source, surface)) in
-                crate::imports::build_step_surfaces(document, self.policy)?
-            {
+            let built = match step_surfaces.take() {
+                Some(built) => built,
+                None => crate::imports::build_step_surfaces(document, self.policy)?,
+            };
+            for (id, (source, surface)) in built {
                 checkpoint(interrupt)?;
                 let topology = surface.topology(id, revision);
                 let (mesh, edges) = if self.omit_display {

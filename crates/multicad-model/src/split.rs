@@ -117,3 +117,48 @@ impl ExplicitSplit<'_> {
         }
     }
 }
+
+/// One kept side of a surface cut. The pair is cut from the target's
+/// current solid and the cutter's current surface on every evaluation, so
+/// moving or editing either rebuilds it; a refusal leaves the side failed
+/// with the kernel's explicit reason.
+pub(crate) fn surface(
+    document: &Document,
+    feature: EntityId,
+    source: &multicad_core::model::SurfaceSplitDefinition,
+    solids: &BTreeMap<EntityId, Solid>,
+    surfaces: &BTreeMap<EntityId, (EntityId, multicad_kernel::Surface)>,
+    policy: GeometryPolicy,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<Solid, ModelError> {
+    use multicad_core::model::SurfaceSide;
+    source
+        .target
+        .resolve_producer(document)
+        .map_err(|e| error(Some(feature), e))?;
+    let target = solids.get(&source.target.producer).ok_or_else(|| {
+        error(
+            Some(feature),
+            "The surface cut's target has no current exact solid",
+        )
+    })?;
+    let (_, cutter) = surfaces.get(&source.cutter).ok_or_else(|| {
+        error(
+            Some(feature),
+            "The surface cut's cutting surface has no current geometry; choose a replacement surface",
+        )
+    })?;
+    let pair = target
+        .split_by_surface(cutter, feature, policy, interrupt)
+        .map_err(|e| {
+            if e.problem == multicad_kernel::SurfaceCutProblem::Cancelled {
+                error(None, "Model evaluation superseded")
+            } else {
+                error(Some(feature), format!("Surface cut refused: {e}"))
+            }
+        })?;
+    Ok(match source.side {
+        SurfaceSide::Front => pair.front,
+        SurfaceSide::Back => pair.back,
+    })
+}

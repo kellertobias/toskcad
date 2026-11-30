@@ -53,6 +53,7 @@ pub(crate) fn validate_document(
                         model::SPLIT_TYPE,
                         model::SPLIT_SCHEMA | model::SPLIT_V2_SCHEMA
                     )
+                    | (model::SURFACE_SPLIT_TYPE, model::SURFACE_SPLIT_SCHEMA)
                     | (model::SLAB_TYPE, 1)
                     | (model::STAIR_TYPE, 1)
                     | (model::FENCE_MEMBER_TYPE, model::FENCE_SCHEMA)

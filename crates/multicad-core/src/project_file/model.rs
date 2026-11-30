@@ -601,6 +601,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::BOOLEAN_CAPABILITY.into(),
         crate::model::SPLIT_CAPABILITY.into(),
         crate::model::SPLIT_V2_CAPABILITY.into(),
+        crate::model::SURFACE_SPLIT_CAPABILITY.into(),
         crate::model::TRANSFORM_CAPABILITY.into(),
         crate::model::SCALE_CAPABILITY.into(),
         crate::model::HELICAL_TUBE_CUT_CAPABILITY.into(),
