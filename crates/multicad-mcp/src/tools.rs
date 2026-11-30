@@ -90,6 +90,8 @@ mod reference_repair;
 mod render;
 mod schedules;
 mod sheet_metal;
+mod surface_placement;
+use surface_placement::{MoveSurfaceArgs, move_surface};
 mod surface_split;
 use surface_split::{SurfaceSplitArgs, cut_with_surface};
 mod surface_structure;
@@ -372,6 +374,9 @@ tools! {
     "set_helical_tube_cut" => HelicalTubeCutArgs, "Create or edit helical tube cut", false,
         "Cut an exact cylinder with a right-handed circular tube centered on its outside radius. Use target_part to create or feature to edit; provide the complete typed recipe each time. Heights and start_angle are in the cylinder's local frame, with zero height at its bottom and phase zero at its authored seam. The tube must start between the caps, clear adjacent turns and exit completely through the top cap. Requires the Rust backend. A failed or cancelled candidate changes nothing.",
         set_helical_tube_cut;
+    "move_surface" => MoveSurfaceArgs, "Move or rotate a surface body", false,
+        "Move a surface body (an open sheet from import_step) rigidly: rotate it by angle_deg about axis through pivot_mm, then translate it by translation_mm. Each move composes after the surface's earlier ones; reset alone puts it back at its imported position. Rigid motion only: there is no scale or mirror. The exact sheet moves, not a mesh, and keeps its ID, so surface cuts that use it rebuild with the same Parts. A move that leaves a cut invalid is refused with that cut's code (nonintersecting, tangent, not_spanning…), and invalid transforms are refused; either way nothing changes. Returns the placed area and bounds. Evaluated natively before one transaction commits.",
+        move_surface;
     "cut_with_surface" => SurfaceSplitArgs, "Cut a Part with a surface", false,
         "Split one Part with a surface body (an open sheet from import_step) into a front Part (where the surface's face normal points) and a back Part, keeping both or one side. This is a dedicated surface cut, not a Boolean: the surface is used as it is, with no thickness, and stays available for reuse; the target Part is consumed. Supported cutters are one convex planar face with straight edges, or one circular-cylinder face trimmed to a whole band or to a patch between two rulings and two circles. The surface must cross the whole target: a cut edge may lie at most 10 linear tolerances (1e-6 mm) outside the surface, and the pieces must conserve the target volume within 1e-8 relative. Refusals change nothing and carry a code: unsupported_cutter, nonintersecting, tangent, not_spanning (never extended automatically), disconnected_side or invalid. With feature instead of target_part, points an existing cut and its sibling sides at another surface, keeping their Part IDs. Evaluated natively before one transaction commits.",
         cut_with_surface;

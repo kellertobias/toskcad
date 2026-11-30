@@ -59,6 +59,7 @@ mod sheet_metal;
 mod sketch_profile_stock;
 mod standard_section_stock;
 mod surface_bodies;
+mod surface_placement;
 mod surface_split;
 mod surface_structure;
 mod symbol_plans;

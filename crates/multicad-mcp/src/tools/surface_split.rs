@@ -31,7 +31,7 @@ pub(super) struct SurfaceSplitArgs {
 }
 
 /// The kernel's refusal code carried at the end of a surface cut message.
-fn refusal(message: &str) -> &'static str {
+pub(super) fn refusal(message: &str) -> &'static str {
     [
         "unsupported_cutter",
         "nonintersecting",
