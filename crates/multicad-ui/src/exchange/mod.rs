@@ -766,11 +766,7 @@ impl ExportWorkspace {
         let quick_print = plates.as_ref().is_some_and(|state| state.quick_print);
         let selected_plate = plates.as_ref().and_then(|plate| plate.selected);
         let can_switch = !self.dirty() && plates.as_ref().is_none_or(|plate| !plate.dirty);
-        let width_limit = (ui.available_width() * 0.3).max(0.);
-        egui::Panel::left("saved-export-sets")
-            .default_size(205.)
-            .size_range(160_f32.min(width_limit)..=width_limit)
-            .resizable(true)
+        crate::controls::sidebar(ui, egui::Panel::left("saved-export-sets"))
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::PANEL)
@@ -868,8 +864,7 @@ impl ExportWorkspace {
         }
         let mut action = None;
         let mut load_planar = false;
-        crate::controls::inspector_panel(ui, "export-set-inspector")
-            .default_size(325.)
+        crate::controls::sidebar(ui, egui::Panel::right("export-set-inspector"))
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::PANEL)

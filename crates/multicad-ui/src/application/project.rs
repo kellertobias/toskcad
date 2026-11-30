@@ -243,9 +243,7 @@ impl Application {
 
     fn project_overview(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
-        let sidebar_width = crate::metadata_sidebar::WIDTH.min(ui.available_width() * 0.48);
-        egui::Panel::left("project-details")
-            .exact_size(sidebar_width)
+        crate::controls::sidebar(ui, egui::Panel::left("project-details"))
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::PANEL)

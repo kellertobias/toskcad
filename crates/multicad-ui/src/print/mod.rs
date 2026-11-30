@@ -543,8 +543,7 @@ impl PrintWorkspace {
                 .request_repaint_after(std::time::Duration::from_millis(16));
         }
         let mut action = None;
-        crate::controls::inspector_panel(ui, "quick-3mf-inspector")
-            .default_size(325.)
+        crate::controls::sidebar(ui, egui::Panel::right("quick-3mf-inspector"))
             .frame(egui::Frame::new().fill(crate::theme::PANEL).inner_margin(12))
             .show(ui, |ui| {
                 crate::controls::inspector_layout(ui);

@@ -213,7 +213,7 @@ fn compact_material_rows_keep_the_selected_definition_and_draft_through_resize()
     };
     let entry = painted(&mut app, material.name.as_str());
     assert!(
-        entry.left() < size.x * 0.24,
+        entry.left() < size.x * 0.3,
         "definition belongs in the left tree"
     );
     click_at(&mut app, entry.center());
@@ -227,8 +227,8 @@ fn compact_material_rows_keep_the_selected_definition_and_draft_through_resize()
                 return None;
             };
             (text.galley.text() == material.name
-                && text.pos.x > size.x * 0.24
-                && text.pos.x < size.x * 0.72)
+                && text.pos.x > size.x * 0.3
+                && text.pos.x < size.x * 0.7)
                 .then(|| {
                     egui::pos2(
                         text.pos.x + text.galley.size().x + 6.,

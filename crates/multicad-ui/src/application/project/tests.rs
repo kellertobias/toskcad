@@ -529,3 +529,67 @@ fn export_and_quick_3mf_use_one_project_tab_at_both_window_sizes() {
         assert_eq!(app.project_tab_index(), 0);
     }
 }
+#[test]
+fn project_and_export_sidebars_share_one_width() {
+    for (size, expected) in [
+        (egui::vec2(1600., 900.), crate::theme::SIDEBAR_WIDTH),
+        (egui::vec2(1024., 600.), 1024. * 0.3),
+    ] {
+        let (mut app, _) = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::configure(&ctx);
+        let mut widths: Vec<(&'static str, f32)> = Vec::new();
+        let mut measure = |ctx: &egui::Context, app: &mut Application, ids: &[&'static str]| {
+            frame(ctx, app, size, vec![]).drop_without_applying_deltas();
+            for id in ids {
+                let rect = egui::PanelState::load(ctx, egui::Id::new(*id))
+                    .unwrap_or_else(|| panic!("{id} not shown"))
+                    .outer_rect;
+                widths.push((*id, rect.width()));
+            }
+        };
+        click(&ctx, &mut app, size, "General");
+        measure(&ctx, &mut app, &["project-details"]);
+        click(&ctx, &mut app, size, "Materials");
+        measure(
+            &ctx,
+            &mut app,
+            &["project-material-tree", "project-material-preview"],
+        );
+        click(&ctx, &mut app, size, "Export");
+        app.invoke(
+            Command::Export(crate::exchange::ExportTool::NewSet),
+            &[],
+            Channel::Ui,
+        )
+        .unwrap();
+        measure(
+            &ctx,
+            &mut app,
+            &["saved-export-sets", "export-set-inspector"],
+        );
+        app.invoke(
+            Command::Export(crate::exchange::ExportTool::Discard),
+            &[],
+            Channel::Ui,
+        )
+        .unwrap();
+        app.invoke(
+            Command::Print(crate::print::PrintTool::Cancel),
+            &[],
+            Channel::Ui,
+        )
+        .unwrap();
+        measure(&ctx, &mut app, &["quick-3mf-inspector"]);
+        app.invoke(Command::Extension("print-plate"), &[], Channel::Ui)
+            .unwrap();
+        measure(&ctx, &mut app, &["print-plate-inspector"]);
+        for (id, width) in widths {
+            assert!(
+                (width - expected).abs() < 0.5,
+                "{id} at {size:?}: {width} != {expected}"
+            );
+        }
+    }
+}

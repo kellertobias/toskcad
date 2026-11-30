@@ -508,17 +508,14 @@ impl LibraryEditor {
             self.error = Some(error);
         }
 
-        let width = ui.available_width();
-        egui::Panel::left("project-material-tree")
-            .exact_size((width * 0.24).clamp(110., 238.))
+        crate::controls::sidebar(ui, egui::Panel::left("project-material-tree"))
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::PANEL)
                     .inner_margin(12),
             )
             .show(ui, |ui| self.show_tree(ui, s, editable));
-        egui::Panel::right("project-material-preview")
-            .exact_size((width * 0.28).clamp(116., 296.))
+        crate::controls::sidebar(ui, egui::Panel::right("project-material-preview"))
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::PANEL)

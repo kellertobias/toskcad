@@ -22,6 +22,15 @@ pub(crate) fn inspector_width(ui: &egui::Ui) -> f32 {
     .unwrap_or(ui.spacing().text_edit_width);
     width.max(0.)
 }
+/// A fixed Project or Export sidebar at the shared [`crate::theme::SIDEBAR_WIDTH`].
+/// Narrow windows cap each sidebar at 30% of the window, measured on the whole
+/// window so a left and a right sidebar still match and leave room between them.
+pub(crate) fn sidebar(ui: &egui::Ui, panel: egui::Panel) -> egui::Panel {
+    panel.exact_size(sidebar_width(ui.ctx())).resizable(false)
+}
+pub(crate) fn sidebar_width(ctx: &egui::Context) -> f32 {
+    crate::theme::SIDEBAR_WIDTH.min((ctx.content_rect().width() * 0.3).max(0.))
+}
 /// Keep a persisted resizable Inspector from consuming the entire viewport.
 /// Widget contents must still fit their requested width without this limit.
 pub(crate) fn inspector_panel(ui: &egui::Ui, id: impl Into<egui::Id>) -> egui::Panel {

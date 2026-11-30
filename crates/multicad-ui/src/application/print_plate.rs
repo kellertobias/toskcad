@@ -42,8 +42,7 @@ impl Application {
                     .is_current(project.session.document().id(), project.session.revision())
             })
             .map(AsRef::as_ref);
-        let action = controls::inspector_panel(ui, "print-plate-inspector")
-            .default_size(325.)
+        let action = controls::sidebar(ui, egui::Panel::right("print-plate-inspector"))
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::PANEL)

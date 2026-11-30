@@ -1,6 +1,9 @@
 //! Shared application surfaces and gutters; workspace accents remain independent.
 use eframe::egui::{self, Color32, Stroke};
 pub const GUTTER: i8 = 8;
+/// Width of every Project and Export sidebar, so switching between Project
+/// details, Materials and Export never moves a sidebar edge.
+pub const SIDEBAR_WIDTH: f32 = 336.;
 pub const PANEL: Color32 = Color32::from_rgb(29, 35, 45);
 pub const SURFACE: Color32 = Color32::from_rgb(33, 40, 51);
 pub const BORDER: Color32 = Color32::from_rgb(60, 75, 94);

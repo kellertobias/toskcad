@@ -3,8 +3,6 @@ use crate::{library::PreviewTextures, parameter_editor::ParameterEditor};
 use eframe::egui::{self, Color32, Rect, Sense, Vec2};
 use multicad_core::{commands::Session, document::EntityId, project_file::info};
 
-pub const WIDTH: f32 = 336.;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SidebarAction {
     ChooseImage,
