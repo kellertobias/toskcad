@@ -411,3 +411,32 @@ fn a_plane_along_a_cylinder_axis_cuts_a_round_target() {
     near(split.front.volume_mm3().unwrap(), segment * 20.);
     conserved(&split, std::f64::consts::PI * 100. * 20.);
 }
+
+#[test]
+fn an_imported_box_is_cut_by_a_cylinder_as_its_exact_extrusion() {
+    use multicad_rust_kernel::{Rational, step::write_box};
+    let text = write_box(
+        [40, 30, 20].map(|d| Rational::new(d, 1).unwrap()),
+        [0.; 3],
+        [1., 0., 0.],
+        [0., 1., 0.],
+    )
+    .unwrap();
+    let block = Solid::import_rust_step(&text, EntityId::new(), policy()).unwrap();
+    // Read beside a surface, as a mixed STEP import reads it: a retained
+    // boundary that no cylinder provider takes as it is.
+    let mixed = step_model_text(&[&block], &[&level(8.)]).unwrap();
+    let imported = Solid::import_rust_step_model(&mixed, EntityId::new(), policy())
+        .unwrap()
+        .solid
+        .unwrap();
+    assert!(imported.imported_brep_body().is_some());
+    let split = cut(&imported, &patch([0., 0.], 25., [-10., 100.], [-5., 25.])).unwrap();
+    let quarter = std::f64::consts::PI * 625. / 4. * SIZE[2];
+    near(split.back.volume_mm3().unwrap(), quarter);
+    conserved(&split, BOX);
+    refused(
+        cut(&imported, &band([20., 40.], 10., [-5., 25.], true)),
+        SurfaceCutProblem::Tangent,
+    );
+}

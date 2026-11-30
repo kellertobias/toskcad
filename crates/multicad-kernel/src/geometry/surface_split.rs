@@ -759,6 +759,114 @@ impl Solid {
         }))
     }
 
+    /// This solid as the exact extrusion of its cap along `axis`, when it is
+    /// one closed shell of planar faces that are all parallel or
+    /// perpendicular to the axis, with one straight-edged cap at each end
+    /// and the same volume.
+    fn surface_cut_axis_prism(
+        &self,
+        axis: [f64; 3],
+        feature: EntityId,
+        policy: GeometryPolicy,
+    ) -> Option<Self> {
+        if self.normal_sweep_body().is_some() || self.axial_cylinder_frame().is_some() {
+            return None;
+        }
+        let boundary = self.surface_cut_boundary().ok()?;
+        if boundary.shells.len() != 1 {
+            return None;
+        }
+        let mut caps = vec![];
+        for (index, face) in boundary.faces.iter().enumerate() {
+            let Support::Plane(frame) = &face.surface else {
+                return None;
+            };
+            let along = dot(frame.z, axis);
+            if (along.abs() - 1.).abs() <= 1e-12 {
+                caps.push((dot(frame.origin, axis), index));
+            } else if along.abs() > 1e-12 {
+                return None;
+            }
+        }
+        caps.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let [(low, cap), (high, _)] = caps.as_slice() else {
+            return None;
+        };
+        let height = high - low;
+        if height.is_nan() || height <= policy.linear_tolerance_mm {
+            return None;
+        }
+        let cap = &boundary.faces[*cap];
+        let Support::Plane(plane) = &cap.surface else {
+            return None;
+        };
+        let u = unit(sub(plane.x, scaled(axis, dot(plane.x, axis))))?;
+        let v = cross(axis, u);
+        let origin = plane.origin;
+        let mut rings = vec![];
+        for ring in &cap.loops {
+            if ring
+                .uses
+                .iter()
+                .any(|&(edge, _)| !matches!(boundary.edges[edge].curve, Curve::Line { .. }))
+            {
+                return None;
+            }
+            let points: Vec<[f64; 2]> = ring_vertices(&boundary, ring)
+                .into_iter()
+                .map(|p| {
+                    let d = sub(p, origin);
+                    [dot(d, u), dot(d, v)]
+                })
+                .collect();
+            if points.len() < 3 {
+                return None;
+            }
+            let area: f64 = (0..points.len())
+                .map(|i| {
+                    let (a, b) = (points[i], points[(i + 1) % points.len()]);
+                    a[0] * b[1] - a[1] * b[0]
+                })
+                .sum();
+            rings.push((area, points));
+        }
+        rings.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        let edges = |(area, mut points): (f64, Vec<[f64; 2]>), outer: bool| {
+            if (area > 0.) != outer {
+                points.reverse();
+            }
+            (0..points.len())
+                .map(|i| CurvedEdge2d::Line {
+                    a: points[i],
+                    b: points[(i + 1) % points.len()],
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut rings = rings.into_iter();
+        let outer = edges(rings.next()?, true);
+        let holes: Vec<_> = rings.map(|ring| edges(ring, false)).collect();
+        let origins: Vec<_> = (0..outer.len() + holes.iter().map(Vec::len).sum::<usize>())
+            .map(|i| multicad_core::references::Origin {
+                source: feature,
+                role: format!("surface-cut/target/{i}"),
+            })
+            .collect();
+        let prism = Self::rust_extrude_normal_profile_named(
+            &CurvedProfile {
+                frame: PlaneFrame { origin, u, v },
+                outer,
+                holes,
+            },
+            height,
+            feature,
+            &origins,
+            policy,
+        )
+        .ok()?;
+        let (original, rebuilt) = (self.volume_mm3().ok()?, prism.volume_mm3().ok()?);
+        ((rebuilt - original).abs() <= SURFACE_CUT_VOLUME_RELATIVE * original).then_some(prism)
+    }
+
     /// The solid cylinder of a cylindrical cutter's support, long enough to
     /// pass through the whole target.
     fn surface_cut_cylinder_tool(
@@ -895,6 +1003,7 @@ impl Solid {
         let tolerance = policy.linear_tolerance_mm * SURFACE_CUT_SPAN_FACTOR;
         let cutter = analyse(surface, tolerance)?;
         crate::split::checkpoint(interrupt).map_err(provider)?;
+        let mut subject = None;
         let [front, back] = match &cutter {
             Cutter::Plane { frame, .. } => {
                 self.surface_cut_plane(*frame, feature, policy, interrupt)?
@@ -902,10 +1011,24 @@ impl Solid {
             Cutter::Cylinder {
                 radius,
                 outward_front,
+                axis,
                 ..
             } => {
                 let tool = self.surface_cut_cylinder_tool(&cutter, *radius, feature, policy)?;
-                let [inside, outside] = self.surface_cut_pieces(&tool, policy, interrupt)?;
+                let [inside, outside] = match self.surface_cut_pieces(&tool, policy, interrupt) {
+                    Err(cause) if cause.problem == SurfaceCutProblem::Unsupported => {
+                        // A retained planar prism along the axis is the same
+                        // exact solid as the extrusion of its cap.
+                        let Some(prism) = self.surface_cut_axis_prism(*axis, feature, policy)
+                        else {
+                            return Err(cause);
+                        };
+                        let pieces = prism.surface_cut_pieces(&tool, policy, interrupt)?;
+                        subject = Some(prism);
+                        pieces
+                    }
+                    other => other?,
+                };
                 if *outward_front {
                     [outside, inside]
                 } else {
@@ -920,7 +1043,7 @@ impl Solid {
                     Cutter::Cylinder { outward_front, .. } => *outward_front != front.is_none(),
                     Cutter::Plane { .. } => true,
                 };
-                return Err(self.surface_cut_miss(
+                return Err(subject.as_ref().unwrap_or(self).surface_cut_miss(
                     &cutter,
                     inside_empty,
                     feature,
