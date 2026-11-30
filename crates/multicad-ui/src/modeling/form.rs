@@ -59,6 +59,7 @@ pub enum ModelRequest {
     ExtrudeBoolean(Box<model::ExtrudeBooleanRequest>),
     Split(Box<model::SplitRequest>),
     SplitOperation(Box<model::SplitOperationRequest>),
+    SurfaceSplit(Box<model::SurfaceSplitRequest>),
     ExtrudeGroupEdit(Box<model::ExtrudeGroupEdit>),
     GroupedExtrude(Box<model::GroupedExtrudeRequest>),
     Placement(Box<super::PlacementCommand>),
@@ -406,6 +407,9 @@ impl ModelRequest {
             Self::SplitOperation(request) => {
                 model::prepare_split_operation(session, session.revision(), actor, request)
             }
+            Self::SurfaceSplit(request) => {
+                model::prepare_surface_split(session, session.revision(), actor, request)
+            }
             Self::GroupedExtrude(request) => {
                 model::prepare_grouped_extrude(session, session.revision(), actor, request)
             }
@@ -445,6 +449,7 @@ impl ModelRequest {
                 }
                 inputs
             }
+            Self::SurfaceSplit(request) => vec![(&request.target, true)],
             _ => return Ok(vec![]),
         };
         let mut tools = std::collections::BTreeMap::new();
@@ -702,9 +707,7 @@ impl ModelForm {
             Self::BooleanEdit(panel) => panel
                 .request(document, capabilities.new_body)
                 .map(|request| ModelRequest::Booleans(vec![request])),
-            Self::Split(panel) => panel
-                .request(document, capabilities.new_body)
-                .map(|request| ModelRequest::SplitOperation(Box::new(request))),
+            Self::Split(panel) => panel.model_request(document, capabilities.new_body),
             Self::ExtrudeGroup(panel) => panel
                 .request(document, capabilities)
                 .map(|request| ModelRequest::ExtrudeGroupEdit(Box::new(request))),
@@ -773,6 +776,10 @@ impl ModelForm {
                     SplitEvent::Preview { stamp, request } => ModelEvent::Preview {
                         stamp,
                         request: ModelRequest::SplitOperation(request),
+                    },
+                    SplitEvent::SurfacePreview { stamp, request } => ModelEvent::Preview {
+                        stamp,
+                        request: ModelRequest::SurfaceSplit(request),
                     },
                     SplitEvent::Apply => ModelEvent::Apply,
                     SplitEvent::Cancel => ModelEvent::Cancel,

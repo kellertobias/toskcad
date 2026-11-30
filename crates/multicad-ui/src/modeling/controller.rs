@@ -2183,6 +2183,7 @@ impl ModelToolController {
                 ModelRequest::ExtrudeBoolean(_)
                     | ModelRequest::Split(_)
                     | ModelRequest::SplitOperation(_)
+                    | ModelRequest::SurfaceSplit(_)
                     | ModelRequest::Placement(_)
                     | ModelRequest::Scale(_)
                     | ModelRequest::EdgeTreatment(_)

@@ -639,3 +639,137 @@ fn stale_heads_and_missing_history_are_errors_and_output_names_stay_within_the_i
             .is_err()
     );
 }
+
+/// CAD-366: a surface body as the splitting tool. The panel builds the
+/// typed surface cut; native geometry is proved in multicad-model.
+mod surface {
+    use super::*;
+    use multicad_kernel::surface_fixtures::planar_sheet_step;
+    use multicad_model::{Compiler, GeometryBackend, imports::read_step_file_with_backend};
+
+    /// The three boxes and a level sheet through their middle at z = 2.5.
+    fn fixture() -> (Session, Vec<CreatedBody>, Arc<Scene>, EntityId) {
+        let (mut session, outputs, _) = super::fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sheet.step");
+        let step = planar_sheet_step(&[
+            [-1., -1., 2.5],
+            [11., -1., 2.5],
+            [11., 7., 2.5],
+            [-1., 7., 2.5],
+        ])
+        .unwrap();
+        std::fs::write(&path, step).unwrap();
+        let file = read_step_file_with_backend(&path, GeometryBackend::Rust).unwrap();
+        let imported =
+            model::imports::prepare_step_import(&session, session.revision(), actor(), &file)
+                .unwrap();
+        session.commit(imported.model.prepared).unwrap();
+        let scene = display(session.document(), session.revision(), &outputs, true);
+        (session, outputs, scene, imported.surfaces[0])
+    }
+
+    #[test]
+    fn a_selected_surface_becomes_the_cutter_and_both_sides_are_kept() {
+        let (mut session, outputs, scene, surface) = fixture();
+        let panel = SplitPanel::new(
+            session.document(),
+            session.revision(),
+            &scene,
+            &BTreeSet::from([outputs[0].body, surface]),
+        )
+        .unwrap();
+        assert_eq!(panel.tool_kind, ToolKind::Surface);
+        assert_eq!(panel.selection().2, BTreeSet::from([outputs[0].body]));
+        let request = panel.surface_request(session.document(), true).unwrap();
+        assert_eq!(request.cutter, surface);
+        assert_eq!(request.keep, SurfaceSplitKeep::Both);
+        assert_eq!(request.outputs.len(), 2);
+        assert!(matches!(
+            panel.model_request(session.document(), true).unwrap(),
+            crate::modeling::ModelRequest::SurfaceSplit(_)
+        ));
+        // The same transaction MCP applies, then native evaluation.
+        let before = session.document().clone();
+        let prepared =
+            model::prepare_surface_split(&session, session.revision(), actor(), &request).unwrap();
+        assert_eq!(session.document(), &before, "preparing changes nothing");
+        session.commit(prepared.prepared).unwrap();
+        let model = Compiler::default()
+            .compile_with_backend(
+                session.document(),
+                session.revision(),
+                GeometryBackend::Rust,
+                None,
+            )
+            .unwrap();
+        for output in &request.outputs {
+            let volume = model.solid(output.body).unwrap().volume_mm3().unwrap();
+            assert!((volume - 150.).abs() < 1e-9, "{volume}");
+        }
+        assert!(model.snapshot().surface_shapes.contains_key(&surface));
+    }
+
+    #[test]
+    fn the_tool_field_takes_a_surface_and_one_side_can_be_kept() {
+        let (session, outputs, scene, surface) = fixture();
+        let document = session.document();
+        let mut panel = SplitPanel::new(
+            document,
+            session.revision(),
+            &scene,
+            &BTreeSet::from([outputs[0].body]),
+        )
+        .unwrap();
+        // Surfaces are cutters, never targets.
+        assert!(panel.select(document, &BTreeSet::from([surface])).is_err());
+        panel.confirm(document).unwrap();
+        assert_eq!(panel.field, SplitInputField::Tool);
+        assert!(panel.select(document, &BTreeSet::from([surface])).unwrap());
+        assert_eq!(panel.tool_kind, ToolKind::Surface);
+        assert_eq!(panel.selection().2, BTreeSet::from([surface]));
+        panel.keep = SurfaceSplitKeep::Front;
+        let request = panel.surface_request(document, true).unwrap();
+        assert_eq!(request.outputs.len(), 1);
+        assert_eq!(request.outputs[0].side, SurfaceSide::Front);
+        // A surface cut takes one target; the Split request refuses it.
+        panel.targets.insert(outputs[2].body);
+        assert!(panel.surface_request(document, true).is_err());
+        assert!(panel.request(document, true).is_err());
+    }
+
+    #[test]
+    fn enter_previews_the_surface_cut_and_applies_when_ready() {
+        let (session, outputs, scene, surface) = fixture();
+        let ctx = egui::Context::default();
+        let mut panel = SplitPanel::new(
+            session.document(),
+            session.revision(),
+            &scene,
+            &BTreeSet::from([outputs[0].body, surface]),
+        )
+        .unwrap();
+        panel.focus(SplitInputField::Tool);
+        let (out, event) = paint(
+            &ctx,
+            &mut panel,
+            session.document(),
+            PreviewState::Idle,
+            vec![key_enter()],
+        );
+        out.drop_without_applying_deltas();
+        let Some(SplitEvent::SurfacePreview { stamp, request }) = event else {
+            panic!("Enter must request native validation of the surface cut")
+        };
+        assert_eq!(request.cutter, surface);
+        let (out, event) = paint(
+            &ctx,
+            &mut panel,
+            session.document(),
+            PreviewState::Ready { stamp },
+            vec![],
+        );
+        out.drop_without_applying_deltas();
+        assert!(matches!(event, Some(SplitEvent::Apply)));
+    }
+}
