@@ -56,6 +56,8 @@ pub use sketch_queries::NativeRegionQueries;
 mod provenance;
 mod revolve;
 mod split;
+#[doc(hidden)]
+pub mod surface_fixtures;
 mod taper;
 mod to_plane;
 pub use curves::*;

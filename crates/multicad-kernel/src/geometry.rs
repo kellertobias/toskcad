@@ -114,6 +114,11 @@ mod rounded_thread_bore_body;
 mod rust_compound;
 mod surface_body;
 pub use surface_body::{StepModel, Surface, step_model_text};
+mod surface_split;
+pub use surface_split::{
+    SURFACE_CUT_SPAN_FACTOR, SURFACE_CUT_VOLUME_RELATIVE, SurfaceCutError, SurfaceCutFamily,
+    SurfaceCutProblem, SurfaceSplit,
+};
 mod separated_boolean;
 mod sphere_body;
 mod spline_sweep_body;
