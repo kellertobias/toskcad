@@ -100,9 +100,12 @@ Part.
   Export sets write Parts only, so a whole-project set lists each surface
   body as excluded, with the reason, in its preview. Print packages skip a
   chosen surface body with a reason.
-- **Limits.** Sheets in files with product structure, oriented open shells
-  and shells whose faces are not connected are refused, not split. The
-  export-set STEP recipe does not include surfaces yet.
+- **Pieces.** A shell whose faces do not all share edges becomes one
+  surface body per connected piece, every face kept and none merged. Each
+  piece is validated alone, and a malformed piece refuses the file.
+- **Limits.** Sheets in files with product structure and oriented open
+  shells are refused. The export-set STEP recipe does not include surfaces
+  yet.
 
 ## KiCad boards
 
