@@ -45,6 +45,11 @@ impl PlacementBatchRequest {
         if !(1..=MAX_TRANSFORM_TARGETS).contains(&count) {
             return Err(error("Choose 1–128 explicit placement targets"));
         }
+        if !self.copies.is_empty() && !self.surfaces.is_empty() {
+            return Err(error(
+                "Surface bodies can be moved, not copied; deselect them to place copies",
+            ));
+        }
         if !self.copies.is_empty() && self.copies.len() != count {
             return Err(error(
                 "Copy and move/alignment must be separate explicit actions",

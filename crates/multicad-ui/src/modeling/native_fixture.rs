@@ -73,6 +73,31 @@ pub(crate) fn scene(
                 .map(Arc::new)
             })
             .collect::<Result<Vec<_>, String>>()?;
+        // Surface bodies, as the application scene shows them (CAD-363).
+        let mut geometries = geometries;
+        for (id, surface) in &model.surface_shapes {
+            geometries.push(Arc::new(
+                viewport::Geometry::new(
+                    *id,
+                    surface.mesh.vertices.as_chunks::<3>().0.to_vec(),
+                    surface.mesh.indices.clone(),
+                    surface.mesh.face_indices.clone(),
+                    surface.topology.elements.clone(),
+                )?
+                .with_topology_display(
+                    surface
+                        .edges
+                        .iter()
+                        .map(|edge| viewport::DisplayEdge {
+                            index: edge.index,
+                            points_mm: edge.points_mm.clone(),
+                        })
+                        .collect(),
+                    vec![],
+                    0.1,
+                )?,
+            ));
+        }
         let mut instances: Vec<_> = model
             .bodies
             .iter()
@@ -83,6 +108,14 @@ pub(crate) fn scene(
                 color: [128, 154, 204, 255],
             })
             .collect();
+        for id in model.surface_shapes.keys() {
+            instances.push(viewport::Instance {
+                id: *id,
+                geometry: *id,
+                transform: Default::default(),
+                color: [168, 196, 140, 255],
+            });
+        }
         for occurrence in model.occurrences.values() {
             instances.push(viewport::Instance {
                 id: occurrence.instance,
@@ -96,6 +129,9 @@ pub(crate) fn scene(
             .iter()
             .map(|(id, shape)| (*id, [shape.bounds.min, shape.bounds.max]))
             .collect();
+        for (id, surface) in &model.surface_shapes {
+            native_bounds.insert(*id, [surface.bounds.min, surface.bounds.max]);
+        }
         for (body, producer) in &model.body_sources {
             let bounds = model
                 .shapes

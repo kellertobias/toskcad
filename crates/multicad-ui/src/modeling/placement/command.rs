@@ -42,6 +42,9 @@ impl PlacementCommand {
                 for target in &mut batch.copies {
                     target.parameters = parameters.clone();
                 }
+                for target in &mut batch.surfaces {
+                    target.parameters = parameters.clone();
+                }
             }
             Self::EditPart {
                 parameters: target, ..

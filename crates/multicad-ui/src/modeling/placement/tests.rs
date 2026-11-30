@@ -794,3 +794,120 @@ fn numeric_placement_fields_stay_within_a_resizable_inspector_across_repeated_fr
     }
     assert_eq!(session.document(), &original);
 }
+
+/// CAD-454: a surface body moves through the same panel and batch as Parts.
+mod surface {
+    use super::*;
+    use multicad_kernel::surface_fixtures::planar_sheet_step;
+    use multicad_model::{Compiler, GeometryBackend, imports::read_step_file_with_backend};
+
+    fn fixture() -> (Session, Arc<Scene>, EntityId) {
+        let (mut s, _, _) = super::fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sheet.step");
+        std::fs::write(
+            &path,
+            planar_sheet_step(&[[0., 0., 1.], [10., 0., 1.], [10., 8., 1.], [0., 8., 1.]]).unwrap(),
+        )
+        .unwrap();
+        let file = read_step_file_with_backend(&path, GeometryBackend::Rust).unwrap();
+        let imported =
+            model::imports::prepare_step_import(&s, s.revision(), actor(), &file).unwrap();
+        s.commit(imported.model.prepared).unwrap();
+        let surface = imported.surfaces[0];
+        let scene = Scene::new(
+            SceneStamp {
+                document: s.document().id(),
+                revision: s.revision(),
+                generation: 1,
+            },
+            vec![Arc::new(
+                Geometry::new(
+                    surface,
+                    vec![[0., 0., 1.], [10., 0., 1.], [0., 8., 1.]],
+                    vec![0, 1, 2],
+                    vec![0],
+                    vec![].into(),
+                )
+                .unwrap(),
+            )],
+            vec![Instance {
+                id: surface,
+                geometry: surface,
+                transform: Transform::default(),
+                color: [0, 0, 0, 255],
+            }],
+        )
+        .unwrap()
+        .with_model_evaluation(Arc::new(ModelEvaluationInfo {
+            screw_connection_checks: vec![],
+            source_hash: ContentHash::document(s.document()).unwrap(),
+            consumed_bodies: BTreeSet::new(),
+            cut_targets: vec![],
+        }))
+        .unwrap();
+        (s, Arc::new(scene), surface)
+    }
+
+    #[test]
+    fn a_selected_surface_moves_through_the_shared_batch() {
+        let (mut s, scene, surface) = fixture();
+        let selected = BTreeSet::from([surface]);
+        assert!(available(s.document(), s.revision(), &scene, &selected));
+        let mut panel = PlacementPanel::new(
+            s.document(),
+            s.revision(),
+            &scene,
+            &selected,
+            PlacementMode::Move,
+        )
+        .unwrap();
+        assert!(panel.targets[0].ends_with("Surface body"));
+        panel
+            .set_drag_parameters(&NumericTransform {
+                translation: [0., 0., 4.].map(model::length),
+                ..Default::default()
+            })
+            .unwrap();
+        let request = panel.request(s.document(), true).unwrap();
+        assert_eq!(batch(&request).surfaces.len(), 1);
+        assert!(batch(&request).transforms.is_empty());
+        let before = s.document().clone();
+        let prepared = request.prepare(&s, actor()).unwrap();
+        assert_eq!(s.document(), &before, "preparing changes nothing");
+        s.commit(prepared.prepared).unwrap();
+        let model = Compiler::default()
+            .compile_with_backend(s.document(), s.revision(), GeometryBackend::Rust, None)
+            .unwrap();
+        let bounds = model.snapshot().surface_shapes[&surface].bounds;
+        assert!((bounds.min[2] - 5.).abs() < 1e-9 && (bounds.max[2] - 5.).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_surface_cannot_be_copied() {
+        let (s, scene, surface) = fixture();
+        let selected = BTreeSet::from([surface]);
+        let error = PlacementPanel::new(
+            s.document(),
+            s.revision(),
+            &scene,
+            &selected,
+            PlacementMode::Copy,
+        )
+        .err()
+        .unwrap();
+        assert!(error.contains("moved, not copied"), "{error}");
+        // Turning Create copy on in a Move refuses too.
+        let mut panel = PlacementPanel::new(
+            s.document(),
+            s.revision(),
+            &scene,
+            &selected,
+            PlacementMode::Move,
+        )
+        .unwrap();
+        panel.create_copy = true;
+        let error = panel.request(s.document(), true).unwrap_err();
+        assert!(error.contains("moved, not copied"), "{error}");
+    }
+}

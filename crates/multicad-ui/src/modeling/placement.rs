@@ -65,11 +65,16 @@ pub(super) fn available(
         && selected.len() <= model::MAX_TRANSFORM_TARGETS
         && selected.iter().all(|id| {
             scene.reference_instances().iter().any(|i| i.id == *id)
-                && matches!(
+                && (matches!(
                     document.get(*id).map(|e| &e.data),
                     Some(EntityData::Part { .. } | EntityData::Instance { .. })
-                )
+                ) || is_surface(document, *id))
         })
+}
+const SURFACE_COPY: &str = "Surface bodies can be moved, not copied; deselect them to place copies";
+/// A surface body (CAD-454) moves rigidly like a Part definition.
+fn is_surface(document: &Document, id: EntityId) -> bool {
+    model::imports::read_step_surface(document, id).is_ok()
 }
 impl PlacementPanel {
     pub fn new(
@@ -83,6 +88,9 @@ impl PlacementPanel {
             return Err(
                 "Select 1–128 current native Parts or Instances before placing them".into(),
             );
+        }
+        if mode == PlacementMode::Copy && selected.iter().any(|id| is_surface(document, *id)) {
+            return Err(SURFACE_COPY.into());
         }
         if scene
             .model_evaluation()
@@ -129,6 +137,16 @@ impl PlacementPanel {
         let mut targets = vec![];
         for id in selected {
             let entity = document.get(*id).ok_or("Selected object is missing")?;
+            if is_surface(document, *id) {
+                // Copies are separate actions and a surface has none: the
+                // batch refuses a Copy that includes one, with the reason.
+                batch.surfaces.push(model::imports::SurfaceMoveRequest {
+                    surface: *id,
+                    parameters: parameters.clone(),
+                });
+                targets.push(format!("{} · Surface body", entity.name));
+                continue;
+            }
             let instance = scene
                 .reference_instances()
                 .iter()
@@ -164,7 +182,11 @@ impl PlacementPanel {
                         parameters.clone(),
                     ))
                 }
-                _ => return Err("Only explicit Parts and Instances can be placed".into()),
+                _ => {
+                    return Err(
+                        "Only explicit Parts, Instances and surface bodies can be placed".into(),
+                    );
+                }
             }
             targets.push(format!(
                 "{} · {}",
@@ -354,8 +376,13 @@ impl PlacementPanel {
         }
         if self.alternate.is_some() && self.selected.is_empty() {
             return Err(
-                "Select one or more Parts or Instances; Shift-click adds or removes targets".into(),
+                "Select one or more Parts, Instances or surface bodies; Shift-click adds or removes targets".into(),
             );
+        }
+        if (self.create_copy || self.copy_modifier)
+            && self.selected.iter().any(|id| is_surface(document, *id))
+        {
+            return Err(SURFACE_COPY.into());
         }
         if !self.active_command().is_copy() && self.selected.iter().any(|id| matches!(document.get(*id).map(|e| &e.data), Some(EntityData::Instance { component, .. }) if self.selected.contains(component))) {
             return Err("Choose a Part definition or its linked Instance for moving; Create copy can copy both independently".into());
@@ -401,7 +428,8 @@ impl PlacementPanel {
                 .first()
                 .map(|target| &target.parameters)
                 .or_else(|| batch.instances.first().map(|target| &target.parameters))
-                .or_else(|| batch.copies.first().map(|target| &target.parameters)),
+                .or_else(|| batch.copies.first().map(|target| &target.parameters))
+                .or_else(|| batch.surfaces.first().map(|target| &target.parameters)),
             PlacementCommand::EditPart { parameters, .. }
             | PlacementCommand::EditInstance { parameters, .. } => Some(parameters),
         };

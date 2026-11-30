@@ -28,6 +28,12 @@ impl Acquisition {
         match document.get(id).map(|e| &e.data) {
             Some(EntityData::Sketch { .. }) => self.profiles(),
             Some(EntityData::Plane { .. }) => self.tool == ModelingTool::Split,
+            // Surface bodies cut (CAD-366) and move rigidly (CAD-454).
+            Some(EntityData::Extension { .. })
+                if multicad_core::model::imports::read_step_surface(document, id).is_ok() =>
+            {
+                matches!(self.tool, ModelingTool::Split | ModelingTool::Move)
+            }
             Some(EntityData::Part { .. }) => !self.profiles(),
             Some(EntityData::Instance { component, .. }) => {
                 matches!(
@@ -1678,6 +1684,99 @@ mod tests {
                 editor.camera.target
             );
         }
+    }
+    /// CAD-366 / CAD-454: a selected surface body is a target for Move and a
+    /// cutter for Split, and nothing else.
+    #[test]
+    fn a_selected_surface_body_opens_move_and_split() {
+        let (mut session, _, mut editor, ids) = fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sheet.step");
+        std::fs::write(
+            &path,
+            multicad_kernel::surface_fixtures::planar_sheet_step(&[
+                [-5., -5., 10.],
+                [35., -5., 10.],
+                [35., 35., 10.],
+                [-5., 35., 10.],
+            ])
+            .unwrap(),
+        )
+        .unwrap();
+        let file = multicad_model::imports::read_step_file_with_backend(
+            &path,
+            multicad_model::GeometryBackend::Rust,
+        )
+        .unwrap();
+        let imported = model::imports::prepare_step_import(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            &file,
+        )
+        .unwrap();
+        session.commit(imported.model.prepared).unwrap();
+        let surface = imported.surfaces[0];
+        let mut feed = SceneFeed::default();
+        feed.set_backend(Box::new(NativeBackend::new()));
+        let until = Instant::now() + Duration::from_secs(5);
+        while !feed.is_current(session.document().id(), session.revision())
+            && Instant::now() < until
+        {
+            feed.tick(session.document(), session.revision());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(feed.is_current(session.document().id(), session.revision()));
+        let ctx = egui::Context::default();
+        let mut frame = |editor: &mut SketchEditor, session: &mut Session| {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1360., 860.))),
+                    ..Default::default()
+                },
+                |ui| editor.show_project(ui, session, false, &mut feed, &Default::default()),
+            )
+            .drop_without_applying_deltas();
+        };
+        editor.tree_selection = BTreeSet::from([surface]);
+        editor
+            .activate_model_tool(
+                &session,
+                &Default::default(),
+                &SceneFeed::default(),
+                ModelingTool::Move,
+                Channel::Ui,
+            )
+            .unwrap();
+        frame(&mut editor, &mut session);
+        assert!(editor.model.placement_active(), "{}", editor.message);
+        editor.cancel_model();
+        assert!(
+            !editor.accept_target_selection(session.document(), &BTreeSet::from([surface]))
+                || editor.acquisition.is_none()
+        );
+        editor.tree_selection = BTreeSet::from([ids[0], surface]);
+        editor
+            .activate_model_tool(
+                &session,
+                &Default::default(),
+                &SceneFeed::default(),
+                ModelingTool::Split,
+                Channel::Ui,
+            )
+            .unwrap();
+        frame(&mut editor, &mut session);
+        let Some(crate::modeling::ModelRequest::SurfaceSplit(request)) =
+            editor.model_request_for_tests(&session)
+        else {
+            panic!(
+                "Split takes the selected surface as its cutter: {}",
+                editor.message
+            )
+        };
+        assert_eq!(request.cutter, surface);
+        assert_eq!(request.target.body, ids[0]);
+        editor.cancel_model();
     }
     #[test]
     fn delayed_native_readiness_cannot_start_placement_while_measure_owns_input() {
