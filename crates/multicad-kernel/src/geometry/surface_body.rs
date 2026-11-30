@@ -49,7 +49,7 @@ fn failure(cause: brep::Error) -> GeometryError {
     let (kind, message) = match cause {
         brep::Error::Invalid => (
             GeometryErrorKind::InvalidResult,
-            "Surface model is not a valid connected open shell",
+            "A surface model piece is not a valid open shell: an edge is used twice in one direction, a trim loop is broken or a vertex lies off its edges or faces",
         ),
         brep::Error::Unsupported => (
             GeometryErrorKind::Unsupported,

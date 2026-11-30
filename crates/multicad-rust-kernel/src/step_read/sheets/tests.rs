@@ -346,9 +346,10 @@ fn malformed_open_shells_are_refused_with_their_kind() {
         sheets(&text.file(&[model])).unwrap_err(),
         brep::Error::Invalid
     );
-    // Two faces that do not meet are two sheets, not one.
+    // A malformed piece refuses the file even beside a valid one.
     let mut text = Text::new();
-    let faces = [tube_face(&mut text), bend_face(&mut text)];
+    let mut faces = plane_faces(&mut text, true);
+    faces.push(tube_face(&mut text));
     let model = text.surface_model("OPEN_SHELL", &faces);
     assert_eq!(
         sheets(&text.file(&[model])).unwrap_err(),
@@ -432,6 +433,32 @@ fn mixed() -> String {
          ENDSEC;\nEND-ISO-10303-21;"
     );
     written.replacen("ENDSEC;\nEND-ISO-10303-21;", &styling, 1)
+}
+
+#[test]
+fn a_shell_whose_faces_do_not_meet_is_one_sheet_per_piece() {
+    // A tube, a two-face rectangle and a bend in one open shell: three
+    // pieces, every face kept, none merged, in the order of their faces.
+    let mut text = Text::new();
+    let mut faces = vec![tube_face(&mut text)];
+    faces.extend(plane_faces(&mut text, false));
+    faces.push(bend_face(&mut text));
+    let model = text.surface_model("OPEN_SHELL", &faces);
+    let read = sheets(&text.file(&[model])).unwrap();
+    let areas: Vec<f64> = read.iter().map(Sheet::area_mm2).collect();
+    let counts: Vec<usize> = read.iter().map(|s| s.faces().len()).collect();
+    assert_eq!(counts, [1, 2, 1]);
+    for (area, expected) in areas.iter().zip([20. * PI, 6., 4. * PI * PI]) {
+        assert!((area - expected).abs() <= 1e-6 * expected, "{areas:?}");
+    }
+    // Each piece keeps only its own records and writes and reads back.
+    assert_eq!(read[1].boundary().edges.len(), 7);
+    assert_eq!(read[1].boundary().vertices.len(), 6);
+    let written = crate::step::write_model(&[], &read.iter().collect::<Vec<_>>()).unwrap();
+    verify_sheets(&written, &read.iter().collect::<Vec<_>>(), 1e-6).unwrap();
+    // A connected shell is one piece, returned whole.
+    let one = &read[1];
+    assert_eq!(super::super::brep::pieces(one.boundary()).len(), 1);
 }
 
 #[test]

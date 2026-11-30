@@ -496,7 +496,12 @@ impl<'i> Source<'i> {
                 for record in records {
                     check(claimed.insert(record), ReadError::Invalid)?;
                 }
-                sheets.push(boundary);
+                // A shell whose faces do not all meet is several sheets:
+                // one per piece of faces joined by shared edges.
+                for piece in pieces(&boundary) {
+                    check(sheets.len() < MAX_SOLIDS, ReadError::Limit)?;
+                    sheets.push(piece);
+                }
             }
         }
         let all: Vec<&Boundary> = solids.iter().chain(&sheets).collect();
@@ -995,6 +1000,76 @@ impl Reader<'_, '_> {
         });
         Ok(self.boundary.faces.len() - 1)
     }
+}
+
+/// The pieces of a one-shell boundary whose faces are joined by shared
+/// edges, each as its own one-shell boundary, in the order of their first
+/// face. Every face, and every edge and vertex it uses, is kept exactly
+/// once; a connected shell is returned whole.
+pub(crate) fn pieces(boundary: &Boundary) -> Vec<Boundary> {
+    let faces = boundary.faces.len();
+    let mut group: Vec<usize> = (0..faces).collect();
+    fn find(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    let mut owner = BTreeMap::<usize, usize>::new();
+    for (index, face) in boundary.faces.iter().enumerate() {
+        for &(edge, _) in face.loops.iter().flat_map(|trim| &trim.uses) {
+            let other = *owner.entry(edge).or_insert(index);
+            let (a, b) = (find(&mut group, index), find(&mut group, other));
+            group[a.max(b)] = a.min(b);
+        }
+    }
+    let mut members = BTreeMap::<usize, Vec<usize>>::new();
+    for index in 0..faces {
+        let root = find(&mut group, index);
+        members.entry(root).or_default().push(index);
+    }
+    if members.len() <= 1 {
+        return vec![boundary.clone()];
+    }
+    members
+        .into_values()
+        .map(|faces| {
+            let mut piece = Boundary::default();
+            let mut vertices = BTreeMap::new();
+            let mut edges = BTreeMap::new();
+            let mut vertex = |piece: &mut Boundary, v: usize| {
+                *vertices.entry(v).or_insert_with(|| {
+                    piece.vertices.push(boundary.vertices[v]);
+                    piece.vertices.len() - 1
+                })
+            };
+            for &index in &faces {
+                let mut face = boundary.faces[index].clone();
+                for trim in &mut face.loops {
+                    trim.vertex = trim.vertex.map(|v| vertex(&mut piece, v));
+                    for used in &mut trim.uses {
+                        used.0 = match edges.get(&used.0) {
+                            Some(&local) => local,
+                            None => {
+                                let mut edge = boundary.edges[used.0].clone();
+                                edge.vertices = edge.vertices.map(|v| vertex(&mut piece, v));
+                                piece.edges.push(edge);
+                                edges.insert(used.0, piece.edges.len() - 1);
+                                piece.edges.len() - 1
+                            }
+                        };
+                    }
+                }
+                piece.faces.push(face);
+            }
+            piece.shells.push(Shell {
+                faces: (0..faces.len()).collect(),
+                reversed: false,
+            });
+            piece
+        })
+        .collect()
 }
 
 /// Read every solid of a flat file. Assemblies and files holding anything
