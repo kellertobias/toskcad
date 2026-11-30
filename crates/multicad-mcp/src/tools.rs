@@ -483,6 +483,9 @@ tools! {
     "export_step" => ExportStep, "Export STEP", true,
         "Write one current Part definition as a STEP B-rep into the export folder in scope (bare file name ending .step or .stp), including definition-only Parts of an Assembly. Uses definition coordinates; export sets with occurrence paths select posed members. Consumed Parts remain unavailable. The receipt distinguishes decoded boundary mass from complete source-known boundary verification: readback_volume_mm3 is null when file mass was not independently decoded, with source mass bounds reported separately. Does not change the document.",
         export_step;
+    "export_surface_step" => ExportSurfaceStep, "Export surfaces to STEP", true,
+        "Write surface bodies (open sheets from STEP imports), optionally with current final Parts, into one STEP file in the export folder in scope (bare file name ending .step or .stp). Each surface is a SHELL_BASED_SURFACE_MODEL; the written surfaces are read back and their faces, vertices and areas verified before the file is published. Surfaces have area and no volume or mass. Does not change the document.",
+        export_surface_step;
     "set_level" => LevelArgs, "Create or edit level", false,
         "Create a building level (elevation, floor-to-floor height, slab thickness) or edit one by ID. Every hosted slab, pedestal, stair and wall rebuilds and is evaluated natively before commit.",
         set_level;
@@ -1014,6 +1017,17 @@ pub struct ExtrudeFace {
 #[serde(deny_unknown_fields)]
 pub struct ExportStep {
     pub part: String,
+    /// Bare file name ending in .step or .stp; written inside the export folder.
+    pub file_name: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExportSurfaceStep {
+    /// Surface bodies (import.step_surface entities) to write.
+    pub surfaces: Vec<String>,
+    /// Current final Parts written beside them; may be empty.
+    #[serde(default)]
+    pub parts: Vec<String>,
     /// Bare file name ending in .step or .stp; written inside the export folder.
     pub file_name: String,
 }
@@ -2222,10 +2236,27 @@ fn evaluate_model(host: &dyn Host, call: &Request, _: NoArgs) -> ToolResult {
             })
         })
         .collect();
+    // Surface bodies are reference sheets: area and bounds, no volume or mass.
+    let surfaces: Vec<_> = snapshot
+        .surface_shapes
+        .iter()
+        .map(|(surface, shape)| {
+            json!({
+                "surface": surface,
+                "name": document.get(*surface).map(|e| e.name.as_str()),
+                "source": shape.source,
+                "area_mm2": shape.area_mm2,
+                "faces": model.surface(*surface).map(|s| s.faces().len()),
+                "border_edges": shape.border_edges.len(),
+                "bounds_mm": json!({ "min": shape.bounds.min, "max": shape.bounds.max }),
+            })
+        })
+        .collect();
     Ok(json!({
         "revision": revision,
         "scope": "full",
         "parts": parts,
+        "surfaces": surfaces,
         "instances": instances,
         "consumed_parts": snapshot.consumed_bodies,
         "references": references,
@@ -2311,6 +2342,81 @@ fn save_project(host: &dyn Host, call: &Request, args: RevisionArgs) -> ToolResu
             .map_err(|e| ToolError::new("save_failed", e))?;
         Ok(json!({ "revision": args.expected_revision, "path": path }))
     })?
+}
+
+fn export_surface_step(host: &dyn Host, call: &Request, args: ExportSurfaceStep) -> ToolResult {
+    let directory = host.scope().export_directory.ok_or_else(|| {
+        ToolError::new(
+            "out_of_scope",
+            "No export folder is in scope; start the server with --export-dir",
+        )
+    })?;
+    let name = &args.file_name;
+    let valid = !name.is_empty()
+        && name.len() <= 200
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', ':', '\0'])
+        && [".step", ".stp"]
+            .iter()
+            .any(|e| name.to_ascii_lowercase().ends_with(e));
+    if !valid {
+        return Err(ToolError::new(
+            "out_of_scope",
+            "file_name must be a bare name ending in .step or .stp",
+        ));
+    }
+    if args.surfaces.is_empty() {
+        return Err(ToolError::invalid("Choose at least one surface body"));
+    }
+    let surfaces = args
+        .surfaces
+        .iter()
+        .map(|s| id(s))
+        .collect::<Result<Vec<_>, _>>()?;
+    let parts = args
+        .parts
+        .iter()
+        .map(|s| id(s))
+        .collect::<Result<Vec<_>, _>>()?;
+    let (document, revision, _) = snapshot(host)?;
+    for surface in &surfaces {
+        multicad_core::model::imports::read_step_surface(&document, *surface)
+            .map_err(|_| ToolError::not_found(*surface, "surface body"))?;
+    }
+    for part in &parts {
+        if !matches!(
+            document.get(*part).map(|e| &e.data),
+            Some(EntityData::Part { .. })
+        ) {
+            return Err(ToolError::not_found(*part, "Part"));
+        }
+    }
+    let model = compile_without_display(&document, revision, call)?;
+    let text = model
+        .step_with_surfaces(&parts, &surfaces)
+        .map_err(|e| ToolError::new("export_failed", e.message))?;
+    call.check()?;
+    let path: PathBuf = directory.join(name);
+    let partial = directory.join(format!(".{name}.partial.step"));
+    std::fs::write(&partial, &text)
+        .and_then(|()| std::fs::rename(&partial, &path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&partial);
+            ToolError::new("export_failed", e.to_string())
+        })?;
+    let area: f64 = surfaces
+        .iter()
+        .filter_map(|s| model.surface(*s))
+        .map(|s| s.area_mm2())
+        .sum();
+    Ok(json!({
+        "file_name": name,
+        "revision": revision,
+        "surfaces": surfaces,
+        "parts": parts,
+        "surface_area_mm2": area,
+        "bytes": text.len(),
+    }))
 }
 
 fn export_step(host: &dyn Host, call: &Request, args: ExportStep) -> ToolResult {

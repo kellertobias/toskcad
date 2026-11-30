@@ -1193,6 +1193,13 @@ fn show_preview_details(ui: &mut egui::Ui, s: &Session, preview: &ExportPreview)
             format!("Excluded · {name} · {reason}"),
         );
     }
+    for excluded in &preview.excluded_surfaces {
+        ui.colored_label(
+            egui::Color32::LIGHT_YELLOW,
+            format!("Excluded surface · {}", excluded.name),
+        )
+        .on_hover_text(&excluded.reason);
+    }
     for page in &preview.selection.pages {
         ui.label(format!(
             "Page {} · {} · {} × {} mm",

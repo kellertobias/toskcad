@@ -6,14 +6,14 @@ use multicad_core::{
     document::{Document, DocumentError, EntityId},
     model::imports::{
         self, ComponentDefinition, ImportedSolid, KicadImport, OutlineEdge, SolidSignature,
-        StepEncoding, StepFile,
+        StepEncoding, StepFile, SurfaceSignature,
     },
     project_file::ContentHash,
     references::Origin,
 };
 use multicad_kernel::{
     BooleanOperation, CurvedEdge2d, CurvedProfile, GeometryPolicy, PlaneFrame, RigidTransform,
-    Solid,
+    Solid, Surface,
 };
 use multicad_precision::PortableMath as _;
 use std::{
@@ -90,6 +90,8 @@ fn read_step_file_open_cascade(path: &Path) -> Result<StepFile, ModelError> {
         content: ContentHash::of(&bytes),
         encoding: StepEncoding::OpenCascadeBrep,
         solids,
+        surfaces: vec![],
+        surface_text: None,
     })
 }
 
@@ -130,13 +132,25 @@ pub fn read_step_file_with_backend(
             ),
         )
     })?;
-    let solid = Solid::import_rust_step(&source, EntityId::new(), GeometryPolicy::default())
-        .map_err(|e| error(None, format!("Cannot import {}: {e}", path.display())))?;
-    let signature = step_signature(&solid).map_err(|e| error(None, e))?;
+    let imported =
+        Solid::import_rust_step_model(&source, EntityId::new(), GeometryPolicy::default())
+            .map_err(|e| error(None, format!("Cannot import {}: {e}", path.display())))?;
+    let solid_signature = imported
+        .solid
+        .as_ref()
+        .map(step_signature)
+        .transpose()
+        .map_err(|e| error(None, e))?;
+    let surfaces: Vec<(String, SurfaceSignature)> = imported
+        .surfaces
+        .iter()
+        .map(|surface| (String::new(), surface_signature(surface)))
+        .collect();
     // A Rust STEP source becomes one Part. Its original text stores all
-    // independently closed members and their relative placements together.
-    // Above the stored-source budget the exact text is kept compact; that
-    // compact form must itself fit the unchanged budget.
+    // independently closed members and their relative placements together,
+    // and every surface beside them. Above the stored-source budget the
+    // exact text is kept compact; that compact form must itself fit the
+    // unchanged budget.
     let (encoding, stored) = if source.len() > imports::MAX_STEP_BREP_BYTES {
         let compact = imports::compact::compact_step_text(&source);
         if compact.len() > imports::MAX_STEP_BREP_BYTES {
@@ -153,13 +167,88 @@ pub fn read_step_file_with_backend(
     } else {
         (StepEncoding::RustStep, source)
     };
+    let (solids, surface_text) = match solid_signature {
+        Some(signature) => (vec![("Solid".into(), stored, signature)], None),
+        None => (vec![], Some(stored)),
+    };
     Ok(StepFile {
         file_name: file_name(path),
         path: Some(path.display().to_string()),
         content,
         encoding,
-        solids: vec![("Solid".into(), stored, signature)],
+        solids,
+        surfaces,
+        surface_text,
     })
+}
+
+/// Area and bounds of an imported sheet.
+pub fn surface_signature(surface: &Surface) -> SurfaceSignature {
+    let bounds = surface.bounds();
+    SurfaceSignature {
+        area_mm2: surface.area_mm2(),
+        min: bounds.min,
+        max: bounds.max,
+    }
+}
+
+fn stored_text(text: &str, encoding: StepEncoding) -> Result<std::borrow::Cow<'_, str>, String> {
+    if encoding == StepEncoding::RustStepCompact {
+        imports::compact::expand_step_text(text)
+            .map(std::borrow::Cow::Owned)
+            .map_err(|e| e.to_string())
+    } else {
+        Ok(std::borrow::Cow::Borrowed(text))
+    }
+}
+
+/// Rebuild every surface body of the document from its source's stored
+/// text. Each sheet is found in that text by its saved signature, never by
+/// position, and must match it; a text is read once however many surface
+/// bodies it holds. Surfaces carry the surface body's identity in their
+/// topology names.
+pub fn build_step_surfaces(
+    document: &Document,
+    policy: GeometryPolicy,
+) -> Result<std::collections::BTreeMap<EntityId, (EntityId, Surface)>, ModelError> {
+    let mut read: std::collections::BTreeMap<ContentHash, Vec<Surface>> = Default::default();
+    let mut built = std::collections::BTreeMap::new();
+    for entity in imports::step_surfaces(document) {
+        let id = entity.id;
+        let e = |cause: String| error(Some(id), cause);
+        let body = imports::read_step_surface(document, id).map_err(|c| e(c.to_string()))?;
+        let source =
+            imports::read_step_source(document, body.source).map_err(|c| e(c.to_string()))?;
+        let saved = source
+            .surface(&body.surface)
+            .ok_or_else(|| e(format!("The STEP import has no surface {}", body.surface)))?;
+        let text = source
+            .surface_text_of(saved)
+            .ok_or_else(|| e("The STEP surface has no stored geometry".into()))?;
+        let key = ContentHash::of(text.as_bytes());
+        if let std::collections::btree_map::Entry::Vacant(slot) = read.entry(key) {
+            let expanded = stored_text(text, source.encoding).map_err(e)?;
+            let surfaces = Surface::import_rust_step_surfaces(&expanded, body.source, policy)
+                .map_err(|c| e(c.to_string()))?;
+            slot.insert(surfaces);
+        }
+        let candidates: Vec<&Surface> = read[&key]
+            .iter()
+            .filter(|surface| saved.signature.same_shape(&surface_signature(surface)))
+            .collect();
+        let [found] = candidates.as_slice() else {
+            return Err(e(if candidates.is_empty() {
+                "Embedded Rust STEP geometry has no surface matching the saved signature".into()
+            } else {
+                "Embedded Rust STEP geometry holds several surfaces matching one saved signature"
+                    .into()
+            }));
+        };
+        // Name the surface after its body, so references follow the body.
+        let renamed = found.with_feature(id);
+        built.insert(id, (body.source, renamed));
+    }
+    Ok(built)
 }
 
 fn step_signature(solid: &Solid) -> Result<SolidSignature, multicad_kernel::GeometryError> {
@@ -323,7 +412,12 @@ fn step_geometry(
     } else {
         saved.brep.as_str()
     };
-    let solid = Solid::import_rust_step(text, id, policy).map_err(model_error)?;
+    // A mixed file's stored text also holds its surfaces; its solids are
+    // rebuilt alone, as they were imported.
+    let solid = Solid::import_rust_step_model(text, id, policy)
+        .map_err(model_error)?
+        .solid
+        .ok_or_else(|| error(Some(id), "Embedded Rust STEP geometry holds no solid"))?;
     let actual = step_signature(&solid).map_err(model_error)?;
     if (actual.volume_mm3 - saved.signature.volume_mm3).abs() > actual.volume_mm3.max(1.) * 1e-9
         || actual
@@ -512,6 +606,38 @@ pub(crate) fn build_component(
     extrude_kicad_profile(&profile, c.height_mm, id, &roles, policy, backend)
         .and_then(|s| s.transformed(place))
         .map_err(|e| error(Some(id), e))
+}
+
+impl crate::Model {
+    /// STEP text of `parts` and `surfaces` in one representation: each
+    /// Part's current solid, each surface body as a surface model. The
+    /// written surfaces are read back and verified before returning.
+    pub fn step_with_surfaces(
+        &self,
+        parts: &[EntityId],
+        surfaces: &[EntityId],
+    ) -> Result<String, ModelError> {
+        let snapshot = self.snapshot();
+        let solids = parts
+            .iter()
+            .map(|part| {
+                let producer = snapshot
+                    .bodies
+                    .get(part)
+                    .ok_or_else(|| error(Some(*part), "Choose a current final Part"))?;
+                self.solid(*producer)
+                    .ok_or_else(|| error(Some(*part), "The Part has no current solid"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let sheets = surfaces
+            .iter()
+            .map(|id| {
+                self.surface(*id)
+                    .ok_or_else(|| error(Some(*id), "Choose a current surface body"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        multicad_kernel::step_model_text(&solids, &sheets).map_err(|e| error(None, e))
+    }
 }
 
 #[cfg(test)]

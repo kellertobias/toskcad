@@ -109,6 +109,10 @@ pub(super) fn import_step(host: &dyn Host, call: &Request, args: StepImportArgs)
                     "source": id,
                     "matched": plan.matched.iter().map(|(s, i, changed)| json!({ "solid": s, "index": i, "geometry_changed": changed })).collect::<Vec<_>>(),
                     "added": plan.added, "missing": plan.missing,
+                    "matched_surfaces": plan.matched_surfaces.iter().map(|(s, i)| json!({ "surface": s, "index": i })).collect::<Vec<_>>(),
+                    "added_surfaces": plan.added_surfaces,
+                    "missing_surfaces": plan.missing_surfaces,
+                    "surface_bodies": p.surfaces,
                 });
                 (p.model.prepared, out)
             }
@@ -117,6 +121,8 @@ pub(super) fn import_step(host: &dyn Host, call: &Request, args: StepImportArgs)
                 let out = json!({
                     "source": p.source,
                     "parts": p.model.outputs.iter().map(|o| o.body).collect::<Vec<_>>(),
+                    // Open sheets of the file: reference bodies, not Parts.
+                    "surfaces": p.surfaces,
                 });
                 (p.model.prepared, out)
             }

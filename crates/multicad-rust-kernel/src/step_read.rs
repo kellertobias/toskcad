@@ -16,6 +16,7 @@ pub mod owned_hanger;
 pub mod owned_insert;
 pub mod owned_orthogonal_seats;
 mod representation_links;
+pub mod sheets;
 #[cfg(test)]
 pub(crate) use helical::profiled::read_torx_cavity_fixture;
 #[cfg(test)]

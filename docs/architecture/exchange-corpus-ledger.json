@@ -1,12 +1,12 @@
 {
-  "command": "CARGO_TARGET_DIR=target/occt cargo test --locked -p multicad-app --features occt --test exchange_corpus corpus_matches_the_pinned_ledger",
+  "command": "cargo test --locked -p multicad-app --test integration exchange_corpus::corpus_matches_the_pinned_ledger",
   "entries": [
     {
       "expected": "pass",
-      "export_ms": 0.0925,
+      "export_ms": 0.13075,
       "finding": null,
       "id": "freecad-drilled-box",
-      "import_ms": 2.5786670000000003,
+      "import_ms": 4.035209,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 150,
@@ -39,7 +39,7 @@
         "mass_kg": 0.012688566394729843,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 12045,
+        "project_bytes": 12039,
         "section": {
           "curves": 5,
           "hatch_vectors": 393,
@@ -189,10 +189,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.104584,
+      "export_ms": 0.092708,
       "finding": null,
       "id": "occt-placed-box",
-      "import_ms": 0.385209,
+      "import_ms": 0.941875,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 18,
@@ -225,12 +225,12 @@
         "mass_kg": 0.0093312,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 19954,
+        "project_bytes": 19956,
         "section": {
           "curves": 4,
           "hatch_vectors": 217,
           "length_exact": true,
-          "length_mm": 79.99999999999997,
+          "length_mm": 79.99999999999999,
           "plane_z_mm": 11.5
         }
       },
@@ -291,7 +291,7 @@
         "curves": 4,
         "hatch_vectors": 0,
         "length_exact": true,
-        "length_mm": 79.99999999999997,
+        "length_mm": 79.99999999999999,
         "plane_z_mm": 11.5
       },
       "section_native": {
@@ -372,10 +372,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.076875,
+      "export_ms": 0.093708,
       "finding": null,
       "id": "occt-cylinder",
-      "import_ms": 0.21312499999999998,
+      "import_ms": 0.690792,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 144,
@@ -408,7 +408,7 @@
         "mass_kg": 0.004580442088933918,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 9181,
+        "project_bytes": 9188,
         "section": {
           "curves": 1,
           "hatch_vectors": 120,
@@ -556,16 +556,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.112708,
+      "export_ms": 0.10120799999999999,
       "finding": null,
       "id": "occt-torus",
-      "import_ms": 0.147666,
+      "import_ms": 0.289291,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 33696,
         "maximum_displacement_mm": 0.0,
         "triangles": 22464,
-        "volume_mm3": 2128.5541654877775
+        "volume_mm3": 2128.5541654877784
       },
       "native_readback": {
         "bounds_mm": [
@@ -592,7 +592,7 @@
         "mass_kg": 0.005755953286715314,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 7557,
+        "project_bytes": 7561,
         "section": {
           "curves": 2,
           "hatch_vectors": 480,
@@ -740,10 +740,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.43070800000000004,
+      "export_ms": 0.294375,
       "finding": null,
       "id": "occt-box-void",
-      "import_ms": 1.2437909999999999,
+      "import_ms": 1.959208,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 180,
@@ -776,7 +776,7 @@
         "mass_kg": 0.015552,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 33614,
+        "project_bytes": 33607,
         "section": {
           "curves": 8,
           "hatch_vectors": 466,
@@ -923,10 +923,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.319792,
+      "export_ms": 0.168458,
       "finding": null,
       "id": "occt-pocketed-plate",
-      "import_ms": 1.262459,
+      "import_ms": 1.7930419999999998,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 171,
@@ -959,7 +959,7 @@
         "mass_kg": 0.02476069649258884,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 37849,
+        "project_bytes": 37852,
         "section": {
           "curves": 5,
           "hatch_vectors": 555,
@@ -1109,16 +1109,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.14141600000000001,
+      "export_ms": 0.08495899999999999,
       "finding": null,
       "id": "occt-cone-frustum",
-      "import_ms": 2.0917079999999997,
+      "import_ms": 1.866417,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 282,
         "maximum_displacement_mm": 0.0,
         "triangles": 188,
-        "volume_mm3": 1168.964324699031
+        "volume_mm3": 1168.9643246990308
       },
       "native_readback": {
         "bounds_mm": [
@@ -1145,12 +1145,12 @@
         "mass_kg": 0.0031667253948198665,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 9267,
+        "project_bytes": 9264,
         "section": {
           "curves": 1,
           "hatch_vectors": 119,
           "length_exact": true,
-          "length_mm": 37.69911184309082,
+          "length_mm": 37.699111843090805,
           "plane_z_mm": 5.0
         }
       },
@@ -1211,7 +1211,7 @@
         "curves": 1,
         "hatch_vectors": 0,
         "length_exact": true,
-        "length_mm": 37.69911184309082,
+        "length_mm": 37.699111843090805,
         "plane_z_mm": 5.0
       },
       "section_native": {
@@ -1292,10 +1292,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.06475,
+      "export_ms": 0.062541,
       "finding": null,
       "id": "occt-sphere",
-      "import_ms": 0.066041,
+      "import_ms": 0.075917,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 1440,
@@ -1476,10 +1476,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.13783299999999998,
+      "export_ms": 0.121541,
       "finding": null,
       "id": "occt-revolved-vase",
-      "import_ms": 6.036874999999999,
+      "import_ms": 4.7227500000000004,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 3765,
@@ -1512,12 +1512,12 @@
         "mass_kg": 0.008630427539781296,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 14124,
+        "project_bytes": 14134,
         "section": {
-          "curves": 1164,
+          "curves": 1183,
           "hatch_vectors": 189,
           "length_exact": true,
-          "length_mm": 59.46403702812699,
+          "length_mm": 59.46404923433444,
           "plane_z_mm": 7.0
         }
       },
@@ -1565,20 +1565,20 @@
           "volume_mm3": 3196.454644363443
         },
         "section": {
-          "curves": 1164,
+          "curves": 1183,
           "hatch_vectors": 0,
           "length_exact": true,
-          "length_mm": 59.46403702812699,
+          "length_mm": 59.46404923433444,
           "plane_z_mm": 7.0
         },
         "volume_deviation_mm3": 0.0,
         "volume_mm3": 3196.454644363443
       },
       "section": {
-        "curves": 1164,
+        "curves": 1183,
         "hatch_vectors": 0,
         "length_exact": true,
-        "length_mm": 59.46403702812699,
+        "length_mm": 59.46404923433444,
         "plane_z_mm": 7.0
       },
       "section_native": {
@@ -1603,7 +1603,7 @@
         "faces": 5,
         "solids": 1,
         "supports": {
-          "area_mm2": 1267.3128960035976,
+          "area_mm2": 1267.3128960035974,
           "planar_area_mm2": 427.25660088821195,
           "planar_faces": 2
         },
@@ -1660,10 +1660,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.103958,
+      "export_ms": 0.07575,
       "finding": null,
       "id": "occt-spline-prism",
-      "import_ms": 0.726291,
+      "import_ms": 1.3491250000000001,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 168,
@@ -1696,7 +1696,7 @@
         "mass_kg": 0.0023328,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 13299,
+        "project_bytes": 13297,
         "section": {
           "curves": 97,
           "hatch_vectors": 168,
@@ -1843,10 +1843,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.175541,
+      "export_ms": 0.088291,
       "finding": null,
       "id": "occt-two-bodies",
-      "import_ms": 2.548458,
+      "import_ms": 2.3613750000000002,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 204,
@@ -1879,7 +1879,7 @@
         "mass_kg": 0.002435734421080633,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 26833,
+        "project_bytes": 26836,
         "section": {
           "curves": 5,
           "hatch_vectors": 220,
@@ -2029,16 +2029,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.17283300000000001,
+      "export_ms": 0.102375,
       "finding": null,
       "id": "kicad-plate-holes",
-      "import_ms": 4.15975,
+      "import_ms": 3.047542,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 414,
         "maximum_displacement_mm": 0.0,
         "triangles": 276,
-        "volume_mm3": 6095.547847255275
+        "volume_mm3": 6095.54784725528
       },
       "native_readback": {
         "bounds_mm": [
@@ -2065,7 +2065,7 @@
         "mass_kg": 0.016457553053429868,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 15665,
+        "project_bytes": 15660,
         "section": {
           "curves": 6,
           "hatch_vectors": 983,
@@ -2115,7 +2115,7 @@
           "faces": 8,
           "members": 1,
           "reader": "retained boundary",
-          "volume_mm3": 6095.390019788841
+          "volume_mm3": 6095.39001978884
         },
         "section": {
           "curves": 6,
@@ -2125,7 +2125,7 @@
           "plane_z_mm": 0.765
         },
         "volume_deviation_mm3": 0.0,
-        "volume_mm3": 6095.390019788841
+        "volume_mm3": 6095.39001978884
       },
       "section": {
         "curves": 6,
@@ -2160,7 +2160,7 @@
           "planar_area_mm2": 8365.630091227242,
           "planar_faces": 6
         },
-        "volume_mm3": 6095.390019788841
+        "volume_mm3": 6095.39001978884
       },
       "source_native": {
         "bounds_mm": [
@@ -2202,7 +2202,7 @@
         "faces": 8,
         "members": 1,
         "reader": "retained boundary",
-        "volume_mm3": 6095.390019788841
+        "volume_mm3": 6095.39001978884
       },
       "tags": [
         "board",
@@ -2215,16 +2215,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.126,
+      "export_ms": 0.075125,
       "finding": null,
       "id": "kicad-round-board",
-      "import_ms": 4.157084,
+      "import_ms": 2.866083,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 576,
         "maximum_displacement_mm": 0.0,
         "triangles": 384,
-        "volume_mm3": 2922.911516757272
+        "volume_mm3": 2922.91151675727
       },
       "native_readback": {
         "bounds_mm": [
@@ -2343,7 +2343,7 @@
         "solids": 1,
         "supports": {
           "area_mm2": 4105.244784151928,
-          "planar_area_mm2": 3826.459852072369,
+          "planar_area_mm2": 3826.4598520723684,
           "planar_faces": 2
         },
         "volume_mm3": 2927.2417868353623
@@ -2400,16 +2400,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.221416,
+      "export_ms": 0.109083,
       "finding": null,
       "id": "kicad-slotted-rounded-board",
-      "import_ms": 2.4711659999999998,
+      "import_ms": 1.926709,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 288,
         "maximum_displacement_mm": 0.0,
         "triangles": 192,
-        "volume_mm3": 3332.6723699157837
+        "volume_mm3": 3332.6723699157887
       },
       "native_readback": {
         "bounds_mm": [
@@ -2436,7 +2436,7 @@
         "mass_kg": 0.0089995479926824,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 24038,
+        "project_bytes": 24036,
         "section": {
           "curves": 12,
           "hatch_vectors": 878,
@@ -2586,10 +2586,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.27808299999999997,
+      "export_ms": 0.107166,
       "finding": null,
       "id": "kicad-board-with-part",
-      "import_ms": 3.607125,
+      "import_ms": 1.847291,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 204,
@@ -2622,7 +2622,7 @@
         "mass_kg": 0.014494842088933924,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 16326,
+        "project_bytes": 16321,
         "section": {
           "curves": 1,
           "hatch_vectors": 119,
@@ -2772,10 +2772,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.137042,
+      "export_ms": 0.077334,
       "finding": null,
       "id": "occt-annulus",
-      "import_ms": 0.25325,
+      "import_ms": 0.492458,
       "location": "repository",
       "mesh": {
         "edge_pairs": 300,
@@ -2808,7 +2808,7 @@
         "mass_kg": 0.00031758924639888606,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 13633,
+        "project_bytes": 13632,
         "section": {
           "curves": 8,
           "hatch_vectors": 50,
@@ -2957,16 +2957,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.088917,
+      "export_ms": 0.076875,
       "finding": null,
       "id": "occt-regular-torus",
-      "import_ms": 0.09562499999999999,
+      "import_ms": 0.19245800000000002,
       "location": "repository",
       "mesh": {
         "edge_pairs": 16224,
         "maximum_displacement_mm": 0.0,
         "triangles": 10816,
-        "volume_mm3": 221.39139507060167
+        "volume_mm3": 221.3913950706018
       },
       "native_readback": {
         "bounds_mm": [
@@ -2993,12 +2993,12 @@
         "mass_kg": 0.0005995784673661784,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 7696,
+        "project_bytes": 7694,
         "section": {
           "curves": 256,
           "hatch_vectors": 84,
           "length_exact": true,
-          "length_mm": 25.96978608529698,
+          "length_mm": 25.96978608529699,
           "plane_z_mm": -12.0
         }
       },
@@ -3049,7 +3049,7 @@
           "curves": 256,
           "hatch_vectors": 0,
           "length_exact": true,
-          "length_mm": 25.96978608529698,
+          "length_mm": 25.96978608529699,
           "plane_z_mm": -12.0
         },
         "volume_deviation_mm3": 0.0,
@@ -3059,7 +3059,7 @@
         "curves": 256,
         "hatch_vectors": 0,
         "length_exact": true,
-        "length_mm": 25.96978608529698,
+        "length_mm": 25.96978608529699,
         "plane_z_mm": -12.0
       },
       "section_native": {
@@ -3141,10 +3141,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.176458,
+      "export_ms": 0.074625,
       "finding": null,
       "id": "kicad-vendored-Mounting_Wuerth_WA-SMST-3.3mm_H1mm_9774010960",
-      "import_ms": 0.208125,
+      "import_ms": 0.2595,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 378,
@@ -3177,7 +3177,7 @@
         "mass_kg": 0.0000732870734229427,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 11469,
+        "project_bytes": 11476,
         "section": {
           "curves": 2,
           "hatch_vectors": 74,
@@ -3323,10 +3323,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.29175,
+      "export_ms": 0.153333,
       "finding": null,
       "id": "kicad-vendored-L_Wuerth_HCM-7070",
-      "import_ms": 1.1225,
+      "import_ms": 0.810167,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 150,
@@ -3359,7 +3359,7 @@
         "mass_kg": 0.0009263268,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 18663,
+        "project_bytes": 18656,
         "section": {
           "curves": 4,
           "hatch_vectors": 99,
@@ -3505,16 +3505,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.183833,
+      "export_ms": 0.120542,
       "finding": null,
       "id": "kicad-lib-Pin_D0.7mm_L6.5mm_W1.8mm_FlatFork",
-      "import_ms": 1.7535420000000002,
+      "import_ms": 0.907833,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 318,
         "maximum_displacement_mm": 0.0,
         "triangles": 212,
-        "volume_mm3": 3.3354156725605044
+        "volume_mm3": 3.3354156725605053
       },
       "native_readback": {
         "bounds_mm": [
@@ -3541,12 +3541,12 @@
         "mass_kg": 8.9971138763215e-6,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 25474,
+        "project_bytes": 25471,
         "section": {
           "curves": 8,
           "hatch_vectors": 12,
           "length_exact": true,
-          "length_mm": 3.6352495406615146,
+          "length_mm": 3.635249540661515,
           "plane_z_mm": 1.75
         }
       },
@@ -3597,7 +3597,7 @@
           "curves": 8,
           "hatch_vectors": 0,
           "length_exact": true,
-          "length_mm": 3.6352495406615146,
+          "length_mm": 3.635249540661515,
           "plane_z_mm": 1.75
         },
         "volume_deviation_mm3": 0.0,
@@ -3607,7 +3607,7 @@
         "curves": 8,
         "hatch_vectors": 0,
         "length_exact": true,
-        "length_mm": 3.6352495406615146,
+        "length_mm": 3.635249540661515,
         "plane_z_mm": 1.75
       },
       "section_native": {
@@ -3688,10 +3688,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.381333,
+      "export_ms": 0.299417,
       "finding": null,
       "id": "kicad-lib-Heatsink_125x35x50mm_3xFixationM3",
-      "import_ms": 3.061542,
+      "import_ms": 4.14525,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 2118,
@@ -3724,12 +3724,12 @@
         "mass_kg": 0.14902708684918775,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 118805,
+        "project_bytes": 118807,
         "section": {
-          "curves": 71,
+          "curves": 91,
           "hatch_vectors": 3210,
           "length_exact": true,
-          "length_mm": 915.7183951529828,
+          "length_mm": 915.7183951529822,
           "plane_z_mm": 17.5
         }
       },
@@ -3777,20 +3777,20 @@
           "volume_mm3": 55195.21735155103
         },
         "section": {
-          "curves": 71,
+          "curves": 91,
           "hatch_vectors": 0,
           "length_exact": true,
-          "length_mm": 915.7183951529828,
+          "length_mm": 915.7183951529822,
           "plane_z_mm": 17.5
         },
         "volume_deviation_mm3": 0.0,
         "volume_mm3": 55195.21735155102
       },
       "section": {
-        "curves": 71,
+        "curves": 91,
         "hatch_vectors": 0,
         "length_exact": true,
-        "length_mm": 915.7183951529828,
+        "length_mm": 915.7183951529822,
         "plane_z_mm": 17.5
       },
       "section_native": {
@@ -3815,7 +3815,7 @@
         "faces": 73,
         "solids": 1,
         "supports": {
-          "area_mm2": 35204.15625044299,
+          "area_mm2": 35204.156250443,
           "planar_area_mm2": 32648.78478601306,
           "planar_faces": 37
         },
@@ -3872,10 +3872,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.1815,
+      "export_ms": 0.174208,
       "finding": null,
       "id": "kicad-lib-D_SOD-882",
-      "import_ms": 1.3632920000000002,
+      "import_ms": 3.071417,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 354,
@@ -3908,7 +3908,7 @@
         "mass_kg": 7.524899999999997e-7,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 41407,
+        "project_bytes": 41411,
         "section": {
           "curves": 4,
           "hatch_vectors": 11,
@@ -4054,10 +4054,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.17683400000000002,
+      "export_ms": 0.16629200000000002,
       "finding": null,
       "id": "kicad-lib-LED_Rectangular_W3.0mm_H2.0mm",
-      "import_ms": 1.1443340000000002,
+      "import_ms": 1.1284159999999999,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 258,
@@ -4236,16 +4236,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.109833,
+      "export_ms": 0.094542,
       "finding": null,
       "id": "kicad-vendored-Mounting_Wuerth_WA-SMSE-ExternalM3_H5mm_9771050360",
-      "import_ms": 13.4275,
+      "import_ms": 10.513042,
       "location": "vendored",
       "mesh": {
-        "edge_pairs": 4242,
+        "edge_pairs": 4260,
         "maximum_displacement_mm": 0.0,
-        "triangles": 2828,
-        "volume_mm3": 179.6979186152791
+        "triangles": 2840,
+        "volume_mm3": 179.69792560190194
       },
       "native_readback": {
         "bounds_mm": [
@@ -4321,7 +4321,7 @@
           "faces": 11,
           "members": 1,
           "reader": "retained boundary",
-          "volume_mm3": 180.85163365331493
+          "volume_mm3": 180.85163365331496
         },
         "section": {
           "curves": 1,
@@ -4331,7 +4331,7 @@
           "plane_z_mm": 5.25
         },
         "volume_deviation_mm3": 0.0,
-        "volume_mm3": 180.85163365331493
+        "volume_mm3": 180.85163365331496
       },
       "section": {
         "curves": 1,
@@ -4366,7 +4366,7 @@
           "planar_area_mm2": 55.99229170566552,
           "planar_faces": 4
         },
-        "volume_mm3": 180.85163365331493
+        "volume_mm3": 180.85163365331496
       },
       "source_native": {
         "bounds_mm": [
@@ -4408,7 +4408,7 @@
         "faces": 11,
         "members": 1,
         "reader": "retained boundary",
-        "volume_mm3": 180.85163365331493
+        "volume_mm3": 180.85163365331496
       },
       "tags": [
         "cone",
@@ -4419,16 +4419,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.180084,
+      "export_ms": 0.174,
       "finding": null,
       "id": "kicad-lib-RV_Disc_D9mm_W6.1mm_P5mm",
-      "import_ms": 238.59199999999998,
+      "import_ms": 78.012625,
       "location": "kicad-library",
       "mesh": {
-        "edge_pairs": 24645,
+        "edge_pairs": 24693,
         "maximum_displacement_mm": 0.0,
-        "triangles": 16430,
-        "volume_mm3": 296.058685933501
+        "triangles": 16462,
+        "volume_mm3": 296.0586853542032
       },
       "native_readback": {
         "bounds_mm": [
@@ -4455,7 +4455,7 @@
         "mass_kg": 0.0008070303151790006,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 34024,
+        "project_bytes": 34021,
         "section": {
           "curves": 579,
           "hatch_vectors": 77,
@@ -4546,7 +4546,7 @@
         "faces": 11,
         "solids": 1,
         "supports": {
-          "area_mm2": 234.67686932601765,
+          "area_mm2": 234.67686932601768,
           "planar_area_mm2": 14.825091636275744,
           "planar_faces": 4
         },
@@ -4602,16 +4602,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.15120899999999998,
+      "export_ms": 0.132125,
       "finding": null,
       "id": "kicad-lib-Converter_ACDC_Hi-Link_HLK-20Mxx",
-      "import_ms": 20.309625,
+      "import_ms": 8.822083,
       "location": "kicad-library",
       "mesh": {
-        "edge_pairs": 12495,
+        "edge_pairs": 12501,
         "maximum_displacement_mm": 0.0,
-        "triangles": 8330,
-        "volume_mm3": 45859.711151875345
+        "triangles": 8334,
+        "volume_mm3": 45859.711150944684
       },
       "native_readback": {
         "bounds_mm": [
@@ -4638,7 +4638,7 @@
         "mass_kg": 0.1238217796091653,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 50306,
+        "project_bytes": 50314,
         "section": {
           "curves": 8,
           "hatch_vectors": 641,
@@ -4784,10 +4784,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.10054099999999999,
+      "export_ms": 0.098458,
       "finding": null,
       "id": "kicad-vendored-L_CommonModeChoke_TDK_ACM7060",
-      "import_ms": 0.636042,
+      "import_ms": 1.16275,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 18,
@@ -4820,7 +4820,7 @@
         "mass_kg": 0.0003969,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 21179,
+        "project_bytes": 21173,
         "section": {
           "curves": 4,
           "hatch_vectors": 91,
@@ -4965,10 +4965,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.144583,
+      "export_ms": 0.12895800000000002,
       "finding": null,
       "id": "kicad-lib-L_CommonModeChoke_Coilank_ACM2012",
-      "import_ms": 3.318167,
+      "import_ms": 2.6870000000000003,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 450,
@@ -5001,7 +5001,7 @@
         "mass_kg": 9.117643589812258e-6,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 28691,
+        "project_bytes": 28681,
         "section": {
           "curves": 4,
           "hatch_vectors": 23,
@@ -5151,7 +5151,7 @@
         "summary": "Non-manifold closed shell: four straight edges (x = +-1.225 mm, z = 1.08 mm) each bound four faces, where two lobes of the switch touch along a line. MANIFOLD_SOLID_BREP requires each edge to bound two faces, so the retained-boundary reader refuses it as invalid. OpenCascade's BRepCheck does not test manifoldness and accepts it."
       },
       "id": "kicad-lib-SW_SPST_B3U-3000P-B",
-      "import_ms": 5.214917000000001,
+      "import_ms": 8.980958000000001,
       "location": "kicad-library",
       "message": "imported boundary: Imported boundary is not a valid closed solid",
       "outcome": "invalid",
@@ -5194,16 +5194,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.155667,
+      "export_ms": 0.130583,
       "finding": null,
       "id": "kicad-lib-LED_D3.0mm_Horizontal_O1.27mm_Z6.0mm",
-      "import_ms": 6.720333,
+      "import_ms": 4.266417,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 2436,
         "maximum_displacement_mm": 0.0,
         "triangles": 1624,
-        "volume_mm3": 43.968163592747636
+        "volume_mm3": 43.96816359274765
       },
       "native_readback": {
         "bounds_mm": [
@@ -5227,10 +5227,10 @@
       "outcome": "pass",
       "path": "LED_THT.3dshapes/LED_D3.0mm_Horizontal_O1.27mm_Z6.0mm.step",
       "persistence": {
-        "mass_kg": 0.00011944746193909818,
+        "mass_kg": 0.0001194474619390982,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 54672,
+        "project_bytes": 54676,
         "section": {
           "curves": 8,
           "hatch_vectors": 18,
@@ -5289,7 +5289,7 @@
           "length_mm": 4.799999999999999,
           "plane_z_mm": 2.95
         },
-        "volume_deviation_mm3": 4.263256414560601e-14,
+        "volume_deviation_mm3": 3.552713678800501e-14,
         "volume_mm3": 44.239800718184554
       },
       "section": {
@@ -5325,7 +5325,7 @@
           "planar_area_mm2": 61.217349605966035,
           "planar_faces": 29
         },
-        "volume_mm3": 44.23980071818451
+        "volume_mm3": 44.23980071818452
       },
       "source_native": {
         "bounds_mm": [
@@ -5367,7 +5367,7 @@
         "faces": 33,
         "members": 1,
         "reader": "retained boundary",
-        "volume_mm3": 44.23980071818451
+        "volume_mm3": 44.23980071818452
       },
       "tags": [
         "sphere"
@@ -5376,10 +5376,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.19783299999999998,
+      "export_ms": 0.191375,
       "finding": null,
       "id": "kicad-lib-Buzzer_Mallory_AST1109MLTRQ",
-      "import_ms": 1.3327499999999999,
+      "import_ms": 1.590833,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 846,
@@ -5412,7 +5412,7 @@
         "mass_kg": 0.00045610896924911005,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 44204,
+        "project_bytes": 44199,
         "section": {
           "curves": 4,
           "hatch_vectors": 141,
@@ -5560,10 +5560,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.12487500000000001,
+      "export_ms": 0.12283300000000001,
       "finding": null,
       "id": "kicad-lib-Samtec_HPM-01-05-x-S_Straight_1x01_Pitch5.08mm",
-      "import_ms": 1.3699579999999998,
+      "import_ms": 1.446459,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 60,
@@ -5596,7 +5596,7 @@
         "mass_kg": 0.0002587094019,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 36795,
+        "project_bytes": 36791,
         "section": {
           "curves": 8,
           "hatch_vectors": 98,
@@ -5742,16 +5742,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.097292,
+      "export_ms": 0.084875,
       "finding": null,
       "id": "kicad-lib-Mounting_Wuerth_WA-SMSI-M3_H1mm_9774010360",
-      "import_ms": 7.509917,
+      "import_ms": 5.604791,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 672,
         "maximum_displacement_mm": 0.0,
         "triangles": 448,
-        "volume_mm3": 35.73059582620938
+        "volume_mm3": 35.73059582620939
       },
       "native_readback": {
         "bounds_mm": [
@@ -5778,7 +5778,7 @@
         "mass_kg": 0.00009709529531280278,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 12299,
+        "project_bytes": 12296,
         "section": {
           "curves": 2,
           "hatch_vectors": 66,
@@ -5923,10 +5923,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.101875,
+      "export_ms": 0.07066700000000001,
       "finding": null,
       "id": "kicad-lib-R_Box_L13.0mm_W4.0mm_P9.00mm",
-      "import_ms": 4.328917,
+      "import_ms": 3.2208750000000004,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 402,
@@ -5959,7 +5959,7 @@
         "mass_kg": 0.0011313430081581045,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 20136,
+        "project_bytes": 20132,
         "section": {
           "curves": 4,
           "hatch_vectors": 121,
@@ -6105,10 +6105,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.16474999999999998,
+      "export_ms": 0.148333,
       "finding": null,
       "id": "kicad-lib-PinSocket_1x01_P2.54mm_Vertical",
-      "import_ms": 3.471291,
+      "import_ms": 2.9082090000000003,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 174,
@@ -6141,7 +6141,7 @@
         "mass_kg": 0.00013943039399999895,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 35136,
+        "project_bytes": 35132,
         "section": {
           "curves": 16,
           "hatch_vectors": 44,
@@ -6286,16 +6286,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.104459,
+      "export_ms": 0.096125,
       "finding": null,
       "id": "kicad-lib-C_Axial_L5.1mm_D3.1mm_P10.00mm_Horizontal",
-      "import_ms": 15.827582999999999,
+      "import_ms": 11.658583,
       "location": "kicad-library",
       "mesh": {
-        "edge_pairs": 6318,
+        "edge_pairs": 6300,
         "maximum_displacement_mm": 0.0,
-        "triangles": 4212,
-        "volume_mm3": 38.6797307189498
+        "triangles": 4200,
+        "volume_mm3": 38.67976083081241
       },
       "native_readback": {
         "bounds_mm": [
@@ -6322,7 +6322,7 @@
         "mass_kg": 0.00010511293524772237,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 25544,
+        "project_bytes": 25549,
         "section": {
           "curves": 14,
           "hatch_vectors": 65,
@@ -6467,16 +6467,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.108583,
+      "export_ms": 0.089834,
       "finding": null,
       "id": "kicad-vendored-WLP-4_0.83x0.83mm_P0.4mm",
-      "import_ms": 9.124165999999999,
+      "import_ms": 7.409332999999999,
       "location": "vendored",
       "mesh": {
         "edge_pairs": 8868,
         "maximum_displacement_mm": 0.0,
         "triangles": 5912,
-        "volume_mm3": 0.24905895187128457
+        "volume_mm3": 0.2490589518712847
       },
       "native_readback": {
         "bounds_mm": [
@@ -6503,7 +6503,7 @@
         "mass_kg": 6.739015893635502e-7,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 16878,
+        "project_bytes": 16880,
         "section": {
           "curves": 4,
           "hatch_vectors": 11,
@@ -6648,16 +6648,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.15812500000000002,
+      "export_ms": 0.129916,
       "finding": null,
       "id": "kicad-lib-D_SOD-923",
-      "import_ms": 7.604292,
+      "import_ms": 3.635792,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 150,
         "maximum_displacement_mm": 0.0,
         "triangles": 100,
-        "volume_mm3": 0.17402361314403472
+        "volume_mm3": 0.17402361314403475
       },
       "native_readback": {
         "bounds_mm": [
@@ -6684,7 +6684,7 @@
         "mass_kg": 4.6986375548892374e-7,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 49401,
+        "project_bytes": 49403,
         "section": {
           "curves": 4,
           "hatch_vectors": 9,
@@ -6829,17 +6829,34 @@
       "verdict": "pass"
     },
     {
-      "expected": "unsupported",
-      "finding": {
-        "owner": "CAD-363",
-        "summary": "Contains a SHELL_BASED_SURFACE_MODEL with open shells beside its solids. The product has no surface-body concept, and importing only the solids would drop part of the model, so the file is refused as unsupported. Surface bodies are deferred to CAD-363 by product decision."
-      },
+      "expected": "pass",
+      "export_ms": 0.192375,
+      "finding": null,
       "id": "kicad-lib-R_LDR_5.2x5.2mm_P3.5mm_Horizontal",
-      "import_ms": 1.4301249999999999,
+      "import_ms": 16.138375,
       "location": "kicad-library",
-      "message": "STEP import: Rust STEP import requires a supported analytic solid in millimeters",
-      "outcome": "unsupported",
+      "mesh": {
+        "edge_pairs": 996,
+        "maximum_displacement_mm": 0.0,
+        "triangles": 664,
+        "volume_mm3": 21.450495782055842
+      },
+      "native_readback": null,
+      "outcome": "pass",
       "path": "OptoDevice.3dshapes/R_LDR_5.2x5.2mm_P3.5mm_Horizontal.step",
+      "persistence": {
+        "mass_kg": 0.000057933746052701675,
+        "material": "Corpus aluminium 2700 kg/m3",
+        "parts": 1,
+        "project_bytes": 110588,
+        "section": {
+          "curves": 2,
+          "hatch_vectors": 6,
+          "length_exact": true,
+          "length_mm": 2.513274122871821,
+          "plane_z_mm": -1.5
+        }
+      },
       "producer": {
         "file_name": [
           "Open CASCADE STEP processor 6.8",
@@ -6848,7 +6865,82 @@
         "name": "FreeCAD",
         "version": "originating system 'FreeCAD', preprocessor 'Open CASCADE STEP processor 6.8'"
       },
+      "readback": {
+        "bounds_deviation_mm": 8.881784197001252e-16,
+        "bounds_mm": [
+          [
+            -0.85,
+            -0.2,
+            -3.0
+          ],
+          [
+            4.3500000000000005,
+            1.4,
+            7.75
+          ]
+        ],
+        "export_bytes": 76324,
+        "faces": 60,
+        "mesh_deviation_mm": 0.0022338347549744064,
+        "reader": {
+          "bounds_mm": [
+            [
+              -0.85,
+              -0.2,
+              -3.0
+            ],
+            [
+              4.35,
+              1.4,
+              7.75
+            ]
+          ],
+          "faces": 60,
+          "members": 6,
+          "reader": "recognised families",
+          "volume_mm3": 21.456942982482094
+        },
+        "section": {
+          "curves": 2,
+          "hatch_vectors": 0,
+          "length_exact": true,
+          "length_mm": 2.5132741228718345,
+          "plane_z_mm": -1.5
+        },
+        "volume_deviation_mm3": 3.197442310920451e-14,
+        "volume_mm3": 21.45694298248207
+      },
+      "section": {
+        "curves": 2,
+        "hatch_vectors": 0,
+        "length_exact": true,
+        "length_mm": 2.513274122871821,
+        "plane_z_mm": -1.5
+      },
+      "section_native": null,
       "sha256": "d6990779de26a64b31a6250145868c66bd32eea8c3bd2d3310082a21b930d954",
+      "source": {
+        "bounds_mm": [
+          [
+            -0.85,
+            -0.2,
+            -3.0
+          ],
+          [
+            4.35,
+            1.4,
+            7.75
+          ]
+        ],
+        "faces": 60,
+        "solids": 6,
+        "supports": {
+          "area_mm2": 105.16216685838103,
+          "planar_area_mm2": 77.57064298248321,
+          "planar_faces": 56
+        },
+        "volume_mm3": 21.4569429824821
+      },
       "source_native": {
         "bounds_mm": [
           [
@@ -6872,25 +6964,61 @@
         },
         "volume_mm3": 21.456942982482083
       },
+      "source_native_mesh_deviation_mm": null,
+      "source_reader": {
+        "bounds_mm": [
+          [
+            -0.85,
+            -0.2,
+            -3.0
+          ],
+          [
+            4.35,
+            1.4,
+            7.75
+          ]
+        ],
+        "faces": 60,
+        "members": 6,
+        "reader": "retained boundary",
+        "volume_mm3": 21.4569429824821
+      },
+      "surfaces": {
+        "area_mm2": 17.53842738441047,
+        "border_edges": 4,
+        "count": 2,
+        "faces": 4,
+        "mesh": {
+          "maximum_deviation_mm": 0.03582764703077749,
+          "triangles": 4750
+        },
+        "persistence": {
+          "area_mm2": 17.53842738441047
+        },
+        "readback": {
+          "area_mm2": 17.53842738441047,
+          "export_bytes": 8247
+        }
+      },
       "tags": [
         "multi-body",
         "surface-model",
         "torus"
       ],
-      "verdict": "unsupported"
+      "verdict": "pass"
     },
     {
       "expected": "pass",
-      "export_ms": 0.209041,
+      "export_ms": 0.22875,
       "finding": null,
       "id": "kicad-lib-Converter_ACDC_MeanWell_IRM-60-xx_THT",
-      "import_ms": 23.139584000000003,
+      "import_ms": 17.16575,
       "location": "kicad-library",
       "mesh": {
-        "edge_pairs": 14592,
+        "edge_pairs": 14556,
         "maximum_displacement_mm": 0.0,
-        "triangles": 9728,
-        "volume_mm3": 133479.27976484923
+        "triangles": 9704,
+        "volume_mm3": 133479.27976911791
       },
       "native_readback": {
         "bounds_mm": [
@@ -6917,7 +7045,7 @@
         "mass_kg": 0.360394925952709,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 68786,
+        "project_bytes": 68789,
         "section": {
           "curves": 8,
           "hatch_vectors": 981,
@@ -7070,7 +7198,7 @@
         "summary": "An inner-shell edge, a degree-13 rational B-spline, lies up to 1.10e-5 mm off its cylinder. That exceeds the file's declared 2e-6 mm uncertainty and the 1e-5 mm incidence cap, so the retained-boundary reader refuses it as invalid. OpenCascade accepts it with its per-edge tolerances."
       },
       "id": "kicad-lib-C_Radial_D6.3mm_H7.0mm_P2.50mm",
-      "import_ms": 3.1584999999999996,
+      "import_ms": 3.269084,
       "location": "kicad-library",
       "message": "imported boundary: Imported boundary is not a valid closed solid",
       "outcome": "invalid",
@@ -7117,16 +7245,16 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.13020800000000002,
+      "export_ms": 0.157167,
       "finding": null,
       "id": "kicad-lib-L_Radial_D28.0mm_P29.20mm",
-      "import_ms": 10.753709,
+      "import_ms": 8.188792,
       "location": "kicad-library",
       "mesh": {
-        "edge_pairs": 35799,
+        "edge_pairs": 35880,
         "maximum_displacement_mm": 0.0,
-        "triangles": 23866,
-        "volume_mm3": 17243.412722891382
+        "triangles": 23920,
+        "volume_mm3": 17243.41296760675
       },
       "native_readback": {
         "bounds_mm": [
@@ -7153,7 +7281,7 @@
         "mass_kg": 0.04663245914544175,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 19661,
+        "project_bytes": 19654,
         "section": {
           "curves": 3,
           "hatch_vectors": 301,
@@ -7244,7 +7372,7 @@
         "faces": 11,
         "solids": 3,
         "supports": {
-          "area_mm2": 3793.006605287595,
+          "area_mm2": 3793.0066052875945,
           "planar_area_mm2": 1149.6344156546495,
           "planar_faces": 6
         },
@@ -7300,10 +7428,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.12341699999999999,
+      "export_ms": 0.12279200000000001,
       "finding": null,
       "id": "kicad-lib-R_0603_1608Metric",
-      "import_ms": 1.7462090000000001,
+      "import_ms": 2.664333,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 342,
@@ -7336,12 +7464,12 @@
         "mass_kg": 1.4504906525336038e-6,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 45232,
+        "project_bytes": 45228,
         "section": {
           "curves": 4,
           "hatch_vectors": 17,
           "length_exact": true,
-          "length_mm": 4.800000000000001,
+          "length_mm": 4.8,
           "plane_z_mm": 0.22500000000000006
         }
       },
@@ -7392,7 +7520,7 @@
           "curves": 4,
           "hatch_vectors": 0,
           "length_exact": true,
-          "length_mm": 4.800000000000001,
+          "length_mm": 4.8,
           "plane_z_mm": 0.22500000000000006
         },
         "volume_deviation_mm3": 0.0,
@@ -7402,7 +7530,7 @@
         "curves": 4,
         "hatch_vectors": 0,
         "length_exact": true,
-        "length_mm": 4.800000000000001,
+        "length_mm": 4.8,
         "plane_z_mm": 0.22500000000000006
       },
       "section_native": {
@@ -7483,10 +7611,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.124542,
+      "export_ms": 0.09475,
       "finding": null,
       "id": "kicad-lib-QFN-32-1EP_4x4mm_P0.4mm_EP2.9x2.9mm",
-      "import_ms": 2.5266669999999998,
+      "import_ms": 4.52525,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 18,
@@ -7519,7 +7647,7 @@
         "mass_kg": 0.00002592,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 83987,
+        "project_bytes": 83986,
         "section": {
           "curves": 4,
           "hatch_vectors": 57,
@@ -7665,10 +7793,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.13349999999999998,
+      "export_ms": 0.083083,
       "finding": null,
       "id": "kicad-lib-DFN-8-1EP_3x2mm_P0.5mm_EP1.3x1.5mm",
-      "import_ms": 0.9205409999999999,
+      "import_ms": 1.379667,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 18,
@@ -7701,7 +7829,7 @@
         "mass_kg": 9.72e-6,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 31051,
+        "project_bytes": 31052,
         "section": {
           "curves": 4,
           "hatch_vectors": 35,
@@ -7847,10 +7975,10 @@
     },
     {
       "expected": "pass",
-      "export_ms": 0.118959,
+      "export_ms": 0.07575,
       "finding": null,
       "id": "kicad-lib-L_CommonModeChoke_Bourns_SRF1260",
-      "import_ms": 0.643833,
+      "import_ms": 0.823417,
       "location": "kicad-library",
       "mesh": {
         "edge_pairs": 18,
@@ -7883,7 +8011,7 @@
         "mass_kg": 0.002615625,
         "material": "Corpus aluminium 2700 kg/m3",
         "parts": 1,
-        "project_bytes": 21271,
+        "project_bytes": 21275,
         "section": {
           "curves": 4,
           "hatch_vectors": 177,
@@ -8030,15 +8158,18 @@
   ],
   "item": "CAD-345",
   "kicad_library": "/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels",
-  "native_reference": true,
+  "native_reference": {
+    "historical": true,
+    "measured_at": "3d7ac09b31422a5b2967f932fb506520a85d6a99",
+    "reader": "OpenCascade 7.9.3"
+  },
   "outcomes": {
     "invalid": 2,
-    "pass": 43,
-    "unsupported": 1
+    "pass": 44
   },
   "schema": 1,
   "source": {
-    "commit": "3d7ac09b31422a5b2967f932fb506520a85d6a99",
+    "commit": "dcb017d4be411c97bee95505f2240a3c805d17c3",
     "tracked_changes": true
   },
   "tolerances": {
@@ -8055,7 +8186,7 @@
     "volume_relative": 1e-9
   },
   "verdicts": {
-    "pass": 43,
-    "unsupported": 3
+    "pass": 44,
+    "unsupported": 2
   }
 }

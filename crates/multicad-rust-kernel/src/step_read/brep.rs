@@ -15,6 +15,7 @@ use std::f64::consts::PI;
 mod assembly;
 pub use assembly::{Assembly, Instance, MAX_DEPTH, Node, Occurrence, Placement};
 mod pcurve;
+pub(crate) use pcurve::validate_pcurve_input_admitting;
 pub use pcurve::{
     PcurveDisagreement, PcurveValidatedInput, PcurveValidationError, PcurveValidationReport,
     seal_tensor_lift_receipt, validate_pcurve_input, validate_pcurves,
@@ -153,12 +154,29 @@ fn cross(a: Point, b: Point) -> Point {
     ]
 }
 
+/// What a parsed source admits beside solids.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Admission {
+    /// Only solids: a surface model is refused, so no part of the file is
+    /// dropped by a solid reader.
+    Solids,
+    /// Solids and `SHELL_BASED_SURFACE_MODEL` sheets, each read as its own
+    /// kind. At least one of either.
+    Model,
+}
+
+/// Records that hold sheets and are admitted with [`Admission::Model`].
+const SHEET_RECORDS: [&str; 2] = ["SHELL_BASED_SURFACE_MODEL", "OPEN_SHELL"];
+
 /// A parsed exchange file whose solids can be read one at a time.
 pub struct Source<'i> {
     entities: BTreeMap<u32, Vec<Entity<'i>>>,
     tolerance: f64,
     angle: f64,
     solids: Vec<u32>,
+    /// `SHELL_BASED_SURFACE_MODEL` items in representation order; empty
+    /// unless the source was parsed with [`Admission::Model`].
+    surface_models: Vec<u32>,
     declared: Option<f64>,
     /// The numeric spellings of the most recently read records, so a run
     /// of lookups into one record tokenizes it once. Off (`None`) unless a
@@ -183,18 +201,41 @@ impl<'i> Source<'i> {
     pub fn parse(input: &'i str, tolerance: f64) -> Result<Self> {
         Self::from_entities(part21::parse(input)?, tolerance)
     }
+
+    /// [`Self::parse`] admitting surface models beside the solids.
+    pub(crate) fn parse_model(input: &'i str, tolerance: f64) -> Result<Self> {
+        Self::admitting(part21::parse(input)?, tolerance, Admission::Model)
+    }
+
     // The supplementary-curve preflight already parsed this exact immutable
     // text. Reuse that AST without repeating the delegated parser work.
     fn from_entities(entities: BTreeMap<u32, Vec<Entity<'i>>>, tolerance: f64) -> Result<Self> {
+        Self::admitting(entities, tolerance, Admission::Solids)
+    }
+
+    fn admitting(
+        entities: BTreeMap<u32, Vec<Entity<'i>>>,
+        tolerance: f64,
+        admission: Admission,
+    ) -> Result<Self> {
         let mut solids = Vec::new();
+        let mut surface_models = Vec::new();
+        let mut stated_models = BTreeSet::new();
         let mut angle = None;
         let mut declared = None;
         let mut stated = BTreeSet::new();
         for (&id, components) in &entities {
             for entity in components {
-                check(!NOT_SOLID.contains(&entity.name), ReadError::Unsupported)?;
+                let sheet = admission == Admission::Model && SHEET_RECORDS.contains(&entity.name);
+                check(
+                    sheet || !NOT_SOLID.contains(&entity.name),
+                    ReadError::Unsupported,
+                )?;
                 if matches!(entity.name, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS") {
                     stated.insert(id);
+                }
+                if sheet && entity.name == "SHELL_BASED_SURFACE_MODEL" {
+                    stated_models.insert(id);
                 }
                 if let (true, [_, Value::List(items), _]) = (
                     entity.name.ends_with("SHAPE_REPRESENTATION"),
@@ -209,6 +250,15 @@ impl<'i> Source<'i> {
                         });
                         if solid {
                             solids.push(item);
+                        }
+                        let model = admission == Admission::Model
+                            && entities.get(&item).is_some_and(|components| {
+                                components
+                                    .iter()
+                                    .any(|component| component.name == "SHELL_BASED_SURFACE_MODEL")
+                            });
+                        if model {
+                            surface_models.push(item);
                         }
                     }
                 }
@@ -243,14 +293,27 @@ impl<'i> Source<'i> {
             listed.len() == solids.len() && listed == stated,
             ReadError::Unsupported,
         )?;
-        check(!solids.is_empty(), ReadError::Unsupported)?;
-        check(solids.len() <= MAX_SOLIDS, ReadError::Limit)?;
+        // A surface model too is an item of exactly one representation.
+        let models: BTreeSet<u32> = surface_models.iter().copied().collect();
+        check(
+            models.len() == surface_models.len() && models == stated_models,
+            ReadError::Unsupported,
+        )?;
+        check(
+            !solids.is_empty() || !surface_models.is_empty(),
+            ReadError::Unsupported,
+        )?;
+        check(
+            solids.len() <= MAX_SOLIDS && surface_models.len() <= MAX_SOLIDS,
+            ReadError::Limit,
+        )?;
         let angle = angle.ok_or(ReadError::Unsupported)?;
         Ok(Self {
             entities,
             tolerance,
             angle,
             solids,
+            surface_models,
             declared,
             spellings: std::cell::RefCell::new(None),
             curve_errors: std::cell::RefCell::new(None),
@@ -362,6 +425,97 @@ impl<'i> Source<'i> {
         }
         check(self.owns_every_face(&boundaries), ReadError::Unsupported)?;
         Ok(boundaries)
+    }
+
+    /// Entity ids of the surface models, in representation order.
+    pub fn surface_models(&self) -> &[u32] {
+        &self.surface_models
+    }
+
+    /// The boundary of one open shell of a surface model and the topology
+    /// records it uses. A sheet keeps the shell's own face orientation.
+    fn read_sheet(&self, shell: u32) -> Result<(Boundary, BTreeSet<u32>)> {
+        let mut reader = Reader {
+            source: self,
+            boundary: Boundary::default(),
+            vertices: BTreeMap::new(),
+            edges: BTreeMap::new(),
+            faces: BTreeSet::new(),
+        };
+        let entity = self.simple(shell)?;
+        // An oriented shell turns its faces over; writers do not emit one
+        // inside a surface model, and it is refused rather than guessed.
+        let [_, faces] = entity.args.as_slice() else {
+            return Err(ReadError::Invalid);
+        };
+        check(
+            matches!(entity.name, "OPEN_SHELL" | "CLOSED_SHELL"),
+            ReadError::Unsupported,
+        )?;
+        let mut indices = Vec::new();
+        for face in refs(faces)? {
+            indices.push(reader.face(face)?);
+        }
+        reader.boundary.shells.push(Shell {
+            faces: indices,
+            reversed: false,
+        });
+        let records = reader
+            .vertices
+            .keys()
+            .chain(reader.edges.keys())
+            .chain(&reader.faces)
+            .copied()
+            .collect();
+        Ok((reader.boundary, records))
+    }
+
+    /// The boundaries of every solid and of every sheet: each shell of each
+    /// surface model is one sheet. No vertex, edge or face record belongs
+    /// to two of them, and together they hold every face of the file.
+    pub(crate) fn model_boundaries(&self) -> Result<(Vec<Boundary>, Vec<Boundary>)> {
+        let mut claimed = BTreeSet::new();
+        let mut solids = Vec::with_capacity(self.solids.len());
+        for &solid in &self.solids {
+            let (boundary, records) = self.read(solid)?;
+            for record in records {
+                check(claimed.insert(record), ReadError::Invalid)?;
+            }
+            solids.push(boundary);
+        }
+        let mut sheets = Vec::new();
+        for &model in &self.surface_models {
+            let [_, shells] = self.args(model, "SHELL_BASED_SURFACE_MODEL")? else {
+                return Err(ReadError::Invalid);
+            };
+            let shells = refs(shells)?;
+            check(!shells.is_empty(), ReadError::Invalid)?;
+            for shell in shells {
+                check(sheets.len() < MAX_SOLIDS, ReadError::Limit)?;
+                let (boundary, records) = self.read_sheet(shell)?;
+                for record in records {
+                    check(claimed.insert(record), ReadError::Invalid)?;
+                }
+                // A shell whose faces do not all meet is several sheets:
+                // one per piece of faces joined by shared edges.
+                for piece in pieces(&boundary) {
+                    check(sheets.len() < MAX_SOLIDS, ReadError::Limit)?;
+                    sheets.push(piece);
+                }
+            }
+        }
+        let all: Vec<&Boundary> = solids.iter().chain(&sheets).collect();
+        let faces = self
+            .entities
+            .values()
+            .flatten()
+            .filter(|e| e.name == "ADVANCED_FACE")
+            .count();
+        check(
+            faces == all.iter().map(|b| b.faces.len()).sum::<usize>(),
+            ReadError::Unsupported,
+        )?;
+        Ok((solids, sheets))
     }
 
     fn components(&self, id: u32) -> Result<&[Entity<'i>]> {
@@ -846,6 +1000,76 @@ impl Reader<'_, '_> {
         });
         Ok(self.boundary.faces.len() - 1)
     }
+}
+
+/// The pieces of a one-shell boundary whose faces are joined by shared
+/// edges, each as its own one-shell boundary, in the order of their first
+/// face. Every face, and every edge and vertex it uses, is kept exactly
+/// once; a connected shell is returned whole.
+pub(crate) fn pieces(boundary: &Boundary) -> Vec<Boundary> {
+    let faces = boundary.faces.len();
+    let mut group: Vec<usize> = (0..faces).collect();
+    fn find(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    let mut owner = BTreeMap::<usize, usize>::new();
+    for (index, face) in boundary.faces.iter().enumerate() {
+        for &(edge, _) in face.loops.iter().flat_map(|trim| &trim.uses) {
+            let other = *owner.entry(edge).or_insert(index);
+            let (a, b) = (find(&mut group, index), find(&mut group, other));
+            group[a.max(b)] = a.min(b);
+        }
+    }
+    let mut members = BTreeMap::<usize, Vec<usize>>::new();
+    for index in 0..faces {
+        let root = find(&mut group, index);
+        members.entry(root).or_default().push(index);
+    }
+    if members.len() <= 1 {
+        return vec![boundary.clone()];
+    }
+    members
+        .into_values()
+        .map(|faces| {
+            let mut piece = Boundary::default();
+            let mut vertices = BTreeMap::new();
+            let mut edges = BTreeMap::new();
+            let mut vertex = |piece: &mut Boundary, v: usize| {
+                *vertices.entry(v).or_insert_with(|| {
+                    piece.vertices.push(boundary.vertices[v]);
+                    piece.vertices.len() - 1
+                })
+            };
+            for &index in &faces {
+                let mut face = boundary.faces[index].clone();
+                for trim in &mut face.loops {
+                    trim.vertex = trim.vertex.map(|v| vertex(&mut piece, v));
+                    for used in &mut trim.uses {
+                        used.0 = match edges.get(&used.0) {
+                            Some(&local) => local,
+                            None => {
+                                let mut edge = boundary.edges[used.0].clone();
+                                edge.vertices = edge.vertices.map(|v| vertex(&mut piece, v));
+                                piece.edges.push(edge);
+                                edges.insert(used.0, piece.edges.len() - 1);
+                                piece.edges.len() - 1
+                            }
+                        };
+                    }
+                }
+                piece.faces.push(face);
+            }
+            piece.shells.push(Shell {
+                faces: (0..faces.len()).collect(),
+                reversed: false,
+            });
+            piece
+        })
+        .collect()
 }
 
 /// Read every solid of a flat file. Assemblies and files holding anything

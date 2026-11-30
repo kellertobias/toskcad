@@ -222,6 +222,10 @@ pub fn print_candidates(document: &Document) -> Result<Vec<PrintCandidate>, Docu
     result.sort_by(|a, b| (a.kind, &a.name, a.entity).cmp(&(b.kind, &b.name, b.entity)));
     Ok(result)
 }
+/// Why a chosen surface body is not packaged.
+pub const SURFACE_PRINT_SKIP: &str =
+    "Surface body: an open sheet without volume cannot be printed, so it is left out";
+
 /// Resolve a print request against one immutable document snapshot.
 /// Explicit identities that no longer exist fail instead of broadening the
 /// package. A chosen Instance or Assembly is walked to its leaf Part
@@ -327,6 +331,11 @@ pub fn resolve_print(
             )),
             EntityData::Instance { .. } | EntityData::Assembly { .. } => {
                 occurrences.extend(resolve_occurrences(document, id)?)
+            }
+            EntityData::Extension { definition, .. }
+                if definition.type_id == model::imports::STEP_SURFACE_KIND =>
+            {
+                skipped.push(skip(SURFACE_PRINT_SKIP))
             }
             _ => skipped.push(skip("Not a Part, Instance or Assembly")),
         }

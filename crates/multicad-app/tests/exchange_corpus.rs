@@ -104,6 +104,20 @@ fn import(text: &str) -> Result<Solid, multicad_kernel::GeometryError> {
     Solid::import_rust_step(text, EntityId::new(), GeometryPolicy::default())
 }
 
+/// The file's solids and, apart from them, its open sheets (CAD-363). A
+/// file without solids is outside this solid corpus.
+fn import_model(
+    text: &str,
+) -> Result<(Solid, Vec<multicad_kernel::Surface>), multicad_kernel::GeometryError> {
+    let model = Solid::import_rust_step_model(text, EntityId::new(), GeometryPolicy::default())?;
+    let solid = model.solid.ok_or_else(|| multicad_kernel::GeometryError {
+        operation: "STEP import",
+        kind: GeometryErrorKind::Unsupported,
+        message: "The corpus measures files with solids".into(),
+    })?;
+    Ok((solid, model.surfaces))
+}
+
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/exchange")
 }
@@ -159,8 +173,9 @@ fn bounds_of(solid: &Solid) -> [[f64; 3]; 2] {
 /// reconstruction.
 /// Face supports independent of how one surface is divided into faces: the
 /// total boundary area and the part of it carried by planes.
-fn supports_of(solid: &Solid) -> Value {
-    let faces = solid.faces().unwrap();
+fn supports_with(solid: &Solid, surfaces: &[multicad_kernel::Surface]) -> Value {
+    let mut faces = solid.faces().unwrap();
+    faces.extend(surfaces.iter().flat_map(|s| s.faces()));
     let area = |planar: bool| -> f64 {
         let chosen = faces.iter().filter(|f| planar <= f.plane.is_some());
         chosen.map(|f| f.area_mm2).sum()
@@ -178,6 +193,10 @@ fn supports_of(solid: &Solid) -> Value {
 fn independent_readback(text: &str) -> Result<Value, step_read::ReadError> {
     /// Volume, face count and bounds of one member.
     type Member = (f64, usize, [[f64; 3]; 2]);
+    // The solid readers see a mixed file without its surface models; its
+    // sheets are read back separately.
+    let view = step_read::sheets::solid_view(text)?.ok_or(step_read::ReadError::Unsupported)?;
+    let text: &str = &view;
     let tolerance = GeometryPolicy::default().linear_tolerance_mm;
     let (reader, members): (_, Vec<Member>) =
         match step_read::read_analytic_compound(text, tolerance) {
@@ -383,6 +402,16 @@ fn section(solid: &Solid, hatch: Option<HatchStyle>) -> Value {
     section_at(solid, 0.5 * (min[2] + max[2]), hatch)
 }
 
+/// [`section`] at the entry's pinned `section_plane_z_mm` when it states
+/// one: a file whose solids leave the middle of their bounds empty, such as
+/// one whose leads there are open sheets, is cut where it has material.
+fn entry_section(entry: &Value, solid: &Solid, hatch: Option<HatchStyle>) -> Value {
+    match entry["section_plane_z_mm"].as_f64() {
+        Some(height) => section_at(solid, height, hatch),
+        None => section(solid, hatch),
+    }
+}
+
 fn section_at(solid: &Solid, height: f64, hatch: Option<HatchStyle>) -> Value {
     let hatch = hatch.map(|h| multicad_kernel::DrawingHatch {
         angle_rad: h.angle_deg.to_radians(),
@@ -581,7 +610,7 @@ fn persist_and_reopen(entry: &Value, bytes: &[u8]) -> (Solid, Value) {
         "parts": parts.len(),
         "material": "Corpus aluminium 2700 kg/m3",
         "mass_kg": mass,
-        "section": section(&solid, Some(hatch_style)),
+        "section": entry_section(entry, &solid, Some(hatch_style)),
     });
     (solid, receipt)
 }
@@ -667,8 +696,12 @@ fn run_entry(entry: &Value, row: &mut Value) {
         );
     }
     let started = std::time::Instant::now();
-    let result = import(&text);
+    let imported = import_model(&text);
     let import_ms = started.elapsed().as_secs_f64() * 1e3;
+    let (result, surfaces) = match imported {
+        Ok((solid, surfaces)) => (Ok(solid), surfaces),
+        Err(error) => (Err(error), vec![]),
+    };
     let outcome = outcome_of(&result);
     row["outcome"] = json!(outcome);
     row["import_ms"] = json!(import_ms);
@@ -696,7 +729,7 @@ fn run_entry(entry: &Value, row: &mut Value) {
     }
     let faces = solid.faces().unwrap().len();
     let solids = solid.solid_count().unwrap();
-    let supports = supports_of(&solid);
+    let supports = supports_with(&solid, &surfaces);
     row["source"] = json!({
         "volume_mm3": volume,
         "bounds_mm": bounds,
@@ -772,7 +805,7 @@ fn run_entry(entry: &Value, row: &mut Value) {
     let (source_mesh, mesh) = checked_mesh(&solid, id);
     row["mesh"] = mesh;
     row["source_native_mesh_deviation_mm"] = pinned["source_native_mesh_deviation_mm"].clone();
-    let source_section = section(&solid, None);
+    let source_section = entry_section(entry, &solid, None);
     check_section(entry, &source_section);
     row["section_native"] = pinned["section_native"].clone();
     row["section"] = source_section.clone();
@@ -832,7 +865,7 @@ fn run_entry(entry: &Value, row: &mut Value) {
         deviation <= MESH_DEFLECTION_MM,
         "{id}: mesh deviation {deviation}"
     );
-    let readback_section = section(&readback_solid, None);
+    let readback_section = entry_section(entry, &readback_solid, None);
     if let (Some(a), Some(b)) = (
         source_section["length_mm"].as_f64(),
         readback_section["length_mm"].as_f64(),
@@ -855,6 +888,123 @@ fn run_entry(entry: &Value, row: &mut Value) {
         "section": readback_section,
     });
     row["native_readback"] = pinned["native_readback"].clone();
+    if !surfaces.is_empty() {
+        row["surfaces"] = check_surfaces(id, &text, &surfaces);
+    }
+}
+
+/// CAD-363 surface bodies of one fixture: an independent read of the
+/// source's sheets, certified tessellation, persistence without the source
+/// and an independent read-back of the re-exported sheets.
+fn check_surfaces(id: &str, text: &str, surfaces: &[multicad_kernel::Surface]) -> Value {
+    let tolerance = GeometryPolicy::default().linear_tolerance_mm;
+    let area: f64 = surfaces.iter().map(|s| s.area_mm2()).sum();
+    let read = step_read::sheets::read_sheets(text, tolerance, None).unwrap();
+    assert_eq!(read.len(), surfaces.len(), "{id}: sheet count");
+    for (sheet, surface) in read.iter().zip(surfaces) {
+        assert!(
+            close(sheet.area_mm2(), surface.area_mm2(), VOLUME_RELATIVE),
+            "{id}"
+        );
+        let bounds = surface.bounds();
+        assert!(
+            same_bounds(sheet.bounds_mm(), [bounds.min, bounds.max], BOUNDS_MM),
+            "{id}: sheet bounds"
+        );
+    }
+    // Every inner mesh side is shared by two opposite triangles and the
+    // free border is a run of single sides; chords and centres stay within
+    // the deflection of the exact surface.
+    let mut deviation: f64 = 0.;
+    let mut triangles = 0;
+    for sheet in &read {
+        let options = multicad_kernel::rust_kernel::brep::mesh::Options {
+            deflection_mm: MESH_DEFLECTION_MM,
+            angle_rad: 0.3,
+            triangle_limit: 2_000_000,
+        };
+        let mesh = multicad_kernel::rust_kernel::brep::mesh::tessellate_sheet(sheet, options, None)
+            .unwrap_or_else(|e| panic!("{id}: sheet mesh: {e:?}"));
+        let mut sides = std::collections::BTreeMap::<(u32, u32), i32>::new();
+        for t in &mesh.triangles {
+            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                *sides.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+            }
+        }
+        assert!(
+            sides.values().all(|n| n.abs() <= 1),
+            "{id}: folded sheet mesh"
+        );
+        let unpaired = sides.values().filter(|&&n| n != 0).count();
+        assert_eq!(
+            unpaired > 0,
+            !sheet.border_edges().is_empty(),
+            "{id}: sheet border"
+        );
+        assert!(
+            mesh.maximum_deviation_mm <= MESH_DEFLECTION_MM,
+            "{id}: sheet deviation"
+        );
+        deviation = deviation.max(mesh.maximum_deviation_mm);
+        triangles += mesh.triangles.len();
+    }
+    // Save, delete the source, reopen and rebuild every surface body.
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join(format!("{id}.step"));
+    std::fs::write(&source, text).unwrap();
+    let file = read_step_file_with_backend(&source, GeometryBackend::Rust).unwrap();
+    let mut session = Session::new(Document::new(format!("Surfaces {id}")).unwrap()).unwrap();
+    let prepared = imports::prepare_step_import(&session, 0, actor(), &file).unwrap();
+    let bodies = prepared.surfaces.clone();
+    session.commit(prepared.model.prepared).unwrap();
+    let mut saved = Vec::new();
+    project_file::write(
+        &ProjectFile::new(session.document().clone()).unwrap(),
+        &mut saved,
+        Default::default(),
+    )
+    .unwrap();
+    std::fs::remove_file(&source).unwrap();
+    let reopened = project_file::read(
+        &mut saved.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let compiled = Compiler::default()
+        .compile_with_backend(&reopened, 0, GeometryBackend::Rust, None)
+        .unwrap();
+    let shapes = &compiled.snapshot().surface_shapes;
+    assert_eq!(shapes.len(), surfaces.len(), "{id}: reopened surfaces");
+    let reopened_area: f64 = bodies.iter().map(|b| shapes[b].area_mm2).sum();
+    assert!(
+        close(reopened_area, area, VOLUME_RELATIVE),
+        "{id}: reopened area"
+    );
+    // Re-export the surfaces and read them back independently.
+    let sheets: Vec<_> = bodies
+        .iter()
+        .map(|b| compiled.surface(*b).unwrap())
+        .collect();
+    let exported = multicad_kernel::step_model_text(&[], &sheets).unwrap();
+    let back = step_read::sheets::read_sheets(&exported, tolerance, None).unwrap();
+    assert_eq!(back.len(), surfaces.len(), "{id}: readback sheets");
+    let back_area: f64 = back.iter().map(|s| s.area_mm2()).sum();
+    assert!(
+        close(back_area, area, VOLUME_RELATIVE),
+        "{id}: readback area"
+    );
+    json!({
+        "count": surfaces.len(),
+        "faces": surfaces.iter().map(|s| s.faces().len()).sum::<usize>(),
+        "area_mm2": area,
+        "border_edges": surfaces.iter().map(|s| s.border_edges().len()).sum::<usize>(),
+        "mesh": { "triangles": triangles, "maximum_deviation_mm": deviation },
+        "persistence": { "area_mm2": reopened_area },
+        "readback": { "export_bytes": exported.len(), "area_mm2": back_area },
+    })
 }
 
 /// The historical OpenCascade 7.9.3 measurements of one fixture, as pinned in
@@ -1607,4 +1757,174 @@ fn rust_stdio_corpus_workflow_survives_source_removal() {
             "{id}: export changed the project"
         );
     }
+}
+
+/// CAD-363: the surface-model fixture imports its six solids as one Part
+/// and its two open sheets as surface bodies. Together they agree with the
+/// OpenCascade 7.9.3 measurements pinned in the ledger for the whole file
+/// (faces, boundary area, planar area, volume and bounds); each sheet
+/// matches its closed form (a 0.2 mm tube 6.35 mm long and a quarter torus
+/// of radii 0.4 and 0.2). Save, reopen without the source, STEP re-export
+/// and an independent read-back keep them.
+#[test]
+fn surface_model_fixture_matches_the_pinned_opencascade_reference() {
+    let id = "kicad-lib-R_LDR_5.2x5.2mm_P3.5mm_Horizontal";
+    let entry = manifest_entry(id);
+    let (path, bytes) = match entry_file(&entry) {
+        Ok(file) => file,
+        Err(reason) => {
+            println!("unavailable: {reason}");
+            return;
+        }
+    };
+    let native = pinned_native(id)["source_native"].clone();
+    let text = String::from_utf8(bytes).unwrap();
+    let policy = GeometryPolicy::default();
+    // The solid-only importer still refuses the file it would cut short.
+    assert_eq!(
+        import(&text).err().map(|e| e.kind),
+        Some(GeometryErrorKind::Unsupported)
+    );
+    let model = Solid::import_rust_step_model(&text, EntityId::new(), policy).unwrap();
+    let solid = model.solid.as_ref().unwrap();
+    assert_eq!(model.surfaces.len(), 2);
+    assert_eq!(
+        u64::from(solid.solid_count().unwrap()),
+        native["solids"].as_u64().unwrap()
+    );
+    let faces = solid.faces().unwrap();
+    let sheet_faces: Vec<_> = model.surfaces.iter().flat_map(|s| s.faces()).collect();
+    assert_eq!(
+        (faces.len() + sheet_faces.len()) as u64,
+        native["faces"].as_u64().unwrap()
+    );
+    let area: f64 = faces.iter().chain(&sheet_faces).map(|f| f.area_mm2).sum();
+    let planar: f64 = faces
+        .iter()
+        .chain(&sheet_faces)
+        .filter(|f| f.plane.is_some())
+        .map(|f| f.area_mm2)
+        .sum();
+    let supports = &native["supports"];
+    for (rust, occt) in [
+        (area, &supports["area_mm2"]),
+        (planar, &supports["planar_area_mm2"]),
+    ] {
+        let occt = occt.as_f64().unwrap();
+        assert!(close(rust, occt, OCCT_VOLUME_RELATIVE), "{rust} != {occt}");
+    }
+    let volume = solid.volume_mm3().unwrap();
+    assert!(close(
+        volume,
+        native["volume_mm3"].as_f64().unwrap(),
+        OCCT_VOLUME_RELATIVE
+    ));
+    let mut bounds = bounds_of(solid);
+    for surface in &model.surfaces {
+        let b = surface.bounds();
+        bounds[0] = std::array::from_fn(|axis| bounds[0][axis].min(b.min[axis]));
+        bounds[1] = std::array::from_fn(|axis| bounds[1][axis].max(b.max[axis]));
+    }
+    let native_bounds: [[f64; 3]; 2] = serde_json::from_value(native["bounds_mm"].clone()).unwrap();
+    assert!(
+        same_bounds(native_bounds, bounds, OCCT_BOUNDS_MM),
+        "{bounds:?}"
+    );
+    // Closed forms of each sheet: Pappus for the tube and the bend.
+    let pi = std::f64::consts::PI;
+    let expected = 2. * pi * 0.2 * 6.35 + 2. * pi * 0.2 * 0.4 * pi / 2.;
+    for surface in &model.surfaces {
+        assert!(close(surface.area_mm2(), expected, ORACLE_VOLUME_RELATIVE));
+        assert_eq!(surface.border_edges().len(), 2);
+    }
+
+    // Import into a document, save, delete the file, reopen and rebuild.
+    let file = read_step_file_with_backend(&path, GeometryBackend::Rust).unwrap();
+    assert_eq!((file.solids.len(), file.surfaces.len()), (1, 2));
+    let mut session = Session::new(Document::new(id).unwrap()).unwrap();
+    let prepared = imports::prepare_step_import(&session, 0, actor(), &file).unwrap();
+    let part = prepared.model.outputs[0].body;
+    let bodies = prepared.surfaces.clone();
+    session.commit(prepared.model.prepared).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let copy = directory.path().join("source.step");
+    std::fs::copy(&path, &copy).unwrap();
+    let mut saved = Vec::new();
+    project_file::write(
+        &ProjectFile::new(session.document().clone()).unwrap(),
+        &mut saved,
+        Default::default(),
+    )
+    .unwrap();
+    std::fs::remove_file(&copy).unwrap();
+    let reopened = project_file::read(
+        &mut saved.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let compiled = Compiler::default()
+        .compile_with_backend(&reopened, 0, GeometryBackend::Rust, None)
+        .unwrap();
+    let shapes = &compiled.snapshot().surface_shapes;
+    assert_eq!(shapes.len(), 2);
+    for body in &bodies {
+        assert!(close(
+            shapes[body].area_mm2,
+            expected,
+            ORACLE_VOLUME_RELATIVE
+        ));
+        assert!(!shapes[body].mesh.indices.is_empty());
+    }
+    assert!(close(
+        compiled
+            .solid(compiled.snapshot().bodies[&part])
+            .unwrap()
+            .volume_mm3()
+            .unwrap(),
+        volume,
+        VOLUME_RELATIVE
+    ));
+
+    // Re-export everything and read it back with the independent reader.
+    let exported = compiled.step_with_surfaces(&[part], &bodies).unwrap();
+    let read = step_read::sheets::read_model(&exported, 1e-7, None).unwrap();
+    assert_eq!((read.solids.len(), read.sheets.len()), (6, 2));
+    let read_volume: f64 = read.solids.iter().map(|s| s.volume_mm3()).sum();
+    assert!(close(read_volume, volume, VOLUME_RELATIVE));
+    for sheet in &read.sheets {
+        assert!(close(sheet.area_mm2(), expected, ORACLE_VOLUME_RELATIVE));
+    }
+}
+
+/// CAD-363: a KiCad surface model whose one open shell holds 63 faces that
+/// share no edge imports one surface body per connected piece, every face
+/// kept and none merged (product decision 2026-11-30). The file is read from
+/// the installed library by its digest, like the corpus's library entries.
+#[test]
+fn a_disconnected_surface_model_imports_one_surface_per_piece() {
+    let relative = "MountingEquipment.3dshapes/DINRailAdapter_3xM3_PhoenixContact_1201578.step";
+    let path = kicad_library().join(relative);
+    let Ok(bytes) = std::fs::read(&path) else {
+        println!("unavailable: {}", path.display());
+        return;
+    };
+    assert_eq!(
+        ContentHash::of(&bytes).to_string(),
+        "6f1da041764d304f27a75f8756445a9c62aef5c34d5c8d90cefe20a79539fe10"
+    );
+    let text = String::from_utf8(bytes).unwrap();
+    let faces = text.matches("ADVANCED_FACE").count();
+    assert_eq!(faces, 63);
+    let model =
+        Solid::import_rust_step_model(&text, EntityId::new(), GeometryPolicy::default()).unwrap();
+    assert!(model.solid.is_none());
+    assert_eq!(model.surfaces.len(), faces);
+    assert!(model.surfaces.iter().all(|s| s.faces().len() == 1));
+    // Every piece passes the corpus surface checks.
+    let row = check_surfaces("DINRailAdapter_3xM3", &text, &model.surfaces);
+    assert_eq!(row["count"], faces);
+    assert_eq!(row["faces"], faces);
 }

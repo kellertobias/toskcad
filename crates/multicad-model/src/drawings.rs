@@ -10,6 +10,7 @@ use multicad_kernel::{DrawingHatch, DrawingProjection, DrawingSolid, PlaneFrame,
 use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
 mod grain;
+mod surface_edges;
 pub use grain::{GRAIN_LINE_MM, GRAIN_RGB, GRAIN_SPACING_MM};
 
 pub enum DrawingShape<'a> {
@@ -434,7 +435,28 @@ impl Model {
                 "Native model is stale for drawing generation",
             ));
         }
-        let bodies = providers.resolve_shown(document, self, view, filter)?;
+        // Surface bodies are drawn by their edges alone; the solid sources
+        // resolve without them, and a view of surfaces alone has no solids.
+        let surfaces: Vec<EntityId> = match &view.source {
+            ViewSource::Model { entities } => entities
+                .iter()
+                .copied()
+                .filter(|id| self.snapshot().surface_shapes.contains_key(id))
+                .collect(),
+            _ => vec![],
+        };
+        let solid_sources = (!surfaces.is_empty()).then(|| {
+            let mut solids = view.clone();
+            if let ViewSource::Model { entities } = &mut solids.source {
+                entities.retain(|id| !surfaces.contains(id));
+            }
+            solids
+        });
+        let bodies = match &solid_sources {
+            None => providers.resolve_shown(document, self, view, filter)?,
+            Some(solids) if solids.source.entities().is_empty() => vec![],
+            Some(solids) => providers.resolve_shown(document, self, solids, filter)?,
+        };
         let mut planting = crate::plant_plans::plans(document, self, revision, view, &bodies)?;
         planting.extend(crate::equipment_plans::plans(
             document, self, revision, view, &bodies,
@@ -688,6 +710,12 @@ impl Model {
             )
             .collect();
         crate::levels::plan_vectors(document, self, view, &identities, &mut vectors)?;
+        vectors.extend(surface_edges::vectors(
+            self,
+            view,
+            &surfaces,
+            view.paper_chord_tolerance_mm / scale,
+        )?);
         let mut labels = vec![];
         for plan in planting.into_values() {
             vectors.extend(plan.vectors);

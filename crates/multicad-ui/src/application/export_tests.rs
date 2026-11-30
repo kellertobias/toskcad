@@ -53,6 +53,7 @@ impl ExportBackend for Backend {
                 bounds_mm: [[0.; 3], [1.; 3]],
             }],
             excluded: vec![],
+            excluded_surfaces: vec![],
         };
         self.0.lock().unwrap().replies.push_back(ExportReply {
             id,

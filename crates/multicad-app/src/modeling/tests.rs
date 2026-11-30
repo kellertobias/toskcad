@@ -3284,3 +3284,79 @@ fn architecture_2d_draws_authored_symbol_plans_bound_to_the_picked_canonical_ins
             .is_empty()
     );
 }
+
+#[test]
+fn surface_bodies_show_beside_parts_with_edges_and_pick_from_either_side() {
+    use multicad_kernel::{GeometryPolicy, Solid, Surface, step_model_text};
+    let frustum = Solid::import_rust_step(
+        include_str!("../../tests/fixtures/exchange/corpus/occt-cone-frustum.step"),
+        EntityId::new(),
+        GeometryPolicy::default(),
+    )
+    .unwrap();
+    // The frustum's boundary restated as a surface model: a sheet with no
+    // inside, picked from within as well as from without.
+    let band = step_model_text(&[&frustum], &[])
+        .unwrap()
+        .replace("MANIFOLD_SOLID_BREP('',", "SHELL_BASED_SURFACE_MODEL('',(");
+    let band = {
+        let at = band.find("SHELL_BASED_SURFACE_MODEL('',(").unwrap();
+        let end = at + band[at..].find(");").unwrap();
+        format!("{}));{}", &band[..end], &band[end + 2..])
+    }
+    .replace("ADVANCED_BREP_SHAPE_REPRESENTATION", "SHAPE_REPRESENTATION");
+    let surface =
+        Surface::import_rust_step_surfaces(&band, EntityId::new(), GeometryPolicy::default())
+            .unwrap()
+            .remove(0)
+            .transformed(multicad_kernel::RigidTransform {
+                rotation: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+                translation_mm: [100., 0., 0.],
+            })
+            .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mixed.step");
+    std::fs::write(&path, step_model_text(&[&frustum], &[&surface]).unwrap()).unwrap();
+    let file = multicad_model::imports::read_step_file_with_backend(
+        &path,
+        multicad_model::GeometryBackend::Rust,
+    )
+    .unwrap();
+    let mut session = Session::new(Document::new("Surfaces").unwrap()).unwrap();
+    let prepared = multicad_core::model::imports::prepare_step_import(
+        &session,
+        0,
+        Actor::local(Channel::Ui),
+        &file,
+    )
+    .unwrap();
+    let part = prepared.model.outputs[0].body;
+    let body = prepared.surfaces[0];
+    session.commit(prepared.model.prepared).unwrap();
+    let native = Compiler::default()
+        .compile(session.document(), session.revision())
+        .unwrap();
+    let scene = scene(session.document(), native.snapshot(), 1).unwrap();
+    let ids: Vec<_> = scene.instances().iter().map(|i| i.id).collect();
+    assert!(ids.contains(&part) && ids.contains(&body));
+    let geometry = &scene.geometries()[&body];
+    // The closed shell's three edges are all drawn; none is a vertex marker.
+    assert_eq!(geometry.edges().len(), 3);
+    let [min, max] = [surface.bounds().min, surface.bounds().max];
+    let centre = [0.5 * (min[0] + max[0]), 0.5 * (min[1] + max[1])];
+    // From outside the sheet, and from inside it looking out.
+    let outside = viewport::Ray::new(
+        [centre[0], max[1] + 50., 0.5 * (min[2] + max[2])],
+        [0., -1., 0.],
+    )
+    .unwrap();
+    let inside = viewport::Ray::new(
+        [centre[0], centre[1], 0.5 * (min[2] + max[2])],
+        [0., 1., 0.],
+    )
+    .unwrap();
+    for ray in [outside, inside] {
+        let hit = scene.pick_face(ray).unwrap();
+        assert_eq!(hit.instance, body);
+    }
+}

@@ -66,6 +66,47 @@ The plan reports each case. Solids without names, which is common in files
 written by OCCT, cannot be matched once their geometry changes. They appear
 as one missing and one new solid.
 
+## Surface bodies
+
+A STEP file can hold open sheets: the shells of a
+`SHELL_BASED_SURFACE_MODEL`, which enclose nothing. They are imported as
+**surface bodies** beside the solids, never promoted to a solid or dropped
+(CAD-363). A file with sheets and no solid creates surface bodies and no
+Part.
+
+| Layer | Code | What it does |
+| --- | --- | --- |
+| Rust kernel | `brep::Sheet`, `step_read::sheets` | One connected open shell per sheet, each edge used at most once in each direction; exact face areas, bounds and the shared face tessellation. `solid_view` gives the solid readers the file without its surface models. `step::write_model` writes sheets as `OPEN_SHELL`s in `SHELL_BASED_SURFACE_MODEL`s. |
+| Kernel | `Surface`, `Solid::import_rust_step_model`, `step_model_text` | A type of its own: area, bounds, faces, display mesh, edges, topology, placement and STEP. It has no volume, mass, Boolean, section or manufacturing mesh, so solid-only code cannot take one. `import_rust_step` keeps refusing mixed files. |
+| Document | `import.step_surface` | One reference entity per sheet, linked to its `import.step_source` (schema 4). Not a Part. |
+| Model | `Model::surfaces`, `ModelSnapshot::surface_shapes` | Rebuilt from the stored text on every compile, outside Parts, mass and physical leaves. |
+
+- **Identity.** Sheets get `surface-1`, `surface-2`… within their source. A
+  rebuilt sheet is found in the stored text by its saved area and bounds,
+  never by position, and must match them.
+- **Names.** Face, edge and vertex roles come from each sheet's own
+  geometry, with the surface body as their source. Saving, reopening,
+  rewriting or reordering the file keeps them.
+- **Reimport.** Sheets match by shape, then by name. Missing ones keep their
+  last text and their body. New ones get new bodies.
+- **Display.** Surface meshes are drawn from both sides, with their edges
+  and a reference colour of their own.
+- **Drawings.** Only edges are drawn, as visible lines, clipped to the
+  section side, depth, window and detail circle like solids. They are never
+  cut or hatched, are not hidden by solids, and a section-only view shows
+  none of them.
+- **Exports.** `Model::step_with_surfaces` and MCP `export_surface_step`
+  write surfaces into STEP, beside Parts if wanted, and verify the readback.
+  Export sets write Parts only, so a whole-project set lists each surface
+  body as excluded, with the reason, in its preview. Print packages skip a
+  chosen surface body with a reason.
+- **Pieces.** A shell whose faces do not all share edges becomes one
+  surface body per connected piece, every face kept and none merged. Each
+  piece is validated alone, and a malformed piece refuses the file.
+- **Limits.** Sheets in files with product structure and oriented open
+  shells are refused. The export-set STEP recipe does not include surfaces
+  yet.
+
 ## KiCad boards
 
 `kicad::read_board` reads a `.kicad_pcb` file and converts KiCad's Y-down

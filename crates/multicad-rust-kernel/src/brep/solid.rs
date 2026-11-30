@@ -101,7 +101,21 @@ impl Boundary {
     /// Every edge of a closed oriented shell is used once in each direction
     /// by that shell alone, loops are vertex-continuous, and each shell is
     /// one connected set of faces.
+    #[cfg(test)]
     pub(crate) fn validate(&self) -> Result<()> {
+        self.validate_shells(Closure::Closed)
+    }
+
+    /// [`Self::validate`] for the shells of a sheet: an edge may also be
+    /// used once in one direction only, where it bounds the open shell.
+    /// No edge is used twice in the same direction, so neighbouring faces
+    /// agree in orientation.
+    #[cfg(test)]
+    pub(crate) fn validate_open(&self) -> Result<()> {
+        self.validate_shells(Closure::Open)
+    }
+
+    fn validate_shells(&self, closure: Closure) -> Result<()> {
         let counts = [self.vertices.len(), self.edges.len(), self.faces.len()];
         ensure(counts.iter().all(|&n| n <= MAX_ELEMENTS), Error::Limit)?;
         ensure(!self.shells.is_empty(), Error::Invalid)?;
@@ -140,7 +154,11 @@ impl Boundary {
                 }
             }
             for (&edge, &count) in &uses {
-                ensure(count == [1, 1], Error::Invalid)?;
+                let admitted = match closure {
+                    Closure::Closed => count == [1, 1],
+                    Closure::Open => count[0] <= 1 && count[1] <= 1,
+                };
+                ensure(admitted, Error::Invalid)?;
                 ensure(owner.insert(edge, shell_index).is_none(), Error::Invalid)?;
             }
             let root = find(&mut group, 0);
@@ -236,6 +254,14 @@ impl Boundary {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Closure {
+    /// Every edge bounds two faces of the shell.
+    Closed,
+    /// Edges on the shell's free border bound one face.
+    Open,
+}
+
 /// Vertices on the loops of one face.
 fn face_vertices(boundary: &Boundary, face: usize) -> Vec<usize> {
     let mut vertices = Vec::new();
@@ -284,20 +310,28 @@ pub(crate) fn validate_incidence(
     tolerance: f64,
     interrupt: Interrupt<'_>,
 ) -> Result<()> {
-    prepare_boundary(boundary, tolerance, interrupt, Preparation::Refusal).map(|_| ())
+    prepare_boundary(
+        boundary,
+        tolerance,
+        interrupt,
+        Preparation::Refusal,
+        Closure::Closed,
+    )
+    .map(|_| ())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Preparation {
+pub(crate) enum Preparation {
     Full,
     Refusal,
 }
 
-fn prepare_boundary(
+pub(crate) fn prepare_boundary(
     boundary: Boundary,
     tolerance: f64,
     interrupt: Interrupt<'_>,
     mode: Preparation,
+    closure: Closure,
 ) -> Result<(Boundary, Vec<Vec<f64>>)> {
     ensure(tolerance.is_finite() && tolerance > 0., Error::Invalid)?;
     let mut boundary = boundary;
@@ -336,7 +370,7 @@ fn prepare_boundary(
     // Edge-use senses may only be checked after ALL actual face loops
     // were normalized. A skipped orientation grants no topology authority.
     if normalized {
-        boundary.validate()?;
+        boundary.validate_shells(closure)?;
     }
     // A lone vertex bounding a face, as at a sphere's pole, lies on it.
     for face in &boundary.faces {
@@ -364,7 +398,7 @@ pub(super) const PARALLEL_SPANS: usize = 1024;
 /// `PARALLEL_FACES` faces, or one per face where few faces carry many curve
 /// spans, as a cross-bored cylinder does. The result is the same bits on
 /// any number of threads.
-fn face_workers(boundary: &Boundary) -> usize {
+pub(super) fn face_workers(boundary: &Boundary) -> usize {
     let count = boundary.faces.len();
     let threads = std::thread::available_parallelism()
         .map_or(1, usize::from)
@@ -490,8 +524,13 @@ impl Solid {
         interrupt: Interrupt<'_>,
         workers: usize,
     ) -> Result<Self> {
-        let (boundary, samples) =
-            prepare_boundary(boundary, tolerance, interrupt, Preparation::Full)?;
+        let (boundary, samples) = prepare_boundary(
+            boundary,
+            tolerance,
+            interrupt,
+            Preparation::Full,
+            Closure::Closed,
+        )?;
         let anchor = *boundary.vertices.first().ok_or(Error::Invalid)?;
         let signs = boundary.signs();
         let mut domains = Vec::with_capacity(boundary.faces.len());

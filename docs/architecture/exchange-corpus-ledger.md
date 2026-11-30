@@ -6,6 +6,8 @@ The machine-readable [ledger JSON](exchange-corpus-ledger.json) is the emitted o
 
 **OpenCascade is historical reference evidence.** OpenCascade and the `occt` feature were removed from the repository at `430589ac` and merged into this branch at `f0f9bc6e`. The native readings of every fixture measured at `3d7ac09b` stay in the committed ledger JSON (`source_native`, `source_native_mesh_deviation_mm`, `section_native`, `native_readback`). The default build still compares each import with the pinned `source_native` volume, bounds, boundary area and planar area, and keeps the `fail` verdict rule against them. It carries all four historical fields into every emitted ledger, under `native_reference` (`historical: true`, `measured_at: 3d7ac09b`). The live OpenCascade checks of the source tessellation, the section and the re-export readback can no longer run; their last results are the measurements below. See [Historical OpenCascade reference evidence](#historical-opencascade-reference-evidence).
 
+**CAD-363 update.** The ledger JSON was regenerated at `dcb017d4b` (branch `claude/surfaces-363-b9aa6a`) with the manifest's R_LDR verdict and section plane as the tracked changes: 44 pass and 2 invalid. R_LDR passes with its surfaces; every other row keeps its outcome. The historical OpenCascade fields are carried over unchanged.
+
 **Measured commit.** These results were measured at `3d7ac09b` on the CAD-361 branch `claude/step-assemblies`, which adds STEP product structure on top of the CAD-360 retained-boundary provider, merged again at `2bd1933c` (`c01c6e39`) for horn tori, exact-area loop orientation, the stated-vertex fallback, the declared-uncertainty classification and exact line and ellipse section edges. The only tracked change during the run was the manifest's `Converter_ACDC_MeanWell_IRM-60-xx_THT` verdict, committed with this ledger. CAD-361 recorded 42 pass, 2 unsupported and 2 invalid at `3cc58b11`, CAD-360 36 pass, 8 unsupported and 2 invalid at `b333779e`, CAD-345 14 pass, 18 unsupported and 10 fail of 42 at `dff6a0f8`, and CAD-359 22 pass and 24 unsupported of 46 at `1f1c4fe7`. Rerun the commands below after every change to the reader, importer, drawing or Boolean code, and update the manifest outcomes, verdicts and this ledger together.
 
 ## Result
@@ -16,8 +18,8 @@ The machine-readable [ledger JSON](exchange-corpus-ledger.json) is the emitted o
 | Vendored, always run | 20 (15 authored, 5 KiCad library copies) |
 | Repository fixtures, always run | 2 |
 | Referenced from the installed KiCad 10.0.0 library by path and SHA-256 | 24 |
-| **Pass** (full workflow) | **43** (14 through the retained-boundary provider, CAD-360; 7 assemblies through it, CAD-361) |
-| **Unsupported** or **invalid**: an honest refusal outside the contract | **1 unsupported, 2 invalid** |
+| **Pass** (full workflow) | **44** (14 through the retained-boundary provider, CAD-360; 7 assemblies through it, CAD-361; 1 with surface bodies, CAD-363) |
+| **Unsupported** or **invalid**: an honest refusal outside the contract | **0 unsupported, 2 invalid** |
 | **Fail**: an incorrect refusal of a file that OpenCascade validates | **0** |
 | Unavailable on this host | 0 |
 | Pass fixtures whose section is refused by drawing | 0 (sections through the exact export, CAD-360) |
@@ -43,7 +45,7 @@ Each admitted fixture runs every check below. The tolerances are constants in th
 | Analytic oracle: volume, bounds, face count, solid count and, where pinned, boundary area and planar face count | Volume and area within relative 1e-9; bounds within 1e-6 mm; counts exact |
 | Independent Rust Part 21 readback of the source against the reconstructed solid | Volume within relative 1e-9; bounds within 1e-6 mm; members equal solids |
 | Certified manufacturing mesh: each directed edge occurs once with its reverse, and the enclosed volume matches | Mesh volume within relative 2e-2; 0.05 mm linear deflection |
-| Planar section at mid-height: exact line and arc lengths against the analytic perimeter where pinned | Relative 1e-9 |
+| Planar section at mid-height, or at the entry's pinned `section_plane_z_mm`: exact line and arc lengths against the analytic perimeter where pinned | Relative 1e-9 |
 | Material and section hatch: material, hatch, pinned-definition diagnostics and mass, after reopening | Exact; at least one hatch vector when the section succeeds |
 | Canonical import: save the native project, delete the source, reopen, rebuild with Rust and compare the embedded source digest | Volume and bounds bit-identical; digest equal |
 | Re-export, independent readback and reimport | Volume within relative 1e-9; bounds within 1e-6 mm; faces and solids exact |
@@ -54,6 +56,7 @@ Each admitted fixture runs every check below. The tolerances are constants in th
 | OpenCascade 7.9.3 re-export readback (historical, last run at `3d7ac09b`) | Volume within relative 1e-6; bounds within 1e-3 mm; solids exact |
 | Deviation between the OpenCascade tessellation and the Rust readback mesh (historical, last run at `3d7ac09b`) | ≤ 0.1 mm, twice the deflection |
 | A `fail` verdict (default build, against the pinned readings) | OpenCascade must have accepted the source as a valid solid |
+| Surface bodies (CAD-363): independent read of the sheets, sheet mesh with every inner side paired and the free border unpaired, persistence without the source, re-export and independent readback; sheet faces join the solids' in the OpenCascade boundary-area comparison | Area within relative 1e-9; bounds within 1e-6 mm; mesh deviation ≤ 0.05 mm |
 | Real-executable MCP workflow | Same tolerances as above, plus an unchanged revision, project bytes and refused-file bytes after a refusal |
 
 ## Fixture ledger
@@ -98,7 +101,7 @@ Each admitted fixture runs every check below. The tolerances are constants in th
 | `kicad-lib-C_Axial_L5.1mm_D3.1mm_P10.00mm_Horizontal` | KiCad | kicad-library | revolution | pass (retained boundary) | pass | — |
 | `kicad-vendored-WLP-4_0.83x0.83mm_P0.4mm` | KiCad | vendored | sphere | pass (retained boundary) | pass | — |
 | `kicad-lib-D_SOD-923` | KiCad | kicad-library | spline | pass (retained boundary) | pass | — |
-| `kicad-lib-R_LDR_5.2x5.2mm_P3.5mm_Horizontal` | FreeCAD | kicad-library | multi-body, surface-model, torus | unsupported | unsupported | CAD-363 |
+| `kicad-lib-R_LDR_5.2x5.2mm_P3.5mm_Horizontal` | FreeCAD | kicad-library | multi-body, surface-model, torus | pass (6 solids, 2 surface bodies) | pass | CAD-363 (pass) |
 | `kicad-lib-Converter_ACDC_MeanWell_IRM-60-xx_THT` | KiCad | kicad-library | assembly, multi-body, sphere, torus | pass (assembly) | pass | CAD-361 (pass) |
 | `kicad-lib-C_Radial_D6.3mm_H7.0mm_P2.50mm` | KiCad | kicad-library | revolution, spline, torus, voids | invalid | unsupported | CAD-360 |
 | `kicad-lib-L_Radial_D28.0mm_P29.20mm` | FreeCAD | kicad-library | multi-body, torus | pass (retained boundary) | pass | — |
@@ -176,7 +179,7 @@ The open findings are:
 | **Resolved by CAD-360: general imported B-rep.** Cones, general revolutions, partial cylinders, polyhedra, spherical caps, B-spline surfaces and curves, surfaces of revolution and extrusion, toroidal blends and flat multi-solid files are imported with their own supports and trims retained. Volume, areas and centroids are integrated over the trimmed faces with the exact evaluators; the error bound is the measured quadrature convergence plus the linear tolerance swept over the boundary area. | `occt-cone-frustum`, `occt-revolved-vase`, both Wuerth standoffs, `RV_Disc`, `Hi-Link`, `Coilank`, `LED_D3.0mm`, `R_Box`, `PinSocket`, `C_Axial`, `WLP-4`, `D_SOD-923`, `L_Radial` | CAD-360 (pass) |
 | **Invalid: non-manifold contact.** Four straight edges are each used by four faces. ISO 10303-42 requires every edge of a closed shell to be referenced exactly twice; OpenCascade tolerates the contact. The import reports it as invalid. | `kicad-lib-SW_SPST_B3U-3000P-B` | CAD-360 |
 | **Invalid: inner-shell edge off its surface.** A degree-13 rational B-spline edge of the `BREP_WITH_VOIDS` inner shell lies up to 1.10e-5 mm from its cylinder, beyond the declared 2e-6 mm uncertainty and the 1e-5 mm incidence cap. | `kicad-lib-C_Radial_D6.3mm_H7.0mm_P2.50mm` | CAD-360 |
-| **Unsupported: surface model.** A `SHELL_BASED_SURFACE_MODEL` with open shells sits beside the solids. There is no surface-body concept, and importing only the solids would drop part of the model. Surface bodies are deferred by product decision. | `kicad-lib-R_LDR_5.2x5.2mm_P3.5mm_Horizontal` | CAD-363 |
+| **Resolved by CAD-363: surface model.** A `SHELL_BASED_SURFACE_MODEL` with open shells sits beside the solids. Its two sheets (a 0.2 mm lead tube and a quarter-torus bend each) import as surface bodies beside the six solids; nothing is dropped or promoted. Sheet areas match their closed forms, and solids and sheets together match the pinned OpenCascade face count, boundary area and planar area. The mid-height plane meets only the sheets, so its section is pinned at z = −1.5 mm through the solid lead stubs (length 2 × 2π × 0.2 mm). | `kicad-lib-R_LDR_5.2x5.2mm_P3.5mm_Horizontal` | CAD-363 (pass) |
 | **Resolved by CAD-360: sections through curved imports.** A plane section that a family projector refuses is cut through the solid's exact STEP export read back as a retained boundary, with its hatch. Retained sections publish exact lines and ellipses where the plane meets a plane, cylinder, cone nappe or sphere in one, and chords within the 0.01 mm drawing chord tolerance elsewhere. Every Rust section length agrees with OpenCascade's section of the same source within 9e-16 relative, except the toroidal faces' chords (7.9e-4 relative for `occt-regular-torus`). | the six former CAD-346 fixtures | CAD-360 (pass) |
 | **Observation: `FILE_SCHEMA` is not checked.** A valid AP214 body under `CONFIG_CONTROL_DESIGN` or a nonsense schema name imports. Geometry, not header text, decides. This is pinned so that any change is deliberate. | robustness `file_schema_text_is_not_geometry_evidence` | CAD-290 (decision) |
 | **Observation: STEP parsing has no interrupt.** Cancellation is checked before the read and again before commit, so a cancelled request never commits. A long parse cannot be interrupted midway. | robustness `cancelled_import_commits_nothing` | CAD-290 |

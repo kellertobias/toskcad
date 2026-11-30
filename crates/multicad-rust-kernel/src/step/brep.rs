@@ -200,8 +200,13 @@ fn sense(forward: bool) -> &'static str {
     if forward { ".T." } else { ".F." }
 }
 
-pub(super) fn encode(file: &mut StepFile, solid: &Solid) -> Result<Entity, StepError> {
-    let boundary = solid.boundary();
+/// Write every shell of `boundary` as a `keyword` record with its faces,
+/// loops, edges and vertices, returning each with its reversal.
+fn encode_shells(
+    file: &mut StepFile,
+    boundary: &crate::brep::Boundary,
+    keyword: &str,
+) -> Result<Vec<(Entity, bool)>, StepError> {
     let finite = |point: &Point| point.iter().all(|x| x.is_finite() && x.abs() <= 1e12);
     if !boundary.vertices.iter().all(finite) {
         return Err(StepError::InvalidPlacement);
@@ -241,9 +246,26 @@ pub(super) fn encode(file: &mut StepFile, solid: &Solid) -> Result<Entity, StepE
             let support = surface(file, &face.surface);
             faces.push(file.face_on(&bounds, support, face.same_sense));
         }
-        let closed = file.entity(format_args!("CLOSED_SHELL('',{})", Entities(&faces)));
+        let closed = file.entity(format_args!("{keyword}('',{})", Entities(&faces)));
         shells.push((closed, shell.reversed));
     }
+    Ok(shells)
+}
+
+/// Write a sheet as one `OPEN_SHELL` in a `SHELL_BASED_SURFACE_MODEL`.
+pub(super) fn encode_sheet(
+    file: &mut StepFile,
+    sheet: &crate::brep::Sheet,
+) -> Result<Entity, StepError> {
+    let shells = encode_shells(file, sheet.boundary(), "OPEN_SHELL")?;
+    let [(shell, false)] = shells.as_slice() else {
+        return Err(StepError::InvalidGeometry);
+    };
+    Ok(file.entity(format_args!("SHELL_BASED_SURFACE_MODEL('',({shell}))")))
+}
+
+pub(super) fn encode(file: &mut StepFile, solid: &Solid) -> Result<Entity, StepError> {
+    let shells = encode_shells(file, solid.boundary(), "CLOSED_SHELL")?;
     let outer = shells[0].0;
     if shells.len() == 1 {
         return Ok(file.entity(format_args!("MANIFOLD_SOLID_BREP('',{outer})")));

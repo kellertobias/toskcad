@@ -13,6 +13,7 @@ pub const MAX_COMPOUND_SOLIDS: usize = 1024;
 pub struct Writer {
     file: StepFile,
     solids: Vec<Entity>,
+    sheets: Vec<Entity>,
 }
 
 pub(super) fn write_one(
@@ -38,16 +39,24 @@ impl Writer {
         Self {
             file: StepFile::new(),
             solids: Vec::new(),
+            sheets: Vec::new(),
         }
     }
 
     /// Finalize one world-space representation. An empty STEP is invalid.
+    /// Sheets are written beside the solids as surface models of the same
+    /// representation.
     pub fn finish(mut self) -> Result<String, StepError> {
-        let count = self.solids.len();
-        if count == 0 {
+        if self.solids.is_empty() && self.sheets.is_empty() {
             return Err(StepError::InvalidGeometry);
         }
-        self.file.finish(self.solids);
+        if self.sheets.is_empty() {
+            self.file.finish(self.solids);
+        } else {
+            let mut items = self.solids;
+            items.extend(self.sheets);
+            self.file.finish_as(items, "SHAPE_REPRESENTATION");
+        }
         if exceeds_readback_budget(&self.file) {
             return Err(StepError::Limit);
         }
@@ -127,6 +136,34 @@ impl Writer {
             let face = file.face_on(&[bound], surface, true);
             Ok(file.solid(&[face]))
         })
+    }
+
+    /// Append an open sheet as a `SHELL_BASED_SURFACE_MODEL` with its own
+    /// supports, curves and loops. A rejected sheet leaves the file intact.
+    pub fn append_sheet(&mut self, sheet: &crate::brep::Sheet) -> Result<(), StepError> {
+        if self.sheets.len() == MAX_COMPOUND_SOLIDS || exceeds_readback_budget(&self.file) {
+            return Err(StepError::Limit);
+        }
+        let previous = (self.file.data.len(), self.file.next);
+        let encoded = super::brep::encode_sheet(&mut self.file, sheet).and_then(|entity| {
+            if exceeds_readback_budget(&self.file) {
+                Err(StepError::Limit)
+            } else {
+                Ok(entity)
+            }
+        });
+        match encoded {
+            Ok(entity) => {
+                self.sheets.push(entity);
+                Ok(())
+            }
+            Err(error) => {
+                self.file.data.truncate(previous.0);
+                self.file.next = previous.1;
+                self.file.points.retain(|_, entity| entity.0 < previous.1);
+                Err(error)
+            }
+        }
     }
 
     /// Append a retained imported boundary with its own surfaces, curves,

@@ -48,8 +48,24 @@ pub(super) fn parse(input: &str) -> Result<BTreeMap<u32, Vec<Entity<'_>>>, ReadE
         input,
         offset: 0,
         values: 0,
+        spans: None,
     }
     .file()
+}
+
+/// The byte range of every DATA record, from its `#` to its closing `;`.
+pub(super) fn record_spans(input: &str) -> Result<BTreeMap<u32, (usize, usize)>, ReadError> {
+    if input.len() > MAX_BYTES {
+        return Err(ReadError::Limit);
+    }
+    let mut parser = Parser {
+        input,
+        offset: 0,
+        values: 0,
+        spans: Some(BTreeMap::new()),
+    };
+    parser.file()?;
+    Ok(parser.spans.unwrap_or_default())
 }
 
 /// Borrow exact numeric spellings from a previously parsed entity. Names,
@@ -59,6 +75,7 @@ pub(super) fn numeric_spellings<'a>(entity: &Entity<'a>) -> Option<Vec<&'a str>>
         input: entity.source?,
         offset: 0,
         values: 0,
+        spans: None,
     };
     let mut tokens = Vec::new();
     while let Some(byte) = p.peek().ok()? {
@@ -90,6 +107,8 @@ struct Parser<'a> {
     input: &'a str,
     offset: usize,
     values: usize,
+    /// Record byte ranges, collected only when asked for.
+    spans: Option<BTreeMap<u32, (usize, usize)>>,
 }
 
 impl<'a> Parser<'a> {
@@ -340,6 +359,7 @@ impl<'a> Parser<'a> {
         self.require(b';')?;
         let mut entities = BTreeMap::new();
         while self.take(b'#')? {
+            let start = self.offset - 1;
             if entities.len() == MAX_ENTITIES {
                 return Err(ReadError::Limit);
             }
@@ -347,6 +367,9 @@ impl<'a> Parser<'a> {
             self.require(b'=')?;
             let record = self.record()?;
             self.require(b';')?;
+            if let Some(spans) = &mut self.spans {
+                spans.insert(id, (start, self.offset));
+            }
             if entities.insert(id, record).is_some() {
                 return Err(ReadError::Invalid);
             }

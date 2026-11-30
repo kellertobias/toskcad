@@ -150,6 +150,17 @@ pub fn validate_pcurve_input<'i>(
     tolerance: f64,
     interrupt: Option<&dyn Fn() -> bool>,
 ) -> std::result::Result<PcurveValidatedInput<'i>, PcurveValidationError> {
+    validate_pcurve_input_admitting(input, tolerance, interrupt, Admission::Solids)
+}
+
+/// [`validate_pcurve_input`] for a file that may hold surface models
+/// beside its solids: the trims of sheet faces are proved the same way.
+pub(crate) fn validate_pcurve_input_admitting<'i>(
+    input: &'i str,
+    tolerance: f64,
+    interrupt: Option<&dyn Fn() -> bool>,
+    admission: Admission,
+) -> std::result::Result<PcurveValidatedInput<'i>, PcurveValidationError> {
     let mut budget = Budget::new(MAX_WORK, interrupt);
     let result: std::result::Result<PcurveValidationReport, PcurveValidationError> = (|| {
         budget.poll()?;
@@ -190,7 +201,7 @@ pub fn validate_pcurve_input<'i>(
         if !has_owned_pcurves(&entities, &mut budget)? {
             return Ok(PcurveValidationReport::default());
         }
-        let source = Source::from_entities(entities, tolerance)?;
+        let source = Source::admitting(entities, tolerance, admission)?;
         budget.poll()?;
         // Trims are proved to the file's declared length uncertainty when it
         // is wider, capped exactly like vertex incidence (product decision

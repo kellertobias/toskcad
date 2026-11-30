@@ -356,6 +356,36 @@ impl DisplayCache {
     }
 }
 
+/// The display colour of surface bodies: reference geometry, not material.
+const SURFACE_COLOR: [u8; 4] = [168, 196, 140, 255];
+
+/// A surface body's display geometry: its sheet mesh and every boundary
+/// edge, with no vertex markers.
+fn surface_geometry(
+    id: EntityId,
+    surface: &multicad_model::SurfaceShapeSnapshot,
+) -> Result<viewport::Geometry, String> {
+    viewport::Geometry::new_deferred(
+        id,
+        surface.mesh.vertices.as_chunks::<3>().0.to_vec(),
+        surface.mesh.indices.clone(),
+        surface.mesh.face_indices.clone(),
+        surface.topology.elements.clone(),
+    )?
+    .with_topology_display(
+        surface
+            .edges
+            .iter()
+            .map(|edge| viewport::DisplayEdge {
+                index: edge.index,
+                points_mm: edge.points_mm.clone(),
+            })
+            .collect(),
+        vec![],
+        0.1,
+    )
+}
+
 fn scene(
     document: &Document,
     model: &ModelSnapshot,
@@ -389,7 +419,7 @@ fn scene_with_display_cache(
         }
         Ok(part_colors[&part])
     };
-    let geometries = model
+    let mut geometries = model
         .shapes
         .iter()
         .map(|(id, shape)| {
@@ -466,6 +496,18 @@ fn scene_with_display_cache(
             color,
         });
     }
+    // Surface bodies are open sheets: the viewport lights both sides of
+    // every triangle and draws no back-face culling, so the same mesh shows
+    // either side. They carry their edges and a reference colour of their own.
+    for (id, surface) in &model.surface_shapes {
+        geometries.push(Arc::new(surface_geometry(*id, surface).map_err(invalid)?));
+        instances.push(viewport::Instance {
+            id: *id,
+            geometry: *id,
+            transform: Default::default(),
+            color: SURFACE_COLOR,
+        });
+    }
     if let multicad_model::EvaluationScope::Sources(roots) = &model.scope {
         for root in roots {
             if model.shapes.contains_key(root)
@@ -490,6 +532,9 @@ fn scene_with_display_cache(
         .iter()
         .map(|(id, shape)| (*id, [shape.bounds.min, shape.bounds.max]))
         .collect();
+    for (id, surface) in &model.surface_shapes {
+        native_bounds.insert(*id, [surface.bounds.min, surface.bounds.max]);
+    }
     for (body, producer) in &model.body_sources {
         let bounds = model
             .shapes

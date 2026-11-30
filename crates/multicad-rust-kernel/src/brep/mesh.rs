@@ -8,8 +8,8 @@
 use super::domain::{self, Domain, Key, Segment};
 use super::polygon::{self, Triangle};
 use super::{
-    Error, Interrupt, Point, Result, Solid, Surface, add, checkpoint, cross, distance, ensure,
-    norm, scale, turn,
+    Boundary, Error, Interrupt, Point, Result, Sheet, Solid, Surface, add, checkpoint, cross,
+    distance, ensure, norm, scale, turn,
 };
 use crate::display::DisplayMesh;
 use multicad_precision::PortableMath as _;
@@ -283,7 +283,8 @@ impl Refiner<'_> {
 }
 
 struct Builder<'a> {
-    solid: &'a Solid,
+    boundary: &'a Boundary,
+    tolerance: f64,
     samples: Vec<Vec<f64>>,
     vertices: BTreeMap<Key, u32>,
     mesh: Mesh,
@@ -291,7 +292,7 @@ struct Builder<'a> {
 
 impl Builder<'_> {
     fn vertex(&mut self, corner: &polygon::Corner, surface: &Surface) -> u32 {
-        let boundary = self.solid.boundary();
+        let boundary = self.boundary;
         let next = self.mesh.positions.len() as u32;
         let id = *self.vertices.entry(corner.key).or_insert(next);
         if id == next {
@@ -307,15 +308,10 @@ impl Builder<'_> {
     }
 
     fn face(&mut self, index: usize, options: Options, outward: bool) -> Result<()> {
-        let solid = self.solid;
-        let surface = &solid.boundary().faces[index].surface;
-        let domain = domain::build(solid.boundary(), index, &self.samples, solid.tolerance())?;
-        let ends: Vec<[usize; 2]> = solid
-            .boundary()
-            .edges
-            .iter()
-            .map(|edge| edge.vertices)
-            .collect();
+        let boundary = self.boundary;
+        let surface = &boundary.faces[index].surface;
+        let domain = domain::build(boundary, index, &self.samples, self.tolerance)?;
+        let ends: Vec<[usize; 2]> = boundary.edges.iter().map(|edge| edge.vertices).collect();
         let triangles: Vec<Triangle> = polygon::triangulate(&domain, surface, index, &ends)?;
         // Local vertices: one per key, and one per parameter along a pole row.
         let mut locals = Vec::new();
@@ -460,7 +456,27 @@ impl Builder<'_> {
 
 /// Tessellate the solid within `options.deflection_mm`.
 pub fn tessellate(solid: &Solid, options: Options, interrupt: Interrupt<'_>) -> Result<Mesh> {
-    tessellate_sampled(solid, options, interrupt, false)
+    tessellate_sampled(
+        solid.boundary(),
+        solid.tolerance(),
+        options,
+        interrupt,
+        false,
+    )
+}
+
+/// Tessellate a sheet within `options.deflection_mm`, by the same face
+/// triangulation as a solid. Triangles turn counter-clockwise about each
+/// face's own normal: a sheet has no outside, so its front is the side
+/// its faces state.
+pub fn tessellate_sheet(sheet: &Sheet, options: Options, interrupt: Interrupt<'_>) -> Result<Mesh> {
+    tessellate_sampled(
+        sheet.boundary(),
+        sheet.tolerance(),
+        options,
+        interrupt,
+        false,
+    )
 }
 
 /// [`tessellate`] for display: spline edges may join knot spans into one
@@ -472,11 +488,18 @@ pub fn tessellate_display(
     options: Options,
     interrupt: Interrupt<'_>,
 ) -> Result<Mesh> {
-    tessellate_sampled(solid, options, interrupt, true)
+    tessellate_sampled(
+        solid.boundary(),
+        solid.tolerance(),
+        options,
+        interrupt,
+        true,
+    )
 }
 
 fn tessellate_sampled(
-    solid: &Solid,
+    boundary: &Boundary,
+    tolerance: f64,
     options: Options,
     interrupt: Interrupt<'_>,
     display: bool,
@@ -488,9 +511,9 @@ fn tessellate_sampled(
             && options.triangle_limit > 0,
         Error::Invalid,
     )?;
-    let boundary = solid.boundary();
     let mut builder = Builder {
-        solid,
+        boundary,
+        tolerance,
         samples: if display {
             boundary.display_sample(options.deflection_mm, options.angle_rad)?
         } else {
