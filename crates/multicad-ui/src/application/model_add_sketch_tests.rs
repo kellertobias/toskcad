@@ -109,3 +109,74 @@ fn sketch_canvas_keeps_the_arrow_pointer_without_a_tool() {
         out.drop_without_applying_deltas();
     }
 }
+
+/// CAD-456: Trim in the real window. A click on a crossed line removes the
+/// span in one commit, Trim stays open, and Cmd/Ctrl+Z undoes it.
+#[test]
+fn trim_click_commits_once_and_the_undo_shortcut_restores_the_line() {
+    let mut h = Harness::new(Document::new("Trim").unwrap());
+    h.click_label("Add Sketch");
+    h.until("plane picking", |app| app.current().sketch.picking);
+    let camera = &mut h.app.current_mut().sketch.camera;
+    camera.target = [0.; 3];
+    camera.yaw = 0.;
+    camera.pitch = std::f32::consts::FRAC_PI_2;
+    camera.roll = 0.;
+    h.frame(vec![]);
+    let rect = h.app.current().sketch.viewport_rect.unwrap();
+    let p = h.app.current().sketch.camera.project([10., 10., 0.], rect);
+    h.click_at(egui::pos2(p[0], p[1]));
+    h.until("the new sketch", |app| app.current().sketch.editing);
+    for (a, b) in [
+        ([-30., 0.], [30., 0.]),
+        ([-10., -20.], [-10., 20.]),
+        ([10., -20.], [10., 20.]),
+    ] {
+        let project = h.app.current_mut();
+        project
+            .sketch
+            .add(
+                &mut project.session,
+                crate::sketch_editor::DrawTool::Line,
+                a,
+                b,
+                Channel::Ui,
+            )
+            .unwrap();
+    }
+    h.frame(vec![]);
+    h.app
+        .invoke(
+            Command::SketchOperation(crate::sketch_operations::OperationTool::Trim),
+            &[],
+            Channel::Ui,
+        )
+        .unwrap();
+    let ready = |app: &Application| {
+        let project = app.current();
+        project.sketch.quick_trim_ready(&project.session)
+    };
+    h.until("quick trim", ready);
+    let before = h.app.current().session.document().clone();
+    let revision = h.revision();
+    let rect = h.app.current().sketch.viewport_rect.unwrap();
+    let p = h.app.current().sketch.camera.project([0., 0., 0.], rect);
+    h.click_at(egui::pos2(p[0], p[1]));
+    h.until("the trim", |app| {
+        app.current().session.revision() == revision + 1
+    });
+    assert_ne!(h.app.current().session.document(), &before);
+    h.until("quick trim again", ready);
+    for pressed in [true, false] {
+        h.frame(vec![egui::Event::Key {
+            key: egui::Key::Z,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }]);
+    }
+    h.until("the undo", |app| {
+        app.current().session.document() == &before
+    });
+}

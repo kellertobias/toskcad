@@ -70,6 +70,11 @@ mod screw_connection_host;
 mod shape_list;
 #[cfg(test)]
 pub(crate) use shape_list::SelectionSnapshot;
+#[path = "sketch_quick_trim.rs"]
+mod quick_trim;
+#[cfg(test)]
+#[path = "sketch_quick_trim_tests.rs"]
+mod quick_trim_tests;
 #[cfg(test)]
 mod shape_list_tests;
 #[cfg(test)]
@@ -269,6 +274,7 @@ pub struct SketchEditor {
     external: crate::external_references::Controller,
     operation_error: Option<String>,
     trim_worker: trim_worker::Feed,
+    quick_trim: quick_trim::QuickTrim,
     operation_context: Option<(EntityId, crate::sketch_evaluation::EvaluationStamp)>,
     operation_guard: Option<Prepared>,
     operation_pick_view: Option<trim_host::PickView>,
@@ -400,6 +406,7 @@ impl Default for SketchEditor {
             external: Default::default(),
             operation_error: None,
             trim_worker: Default::default(),
+            quick_trim: Default::default(),
             operation_context: None,
             operation_guard: None,
             operation_pick_view: None,
@@ -4159,7 +4166,14 @@ impl SketchEditor {
                                         self.message = e;
                                     }
                                     if self.editing && !self.moving {
-                                        if self.operations.tool().is_some() && let Ok((canonical,_,_))=self.read_source(session.document(),id,session.revision()) {
+                                        if self.quick_trim_active(session) {
+                                            ui.strong("Trim");
+                                            ui.label("Click a curve to remove the red span between its crossings, or drag across curves to erase them. A curve that nothing crosses is removed completely.");
+                                            ui.small("Each removal is one Undo step (⌘Z / Ctrl+Z). Esc ends Trim.");
+                                            if ui.button("Done").on_hover_text("End Trim").clicked() {
+                                                self.cancel_operation();
+                                            }
+                                        } else if self.operations.tool().is_some() && let Ok((canonical,_,_))=self.read_source(session.document(),id,session.revision()) {
                                             let enabled=self.operation_ready() && self.sketch_evaluation.current(id).is_some();
                                             if let Some(request)=self.operations.show(ui,&canonical,self.constraints.selection(),enabled) && let Err(error)=self.prepare_operation(session,request) {self.operation_error=Some(error.clone());self.message=error;}
                                             if let Some(error)=&self.operation_error {ui.colored_label(Color32::LIGHT_RED,error);}
@@ -6089,7 +6103,10 @@ impl SketchEditor {
         } else {
             self.inline_fields_ui_hidden();
         }
+        let quick_trim =
+            sketch_mode && self.quick_trim_canvas(ui, &response, session, rect, &painter);
         if sketch_mode
+            && !quick_trim
             && self.editing
             && self.operations.curve_pick_lane().is_some()
             && self.tool.is_none()

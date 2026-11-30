@@ -190,7 +190,17 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
                 ("Geometry", &["draft-line", "draft-circle", "draft-arc"]),
                 ("Detailing", &["draft-hatch", "draft-dimension"]),
             ],
-            (Mode::Sketch, "Edit") => &[("Transform", tab.tools.as_slice())],
+            (Mode::Sketch, "Edit") => &[
+                (
+                    "Transform",
+                    &["sketch-move", "sketch-rotate", "sketch-mirror"],
+                ),
+                (
+                    "Patterns",
+                    &["sketch-linear-pattern", "sketch-circular-pattern"],
+                ),
+                ("Trim and extend", &["sketch-trim", "sketch-extend"]),
+            ],
             (Mode::Sketch, "References") => &[("References", tab.tools.as_slice())],
             _ => &[("Room", tab.tools.as_slice())],
         };
@@ -980,6 +990,51 @@ mod tests {
         assert_eq!(registry.resolve("fold").unwrap().label, "Fold/Unfold");
     }
 
+    #[test]
+    fn sketch_edit_tab_groups_transform_pattern_and_trim() {
+        let registry = Registry::default();
+        let edit = registry
+            .workspace(Mode::Sketch)
+            .tabs
+            .iter()
+            .find(|tab| tab.title == "Edit")
+            .unwrap();
+        let shown: Vec<(&str, Vec<&str>)> = groups(Mode::Sketch, edit)
+            .into_iter()
+            .map(|group| {
+                let labels = group
+                    .entries
+                    .iter()
+                    .map(|entry| match entry {
+                        Entry::Tool(id) => registry.tool(id).unwrap().label,
+                        Entry::Menu { label, .. } => label,
+                    })
+                    .collect();
+                (group.label, labels)
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("Transform", vec!["Move", "Rotate", "Mirror"]),
+                ("Patterns", vec!["Linear pattern", "Circular pattern"]),
+                ("Trim and extend", vec!["Trim", "Extend"]),
+            ]
+        );
+        // Every Edit tool appears exactly once.
+        let mut ids: Vec<_> = groups(Mode::Sketch, edit)
+            .into_iter()
+            .flat_map(|group| group.entries)
+            .filter_map(|entry| match entry {
+                Entry::Tool(id) => Some(id),
+                Entry::Menu { .. } => None,
+            })
+            .collect();
+        ids.sort_unstable();
+        let mut expected = edit.tools.clone();
+        expected.sort_unstable();
+        assert_eq!(ids, expected);
+    }
     #[test]
     fn model_workbenches_and_contextual_sketch_fit_at_1024_logical_points() {
         let registry = Registry::default();
