@@ -665,6 +665,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::imports::RUST_STEP_COMPACT_SOURCE_CAPABILITY.into(),
         crate::model::imports::RUST_STEP_SURFACE_SOURCE_CAPABILITY.into(),
         crate::model::imports::STEP_SURFACE_CAPABILITY.into(),
+        crate::model::imports::STEP_SURFACE_PLACEMENT_CAPABILITY.into(),
         crate::model::imports::STEP_BODY_CAPABILITY.into(),
         crate::model::imports::BOARD_CAPABILITY.into(),
         crate::model::imports::COMPONENT_CAPABILITY.into(),

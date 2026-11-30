@@ -224,6 +224,7 @@ mod standard_section_member;
 mod surface_drawings;
 mod surface_exports;
 mod surface_imports;
+mod surface_placement;
 mod surface_split;
 mod surface_structure;
 mod symbol_definition_gate;

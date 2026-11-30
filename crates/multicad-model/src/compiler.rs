@@ -1775,8 +1775,11 @@ impl Compiler {
                     let source =
                         model::read_surface_split(document, id).map_err(|e| error(Some(id), e))?;
                     if step_surfaces.is_none() {
-                        step_surfaces =
-                            Some(crate::imports::build_step_surfaces(document, self.policy)?);
+                        step_surfaces = Some(crate::imports::build_step_surfaces(
+                            document,
+                            context.parameters(),
+                            self.policy,
+                        )?);
                     }
                     let solid = crate::split::surface(
                         document,
@@ -2040,7 +2043,11 @@ impl Compiler {
             let started = std::time::Instant::now();
             let built = match step_surfaces.take() {
                 Some(built) => built,
-                None => crate::imports::build_step_surfaces(document, self.policy)?,
+                None => crate::imports::build_step_surfaces(
+                    document,
+                    context.parameters(),
+                    self.policy,
+                )?,
             };
             for (id, (source, surface)) in built {
                 checkpoint(interrupt)?;

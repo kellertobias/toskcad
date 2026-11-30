@@ -6,6 +6,7 @@ use crate::{
         self, AlignmentRequest, CreatedBody, InstanceAlignmentRequest, InstanceCopyRequest,
         InstanceMoveRequest, MAX_TRANSFORM_TARGETS, TransformRequest,
         common::{error, revision},
+        imports::{SurfaceMoveRequest, surface_moves, surface_reset},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,9 @@ pub struct PlacementBatchRequest {
     pub instance_alignments: Vec<InstanceAlignmentRequest>,
     #[serde(default)]
     pub copies: Vec<InstanceCopyRequest>,
+    /// Rigid moves of surface bodies (CAD-454), appended to their placement.
+    #[serde(default)]
+    pub surfaces: Vec<SurfaceMoveRequest>,
 }
 pub struct PlacementBatchPrepared {
     pub prepared: Prepared,
@@ -36,7 +40,8 @@ impl PlacementBatchRequest {
             + self.alignments.len()
             + self.instances.len()
             + self.instance_alignments.len()
-            + self.copies.len();
+            + self.copies.len()
+            + self.surfaces.len();
         if !(1..=MAX_TRANSFORM_TARGETS).contains(&count) {
             return Err(error("Choose 1–128 explicit placement targets"));
         }
@@ -140,6 +145,14 @@ pub fn prepare_placement_batch(
         candidate = result.prepared.document().clone();
         instances.extend(result.instances);
     }
+    if !request.surfaces.is_empty() {
+        let moved = surface_moves(&candidate, session.parameters(), &request.surfaces)?;
+        let edits: Vec<_> = moved
+            .into_iter()
+            .map(crate::document::Mutation::Replace)
+            .collect();
+        candidate = candidate.edited(&edits)?;
+    }
     if !request.copies.is_empty() {
         let stage = Session::new(candidate)?;
         let result = model::prepare_instance_copies(
@@ -171,5 +184,23 @@ pub fn prepare_placement_batch(
         prepared,
         outputs,
         instances,
+    })
+}
+
+/// Put a surface body back at its imported position: one transaction that
+/// clears its placement. Features that use it rebuild.
+pub fn prepare_surface_reset(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    surface: EntityId,
+) -> Result<Prepared, CommandError> {
+    revision(session, expected_revision)?;
+    let entity = surface_reset(session.document(), surface)?;
+    session.prepare(Request {
+        expected_revision,
+        actor,
+        label: "Reset surface placement".into(),
+        edits: vec![crate::document::Mutation::Replace(entity)],
     })
 }

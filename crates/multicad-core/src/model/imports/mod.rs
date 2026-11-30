@@ -11,7 +11,9 @@ pub mod kicad;
 mod surfaces;
 pub use surfaces::{
     ImportedSurface, RUST_STEP_SURFACE_SOURCE_CAPABILITY, STEP_SURFACE_CAPABILITY,
-    STEP_SURFACE_KIND, StepSurfaceDefinition, SurfaceSignature, read_step_surface, step_surfaces,
+    STEP_SURFACE_KIND, STEP_SURFACE_PLACED_SCHEMA, STEP_SURFACE_PLACEMENT_CAPABILITY,
+    StepSurfaceDefinition, SurfaceMoveRequest, SurfaceSignature, read_step_surface, step_surfaces,
+    surface_moves, surface_reset,
 };
 
 use super::{
@@ -536,6 +538,7 @@ pub fn prepare_step_import(
         let entity = StepSurfaceDefinition {
             source: id,
             surface: surface.id.clone(),
+            placement: vec![],
         }
         .entity(surface_name(&file.file_name, &surface.name, i))?;
         surfaces.push(entity.id);
@@ -765,6 +768,7 @@ pub fn prepare_step_update(
         let entity = StepSurfaceDefinition {
             source: source_id,
             surface: id,
+            placement: vec![],
         }
         .entity(surface_name(&file.file_name, name, i))?;
         surface_bodies.push(entity.id);

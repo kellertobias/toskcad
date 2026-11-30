@@ -206,9 +206,10 @@ fn stored_text(text: &str, encoding: StepEncoding) -> Result<std::borrow::Cow<'_
 /// text. Each sheet is found in that text by its saved signature, never by
 /// position, and must match it; a text is read once however many surface
 /// bodies it holds. Surfaces carry the surface body's identity in their
-/// topology names.
+/// topology names, and each is moved rigidly by its body's placement.
 pub fn build_step_surfaces(
     document: &Document,
+    parameters: &multicad_core::parameters::EvaluatedParameters,
     policy: GeometryPolicy,
 ) -> Result<std::collections::BTreeMap<EntityId, (EntityId, Surface)>, ModelError> {
     let mut read: std::collections::BTreeMap<ContentHash, Vec<Surface>> = Default::default();
@@ -246,7 +247,18 @@ pub fn build_step_surfaces(
         };
         // Name the surface after its body, so references follow the body.
         let renamed = found.with_feature(id);
-        built.insert(id, (body.source, renamed));
+        let placed = if body.placement.is_empty() {
+            renamed
+        } else {
+            let pose = body.pose(parameters).map_err(|c| e(c.to_string()))?;
+            renamed
+                .transformed(RigidTransform {
+                    rotation: pose.rotation,
+                    translation_mm: pose.translation_mm,
+                })
+                .map_err(|c| e(c.to_string()))?
+        };
+        built.insert(id, (body.source, placed));
     }
     Ok(built)
 }

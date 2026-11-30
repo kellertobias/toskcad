@@ -5,11 +5,19 @@
 //! (`surface-1`, `surface-2`…) is stable within the source across reimports.
 use super::{StepEncoding, StepSource, compact, finite, invalid};
 use crate::document::{Definition, Document, DocumentError, Entity, EntityData, EntityId, Link};
+use crate::model::{NumericTransform, RigidPose, common::parameter_links};
+use crate::parameters::EvaluatedParameters;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const STEP_SURFACE_KIND: &str = "import.step_surface";
 pub const STEP_SURFACE_CAPABILITY: &str = "import.step_surface.1";
+/// A surface body with a rigid placement of its own (CAD-454).
+pub const STEP_SURFACE_PLACEMENT_CAPABILITY: &str = "import.step_surface.2";
+/// The schema of a surface body that has been moved.
+pub const STEP_SURFACE_PLACED_SCHEMA: u32 = 2;
+/// The most rigid moves one surface body records.
+pub const MAX_SURFACE_MOVES: usize = 256;
 /// A Rust STEP source that also records surfaces.
 pub const RUST_STEP_SURFACE_SOURCE_CAPABILITY: &str = "import.step_source.4";
 /// The STEP source schema that records surfaces.
@@ -83,31 +91,76 @@ impl ImportedSurface {
     }
 }
 
-/// One surface body: which sheet of which source.
+/// One surface body: which sheet of which source, and where it was moved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StepSurfaceDefinition {
     pub source: EntityId,
     pub surface: String,
+    /// Rigid moves of the imported sheet, applied in order to its exact
+    /// geometry (CAD-454). Each is a rotation about a pivot, then a
+    /// translation: no scale or mirror. Empty keeps the imported position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placement: Vec<NumericTransform>,
 }
 
 impl StepSurfaceDefinition {
     pub(super) fn inputs(&self) -> Vec<Link> {
-        vec![Link::new(self.source, "source")]
+        let mut links = vec![Link::new(self.source, "source")];
+        links.extend(parameter_links(
+            self.placement
+                .iter()
+                .flat_map(NumericTransform::dimensions)
+                .collect(),
+        ));
+        links
+    }
+
+    /// Schema 1 without a placement, 2 with one, so a reader without
+    /// placements refuses a moved surface instead of dropping its move.
+    pub fn schema_version(&self) -> u32 {
+        if self.placement.is_empty() {
+            1
+        } else {
+            STEP_SURFACE_PLACED_SCHEMA
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), DocumentError> {
+        if self.placement.len() > MAX_SURFACE_MOVES {
+            return Err(invalid(format!(
+                "A surface body records at most {MAX_SURFACE_MOVES} moves"
+            )));
+        }
+        for transform in &self.placement {
+            transform.validate()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn data(&self) -> Result<EntityData, DocumentError> {
+        self.validate()?;
+        Ok(EntityData::Extension {
+            definition: Definition {
+                type_id: STEP_SURFACE_KIND.into(),
+                schema_version: self.schema_version(),
+                data: serde_json::to_value(self).map_err(|e| invalid(e.to_string()))?,
+            },
+            inputs: self.inputs(),
+        })
     }
 
     pub(super) fn entity(&self, name: impl Into<String>) -> Result<Entity, DocumentError> {
-        Ok(Entity::new(
-            name,
-            EntityData::Extension {
-                definition: Definition {
-                    type_id: STEP_SURFACE_KIND.into(),
-                    schema_version: 1,
-                    data: serde_json::to_value(self).map_err(|e| invalid(e.to_string()))?,
-                },
-                inputs: self.inputs(),
-            },
-        ))
+        Ok(Entity::new(name, self.data()?))
+    }
+
+    /// The rigid pose of every move together, imported position first.
+    pub fn pose(&self, parameters: &EvaluatedParameters) -> Result<RigidPose, DocumentError> {
+        self.placement
+            .iter()
+            .try_fold(RigidPose::default(), |pose, transform| {
+                pose.then(transform.resolve(parameters)?)
+            })
     }
 }
 
@@ -226,11 +279,21 @@ pub fn read_step_surface(
             Some(_) => invalid(format!("{id} is not a STEP surface")),
         });
     };
-    if definition.type_id != STEP_SURFACE_KIND || definition.schema_version != 1 {
-        return Err(invalid(format!("Expected {STEP_SURFACE_KIND} schema 1")));
+    if definition.type_id != STEP_SURFACE_KIND
+        || !(1..=STEP_SURFACE_PLACED_SCHEMA).contains(&definition.schema_version)
+    {
+        return Err(invalid(format!(
+            "Expected {STEP_SURFACE_KIND} schema 1 or 2"
+        )));
     }
     let value: StepSurfaceDefinition =
         serde_json::from_value(definition.data.clone()).map_err(|e| invalid(e.to_string()))?;
+    value.validate()?;
+    if value.schema_version() != definition.schema_version {
+        return Err(invalid(
+            "A surface body's schema must say whether it has a placement",
+        ));
+    }
     if inputs.as_slice() != value.inputs().as_slice() {
         return Err(invalid(
             "STEP surface source and canonical input links disagree",
@@ -244,4 +307,53 @@ pub fn read_step_surface(
         )));
     }
     Ok(value)
+}
+
+/// One relative rigid move of a surface body, composed after its current
+/// placement, as a Part's Move adds a transform after its history.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceMoveRequest {
+    pub surface: EntityId,
+    pub parameters: NumericTransform,
+}
+
+/// The surface bodies of `requests`, each with its move appended. Nothing
+/// else changes; the surface keeps its identity, so features that use it
+/// rebuild from the placed geometry.
+pub fn surface_moves(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    requests: &[SurfaceMoveRequest],
+) -> Result<Vec<Entity>, DocumentError> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut moved = vec![];
+    for request in requests {
+        if !seen.insert(request.surface) {
+            return Err(invalid("A surface body can be moved once per action"));
+        }
+        let mut body = read_step_surface(document, request.surface)?;
+        request.parameters.validate()?;
+        request.parameters.resolve(parameters)?;
+        body.placement.push(request.parameters.clone());
+        body.pose(parameters)?;
+        let mut entity = document.get(request.surface).expect("read surface").clone();
+        entity.data = body.data()?;
+        moved.push(entity);
+    }
+    Ok(moved)
+}
+
+/// The surface body back at its imported position.
+pub fn surface_reset(document: &Document, surface: EntityId) -> Result<Entity, DocumentError> {
+    let mut body = read_step_surface(document, surface)?;
+    if body.placement.is_empty() {
+        return Err(invalid(
+            "The surface body is already at its imported position",
+        ));
+    }
+    body.placement.clear();
+    let mut entity = document.get(surface).expect("read surface").clone();
+    entity.data = body.data()?;
+    Ok(entity)
 }
