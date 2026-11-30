@@ -64,6 +64,7 @@ mod model_screw_profiles;
 mod model_sheet_profile_cut;
 mod model_shifted_external_gears;
 mod model_split;
+mod model_surface_split;
 mod model_taper;
 mod model_termination;
 mod model_thread_mating;
