@@ -946,6 +946,19 @@ impl ConstraintEditor {
         self.last_element = element.filter(|_| selected);
         selected
     }
+    /// Select every id in `ids` at once (box selection). Without `extend`
+    /// they replace the selection; with it they are added, never toggled off.
+    pub fn select_many(&mut self, ids: impl IntoIterator<Item = EntityId>, extend: bool) {
+        if !extend {
+            self.selection.clear();
+        }
+        for id in ids {
+            if !self.selection.contains(&id) {
+                self.selection.push(id);
+            }
+        }
+        self.last_element = self.selection.last().copied();
+    }
     pub fn clear_geometry_selection(&mut self) {
         self.selection.clear();
         self.last_element = None;

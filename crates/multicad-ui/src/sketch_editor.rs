@@ -70,6 +70,8 @@ mod screw_connection_host;
 mod shape_list;
 #[cfg(test)]
 pub(crate) use shape_list::SelectionSnapshot;
+#[path = "sketch_box_select.rs"]
+mod box_select;
 #[path = "sketch_quick_trim.rs"]
 mod quick_trim;
 #[cfg(test)]
@@ -275,6 +277,7 @@ pub struct SketchEditor {
     operation_error: Option<String>,
     trim_worker: trim_worker::Feed,
     quick_trim: quick_trim::QuickTrim,
+    box_select: box_select::BoxSelect,
     operation_context: Option<(EntityId, crate::sketch_evaluation::EvaluationStamp)>,
     operation_guard: Option<Prepared>,
     operation_pick_view: Option<trim_host::PickView>,
@@ -407,6 +410,7 @@ impl Default for SketchEditor {
             operation_error: None,
             trim_worker: Default::default(),
             quick_trim: Default::default(),
+            box_select: Default::default(),
             operation_context: None,
             operation_guard: None,
             operation_pick_view: None,
@@ -6142,6 +6146,9 @@ impl SketchEditor {
         }
         let quick_trim =
             sketch_mode && self.quick_trim_canvas(ui, &response, session, rect, &painter);
+        if sketch_mode && !quick_trim {
+            self.box_select_canvas(ui, &response, session, rect, &painter);
+        }
         if sketch_mode
             && !quick_trim
             && self.editing

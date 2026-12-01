@@ -16,8 +16,8 @@ type Lines = Vec<[[i64; 2]; 2]>;
 
 impl Host {
     /// A horizontal line from x 0 to 40 crossed by verticals at x 10 and 30,
-    /// and a separate line at y 20 that nothing crosses.
-    fn new() -> Self {
+    /// and a separate line at y 20 that nothing crosses, in the Select tool.
+    fn select() -> Self {
         let (sketch, edits) = Source::create(Datum::Xy, "Quick trim").unwrap();
         let document = Document::new("Quick trim").unwrap().edited(&edits).unwrap();
         let mut source = Source::read(&document, sketch).unwrap().0;
@@ -49,6 +49,11 @@ impl Host {
         };
         host.settle();
         host.frame(vec![]);
+        host
+    }
+    /// The same sketch with Trim open.
+    fn new() -> Self {
+        let mut host = Self::select();
         host.editor.begin_operation(OperationTool::Trim).unwrap();
         host.frame(vec![]);
         host
@@ -266,4 +271,105 @@ fn sketches_with_splines_keep_the_explicit_trim_form() {
     commit(&mut h.session, "Add spline", edits, Channel::Ui).unwrap();
     h.frame(vec![]);
     assert!(!h.editor.quick_trim_active(&h.session));
+}
+
+/// Curve ids of the selection whose lines match `lines`, for assertions.
+fn selected_lines(h: &Host) -> Lines {
+    let source =
+        Source::read_for_evaluation(h.session.document(), h.sketch, h.session.revision(), None)
+            .unwrap()
+            .0;
+    let at = |id: EntityId| {
+        let p = source
+            .sketch
+            .points
+            .iter()
+            .find(|p| p.id == id)
+            .unwrap()
+            .position_mm;
+        [p[0].round() as i64, p[1].round() as i64]
+    };
+    let mut lines: Lines = source
+        .sketch
+        .curves
+        .iter()
+        .filter(|c| h.editor.constraints.selection().contains(&c.id))
+        .filter_map(|c| match c.kind {
+            CurveKind::Line { start, end } => {
+                let mut l = [at(start), at(end)];
+                l.sort();
+                Some(l)
+            }
+            _ => None,
+        })
+        .collect();
+    lines.sort();
+    lines
+}
+
+impl Host {
+    fn drag_with(&mut self, from: [f64; 2], to: [f64; 2], modifiers: egui::Modifiers) {
+        let (a, b) = (self.screen(from), self.screen(to));
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        self.frame(vec![egui::Event::PointerMoved(a)]);
+        self.frame(vec![button(a, true)]);
+        for k in 1..=8 {
+            self.frame(vec![egui::Event::PointerMoved(a.lerp(b, k as f32 / 8.))]);
+        }
+        self.frame(vec![button(b, false)]);
+        self.frame(vec![]);
+    }
+}
+
+#[test]
+fn dragging_right_selects_curves_inside_the_box_and_changes_nothing() {
+    let mut h = Host::select();
+    let revision = h.session.revision();
+    // Covers both verticals completely; the long horizontal pokes out.
+    h.drag_with([5., -12.], [35., 12.], egui::Modifiers::NONE);
+    assert_eq!(
+        selected_lines(&h),
+        vec![[[10, -10], [10, 10]], [[30, -10], [30, 10]]],
+        "{}",
+        h.editor.message
+    );
+    assert!(h.editor.message.contains("window selection"));
+    assert_eq!(h.session.revision(), revision);
+    assert_eq!(h.lines(), original());
+}
+
+#[test]
+fn dragging_left_selects_every_curve_the_box_touches() {
+    let mut h = Host::select();
+    h.drag_with([35., 12.], [5., -12.], egui::Modifiers::NONE);
+    assert_eq!(
+        selected_lines(&h),
+        vec![
+            [[0, 0], [40, 0]],
+            [[10, -10], [10, 10]],
+            [[30, -10], [30, 10]]
+        ],
+        "{}",
+        h.editor.message
+    );
+    assert!(h.editor.message.contains("crossing selection"));
+}
+
+#[test]
+fn shift_box_adds_to_the_selection_and_a_plain_box_replaces_it() {
+    let mut h = Host::select();
+    h.drag_with([5., -12.], [15., 12.], egui::Modifiers::NONE);
+    assert_eq!(selected_lines(&h), vec![[[10, -10], [10, 10]]]);
+    h.drag_with([-2., 18.], [22., 22.], egui::Modifiers::SHIFT);
+    assert_eq!(
+        selected_lines(&h),
+        vec![[[0, 20], [20, 20]], [[10, -10], [10, 10]]]
+    );
+    h.drag_with([25., -12.], [35., 12.], egui::Modifiers::NONE);
+    assert_eq!(selected_lines(&h), vec![[[30, -10], [30, 10]]]);
 }
