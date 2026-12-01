@@ -84,12 +84,12 @@ impl ModelToolController {
             Owner::Model,
             None,
             Button::new(
-                "Apply",
+                crate::localization::text("Apply"),
                 valid,
                 "Save the Project definition and select it in this tool",
             ),
             Button::new(
-                "Cancel",
+                crate::localization::text("Cancel"),
                 true,
                 "Discard this stock draft and return to the modeling tool",
             ),

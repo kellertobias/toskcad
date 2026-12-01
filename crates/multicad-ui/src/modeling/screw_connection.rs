@@ -768,15 +768,15 @@ impl ScrewConnectionPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         self.fields.start();
-        ui.strong(if self.editing {
+        ui.strong(crate::localization::text(if self.editing {
             "Edit screw connection"
         } else if self.is_direct_wood() {
             "Wood screw and pilot hole"
         } else {
             "Attach screw connection"
-        });
+        }));
         form::preview_status(ui, self.stamp, preview);
-        ui.label("Connection name");
+        ui.label(crate::localization::text("Connection name"));
         let mut changed = ui
             .add(
                 egui::TextEdit::singleline(&mut self.name)
@@ -786,17 +786,17 @@ impl ScrewConnectionPanel {
             .changed();
         let mut selected_mode = self.mode;
         controls::inspector_combo(ui, (self.connection, "mode"))
-            .selected_text(mode_name(self.mode))
+            .selected_text(crate::localization::text(mode_name(self.mode)))
             .show_ui(ui, |ui| {
                 for (mode, label) in modes() {
-                    ui.selectable_value(&mut selected_mode, mode, label);
+                    ui.selectable_value(&mut selected_mode, mode, crate::localization::text(label));
                 }
             });
         if selected_mode != self.mode {
             self.select_mode(selected_mode);
             changed = true;
         }
-        ui.small("One connection owns its hardware and receiving cuts. Preview changes no source; Apply commits them together.");
+        ui.small(crate::localization::text("One connection owns its hardware and receiving cuts. Preview changes no source; Apply commits them together."));
         if self.library.active() {
             if let Some((role, definition)) = self.library.show(ui) {
                 match self.use_definition(document, role, definition) {
@@ -841,28 +841,43 @@ impl ScrewConnectionPanel {
             &mut self.parameters.blind_tip_clearance,
         );
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut self.section, "Section through axis");
-            ui.checkbox(&mut self.explode, "Exploded stack");
+            ui.checkbox(
+                &mut self.section,
+                crate::localization::text("Section through axis"),
+            );
+            ui.checkbox(
+                &mut self.explode,
+                crate::localization::text("Exploded stack"),
+            );
         });
-        ui.small("Section and exploded display are inspection views. Native checks use the complete unshifted connection.");
+        ui.small(crate::localization::text("Section and exploded display are inspection views. Native checks use the complete unshifted connection."));
         if let Some(review) = &self.review {
             ui.separator();
-            ui.strong("Native connection checks");
-            ui.label(format!("Checked grip: {:.3} mm", review.grip_mm));
+            ui.strong(crate::localization::text("Native connection checks"));
+            ui.label(crate::localization::localized_format!(
+                "Checked grip: {:.3} mm",
+                "Geprüfte Klemmlänge: {:.3} mm",
+                review.grip_mm
+            ));
             if let Some(engagement) = review.actual_engagement_mm {
-                ui.label(format!(
+                ui.label(crate::localization::localized_format!(
                     "Actual engagement: {:.3} mm; required: {:.3} mm",
-                    engagement, review.minimum_engagement_mm
+                    "Tatsächlicher Gewindeeingriff: {:.3} mm · erforderlich: {:.3} mm",
+                    engagement,
+                    review.minimum_engagement_mm
                 ));
             }
             if let Some(engagement) = review.actual_wood_engagement_mm {
-                ui.label(format!(
+                ui.label(crate::localization::localized_format!(
                     "Actual wood engagement: {:.3} mm; required: {:.3} mm",
-                    engagement, review.minimum_engagement_mm
+                    "Tatsächliche Einschraubtiefe im Holz: {:.3} mm · erforderlich: {:.3} mm",
+                    engagement,
+                    review.minimum_engagement_mm
                 ));
             }
-            ui.label(format!(
+            ui.label(crate::localization::localized_format!(
                 "Blind tip clearance requirement: {:.3} mm",
+                "Erforderlicher Spitzenabstand zur Sacklochsohle: {:.3} mm",
                 review.blind_tip_clearance_mm
             ));
             ui.small(&review.scope);
@@ -882,7 +897,10 @@ impl ScrewConnectionPanel {
         }
         let request = self.request(document, enabled);
         if let Err(error) = &request {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let pending = matches!(preview, PreviewState::Pending { stamp } if stamp == self.stamp);
         match form::actions(

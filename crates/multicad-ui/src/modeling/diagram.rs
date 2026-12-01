@@ -507,7 +507,11 @@ pub(crate) fn show(
         // neighbouring callouts keep their own hit areas.
         let response = ui
             .interact(label, id.with(index), Sense::click())
-            .on_hover_text(format!("Edit {}", callout.name))
+            .on_hover_text(crate::localization::localized_format!(
+                "Edit {}",
+                "{} bearbeiten",
+                callout.name
+            ))
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let line = Rect::from_two_pos(hit_line[0], hit_line[1]);
         let line_clicked = if callout.placement != Placement::Leader

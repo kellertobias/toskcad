@@ -122,11 +122,13 @@ impl View {
         let source = current_scene(session, source);
         self.sync(session.document(), source, definition, preview);
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Fit plate").clicked() {
+            if ui.button(crate::localization::text("Fit plate")).clicked() {
                 self.zoom = None;
                 self.pan = Vec2::ZERO;
             }
-            ui.small("Drag to move · drag the round handle to rotate · scroll to zoom");
+            ui.small(crate::localization::text(
+                "Drag to move · drag the round handle to rotate · scroll to zoom",
+            ));
         });
         let (outside, overlap) = if preview.is_some_and(PrintPreview::can_write) {
             (None, None)
@@ -135,7 +137,7 @@ impl View {
         };
         ui.allocate_ui(egui::vec2(ui.available_width(), 34.), |ui| {
             if let Some(reason) = preview.and_then(|preview| preview.blocked.as_deref()) {
-                ui.colored_label(Color32::LIGHT_RED, reason);
+                ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(reason));
             } else if preview.is_none() {
                 if let Some(index) = outside
                     && let Some(placement) = definition.placements.get(index)
@@ -143,10 +145,10 @@ impl View {
                     let label = source_label(session.document(), &placement.source);
                     ui.colored_label(
                         WARNING,
-                        format!("{label} is outside the bed. Move or rotate it, or increase the bed size."),
+                        crate::localization::localized_format!("{label} is outside the bed. Move or rotate it, or increase the bed size.", "{label} liegt außerhalb des Druckbetts. Verschieben oder drehen Sie das Objekt oder vergrößern Sie das Druckbett."),
                     );
                 } else if let Some([a, b]) = overlap {
-                    ui.colored_label(WARNING, format!("Placements {} and {} may overlap. Move or rotate a copy and check the native preview.", a + 1, b + 1));
+                    ui.colored_label(WARNING, crate::localization::localized_format!("Placements {} and {} may overlap. Move or rotate a copy and check the native preview.", "Die Platzierungen {} und {} können sich überlappen. Verschieben oder drehen Sie eine Kopie und prüfen Sie die native Vorschau.", a + 1, b + 1));
                 }
             }
             if !definition.placements.is_empty() && self.objects.iter().any(Option::is_none) {

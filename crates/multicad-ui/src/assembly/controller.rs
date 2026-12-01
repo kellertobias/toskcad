@@ -727,7 +727,9 @@ impl AssemblyController {
             ui.heading(form.tool.label());
         }
         let changed = if self.saved_view.is_some() && self.inspection.is_none() {
-            ui.small("Preview of the saved joint coordinates.");
+            ui.small(crate::localization::text(
+                "Preview of the saved joint coordinates.",
+            ));
             false
         } else {
             form.show(ui, session.document())
@@ -739,8 +741,8 @@ impl AssemblyController {
         self.preserve_placement(session)?;
         let form = self.form.as_mut().expect("active form");
         if form.tool == AssemblyTool::Explode {
-            ui.small("Display only · separate physical Part occurrences, including nested members. Inspection uses assembled geometry.");
-            ui.label("Separation (mm)");
+            ui.small(crate::localization::text("Display only · separate physical Part occurrences, including nested members. Inspection uses assembled geometry."));
+            ui.label(crate::localization::text("Separation (mm)"));
             ui.spacing_mut().slider_width = (ui.available_width() - 64.).max(48.);
             if ui
                 .add(egui::Slider::new(&mut form.explode_mm, 0.0..=500.))
@@ -753,9 +755,12 @@ impl AssemblyController {
             p.show(ui, session, self.base_scene.as_ref());
         }
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         } else if self.candidate_ready(session, resources) {
-            ui.label("Native preview ready");
+            ui.label(crate::localization::text("Native preview ready"));
         }
         let authoring = self.dirty();
         let actions = inspector_actions::row_with_progress(
@@ -773,12 +778,12 @@ impl AssemblyController {
                 )
             }),
             Button::new(
-                "Apply",
+                crate::localization::text("Apply"),
                 self.can_apply(session, resources),
                 "Commit this checked assembly transaction",
             ),
             Button::new(
-                "Cancel",
+                crate::localization::text("Cancel"),
                 true,
                 "Close these controls and discard uncommitted edits",
             ),

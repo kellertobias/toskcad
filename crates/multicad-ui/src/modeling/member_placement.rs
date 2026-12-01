@@ -175,7 +175,11 @@ impl MemberPlacement {
         let mut next = pose;
         let previous_tool = (self.direction_length, self.whole_member);
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.direction_length, false, "Point to point");
+            ui.selectable_value(
+                &mut self.direction_length,
+                false,
+                crate::localization::text("Point to point"),
+            );
             ui.selectable_value(
                 &mut self.direction_length,
                 true,
@@ -183,8 +187,16 @@ impl MemberPlacement {
             );
         });
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.whole_member, false, "Adjust endpoints");
-            ui.selectable_value(&mut self.whole_member, true, "Move / rotate member");
+            ui.selectable_value(
+                &mut self.whole_member,
+                false,
+                crate::localization::text("Adjust endpoints"),
+            );
+            ui.selectable_value(
+                &mut self.whole_member,
+                true,
+                crate::localization::text("Move / rotate member"),
+            );
         });
         if previous_tool != (self.direction_length, self.whole_member) {
             self.end_drag = None;
@@ -192,7 +204,9 @@ impl MemberPlacement {
             self.gizmo = Interaction::default();
         }
         if self.whole_member {
-            ui.small("Drag an axis to move the member or a ring to rotate it about its center.");
+            ui.small(crate::localization::text(
+                "Drag an axis to move the member or a ring to rotate it about its center.",
+            ));
         } else {
             ui.small(if self.direction_length {
                 "Drag Start to position the member. Drag Direction to turn it while keeping its length."
@@ -209,21 +223,23 @@ impl MemberPlacement {
                 .to_degrees();
             let unit = preferences::length_unit();
             let mut length = unit.from_mm(pose.length());
-            let entered_azimuth = NumericField::new("Azimuth", "deg")
+            let entered_azimuth = NumericField::new(crate::localization::text("Azimuth"), "deg")
                 .id(ui.make_persistent_id("member-azimuth"))
                 .value(ui, &mut azimuth, -360. ..=360.)
                 .input
                 .changed();
-            let entered_elevation = NumericField::new("Elevation angle", "deg")
-                .id(ui.make_persistent_id("member-elevation"))
-                .value(ui, &mut elevation, -90. ..=90.)
-                .input
-                .changed();
-            let entered_length = NumericField::new("Length", unit.symbol())
-                .id(ui.make_persistent_id("member-length"))
-                .value(ui, &mut length, 0.001..=unit.from_mm(1e9))
-                .input
-                .changed();
+            let entered_elevation =
+                NumericField::new(crate::localization::text("Elevation angle"), "deg")
+                    .id(ui.make_persistent_id("member-elevation"))
+                    .value(ui, &mut elevation, -90. ..=90.)
+                    .input
+                    .changed();
+            let entered_length =
+                NumericField::new(crate::localization::text("Length"), unit.symbol())
+                    .id(ui.make_persistent_id("member-length"))
+                    .value(ui, &mut length, 0.001..=unit.from_mm(1e9))
+                    .input
+                    .changed();
             if entered_azimuth || entered_elevation || entered_length {
                 let direction = if entered_azimuth || entered_elevation {
                     let (sn, cs) = azimuth.to_radians().portable_sin_cos();

@@ -524,22 +524,22 @@ impl Panel {
     ) -> Option<OperationRequest> {
         let tool = self.tool?;
         ui.strong(tool.label());
-        ui.small("All distances use sketch-plane millimeters. Preview validates constraints before Apply changes the document.");
+        ui.small(crate::localization::text("All distances use sketch-plane millimeters. Preview validates constraints before Apply changes the document."));
         ui.add_enabled_ui(enabled, |ui| {
             if tool.curve_operation() {
                 self.seed_target_selection(source, selected);
                 self.curve_controls(ui, source, tool);
             } else {
-                ui.label(format!("{} selected sketch entities", selected.len()));
+                ui.label(crate::localization::localized_format!("{} selected sketch entities", "{} ausgewählte Skizzenelemente", selected.len()));
                 self.transform_controls(ui, tool);
                 if matches!(tool, OperationTool::LinearPattern | OperationTool::CircularPattern) {
-                    crate::numeric_field::NumericField::new("Instances", "count")
+                    crate::numeric_field::NumericField::new(crate::localization::text("Instances"), "count")
                         .id(ui.make_persistent_id("sketch-pattern-instances"))
                         .help("Count includes the original; spacing and angle are increments, not a total span")
                         .value(ui, &mut self.count, 2..=MAX_PATTERN_INSTANCES);
                 }
-                ui.checkbox(&mut self.expand_connected, "Include connected geometry")
-                    .on_hover_text("Explicitly permit the solver to expand selection through shared endpoints; affected geometry and constraints are reported in the preview");
+                ui.checkbox(&mut self.expand_connected, crate::localization::text("Include connected geometry"))
+                    .on_hover_text(crate::localization::text("Explicitly permit the solver to expand selection through shared endpoints; affected geometry and constraints are reported in the preview"));
             }
 
         });
@@ -548,17 +548,17 @@ impl Panel {
             ui,
             Owner::Operation,
             Some(Button::new(
-                "Preview",
+                crate::localization::text("Preview"),
                 enabled,
                 "Build a source-neutral numerical preview before Apply",
             )),
             Button::new(
-                "Apply",
+                crate::localization::text("Apply"),
                 false,
                 "Preview the sketch operation before applying the checked draft",
             ),
             Button::new(
-                "Cancel operation",
+                crate::localization::text("Cancel operation"),
                 true,
                 "Discard these uncommitted operation controls",
             ),
@@ -569,7 +569,7 @@ impl Panel {
             return None;
         }
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         if !preview {
             return None;
@@ -637,9 +637,9 @@ impl Panel {
                         );
                     })
                     .response
-                    .on_hover_text(
+                    .on_hover_text(crate::localization::text(
                         "Mirror the selected geometry in place about this sketch-plane axis",
-                    );
+                    ));
                 if self.mirror_axis == MirrorAxis::Angle {
                     number_input(ui, "Axis angle", &mut self.angle_deg, "°");
                 }
@@ -650,21 +650,33 @@ impl Panel {
     fn curve_controls(&mut self, ui: &mut egui::Ui, source: &Source, tool: OperationTool) {
         let prior_spec = self.extension_spec();
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.pick_lane, CurvePickLane::Target, "Pick target")
-                .on_hover_text("Click a curve in the viewer to choose the curve to edit");
+            ui.selectable_value(
+                &mut self.pick_lane,
+                CurvePickLane::Target,
+                crate::localization::text("Pick target"),
+            )
+            .on_hover_text(crate::localization::text(
+                "Click a curve in the viewer to choose the curve to edit",
+            ));
             ui.add_enabled_ui(self.target.is_some(), |ui| {
                 if tool == OperationTool::Trim {
-                    ui.selectable_value(&mut self.pick_lane, CurvePickLane::Span, "Pick span")
-                        .on_hover_text("Click the selected target in the span to remove");
+                    ui.selectable_value(
+                        &mut self.pick_lane,
+                        CurvePickLane::Span,
+                        crate::localization::text("Pick span"),
+                    )
+                    .on_hover_text(crate::localization::text(
+                        "Click the selected target in the span to remove",
+                    ));
                 }
                 ui.selectable_value(
                     &mut self.pick_lane,
                     CurvePickLane::Boundaries,
                     "Pick boundaries",
                 )
-                .on_hover_text(
+                .on_hover_text(crate::localization::text(
                     "Click a boundary curve; Shift-click adds or removes individual boundaries",
-                );
+                ));
             });
         });
         ui.small(match self.pick_lane {
@@ -686,13 +698,13 @@ impl Panel {
                     let supported = target_supported(tool, &curve.kind);
                     ui.add_enabled_ui(supported, |ui| {
                         if ui.selectable_value(&mut self.target, Some(curve.id), curve_label_at(index, &curve.kind))
-                            .on_disabled_hover_text("A closed circle has no endpoint to extend").clicked() { ui.close(); }
+                            .on_disabled_hover_text(crate::localization::text("A closed circle has no endpoint to extend")).clicked() { ui.close(); }
                     });
                 }
             })
             .response
             .on_hover_text(
-                "Trim supports lines, arcs, circles and splines. Extend supports open lines, arcs and splines. Preview checks exact intersections",
+                crate::localization::text("Trim supports lines, arcs, circles and splines. Extend supports open lines, arcs and splines. Preview checks exact intersections"),
             );
         if prior != self.target
             && let Some(target) = self.target
@@ -707,13 +719,13 @@ impl Panel {
             if prior_pick != self.pick_mm {
                 self.clear_viewport_pick();
             }
-            ui.small("Enter a point on the solved curve, or pick its span in the viewer. Preview checks the exact projection of a viewer pick.");
+            ui.small(crate::localization::text("Enter a point on the solved curve, or pick its span in the viewer. Preview checks the exact projection of a viewer pick."));
             if self
                 .target
                 .and_then(|id| source.sketch.curves.iter().find(|curve| curve.id == id))
                 .is_some_and(|curve| matches!(curve.kind, CurveKind::Circle { .. }))
             {
-                ui.small("A circle needs two distinct intersection contacts. Preview reports missing or ambiguous contacts.");
+                ui.small(crate::localization::text("A circle needs two distinct intersection contacts. Preview reports missing or ambiguous contacts."));
             }
         } else {
             egui::ComboBox::from_id_salt("extend-endpoint")
@@ -723,13 +735,21 @@ impl Panel {
                 })
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_value(&mut self.endpoint, Endpoint::Start, "Start endpoint")
+                        .selectable_value(
+                            &mut self.endpoint,
+                            Endpoint::Start,
+                            crate::localization::text("Start endpoint"),
+                        )
                         .clicked()
                     {
                         ui.close();
                     }
                     if ui
-                        .selectable_value(&mut self.endpoint, Endpoint::End, "End endpoint")
+                        .selectable_value(
+                            &mut self.endpoint,
+                            Endpoint::End,
+                            crate::localization::text("End endpoint"),
+                        )
                         .clicked()
                     {
                         ui.close();
@@ -737,10 +757,12 @@ impl Panel {
                 });
         }
         ui.horizontal(|ui| {
-            ui.label("Boundary curves");
+            ui.label(crate::localization::text("Boundary curves"));
             if ui
-                .small_button("Clear")
-                .on_hover_text("Remove all boundary choices from this source-neutral form")
+                .small_button(crate::localization::text("Clear"))
+                .on_hover_text(crate::localization::text(
+                    "Remove all boundary choices from this source-neutral form",
+                ))
                 .clicked()
             {
                 self.boundaries.clear();
@@ -762,7 +784,9 @@ impl Panel {
                     let mut checked = self.boundaries.contains(&curve.id);
                     if ui
                         .checkbox(&mut checked, curve_label_at(source_index, &curve.kind))
-                        .on_hover_text("Use this exact line, arc, circle or spline as a boundary")
+                        .on_hover_text(crate::localization::text(
+                            "Use this exact line, arc, circle or spline as a boundary",
+                        ))
                         .changed()
                     {
                         if checked {
@@ -787,7 +811,7 @@ impl Panel {
             if prior_length != self.max_length_mm {
                 self.clear_extension_contacts();
             }
-            ui.small("Keeps the original spline segment exactly and adds a straight continuation along its geometric endpoint tangent. Maximum: 1000000 mm.");
+            ui.small(crate::localization::text("Keeps the original spline segment exactly and adds a straight continuation along its geometric endpoint tangent. Maximum: 1000000 mm."));
             if let Some((_, contacts)) = &self.extension_contacts {
                 if contacts.is_empty() {
                     ui.colored_label(
@@ -795,25 +819,29 @@ impl Panel {
                         "No exact boundary contact within this distance.",
                     );
                 } else {
-                    ui.label(format!("{} exact boundary contact(s)", contacts.len()));
+                    ui.label(crate::localization::localized_format!(
+                        "{} exact boundary contact(s)",
+                        "{} exakte Randkontakte",
+                        contacts.len()
+                    ));
                     if contacts.len() > 1 {
                         egui::ComboBox::from_id_salt("spline-extension-contact")
                             .selected_text(self.extension_contact.map(|i| format!("Contact {}", i + 1)).unwrap_or_else(|| "Choose exact contact".into()))
                             .show_ui(ui, |ui| {
                                 for (index, contact) in contacts.iter().enumerate() {
-                                    if ui.selectable_value(&mut self.extension_contact, Some(index), format!("Contact {} · X {:.6} / Y {:.6} mm", index + 1, contact.point_mm[0], contact.point_mm[1])).on_hover_text("Select this exact boundary contact, then Preview to check the resulting spline and constraints").clicked() {
+                                    if ui.selectable_value(&mut self.extension_contact, Some(index), format!("Contact {} · X {:.6} / Y {:.6} mm", index + 1, contact.point_mm[0], contact.point_mm[1])).on_hover_text(crate::localization::text("Select this exact boundary contact, then Preview to check the resulting spline and constraints")).clicked() {
                                         self.error = None;
                                         ui.close();
                                     }
                                 }
-                            }).response.on_hover_text("Multiple contacts require an explicit choice; no nearest contact is chosen for you");
+                            }).response.on_hover_text(crate::localization::text("Multiple contacts require an explicit choice; no nearest contact is chosen for you"));
                     }
-                    ui.small(
+                    ui.small(crate::localization::text(
                         "Preview checks the chosen endpoint and affected constraints before Apply.",
-                    );
+                    ));
                 }
             } else {
-                ui.small("Preview finds exact contacts. If there is more than one, choose a contact and Preview again.");
+                ui.small(crate::localization::text("Preview finds exact contacts. If there is more than one, choose a contact and Preview again."));
             }
         }
         ui.small(if tool == OperationTool::Trim { "Trim a picked span against exact line, arc, circle or spline boundaries." } else { "Extend an open curve endpoint to an exact boundary. Missing, tangent or ambiguous contacts keep the source unchanged." });

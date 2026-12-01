@@ -186,17 +186,30 @@ impl FlangeRow {
     /// One line describing the flange, for rows that are not expanded.
     fn summary(&self) -> String {
         let text = |f: &DimensionField| f.text.trim().to_owned();
-        let side = if self.down { "down" } else { "up" };
+        let side = crate::localization::text(if self.down { "down" } else { "up" });
         let shape = match self.kind {
-            RowKind::Bend => format!("Bend {}° {side}", text(&self.angle)),
-            RowKind::Hem => format!("Hem {side} · gap {} mm", text(&self.gap)),
-            RowKind::Jog => format!(
+            RowKind::Bend => crate::localization::localized_format!(
+                "Bend {}° {side}",
+                "Biegung {}° {side}",
+                text(&self.angle)
+            ),
+            RowKind::Hem => crate::localization::localized_format!(
+                "Hem {side} · gap {} mm",
+                "Saum {side} · Spalt {} mm",
+                text(&self.gap)
+            ),
+            RowKind::Jog => crate::localization::localized_format!(
                 "Jog {}° {side} · offset {} mm",
+                "Kröpfung {}° {side} · Versatz {} mm",
                 text(&self.angle),
                 text(&self.offset)
             ),
         };
-        format!("{shape} · leg {} mm", text(&self.length))
+        crate::localization::localized_format!(
+            "{shape} · leg {} mm",
+            "{shape} · Schenkel {} mm",
+            text(&self.length)
+        )
     }
     fn show_fields(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
@@ -206,41 +219,55 @@ impl FlangeRow {
                 (RowKind::Hem, "Hem"),
                 (RowKind::Jog, "Jog"),
             ] {
-                changed |= ui.radio_value(&mut self.kind, kind, text).changed();
+                changed |= ui
+                    .radio_value(&mut self.kind, kind, crate::localization::text(text))
+                    .changed();
             }
-            changed |= ui.checkbox(&mut self.down, "Down").changed();
+            changed |= ui
+                .checkbox(&mut self.down, crate::localization::text("Down"))
+                .changed();
         });
         match self.kind {
             RowKind::Bend => {
-                changed |= self
-                    .angle
-                    .show(ui, "Angle", "Bend angle, above 0° and at most 180°");
+                changed |= self.angle.show(
+                    ui,
+                    crate::localization::text("Angle"),
+                    crate::localization::text("Bend angle, above 0° and at most 180°"),
+                );
             }
             RowKind::Hem => {
                 changed |= self.gap.show(
                     ui,
-                    "Hem gap",
-                    "Gap between the folded leg and the base face",
+                    crate::localization::text("Hem gap"),
+                    crate::localization::text("Gap between the folded leg and the base face"),
                 );
             }
             RowKind::Jog => {
-                changed |= self
-                    .angle
-                    .show(ui, "Jog angle", "Angle of both jog bends, at most 90°");
+                changed |= self.angle.show(
+                    ui,
+                    crate::localization::text("Jog angle"),
+                    crate::localization::text("Angle of both jog bends, at most 90°"),
+                );
                 changed |= self.offset.show(
                     ui,
-                    "Jog offset",
-                    "Distance between the base face and the leg's matching face",
+                    crate::localization::text("Jog offset"),
+                    crate::localization::text(
+                        "Distance between the base face and the leg's matching face",
+                    ),
                 );
             }
         }
-        changed |= self
-            .length
-            .show(ui, "Leg length", "Straight leg beyond the last bend");
+        changed |= self.length.show(
+            ui,
+            crate::localization::text("Leg length"),
+            crate::localization::text("Straight leg beyond the last bend"),
+        );
         changed |= self.inset.show(
             ui,
-            "Corner inset",
-            "Gap at both ends of the edge, so flanges on neighboring edges do not touch",
+            crate::localization::text("Corner inset"),
+            crate::localization::text(
+                "Gap at both ends of the edge, so flanges on neighboring edges do not touch",
+            ),
         );
         changed
     }
@@ -562,17 +589,19 @@ impl SheetPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         let mut changed = false;
-        ui.strong(self.label());
+        ui.strong(crate::localization::text(self.label()));
         if self.flange_edit.is_some() {
             ui.small(&self.name);
-            ui.small("Choose an open base edge in the viewport or in the diagram below.");
+            ui.small(crate::localization::text(
+                "Choose an open base edge in the viewport or in the diagram below.",
+            ));
         } else {
             ui.small(
                 "A flat sheet-metal Part from sheet stock. The base face is stationary; thickness \
                  comes from the stock, and the inside radius and K-factor come from the stock \
                  unless you override them.",
             );
-            ui.label("Name");
+            ui.label(crate::localization::text("Name"));
             changed |= ui
                 .add_enabled(
                     self.existing.is_none(),
@@ -580,14 +609,17 @@ impl SheetPanel {
                 )
                 .changed();
             let stocks = sheet_stocks(document);
-            ui.label("Metal sheet stock");
+            ui.label(crate::localization::text("Metal sheet stock"));
             let describe = |s: &(EntityId, String, f64, f64, f64)| {
                 format!("{} · {} mm · r {} · K {}", s.1, s.2, s.3, s.4)
             };
             let selected = self
                 .stock
                 .and_then(|v| stocks.iter().find(|s| s.0 == v))
-                .map_or("Choose metal sheet stock".into(), describe);
+                .map_or_else(
+                    || crate::localization::text("Choose metal sheet stock").into(),
+                    describe,
+                );
             let create = controls::inspector_combo(ui, "sheet-stock")
                 .selected_text(selected)
                 .show_ui(ui, |ui| {
@@ -596,7 +628,8 @@ impl SheetPanel {
                             .selectable_value(&mut self.stock, Some(s.0), describe(s))
                             .changed();
                     }
-                    ui.button(ToolStock::Sheet.label()).clicked()
+                    ui.button(crate::localization::text(ToolStock::Sheet.label()))
+                        .clicked()
                 })
                 .inner
                 .unwrap_or(false);
@@ -607,7 +640,7 @@ impl SheetPanel {
             changed |= self.show_base(ui, document);
             ui.separator();
         }
-        ui.strong("Flanges");
+        ui.strong(crate::localization::text("Flanges"));
         if self.rows.is_some() {
             if self.flange_edit.is_none() {
                 ui.small(
@@ -625,7 +658,10 @@ impl SheetPanel {
             if let Some(rows) = &mut self.rows {
                 for (edge, (row, label)) in rows.iter_mut().zip(edges::EDGE_TEXT).enumerate() {
                     if occupied[edge] {
-                        ui.small(format!("{label} · existing flange"));
+                        ui.small(crate::localization::localized_format!(
+                            "{label} · existing flange",
+                            "{label} · vorhandene Lasche"
+                        ));
                         continue;
                     }
                     ui.horizontal(|ui| {
@@ -635,7 +671,9 @@ impl SheetPanel {
                         }
                         if ui
                             .selectable_label(selected == Some(edge), label)
-                            .on_hover_text("Show this flange's values and dimensions")
+                            .on_hover_text(crate::localization::text(
+                                "Show this flange's values and dimensions",
+                            ))
                             .clicked()
                         {
                             select = Some(edge);
@@ -661,8 +699,9 @@ impl SheetPanel {
                     .selected
                     .and_then(|e| review.guides.iter().find(|g| g.edge == e))
                 {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "Edge {} as built: {} · {} · t {} mm",
+                        "Kante {} im Modell: {} · {} · t {} mm",
                         g.edge + 1,
                         edges::bend_text(g),
                         edges::leg_text(g),
@@ -670,18 +709,23 @@ impl SheetPanel {
                     ));
                 }
                 for issue in &review.issues {
-                    ui.colored_label(egui::Color32::LIGHT_RED, &issue.message);
+                    ui.colored_label(
+                        egui::Color32::LIGHT_RED,
+                        crate::localization::feedback(&issue.message),
+                    );
                 }
             }
         } else {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "{} flange(s) are kept as they are; edit them through MCP set_sheet_forming.",
+                "Unveränderte Laschen: {}. Bearbeitung über MCP set_sheet_forming.",
                 self.kept_forming.0.len()
             ));
         }
         if !self.kept_forming.1.is_empty() {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "{} cutout(s) are kept as they are.",
+                "Beibehaltene Ausschnitte: {}.",
                 self.kept_forming.1.len()
             ));
         }
@@ -691,11 +735,17 @@ impl SheetPanel {
         if let Err(error) = &validation
             && !self.waiting_for_edge()
         {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

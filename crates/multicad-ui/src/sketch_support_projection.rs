@@ -611,11 +611,15 @@ impl SketchEditor {
                 // hand it back to place the refused point again.
                 if tool.is_some() && self.tool == tool && session.revision() == revision {
                     self.restore_drawing_progress(progress);
-                    self.message = format!(
-                        "{error}; nothing was placed · place the point again or press Escape"
+                    self.message = crate::localization::localized_format!(
+                        "{error}; nothing was placed · place the point again or press Escape",
+                        "{error} · Es wurde nichts platziert · Punkt erneut setzen oder Escape drücken"
                     );
                 } else {
-                    self.message = format!("{error}; nothing was placed");
+                    self.message = crate::localization::localized_format!(
+                        "{error}; nothing was placed",
+                        "{error} · Es wurde nichts platziert"
+                    );
                 }
             }
         }

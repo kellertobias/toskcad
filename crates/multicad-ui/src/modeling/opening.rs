@@ -1023,14 +1023,14 @@ impl OpeningPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(self.kind.title());
+        ui.strong(crate::localization::text(self.kind.title()));
         if self.kind == RoomOpening::Cutout
             && self.editing.is_none()
             && ui
-                .button("Use multiple boxes")
-                .on_hover_text(
+                .button(crate::localization::text("Use multiple boxes"))
+                .on_hover_text(crate::localization::text(
                     "Compose one cutout from editable boxes with explicit wall/slab receivers",
-                )
+                ))
                 .clicked()
         {
             return Some(ModelEvent::CompoundCutout);
@@ -1051,7 +1051,7 @@ impl OpeningPanel {
                 "No wall yet. Draw one with Room → Wall first.",
             );
         }
-        ui.label("Wall");
+        ui.label(crate::localization::text("Wall"));
         let selected = self
             .wall
             .and_then(|id| walls.iter().find(|(w, _)| *w == id).map(|(_, n)| n.clone()))
@@ -1128,12 +1128,18 @@ impl OpeningPanel {
                         .find(|(e, _)| *e == id)
                         .map(|(_, l)| l.clone())
                 })
-                .unwrap_or_else(|| format!("New {}", self.kind.noun()));
+                .unwrap_or_else(|| {
+                    crate::localization::feedback(format!("New {}", self.kind.noun()))
+                });
             let mut pick = self.editing;
             controls::inspector_combo(ui, "opening-existing")
                 .selected_text(current)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut pick, None, format!("New {}", self.kind.noun()));
+                    ui.selectable_value(
+                        &mut pick,
+                        None,
+                        crate::localization::feedback(format!("New {}", self.kind.noun())),
+                    );
                     for (id, label) in &existing {
                         ui.selectable_value(&mut pick, Some(*id), label);
                     }
@@ -1176,7 +1182,7 @@ impl OpeningPanel {
                 .cloned()
                 .collect();
             if !hosts.is_empty() {
-                ui.label("Move to wall");
+                ui.label(crate::localization::text("Move to wall"));
                 let current = self
                     .rehost
                     .and_then(|id| hosts.iter().find(|(w, _)| *w == id).map(|(_, n)| n.clone()))
@@ -1185,14 +1191,14 @@ impl OpeningPanel {
                 controls::inspector_combo(ui, "opening-rehost")
                     .selected_text(current)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut pick, None, "Keep in this wall");
+                        ui.selectable_value(&mut pick, None, crate::localization::text("Keep in this wall"));
                         for (id, name) in &hosts {
                             ui.selectable_value(&mut pick, Some(*id), name);
                         }
                     })
                     .response
                     .on_hover_text(
-                        "Apply moves this opening, with its identity and type, to the chosen wall on the same level",
+                        crate::localization::text("Apply moves this opening, with its identity and type, to the chosen wall on the same level"),
                     );
                 if pick != self.rehost {
                     if let Err(error) = self.set_rehost(document, pick) {
@@ -1242,27 +1248,44 @@ impl OpeningPanel {
                 .changed();
             changed |= self.offset.show(
                 ui,
-                "Offset along segment",
-                "From the segment start point to the opening's start side",
+                crate::localization::text("Offset along segment"),
+                crate::localization::text(
+                    "From the segment start point to the opening's start side",
+                ),
             );
             match self.kind {
                 RoomOpening::Cutout => {
-                    changed |= self.width.show(ui, "Width", "Cutout width along the wall");
+                    changed |= self.width.show(
+                        ui,
+                        crate::localization::text("Width"),
+                        crate::localization::text("Cutout width along the wall"),
+                    );
                     changed |= ui
-                        .checkbox(&mut self.through, "Through the full wall thickness")
+                        .checkbox(
+                            &mut self.through,
+                            crate::localization::text("Through the full wall thickness"),
+                        )
                         .changed();
                     if !self.through {
                         changed |= self.depth.show(
                             ui,
-                            "Chase depth",
-                            "Depth into the wall from the chosen face",
+                            crate::localization::text("Chase depth"),
+                            crate::localization::text("Depth into the wall from the chosen face"),
                         );
                         ui.horizontal(|ui| {
                             changed |= ui
-                                .radio_value(&mut self.face, WallFace::Left, "Left face")
+                                .radio_value(
+                                    &mut self.face,
+                                    WallFace::Left,
+                                    crate::localization::text("Left face"),
+                                )
                                 .changed();
                             changed |= ui
-                                .radio_value(&mut self.face, WallFace::Right, "Right face")
+                                .radio_value(
+                                    &mut self.face,
+                                    WallFace::Right,
+                                    crate::localization::text("Right face"),
+                                )
                                 .changed();
                         });
                     }
@@ -1283,7 +1306,10 @@ impl OpeningPanel {
                 ui.colored_label(egui::Color32::from_rgb(120, 200, 140), note);
             }
             Some(Err(problem)) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, problem);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(problem),
+                );
             }
             None => {}
         }
@@ -1291,7 +1317,10 @@ impl OpeningPanel {
         let valid = matches!(self.diagnostic, Some((_, Ok(_))));
         let action = form::actions(ui, valid && enabled, changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);
@@ -1338,10 +1367,17 @@ impl OpeningPanel {
     /// What the cutout cuts, and the level range for slabs.
     fn show_cut_targets(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = false;
-        ui.label("Cuts");
+        ui.label(crate::localization::text("Cuts"));
         ui.horizontal(|ui| {
-            changed |= ui.checkbox(&mut self.cut_wall, "Wall").changed();
-            changed |= ui.checkbox(&mut self.cut_slabs, "Floor slabs").changed();
+            changed |= ui
+                .checkbox(&mut self.cut_wall, crate::localization::text("Wall"))
+                .changed();
+            changed |= ui
+                .checkbox(
+                    &mut self.cut_slabs,
+                    crate::localization::text("Floor slabs"),
+                )
+                .changed();
         });
         if !self.cut_slabs {
             return changed;
@@ -1361,7 +1397,7 @@ impl OpeningPanel {
                 .unwrap_or_else(|| none.into())
         };
         ui.horizontal(|ui| {
-            ui.label("From level");
+            ui.label(crate::localization::text("From level"));
             controls::inspector_combo(ui, "cutout-from-level")
                 .selected_text(name(self.from_level, "Choose a level"))
                 .show_ui(ui, |ui| {
@@ -1373,12 +1409,16 @@ impl OpeningPanel {
                 });
         });
         ui.horizontal(|ui| {
-            ui.label("To level");
+            ui.label(crate::localization::text("To level"));
             controls::inspector_combo(ui, "cutout-to-level")
                 .selected_text(name(self.to_level, "Same level"))
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut self.to_level, None, "Same level")
+                        .selectable_value(
+                            &mut self.to_level,
+                            None,
+                            crate::localization::text("Same level"),
+                        )
                         .changed();
                     for (id, n) in &levels {
                         changed |= ui
@@ -1397,26 +1437,45 @@ impl OpeningPanel {
     /// The plan rectangle of a slab-only cutout.
     fn show_plan_rectangle(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.small("Click a floor slab in the viewport to center the cutout there, or enter it.");
+        ui.small(crate::localization::text(
+            "Click a floor slab in the viewport to center the cutout there, or enter it.",
+        ));
         let [x, y] = &mut self.plan_center;
-        changed |= x.show(ui, "Center X", "World X of the cutout center");
-        changed |= y.show(ui, "Center Y", "World Y of the cutout center");
-        changed |= self
-            .width
-            .show(ui, "Width", "Size along the rotated X direction");
-        changed |= self
-            .plan_depth
-            .show(ui, "Depth", "Size along the rotated Y direction");
-        changed |= crate::numeric_field::NumericField::new("Rotation", "deg")
-            .id(ui.make_persistent_id("opening-plan-rotation"))
-            .value(ui, &mut self.plan_rotation_deg, -360.0..=360.0)
-            .input
-            .changed();
+        changed |= x.show(
+            ui,
+            crate::localization::text("Center X"),
+            crate::localization::text("World X of the cutout center"),
+        );
+        changed |= y.show(
+            ui,
+            crate::localization::text("Center Y"),
+            crate::localization::text("World Y of the cutout center"),
+        );
+        changed |= self.width.show(
+            ui,
+            crate::localization::text("Width"),
+            crate::localization::text("Size along the rotated X direction"),
+        );
+        changed |= self.plan_depth.show(
+            ui,
+            crate::localization::text("Depth"),
+            crate::localization::text("Size along the rotated Y direction"),
+        );
+        changed |=
+            crate::numeric_field::NumericField::new(crate::localization::text("Rotation"), "deg")
+                .id(ui.make_persistent_id("opening-plan-rotation"))
+                .value(ui, &mut self.plan_rotation_deg, -360.0..=360.0)
+                .input
+                .changed();
         changed
     }
     fn show_type(&mut self, ui: &mut egui::Ui, document: &Document, kind: RoomOpening) -> bool {
         let mut changed = false;
-        ui.label(format!("{} type", kind.title()));
+        ui.label(crate::localization::localized_format!(
+            "{} type",
+            "Typ: {}",
+            crate::localization::text(kind.title())
+        ));
         let types: Vec<_> = model::opening_types(document)
             .filter(|e| {
                 model::read_opening_type(document, e.id).is_ok_and(|t| kind.matches(&t.kind))
@@ -1437,7 +1496,11 @@ impl OpeningPanel {
                         .changed();
                 }
                 changed |= ui
-                    .selectable_value(&mut self.opening_type, None, "New type…")
+                    .selectable_value(
+                        &mut self.opening_type,
+                        None,
+                        crate::localization::text("New type…"),
+                    )
                     .changed();
             });
         if self.opening_type != previous_type {
@@ -1447,15 +1510,32 @@ impl OpeningPanel {
             let current = self.door_orientation(document);
             let mut orientation = current;
             ui.horizontal(|ui| {
-                ui.label("Hinge");
-                ui.radio_value(&mut orientation.hinge, Hinge::Start, "Start jamb");
-                ui.radio_value(&mut orientation.hinge, Hinge::End, "End jamb");
+                ui.label(crate::localization::text("Hinge"));
+                ui.radio_value(
+                    &mut orientation.hinge,
+                    Hinge::Start,
+                    crate::localization::text("Start jamb"),
+                );
+                ui.radio_value(
+                    &mut orientation.hinge,
+                    Hinge::End,
+                    crate::localization::text("End jamb"),
+                );
             });
             ui.horizontal(|ui| {
-                ui.label("Swing")
-                    .on_hover_text("Viewed along the wall from start to end");
-                ui.radio_value(&mut orientation.swing, Swing::Left, "Left side");
-                ui.radio_value(&mut orientation.swing, Swing::Right, "Right side");
+                ui.label(crate::localization::text("Swing")).on_hover_text(
+                    crate::localization::text("Viewed along the wall from start to end"),
+                );
+                ui.radio_value(
+                    &mut orientation.swing,
+                    Swing::Left,
+                    crate::localization::text("Left side"),
+                );
+                ui.radio_value(
+                    &mut orientation.swing,
+                    Swing::Right,
+                    crate::localization::text("Right side"),
+                );
             });
             if orientation != current {
                 self.door_orientation = Some(orientation);
@@ -1466,25 +1546,33 @@ impl OpeningPanel {
             .opening_type
             .and_then(|t| model::read_opening_type(document, t).ok())
         {
-            ui.small(format!(
-                "Type: {} wide · {} high · sill {}. A type edit updates every opening that does not override it.",
+            ui.small(crate::localization::localized_format!("Type: {} wide · {} high · sill {}. A type edit updates every opening that does not override it.", "Typ: {} breit · {} hoch · Brüstung {}. Änderungen am Typ wirken auf alle Öffnungen ohne eigene Einstellungen.",
                 text(&t.width),
                 text(&t.height),
                 text(&t.sill)
             ));
             changed |= ui
-                .checkbox(&mut self.sized, "Override size for this opening")
+                .checkbox(
+                    &mut self.sized,
+                    crate::localization::text("Override size for this opening"),
+                )
                 .changed();
         }
         if self.opening_type.is_none() || self.sized {
-            changed |= self.width.show(ui, "Width", "Opening width along the wall");
-            changed |= self
-                .height
-                .show(ui, "Height", "Opening height above its sill");
+            changed |= self.width.show(
+                ui,
+                crate::localization::text("Width"),
+                crate::localization::text("Opening width along the wall"),
+            );
+            changed |= self.height.show(
+                ui,
+                crate::localization::text("Height"),
+                crate::localization::text("Opening height above its sill"),
+            );
             changed |= self.sill.show(
                 ui,
-                "Sill",
-                "Height of the opening bottom above the wall base",
+                crate::localization::text("Sill"),
+                crate::localization::text("Height of the opening bottom above the wall base"),
             );
         }
         changed

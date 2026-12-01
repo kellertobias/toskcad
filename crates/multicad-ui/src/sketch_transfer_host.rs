@@ -181,7 +181,10 @@ impl SketchEditor {
             TransferOutcome::Applied { selected, label } => {
                 self.tree_selection = selected.into_iter().collect();
                 self.selected = None;
-                self.message = format!("{label} applied · one undoable source edit");
+                self.message = crate::localization::localized_format!(
+                    "{label} applied · one undoable source edit",
+                    "{label} übernommen · ein rückgängig machbarer Bearbeitungsschritt"
+                );
             }
             TransferOutcome::Cancelled => {
                 self.message = "Transfer tool closed · document unchanged".into()

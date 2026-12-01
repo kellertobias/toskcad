@@ -255,10 +255,10 @@ impl ConnectionPanel {
         controls::inspector_layout(ui);
         let document = session.document();
         let mut changed = false;
-        ui.strong(self.label());
+        ui.strong(crate::localization::text(self.label()));
         let is_batten = self.battens.is_some();
         if !is_batten {
-            ui.small("Cuts both member ends from their actual geometry. The members stay separate Parts, and the cuts follow later path edits.");
+            ui.small(crate::localization::text("Cuts both member ends from their actual geometry. The members stay separate Parts, and the cuts follow later path edits."));
         }
         let existing = if is_batten {
             Vec::new()
@@ -281,7 +281,7 @@ impl ConnectionPanel {
                 changed = true;
             }
         }
-        ui.label("Name");
+        ui.label(crate::localization::text("Name"));
         changed |= ui
             .add_enabled(
                 self.existing.is_none(),
@@ -291,7 +291,9 @@ impl ConnectionPanel {
         if !is_batten {
             ui.horizontal(|ui| {
                 for (kind, label) in STYLES {
-                    changed |= ui.radio_value(&mut self.kind, kind, label).changed();
+                    changed |= ui
+                        .radio_value(&mut self.kind, kind, crate::localization::text(label))
+                        .changed();
                 }
             });
         }
@@ -339,8 +341,14 @@ impl ConnectionPanel {
                 }
             } else {
                 let names: Vec<_> = parts.iter().map(|(_, name)| name.as_str()).collect();
-                ui.small(format!("Selected battens · {}", names.join(", ")));
-                ui.small("Choose two of the selected battens for this joint.");
+                ui.small(crate::localization::localized_format!(
+                    "Selected battens · {}",
+                    "Gewählte Latten · {}",
+                    names.join(", ")
+                ));
+                ui.small(crate::localization::text(
+                    "Choose two of the selected battens for this joint.",
+                ));
                 for (slot, (role, id)) in [(first, "batten-a"), (second, "batten-b")]
                     .into_iter()
                     .enumerate()
@@ -351,7 +359,11 @@ impl ConnectionPanel {
                     changed |= combo(ui, id, "Choose a batten", &choices, &mut self.members[slot]);
                 }
             }
-            if self.batten_pair().is_some() && ui.button("Swap battens").clicked() {
+            if self.batten_pair().is_some()
+                && ui
+                    .button(crate::localization::text("Swap battens"))
+                    .clicked()
+            {
                 self.members.swap(0, 1);
                 changed = true;
             }
@@ -374,15 +386,17 @@ impl ConnectionPanel {
         }
         changed |= self.gap.show(
             ui,
-            "Gap",
-            "Clearance between the cut end and the face it meets; a miter gap is shared",
+            crate::localization::text("Gap"),
+            crate::localization::text(
+                "Clearance between the cut end and the face it meets; a miter gap is shared",
+            ),
         );
         let mut style_error = None;
         if is_batten {
             let geometry = self
                 .batten_pair()
                 .map(|members| self.batten_geometry(session, members));
-            ui.label("Joint type");
+            ui.label(crate::localization::text("Joint type"));
             ui.horizontal_wrapped(|ui| {
                 for (kind, label) in STYLES.into_iter().filter(|(kind, _)| {
                     !matches!(kind, ConnectionKind::Notch | ConnectionKind::TabSlot)
@@ -406,7 +420,7 @@ impl ConnectionPanel {
                         changed = true;
                     }
                     if let Some(error) = &error {
-                        response.on_disabled_hover_text(error);
+                        response.on_disabled_hover_text(crate::localization::feedback(error));
                     }
                     if self.kind == kind {
                         style_error = error;
@@ -423,11 +437,17 @@ impl ConnectionPanel {
             .request(document, enabled)
             .and_then(|request| style_error.map_or(Ok(request), Err));
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

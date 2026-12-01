@@ -50,8 +50,9 @@ impl Application {
         self.file_path.clear();
         self.picker_started = false;
         self.replacement = None;
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "Choose a {} file",
+            "Eine {}-Datei auswählen",
             match kind {
                 SourceKind::Step => "STEP (.step, .stp)",
                 SourceKind::Kicad => "KiCad board (.kicad_pcb)",
@@ -77,7 +78,11 @@ impl Application {
             .sketch
             .begin_mechanical_import(backend, kind, path, target)?;
         self.mode = Mode::Model;
-        self.message = format!("Reading the {} file…", kind.label());
+        self.message = crate::localization::localized_format!(
+            "Reading the {} file…",
+            "{}-Datei wird gelesen…",
+            kind.label()
+        );
         self.message_error = false;
         Ok(())
     }

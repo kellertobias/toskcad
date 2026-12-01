@@ -21,7 +21,10 @@ impl Application {
             label.push('…');
         }
         if count > 1 {
-            label.push_str(&format!("  ·  {count} open"));
+            label.push_str(&crate::localization::localized_format!(
+                "  ·  {count} open",
+                "  ·  {count} offen"
+            ));
         }
         if self.current().dirty() {
             label.push_str("  •");
@@ -42,12 +45,15 @@ impl Application {
             );
         }
         let switcher = button.response;
-        let accessible = format!("Switch project. Active project {title}. {count} open");
+        let accessible = crate::localization::localized_format!(
+            "Switch project. Active project {title}. {count} open",
+            "Projekt wechseln. Aktives Projekt: {title}. Geöffnete Projekte: {count}"
+        );
         switcher
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &accessible));
         let mut chosen = None;
         egui::Popup::menu(&switcher).show(|ui| {
-            ui.strong("Open projects");
+            ui.strong(crate::localization::text("Open projects"));
             egui::ScrollArea::vertical()
                 .max_height(280.)
                 .show(ui, |ui| {
@@ -252,7 +258,9 @@ impl Application {
                     can_start,
                     ui.visuals().selection.bg_fill,
                 )
-                .on_disabled_hover_text("Finish editing the project details first")
+                .on_disabled_hover_text(crate::localization::text(
+                    "Finish editing the project details first",
+                ))
                 .clicked()
                 {
                     action = Some(command);
@@ -278,14 +286,14 @@ impl Application {
                         contents_section(ui, title, |ui| {
                             let command = Command::Mode(mode);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add_enabled(self.enabled(command), egui::Button::new(format!("Open {title}")).small()).clicked() {
+                                if ui.add_enabled(self.enabled(command), egui::Button::new(crate::localization::localized_format!("Open {title}", "{title} öffnen")).small()).clicked() {
                                     action = Some(command);
                                 }
                             });
                         });
                         match mode {
                             Mode::Model if parts + assemblies + instances + sketches == 0 => {
-                                ui.label("No model geometry or sketches yet.");
+                                ui.label(crate::localization::text("No model geometry or sketches yet."));
                             }
                             Mode::Model => {
                                 ui.horizontal_wrapped(|ui| {
@@ -320,7 +328,7 @@ impl Application {
                             Mode::Drawings => {
                                 let mut books = multicad_core::drawings::books(doc).filter_map(|id| doc.get(id)).peekable();
                                 if books.peek().is_none() {
-                                    ui.weak("No drawings yet.");
+                                    ui.weak(crate::localization::text("No drawings yet."));
                                 }
                                 for book in books {
                                     contents_row(ui, &book.name, |ui| {
@@ -335,7 +343,7 @@ impl Application {
                                                         }
                                                     });
                                             }
-                                            Err(error) => { ui.colored_label(Color32::LIGHT_RED, error.to_string()); }
+                                            Err(error) => { ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error.to_string())); }
                                         }
                                     });
                                 }

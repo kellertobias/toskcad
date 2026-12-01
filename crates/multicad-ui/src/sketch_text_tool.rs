@@ -45,8 +45,9 @@ impl SketchEditor {
     fn open_text(&mut self, text: &SketchText) {
         self.text_tool.editing = Some(text.id);
         self.text_tool.draft = text.style.clone();
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "Text \"{}\" selected · edit it in the Inspector · Apply text commits",
+            "Text „{}“ ausgewählt · Im Inspektor bearbeiten · „Text übernehmen“ speichert die Änderung",
             text.style.text.replace('\n', " ⏎ ")
         );
     }
@@ -75,15 +76,17 @@ impl SketchEditor {
     }
     pub(super) fn text_tool_ui(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         let draft = &mut self.text_tool.draft;
-        ui.label("Text");
+        ui.label(crate::localization::text("Text"));
         ui.add(
             egui::TextEdit::multiline(&mut draft.text)
                 .desired_rows(2)
                 .desired_width(180.),
         )
-        .on_hover_text("Printable ASCII or ÄÖÜäöüßéèàç°±µ · Enter starts a new line");
+        .on_hover_text(crate::localization::text(
+            "Printable ASCII or ÄÖÜäöüßéèàç°±µ · Enter starts a new line",
+        ));
         ui.horizontal(|ui| {
-            ui.label("Font");
+            ui.label(crate::localization::text("Font"));
             egui::ComboBox::from_id_salt("sketch-text-font")
                 .selected_text(draft.font.label())
                 .show_ui(ui, |ui| {
@@ -93,15 +96,15 @@ impl SketchEditor {
                 });
         })
         .response
-        .on_hover_text(
+        .on_hover_text(crate::localization::text(
             "Bundled vector outline fonts: Cantarell (proportional, OFL) or Hack (monospaced)",
-        );
-        crate::numeric_field::NumericField::new("Size", "mm")
+        ));
+        crate::numeric_field::NumericField::new(crate::localization::text("Size"), "mm")
             .id(ui.make_persistent_id("sketch-text-size"))
             .help("Cap height: the height of capital letters such as H")
             .value(ui, &mut draft.height_mm, 0.1..=10_000.0);
         ui.horizontal(|ui| {
-            ui.label("Anchor");
+            ui.label(crate::localization::text("Anchor"));
             egui::Grid::new("sketch-text-anchor")
                 .spacing([2., 2.])
                 .show(ui, |ui| {
@@ -116,24 +119,34 @@ impl SketchEditor {
             ui.small(draft.anchor.label());
         })
         .response
-        .on_hover_text("The point of the text block that sits at the anchor position");
+        .on_hover_text(crate::localization::text(
+            "The point of the text block that sits at the anchor position",
+        ));
         ui.horizontal(|ui| {
-            ui.label("Align");
+            ui.label(crate::localization::text("Align"));
             for (alignment, label) in [
                 (TextAlignment::Left, "Left"),
                 (TextAlignment::Center, "Center"),
                 (TextAlignment::Right, "Right"),
             ] {
-                ui.selectable_value(&mut draft.alignment, alignment, label);
+                ui.selectable_value(
+                    &mut draft.alignment,
+                    alignment,
+                    crate::localization::text(label),
+                );
             }
         })
         .response
-        .on_hover_text("Alignment of each line inside the text block");
-        crate::numeric_field::NumericField::new("Rotation", "deg")
+        .on_hover_text(crate::localization::text(
+            "Alignment of each line inside the text block",
+        ));
+        crate::numeric_field::NumericField::new(crate::localization::text("Rotation"), "deg")
             .id(ui.make_persistent_id("sketch-text-rotation"))
             .help("Counterclockwise about the anchor")
             .value(ui, &mut draft.rotation_deg, -360.0..=360.0);
-        ui.small("Outlines are exact closed profiles. A click places the anchor.");
+        ui.small(crate::localization::text(
+            "Outlines are exact closed profiles. A click places the anchor.",
+        ));
         if let Some(editing) = self.text_tool.editing {
             let draft = &mut self.text_tool.draft;
             for (axis, value) in ["Position X", "Position Y"]
@@ -145,9 +158,11 @@ impl SketchEditor {
                     .help("Anchor position in sketch coordinates")
                     .value(ui, value, f64::NEG_INFINITY..=f64::INFINITY);
             }
-            ui.small("Editing the selected text · click empty space to place another");
+            ui.small(crate::localization::text(
+                "Editing the selected text · click empty space to place another",
+            ));
             ui.horizontal(|ui| {
-                if ui.button("Apply text").clicked() {
+                if ui.button(crate::localization::text("Apply text")).clicked() {
                     let style = self.text_tool.draft.clone();
                     self.message = match self.apply_text(
                         session,
@@ -160,7 +175,10 @@ impl SketchEditor {
                         Err(error) => error,
                     };
                 }
-                if ui.button("Remove text").clicked() {
+                if ui
+                    .button(crate::localization::text("Remove text"))
+                    .clicked()
+                {
                     self.message =
                         match self.apply_text(session, TextOperation::Remove { text: editing }) {
                             Ok(_) => {
@@ -170,14 +188,16 @@ impl SketchEditor {
                             Err(error) => error,
                         };
                 }
-                if ui.button("New text").clicked() {
+                if ui.button(crate::localization::text("New text")).clicked() {
                     self.text_tool.editing = None;
                 }
             });
         }
         let texts = self.sketch_texts(session);
         if !texts.is_empty() {
-            ui.small("Placed texts · or click a letter in the view");
+            ui.small(crate::localization::text(
+                "Placed texts · or click a letter in the view",
+            ));
             for text in texts {
                 ui.horizontal(|ui| {
                     let selected = self.text_tool.editing == Some(text.id);
@@ -190,7 +210,9 @@ impl SketchEditor {
                                 text.style.height_mm
                             ),
                         )
-                        .on_hover_text("Edit this text in the fields above")
+                        .on_hover_text(crate::localization::text(
+                            "Edit this text in the fields above",
+                        ))
                         .clicked()
                     {
                         self.open_text(&text);

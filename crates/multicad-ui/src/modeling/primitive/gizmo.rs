@@ -638,7 +638,9 @@ impl ResizeGizmo {
                 ui.id().with("primitive-resize-tooltip"),
                 egui::Sense::hover(),
             )
-            .on_hover_text("Click to edit this corner · drag to resize");
+            .on_hover_text(crate::localization::text(
+                "Click to edit this corner · drag to resize",
+            ));
         }
 
         let input_owned = self.drag.is_some();

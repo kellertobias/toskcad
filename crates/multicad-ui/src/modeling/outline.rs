@@ -1064,10 +1064,10 @@ impl OutlineEditor {
         ui.horizontal_wrapped(|ui| match self.mode {
             Mode::Idle => {
                 if ui
-                    .button("Draw in viewport")
-                    .on_hover_text(
+                    .button(crate::localization::text("Draw in viewport"))
+                    .on_hover_text(crate::localization::text(
                         "Replace the path: click its first corner, then each further corner",
-                    )
+                    ))
                     .clicked()
                 {
                     self.start_drawing();
@@ -1076,10 +1076,14 @@ impl OutlineEditor {
                 if ui
                     .add_enabled(
                         !self.closed && !self.corners.is_empty(),
-                        egui::Button::new("Continue path"),
+                        egui::Button::new(crate::localization::text("Continue path")),
                     )
-                    .on_hover_text("Keep this path and click further corners after its last one")
-                    .on_disabled_hover_text("A closed path has no end to continue from")
+                    .on_hover_text(crate::localization::text(
+                        "Keep this path and click further corners after its last one",
+                    ))
+                    .on_disabled_hover_text(crate::localization::text(
+                        "A closed path has no end to continue from",
+                    ))
                     .clicked()
                 {
                     self.continue_drawing();
@@ -1088,59 +1092,78 @@ impl OutlineEditor {
             }
             Mode::Drawing => {
                 if ui
-                    .button("Finish")
-                    .on_hover_text("Enter · keep the clicked corners")
+                    .button(crate::localization::text("Finish"))
+                    .on_hover_text(crate::localization::text(
+                        "Enter · keep the clicked corners",
+                    ))
                     .clicked()
                 {
                     self.finish();
                     changed = true;
                 }
                 if ui
-                    .add_enabled(self.drawn > 0, egui::Button::new("Remove last corner"))
-                    .on_hover_text("Backspace")
+                    .add_enabled(
+                        self.drawn > 0,
+                        egui::Button::new(crate::localization::text("Remove last corner")),
+                    )
+                    .on_hover_text(crate::localization::text("Backspace"))
                     .clicked()
                 {
                     changed |= self.remove_last();
                 }
                 if ui
-                    .button("Cancel drawing")
-                    .on_hover_text("Esc · restore the path from before this drawing")
+                    .button(crate::localization::text("Cancel drawing"))
+                    .on_hover_text(crate::localization::text(
+                        "Esc · restore the path from before this drawing",
+                    ))
                     .clicked()
                 {
                     changed |= self.cancel();
                 }
             }
             Mode::Moving(i) => {
-                ui.label(format!("Moving corner {}", i + 1));
-                if ui.button("Cancel move").on_hover_text("Esc").clicked() {
+                ui.label(crate::localization::localized_format!(
+                    "Moving corner {}",
+                    "Bewegter Eckpunkt {}",
+                    i + 1
+                ));
+                if ui
+                    .button(crate::localization::text("Cancel move"))
+                    .on_hover_text(crate::localization::text("Esc"))
+                    .clicked()
+                {
                     changed |= self.cancel();
                 }
             }
         });
         match self.mode {
             Mode::Drawing if self.chain_drawing => {
-                ui.small(format!(
-                    "Click corners on {plane_label}, or type each segment's length beside it (3.5 m, 350cm; Tab for an exact angle) and press Enter. Each segment chains from the last; click the start corner to close the room. Enter, right-click or Esc ends the chain and keeps the placed segments; Backspace removes the last corner."
+                ui.small(crate::localization::localized_format!("Click corners on {plane_label}, or type each segment's length beside it (3.5 m, 350cm; Tab for an exact angle) and press Enter. Each segment chains from the last; click the start corner to close the room. Enter, right-click or Esc ends the chain and keeps the placed segments; Backspace removes the last corner.", "Eckpunkte auf {plane_label} anklicken oder die Länge jedes Segments daneben eingeben (3.5 m, 350cm, Tab für einen genauen Winkel) und Enter drücken. Jedes Segment setzt am Ende des vorigen an. Zum Schließen des Raums auf den ersten Eckpunkt klicken. Enter, Rechtsklick oder Esc beendet den Pfad und behält die gesetzten Segmente. Backspace entfernt den letzten Eckpunkt."
                 ));
             }
             Mode::Drawing => {
-                ui.small(format!(
-                    "Click corners on {plane_label}; the dashed segment follows the pointer until the next click. Click the first corner to close, Enter to finish an open path, Backspace to remove the last corner, Esc to cancel and keep the previous outline."
+                ui.small(crate::localization::localized_format!("Click corners on {plane_label}; the dashed segment follows the pointer until the next click. Click the first corner to close, Enter to finish an open path, Backspace to remove the last corner, Esc to cancel and keep the previous outline.", "Eckpunkte auf {plane_label} anklicken. Das gestrichelte Segment folgt dem Zeiger bis zum nächsten Klick. Den ersten Eckpunkt anklicken, um die Kontur zu schließen. Enter beendet einen offenen Pfad. Backspace entfernt den letzten Eckpunkt. Esc bricht ab und behält den bisherigen Umriss."
                 ));
                 ui.vertical(|ui| {
                     let unit = self.next_length.unit().to_owned();
-                    crate::numeric_field::NumericField::new("Next segment length", &unit)
-                        .id(ui.make_persistent_id("outline-next-length"))
-                        .hint("Value or =$parameter")
-                        .show(ui, &mut self.next_length.text);
-                    crate::numeric_field::NumericField::new("Next segment angle", "deg")
-                        .id(ui.make_persistent_id("outline-next-angle"))
-                        .value(ui, &mut self.next_angle_deg, -360.0..=360.0);
+                    crate::numeric_field::NumericField::new(
+                        crate::localization::text("Next segment length"),
+                        &unit,
+                    )
+                    .id(ui.make_persistent_id("outline-next-length"))
+                    .hint("Value or =$parameter")
+                    .show(ui, &mut self.next_length.text);
+                    crate::numeric_field::NumericField::new(
+                        crate::localization::text("Next segment angle"),
+                        "deg",
+                    )
+                    .id(ui.make_persistent_id("outline-next-angle"))
+                    .value(ui, &mut self.next_angle_deg, -360.0..=360.0);
                     if ui
-                        .button("Add")
-                        .on_hover_text(
+                        .button(crate::localization::text("Add"))
+                        .on_hover_text(crate::localization::text(
                             "Append a corner at this length and angle from the last corner",
-                        )
+                        ))
                         .clicked()
                     {
                         let result = self
@@ -1156,17 +1179,17 @@ impl OutlineEditor {
                 });
             }
             Mode::Moving(_) => {
-                ui.small("Click the new corner position in the viewport; the neighbouring segment lengths update live.");
+                ui.small(crate::localization::text("Click the new corner position in the viewport; the neighbouring segment lengths update live."));
             }
             Mode::Idle if self.start_on_empty_click => {
-                ui.small("Click an empty spot in the viewport to start a new path there, then click each further corner. Click a corner handle to move it, or a segment to edit its length.");
+                ui.small(crate::localization::text("Click an empty spot in the viewport to start a new path there, then click each further corner. Click a corner handle to move it, or a segment to edit its length."));
             }
             Mode::Idle => {
-                ui.small("Click a corner handle in the viewport to move it, or a segment to edit its length. Continue path adds corners after the last one.");
+                ui.small(crate::localization::text("Click a corner handle in the viewport to move it, or a segment to edit its length. Continue path adds corners after the last one."));
             }
         }
         if self.mode == Mode::Idle {
-            egui::CollapsingHeader::new("Rectangle by dimensions")
+            egui::CollapsingHeader::new(crate::localization::text("Rectangle by dimensions"))
                 .id_salt("outline-rectangle")
                 .show(ui, |ui| {
                     for (field, label) in self.rect_origin.iter_mut().zip(["Corner x", "Corner y"])
@@ -1177,7 +1200,10 @@ impl OutlineEditor {
                     {
                         field.show(ui, label, "Rectangle size along X and Y");
                     }
-                    if ui.button("Use rectangle").clicked() {
+                    if ui
+                        .button(crate::localization::text("Use rectangle"))
+                        .clicked()
+                    {
                         let value = |f: &DimensionField| {
                             f.resolve(document).and_then(|d| {
                                 let parameters = multicad_core::parameters::evaluate(document)
@@ -1199,7 +1225,7 @@ impl OutlineEditor {
                 });
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label("Snap");
+            ui.label(crate::localization::text("Snap"));
             egui::ComboBox::from_id_salt("outline-grid")
                 .selected_text(if self.grid_mm > 0. {
                     format!("{} mm grid", format_number(self.grid_mm))
@@ -1216,8 +1242,8 @@ impl OutlineEditor {
                         ui.selectable_value(&mut self.grid_mm, step, label);
                     }
                 });
-            ui.checkbox(&mut self.ortho, "Orthogonal");
-            ui.checkbox(&mut self.snap_corners, "Corners");
+            ui.checkbox(&mut self.ortho, crate::localization::text("Orthogonal"));
+            ui.checkbox(&mut self.snap_corners, crate::localization::text("Corners"));
         });
         let lengths = self.segment_lengths(&points);
         let mut remove = None;
@@ -1228,14 +1254,14 @@ impl OutlineEditor {
                     let selected = self.selected == Some(Selection::Corner(i));
                     if ui
                         .selectable_label(selected, format!("Corner {}", i + 1))
-                        .on_hover_text("Select this corner")
+                        .on_hover_text(crate::localization::text("Select this corner"))
                         .clicked()
                     {
                         select = Some(Selection::Corner(i));
                     }
                     if ui
                         .small_button("×")
-                        .on_hover_text("Remove this corner")
+                        .on_hover_text(crate::localization::text("Remove this corner"))
                         .clicked()
                     {
                         remove = Some(i);
@@ -1285,8 +1311,10 @@ impl OutlineEditor {
                     .id(ui.make_persistent_id("outline-segment-length"))
                     .show(ui, &mut self.segment_length.text);
                 if ui
-                    .button("Set")
-                    .on_hover_text("Moves the segment's end corner along it")
+                    .button(crate::localization::text("Set"))
+                    .on_hover_text(crate::localization::text(
+                        "Moves the segment's end corner along it",
+                    ))
                     .clicked()
                 {
                     let result = self
@@ -1300,8 +1328,10 @@ impl OutlineEditor {
                     }
                 }
                 if ui
-                    .button("Insert corner")
-                    .on_hover_text("Split the segment at its midpoint")
+                    .button(crate::localization::text("Insert corner"))
+                    .on_hover_text(crate::localization::text(
+                        "Split the segment at its midpoint",
+                    ))
                     .clicked()
                 {
                     self.insert_midpoint(i, &points);
@@ -1327,16 +1357,21 @@ impl OutlineEditor {
         if let Some(message) = &self.message {
             ui.small(message);
         }
-        egui::CollapsingHeader::new("Paste coordinates")
+        egui::CollapsingHeader::new(crate::localization::text("Paste coordinates"))
             .id_salt("outline-paste")
             .show(ui, |ui| {
-                ui.small("x, y in mm, one corner per line. Replaces every corner.");
+                ui.small(crate::localization::text(
+                    "x, y in mm, one corner per line. Replaces every corner.",
+                ));
                 ui.add(
                     egui::TextEdit::multiline(&mut self.paste)
                         .desired_rows(4)
                         .desired_width(ui.available_width()),
                 );
-                if ui.button("Replace corners").clicked() {
+                if ui
+                    .button(crate::localization::text("Replace corners"))
+                    .clicked()
+                {
                     let text = self.paste.clone();
                     match self.paste_points(&text) {
                         Ok(()) => changed = true,

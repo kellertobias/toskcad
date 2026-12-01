@@ -138,8 +138,12 @@ impl Application {
         }
         let can_apply = self.enabled(Command::Apply);
         let modal = controls::modal(ctx, "parameter-leave", PROMPT_TITLE, |ui| {
-            ui.label("The parameter table has edits that are not applied yet.");
-            ui.label("Apply them as one undoable step, discard them, or stay in Parameters.");
+            ui.label(crate::localization::text(
+                "The parameter table has edits that are not applied yet.",
+            ));
+            ui.label(crate::localization::text(
+                "Apply them as one undoable step, discard them, or stay in Parameters.",
+            ));
             ui.add_space(12.);
             ui.horizontal(|ui| {
                 let apply = ui
@@ -147,16 +151,24 @@ impl Application {
                         can_apply,
                         egui::Button::new(APPLY_LABEL).fill(ui.visuals().selection.bg_fill),
                     )
-                    .on_hover_text("Apply and Rebuild, then continue")
-                    .on_disabled_hover_text("Resolve the draft error before applying")
+                    .on_hover_text(crate::localization::text(
+                        "Apply and Rebuild, then continue",
+                    ))
+                    .on_disabled_hover_text(crate::localization::text(
+                        "Resolve the draft error before applying",
+                    ))
                     .clicked();
                 let discard = ui
                     .button(DISCARD_LABEL)
-                    .on_hover_text("Restore the committed parameters, then continue")
+                    .on_hover_text(crate::localization::text(
+                        "Restore the committed parameters, then continue",
+                    ))
                     .clicked();
                 let stay = ui
                     .button(STAY_LABEL)
-                    .on_hover_text("Keep editing the parameter table · Escape")
+                    .on_hover_text(crate::localization::text(
+                        "Keep editing the parameter table · Escape",
+                    ))
                     .clicked();
                 if apply {
                     Some(LeaveChoice::Apply)

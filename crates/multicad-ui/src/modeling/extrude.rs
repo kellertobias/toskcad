@@ -478,44 +478,52 @@ impl ExtrudePanel {
     ) -> Option<ExtrudeEvent> {
         let draft = self.draft.as_mut()?;
         controls::inspector_layout(ui);
-        ui.strong("Extrude");
-        ui.label(format!("{} selected profiles", draft.request.outputs.len()));
+        ui.strong(crate::localization::text("Extrude"));
+        ui.label(crate::localization::localized_format!(
+            "{} selected profiles",
+            "Gewählte Profile: {}",
+            draft.request.outputs.len()
+        ));
         if draft.request.outputs.is_empty()
             && let Some(missing) = &self.missing
         {
             ui.small(missing);
         }
-        ui.small("Preview checks native solids. Apply changes the document only after that preview succeeds.");
+        ui.small(crate::localization::text("Preview checks native solids. Apply changes the document only after that preview succeeds."));
         ui.separator();
         let mut changed = false;
         if self.through_sheet {
-            ui.strong("Through sheet");
-            ui.small("Cuts through the full thickness and updates the flat pattern.");
+            ui.strong(crate::localization::text("Through sheet"));
+            ui.small(crate::localization::text(
+                "Cuts through the full thickness and updates the flat pattern.",
+            ));
         } else {
             ui.add_enabled_ui(capabilities.direction, |ui| {
                 changed |= draft.elevation.show(
                 ui,
-                "Angle from sketch plane",
-                "90° is perpendicular to the sketch plane. This changes direction, not wall taper.",
+                crate::localization::text("Angle from sketch plane"),
+                crate::localization::text("90° is perpendicular to the sketch plane. This changes direction, not wall taper."),
             );
                 changed |= draft.azimuth.show(
                     ui,
-                    "Direction around plane",
-                    "Azimuth rotates the tilted extrusion direction around the sketch normal",
+                    crate::localization::text("Direction around plane"),
+                    crate::localization::text("Azimuth rotates the tilted extrusion direction around the sketch normal"),
                 );
                 changed |= ui
-                    .checkbox(&mut draft.reverse, "Reverse direction")
-                    .on_hover_text("Reverse the extrusion vector without changing draft/taper")
+                    .checkbox(&mut draft.reverse, crate::localization::text("Reverse direction"))
+                    .on_hover_text(crate::localization::text("Reverse the extrusion vector without changing draft/taper"))
                     .changed();
             });
             if !capabilities.direction {
-                ui.small("Custom direction is unavailable in the native provider.");
+                ui.small(crate::localization::text(
+                    "Custom direction is unavailable in the native provider.",
+                ));
             }
             ui.add_enabled_ui(capabilities.start_offset, |ui| {
-            changed |= draft.offset.show(ui, "Start offset", "Move the start along the sketch normal. Distance is then measured along the sweep direction; for a perpendicular sweep, 10 mm offset plus 100 mm distance spans 10–110 mm.");
+            changed |= draft.offset.show(ui, crate::localization::text("Start offset"), crate::localization::text("Move the start along the sketch normal. Distance is then measured along the sweep direction; for a perpendicular sweep, 10 mm offset plus 100 mm distance spans 10–110 mm."));
         });
             ui.separator();
-            ui.label("Extent");
+            ui.label(crate::localization::text("Extent"));
             let previous_extent = draft.extent;
             controls::inspector_combo(ui, "extrude-extent")
                 .selected_text(draft.extent.label())
@@ -532,7 +540,9 @@ impl ExtrudePanel {
                         })
                         .response
                         .on_disabled_hover_text(
-                            "This extent is unavailable in the native provider",
+                            crate::localization::text(
+                                "This extent is unavailable in the native provider",
+                            ),
                         );
                     }
                 });
@@ -574,22 +584,27 @@ impl ExtrudePanel {
                 }
                 ExtentChoice::Symmetric => {
                     draft.picker.cancel();
-                    changed|=draft.total.show(ui,"Total distance","Total span centered at the offset start; each side receives half this distance");
-                    ui.small("Half of the total distance on each side of the offset start.");
+                    changed|=draft.total.show(ui,crate::localization::text("Total distance"),crate::localization::text("Total span centered at the offset start; each side receives half this distance"));
+                    ui.small(crate::localization::text(
+                        "Half of the total distance on each side of the offset start.",
+                    ));
                 }
             }
             if let Some(message) = draft.picker.message() {
-                ui.colored_label(egui::Color32::LIGHT_YELLOW, message);
+                ui.colored_label(
+                    egui::Color32::LIGHT_YELLOW,
+                    crate::localization::feedback(message),
+                );
             }
             ui.add_enabled_ui(capabilities.taper, |ui| {
-            changed |= draft.taper.show(ui, "Taper angle", "Positive taper expands material and shrinks holes by distance × tan(angle), independently along each side. Exact shared-vertex convex polygons and circles only; arcs, splines, topology changes and plane/face limits with nonzero taper are unsupported.");
+            changed |= draft.taper.show(ui, crate::localization::text("Taper angle"), crate::localization::text("Positive taper expands material and shrinks holes by distance × tan(angle), independently along each side. Exact shared-vertex convex polygons and circles only; arcs, splines, topology changes and plane/face limits with nonzero taper are unsupported."));
         });
             if !capabilities.taper {
-                ui.small(
+                ui.small(crate::localization::text(
                     "Taper is unavailable in the native provider; the section remains constant.",
-                );
+                ));
             } else {
-                ui.small("Positive widens material; negative narrows. Preview rejects unsupported profiles or collapsing holes.");
+                ui.small(crate::localization::text("Positive widens material; negative narrows. Preview rejects unsupported profiles or collapsing holes."));
             }
         }
         ui.separator();
@@ -603,11 +618,17 @@ impl ExtrudePanel {
         let validation = draft.request(document, capabilities, self.through_sheet);
         let valid = validation.is_ok();
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let requested = form::actions(ui, valid, changed, draft.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         self.finish_frame(changed, requested, document, capabilities, preview)
     }

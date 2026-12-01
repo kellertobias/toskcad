@@ -95,8 +95,9 @@ impl SketchEditor {
         self.profiles.clear();
         self.constraints.clear_geometry_selection();
         self.element = None;
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} · select a source edge or vertex in the viewport",
+            "{} · Eine Quellkante oder einen Eckpunkt in der Ansicht wählen",
             tool.label()
         );
         Ok(())

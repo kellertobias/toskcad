@@ -463,7 +463,7 @@ impl InspectionPanel {
         self.fields.start();
         let mut changed = false;
         if self.catalog.is_empty() {
-            ui.label("Wait for a current native model with physical Part occurrences, then reopen this tool.");
+            ui.label(crate::localization::text("Wait for a current native model with physical Part occurrences, then reopen this tool."));
         }
         changed |= path_choice(
             ui,
@@ -482,7 +482,7 @@ impl InspectionPanel {
         if ui
             .add_enabled(
                 self.a.is_some() && self.b.is_some(),
-                egui::Button::new("Add pair"),
+                egui::Button::new(crate::localization::text("Add pair")),
             )
             .clicked()
             && let (Some(a), Some(b)) = (&self.a, &self.b)
@@ -531,7 +531,9 @@ impl InspectionPanel {
             &mut self.required,
             "mm",
         );
-        ui.small("Inspection requirement only · does not move parts or add a relationship");
+        ui.small(crate::localization::text(
+            "Inspection requirement only · does not move parts or add a relationship",
+        ));
         controls::inspector_collapsing(ui, "inspection-tolerance", "Contact tolerance", |ui| {
             changed |= ui
                 .add(
@@ -540,9 +542,9 @@ impl InspectionPanel {
                         .range(1e-7..=1e-3)
                         .suffix(" mm"),
                 )
-                .on_hover_text(
+                .on_hover_text(crate::localization::text(
                     "Contact classification tolerance only. Boolean overlap uses zero added fuzz.",
-                )
+                ))
                 .changed();
         });
         if self.range {
@@ -584,7 +586,7 @@ impl InspectionPanel {
                 {
                     self.coordinate = *c;
                 }
-                ui.label("Coordinate");
+                ui.label(crate::localization::text("Coordinate"));
                 controls::inspector_combo(ui, "range-coordinate")
                     .selected_text(coordinate_name(self.coordinate))
                     .show_ui(ui, |ui| {
@@ -630,8 +632,9 @@ impl InspectionPanel {
             if let Ok(AssemblyInspectionQuery::Range(query)) = self.query(session)
                 && let Ok(values) = query.sample_values()
             {
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
                     "{} samples · {} pairs · final interval may be shorter",
+                    "{} Proben · {} Paare · Das letzte Intervall kann kürzer sein",
                     values.len(),
                     query.pairs.len()
                 ));
@@ -657,8 +660,9 @@ impl InspectionPanel {
             if let [Ok(start), Ok(end), Ok(step)] = [&self.start, &self.end, &self.step].map(value)
             {
                 let suffix = if unit == Unit::Degree { "°" } else { " mm" };
-                ui.label(format!(
-                    "{start}{suffix} to {end}{suffix} · step {step}{suffix}"
+                ui.label(crate::localization::localized_format!(
+                    "{start}{suffix} to {end}{suffix} · step {step}{suffix}",
+                    "{start}{suffix} bis {end}{suffix} · Schrittweite {step}{suffix}"
                 ));
             }
             if let Some(joint) = self.joint.and_then(|id| session.document().get(id)) {
@@ -681,11 +685,14 @@ impl InspectionPanel {
             );
         }
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if self.pending {
             ui.spinner();
-            ui.label("Inspecting exact native solids…");
+            ui.label(crate::localization::text("Inspecting exact native solids…"));
         }
         let required = self.required_mm(session).unwrap_or(0.);
         if let Some(report) = &self.report {
@@ -700,8 +707,9 @@ impl InspectionPanel {
                     );
                     if self.selected.is_some() {
                         let hash = report.stamp.source_hash.to_string();
-                        ui.small(format!(
+                        ui.small(crate::localization::localized_format!(
                             "Evaluated revision {} · source {}",
+                            "Ausgewertete Revision {} · Quelle {}",
                             report.stamp.revision,
                             hash.get(..12).unwrap_or(&hash)
                         ));
@@ -721,23 +729,22 @@ impl InspectionPanel {
                             Some(Ok(marker)) => {
                                 ui.horizontal_wrapped(|ui| {
                                     if ui
-                                        .button("Fit result")
+                                        .button(crate::localization::text("Fit result"))
                                         .on_hover_text(
-                                            "Frame both occurrences and the native witnesses · camera only, the model is unchanged",
+                                            crate::localization::text("Frame both occurrences and the native witnesses · camera only, the model is unchanged"),
                                         )
                                         .clicked()
                                     {
                                         self.fit_requested = true;
                                     }
-                                    ui.checkbox(&mut self.reveal, "Reveal targets")
+                                    ui.checkbox(&mut self.reveal, crate::localization::text("Reveal targets"))
                                         .on_hover_text(
-                                            "Outline both occurrences over occluding or hidden geometry",
+                                            crate::localization::text("Outline both occurrences over occluding or hidden geometry"),
                                         );
                                 });
                                 for (side, hidden) in marker.hidden().into_iter().enumerate() {
                                     if hidden {
-                                        ui.small(format!(
-                                            "{} occurrence is hidden in the viewport · outlined from its native placement",
+                                        ui.small(crate::localization::localized_format!("{} occurrence is hidden in the viewport · outlined from its native placement", "Instanz {} ist in der Ansicht ausgeblendet · Umriss anhand ihrer nativen Platzierung",
                                             if side == 0 { "First" } else { "Second" }
                                         ));
                                     }
@@ -746,27 +753,34 @@ impl InspectionPanel {
                             Some(Err(error)) => {
                                 ui.colored_label(
                                     egui::Color32::LIGHT_YELLOW,
-                                    format!("Viewport markers hidden: {error}"),
+                                    crate::localization::localized_format!(
+                                        "Viewport markers hidden: {error}",
+                                        "Markierungen in der Ansicht ausgeblendet: {error}"
+                                    ),
                                 );
                             }
                             None => {
-                                ui.small("Viewport markers need the current native model view");
+                                ui.small(crate::localization::text(
+                                    "Viewport markers need the current native model view",
+                                ));
                             }
                         }
                     }
                 }
                 AssemblyInspectionReport::Range(report) => {
-                    ui.label(format!(
+                    ui.label(crate::localization::localized_format!(
                         "{} explicit samples · samples only",
+                        "{} Einzelproben · Gilt nur für die berechneten Proben",
                         report.samples.len()
                     ));
-                    ui.small("Select a sampled pose to display its actual native geometry. The saved assembly is unchanged.");
+                    ui.small(crate::localization::text("Select a sampled pose to display its actual native geometry. The saved assembly is unchanged."));
                     if let Some(sample) = self
                         .selected_sample
                         .and_then(|index| report.samples.get(index))
                     {
-                        ui.label(format!(
+                        ui.label(crate::localization::localized_format!(
                             "Sample preview: {} {} · saved pose unchanged",
+                            "Beispielvorschau: {} {} · Gespeicherte Pose unverändert",
                             sample.value,
                             if report.unit == SampleUnit::Radians {
                                 "rad"
@@ -777,18 +791,23 @@ impl InspectionPanel {
                     }
                     if self.sample_pending() {
                         ui.spinner();
-                        ui.label("Generating selected sampled pose…");
+                        ui.label(crate::localization::text(
+                            "Generating selected sampled pose…",
+                        ));
                     }
                     if self.selected_sample.is_some()
-                        && ui.button("Return to current pose").clicked()
+                        && ui
+                            .button(crate::localization::text("Return to current pose"))
+                            .clicked()
                     {
                         self.selected_sample = None;
                         self.selected = None;
                     }
                     let mut next_sample = self.selected_sample;
                     let mut next_pair = self.selected;
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "Actual intervals: {:?} {}",
+                        "Tatsächliche Intervalle: {:?} {}",
                         report.actual_intervals,
                         if report.unit == SampleUnit::Radians {
                             "rad"
@@ -847,7 +866,10 @@ impl InspectionPanel {
                                 Err(error) => {
                                     ui.colored_label(
                                         egui::Color32::LIGHT_RED,
-                                        format!("Unknown: {error}"),
+                                        crate::localization::localized_format!(
+                                            "Unknown: {error}",
+                                            "Unbekannt: {error}"
+                                        ),
                                     );
                                 }
                             },
@@ -857,14 +879,17 @@ impl InspectionPanel {
                     self.selected = next_pair;
                     if self.display_scene(session).is_some() {
                         ui.horizontal_wrapped(|ui| {
-                            if ui.button("Fit result").clicked() {
+                            if ui.button(crate::localization::text("Fit result")).clicked() {
                                 self.fit_requested = true;
                             }
-                            ui.checkbox(&mut self.reveal, "Reveal targets");
+                            ui.checkbox(
+                                &mut self.reveal,
+                                crate::localization::text("Reveal targets"),
+                            );
                         });
-                        ui.small(
+                        ui.small(crate::localization::text(
                             "Sample preview only · close this tool to restore the current pose",
-                        );
+                        ));
                     }
                 }
             }
@@ -940,7 +965,9 @@ fn show_pairs(
                     let active = *selected == Some(index);
                     if ui
                         .selectable_label(active, name)
-                        .on_hover_text("Show this pair's witnesses and distance in the viewport")
+                        .on_hover_text(crate::localization::text(
+                            "Show this pair's witnesses and distance in the viewport",
+                        ))
                         .clicked()
                     {
                         *selected = (!active).then_some(index);
@@ -952,7 +979,13 @@ fn show_pairs(
             }
             match &pair.result {
                 Err(error) => {
-                    ui.colored_label(egui::Color32::LIGHT_RED, format!("Unknown: {error}"));
+                    ui.colored_label(
+                        egui::Color32::LIGHT_RED,
+                        crate::localization::localized_format!(
+                            "Unknown: {error}",
+                            "Unbekannt: {error}"
+                        ),
+                    );
                 }
                 Ok(values) => {
                     let (label, color) = clearance_view::clearance_status(
@@ -961,17 +994,20 @@ fn show_pairs(
                         required,
                     );
                     ui.colored_label(color, label);
-                    ui.label(format!(
+                    ui.label(crate::localization::localized_format!(
                         "Required minimum clearance: {}",
+                        "Erforderlicher Mindestabstand: {}",
                         crate::preferences::format_mm(required)
                     ));
                     ui.small(clearance_view::relation_style(values.relation).0);
-                    ui.label(format!(
+                    ui.label(crate::localization::localized_format!(
                         "Measured minimum clearance: {}",
+                        "Gemessener Mindestabstand: {}",
                         crate::preferences::format_mm(values.minimum_clearance_mm)
                     ));
-                    ui.label(format!(
+                    ui.label(crate::localization::localized_format!(
                         "Overlap volume: {:.6} mm³",
+                        "Überlappungsvolumen: {:.6} mm³",
                         values.overlap_volume_mm3
                     ));
                     let witnesses = match values.total_solutions {
@@ -984,8 +1020,9 @@ fn show_pairs(
                             values.witnesses.len()
                         ),
                     };
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "{witnesses} · contact tolerance {} mm",
+                        "{witnesses} · Kontakttoleranz {} mm",
                         values.tolerance_mm
                     ));
                 }

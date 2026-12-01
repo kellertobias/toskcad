@@ -360,7 +360,7 @@ impl Application {
                         if cfg!(target_os = "macos") {
                             ui.add_space(74.);
                         }
-                        ui.heading("ToskCAD");
+                        ui.heading(crate::localization::text("ToskCAD"));
                     },
                 );
             });
@@ -376,35 +376,35 @@ impl Application {
                 ui.add_space(((ui.available_width()-width)*0.5).max(0.));
                 ui.allocate_ui_with_layout(egui::vec2(width,ui.available_height()),egui::Layout::top_down(egui::Align::Min),|ui| {
                     ui.horizontal(|ui| {
-                        if let Some(logo)=&self.welcome_logo {ui.add(egui::Image::new((logo.id(),egui::Vec2::splat(if compact { 64. } else { 80. }))).alt_text("ToskCAD application logo"));ui.add_space(16.);}
-                        ui.vertical(|ui| {ui.add_space(if compact { 5. } else { 12. });ui.heading(egui::RichText::new("Welcome to ToskCAD").size(28.));ui.label("Continue a project or start something new.");});
+                        if let Some(logo)=&self.welcome_logo {ui.add(egui::Image::new((logo.id(),egui::Vec2::splat(if compact { 64. } else { 80. }))).alt_text(crate::localization::text("ToskCAD application logo")));ui.add_space(16.);}
+                        ui.vertical(|ui| {ui.add_space(if compact { 5. } else { 12. });ui.heading(egui::RichText::new(crate::localization::text("Welcome to ToskCAD")).size(28.));ui.label(crate::localization::text("Continue a project or start something new."));});
                     });
                     ui.add_space(if compact { 12. } else { 20. });
                     ui.horizontal(|ui| {
-                        if ui.add_sized([156.,40.],egui::Button::new("Open project…")).on_hover_text("Choose a .tcd project (or a legacy .multicad project) with the operating system file picker").clicked(){command=Some(Command::Open);}
-                        if ui.add_sized([156.,40.],egui::Button::new("New project")).on_hover_text("Create a new editable project").clicked(){command=Some(Command::New);}
-                        if ui.add_sized([156.,40.],egui::Button::new("Examples…")).on_hover_text("Browse the bundled example projects; each opens as your own editable copy").clicked(){command=Some(Command::Examples);}
+                        if ui.add_sized([156.,40.],egui::Button::new(crate::localization::text("Open project…"))).on_hover_text(crate::localization::text("Choose a .tcd project (or a legacy .multicad project) with the operating system file picker")).clicked(){command=Some(Command::Open);}
+                        if ui.add_sized([156.,40.],egui::Button::new(crate::localization::text("New project"))).on_hover_text(crate::localization::text("Create a new editable project")).clicked(){command=Some(Command::New);}
+                        if ui.add_sized([156.,40.],egui::Button::new(crate::localization::text("Examples…"))).on_hover_text(crate::localization::text("Browse the bundled example projects; each opens as your own editable copy")).clicked(){command=Some(Command::Examples);}
                     });
                     ui.add_space(if compact { 20. } else { 30. });
                     let history_loading=self.recent_worker.as_ref().is_some_and(|w| w.pending());
                     if self.recents.is_empty() && !history_loading {
                         // First launch, or no history: the same cards as Examples.
-                        ui.strong("Start from an example");
+                        ui.strong(crate::localization::text("Start from an example"));
                         ui.add_space(4.);
-                        ui.colored_label(Color32::GRAY,format!("{} Your own projects appear here after you open or save them.",self.copies_note()));
+                        ui.colored_label(Color32::GRAY,crate::localization::localized_format!("{} Your own projects appear here after you open or save them.", "{} Eigene Projekte erscheinen hier nach dem Öffnen oder Speichern.",self.copies_note()));
                         ui.add_space(10.);
                         egui::ScrollArea::vertical().id_salt("welcome-examples").max_height(list_height(ui)).min_scrolled_height(list_height(ui)).show(ui,|ui| {
                             example=self.example_cards(ui,width);
                         });
                     } else {
-                    ui.strong("Recent projects");
+                    ui.strong(crate::localization::text("Recent projects"));
                     ui.add_space(10.);
-                    if self.recents.is_empty() { ui.colored_label(Color32::GRAY,"Projects appear here after you open or save them."); }
+                    if self.recents.is_empty() { ui.colored_label(Color32::GRAY,crate::localization::text("Projects appear here after you open or save them.")); }
                     path=egui::ScrollArea::vertical().id_salt("welcome-recents").max_height(list_height(ui)).min_scrolled_height(list_height(ui)).show(ui,|ui| self.recent_grid(ui)).inner;
                     }
-                    if self.message_error { ui.colored_label(Color32::LIGHT_RED,&self.message); }
-                    if let Some(error)=&self.recent_error {ui.colored_label(Color32::GRAY,format!("Recent-project history: {error}"));}
-                    if !self.recoveries.entries.is_empty() && ui.small_button("Recover unsaved work…").on_hover_text("Inspect existing recovery snapshots without changing their original files").clicked(){command=Some(Command::RecoverProjects);}
+                    if self.message_error { ui.colored_label(Color32::LIGHT_RED,crate::localization::text(&self.message)); }
+                    if let Some(error)=&self.recent_error {ui.colored_label(Color32::GRAY,crate::localization::message("Recent-project history: {error}", &[("error", error)]));}
+                    if !self.recoveries.entries.is_empty() && ui.small_button(crate::localization::text("Recover unsaved work…")).on_hover_text(crate::localization::text("Inspect existing recovery snapshots without changing their original files")).clicked(){command=Some(Command::RecoverProjects);}
                 });
             });
         });

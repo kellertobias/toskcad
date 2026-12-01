@@ -207,26 +207,28 @@ impl EndCondition {
                             .changed();
                     })
                     .response
-                    .on_disabled_hover_text(
+                    .on_disabled_hover_text(crate::localization::text(
                         "This end condition is unavailable in the native provider",
-                    );
+                    ));
                 }
             });
         match self.kind {
             EndKind::Distance => {
                 action.changed |= self.distance.show(
                     ui,
-                    "Distance",
-                    "Positive distance from the offset start along this side's sweep direction",
+                    crate::localization::text("Distance"),
+                    crate::localization::text(
+                        "Positive distance from the offset start along this side's sweep direction",
+                    ),
                 )
             }
             EndKind::Plane => {
                 controls::inspector_combo(ui,("extrude-end-plane",label)).selected_text(self.plane.and_then(|id|document.get(id)).map_or("Select construction plane…",|e|e.name.as_str())).show_ui(ui,|ui|{
                     for entity in document.entities().filter(|e|matches!(e.data,EntityData::Plane{..})){
-                        if ui.selectable_label(self.plane==Some(entity.id),&entity.name).on_hover_text("Use this authored plane; exact Preview validates its current references and reachability").clicked(){self.plane=Some(entity.id);action.changed=true;}
+                        if ui.selectable_label(self.plane==Some(entity.id),&entity.name).on_hover_text(crate::localization::text("Use this authored plane; exact Preview validates its current references and reachability")).clicked(){self.plane=Some(entity.id);action.changed=true;}
                     }
-                }).response.on_hover_text("Choose an existing canonical plane even when its glyph is outside the viewport");
-                action.changed|=self.offset.show(ui,"Plane offset","Signed offset along the evaluated plane's positive normal; formulas retain stable parameter bindings");
+                }).response.on_hover_text(crate::localization::text("Choose an existing canonical plane even when its glyph is outside the viewport"));
+                action.changed|=self.offset.show(ui,crate::localization::text("Plane offset"),crate::localization::text("Signed offset along the evaluated plane's positive normal; formulas retain stable parameter bindings"));
             }
             EndKind::Face => {
                 ui.label(
@@ -235,12 +237,12 @@ impl EndCondition {
                         .and_then(|f| document.get(f.source))
                         .map_or("No face selected".into(), |e| format!("Face on {}", e.name)),
                 );
-                action.changed|=self.offset.show(ui,"Face offset","Signed offset follows the current native face's outward normal. Preview validates the exact saved face reference");
+                action.changed|=self.offset.show(ui,crate::localization::text("Face offset"),crate::localization::text("Signed offset follows the current native face's outward normal. Preview validates the exact saved face reference"));
             }
         }
         if self.kind != EndKind::Distance {
-            if picking{if ui.button("Cancel target selection").on_hover_text("Keep the prior end target without changing document source").clicked(){action.cancel=true;}}
-            else if ui.add_enabled(can_pick,egui::Button::new(if self.kind==EndKind::Plane{"Pick plane in viewer"}else{"Pick face in viewer"})).on_hover_text("Select on the fresh canonical model; candidate and stale geometry cannot become end intent").on_disabled_hover_text("Viewer picking requires a source-current native model; saved controls and existing plane selection remain available").clicked(){action.pick=Some(self.kind);}
+            if picking{if ui.button(crate::localization::text("Cancel target selection")).on_hover_text(crate::localization::text("Keep the prior end target without changing document source")).clicked(){action.cancel=true;}}
+            else if ui.add_enabled(can_pick,egui::Button::new(if self.kind==EndKind::Plane{"Pick plane in viewer"}else{"Pick face in viewer"})).on_hover_text(crate::localization::text("Select on the fresh canonical model; candidate and stale geometry cannot become end intent")).on_disabled_hover_text(crate::localization::text("Viewer picking requires a source-current native model; saved controls and existing plane selection remain available")).clicked(){action.pick=Some(self.kind);}
         }
         action
     }

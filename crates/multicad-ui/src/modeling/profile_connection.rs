@@ -328,12 +328,13 @@ impl ProfileConnectionPanel {
         if preview.ready(self.stamp)
             && let Some(show) = &mut self.hardware_only
         {
-            ui.checkbox(show, "Show hardware only").on_hover_text(
-                "Temporarily hide everything except this connector and its fasteners.",
-            );
+            ui.checkbox(show, crate::localization::text("Show hardware only"))
+                .on_hover_text(crate::localization::text(
+                    "Temporarily hide everything except this connector and its fasteners.",
+                ));
         }
-        ui.small("Supported section: item Line 8, 40 × 40 mm. Preview checks the chosen connector, mating profile sites and required hardware.");
-        ui.label("Connection name");
+        ui.small(crate::localization::text("Supported section: item Line 8, 40 × 40 mm. Preview checks the chosen connector, mating profile sites and required hardware."));
+        ui.label(crate::localization::text("Connection name"));
         let mut changed = ui
             .add(
                 egui::TextEdit::singleline(&mut self.name)
@@ -341,7 +342,7 @@ impl ProfileConnectionPanel {
                     .desired_width(controls::inspector_width(ui)),
             )
             .changed();
-        ui.label("Connector family");
+        ui.label(crate::localization::text("Connector family"));
         let previous_kind = self.kind;
         ui.add_enabled_ui(!self.editing, |ui| {
             controls::inspector_combo(ui, "profile-connection-kind")
@@ -356,13 +357,16 @@ impl ProfileConnectionPanel {
                     }
                 });
         });
-        ui.small(format!(
+        ui.small(crate::localization::localized_format!(
             "item article {} · {} modeled components",
+            "item-Artikel {} · modellierte Komponenten: {}",
             self.kind.article(),
             self.kind.roles().len()
         ));
         if self.editing {
-            ui.small("A saved connection keeps its connector family.");
+            ui.small(crate::localization::text(
+                "A saved connection keeps its connector family.",
+            ));
         }
         if previous_kind != self.kind {
             let was_end = previous_kind == ProfileConnectionKind::UniversalEnd;
@@ -377,10 +381,14 @@ impl ProfileConnectionPanel {
             changed = true;
         }
         if self.kind == ProfileConnectionKind::UniversalEnd {
-            ui.small("Two M8 × 30 button-head screws and zinc-plated Line 8 T-slot nuts.");
+            ui.small(crate::localization::text(
+                "Two M8 × 30 button-head screws and zinc-plated Line 8 T-slot nuts.",
+            ));
         } else {
-            ui.small("Two M8 × 14 countersunk screws for 5 mm stock.");
-            ui.label("Line 8 M8 T-slot nuts");
+            ui.small(crate::localization::text(
+                "Two M8 × 14 countersunk screws for 5 mm stock.",
+            ));
+            ui.label(crate::localization::text("Line 8 M8 T-slot nuts"));
             controls::inspector_combo(ui, "profile-connection-nut")
                 .selected_text(nut_label(self.nut))
                 .show_ui(ui, |ui| {
@@ -394,9 +402,13 @@ impl ProfileConnectionPanel {
                     }
                 });
         }
-        ui.small("The selected groove sides and member ends set the connector orientation.");
+        ui.small(crate::localization::text(
+            "The selected groove sides and member ends set the connector orientation.",
+        ));
         if self.targets.is_empty() {
-            ui.label("Create two supported profile members before connecting them.");
+            ui.label(crate::localization::text(
+                "Create two supported profile members before connecting them.",
+            ));
         }
         for index in 0..self.sites.len() {
             let site = &mut self.sites[index];
@@ -464,7 +476,10 @@ impl ProfileConnectionPanel {
                 } else {
                     "Click inside the actual T-slot at the connector station."
                 });
-                if ui.button("Stop picking").clicked() {
+                if ui
+                    .button(crate::localization::text("Stop picking"))
+                    .clicked()
+                {
                     self.pick = None;
                     changed = true;
                 }
@@ -508,7 +523,9 @@ impl ProfileConnectionPanel {
                                 .add(
                                     egui::Slider::new(&mut station, 0. ..=length).show_value(false),
                                 )
-                                .on_hover_text("Slide the connector along the selected groove")
+                                .on_hover_text(crate::localization::text(
+                                    "Slide the connector along the selected groove",
+                                ))
                                 .changed()
                         {
                             site.station.set_exact_literal(station, "mm");
@@ -516,7 +533,9 @@ impl ProfileConnectionPanel {
                         }
                     }
                     ProfileConnectorAnchor::Meeting {} => {
-                        ui.small("Placed where the members meet at the frame node.");
+                        ui.small(crate::localization::text(
+                            "Placed where the members meet at the frame node.",
+                        ));
                     }
                 }
             }
@@ -528,9 +547,9 @@ impl ProfileConnectionPanel {
         if ui
             .add_enabled(
                 self.snap_scene.is_some() && request.is_ok(),
-                egui::Button::new("Snap stations to connector"),
+                egui::Button::new(crate::localization::text("Snap stations to connector")),
             )
-            .on_hover_text("Align the draft to the selected native grooves and end. Bound dimensions stay linked.")
+            .on_hover_text(crate::localization::text("Align the draft to the selected native grooves and end. Bound dimensions stay linked."))
             .clicked()
             && let Ok(draft) = &request
         {
@@ -554,7 +573,7 @@ impl ProfileConnectionPanel {
             self.hardware_only = None;
         }
         if let Err(error) = &request {
-            ui.small(error);
+            ui.small(crate::localization::feedback(error));
         }
         let pending = matches!(preview, PreviewState::Pending { stamp } if stamp == self.stamp);
         match form::actions(

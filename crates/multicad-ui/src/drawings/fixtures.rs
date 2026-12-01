@@ -481,10 +481,11 @@ impl DrawingEditor {
     /// The fixture-table section of the Drawings inspector.
     pub(super) fn fixture_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         ui.separator();
-        let response = egui::CollapsingHeader::new("Fixture table (optional)")
-            .id_salt("drawing-fixture-table")
-            .default_open(self.fixtures.open)
-            .show(ui, |ui| self.fixture_controls(ui, session));
+        let response =
+            egui::CollapsingHeader::new(crate::localization::text("Fixture table (optional)"))
+                .id_salt("drawing-fixture-table")
+                .default_open(self.fixtures.open)
+                .show(ui, |ui| self.fixture_controls(ui, session));
         self.fixtures.open = response.body_returned.is_some();
     }
     fn fixture_controls(&mut self, ui: &mut egui::Ui, session: &mut Session) {
@@ -507,7 +508,7 @@ impl DrawingEditor {
             )
             .show_ui(ui, |ui| {
                 if ui
-                    .selectable_label(current.is_none(), "New setup")
+                    .selectable_label(current.is_none(), crate::localization::text("New setup"))
                     .clicked()
                 {
                     result = Some(
@@ -525,24 +526,24 @@ impl DrawingEditor {
                 }
             });
         // Table grid and inventory.
-        ui.label("Table");
+        ui.label(crate::localization::text("Table"));
         let f = &mut self.fixtures;
         ui.text_edit_singleline(&mut f.table_name);
         let g = &mut f.table_form.grid;
         ui.horizontal_wrapped(|ui| {
-            ui.label("Pitch x/y mm");
+            ui.label(crate::localization::text("Pitch x/y mm"));
             ui.add(egui::DragValue::new(&mut g.pitch_mm[0]).speed(1.));
             ui.add(egui::DragValue::new(&mut g.pitch_mm[1]).speed(1.));
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label("Hole Ø mm");
+            ui.label(crate::localization::text("Hole Ø mm"));
             ui.add(egui::DragValue::new(&mut g.hole_diameter_mm).speed(0.5));
-            ui.label("Holes x/y");
+            ui.label(crate::localization::text("Holes x/y"));
             ui.add(egui::DragValue::new(&mut g.holes[0]).range(1..=1000));
             ui.add(egui::DragValue::new(&mut g.holes[1]).range(1..=1000));
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label("First hole x/y mm");
+            ui.label(crate::localization::text("First hole x/y mm"));
             ui.add(egui::DragValue::new(&mut g.first_hole_mm[0]).speed(1.));
             ui.add(egui::DragValue::new(&mut g.first_hole_mm[1]).speed(1.));
         });
@@ -555,10 +556,10 @@ impl DrawingEditor {
                         ui.add(egui::DragValue::new(outer_diameter_mm).speed(0.5));
                     }
                     FixtureKind::RectangularPeg { holes, size_mm } => {
-                        ui.label("holes");
+                        ui.label(crate::localization::text("holes"));
                         ui.add(egui::DragValue::new(&mut holes[0]).range(1..=20));
                         ui.add(egui::DragValue::new(&mut holes[1]).range(1..=20));
-                        ui.label("size");
+                        ui.label(crate::localization::text("size"));
                         ui.add(egui::DragValue::new(&mut size_mm[0]).speed(1.));
                         ui.add(egui::DragValue::new(&mut size_mm[1]).speed(1.));
                     }
@@ -566,33 +567,38 @@ impl DrawingEditor {
                         thickness_mm,
                         length_mm,
                     } => {
-                        ui.label("thick");
+                        ui.label(crate::localization::text("thick"));
                         ui.add(egui::DragValue::new(thickness_mm).speed(0.5));
-                        ui.label("long");
+                        ui.label(crate::localization::text("long"));
                         ui.add(egui::DragValue::new(length_mm).speed(1.));
                     }
                 }
                 ui.label("h");
                 ui.add(egui::DragValue::new(&mut kind.height_mm).speed(1.));
-                ui.label("qty");
+                ui.label(crate::localization::text("qty"));
                 ui.add(egui::DragValue::new(&mut kind.quantity).range(0..=1024));
             });
         }
-        if ui.button("Save table").clicked() {
+        if ui.button(crate::localization::text("Save table")).clicked() {
             result = Some(self.save_fixture_table(session, Channel::Ui));
         }
         // Setup: the frame and how it lies on the table.
         ui.separator();
-        ui.label("Setup");
+        ui.label(crate::localization::text("Setup"));
         if self.fixtures.setup_form.is_none() {
             if frames.is_empty() {
-                ui.small("Draw a weldment frame in Model to place it on the table.");
+                ui.small(crate::localization::text(
+                    "Draw a weldment frame in Model to place it on the table.",
+                ));
             }
             for (id, name) in &frames {
                 if ui
                     .add_enabled(
                         self.fixtures.table.is_some(),
-                        egui::Button::new(format!("Place {name}")),
+                        egui::Button::new(crate::localization::localized_format!(
+                            "Place {name}",
+                            "{name} platzieren"
+                        )),
                     )
                     .clicked()
                 {
@@ -613,15 +619,15 @@ impl DrawingEditor {
             ui.text_edit_singleline(&mut f.setup_name);
             let p = &mut setup.placement;
             ui.horizontal_wrapped(|ui| {
-                ui.label("Position x/y mm");
+                ui.label(crate::localization::text("Position x/y mm"));
                 ui.add(egui::DragValue::new(&mut p.position_mm[0]).speed(1.));
                 ui.add(egui::DragValue::new(&mut p.position_mm[1]).speed(1.));
             });
             ui.horizontal_wrapped(|ui| {
-                ui.label("Rotation °");
+                ui.label(crate::localization::text("Rotation °"));
                 ui.add(egui::DragValue::new(&mut p.rotation_deg).speed(1.));
-                ui.checkbox(&mut p.flip, "Turn over");
-                ui.label("Lift mm");
+                ui.checkbox(&mut p.flip, crate::localization::text("Turn over"));
+                ui.label(crate::localization::text("Lift mm"));
                 ui.add(
                     egui::DragValue::new(&mut p.lift_mm)
                         .speed(1.)
@@ -633,7 +639,7 @@ impl DrawingEditor {
                     ui.add(egui::TextEdit::singleline(&mut fixture.mark).desired_width(32.));
                     match &mut fixture.position {
                         FixturePosition::Hole { hole, .. } => {
-                            ui.label("hole");
+                            ui.label(crate::localization::text("hole"));
                             ui.add(egui::DragValue::new(&mut hole[0]));
                             ui.add(egui::DragValue::new(&mut hole[1]));
                         }
@@ -641,7 +647,7 @@ impl DrawingEditor {
                             center_mm,
                             angle_deg,
                         } => {
-                            ui.label("at");
+                            ui.label(crate::localization::text("at"));
                             ui.add(egui::DragValue::new(&mut center_mm[0]).speed(1.));
                             ui.add(egui::DragValue::new(&mut center_mm[1]).speed(1.));
                             ui.add(egui::DragValue::new(angle_deg).speed(1.));
@@ -650,9 +656,15 @@ impl DrawingEditor {
                     ui.add(
                         egui::TextEdit::singleline(&mut fixture.notes)
                             .desired_width(90.)
-                            .hint_text("notes"),
+                            .hint_text(crate::localization::text("notes")),
                     );
-                    if crate::icons::compact_button(ui, Icon::Trash, "Remove fixture").clicked() {
+                    if crate::icons::compact_button(
+                        ui,
+                        Icon::Trash,
+                        crate::localization::text("Remove fixture"),
+                    )
+                    .clicked()
+                    {
                         remove = Some(i);
                     }
                 });
@@ -668,7 +680,7 @@ impl DrawingEditor {
                             ui.selectable_value(&mut f.new_kind, i, n);
                         }
                     });
-                ui.label("hole");
+                ui.label(crate::localization::text("hole"));
                 ui.add(egui::DragValue::new(&mut f.new_hole[0]));
                 ui.add(egui::DragValue::new(&mut f.new_hole[1]));
                 ui.checkbox(&mut f.new_turn, "⟂");
@@ -676,15 +688,15 @@ impl DrawingEditor {
         }
         if self.fixtures.setup_form.is_some() {
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Add fixture").clicked() {
+                if ui.button(crate::localization::text("Add fixture")).clicked() {
                     result = Some(self.add_fixture());
                 }
-                if ui.button("Save setup").clicked() {
+                if ui.button(crate::localization::text("Save setup")).clicked() {
                     result = Some(self.save_fixture_setup(session, Channel::Ui));
                 }
                 if ui
-                    .add_enabled(self.fixtures.setup.is_some(), egui::Button::new("Auto-place"))
-                    .on_hover_text("Native solver: two contacts per member, widest spread, least gap, fewest fixtures; the frame stays where it is")
+                    .add_enabled(self.fixtures.setup.is_some(), egui::Button::new(crate::localization::text("Auto-place")))
+                    .on_hover_text(crate::localization::text("Native solver: two contacts per member, widest spread, least gap, fewest fixtures; the frame stays where it is"))
                     .clicked()
                 {
                     result = Some(self.auto_place_fixtures(session));
@@ -694,8 +706,7 @@ impl DrawingEditor {
         // Report and plan.
         match self.fixture_outcome(session) {
             Some(Ok(o)) => {
-                ui.small(format!(
-                    "{} members · {} welds · {} contact(s) missing for two per member · spread {:.3} · gap {:.2} mm · {} fixtures",
+                ui.small(crate::localization::localized_format!("{} members · {} welds · {} contact(s) missing for two per member · spread {:.3} · gap {:.2} mm · {} fixtures", "{} Rahmenelemente · {} Schweißnähte · {} Kontakte fehlen für zwei je Element · Spreizung {:.3} · Spalt {:.2} mm · {} Spannelemente",
                     o.members, o.welds, o.missing_contacts, o.total_spread, o.total_gap_mm, o.fixtures_used
                 ));
                 for line in &o.fixtures {
@@ -706,20 +717,23 @@ impl DrawingEditor {
                 }
             }
             Some(Err(error)) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             }
             None if self.fixtures.setup.is_some() => {
-                ui.small("Evaluating the setup…");
+                ui.small(crate::localization::text("Evaluating the setup…"));
             }
             None => {}
         }
         if self.fixtures.setup.is_some() && self.selected.is_some() {
             let p = &mut self.fixtures.plan;
             ui.horizontal_wrapped(|ui| {
-                ui.label("Plan origin mm");
+                ui.label(crate::localization::text("Plan origin mm"));
                 ui.add(egui::DragValue::new(&mut p.origin_mm[0]).speed(1.));
                 ui.add(egui::DragValue::new(&mut p.origin_mm[1]).speed(1.));
-                ui.label("scale");
+                ui.label(crate::localization::text("scale"));
                 ui.add(
                     egui::DragValue::new(&mut p.scale)
                         .speed(0.005)
@@ -727,13 +741,13 @@ impl DrawingEditor {
                 );
             });
             ui.horizontal_wrapped(|ui| {
-                ui.label("Table at mm");
+                ui.label(crate::localization::text("Table at mm"));
                 ui.add(egui::DragValue::new(&mut p.table_mm[0]).speed(1.));
                 ui.add(egui::DragValue::new(&mut p.table_mm[1]).speed(1.));
             });
             if ui
-                .add_enabled(!self.dirty(), egui::Button::new("Place fixture plan"))
-                .on_hover_text("Table, fixtures with IDs, weld positions with sequence steps and the location tables on this page; replaces this setup's earlier plan")
+                .add_enabled(!self.dirty(), egui::Button::new(crate::localization::text("Place fixture plan")))
+                .on_hover_text(crate::localization::text("Table, fixtures with IDs, weld positions with sequence steps and the location tables on this page; replaces this setup's earlier plan"))
                 .clicked()
             {
                 result = Some(self.place_fixture_plan(session));
@@ -748,7 +762,10 @@ impl DrawingEditor {
             _ => {}
         }
         if let Some(error) = &self.fixtures.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         } else if let Some(notice) = &self.fixtures.notice {
             ui.small(notice);
         }

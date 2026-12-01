@@ -357,7 +357,9 @@ impl LibraryEditor {
     }
     pub(crate) fn show_model_stock(&mut self, ui: &mut egui::Ui, s: &Session, kind: ToolStock) {
         ui.strong(kind.label().trim_end_matches('…'));
-        ui.small("Save a shared Project definition and select it in the current Model tool.");
+        ui.small(crate::localization::text(
+            "Save a shared Project definition and select it in the current Model tool.",
+        ));
         let mut request = None;
         if let Some(draft) = &mut self.draft {
             ui.push_id(draft.entity.id, |ui| {
@@ -365,7 +367,7 @@ impl LibraryEditor {
             });
         }
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         self.section_modal(ui.ctx(), request);
     }
@@ -555,8 +557,16 @@ impl LibraryEditor {
                         ui,
                         Owner::Materials,
                         None,
-                        Button::new("Apply", can_apply, "Apply the current definition"),
-                        Button::new("Discard", true, "Discard edits to this definition"),
+                        Button::new(
+                            crate::localization::text("Apply"),
+                            can_apply,
+                            "Apply the current definition",
+                        ),
+                        Button::new(
+                            crate::localization::text("Discard"),
+                            true,
+                            "Discard edits to this definition",
+                        ),
                         pending,
                     );
                 }
@@ -572,12 +582,15 @@ impl LibraryEditor {
                             );
                         }
                         if let Some(error) = &self.error {
-                            ui.colored_label(Color32::LIGHT_RED, error);
+                            ui.colored_label(
+                                Color32::LIGHT_RED,
+                                crate::localization::feedback(error),
+                            );
                         }
                         if self.pending() {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spinner();
-                                ui.small("Checking affected geometry…");
+                                ui.small(crate::localization::text("Checking affected geometry…"));
                             });
                             ui.ctx()
                                 .request_repaint_after(std::time::Duration::from_millis(16));
@@ -657,7 +670,9 @@ impl LibraryEditor {
         let reveal = self.reveal_category.take();
         let mut selection = None;
         crate::controls::panel_heading(ui, "Materials and stock");
-        ui.small("Shared Project definitions. Stock rows name the material they use.");
+        ui.small(crate::localization::text(
+            "Shared Project definitions. Stock rows name the material they use.",
+        ));
         ui.add_space(8.);
         let stock_materials = &self.stock_materials;
         let swatches = &self.swatches;
@@ -677,7 +692,7 @@ impl LibraryEditor {
                         .show(ui, |ui| {
                             let new_draft = new_draft.filter(|_| draft_category == Some(category));
                             if entries.is_empty() && new_draft.is_none() {
-                                ui.weak("No definitions yet");
+                                ui.weak(crate::localization::text("No definitions yet"));
                             }
                             for entry in entries.iter().filter_map(|&id| s.document().get(id)) {
                                 let response = definition_row(
@@ -756,7 +771,9 @@ impl LibraryEditor {
                     })
                     .inner;
             } else {
-                ui.label("Choose or create a reusable definition.");
+                ui.label(crate::localization::text(
+                    "Choose or create a reusable definition.",
+                ));
             }
         });
         if editable {
@@ -882,11 +899,13 @@ fn edit_draft(
     section_request: &mut Option<SectionRequest>,
 ) -> Option<EntityId> {
     let mut open = None;
-    let name = ui.label("Name");
+    let name = ui.label(crate::localization::text("Name"));
     ui.add(egui::TextEdit::singleline(&mut d.entity.name).desired_width(f32::INFINITY))
         .labelled_by(name.id)
-        .on_hover_text("Library display name; assignments retain the stable ID");
-    let description = ui.label("Description");
+        .on_hover_text(crate::localization::text(
+            "Library display name; assignments retain the stable ID",
+        ));
+    let description = ui.label(crate::localization::text("Description"));
     ui.add(
         egui::TextEdit::multiline(&mut d.entity.description)
             .desired_rows(2)
@@ -901,8 +920,10 @@ fn edit_draft(
     {
         let mut density = density_kg_m3.is_some();
         if ui
-            .checkbox(&mut density, "Density (kg/m³)")
-            .on_hover_text("Optional manufacturing density, independent of render appearance")
+            .checkbox(&mut density, crate::localization::text("Density (kg/m³)"))
+            .on_hover_text(crate::localization::text(
+                "Optional manufacturing density, independent of render appearance",
+            ))
             .changed()
         {
             *density_kg_m3 = if density { Some(700.) } else { None };
@@ -913,7 +934,7 @@ fn edit_draft(
         // The canonical material color: Model display, stock previews and
         // tree swatches all resolve it (CAD-379).
         ui.add_space(4.);
-        ui.strong("Appearance color");
+        ui.strong(crate::localization::text("Appearance color"));
         let [r, g, b, alpha] = *color_rgba;
         let mut rgb = [r, g, b];
         ui.push_id("material-color", |ui| rgb_fields(ui, &mut rgb));
@@ -956,7 +977,7 @@ fn edit_draft(
             .and_then(|(_, s)| s.hatch.as_ref().map(|r| r.id));
         let changed = choice(ui, "Default appearance", &mut appearance, s, 2)
             | choice(ui, "Default section hatch", &mut hatch, s, 3);
-        let acknowledge = ui.button("Acknowledge current defaults").on_hover_text("Review the live definitions, then acknowledge their current content without changing their IDs").clicked();
+        let acknowledge = ui.button(crate::localization::text("Acknowledge current defaults")).on_hover_text(crate::localization::text("Review the live definitions, then acknowledge their current content without changing their IDs")).clicked();
         if changed || acknowledge {
             let capture =
                 |id: Option<EntityId>| id.and_then(|id| LibraryRef::capture(s.document(), id).ok());
@@ -977,13 +998,13 @@ fn edit_draft(
     {
         match &mut definition {
             LibraryDefinition::Appearance(a) => {
-                ui.label("Color");
+                ui.label(crate::localization::text("Color"));
                 let [r, g, b, alpha] = a.color_rgba;
                 let mut rgb = [r, g, b];
                 rgb_fields(ui, &mut rgb);
                 a.color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
                 ui.horizontal(|ui| {
-                    ui.label("Alpha");
+                    ui.label(crate::localization::text("Alpha"));
                     ui.add(egui::DragValue::new(&mut a.color_rgba[3]));
                 });
                 number(ui, "Roughness", &mut a.roughness, "");
@@ -991,12 +1012,16 @@ fn edit_draft(
             }
             LibraryDefinition::Hatch(h) => {
                 sample::hatch_picker(ui, h);
-                ui.label("Hatch color");
+                ui.label(crate::localization::text("Hatch color"));
                 let mut rgb = h.color_rgb.unwrap_or([0; 3]);
                 if rgb_fields(ui, &mut rgb) {
                     h.color_rgb = Some(rgb);
                 }
-                if h.color_rgb.is_some() && ui.small_button("Use default color").clicked() {
+                if h.color_rgb.is_some()
+                    && ui
+                        .small_button(crate::localization::text("Use default color"))
+                        .clicked()
+                {
                     h.color_rgb = None;
                 }
                 number(ui, "Angle", &mut h.angle_deg, "°");
@@ -1010,19 +1035,24 @@ fn edit_draft(
                     .entities()
                     .any(|e| matches!(e.data, EntityData::Material { .. }));
                 if let Some(material) = pending {
-                    ui.label("Manufacturing material (new)");
-                    ui.text_edit_singleline(&mut material.name)
-                        .on_hover_text("Created together with this stock in one undoable edit");
+                    ui.label(crate::localization::text("Manufacturing material (new)"));
+                    ui.text_edit_singleline(&mut material.name).on_hover_text(
+                        crate::localization::text(
+                            "Created together with this stock in one undoable edit",
+                        ),
+                    );
                     ui.small(
-                        "No manufacturing material exists yet. Applying creates this material and the stock together.",
+                        crate::localization::text("No manufacturing material exists yet. Applying creates this material and the stock together."),
                     );
                     if let EntityData::Material { color_rgba, .. } = &mut material.data {
-                        ui.label("Material color");
+                        ui.label(crate::localization::text("Material color"));
                         let [r, g, b, alpha] = *color_rgba;
                         let mut rgb = [r, g, b];
                         ui.push_id("companion-color", |ui| rgb_fields(ui, &mut rgb));
                         *color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
-                        ui.small("Stock has no color of its own; it shows its material's color.");
+                        ui.small(crate::localization::text(
+                            "Stock has no color of its own; it shows its material's color.",
+                        ));
                     }
                 }
                 if has_existing || d.companion.is_none() {
@@ -1076,7 +1106,7 @@ fn edit_draft(
                     section_request,
                 );
                 if model_stock.is_none() {
-                    ui.small("Tools that use this stock read its live thickness or section. Applying checks any affected geometry.");
+                    ui.small(crate::localization::text("Tools that use this stock read its live thickness or section. Applying checks any affected geometry."));
                 }
             }
             _ => {}
@@ -1126,7 +1156,7 @@ fn material_color_route(
         .ok();
     let mut open = None;
     ui.horizontal_wrapped(|ui| {
-        ui.label("Color (from material)");
+        ui.label(crate::localization::text("Color (from material)"));
         let (rect, _) = ui.allocate_exact_size(egui::vec2(18., 18.), egui::Sense::hover());
         match color {
             Some(color) => {
@@ -1141,17 +1171,25 @@ fn material_color_route(
         let response = ui
             .add_enabled(
                 can_open,
-                egui::Button::new(format!("Edit material color: {}", material.name)),
+                egui::Button::new(crate::localization::localized_format!(
+                    "Edit material color: {}",
+                    "Materialfarbe bearbeiten: {}",
+                    material.name
+                )),
             )
-            .on_hover_text(
+            .on_hover_text(crate::localization::text(
                 "Open the shared material; its color applies to every stock and part using it",
-            )
-            .on_disabled_hover_text("Apply or discard this stock edit first");
+            ))
+            .on_disabled_hover_text(crate::localization::text(
+                "Apply or discard this stock edit first",
+            ));
         if response.clicked() {
             open = Some(material.id);
         }
     } else {
-        ui.small("Edit this color on the material in Project → Materials.");
+        ui.small(crate::localization::text(
+            "Edit this color on the material in Project → Materials.",
+        ));
     }
     open
 }
@@ -1219,7 +1257,7 @@ pub(super) fn choice(
         .truncate()
         .selected_text(name)
         .show_ui(ui, |ui| {
-            ui.selectable_value(value, None, "Inherit / none");
+            ui.selectable_value(value, None, crate::localization::text("Inherit / none"));
             for e in s.document().entities() {
                 let eligible = match kind {
                     0 => matches!(e.data, EntityData::Material { .. }),
@@ -1233,7 +1271,9 @@ pub(super) fn choice(
             }
         })
         .response
-        .on_hover_text("Choose a reusable definition by its stable identity");
+        .on_hover_text(crate::localization::text(
+            "Choose a reusable definition by its stable identity",
+        ));
     old != *value
 }
 fn rgb_fields(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
@@ -1245,8 +1285,8 @@ fn rgb_fields(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
         .unwrap_or(false);
     ui.horizontal(|ui| {
         ui.color_edit_button_srgb(rgb);
-        ui.selectable_value(&mut hex, false, "RGB");
-        ui.selectable_value(&mut hex, true, "Hex");
+        ui.selectable_value(&mut hex, false, crate::localization::text("RGB"));
+        ui.selectable_value(&mut hex, true, crate::localization::text("Hex"));
     });
     ui.ctx().data_mut(|data| data.insert_temp(id, hex));
     if hex {
@@ -1259,7 +1299,7 @@ fn rgb_fields(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
         let response = ui.add(
             egui::TextEdit::singleline(&mut value)
                 .id(field)
-                .hint_text("#RRGGBB")
+                .hint_text(crate::localization::text("#RRGGBB"))
                 .desired_width(100.),
         );
         let focused = response.has_focus();
@@ -1272,7 +1312,7 @@ fn rgb_fields(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
             let [_, r, g, b] = packed.to_be_bytes();
             *rgb = [r, g, b];
         } else if focused {
-            ui.small("Enter six hexadecimal digits.");
+            ui.small(crate::localization::text("Enter six hexadecimal digits."));
         }
         ui.ctx().data_mut(|data| {
             if focused {
@@ -1362,10 +1402,16 @@ fn stock_controls(
             ] {
                 number(ui, label, value, " mm");
                 if !value.is_finite() || *value <= 0. {
-                    ui.colored_label(Color32::LIGHT_RED, format!("{label} must be above zero."));
+                    ui.colored_label(
+                        Color32::LIGHT_RED,
+                        crate::localization::localized_format!(
+                            "{label} must be above zero.",
+                            "{label} muss größer als null sein."
+                        ),
+                    );
                 }
             }
-            ui.label("Grain direction");
+            ui.label(crate::localization::text("Grain direction"));
             let label = |grain| match grain {
                 Grain::None => "No grain direction",
                 Grain::AlongLength => "Along length",
@@ -1477,7 +1523,10 @@ fn profile_controls(
         }
         if matches!(*shape, ProfileShape::Rectangular | ProfileShape::Round) && !solid_rectangular {
             let mut hollow = wall_mm.is_some();
-            if ui.checkbox(&mut hollow, "Hollow section").changed() {
+            if ui
+                .checkbox(&mut hollow, crate::localization::text("Hollow section"))
+                .changed()
+            {
                 *wall_mm = if hollow { Some(2.) } else { None };
             }
         }
@@ -1511,14 +1560,19 @@ fn profile_controls(
             if let Some(section) = picker::section(&current) {
                 picker::picture(ui, egui::vec2(120., 80.), &picker::art(&section));
             }
-            ui.label(format!(
+            ui.label(crate::localization::localized_format!(
                 "Custom section · {width_mm} × {height_mm} mm · {} sketch elements",
+                "Eigener Querschnitt · {width_mm} × {height_mm} mm · {} Skizzenelemente",
                 section.as_ref().map_or(0, |s| s.sketch.curves.len())
             ));
-            ui.small("Width and height follow the section sketch.");
+            ui.small(crate::localization::text(
+                "Width and height follow the section sketch.",
+            ));
             if ui
-                .button("Edit section sketch…")
-                .on_hover_text("Open the section's sketch elements and dimensions")
+                .button(crate::localization::text("Edit section sketch…"))
+                .on_hover_text(crate::localization::text(
+                    "Open the section's sketch elements and dimensions",
+                ))
                 .clicked()
             {
                 *section_request = Some(SectionRequest::Edit);
@@ -1533,8 +1587,12 @@ fn profile_controls(
                 Default::default(),
                 &|key| picker::callout_value(&current, key),
             );
-            ui.label("40 × 40 mm · four open 8 mm grooves · Ø6.8 mm core");
-            ui.label("item 0.0.026.03 mounting dimensions with simplified groove flanks");
+            ui.label(crate::localization::text(
+                "40 × 40 mm · four open 8 mm grooves · Ø6.8 mm core",
+            ));
+            ui.label(crate::localization::text(
+                "item 0.0.026.03 mounting dimensions with simplified groove flanks",
+            ));
         }
         _ => {
             link.invalid = picker::invalid_key(&current);
@@ -1547,7 +1605,7 @@ fn profile_controls(
             );
             if let Some(row) = standard {
                 ui.small(picker::standard_note(row));
-                ui.small("Table sizes fix every dimension. Choose Custom size to edit them; custom sections have sharp corners.");
+                ui.small(crate::localization::text("Table sizes fix every dimension. Choose Custom size to edit them; custom sections have sharp corners."));
             }
             // A table size's dimensions are shown, linked, but not edited.
             let editable = standard.is_none();
@@ -1670,18 +1728,22 @@ fn profile_controls(
             }
         }
     }
-    let designation_label = ui.label("Designation");
+    let designation_label = ui.label(crate::localization::text("Designation"));
     ui.text_edit_singleline(designation)
         .labelled_by(designation_label.id)
-        .on_hover_text("Your or your supplier's name for this stock, for example SHS 40×40×2");
+        .on_hover_text(crate::localization::text(
+            "Your or your supplier's name for this stock, for example SHS 40×40×2",
+        ));
     number(ui, "Stock length", length_mm, " mm");
-    ui.small("The bar length you buy, for the cut list. Each member's length comes from its drawn path or placement.");
+    ui.small(crate::localization::text("The bar length you buy, for the cut list. Each member's length comes from its drawn path or placement."));
     let mut kerf = saw_kerf_mm.unwrap_or(multicad_core::materials::DEFAULT_SAW_KERF_MM);
     number(ui, "Saw kerf", &mut kerf, " mm");
     if saw_kerf_mm.is_some() || kerf != multicad_core::materials::DEFAULT_SAW_KERF_MM {
         *saw_kerf_mm = Some(kerf);
     }
-    ui.small("The bar length each saw cut takes when cut lists nest members into bars.");
+    ui.small(crate::localization::text(
+        "The bar length each saw cut takes when cut lists nest members into bars.",
+    ));
     picker::store_link(ui, link);
 }
 

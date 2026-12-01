@@ -161,7 +161,10 @@ pub(super) fn show(
     let layout = match drawings::layout_page(page, index, total) {
         Ok(layout) => layout,
         Err(error) => {
-            ui.colored_label(egui::Color32::LIGHT_RED, error.to_string());
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error.to_string()),
+            );
             return CanvasEvent::default();
         }
     };
@@ -335,9 +338,12 @@ pub(super) fn show(
                             ui.id().with(view.id),
                             egui::Sense::click_and_drag(),
                         )
-                        .on_hover_text(format!(
+                        .on_hover_text(crate::localization::localized_format!(
                             "{} · {}:{} · click to edit, drag to move",
-                            view.name, view.scale.numerator, view.scale.denominator
+                            "{} · {}:{} · Zum Bearbeiten anklicken, zum Verschieben ziehen",
+                            view.name,
+                            view.scale.numerator,
+                            view.scale.denominator
                         ));
                     if response.clicked() {
                         clicked = Some(view.id);
@@ -424,7 +430,9 @@ pub(super) fn show(
     if let Some(first) = picking {
         let response = ui
             .interact(paper, ui.id().with("section-pick"), egui::Sense::click())
-            .on_hover_text("Click the start, then the end of the section line");
+            .on_hover_text(crate::localization::text(
+                "Click the start, then the end of the section line",
+            ));
         let to_paper = |p: egui::Pos2| {
             let mm = (p - paper.min) / scale;
             [mm.x as f64, mm.y as f64]
@@ -646,7 +654,7 @@ fn annotations(
                     ui.id().with(("annotation", annotation.id)),
                     egui::Sense::click(),
                 )
-                .on_hover_text("Click to edit this annotation");
+                .on_hover_text(crate::localization::text("Click to edit this annotation"));
             if response.clicked() {
                 clicked = Some(annotation.id);
             }

@@ -641,8 +641,10 @@ impl FdmAidPanel {
         });
         if self.picking.is_some()
             && ui
-                .button("Use coordinates")
-                .on_hover_text("Use the coordinate fields instead of continuing the viewer pick")
+                .button(crate::localization::text("Use coordinates"))
+                .on_hover_text(crate::localization::text(
+                    "Use the coordinate fields instead of continuing the viewer pick",
+                ))
                 .clicked()
         {
             changed |= self.use_coordinates();
@@ -666,7 +668,8 @@ impl FdmAidPanel {
             if let Some(Hover::Surface { part, surface }) = self.hover {
                 let name = document.get(part).map_or("Part", |e| e.name.as_str());
                 let p = surface.point_mm;
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
+                    "{name}: ({:.3}, {:.3}, {:.3}) mm{}",
                     "{name}: ({:.3}, {:.3}, {:.3}) mm{}",
                     p[0],
                     p[1],
@@ -683,7 +686,7 @@ impl FdmAidPanel {
             return changed;
         };
         ui.separator();
-        ui.label("Native contact check");
+        ui.label(crate::localization::text("Native contact check"));
         match &review.result {
             Ok(r) => {
                 let target = document
@@ -692,16 +695,39 @@ impl FdmAidPanel {
                 if self.kind == AidKind::Support && r.contact_issues.is_empty() {
                     ui.colored_label(
                         GOOD,
-                        format!("Support gap to {target}: {:.3} mm", r.target_distance_mm),
+                        crate::localization::localized_format!(
+                            "Support gap to {target}: {:.3} mm",
+                            "Abstand der Stütze zu {target}: {:.3} mm",
+                            r.target_distance_mm
+                        ),
                     );
                 } else if r.touches_target {
-                    ui.colored_label(GOOD, format!("Touches {target}"));
+                    ui.colored_label(
+                        GOOD,
+                        crate::localization::localized_format!(
+                            "Touches {target}",
+                            "Berührt {target}"
+                        ),
+                    );
                 } else {
-                    ui.colored_label(BAD, format!("{:.3} mm from {target}", r.target_distance_mm));
+                    ui.colored_label(
+                        BAD,
+                        crate::localization::localized_format!(
+                            "{:.3} mm from {target}",
+                            "{:.3} mm von {target} entfernt",
+                            r.target_distance_mm
+                        ),
+                    );
                 }
                 for (part, d) in &r.crowded {
                     let name = document.get(*part).map_or("Part", |e| e.name.as_str());
-                    ui.colored_label(BAD, format!("{name}: {d:.3} mm · inside the clearance"));
+                    ui.colored_label(
+                        BAD,
+                        crate::localization::localized_format!(
+                            "{name}: {d:.3} mm · inside the clearance",
+                            "{name}: {d:.3} mm · innerhalb des Mindestabstands"
+                        ),
+                    );
                 }
                 for issue in r.issues.iter().filter(|i| !r.contact_issues.contains(i)) {
                     ui.colored_label(egui::Color32::from_rgb(230, 190, 80), issue);
@@ -709,15 +735,19 @@ impl FdmAidPanel {
                 if self.kind == AidKind::Tab
                     && let Some(c) = r.exact_contact
                 {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "Exact contact ({:.4}, {:.4}, {:.4}) mm · {:.3}°",
-                        c.point_mm[0], c.point_mm[1], c.point_mm[2], c.angle_deg
+                        "Exakter Kontaktpunkt ({:.4}, {:.4}, {:.4}) mm · {:.3}°",
+                        c.point_mm[0],
+                        c.point_mm[1],
+                        c.point_mm[2],
+                        c.angle_deg
                     ));
                     if ui
-                        .button("Snap to exact contact")
-                        .on_hover_text(
+                        .button(crate::localization::text("Snap to exact contact"))
+                        .on_hover_text(crate::localization::text(
                             "Use the outline point the native solid gives near this contact",
-                        )
+                        ))
                         .clicked()
                     {
                         changed |= self.snap_exact();
@@ -725,11 +755,17 @@ impl FdmAidPanel {
                 }
             }
             Err(error) => {
-                ui.colored_label(BAD, error);
+                ui.colored_label(BAD, crate::localization::feedback(error));
             }
         }
         if let Some(blocked) = &review.blocked {
-            ui.colored_label(BAD, format!("Apply refused: {blocked}"));
+            ui.colored_label(
+                BAD,
+                crate::localization::localized_format!(
+                    "Apply refused: {blocked}",
+                    "Übernehmen nicht möglich: {blocked}"
+                ),
+            );
         }
         changed
     }

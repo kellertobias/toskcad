@@ -243,23 +243,23 @@ impl AdvancedPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(self.label());
+        ui.strong(crate::localization::text(self.label()));
         if let Some(input) = self.input() {
             ui.label(
                 document
                     .get(input.body)
                     .map_or("Missing Part", |e| e.name.as_str()),
             );
-            ui.small("Part definition · linked Instances follow this feature. A new preview rebuilds downstream geometry.");
+            ui.small(crate::localization::text("Part definition · linked Instances follow this feature. A new preview rebuilds downstream geometry."));
         }
         let mut changed = false;
         if self.input().is_none() && !self.editing {
-            ui.label("New Part name");
+            ui.label(crate::localization::text("New Part name"));
             changed |= ui
                 .text_edit_singleline(&mut self.request.name)
-                .on_hover_text(
+                .on_hover_text(crate::localization::text(
                     "Name of the new native Part; output identities remain fixed across Preview",
-                )
+                ))
                 .changed();
         }
         changed |= self.fields.show(ui);
@@ -268,21 +268,32 @@ impl AdvancedPanel {
         }
         if self.kind.face_tool() {
             ui.separator();
-            ui.label(format!(
+            ui.label(crate::localization::localized_format!(
                 "{} captured source face(s)",
+                "Erfasste Quellflächen: {}",
                 self.request.faces.len()
             ));
             if self.picking() {
-                ui.small("Click faces to preview. Shift adds or removes faces.");
+                ui.small(crate::localization::text(
+                    "Click faces to preview. Shift adds or removes faces.",
+                ));
             }
             let mut remove = None;
             for (index, capture) in self.request.faces.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.label(format!("Face {}", index + 1))
-                        .on_hover_text(format!("Persistent capture {}", capture.id));
+                    ui.label(crate::localization::localized_format!(
+                        "Face {}",
+                        "Fläche {}",
+                        index + 1
+                    ))
+                    .on_hover_text(crate::localization::localized_format!(
+                        "Persistent capture {}",
+                        "Dauerhaft erfasste Referenz {}",
+                        capture.id
+                    ));
                     if ui
-                        .small_button("Remove")
-                        .on_hover_text("Remove this local face capture")
+                        .small_button(crate::localization::text("Remove"))
+                        .on_hover_text(crate::localization::text("Remove this local face capture"))
                         .clicked()
                     {
                         remove = Some(index);
@@ -296,7 +307,10 @@ impl AdvancedPanel {
         }
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         form::preview_status(ui, self.stamp, preview);
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);

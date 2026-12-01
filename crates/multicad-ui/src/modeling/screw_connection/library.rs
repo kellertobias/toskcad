@@ -106,18 +106,25 @@ impl HardwareLibrary {
     pub fn show(&mut self, ui: &mut egui::Ui) -> Option<(EntityId, SymbolDefinition)> {
         let role = self.role?;
         ui.separator();
-        ui.strong("Choose hardware for this stack role");
-        ui.small("Selecting a definition changes this draft only. Preview and Apply place the complete connection together.");
+        ui.strong(crate::localization::text(
+            "Choose hardware for this stack role",
+        ));
+        ui.small(crate::localization::text("Selecting a definition changes this draft only. Preview and Apply place the complete connection together."));
         ui.add(
             egui::TextEdit::singleline(&mut self.query)
                 .id(ui.make_persistent_id(("connection-hardware-search", role)))
-                .hint_text("Search included or registered hardware")
+                .hint_text(crate::localization::text(
+                    "Search included or registered hardware",
+                ))
                 .desired_width(controls::inspector_width(ui)),
         );
         self.facets.show(ui, &self.entries);
         let query = SearchQuery::new(&self.query);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let mut chosen = None;
         let mut shown = 0;
@@ -130,15 +137,22 @@ impl HardwareLibrary {
             ui.push_id(definition.symbol, |ui| {
                 ui.group(|ui| {
                     ui.label(&definition.name);
-                    ui.small(format!("Pinned revision {}", definition.revision));
-                    if ui.button("Use this definition").clicked() {
+                    ui.small(crate::localization::localized_format!(
+                        "Pinned revision {}",
+                        "Fest eingebettete Revision {}",
+                        definition.revision
+                    ));
+                    if ui
+                        .button(crate::localization::text("Use this definition"))
+                        .clicked()
+                    {
                         chosen = Some((role, definition.clone()));
                     }
                 });
             });
         }
         if self.request.is_some() {
-            ui.label("Reading hardware definition…");
+            ui.label(crate::localization::text("Reading hardware definition…"));
         } else if self.loaded.is_empty() {
             egui::ScrollArea::vertical()
                 .id_salt(("connection-hardware-cards", role))
@@ -157,12 +171,14 @@ impl HardwareLibrary {
                                         .then_some("No reusable definition in this file")
                                 });
                                 if let Some(reason) = unavailable {
-                                    ui.small(reason);
+                                    ui.small(crate::localization::feedback(reason));
                                 }
                                 if ui
                                     .add_enabled(
                                         unavailable.is_none(),
-                                        egui::Button::new("Choose hardware"),
+                                        egui::Button::new(crate::localization::text(
+                                            "Choose hardware",
+                                        )),
                                     )
                                     .clicked()
                                 {
@@ -180,11 +196,14 @@ impl HardwareLibrary {
                 });
         }
         if self.request.is_none() && shown == 0 {
-            ui.small(
+            ui.small(crate::localization::text(
                 "No matching hardware source. Clear or change the filters to see other choices.",
-            );
+            ));
         }
-        if ui.button("Cancel hardware choice").clicked() {
+        if ui
+            .button(crate::localization::text("Cancel hardware choice"))
+            .clicked()
+        {
             self.cancel();
         }
         if chosen.is_some() {

@@ -755,7 +755,10 @@ impl SketchEditor {
         }
         self.revision = session.revision();
         self.fit_requested = true;
-        self.message = format!("Imported {curves} curves · Undo restores the previous document");
+        self.message = crate::localization::localized_format!(
+            "Imported {curves} curves · Undo restores the previous document",
+            "{curves} Kurven importiert · „Rückgängig“ stellt das vorherige Dokument wieder her"
+        );
     }
     pub fn selected_solid(&self) -> Option<EntityId> {
         self.solid.selected_id()
@@ -1020,8 +1023,9 @@ impl SketchEditor {
                     .unwrap_or("The current native model is not ready"),
             );
         }
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "Edit {} · change it, move it to another wall or remove it, then Preview",
+            "{} bearbeiten · Ändern, an eine andere Wand verschieben oder entfernen und dann die Vorschau erstellen",
             host.kind.label().to_lowercase()
         );
         Ok(())
@@ -1137,7 +1141,10 @@ impl SketchEditor {
             );
         }
         let operation = crate::model_tree::feature_operation(session.document(), feature);
-        self.message = format!("Edit {operation} · update the saved controls in the Inspector");
+        self.message = crate::localization::localized_format!(
+            "Edit {operation} · update the saved controls in the Inspector",
+            "{operation} bearbeiten · Gespeicherte Einstellungen im Inspektor ändern"
+        );
         Ok(())
     }
     pub fn placement_ready(&self, session: &Session, feed: &crate::viewport::SceneFeed) -> bool {
@@ -1539,7 +1546,10 @@ impl SketchEditor {
         // A retained repeat-placement form must keep the operator's view for
         // the next pick instead of fitting the scene after every occurrence.
         self.fit_requested |= fit && !self.model.active();
-        self.message = format!("{label} applied · one undoable source edit");
+        self.message = crate::localization::localized_format!(
+            "{label} applied · one undoable source edit",
+            "{label} übernommen · ein rückgängig machbarer Bearbeitungsschritt"
+        );
     }
     pub(crate) fn cancel_model_stock(&mut self) -> bool {
         self.model.cancel_stock_editor()
@@ -1599,8 +1609,9 @@ impl SketchEditor {
         self.model
             .begin_primitive(session, resources, kind, channel)?;
         self.frame_draft_envelope(session);
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} · type dimensions beside the draft, drag a corner to resize, or use the origin gizmo to move and rotate",
+            "{} · Maße neben dem Entwurf eingeben, zur Größenänderung an einer Ecke ziehen oder mit dem Ursprungsgriff verschieben und drehen",
             kind.label()
         );
         Ok(())
@@ -2172,8 +2183,9 @@ impl SketchEditor {
         self.prepare_architecture_level(session)?;
         self.model
             .begin_architecture(session, resources, kind, channel)?;
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} · configure the operation in the Inspector",
+            "{} · Vorgang im Inspektor einstellen",
             self.model.label()
         );
         Ok(())
@@ -2396,8 +2408,9 @@ impl SketchEditor {
             other => {
                 self.begin();
                 if let Err(error) = other {
-                    self.message = format!(
-                        "The selected face cannot be used: {error}. Choose a sketch plane in the viewer."
+                    self.message = crate::localization::localized_format!(
+                        "The selected face cannot be used: {error}. Choose a sketch plane in the viewer.",
+                        "Die ausgewählte Fläche ist nicht verwendbar: {error}. Wählen Sie eine Skizzenebene in der Ansicht."
                     );
                 }
                 Ok(())
@@ -2962,8 +2975,9 @@ impl SketchEditor {
                         self.constraints.clear_geometry_selection();
                         self.profiles.reconcile(expected.sketch, &current.regions);
                         self.profiles.choose(intent, extend);
-                        self.message = format!(
+                        self.message = crate::localization::localized_format!(
                             "{} closed profile areas selected",
+                            "{} geschlossene Profilflächen ausgewählt",
                             self.profiles.selected().len()
                         );
                     }
@@ -3166,8 +3180,9 @@ impl SketchEditor {
         self.inline = Default::default();
         self.inline_fields_ui_hidden();
         self.snap_assist.clear();
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} ended · committed geometry stays · {}",
+            "{} beendet · Übernommene Geometrie bleibt erhalten · {}",
             tool.label(),
             Self::repeat_hint(tool)
         );
@@ -3184,7 +3199,12 @@ impl SketchEditor {
         self.construction = last.construction;
         self.corner_size_mm = last.corner_size_mm;
         self.set_tool_status();
-        self.message = format!("{} repeated · {}", last.tool.label(), self.message);
+        self.message = crate::localization::localized_format!(
+            "{} repeated · {}",
+            "{} wiederholt · {}",
+            last.tool.label(),
+            self.message
+        );
         Ok(last.tool)
     }
     /// A single-shot tool's gesture committed: return to Select (CAD-413).
@@ -3242,8 +3262,9 @@ impl SketchEditor {
         self.operation_pick_view = None;
         self.external.cancel();
         self.operation_error = None;
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} · select geometry and preview the edit in Inspector",
+            "{} · Geometrie wählen und die Änderung im Inspektor als Vorschau anzeigen",
             tool.label()
         );
         Ok(())
@@ -3252,10 +3273,16 @@ impl SketchEditor {
     /// settings only, like a draw tool.
     fn operation_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session, id: EntityId) {
         if self.quick_trim_active(session) {
-            ui.strong("Trim");
-            ui.label("Click a curve to remove the red span between its crossings, or drag across curves to erase them. A curve that nothing crosses is removed completely.");
-            ui.small("Each removal is one Undo step (⌘Z / Ctrl+Z). Esc ends Trim.");
-            if ui.button("Done").on_hover_text("End Trim").clicked() {
+            ui.strong(crate::localization::text("Trim"));
+            ui.label(crate::localization::text("Click a curve to remove the red span between its crossings, or drag across curves to erase them. A curve that nothing crosses is removed completely."));
+            ui.small(crate::localization::text(
+                "Each removal is one Undo step (⌘Z / Ctrl+Z). Esc ends Trim.",
+            ));
+            if ui
+                .button(crate::localization::text("Done"))
+                .on_hover_text(crate::localization::text("End Trim"))
+                .clicked()
+            {
                 self.cancel_operation();
             }
         } else if let Ok((canonical, _, _)) =
@@ -3272,7 +3299,7 @@ impl SketchEditor {
             }
         }
         if let Some(error) = &self.operation_error {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         self.show_operation_report(ui);
         if let Some(failure) = self.sketch_evaluation.errors().get(&id) {
@@ -3281,17 +3308,24 @@ impl SketchEditor {
     }
     /// Inspector of Move sketch: only the move offsets and Apply/Cancel.
     fn move_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
-        ui.strong("Move sketch");
+        ui.strong(crate::localization::text("Move sketch"));
         if matches!(self.coordinates, Coordinates::Custom(_))
-            && crate::numeric_field::NumericField::new("Custom axis angle", "deg")
-                .id(ui.make_persistent_id("sketch-move-axis-angle"))
-                .value(ui, &mut self.custom_angle_deg, -360.0..=360.0)
-                .input
-                .changed()
+            && crate::numeric_field::NumericField::new(
+                crate::localization::text("Custom axis angle"),
+                "deg",
+            )
+            .id(ui.make_persistent_id("sketch-move-axis-angle"))
+            .value(ui, &mut self.custom_angle_deg, -360.0..=360.0)
+            .input
+            .changed()
         {
             self.cancel_move();
         }
-        ui.label(format!("{} coordinates · mm", self.coordinates.label()));
+        ui.label(crate::localization::localized_format!(
+            "{} coordinates · mm",
+            "{} Koordinaten · mm",
+            self.coordinates.label()
+        ));
         let mut changed = false;
         for (i, label) in ["X / U", "Y / V", "Z / N"].into_iter().enumerate() {
             changed |= crate::numeric_field::NumericField::new(label, "mm")
@@ -3310,11 +3344,15 @@ impl SketchEditor {
             Owner::Move,
             None,
             Button::new(
-                "Apply move",
+                crate::localization::text("Apply move"),
                 self.preview.is_some(),
                 "Commit the prepared sketch move in one Undo step",
             ),
-            Button::new("Cancel move", true, "Discard the uncommitted move"),
+            Button::new(
+                crate::localization::text("Cancel move"),
+                true,
+                "Discard the uncommitted move",
+            ),
         );
         if clicked.apply
             && let Err(e) = self.apply_move(session)
@@ -3756,12 +3794,20 @@ impl SketchEditor {
         self.review_scene.is_some()
     }
     pub(crate) fn panel_controls(&mut self, ui: &mut egui::Ui) {
-        ui.checkbox(&mut self.show_source_tree, "Model Tree")
-            .on_hover_text("Show or hide the model tree and Architecture levels");
-        ui.checkbox(&mut self.show_inspector, "Inspector")
-            .on_hover_text(
-                "Show or hide the Inspector while keeping the current tool and selection",
-            );
+        ui.checkbox(
+            &mut self.show_source_tree,
+            crate::localization::text("Model Tree"),
+        )
+        .on_hover_text(crate::localization::text(
+            "Show or hide the model tree and Architecture levels",
+        ));
+        ui.checkbox(
+            &mut self.show_inspector,
+            crate::localization::text("Inspector"),
+        )
+        .on_hover_text(crate::localization::text(
+            "Show or hide the Inspector while keeping the current tool and selection",
+        ));
     }
     pub(crate) fn take_sheet_view_request(&mut self) -> bool {
         std::mem::take(&mut self.sheet_view_requested)
@@ -3998,7 +4044,7 @@ impl SketchEditor {
             crate::controls::inspector_panel(ui,"source-inspector")
             .show(ui, |ui| {
                 crate::controls::inspector_layout(ui);
-                ui.heading("Inspector");
+                ui.heading(crate::localization::text("Inspector"));
                 ui.separator();
                 use crate::inspector_actions::Owner;
                 let owner=if self.measurement.active(){None}
@@ -4095,7 +4141,7 @@ impl SketchEditor {
                                 return;
                             }
                         }
-                        if let Some(error)=&self.visibility_error {ui.colored_label(Color32::LIGHT_YELLOW,error);}
+                        if let Some(error)=&self.visibility_error {ui.colored_label(Color32::LIGHT_YELLOW,crate::localization::feedback(error));}
                         let hierarchy_tool=self.tree.tool_active();
                         if self.tree.tool_active() || !self.editing {
                             let options=crate::model_tree::TreeOptions{enabled:self.preview.is_none() && !self.constraints.dirty() && !self.repair.has_pending(),allow_open_sketch:true};
@@ -4113,12 +4159,12 @@ impl SketchEditor {
                         let connection = self.selected_screw_connection(session.document());
                         if let Some(connection) = connection {
                             let ready=self.feature_edit_ready(session,feed,connection);
-                            if ui.add_enabled(ready,egui::Button::new("Edit screw connection")).on_hover_text("Edit the complete hardware stack and every receiving cut together").clicked()
+                            if ui.add_enabled(ready,egui::Button::new(crate::localization::text("Edit screw connection"))).on_hover_text(crate::localization::text("Edit the complete hardware stack and every receiving cut together")).clicked()
                                 && let Err(error)=self.begin_feature_edit(session,resources,feed,connection,Channel::Ui) {self.message=error;}
                             if self.model_active() {return;}
                         } else if let Some(screw) = self.selected_wood_screw(session, feed) {
                             let ready = self.modeling_available() && self.has_transfer_backend() && !self.measurement.active();
-                            if ui.add_enabled(ready, egui::Button::new("Create or edit pilot holes")).clicked()
+                            if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Create or edit pilot holes"))).clicked()
                                 && let Err(error) = self.begin_wood_pilot_transfer(session, resources, feed, screw) {
                                 self.message = error;
                             }
@@ -4126,7 +4172,7 @@ impl SketchEditor {
                         }
                         if let Some(pair)=self.selected_gear_pair(session.document()) {
                             let ready=self.feature_edit_ready(session,feed,pair);
-                            if ui.add_enabled(ready,egui::Button::new("Edit gear pair")).on_hover_text("Edit both mating recipes together, or change their shared drive and layout").clicked()
+                            if ui.add_enabled(ready,egui::Button::new(crate::localization::text("Edit gear pair"))).on_hover_text(crate::localization::text("Edit both mating recipes together, or change their shared drive and layout")).clicked()
                                 && let Err(error)=self.begin_feature_edit(session,resources,feed,pair,Channel::Ui) {self.message=error;}
                             if self.model_active() {return;}
                         }
@@ -4135,16 +4181,16 @@ impl SketchEditor {
                             if self.assembly.active(){return;}
                             self.symbol_edit_controls(ui,session,resources,feed);
                             if self.symbols.active() && !self.symbols.library_active(){return;}
-                        } else {ui.small("This hardware belongs to a connection; edit its complete stack and receiving cuts together.");}
-                        if feed.refining() {ui.small("Refining display…");}
+                        } else {ui.small(crate::localization::text("This hardware belongs to a connection; edit its complete stack and receiving cuts together."));}
+                        if feed.refining() {ui.small(crate::localization::text("Refining display…"));}
                         if !self.model_workspace {
-                            if let Some(error)=feed.error() {ui.colored_label(Color32::LIGHT_RED,error);if ui.button("Retry model update").on_hover_text("Rebuild the current source while retaining the previous visible model").clicked(){feed.retry();}}
-                            else if feed.pending() && !feed.refining() {ui.small("Rebuilding model…");}
+                            if let Some(error)=feed.error() {ui.colored_label(Color32::LIGHT_RED,crate::localization::feedback(error));if ui.button(crate::localization::text("Retry model update")).on_hover_text(crate::localization::text("Rebuild the current source while retaining the previous visible model")).clicked(){feed.retry();}}
+                            else if feed.pending() && !feed.refining() {ui.small(crate::localization::text("Rebuilding model…"));}
                         }
-                        if self.sketch_evaluation.pending() && !self.sketch_evaluation.hash_pending() {ui.small("Solving sketches…");}
-                        if let Some(error)=self.sketch_evaluation.error() {ui.colored_label(Color32::LIGHT_RED,error);}
+                        if self.sketch_evaluation.pending() && !self.sketch_evaluation.hash_pending() {ui.small(crate::localization::text("Solving sketches…"));}
+                        if let Some(error)=self.sketch_evaluation.error() {ui.colored_label(Color32::LIGHT_RED,crate::localization::feedback(error));}
                         if let Some(failure)=self.selected.and_then(|id|self.sketch_evaluation.errors().get(&id)) {ui.colored_label(Color32::LIGHT_RED,&failure.message);}
-                        if let Some(error)=feed.quality_error() {ui.colored_label(Color32::LIGHT_YELLOW,error);if ui.button("Retry display refinement").clicked(){feed.retry_quality();}}
+                        if let Some(error)=feed.quality_error() {ui.colored_label(Color32::LIGHT_YELLOW,crate::localization::feedback(error));if ui.button(crate::localization::text("Retry display refinement")).clicked(){feed.retry_quality();}}
                         if let Some(evaluation)=feed.references() {
                             self.repair.show(ui,session,evaluation);
                             let failed=self.sketch_evaluation.errors().keys().copied().collect();
@@ -4157,21 +4203,21 @@ impl SketchEditor {
                         }
                         if let Some(recipe)=self.selected_wood_box(session.document()) {
                             let ready=self.feature_edit_ready(session,feed,recipe);
-                            if ui.add_enabled(ready,egui::Button::new("Edit wood box")).on_hover_text("Reopen the shared box recipe, dimensions, stock and optional faces").clicked()
+                            if ui.add_enabled(ready,egui::Button::new(crate::localization::text("Edit wood box"))).on_hover_text(crate::localization::text("Reopen the shared box recipe, dimensions, stock and optional faces")).clicked()
                                 && let Err(error)=self.begin_feature_edit(session,resources,feed,recipe,Channel::Ui) {self.message=error;}
                             if self.model_active() {return;}
                         }
                         if let Some(target)=self.selected_carcass(session.document()) {
                             let ready=self.feature_edit_ready(session,feed,target.feature);
-                            if ui.add_enabled(ready,egui::Button::new(format!("Edit cabinet \u{201c}{}\u{201d}",target.name))).on_hover_text("Reopen this cabinet's saved envelope, construction, back and shelf settings; Preview shows the whole cabinet before one undoable Apply").on_disabled_hover_text("Requires an installed native modeling provider and no pending tool").clicked()
+                            if ui.add_enabled(ready,egui::Button::new(format!("Edit cabinet \u{201c}{}\u{201d}",target.name))).on_hover_text(crate::localization::text("Reopen this cabinet's saved envelope, construction, back and shelf settings; Preview shows the whole cabinet before one undoable Apply")).on_disabled_hover_text(crate::localization::text("Requires an installed native modeling provider and no pending tool")).clicked()
                                 && let Err(error)=self.begin_feature_edit(session,resources,feed,target.feature,Channel::Ui) {self.message=error;}
                             if self.model_active() {return;}
                         }
                         if let Some((feature, _)) = self.selected_applied_feature(session.document()) {
                             if let Ok(cut) = multicad_core::model::read_sheet_profile_cut(session.document(), feature) {
                                 let ready = self.primitive_ready() && !self.editing && !self.picking;
-                                if ui.add_enabled(ready, egui::Button::new("Edit cut sketch"))
-                                    .on_hover_text("Edit the profile that drives this through-sheet cut.")
+                                if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit cut sketch")))
+                                    .on_hover_text(crate::localization::text("Edit the profile that drives this through-sheet cut."))
                                     .clicked()
                                     && let Err(error) = self.open_at(session.document(), cut.profile.sketch, session.revision())
                                 {
@@ -4180,9 +4226,9 @@ impl SketchEditor {
                             } else {
                                 let ready = self.feature_edit_ready(session, feed, feature);
                                 let operation = crate::model_tree::feature_operation(session.document(), feature);
-                                if ui.add_enabled(ready, egui::Button::new(format!("Edit {operation}")))
-                                    .on_hover_text("Reopen this operation’s saved controls. Applying changes rebuilds the features that depend on it.")
-                                    .on_disabled_hover_text("Requires an installed native modeling provider, a supported source feature, and no pending tool")
+                                if ui.add_enabled(ready, egui::Button::new(crate::localization::localized_format!("Edit {operation}", "{operation} bearbeiten")))
+                                    .on_hover_text(crate::localization::text("Reopen this operation’s saved controls. Applying changes rebuilds the features that depend on it."))
+                                    .on_disabled_hover_text(crate::localization::text("Requires an installed native modeling provider, a supported source feature, and no pending tool"))
                                     .clicked()
                                     && let Err(error) = self.begin_feature_edit(session, resources, feed, feature, Channel::Ui)
                                 {
@@ -4195,11 +4241,11 @@ impl SketchEditor {
                             let wall=session.document().get(host.part).map(|e|e.name.clone()).unwrap_or_else(||"wall".into());
                             ui.separator();
                             ui.strong(format!("{} · {}",host.kind.label(),host.name));
-                            ui.small(format!("Hosted by {wall} · segment {}",host.segment+1));
+                            ui.small(crate::localization::localized_format!("Hosted by {wall} · segment {}", "Zugehörige Wand: {wall} · Segment {}",host.segment+1));
                             let ready=self.primitive_ready() && !self.editing;
-                            if ui.add_enabled(ready,egui::Button::new(format!("Edit {}",host.kind.label().to_lowercase())))
-                                .on_hover_text("Reopen its saved placement, size and type; move it to another wall or remove it")
-                                .on_disabled_hover_text("Apply or cancel the active operation first")
+                            if ui.add_enabled(ready,egui::Button::new(crate::localization::localized_format!("Edit {}", "{} bearbeiten",host.kind.label().to_lowercase())))
+                                .on_hover_text(crate::localization::text("Reopen its saved placement, size and type; move it to another wall or remove it"))
+                                .on_disabled_hover_text(crate::localization::text("Apply or cancel the active operation first"))
                                 .clicked()
                                 && let Err(error)=self.begin_opening_edit(session,resources,feed,Channel::Ui)
                             {self.message=error;}
@@ -4238,9 +4284,8 @@ impl SketchEditor {
                                     if self.element.is_some_and(|id|!source.geometry.iter().any(|geometry|geometry.id()==id)) {self.element=None;self.constraints.clear_geometry_selection();}
                                     ui.strong(&session.document().get(id).expect("read").name);
                                     // While editing, the left element list already counts them.
-                                    if !self.editing {ui.label(format!("{} elements · mm", source.geometry.len()));}
-                                    ui.small(format!(
-                                        "Origin {:.2}, {:.2}, {:.2}",
+                                    if !self.editing {ui.label(crate::localization::localized_format!("{} elements · mm", "{} Elemente · mm", source.geometry.len()));}
+                                    ui.small(crate::localization::localized_format!("Origin {:.2}, {:.2}, {:.2}", "Ursprung {:.2}, {:.2}, {:.2}",
                                         frame.origin[0], frame.origin[1], frame.origin[2]
                                     ));
                                     ui.separator();
@@ -4295,9 +4340,9 @@ impl SketchEditor {
                                         && ui
                                             .add_enabled(
                                                 self.element.is_some_and(|element|!crate::external_references::Controller::protected(session.document(),id,element)) || (self.element.is_none() && matches!(self.shape,Some(shape_list::ElementKey::Shape(_)))),
-                                                egui::Button::new("Delete selected element"),
+                                                egui::Button::new(crate::localization::text("Delete selected element")),
                                             )
-                                            .on_disabled_hover_text("Select authored geometry to delete. External outputs follow their source; use Remove reference in External references instead")
+                                            .on_disabled_hover_text(crate::localization::text("Select authored geometry to delete. External outputs follow their source; use Remove reference in External references instead"))
                                             .clicked()
                                         && let Err(e) = self.delete(session, Channel::Ui)
                                     {
@@ -4312,7 +4357,7 @@ impl SketchEditor {
                                 Err(e) => {
                                     ui.colored_label(Color32::LIGHT_RED, e.to_string());
                                     if self.editing && !self.moving {
-                                        ui.small("Open the Constraints tab in the sidebar to repair this sketch.");
+                                        ui.small(crate::localization::text("Open the Constraints tab in the sidebar to repair this sketch."));
                                     }
                                 }
                             }
@@ -5399,7 +5444,12 @@ impl SketchEditor {
                         section: self.modeling_section(),
                     },
                 ) {
-                    Ok(Some(snap)) => self.message = format!("Scale origin placed · {snap}"),
+                    Ok(Some(snap)) => {
+                        self.message = crate::localization::localized_format!(
+                            "Scale origin placed · {snap}",
+                            "Skalierungsursprung platziert · {snap}"
+                        )
+                    }
                     Ok(None) => {}
                     Err(error) => self.message = error,
                 }
@@ -5638,14 +5688,16 @@ impl SketchEditor {
                 match self.plane_picker.click_hovered(context) {
                     Ok(preview) => {
                         if let Err(error) = self.create_on_plane(session, preview, Channel::Ui) {
-                            self.message = format!(
-                                "{error}. The document is unchanged; choose another face or plane."
+                            self.message = crate::localization::localized_format!(
+                                "{error}. The document is unchanged; choose another face or plane.",
+                                "{error}. Das Dokument ist unverändert. Wählen Sie eine andere Fläche oder Ebene."
                             );
                         }
                     }
                     Err(error) => {
-                        self.message = format!(
-                            "{error} · nothing was created; pick a datum, construction plane or planar face, or press Escape"
+                        self.message = crate::localization::localized_format!(
+                            "{error} · nothing was created; pick a datum, construction plane or planar face, or press Escape",
+                            "{error} · Es wurde nichts erstellt. Wählen Sie ein Bezugselement, eine Konstruktionsebene oder eine planare Fläche oder drücken Sie Escape."
                         )
                     }
                 }
@@ -6133,7 +6185,10 @@ impl SketchEditor {
                     }
                 }
                 if clicked && let Some(error) = self.inline_invalid() {
-                    self.message = format!("{error}; nothing was placed");
+                    self.message = crate::localization::localized_format!(
+                        "{error}; nothing was placed",
+                        "{error} · Es wurde nichts platziert"
+                    );
                 } else if clicked {
                     if let Some(a) = self.first {
                         if tool == DrawTool::Arc && self.arc_start.is_none() {
@@ -6366,8 +6421,9 @@ impl SketchEditor {
                         self.select_element_of_hit(session.document(), id, None, Some(point));
                     }
                     self.profiles.clear();
-                    self.message = format!(
+                    self.message = crate::localization::localized_format!(
                         "{} selected sketch entities · Shift-click adds or removes",
+                        "{} ausgewählte Skizzenelemente · Shift-Klick fügt hinzu oder entfernt",
                         self.constraints.selection().len()
                     );
                 }
@@ -6388,8 +6444,9 @@ impl SketchEditor {
                         self.select_element_of_curve(session.document(), id, remaining);
                     }
                     self.profiles.clear();
-                    self.message = format!(
+                    self.message = crate::localization::localized_format!(
                         "{} selected sketch entities · Shift-click adds or removes",
+                        "{} ausgewählte Skizzenelemente · Shift-Klick fügt hinzu oder entfernt",
                         self.constraints.selection().len()
                     );
                 }
@@ -6399,8 +6456,9 @@ impl SketchEditor {
                     self.constraints.clear_geometry_selection();
                     self.profiles.reconcile(id, &presentation.regions);
                     self.profiles.choose(region, extend);
-                    self.message = format!(
+                    self.message = crate::localization::localized_format!(
                         "{} closed profile areas selected",
+                        "{} geschlossene Profilflächen ausgewählt",
                         self.profiles.selected().len()
                     );
                 }
@@ -6521,15 +6579,15 @@ impl SketchEditor {
                     developed_view || self.architecture.planar(),
                     selection_navigation,
                     |ui| {
-                        ui.checkbox(&mut grid, "XY grid");
+                        ui.checkbox(&mut grid, crate::localization::text("XY grid"));
                         ui.horizontal(|ui| {
-                            ui.label("Spacing · mm");
+                            ui.label(crate::localization::text("Spacing · mm"));
                             ui.add(egui::DragValue::new(&mut spacing).range(0.01..=10000.));
                         });
-                        ui.checkbox(&mut snap, "Snap sketch points to grid spacing");
-                        ui.checkbox(&mut geometry_snap, "Snap to geometry and assistive lines");
-                        ui.checkbox(&mut envelopes, "Service envelopes");
-                        ui.checkbox(&mut guides, "Drawing guides");
+                        ui.checkbox(&mut snap, crate::localization::text("Snap sketch points to grid spacing"));
+                        ui.checkbox(&mut geometry_snap, crate::localization::text("Snap to geometry and assistive lines"));
+                        ui.checkbox(&mut envelopes, crate::localization::text("Service envelopes"));
+                        ui.checkbox(&mut guides, crate::localization::text("Drawing guides"));
                     },
                     |ui| {
                         if developed_view {return;}
@@ -6538,11 +6596,11 @@ impl SketchEditor {
                             let help = if self.architecture.planar() { "Switch to 3D model" } else { "Switch to 2D plan" };
                             switch_architecture_view = ui.button(label).on_hover_text(help).clicked();
                         }
-                        if self.architecture.planar() {ui.label("Plan object picking").on_hover_text("Switch to 3D model to pick physical faces, edges or vertices.");}
+                        if self.architecture.planar() {ui.label(crate::localization::text("Plan object picking")).on_hover_text(crate::localization::text("Switch to 3D model to pick physical faces, edges or vertices."));}
                         else {self.solid.filter_control(ui);}
                         ui.add_enabled_ui(!self.architecture.planar(),|ui| {
                             self.solid.section.control(ui,scene.as_ref().and_then(|s|s.world_bounds()));
-                        }).response.on_disabled_hover_text("2D plans use native wall plan cuts. Switch to 3D model for section planes.");
+                        }).response.on_disabled_hover_text(crate::localization::text("2D plans use native wall plan cuts. Switch to 3D model for section planes."));
                         let transform = ui.add_enabled_ui((self.model.placement_active() || self.model.scaling_active() || (self.selected.is_some() && !self.model.active() && self.acquisition.is_none())) && !self.measurement.active(),|ui|icons::compact_button(
                             ui,
                             Icon::Transform,
@@ -6550,15 +6608,15 @@ impl SketchEditor {
                                 "Transform gizmo · {} coordinates · right-click to choose axes",
                                 coordinates.label()
                             ),
-                        )).inner.on_disabled_hover_text("Select a sketch to transform");
+                        )).inner.on_disabled_hover_text(crate::localization::text("Select a sketch to transform"));
                         if transform.clicked() && !self.model.placement_active() && !self.model.scaling_active() {
                             moving = !moving;
                         }
                         transform.context_menu(|ui| {
                             if self.measurement.active() { ui.disable(); }
-                            ui.strong("Transform coordinates");
-                            ui.selectable_value(&mut coordinates, Coordinates::World, "World");
-                            ui.selectable_value(&mut coordinates, Coordinates::Object, "Object");
+                            ui.strong(crate::localization::text("Transform coordinates"));
+                            ui.selectable_value(&mut coordinates, Coordinates::World, crate::localization::text("World"));
+                            ui.selectable_value(&mut coordinates, Coordinates::Object, crate::localization::text("Object"));
                             for d in Datum::ALL {
                                 ui.selectable_value(
                                     &mut coordinates,
@@ -6824,10 +6882,13 @@ fn model_loading_status(
         .show(&mut status, |ui| {
             ui.set_width(width);
             if let Some(error) = &error {
-                ui.strong("Model could not load");
-                ui.colored_label(Color32::LIGHT_RED, error);
+                ui.strong(crate::localization::text("Model could not load"));
+                ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
                 if ui
-                    .add(egui::Button::new("Retry model load").min_size(Vec2::new(0., 30.)))
+                    .add(
+                        egui::Button::new(crate::localization::text("Retry model load"))
+                            .min_size(Vec2::new(0., 30.)),
+                    )
                     .clicked()
                 {
                     feed.retry();

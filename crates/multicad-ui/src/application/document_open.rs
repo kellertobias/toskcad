@@ -15,8 +15,9 @@ impl Application {
     pub fn request_open_documents(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
         for path in paths {
             if !is_project_path(&path) {
-                self.message = format!(
+                self.message = crate::localization::localized_format!(
                     "{} is not a ToskCAD project (.tcd or legacy .multicad)",
+                    "{} ist kein ToskCAD-Projekt (.tcd oder älteres .multicad-Format)",
                     path.display()
                 );
                 self.message_error = true;

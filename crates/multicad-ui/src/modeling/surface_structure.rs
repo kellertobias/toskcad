@@ -196,7 +196,7 @@ impl SurfaceStructurePanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong("Surface Structure");
+        ui.strong(crate::localization::text("Surface Structure"));
         form::preview_status(ui, self.stamp, preview);
         if let Some(input) = &self.input {
             ui.label(
@@ -205,12 +205,15 @@ impl SurfaceStructurePanel {
                     .map_or("Missing Part", |part| part.name.as_str()),
             );
         }
-        ui.small(format!(
+        ui.small(crate::localization::localized_format!(
             "{} of {MAX_SURFACE_STRUCTURE_FACES} planar faces selected",
+            "{} von {MAX_SURFACE_STRUCTURE_FACES} ebenen Flächen ausgewählt",
             self.faces.len()
         ));
         if self.picking() {
-            ui.small("Click a planar face. Hold Shift to add or remove a face.");
+            ui.small(crate::localization::text(
+                "Click a planar face. Hold Shift to add or remove a face.",
+            ));
         }
         ui.separator();
         let mut changed = false;
@@ -235,8 +238,10 @@ impl SurfaceStructurePanel {
             240.,
             &value,
         );
-        ui.small("One face with its relief window and border · click a callout to edit it");
-        ui.label("Pattern");
+        ui.small(crate::localization::text(
+            "One face with its relief window and border · click a callout to edit it",
+        ));
+        ui.label(crate::localization::text("Pattern"));
         let mut kind = self.kind();
         let choices: Vec<Choice<'_, visual::Kind>> = [
             (
@@ -264,9 +269,12 @@ impl SurfaceStructurePanel {
             changed = true;
         }
         if matches!(self.pattern, Pattern::HeightMap { .. }) {
-            ui.small("Height map imported");
+            ui.small(crate::localization::text("Height map imported"));
         }
-        if ui.button("Import grayscale PNG…").clicked() {
+        if ui
+            .button(crate::localization::text("Import grayscale PNG…"))
+            .clicked()
+        {
             self.image_requested = true;
         }
         if let Pattern::HeightMap {
@@ -276,8 +284,8 @@ impl SurfaceStructurePanel {
             ..
         } = &mut self.pattern
         {
-            ui.small(format!("Embedded {width} × {height} pixels · black is zero relief"))
-                .on_hover_text("The top image row maps to +V. Repeated tiles fit the relief window and each raised or recessed cell leaves a 10% gap.");
+            ui.small(crate::localization::localized_format!("Embedded {width} × {height} pixels · black is zero relief", "Eingebettet: {width} × {height} Pixel · Schwarz entspricht null Reliefhöhe"))
+                .on_hover_text(crate::localization::text("The top image row maps to +V. Repeated tiles fit the relief window and each raised or recessed cell leaves a 10% gap."));
             for (label, value) in ["Repeat U", "Repeat V"].into_iter().zip(repeat) {
                 changed |= crate::numeric_field::NumericField::new(label, "count")
                     .id(ui.make_persistent_id(("surface-repeat", label)))
@@ -297,10 +305,18 @@ impl SurfaceStructurePanel {
         }
         ui.horizontal(|ui| {
             changed |= ui
-                .selectable_value(&mut self.direction, Direction::Raised, "Raised")
+                .selectable_value(
+                    &mut self.direction,
+                    Direction::Raised,
+                    crate::localization::text("Raised"),
+                )
                 .changed();
             changed |= ui
-                .selectable_value(&mut self.direction, Direction::Recessed, "Recessed")
+                .selectable_value(
+                    &mut self.direction,
+                    Direction::Recessed,
+                    crate::localization::text("Recessed"),
+                )
                 .changed();
         });
         changed |= link.field(
@@ -369,15 +385,15 @@ impl SurfaceStructurePanel {
             );
         });
         self.link = link;
-        ui.small(
+        ui.small(crate::localization::text(
             "Each face has its own mapping and flat border. Patterns stop before shared edges.",
-        );
+        ));
         if changed {
             self.stamp.changed();
         }
         let request = self.request(document, enabled);
         if let Err(error) = &request {
-            ui.small(error);
+            ui.small(crate::localization::feedback(error));
         }
         let pending = matches!(preview, PreviewState::Pending { stamp } if stamp == self.stamp);
         match form::actions(

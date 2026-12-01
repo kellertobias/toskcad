@@ -564,8 +564,8 @@ impl SectionEditor {
             .backdrop_color(Color32::from_black_alpha(80))
             .show(ctx, |ui| {
                 ui.set_width(width);
-                ui.heading("Profile section sketch");
-                ui.small("Draw one closed outline and optional holes. Dimensions are numbers; Finish returns the section to this stock.");
+                ui.heading(crate::localization::text("Profile section sketch"));
+                ui.small(crate::localization::text("Draw one closed outline and optional holes. Dimensions are numbers; Finish returns the section to this stock."));
                 ui.add_space(6.);
                 ui.horizontal_wrapped(|ui| {
                     for tool in Tool::ALL {
@@ -578,26 +578,26 @@ impl SectionEditor {
                         }
                     }
                     ui.separator();
-                    if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() {
+                    if ui.add_enabled(!self.undo.is_empty(), egui::Button::new(crate::localization::text("Undo"))).clicked() {
                         self.undo();
                     }
-                    if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() {
+                    if ui.add_enabled(!self.redo.is_empty(), egui::Button::new(crate::localization::text("Redo"))).clicked() {
                         self.redo();
                     }
                     if ui
-                        .add_enabled(self.selected.is_some(), egui::Button::new("Delete"))
+                        .add_enabled(self.selected.is_some(), egui::Button::new(crate::localization::text("Delete")))
                         .clicked()
                     {
                         self.delete_selected();
                     }
                     if ui
-                        .add_enabled(self.selected.is_some(), egui::Button::new("Dimension"))
-                        .on_hover_text("Dimension the selected line, circle or arc at its current size")
+                        .add_enabled(self.selected.is_some(), egui::Button::new(crate::localization::text("Dimension")))
+                        .on_hover_text(crate::localization::text("Dimension the selected line, circle or arc at its current size"))
                         .clicked()
                     {
                         self.add_dimension();
                     }
-                    if ui.button("Fit").clicked() {
+                    if ui.button(crate::localization::text("Fit")).clicked() {
                         self.view = None;
                     }
                 });
@@ -620,8 +620,7 @@ impl SectionEditor {
                     Ok(section) => {
                         ui.colored_label(
                             ui.visuals().text_color(),
-                            format!(
-                                "Valid section · {} × {} mm · area {:.1} mm²{}",
+                            crate::localization::localized_format!("Valid section · {} × {} mm · area {:.1} mm²{}", "Gültiger Querschnitt · {} × {} mm · Fläche {:.1} mm²{}",
                                 trim(section.size_mm[0]),
                                 trim(section.size_mm[1]),
                                 section.area_mm2,
@@ -642,12 +641,12 @@ impl SectionEditor {
                 }
                 ui.add_space(6.);
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(crate::localization::text("Cancel")).clicked() {
                         outcome = Some(Outcome::Cancelled);
                     }
                     let finish = ui
-                        .add_enabled(status.is_ok(), egui::Button::new("Finish"))
-                        .on_disabled_hover_text("Finish needs one closed outline with optional holes");
+                        .add_enabled(status.is_ok(), egui::Button::new(crate::localization::text("Finish")))
+                        .on_disabled_hover_text(crate::localization::text("Finish needs one closed outline with optional holes"));
                     if finish.clicked()
                         && let Ok(section) = status.clone()
                     {
@@ -682,9 +681,11 @@ impl SectionEditor {
     }
 
     fn dimension_list(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Dimensions");
+        ui.strong(crate::localization::text("Dimensions"));
         if self.dimensions.is_empty() {
-            ui.small("Select an element and press Dimension to give it an exact size.");
+            ui.small(crate::localization::text(
+                "Select an element and press Dimension to give it an exact size.",
+            ));
         }
         let mut apply = None;
         let mut remove = None;
@@ -716,7 +717,7 @@ impl SectionEditor {
                 }
                 if ui
                     .small_button("✕")
-                    .on_hover_text("Remove this dimension")
+                    .on_hover_text(crate::localization::text("Remove this dimension"))
                     .clicked()
                 {
                     remove = Some(*id);

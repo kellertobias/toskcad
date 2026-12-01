@@ -219,20 +219,28 @@ impl Overrides {
         {
             Ok(parts) => super::hardware_details::show(ui, parts),
             Err(error) => {
-                ui.small(format!("Hardware dimensions unavailable: {error}"));
+                ui.small(crate::localization::localized_format!(
+                    "Hardware dimensions unavailable: {error}",
+                    "Maße des Befestigungsteils nicht verfügbar: {error}"
+                ));
             }
         }
     }
     pub fn show(&mut self, ui: &mut egui::Ui, definition: &SymbolDefinition) -> bool {
         if self.0.is_empty() {
-            ui.label("Fixed design values · no instance inputs");
+            ui.label(crate::localization::text(
+                "Fixed design values · no instance inputs",
+            ));
             return false;
         }
         let mut changed = false;
         let representation_inputs = match thread_representation_parameters(&definition.template) {
             Ok(inputs) => inputs,
             Err(error) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, error.to_string());
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error.to_string()),
+                );
                 return false;
             }
         };
@@ -276,7 +284,7 @@ fn show_value(
     } else {
         name
     };
-    let mut changed=ui.checkbox(&mut field.enabled,format!("Override {label}")).on_hover_text("Checked values replace this instance's default formula. Uncheck to restore the definition's default").changed();
+    let mut changed=ui.checkbox(&mut field.enabled,format!("Override {label}")).on_hover_text(crate::localization::text("Checked values replace this instance's default formula. Uncheck to restore the definition's default")).changed();
     if changed && !field.enabled {
         reset(field, default);
     }
@@ -331,7 +339,11 @@ fn show_value(
                 ThreadRepresentation::from_parameter_value(default.value),
             ) {
                 (Some(Unit::Count), Ok(representation)) => {
-                    ui.small(format!("Default: {}", representation_label(representation)));
+                    ui.small(crate::localization::localized_format!(
+                        "Default: {}",
+                        "Standardwert: {}",
+                        representation_label(representation)
+                    ));
                 }
                 _ => {
                     ui.colored_label(
@@ -341,7 +353,9 @@ fn show_value(
                 }
             }
         }
-        ui.small("Modeled helix is required for manufacturing.");
+        ui.small(crate::localization::text(
+            "Modeled helix is required for manufacturing.",
+        ));
     } else if field.enabled {
         ui.horizontal_wrapped(|ui| {
             let edited = ui
@@ -349,7 +363,9 @@ fn show_value(
                     egui::TextEdit::singleline(&mut field.text)
                         .desired_width((controls::inspector_width(ui) - 65.).max(40.)),
                 )
-                .on_hover_text("Finite numeric value for this instance only")
+                .on_hover_text(crate::localization::text(
+                    "Finite numeric value for this instance only",
+                ))
                 .changed();
             if edited {
                 field.exact = None;
@@ -363,8 +379,9 @@ fn show_value(
         });
     }
     if !representation_input && let Some(default) = default {
-        ui.small(format!(
+        ui.small(crate::localization::localized_format!(
             "Default: {}",
+            "Standardwert: {}",
             display_value(default.value, &default.unit)
         ));
     }
@@ -372,7 +389,10 @@ fn show_value(
         && let Some(entity) = entity
         && let multicad_core::document::EntityData::Parameter { expression, .. } = &entity.data
     {
-        ui.small(format!("Definition: {expression}"));
+        ui.small(crate::localization::localized_format!(
+            "Definition: {expression}",
+            "Definition: {expression}"
+        ));
     }
     if let Some(description) = entity
         .map(|e| e.description.as_str())
@@ -389,8 +409,14 @@ fn show_value(
             Unit::parse(&field.unit).is_none_or(|old| old.dimension() != u.dimension())
         })
     {
-        ui.colored_label(egui::Color32::LIGHT_RED, "Override has incompatible units");
-        if ui.button("Use new default").clicked() {
+        ui.colored_label(
+            egui::Color32::LIGHT_RED,
+            crate::localization::text("Override has incompatible units"),
+        );
+        if ui
+            .button(crate::localization::text("Use new default"))
+            .clicked()
+        {
             reset(field, default);
             changed = true;
         }
@@ -455,7 +481,11 @@ pub(super) fn entity_choice(
     controls::inspector_combo(ui, id)
         .selected_text(selected_text)
         .show_ui(ui, |ui| {
-            if optional && ui.selectable_value(selected, None, "None").clicked() {
+            if optional
+                && ui
+                    .selectable_value(selected, None, crate::localization::text("None"))
+                    .clicked()
+            {
                 ui.close();
             }
             for (id, name) in entries {
@@ -514,7 +544,7 @@ impl PoseInputs {
     }
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.strong("Placement · world coordinates");
+        ui.strong(crate::localization::text("Placement · world coordinates"));
         for (axis, value) in ["X (mm)", "Y (mm)", "Z (mm)"]
             .into_iter()
             .zip(&mut self.translation)

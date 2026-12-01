@@ -281,31 +281,40 @@ impl ExportWorkspace {
             self.schedule.spec = spec;
             match self.schedule_preview(s) {
                 Some(preview) => {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "{} rows × {} columns · revision {}",
+                        "{} Zeilen × {} Spalten · Revision {}",
                         preview.rows.len(),
                         preview.columns.len(),
                         preview.source.revision
                     ));
                 }
                 None if !self.schedule.jobs.is_empty() => {
-                    ui.small("Building the current schedule…");
+                    ui.small(crate::localization::text("Building the current schedule…"));
                 }
                 None => {
-                    ui.small("No current preview");
+                    ui.small(crate::localization::text("No current preview"));
                 }
             }
             let ready =
                 allow_io && self.schedule_preview(s).is_some() && self.schedule.jobs.is_empty();
             if ui
-                .add_enabled(ready, egui::Button::new("Export CSV…"))
-                .on_hover_text("Write exactly the previewed schedule as CSV to a file you choose")
+                .add_enabled(
+                    ready,
+                    egui::Button::new(crate::localization::text("Export CSV…")),
+                )
+                .on_hover_text(crate::localization::text(
+                    "Write exactly the previewed schedule as CSV to a file you choose",
+                ))
                 .clicked()
             {
                 self.schedule.save = true;
             }
             if let Some(error) = &self.schedule.error {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             } else if let Some(written) = &self.schedule.written {
                 ui.small(written);
             }

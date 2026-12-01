@@ -279,13 +279,16 @@ impl ImportController {
         session: &mut Session,
         report: Option<&ReferenceReport>,
     ) -> Option<ImportOutcome> {
-        ui.heading("Import DXF / SVG");
+        ui.heading(crate::localization::text("Import DXF / SVG"));
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if self.pending() {
             ui.spinner();
-            ui.small("Reading the selected file…");
+            ui.small(crate::localization::text("Reading the selected file…"));
         }
         if let State::Ready(ready) = &mut self.state
             && ready.controls(ui, session)
@@ -298,12 +301,12 @@ impl ImportController {
             Owner::Import,
             None,
             Button::new(
-                "Apply",
+                crate::localization::text("Apply"),
                 can_apply,
                 "Create the imported curves in one undoable transaction",
             ),
             Button::new(
-                "Cancel",
+                crate::localization::text("Cancel"),
                 true,
                 "Close the import without changing the document",
             ),
@@ -377,14 +380,15 @@ impl Ready {
     /// Returns true when an option changed and the plan must be rebuilt.
     fn controls(&mut self, ui: &mut egui::Ui, session: &Session) -> bool {
         let mut changed = false;
-        ui.label(format!(
+        ui.label(crate::localization::localized_format!(
+            "{} · {} · {:.1} KiB",
             "{} · {} · {:.1} KiB",
             self.file.file_name,
             self.file.format.label(),
             self.file.bytes.len() as f64 / 1024.
         ));
         ui.separator();
-        ui.strong("Target sketch");
+        ui.strong(crate::localization::text("Target sketch"));
         if let Some(id) = self.open {
             let name = session
                 .document()
@@ -408,9 +412,9 @@ impl Ready {
                 .changed();
         }
         ui.separator();
-        ui.strong("Scale and placement");
+        ui.strong(crate::localization::text("Scale and placement"));
         let units = self.options.units;
-        let units_label = ui.label("Source units");
+        let units_label = ui.label(crate::localization::text("Source units"));
         crate::controls::inspector_combo(ui, "artwork-source-units")
             .selected_text(unit_label(units, self.file.format))
             .show_ui(ui, |ui| {
@@ -518,15 +522,19 @@ impl Ready {
             }
         }
         ui.separator();
-        ui.strong("Preview");
+        ui.strong(crate::localization::text("Preview"));
         match (&self.artwork, &self.plan, &self.preview) {
             (Err(error), _, _) | (_, Err(error), _) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             }
             (_, _, Some(p)) => {
                 if let Some([min, max]) = p.bounds_mm {
-                    ui.label(format!(
+                    ui.label(crate::localization::localized_format!(
                         "Bounds X {:.3} … {:.3} mm, Y {:.3} … {:.3} mm ({:.3} × {:.3} mm)",
+                        "Grenzen X {:.3} … {:.3} mm, Y {:.3} … {:.3} mm ({:.3} × {:.3} mm)",
                         min[0],
                         max[0],
                         min[1],
@@ -535,28 +543,42 @@ impl Ready {
                         max[1] - min[1]
                     ));
                 }
-                ui.label(format!(
+                ui.label(crate::localization::localized_format!(
                     "{} lines · {} arcs · {} circles · {} splines",
-                    p.curves.lines, p.curves.arcs, p.curves.circles, p.curves.splines
+                    "{} Linien · {} Bögen · {} Kreise · {} Splines",
+                    p.curves.lines,
+                    p.curves.arcs,
+                    p.curves.circles,
+                    p.curves.splines
                 ));
-                ui.label(format!(
+                ui.label(crate::localization::localized_format!(
                     "{} closed loops · {} open chains · {} new points",
-                    p.closed_loops, p.open_chains, p.new_points
+                    "{} geschlossene Konturen · {} offene Ketten · {} neue Punkte",
+                    p.closed_loops,
+                    p.open_chains,
+                    p.new_points
                 ));
                 if p.skipped_degenerate > 0 {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "{} zero-length curves skipped",
+                        "{} Kurven ohne Länge übersprungen",
                         p.skipped_degenerate
                     ));
                 }
                 if !p.unsupported.is_empty() {
-                    ui.colored_label(egui::Color32::LIGHT_YELLOW, "Not imported:");
+                    ui.colored_label(
+                        egui::Color32::LIGHT_YELLOW,
+                        crate::localization::text("Not imported:"),
+                    );
                     for d in &p.unsupported {
                         ui.small(format!("{} × {}", d.count, d.message));
                     }
                 }
                 if let Err(reason) = &p.applicable {
-                    ui.colored_label(egui::Color32::LIGHT_RED, reason);
+                    ui.colored_label(
+                        egui::Color32::LIGHT_RED,
+                        crate::localization::feedback(reason),
+                    );
                 }
             }
             _ => {}

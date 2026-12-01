@@ -463,11 +463,11 @@ impl PlacementPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong("Move / Copy");
+        ui.strong(crate::localization::text("Move / Copy"));
         let mut changed = false;
         if self.alternate.is_some() {
-            changed |= ui.checkbox(&mut self.create_copy, "Create copy")
-                .on_hover_text("Place a new Instance of the selected Part. Hold Option on macOS or Alt on Windows or Linux to copy while dragging.")
+            changed |= ui.checkbox(&mut self.create_copy, crate::localization::text("Create copy"))
+                .on_hover_text(crate::localization::text("Place a new Instance of the selected Part. Hold Option on macOS or Alt on Windows or Linux to copy while dragging."))
                 .changed();
         }
         if self.copy_requested() {
@@ -477,16 +477,26 @@ impl PlacementPanel {
                 "Apply creates a linked copy"
             });
         } else {
-            ui.strong("Apply moves the selection")
-                .on_hover_text("Moving a Part definition affects its linked Instances. Select an Instance to move only that occurrence.");
+            ui.strong(crate::localization::text("Apply moves the selection"))
+                .on_hover_text(crate::localization::text("Moving a Part definition affects its linked Instances. Select an Instance to move only that occurrence."));
         }
         if self.copy_modifier {
-            ui.small("Copying this drag with Option / Alt");
+            ui.small(crate::localization::text(
+                "Copying this drag with Option / Alt",
+            ));
         }
         ui.separator();
-        ui.small("Release the handle to stage. Press Enter to apply or Escape to cancel.");
-        ui.small("Dragging steps by the grid spacing and 45°. Hold Shift for free placement.");
-        ui.small(format!("{} selected object(s)", self.targets.len()));
+        ui.small(crate::localization::text(
+            "Release the handle to stage. Press Enter to apply or Escape to cancel.",
+        ));
+        ui.small(crate::localization::text(
+            "Dragging steps by the grid spacing and 45°. Hold Shift for free placement.",
+        ));
+        ui.small(crate::localization::localized_format!(
+            "{} selected object(s)",
+            "Gewählte Objekte: {}",
+            self.targets.len()
+        ));
         egui::ScrollArea::vertical()
             .id_salt("placement-targets")
             .max_height(110.)
@@ -497,7 +507,7 @@ impl PlacementPanel {
             });
         if self.alternate.is_some() {
             ui.separator();
-            ui.strong("Point to point");
+            ui.strong(crate::localization::text("Point to point"));
             let label = if self.point_pick.is_some() {
                 "Cancel Points"
             } else {
@@ -508,24 +518,26 @@ impl PlacementPanel {
                     enabled && self.points_available(),
                     egui::Button::new(label),
                 )
-                .on_hover_text("Choose a vertex or edge midpoint on the moving part, then one on other geometry. Only the translation changes; rotation, pivot and dimensions stay.")
+                .on_hover_text(crate::localization::text("Choose a vertex or edge midpoint on the moving part, then one on other geometry. Only the translation changes; rotation, pivot and dimensions stay."))
                 .clicked()
             {
                 self.toggle_point_pick();
             }
             match self.point_pick {
                 Some(PointPick::Source) => {
-                    ui.small("1 · Click a source point on the moving part (orange square).");
+                    ui.small(crate::localization::text(
+                        "1 · Click a source point on the moving part (orange square).",
+                    ));
                 }
                 Some(PointPick::Target { label, .. }) => {
-                    ui.small(format!(
-                        "2 · Source: {label}. Click a target point on other geometry (green ring)."
+                    ui.small(crate::localization::localized_format!("2 · Source: {label}. Click a target point on other geometry (green ring).", "2 · Quelle: {label}. Einen Zielpunkt an anderer Geometrie anklicken (grüner Ring)."
                     ));
                 }
                 None => {
                     if let Some(alignment) = self.alignment {
-                        ui.small(format!(
+                        ui.small(crate::localization::localized_format!(
                             "Staged: source {} to target {}",
+                            "Vorgemerkt: von Quelle {} zu Ziel {}",
                             alignment.source_label.to_lowercase(),
                             alignment.target_label.to_lowercase()
                         ));
@@ -534,7 +546,7 @@ impl PlacementPanel {
             }
         }
         ui.separator();
-        ui.strong("World translation");
+        ui.strong(crate::localization::text("World translation"));
         for (field, label) in self.translation.iter_mut().zip(["X", "Y", "Z"]) {
             changed |= field.show(
                 ui,
@@ -543,7 +555,9 @@ impl PlacementPanel {
             );
         }
         ui.separator();
-        ui.strong("Rotation pivot · world coordinates");
+        ui.strong(crate::localization::text(
+            "Rotation pivot · world coordinates",
+        ));
         for (field, label) in self.pivot.iter_mut().zip(["Pivot X", "Pivot Y", "Pivot Z"]) {
             changed |= field.show(
                 ui,
@@ -551,7 +565,7 @@ impl PlacementPanel {
                 "Explicit shared world pivot used by every selected object",
             );
         }
-        ui.label("World rotation axis");
+        ui.label(crate::localization::text("World rotation axis"));
         ui.horizontal_wrapped(|ui| {
             for (label, axis) in [
                 ("X", [1., 0., 0.]),
@@ -560,7 +574,9 @@ impl PlacementPanel {
             ] {
                 if ui
                     .selectable_label(self.axis == axis, label)
-                    .on_hover_text("Use this world axis through the explicit pivot")
+                    .on_hover_text(crate::localization::text(
+                        "Use this world axis through the explicit pivot",
+                    ))
                     .clicked()
                 {
                     self.axis = axis;
@@ -576,10 +592,13 @@ impl PlacementPanel {
                 .input
                 .changed();
         }
-        changed|=self.angle.show(ui,"Angle","Signed angle: rotate about the pivot first, then translate; formulas retain parameter identities");
+        changed|=self.angle.show(ui,crate::localization::text("Angle"),crate::localization::text("Signed angle: rotate about the pivot first, then translate; formulas retain parameter identities"));
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         ui.separator();
         form::preview_status(ui, self.stamp, preview);

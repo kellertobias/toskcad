@@ -31,21 +31,24 @@ fn bevel_system_label(system: BevelToothSystem) -> &'static str {
 }
 
 fn show_bevel_summary(ui: &mut egui::Ui, r: &multicad_core::model::ResolvedBevel) {
-    ui.small(format!(
+    ui.small(crate::localization::localized_format!(
         "Pitch cone {:.4}° · base cone {:.4}° · outer cone distance R {:.4} mm",
+        "Teilkegelwinkel {:.4}° · Grundkegelwinkel {:.4}° · äußere Kegeldistanz R {:.4} mm",
         r.pitch_cone_angle_rad.to_degrees(),
         r.base_cone_angle_rad.to_degrees(),
         r.outer_cone_distance_mm
     ));
-    ui.small(format!(
+    ui.small(crate::localization::localized_format!(
         "Back-cone heel / toe tip Ø {:.4} / {:.4} mm · root Ø {:.4} / {:.4} mm",
+        "Rückkegel, außen / innen: Kopf-Ø {:.4} / {:.4} mm · Fuß-Ø {:.4} / {:.4} mm",
         2. * r.heel_tip_radius_mm,
         2. * r.toe_tip_radius_mm,
         2. * r.heel_root_radius_mm,
         2. * r.toe_root_radius_mm
     ));
-    ui.small(format!(
+    ui.small(crate::localization::localized_format!(
         "Pitch-cone face width {:.4} mm · toe bore wall {:.4} mm (minimum {:.4} mm)",
+        "Zahnbreite am Teilkegel {:.4} mm · Bohrungswand innen {:.4} mm (mindestens {:.4} mm)",
         r.face_width_mm,
         r.toe_root_radius_mm - r.bore_radius_mm,
         r.minimum_wall_mm
@@ -104,10 +107,12 @@ impl HubFields {
             )
             .changed();
         if !supported {
-            ui.small("Hubs require an external cylindrical gear; other families are unavailable.");
+            ui.small(crate::localization::text(
+                "Hubs require an external cylindrical gear; other families are unavailable.",
+            ));
         }
         if self.enabled {
-            ui.small("One connected hub along local Z; start/end measured from the gear base at Z=0. Through bore spans the combined body. Radius stays below the root; overlap ≥0.01 mm and bore wall must remain.");
+            ui.small(crate::localization::text("One connected hub along local Z; start/end measured from the gear base at Z=0. Through bore spans the combined body. Radius stays below the root; overlap ≥0.01 mm and bore wall must remain."));
             for (i, (field, label)) in self
                 .dimensions
                 .iter_mut()
@@ -635,7 +640,7 @@ impl GearPanel {
     ) -> bool {
         let mut changed = false;
         if choose_family {
-            ui.label("Gear family");
+            ui.label(crate::localization::text("Gear family"));
             let choices: Vec<Choice<'_, GearFamily>> = GearFamily::ALL
                 .into_iter()
                 .filter(|family| family.supported())
@@ -661,8 +666,8 @@ impl GearPanel {
         }
         self.show_diagram(ui, paired);
         if self.family == GearFamily::Worm {
-            ui.small("ZA axial-straight worm / generated wheel · axial module 0.5–2 mm · NORMAL pressure 20° · one right-hand start · diameter quotient 10.");
-            ui.small("Worm length 16–32 × module; wheel face width 0.5–2 × module; wheel 32–64 teeth. Total thinning ≤ 0.1 × module. No load, fit or accuracy certification.");
+            ui.small(crate::localization::text("ZA axial-straight worm / generated wheel · axial module 0.5–2 mm · NORMAL pressure 20° · one right-hand start · diameter quotient 10."));
+            ui.small(crate::localization::text("Worm length 16–32 × module; wheel face width 0.5–2 × module; wheel 32–64 teeth. Total thinning ≤ 0.1 × module. No load, fit or accuracy certification."));
             if !paired {
                 let old = self.worm_role;
                 controls::inspector_combo(ui, (self.request.feature, "worm-role"))
@@ -673,10 +678,18 @@ impl GearPanel {
                     })
                     .show_ui(ui, |ui| {
                         changed |= ui
-                            .selectable_value(&mut self.worm_role, WormMember::Worm, "Worm")
+                            .selectable_value(
+                                &mut self.worm_role,
+                                WormMember::Worm,
+                                crate::localization::text("Worm"),
+                            )
                             .changed();
                         changed |= ui
-                            .selectable_value(&mut self.worm_role, WormMember::Wheel, "Worm wheel")
+                            .selectable_value(
+                                &mut self.worm_role,
+                                WormMember::Wheel,
+                                crate::localization::text("Worm wheel"),
+                            )
                             .changed();
                     });
                 if old != self.worm_role {
@@ -739,14 +752,14 @@ impl GearPanel {
                 "Only 10 is supported; pitch diameter = quotient × axial module",
             );
         } else if self.family == GearFamily::Bevel {
-            ui.small("Spherical-involute straight bevel · KG/KHK back-cone boundaries · custom tangent spherical-circle roots. No Gleason, octoid, spiral, Zerol, cutter or strength certification.");
-            ui.small("20° pressure · 90° intersecting shafts · 24–64 teeth per member · face width along the pitch cone, at most min(R/3, 10 × module).");
+            ui.small(crate::localization::text("Spherical-involute straight bevel · KG/KHK back-cone boundaries · custom tangent spherical-circle roots. No Gleason, octoid, spiral, Zerol, cutter or strength certification."));
+            ui.small(crate::localization::text("20° pressure · 90° intersecting shafts · 24–64 teeth per member · face width along the pitch cone, at most min(R/3, 10 × module)."));
             controls::inspector_combo(ui, (self.request.feature, "bevel-tooth-system"))
                 .selected_text(bevel_system_label(self.bevel_system))
                 .show_ui(ui, |ui| {
-                    changed |= ui.selectable_value(&mut self.bevel_system, BevelToothSystem::SphericalInvoluteStraight, "Spherical-involute straight").changed();
+                    changed |= ui.selectable_value(&mut self.bevel_system, BevelToothSystem::SphericalInvoluteStraight, crate::localization::text("Spherical-involute straight")).changed();
                     for label in ["Gleason / octoid", "Spiral bevel", "Zerol"] {
-                        ui.add_enabled(false, egui::Button::new(label)).on_disabled_hover_text("This tooth system has no supported native geometry or mating verification");
+                        ui.add_enabled(false, egui::Button::new(label)).on_disabled_hover_text(crate::localization::text("This tooth system has no supported native geometry or mating verification"));
                     }
                 });
             if !paired {
@@ -754,10 +767,10 @@ impl GearPanel {
             }
             changed |= self.link.field(ui, visual::SHAFT, &mut self.bevel_shaft, (self.request.feature, "bevel-shaft-angle"), "Shared shaft angle", "Only 90° intersecting shafts are supported. A pair shares this same authored dimension.");
         } else if self.family == GearFamily::Rack {
-            ui.small("Straight basic rack · custom circular root fillets, not generated cutter runout. 4–64 complete pitch cells; 14.5–35° pressure; root radius/module 0.01–0.2. No accuracy or strength certification.");
-            ui.small("Centered local X length = cells × π × module. Pitch line Y = 0; teeth point toward +Y; face width follows +Z. Zero helix, bore, center gap and profile shift.");
+            ui.small(crate::localization::text("Straight basic rack · custom circular root fillets, not generated cutter runout. 4–64 complete pitch cells; 14.5–35° pressure; root radius/module 0.01–0.2. No accuracy or strength certification."));
+            ui.small(crate::localization::text("Centered local X length = cells × π × module. Pitch line Y = 0; teeth point toward +Y; face width follows +Z. Zero helix, bore, center gap and profile shift."));
         } else {
-            ui.small("Involute profile with custom circular root fillets. No accuracy, strength or cutter-generation certification.");
+            ui.small(crate::localization::text("Involute profile with custom circular root fillets. No accuracy, strength or cutter-generation certification."));
         }
         if external_cylindrical(self.family) {
             let mut input = self.pitch_input;
@@ -769,7 +782,11 @@ impl GearPanel {
                 })
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut input, GearPitchInput::Module, "Module (mm)")
+                        .selectable_value(
+                            &mut input,
+                            GearPitchInput::Module,
+                            crate::localization::text("Module (mm)"),
+                        )
                         .changed();
                     changed |= ui
                         .selectable_value(
@@ -780,7 +797,7 @@ impl GearPanel {
                         .changed();
                 });
             self.select_pitch_input(input);
-            ui.small("One authored pitch input. Diametral pitch counts teeth per inch of reference diameter; module mm =25.4/DP. Normal/transverse convention is independent.");
+            ui.small(crate::localization::text("One authored pitch input. Diametral pitch counts teeth per inch of reference diameter; module mm =25.4/DP. Normal/transverse convention is independent."));
         }
         controls::inspector_combo(ui, "gear-module-system")
             .selected_text(if self.family == GearFamily::Worm {
@@ -796,14 +813,24 @@ impl GearPanel {
             })
             .show_ui(ui, |ui| {
                 if self.family == GearFamily::Worm {
-                    ui.label("Axial module with normal pressure angle");
+                    ui.label(crate::localization::text(
+                        "Axial module with normal pressure angle",
+                    ));
                     return;
                 }
                 changed |= ui
-                    .selectable_value(&mut self.system, GearModuleSystem::Normal, "Normal")
+                    .selectable_value(
+                        &mut self.system,
+                        GearModuleSystem::Normal,
+                        crate::localization::text("Normal"),
+                    )
                     .changed();
                 changed |= ui
-                    .selectable_value(&mut self.system, GearModuleSystem::Transverse, "Transverse")
+                    .selectable_value(
+                        &mut self.system,
+                        GearModuleSystem::Transverse,
+                        crate::localization::text("Transverse"),
+                    )
                     .changed();
             });
         for (i, label, help) in [
@@ -899,19 +926,27 @@ impl GearPanel {
             );
             ui.horizontal(|ui| {
                 changed |= ui
-                    .radio_value(&mut self.hand, GearHand::Right, "Right hand")
+                    .radio_value(
+                        &mut self.hand,
+                        GearHand::Right,
+                        crate::localization::text("Right hand"),
+                    )
                     .changed();
                 changed |= ui
-                    .radio_value(&mut self.hand, GearHand::Left, "Left hand")
+                    .radio_value(
+                        &mut self.hand,
+                        GearHand::Left,
+                        crate::localization::text("Left hand"),
+                    )
                     .changed();
             });
             if matches!(
                 self.family,
                 GearFamily::Herringbone | GearFamily::DoubleHelical
             ) {
-                ui.small(
+                ui.small(crate::localization::text(
                     "Hand describes the lower tooth band; the upper band has the opposite hand.",
-                );
+                ));
             }
         }
         if self.family == GearFamily::DoubleHelical {
@@ -1028,8 +1063,13 @@ impl GearPanel {
         let shifted_draft =
             self.shift_mate_enabled || self.shift.text.trim().parse::<f64>() != Ok(0.);
         if !paired && !external_cylindrical(self.family) && shifted_draft {
-            ui.colored_label(egui::Color32::LIGHT_RED,"This family does not support the retained profile shift or matched context. Clear them explicitly to use an unshifted recipe.");
-            if ui.button("Clear profile shift and mate context").clicked() {
+            ui.colored_label(egui::Color32::LIGHT_RED,crate::localization::text("This family does not support the retained profile shift or matched context. Clear them explicitly to use an unshifted recipe."));
+            if ui
+                .button(crate::localization::text(
+                    "Clear profile shift and mate context",
+                ))
+                .clicked()
+            {
                 self.shift.set_literal(0., "ratio");
                 self.shift_mate_enabled = false;
                 changed = true;
@@ -1037,7 +1077,7 @@ impl GearPanel {
         }
         if external_cylindrical(self.family) || shifted_draft {
             changed|=self.shift.show_named(ui,(self.request.feature,"gear-shift"),"Profile shift coefficient","External Spur, Helical, Herringbone and Double-helical support source-defined shifts in either selected pitch plane. Authored coefficient -0.5..1; selected-plane source undercut, crest, root and bore limits still apply. Other families require zero.");
-            ui.small("External shifts: selected pressure14.5–35°, coefficient -0.5 to1 in the selected module plane. The selected-plane source undercut equation and actual profile/contact limits remain. Thinning stays separate.");
+            ui.small(crate::localization::text("External shifts: selected pressure14.5–35°, coefficient -0.5 to1 in the selected module plane. The selected-plane source undercut equation and actual profile/contact limits remain. Thinning stays separate."));
         }
         if !paired && (external_cylindrical(self.family) || self.shift_mate_enabled) {
             changed |= ui
@@ -1047,7 +1087,7 @@ impl GearPanel {
                 )
                 .changed();
             if self.shift_mate_enabled {
-                ui.small("Retained mate count/shift selects KHK paired tip shortening in this pitch plane. Without context the standalone tip is unshortened; shifted helical pairs require matching selected conventions.");
+                ui.small(crate::localization::text("Retained mate count/shift selects KHK paired tip shortening in this pitch plane. Without context the standalone tip is unshortened; shifted helical pairs require matching selected conventions."));
                 changed |= self.shift_mate_teeth.show_named(
                     ui,
                     (self.request.feature, "shift-mate-count"),
@@ -1067,7 +1107,7 @@ impl GearPanel {
         }
         if self.family == GearFamily::InternalRing {
             changed |= self.link.field(ui, visual::OUTSIDE, &mut self.outside, (self.request.feature, "gear-outside"), "Ring outside diameter", "Explicit outside diameter; minimum radial wall is measured beyond the outward tooth roots");
-            ui.small("48 or 60 teeth · 20° spur · derived inward opening · compatible 24-tooth pinion. Custom root circles are not a generated cutter trochoid.");
+            ui.small(crate::localization::text("48 or 60 teeth · 20° spur · derived inward opening · compatible 24-tooth pinion. Custom root circles are not a generated cutter trochoid."));
         }
         changed
     }
@@ -1086,7 +1126,11 @@ impl GearPanel {
             }
             return event;
         }
-        if !self.editing && ui.button("Create mating pair").clicked() {
+        if !self.editing
+            && ui
+                .button(crate::localization::text("Create mating pair"))
+                .clicked()
+        {
             self.enable_pair();
             return Some(ModelEvent::Changed);
         }
@@ -1149,19 +1193,23 @@ impl GearPanel {
         match &validation {
             Ok(request) => match request.parameters.resolve_geometry(&self.parameters) {
                 Ok(multicad_core::model::ResolvedGearGeometry::Rotary(r)) => {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "Reference Ø {:.4} mm · base Ø {:.4} mm · tip Ø {:.4} mm",
+                        "Bezugs-Ø {:.4} mm · Grundkreis-Ø {:.4} mm · Kopfkreis-Ø {:.4} mm",
                         2. * r.pitch_radius_mm,
                         2. * r.base_radius_mm,
                         2. * r.tip_radius_mm
                     ));
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "Shift x={:.6} · tip shortening coefficient {:.6}",
-                        r.profile_shift_coefficient, r.tip_shortening_coefficient
+                        "Profilverschiebung x={:.6} · Kopfkürzungsfaktor {:.6}",
+                        r.profile_shift_coefficient,
+                        r.tip_shortening_coefficient
                     ));
                     if let Some(h) = &r.hub {
-                        ui.small(format!(
+                        ui.small(crate::localization::localized_format!(
                             "Intrinsic hub Ø {:.4} mm · local Z {:.4} to {:.4} mm",
+                            "Integrierte Nabe Ø {:.4} mm · lokales Z von {:.4} bis {:.4} mm",
                             2. * h.radius_mm,
                             h.axial_start_mm,
                             h.axial_end_mm
@@ -1169,14 +1217,13 @@ impl GearPanel {
                     }
                 }
                 Ok(multicad_core::model::ResolvedGearGeometry::Rack(r)) => {
-                    ui.small(format!(
-                        "Rack pitch {:.4} mm · finite length {:.4} mm · {} complete cells",
+                    ui.small(crate::localization::localized_format!("Rack pitch {:.4} mm · finite length {:.4} mm · {} complete cells", "Zahnstangenteilung {:.4} mm · endliche Länge {:.4} mm · vollständige Teilungsabschnitte: {}",
                         r.pitch_mm, r.length_mm, r.teeth
                     ));
                 }
                 Ok(multicad_core::model::ResolvedGearGeometry::Worm(r)) => {
-                    ui.small(format!("{:?} · axial pitch {:.4} mm · lead {:.4} mm · derived lead angle {:.4}° / axial pressure {:.4}°",r.role,r.pitch_mm,r.lead_mm,r.lead_angle_rad.to_degrees(),r.axial_pressure_angle_rad.to_degrees()));
-                    ui.small(format!("Reference Ø {:.4} mm · tip Ø {:.4} mm · minimum root radius {:.4} mm · centered axial extent {:.4} mm",2.*r.pitch_radius_mm,2.*r.tip_radius_mm,r.minimum_root_radius_mm,r.face_width_mm));
+                    ui.small(crate::localization::localized_format!("{:?} · axial pitch {:.4} mm · lead {:.4} mm · derived lead angle {:.4}° / axial pressure {:.4}°", "{:?} · axiale Teilung {:.4} mm · Vorschub pro Umdrehung {:.4} mm · abgeleiteter Steigungswinkel {:.4}° / axialer Eingriffswinkel {:.4}°",r.role,r.pitch_mm,r.lead_mm,r.lead_angle_rad.to_degrees(),r.axial_pressure_angle_rad.to_degrees()));
+                    ui.small(crate::localization::localized_format!("Reference Ø {:.4} mm · tip Ø {:.4} mm · minimum root radius {:.4} mm · centered axial extent {:.4} mm", "Bezugs-Ø {:.4} mm · Kopf-Ø {:.4} mm · kleinster Fußradius {:.4} mm · zentrierte axiale Ausdehnung {:.4} mm",2.*r.pitch_radius_mm,2.*r.tip_radius_mm,r.minimum_root_radius_mm,r.face_width_mm));
                 }
                 Ok(multicad_core::model::ResolvedGearGeometry::Bevel(r)) => {
                     show_bevel_summary(ui, &r)
@@ -1184,7 +1231,10 @@ impl GearPanel {
                 Err(_) => {}
             },
             Err(error) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             }
         }
         form::preview_status(ui, self.stamp, preview);

@@ -480,19 +480,19 @@ impl ScrewShapeForm {
         link: &mut DiagramLink,
     ) -> bool {
         ui.push_id(("screw_shape",owner),|ui|{
-   let mut changed=false;ui.label("Head form");
+   let mut changed=false;ui.label(crate::localization::text("Head form"));
    controls::inspector_combo(ui,"head_kind").selected_text(self.head.label()).show_ui(ui,|ui|for kind in HeadKind::ALL {changed|=ui.selectable_value(&mut self.head,kind,kind.label()).changed();});
    changed|=self.heads.get_mut(&self.head).expect("all head drafts").show_linked(ui,("head",self.head),link);
-   if self.head==HeadKind::Countersunk {ui.small("Neck/construction datum, not a flat bearing seat. Overall length includes the actual head height.");}
-   ui.separator();ui.label("Drive form");
+   if self.head==HeadKind::Countersunk {ui.small(crate::localization::text("Neck/construction datum, not a flat bearing seat. Overall length includes the actual head height."));}
+   ui.separator();ui.label(crate::localization::text("Drive form"));
    controls::inspector_combo(ui,"drive_kind").selected_text(self.drive.label()).show_ui(ui,|ui|for kind in DriveKind::ALL {changed|=ui.selectable_value(&mut self.drive,kind,kind.label()).changed();});
    if self.drive==DriveKind::PhillipsH {
     controls::inspector_combo(ui,"phillips_size").selected_text(format!("H{}",self.phillips_size)).show_ui(ui,|ui|for size in 0..=4 {changed|=ui.selectable_value(&mut self.phillips_size,size,format!("H{size}")).changed();});
-    if self.phillips_size==0 {ui.small("H0 uses a true rounded inner profile in the normal C-C section. E width is derived; no V angle is authored.");}
+    if self.phillips_size==0 {ui.small(crate::localization::text("H0 uses a true rounded inner profile in the normal C-C section. E width is derived; no V angle is authored."));}
    }
    let key=(self.drive,if self.drive==DriveKind::PhillipsH {self.phillips_size}else{0});
    changed|=self.drives.get_mut(&key).expect("all drive drafts").show(ui,("drive",key));
-   ui.small("Configured engineering geometry. Head and drive are independent; incompatible selections remain until explicitly repaired. Gauge penetration, removed depth and source certification are separate.");
+   ui.small(crate::localization::text("Configured engineering geometry. Head and drive are independent; incompatible selections remain until explicitly repaired. Gauge penetration, removed depth and source certification are separate."));
    changed
   }).inner
     }

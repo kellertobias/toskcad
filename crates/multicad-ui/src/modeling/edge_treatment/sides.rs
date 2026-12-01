@@ -59,7 +59,11 @@ impl EdgeTreatmentPanel {
         }
         let mut remove = None;
         if !self.edges.is_empty() {
-            ui.strong(format!("Selected edges ({})", self.edges.len()));
+            ui.strong(crate::localization::localized_format!(
+                "Selected edges ({})",
+                "Gewählte Kanten ({})",
+                self.edges.len()
+            ));
         }
         for (index, edge) in self.edges.iter().enumerate() {
             ui.push_id(edge.id, |ui| {
@@ -74,8 +78,7 @@ impl EdgeTreatmentPanel {
                             remove = Some(index);
                         }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.label(name).on_hover_text(format!(
-                                "Persistent capture {} · upstream producer {}",
+                            ui.label(name).on_hover_text(crate::localization::localized_format!("Persistent capture {} · upstream producer {}", "Dauerhaft erfasste Referenz {} · vorgelagertes erzeugendes Feature {}",
                                 edge.id, self.input.producer
                             ));
                         });
@@ -92,7 +95,7 @@ impl EdgeTreatmentPanel {
                     };
                     if ui
                         .add_enabled(self.picking_available, egui::Button::new(label))
-                        .on_hover_text("Explicitly pick this edge's adjacent native face on the frozen upstream Part")
+                        .on_hover_text(crate::localization::text("Explicitly pick this edge's adjacent native face on the frozen upstream Part"))
                         .clicked()
                     {
                         self.face_for = Some(edge.id);

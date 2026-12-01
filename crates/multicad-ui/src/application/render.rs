@@ -246,8 +246,9 @@ impl Application {
                     .session
                     .commit(prepared)
                     .map_err(|error| error.to_string())?;
-                self.message = format!(
+                self.message = crate::localization::localized_format!(
                     "{name} · camera and {} style saved",
+                    "{name} · Kamera und Darstellungsstil {} gespeichert",
                     render_view::style_of(display).label()
                 );
                 Ok(())
@@ -260,7 +261,10 @@ impl Application {
                     .as_mut()
                     .expect("render preview opened")
                     .restore_saved(&saved);
-                self.message = format!("Showing saved view · {name}");
+                self.message = crate::localization::localized_format!(
+                    "Showing saved view · {name}",
+                    "Gespeicherte Ansicht · {name}"
+                );
                 Ok(())
             }
             "blender" => {
@@ -283,7 +287,7 @@ impl Application {
                 if ui
                     .add_enabled(
                         self.render_command_enabled("appearance"),
-                        egui::Button::new("Open render preview").small(),
+                        egui::Button::new(crate::localization::text("Open render preview")).small(),
                     )
                     .on_hover_text(CAPTURE_HELP)
                     .clicked()
@@ -295,8 +299,9 @@ impl Application {
         match saved_scene(self.current()) {
             Ok(Some((_, name, saved))) => super::project::contents_row(ui, &name, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "{} · {} · {} light(s)",
+                        "{} · {} · {} Leuchten",
                         projection_text(saved.camera.projection),
                         render_view::style_of(saved.display).label(),
                         saved.lights.len()
@@ -304,7 +309,8 @@ impl Application {
                     if ui
                         .add_enabled(
                             self.render_command_enabled("render-view"),
-                            egui::Button::new("Show saved view").frame(false),
+                            egui::Button::new(crate::localization::text("Show saved view"))
+                                .frame(false),
                         )
                         .clicked()
                     {
@@ -313,10 +319,10 @@ impl Application {
                 });
             }),
             Ok(None) => {
-                ui.weak("No render view saved yet.");
+                ui.weak(crate::localization::text("No render view saved yet."));
             }
             Err(error) => {
-                ui.colored_label(Color32::LIGHT_RED, error);
+                ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
             }
         }
         ui.collapsing("Blender handoff", |ui| {
@@ -377,20 +383,28 @@ impl Application {
             .show(ctx, |ui| {
                 ui.set_width(size);
                 crate::controls::inspector_layout(ui);
-                ui.heading("Render preview");
-                ui.small("Drag to orbit · middle-drag to pan · scroll to zoom");
+                ui.heading(crate::localization::text("Render preview"));
+                ui.small(crate::localization::text(
+                    "Drag to orbit · middle-drag to pan · scroll to zoom",
+                ));
                 ui.horizontal_wrapped(|ui| {
                     ui.add_enabled_ui(current.is_some(), |ui| {
-                        if ui.button("Fit model").clicked() {
+                        if ui.button(crate::localization::text("Fit model")).clicked() {
                             preview.fit_model();
                         }
-                        if ui.button("Orbit left").clicked() {
+                        if ui.button(crate::localization::text("Orbit left")).clicked() {
                             preview.camera.orbit(egui::vec2(30., 0.));
                         }
-                        if ui.button("Orbit right").clicked() {
+                        if ui
+                            .button(crate::localization::text("Orbit right"))
+                            .clicked()
+                        {
                             preview.camera.orbit(egui::vec2(-30., 0.));
                         }
-                        ui.checkbox(&mut preview.camera.perspective, "Perspective");
+                        ui.checkbox(
+                            &mut preview.camera.perspective,
+                            crate::localization::text("Perspective"),
+                        );
                         egui::ComboBox::from_id_salt("render-display-style")
                             .selected_text(preview.style.label())
                             .show_ui(ui, |ui| {
@@ -403,7 +417,7 @@ impl Application {
                 if let Err(error) =
                     preview.viewport(ui, current.as_ref(), retained.as_ref(), height)
                 {
-                    ui.colored_label(Color32::LIGHT_RED, error);
+                    ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
                 }
                 if let Some((message, error)) = &source_status {
                     ui.horizontal_wrapped(|ui| {
@@ -411,26 +425,31 @@ impl Application {
                             ui.spinner();
                         }
                         if *error {
-                            ui.colored_label(Color32::LIGHT_RED, message);
+                            ui.colored_label(
+                                Color32::LIGHT_RED,
+                                crate::localization::feedback(message),
+                            );
                         } else {
-                            ui.small(message);
+                            ui.small(crate::localization::text(message));
                         }
                     });
                 } else if let Some((_, _, saved)) = &saved {
                     match matches_saved(&preview, saved) {
                         Some(true) => {
-                            ui.small("Showing the saved render view.");
+                            ui.small(crate::localization::text("Showing the saved render view."));
                         }
                         Some(false) => {
-                            ui.small("This camera or display style differs from the saved view.");
+                            ui.small(crate::localization::text(
+                                "This camera or display style differs from the saved view.",
+                            ));
                         }
                         None => {}
                     }
                 } else {
-                    ui.small("No render view saved yet.");
+                    ui.small(crate::localization::text("No render view saved yet."));
                 }
                 ui.small(CAPTURE_HELP);
-                egui::CollapsingHeader::new("Blender handoff")
+                egui::CollapsingHeader::new(crate::localization::text("Blender handoff"))
                     .open(preview.handoff.then_some(true))
                     .show(ui, |ui| {
                         ui.label(BLENDER_AVAILABILITY);
@@ -441,19 +460,22 @@ impl Application {
                     if ui
                         .add_enabled(
                             preview.ready(project) && !project.pending_edits(),
-                            egui::Button::new("Capture render view"),
+                            egui::Button::new(crate::localization::text("Capture render view")),
                         )
                         .clicked()
                     {
                         action = Some(Action::Capture);
                     }
                     if ui
-                        .add_enabled(saved.is_some(), egui::Button::new("Show saved view"))
+                        .add_enabled(
+                            saved.is_some(),
+                            egui::Button::new(crate::localization::text("Show saved view")),
+                        )
                         .clicked()
                     {
                         action = Some(Action::Restore);
                     }
-                    if ui.button("Close").clicked() {
+                    if ui.button(crate::localization::text("Close")).clicked() {
                         action = Some(Action::Close);
                     }
                 });

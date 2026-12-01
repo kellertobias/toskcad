@@ -287,93 +287,105 @@ impl CompoundCutoutPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(self.label());
-        ui.small("One cutout from overlapping boxes.");
+        ui.strong(crate::localization::text(self.label()));
+        ui.small(crate::localization::text(
+            "One cutout from overlapping boxes.",
+        ));
         let mut changed = ui.text_edit_singleline(&mut self.name).changed();
         ui.separator();
-        let receiving =
-            egui::CollapsingHeader::new(format!("Receiving parts ({})", self.receivers.len()))
-                .id_salt("compound_receiver_options")
-                .default_open(document.get(self.id).is_none() || self.receivers.is_empty())
+        let receiving = egui::CollapsingHeader::new(crate::localization::localized_format!(
+            "Receiving parts ({})",
+            "Aufnahmebauteile ({})",
+            self.receivers.len()
+        ))
+        .id_salt("compound_receiver_options")
+        .default_open(document.get(self.id).is_none() || self.receivers.is_empty())
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("compound_receivers")
+                .max_height(100.)
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("compound_receivers")
-                        .max_height(100.)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            for kind in [CompoundReceiverKind::Wall, CompoundReceiverKind::Slab] {
-                                for (name, receiver, receiver_kind) in &self.choices {
-                                    if *receiver_kind != kind {
-                                        continue;
-                                    }
-                                    let mut selected = self
-                                        .receivers
-                                        .iter()
-                                        .any(|old| old.target.body == receiver.target.body);
-                                    if ui
-                                        .push_id(receiver.target.body, |ui| {
-                                            ui.checkbox(&mut selected, name)
-                                        })
-                                        .inner
-                                        .changed()
-                                    {
-                                        self.receivers
-                                            .retain(|old| old.target.body != receiver.target.body);
-                                        if selected {
-                                            self.receivers.push(receiver.clone());
-                                        }
-                                        changed = true;
-                                    }
-                                }
+                    for kind in [CompoundReceiverKind::Wall, CompoundReceiverKind::Slab] {
+                        for (name, receiver, receiver_kind) in &self.choices {
+                            if *receiver_kind != kind {
+                                continue;
                             }
-                        });
-                    if self.choices.is_empty() {
-                        ui.label("Create a receiving wall or slab first.");
-                    }
-                    let levels: Vec<_> = model::levels(document)
-                        .map(|entity| (entity.id, entity.name.clone()))
-                        .collect();
-                    let mut ranged = self.levels.is_some();
-                    if ui.checkbox(&mut ranged, "Floor level range").changed() {
-                        self.levels = if ranged {
-                            levels.first().map(|(id, _)| CutoutLevelRange {
-                                from: *id,
-                                to: None,
-                            })
-                        } else {
-                            None
-                        };
-                        changed = true;
-                    }
-                    if let Some(range) = &mut self.levels {
-                        let mut from = range.from;
-                        let mut to = range.to.unwrap_or(from);
-                        let mut range_changed = false;
-                        for (label, value) in [("From level", &mut from), ("To level", &mut to)] {
-                            let old = *value;
-                            ui.label(label);
-                            egui::ComboBox::from_id_salt(label)
-                                .selected_text(
-                                    levels
-                                        .iter()
-                                        .find(|(id, _)| *id == *value)
-                                        .map_or("Missing level", |(_, name)| name.as_str()),
-                                )
-                                .show_ui(ui, |ui| {
-                                    for (id, name) in &levels {
-                                        ui.selectable_value(value, *id, name);
-                                    }
-                                });
-                            range_changed |= old != *value;
+                            let mut selected = self
+                                .receivers
+                                .iter()
+                                .any(|old| old.target.body == receiver.target.body);
+                            if ui
+                                .push_id(receiver.target.body, |ui| {
+                                    ui.checkbox(&mut selected, name)
+                                })
+                                .inner
+                                .changed()
+                            {
+                                self.receivers
+                                    .retain(|old| old.target.body != receiver.target.body);
+                                if selected {
+                                    self.receivers.push(receiver.clone());
+                                }
+                                changed = true;
+                            }
                         }
-                        if range_changed {
-                            range.from = from;
-                            range.to = Some(to);
-                            changed = true;
-                        }
-                        ui.small("Receivers remain explicit. Uncheck slabs outside this range.");
                     }
                 });
+            if self.choices.is_empty() {
+                ui.label(crate::localization::text(
+                    "Create a receiving wall or slab first.",
+                ));
+            }
+            let levels: Vec<_> = model::levels(document)
+                .map(|entity| (entity.id, entity.name.clone()))
+                .collect();
+            let mut ranged = self.levels.is_some();
+            if ui
+                .checkbox(&mut ranged, crate::localization::text("Floor level range"))
+                .changed()
+            {
+                self.levels = if ranged {
+                    levels.first().map(|(id, _)| CutoutLevelRange {
+                        from: *id,
+                        to: None,
+                    })
+                } else {
+                    None
+                };
+                changed = true;
+            }
+            if let Some(range) = &mut self.levels {
+                let mut from = range.from;
+                let mut to = range.to.unwrap_or(from);
+                let mut range_changed = false;
+                for (label, value) in [("From level", &mut from), ("To level", &mut to)] {
+                    let old = *value;
+                    ui.label(label);
+                    egui::ComboBox::from_id_salt(label)
+                        .selected_text(
+                            levels
+                                .iter()
+                                .find(|(id, _)| *id == *value)
+                                .map_or("Missing level", |(_, name)| name.as_str()),
+                        )
+                        .show_ui(ui, |ui| {
+                            for (id, name) in &levels {
+                                ui.selectable_value(value, *id, name);
+                            }
+                        });
+                    range_changed |= old != *value;
+                }
+                if range_changed {
+                    range.from = from;
+                    range.to = Some(to);
+                    changed = true;
+                }
+                ui.small(crate::localization::text(
+                    "Receivers remain explicit. Uncheck slabs outside this range.",
+                ));
+            }
+        });
         if receiving.body_response.is_none() {
             let names = self
                 .receivers
@@ -395,23 +407,37 @@ impl CompoundCutoutPanel {
                         .get(id)
                         .map_or("Missing level", |entity| entity.name.as_str())
                 };
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
                     "Levels: {} … {}",
+                    "Geschosse: {} … {}",
                     name(range.from),
                     name(range.to.unwrap_or(range.from))
                 ));
             }
         }
         ui.separator();
-        ui.strong("Vertical extent");
+        ui.strong(crate::localization::text("Vertical extent"));
         changed |= ui
-            .checkbox(&mut self.fixed, "Use fixed bottom and top")
+            .checkbox(
+                &mut self.fixed,
+                crate::localization::text("Use fixed bottom and top"),
+            )
             .changed();
         if self.fixed {
-            changed |= self.bottom.show(ui, "Bottom", "World Z");
-            changed |= self.top.show(ui, "Top", "World Z");
+            changed |= self.bottom.show(
+                ui,
+                crate::localization::text("Bottom"),
+                crate::localization::text("World Z"),
+            );
+            changed |= self.top.show(
+                ui,
+                crate::localization::text("Top"),
+                crate::localization::text("World Z"),
+            );
         } else {
-            ui.small("Through the complete height of the selected receivers.");
+            ui.small(crate::localization::text(
+                "Through the complete height of the selected receivers.",
+            ));
         }
         if self
             .diagnostic
@@ -427,15 +453,19 @@ impl CompoundCutoutPanel {
         if let Some((stamp, Ok(Some(resolved)))) = &self.diagnostic
             && *stamp == self.stamp
         {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Shared Z: {:.1} … {:.1} mm",
-                resolved.shared_z_mm[0], resolved.shared_z_mm[1]
+                "Gemeinsamer Z-Bereich: {:.1} … {:.1} mm",
+                resolved.shared_z_mm[0],
+                resolved.shared_z_mm[1]
             ));
         } else {
-            ui.small("Shared Z: waiting for valid inputs");
+            ui.small(crate::localization::text(
+                "Shared Z: waiting for valid inputs",
+            ));
         }
         ui.separator();
-        ui.strong("Boxes");
+        ui.strong(crate::localization::text("Boxes"));
         ui.horizontal_wrapped(|ui| {
             for (index, item) in self.boxes.iter().enumerate() {
                 if ui
@@ -457,7 +487,7 @@ impl CompoundCutoutPanel {
                 .add_enabled(
                     self.boxes.len() < MAX_COMPOUND_CUTOUT_BOXES
                         && self.placement == Placement::Idle,
-                    egui::Button::new("Add box"),
+                    egui::Button::new(crate::localization::text("Add box")),
                 )
                 .clicked()
             {
@@ -474,18 +504,21 @@ impl CompoundCutoutPanel {
                 self.anchor = None;
                 changed = true;
             }
-            if ui.button("Move box").clicked() {
+            if ui.button(crate::localization::text("Move box")).clicked() {
                 self.placement = Placement::Move;
                 self.anchor = None;
                 changed = true;
             }
-            if ui.button("Resize box").clicked() {
+            if ui.button(crate::localization::text("Resize box")).clicked() {
                 self.placement = Placement::Resize;
                 self.anchor = None;
                 changed = true;
             }
             if ui
-                .add_enabled(self.boxes.len() > 1, egui::Button::new("Remove box"))
+                .add_enabled(
+                    self.boxes.len() > 1,
+                    egui::Button::new(crate::localization::text("Remove box")),
+                )
                 .clicked()
             {
                 self.boxes.remove(self.selected);
@@ -505,34 +538,71 @@ impl CompoundCutoutPanel {
                 "Select a box to edit it. Gold wireframes show the complete cutting volume."
             }
         });
-        if self.placement != Placement::Idle && ui.button("Finish graphical placement").clicked() {
+        if self.placement != Placement::Idle
+            && ui
+                .button(crate::localization::text("Finish graphical placement"))
+                .clicked()
+        {
             self.placement = Placement::Idle;
             self.anchor = None;
             changed = true;
         }
         ui.collapsing("Box dimensions", |ui| {
             if let Some(item) = self.boxes.get_mut(self.selected) {
-                changed |= item.center[0].show(ui, "Center X", "World X");
-                changed |= item.center[1].show(ui, "Center Y", "World Y");
-                changed |= item.width.show(ui, "Width", "Local box X");
-                changed |= item.depth.show(ui, "Depth", "Local box Y");
-                changed |= crate::numeric_field::NumericField::new("Rotation", "deg")
-                    .value(ui, &mut item.rotation, f64::NEG_INFINITY..=f64::INFINITY)
-                    .input
-                    .changed();
+                changed |= item.center[0].show(
+                    ui,
+                    crate::localization::text("Center X"),
+                    crate::localization::text("World X"),
+                );
+                changed |= item.center[1].show(
+                    ui,
+                    crate::localization::text("Center Y"),
+                    crate::localization::text("World Y"),
+                );
+                changed |= item.width.show(
+                    ui,
+                    crate::localization::text("Width"),
+                    crate::localization::text("Local box X"),
+                );
+                changed |= item.depth.show(
+                    ui,
+                    crate::localization::text("Depth"),
+                    crate::localization::text("Local box Y"),
+                );
+                changed |= crate::numeric_field::NumericField::new(
+                    crate::localization::text("Rotation"),
+                    "deg",
+                )
+                .value(ui, &mut item.rotation, f64::NEG_INFINITY..=f64::INFINITY)
+                .input
+                .changed();
                 changed |= ui
-                    .checkbox(&mut item.vertical, "Override this box's vertical extent")
+                    .checkbox(
+                        &mut item.vertical,
+                        crate::localization::text("Override this box's vertical extent"),
+                    )
                     .changed();
                 if item.vertical {
-                    changed |= item.bottom.show(ui, "Box bottom", "World Z");
-                    changed |= item.top.show(ui, "Box top", "World Z");
+                    changed |= item.bottom.show(
+                        ui,
+                        crate::localization::text("Box bottom"),
+                        crate::localization::text("World Z"),
+                    );
+                    changed |= item.top.show(
+                        ui,
+                        crate::localization::text("Box top"),
+                        crate::localization::text("World Z"),
+                    );
                 }
             }
         });
         let diagnostic = &self.diagnostic.as_ref().expect("diagnosed").1;
         let valid = diagnostic.is_ok() && enabled;
         if let Err(error) = diagnostic {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if document.get(self.id).is_some() {
             changed |= ui
@@ -545,7 +615,10 @@ impl CompoundCutoutPanel {
         form::preview_status(ui, self.stamp, preview);
         let action = form::actions(ui, valid, changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

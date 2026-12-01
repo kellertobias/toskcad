@@ -104,7 +104,9 @@ impl ArchitecturePanel {
             240.,
             &value,
         );
-        ui.small("Schematic of this draft · click a dimension to edit it");
+        ui.small(crate::localization::text(
+            "Schematic of this draft · click a dimension to edit it",
+        ));
         self.link = link;
     }
     pub(super) fn show_slab(
@@ -115,7 +117,7 @@ impl ArchitecturePanel {
     ) -> bool {
         let mut changed = false;
         self.paint_diagram(ui, document);
-        ui.label("Level");
+        ui.label(crate::localization::text("Level"));
         changed |= Self::level_combo(ui, "slab-level", levels, &mut self.level, None);
         let rooms = rooms(document);
         let room = rooms
@@ -138,13 +140,19 @@ impl ArchitecturePanel {
                 if self.room.is_some() {
                     ui.horizontal_wrapped(|ui| {
                         for b in RoomBoundary::ALL {
-                            ui.radio_value(&mut self.room_boundary, b, b.label());
+                            ui.radio_value(
+                                &mut self.room_boundary,
+                                b,
+                                crate::localization::text(b.label()),
+                            );
                         }
                     });
-                    ui.small(format!(
-                        "Only {room}'s boundary (green dashes in the viewport) is used; other rooms are not included. The outline is copied, so later wall edits do not move it."
+                    ui.small(crate::localization::localized_format!("Only {room}'s boundary (green dashes in the viewport) is used; other rooms are not included. The outline is copied, so later wall edits do not move it.", "Der Umriss von {room} wird übernommen (grün gestrichelt im 3D-Fenster). Andere Räume bleiben unberücksichtigt. Spätere Wandänderungen verschieben den kopierten Umriss nicht."
                     ));
-                    if ui.button("Use room boundary").clicked() {
+                    if ui
+                        .button(crate::localization::text("Use room boundary"))
+                        .clicked()
+                    {
                         match self.use_room(document) {
                             Ok(()) => changed = true,
                             Err(e) => self.error = Some(e),
@@ -204,18 +212,26 @@ impl ArchitecturePanel {
         levels: &[(EntityId, String)],
     ) -> bool {
         if self.stair_base_draft() {
-            ui.label("Preview and Apply Ground floor to continue placing the stair.");
-            if ui.button("Back to stair").clicked() {
+            ui.label(crate::localization::text(
+                "Preview and Apply Ground floor to continue placing the stair.",
+            ));
+            if ui
+                .button(crate::localization::text("Back to stair"))
+                .clicked()
+            {
                 self.stair_base_mode = StairBaseMode::Select;
                 self.level = levels.first().map(|(level, _)| *level);
                 return true;
             }
             return self.show_level_dimensions(ui, true);
         }
-        ui.label("From level");
+        ui.label(crate::localization::text("From level"));
         if levels.is_empty() {
-            ui.label("This model has no named levels.");
-            if ui.button("Create Ground floor").clicked() {
+            ui.label(crate::localization::text("This model has no named levels."));
+            if ui
+                .button(crate::localization::text("Create Ground floor"))
+                .clicked()
+            {
                 self.stair_base_mode = StairBaseMode::Create;
                 return true;
             }
@@ -248,7 +264,7 @@ impl ArchitecturePanel {
                 .to_level
                 .filter(|id| upper_levels.iter().any(|(upper, _)| upper == id));
         }
-        ui.label("To level");
+        ui.label(crate::localization::text("To level"));
         changed |= Self::level_combo(
             ui,
             "stair-to-level",
@@ -257,7 +273,10 @@ impl ArchitecturePanel {
             Some("Floor-to-floor height of the base level"),
         );
         if ui
-            .selectable_label(self.stair_placing, "Place in view")
+            .selectable_label(
+                self.stair_placing,
+                crate::localization::text("Place in view"),
+            )
             .clicked()
         {
             self.stair_placing = !self.stair_placing;
@@ -266,13 +285,15 @@ impl ArchitecturePanel {
         }
         ui.strong(self.stair_step());
         self.paint_diagram(ui, document);
-        ui.label("Form");
+        ui.label(crate::localization::text("Form"));
         let choices: Vec<Choice<'_, model::StairForm>> = visual::FORMS
             .iter()
             .map(|form| Choice {
                 value: *form,
-                label: visual::form_label(*form),
-                hint: "Plan of the flights and landing; risers split evenly between flights",
+                label: crate::localization::text(visual::form_label(*form)),
+                hint: crate::localization::text(
+                    "Plan of the flights and landing; risers split evenly between flights",
+                ),
                 art: visual::form_art(*form),
             })
             .collect();
@@ -286,10 +307,11 @@ impl ArchitecturePanel {
             "Width",
             "Clear stair width",
         );
-        let response = crate::numeric_field::NumericField::new("Risers", "count")
-            .id(ui.make_persistent_id("stair-risers"))
-            .value(ui, &mut self.risers, 2..=64)
-            .input;
+        let response =
+            crate::numeric_field::NumericField::new(crate::localization::text("Risers"), "count")
+                .id(ui.make_persistent_id("stair-risers"))
+                .value(ui, &mut self.risers, 2..=64)
+                .input;
         link.track(visual::STAIR_RISERS, &response);
         changed |= response.changed();
         changed |= link.field(
@@ -320,13 +342,19 @@ impl ArchitecturePanel {
                 }
                 changed |= response.changed();
             }
-            let response = crate::numeric_field::NumericField::new("Direction", "deg")
-                .id(ui.make_persistent_id("stair-direction"))
-                .value(ui, &mut self.direction_deg, -360.0..=360.0)
-                .input;
+            let response = crate::numeric_field::NumericField::new(
+                crate::localization::text("Direction"),
+                "deg",
+            )
+            .id(ui.make_persistent_id("stair-direction"))
+            .value(ui, &mut self.direction_deg, -360.0..=360.0)
+            .input;
             link.track(visual::STAIR_DIRECTION, &response);
             changed |= response.changed();
-            ui.checkbox(&mut self.stair_snap, "Snap placement to 10 mm");
+            ui.checkbox(
+                &mut self.stair_snap,
+                crate::localization::text("Snap placement to 10 mm"),
+            );
         });
         self.link = link;
         if let Ok(stair) = self.stair(document)
@@ -334,14 +362,15 @@ impl ArchitecturePanel {
             && let Ok(resolved) = model::resolve_stair(document, &parameters, &stair)
         {
             let c = resolved.check;
-            ui.small(format!(
-                "Rise {:.0} mm · riser {:.1} mm · going {:.0} mm · 2R+G {:.0} mm · run {:.0} mm",
+            ui.small(crate::localization::localized_format!("Rise {:.0} mm · riser {:.1} mm · going {:.0} mm · 2R+G {:.0} mm · run {:.0} mm", "Höhendifferenz {:.0} mm · Steigungshöhe {:.1} mm · Auftritt {:.0} mm · 2R+G {:.0} mm · Lauflänge {:.0} mm",
                 c.rise_mm, c.riser_mm, c.going_mm, c.step_measure_mm, c.run_mm
             ));
             for note in &c.notes {
                 ui.small(note);
             }
-            ui.small("Geometric measures only; not a building-code or accessibility approval.");
+            ui.small(crate::localization::text(
+                "Geometric measures only; not a building-code or accessibility approval.",
+            ));
         }
         changed
     }

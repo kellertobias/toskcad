@@ -325,7 +325,7 @@ impl ConstructionEditor {
     }
     fn diagram(&mut self, ui: &mut egui::Ui, document: &Document) {
         self.refresh_example(document);
-        ui.small("Representative bay · elevation");
+        ui.small(crate::localization::text("Representative bay · elevation"));
         // Validation can change after each typed character. Keep the same
         // footprint so fields, focus and the enclosing scroll position stay put.
         let (preview, _) = ui.allocate_exact_size(vec2(ui.available_width(), 280.), Sense::hover());
@@ -443,11 +443,13 @@ impl ConstructionEditor {
             Rect::from_min_max(pos2(preview.left(), rect.bottom()), preview.max),
             egui::Label::new(egui::RichText::new(status).small().weak()).wrap(),
         )
-        .on_hover_text("Click a post or infill, or use the labeled list below.");
+        .on_hover_text(crate::localization::text(
+            "Click a post or infill, or use the labeled list below.",
+        ));
     }
     fn show_post(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.label("Post profile");
+        ui.label(crate::localization::text("Post profile"));
         egui::ComboBox::from_id_salt("post-profile")
             .selected_text(match self.post {
                 PostKind::Rectangular => "Rectangular",
@@ -455,13 +457,21 @@ impl ConstructionEditor {
             })
             .show_ui(ui, |ui| {
                 changed |= ui
-                    .selectable_value(&mut self.post, PostKind::Rectangular, "Rectangular")
+                    .selectable_value(
+                        &mut self.post,
+                        PostKind::Rectangular,
+                        crate::localization::text("Rectangular"),
+                    )
                     .changed();
                 changed |= ui
-                    .selectable_value(&mut self.post, PostKind::Round, "Round")
+                    .selectable_value(
+                        &mut self.post,
+                        PostKind::Round,
+                        crate::localization::text("Round"),
+                    )
                     .changed();
             });
-        ui.label("Post material");
+        ui.label(crate::localization::text("Post material"));
         changed |= Self::material(ui, &self.materials, &mut self.post_material);
         ui.vertical(|ui| match self.post {
             PostKind::Rectangular => {
@@ -504,9 +514,9 @@ impl ConstructionEditor {
                         .changed();
                 }
             });
-        ui.label("Infill name");
+        ui.label(crate::localization::text("Infill name"));
         changed |= ui.text_edit_singleline(&mut row.name).changed();
-        ui.label("Infill material");
+        ui.label(crate::localization::text("Infill material"));
         changed |= Self::material(ui, &self.materials, &mut row.material);
         ui.vertical(|ui| {
             changed |= row.bottom.show_compact(ui, ("fence-infill", row.id, "bottom"), "Bottom above base", "Physical bottom measured from the run base");
@@ -520,7 +530,10 @@ impl ConstructionEditor {
         });
         if row.kind == InfillKind::Panel {
             changed |= ui
-                .checkbox(&mut row.purchased, "Purchased fixed-width panel")
+                .checkbox(
+                    &mut row.purchased,
+                    crate::localization::text("Purchased fixed-width panel"),
+                )
                 .changed();
             if row.purchased {
                 ui.vertical(|ui| {
@@ -532,32 +545,51 @@ impl ConstructionEditor {
                     );
                 });
                 changed |= ui
-                    .checkbox(&mut row.cut, "Permit cutting down for shorter bays")
+                    .checkbox(
+                        &mut row.cut,
+                        crate::localization::text("Permit cutting down for shorter bays"),
+                    )
                     .changed();
-                ui.small("Preview refuses a longer bay or an unapproved short panel.");
+                ui.small(crate::localization::text(
+                    "Preview refuses a longer bay or an unapproved short panel.",
+                ));
             } else {
-                ui.small("Custom panel made to fit each clear bay.");
+                ui.small(crate::localization::text(
+                    "Custom panel made to fit each clear bay.",
+                ));
             }
         }
         let mut action = None;
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(can_duplicate, egui::Button::new("Duplicate infill"))
+                .add_enabled(
+                    can_duplicate,
+                    egui::Button::new(crate::localization::text("Duplicate infill")),
+                )
                 .clicked()
             {
                 action = Some(RowAction::Duplicate);
             }
-            if ui.button("Remove infill").clicked() {
+            if ui
+                .button(crate::localization::text("Remove infill"))
+                .clicked()
+            {
                 action = Some(RowAction::Remove);
             }
             if ui
-                .add_enabled(index > 0, egui::Button::new("Move up"))
+                .add_enabled(
+                    index > 0,
+                    egui::Button::new(crate::localization::text("Move up")),
+                )
                 .clicked()
             {
                 action = Some(RowAction::Up);
             }
             if ui
-                .add_enabled(can_down, egui::Button::new("Move down"))
+                .add_enabled(
+                    can_down,
+                    egui::Button::new(crate::localization::text("Move down")),
+                )
                 .clicked()
             {
                 action = Some(RowAction::Down);
@@ -586,7 +618,10 @@ impl ConstructionEditor {
         self.diagram(ui, document);
         ui.horizontal_wrapped(|ui| {
             if ui
-                .selectable_label(self.selected == Selection::Post, "Posts")
+                .selectable_label(
+                    self.selected == Selection::Post,
+                    crate::localization::text("Posts"),
+                )
                 .clicked()
             {
                 self.selected = Selection::Post;
@@ -651,7 +686,11 @@ impl ConstructionEditor {
                     if ui
                         .add_enabled(
                             self.rows.len() < MAX_FENCE_INFILL_RECIPES,
-                            egui::Button::new(format!("Add {}", kind.label())),
+                            egui::Button::new(crate::localization::localized_format!(
+                                "Add {}",
+                                "{} hinzufügen",
+                                kind.label()
+                            )),
                         )
                         .clicked()
                     {

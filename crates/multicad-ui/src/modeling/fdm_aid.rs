@@ -436,19 +436,21 @@ impl FdmAidPanel {
         ) {
             changed |= self.choose_kind(kind).unwrap_or(false);
         }
-        ui.strong(self.label());
+        ui.strong(crate::localization::text(self.label()));
         ui.small(match self.kind {
             AidKind::Tab => "Horizontal pad at a base edge. Overlap attaches it to the finished Part; break it away after printing.",
             AidKind::Bridge => "Thin bar between two surface anchors on one or two Parts. Cut the connecting bar away after printing.",
             AidKind::Support => "Vertical block from the plate to the underside. Height follows the Part; the top gap allows removal.",
         });
-        ui.small("+Z build direction · each aid stays a separate editable Part.");
-        ui.label("Name");
+        ui.small(crate::localization::text(
+            "+Z build direction · each aid stays a separate editable Part.",
+        ));
+        ui.label(crate::localization::text("Name"));
         changed |= ui
             .add(egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()))
             .changed();
         let parts = finished_parts(document);
-        ui.label("Finished Part");
+        ui.label(crate::localization::text("Finished Part"));
         let picked = combo(
             ui,
             "fdm-aid-target",
@@ -461,10 +463,13 @@ impl FdmAidPanel {
         }
         changed |= picked;
         if let Some(note) = &self.seed_note {
-            ui.colored_label(egui::Color32::LIGHT_RED, note);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(note),
+            );
         }
         if self.kind == AidKind::Bridge {
-            ui.label("Second Part");
+            ui.label(crate::localization::text("Second Part"));
             let others: Vec<_> = parts
                 .iter()
                 .filter(|(part, _)| Some(*part) != self.target)
@@ -505,14 +510,20 @@ impl FdmAidPanel {
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         // A ready preview whose native contact check refuses the placement
         // offers Preview again but never Apply.
         let gate = self.apply_gate(preview);
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, gate);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

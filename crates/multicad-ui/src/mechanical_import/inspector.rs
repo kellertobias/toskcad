@@ -26,7 +26,11 @@ fn list(ui: &mut egui::Ui, title: &str, items: &[String]) {
         ui.small(format!("• {item}"));
     }
     if items.len() > ROWS {
-        ui.small(format!("… and {} more", items.len() - ROWS));
+        ui.small(crate::localization::localized_format!(
+            "… and {} more",
+            "… und {} weitere",
+            items.len() - ROWS
+        ));
     }
 }
 fn warn(ui: &mut egui::Ui, text: &str) {
@@ -44,12 +48,16 @@ impl MechanicalImport {
             kind.label()
         ));
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if let State::Reading { path, .. } = &self.state {
             ui.spinner();
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Reading {}…",
+                "{} wird gelesen …",
                 path.file_name()
                     .map(|n| n.to_string_lossy())
                     .unwrap_or_default()
@@ -72,12 +80,12 @@ impl MechanicalImport {
             Owner::Import,
             None,
             Button::new(
-                "Apply",
+                crate::localization::text("Apply"),
                 can_apply,
                 "Create or update the import in one undoable transaction",
             ),
             Button::new(
-                "Cancel",
+                crate::localization::text("Cancel"),
                 true,
                 "Close the import without changing the document",
             ),
@@ -103,9 +111,13 @@ impl Ready {
         ui.label(&self.file_name);
         ui.small(self.path.display().to_string());
         ui.separator();
-        ui.strong("Target");
+        ui.strong(crate::localization::text("Target"));
         let mut target = self.target;
-        ui.radio_value(&mut target, Target::New, "New import");
+        ui.radio_value(
+            &mut target,
+            Target::New,
+            crate::localization::text("New import"),
+        );
         for (id, name) in existing(document, self.kind) {
             ui.radio_value(&mut target, Target::Update(id), format!("Update {name}"));
         }
@@ -123,11 +135,11 @@ impl Ready {
 
     fn kicad_controls(&self, ui: &mut egui::Ui, import: &KicadImport, edit: &mut Edit) {
         let board = &import.board;
-        ui.strong("Options");
+        ui.strong(crate::localization::text("Options"));
         let mut hole = self.min_hole_edit;
         let response = ui
             .horizontal(|ui| {
-                ui.label("Minimum hole");
+                ui.label(crate::localization::text("Minimum hole"));
                 ui.add(
                     egui::DragValue::new(&mut hole)
                         .range(0.0..=100.)
@@ -136,12 +148,12 @@ impl Ready {
                 )
             })
             .inner
-            .on_hover_text(
+            .on_hover_text(crate::localization::text(
                 "Drilled holes at least this wide become board holes; the board is read again",
-            );
+            ));
         let mut height = self.default_height_mm;
         ui.horizontal(|ui| {
-            ui.label("Default height");
+            ui.label(crate::localization::text("Default height"));
             ui.add(
                 egui::DragValue::new(&mut height)
                     .range(0.1..=1000.)
@@ -150,7 +162,9 @@ impl Ready {
             )
         })
         .inner
-        .on_hover_text("Envelope height of components without a found STEP model");
+        .on_hover_text(crate::localization::text(
+            "Envelope height of components without a found STEP model",
+        ));
         let settled = !response.dragged() && !response.has_focus();
         let pending = (self.min_hole_edit - self.min_hole_mm).abs() > 1e-9;
         if (hole - self.min_hole_edit).abs() > 1e-9 || (pending && settled) {
@@ -164,17 +178,21 @@ impl Ready {
         if self.reread.is_some() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.small("Reading the board again…");
+                ui.small(crate::localization::text("Reading the board again…"));
             });
         }
         if let Some(error) = &self.reread_error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         ui.separator();
-        ui.strong("Board");
+        ui.strong(crate::localization::text("Board"));
         let edges = |loop_: &[OutlineEdge]| loop_.len();
-        ui.small(format!(
+        ui.small(crate::localization::localized_format!(
             "Thickness {:.2} mm · outline {} edges · {} cutouts · {} holes",
+            "Dicke {:.2} mm · {} Umrisskanten · {} Ausschnitte · {} Bohrungen",
             board.thickness_mm,
             edges(&board.outer),
             board.cutouts.len(),
@@ -201,12 +219,13 @@ impl Ready {
         list(ui, "Holes", &holes);
         ui.separator();
         ui.horizontal(|ui| {
-            ui.strong(format!(
+            ui.strong(crate::localization::localized_format!(
                 "Components ({} of {})",
+                "Komponenten ({} von {})",
                 self.selected.len(),
                 board.footprints.len()
             ));
-            if ui.small_button("All").clicked() {
+            if ui.small_button(crate::localization::text("All")).clicked() {
                 let all: BTreeSet<_> = board
                     .footprints
                     .iter()
@@ -214,7 +233,7 @@ impl Ready {
                     .collect();
                 *edit = Some(Box::new(move |r| r.selected = all));
             }
-            if ui.small_button("None").clicked() {
+            if ui.small_button(crate::localization::text("None")).clicked() {
                 *edit = Some(Box::new(|r| r.selected.clear()));
             }
         });
@@ -262,16 +281,23 @@ impl Ready {
             Check::Running { .. } => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.small("Preparing and building the import…");
+                    ui.small(crate::localization::text(
+                        "Preparing and building the import…",
+                    ));
                 });
             }
             Check::Done { key, .. } if key.generation != self.generation => {
-                ui.small("Options changed · checking again…");
+                ui.small(crate::localization::text(
+                    "Options changed · checking again…",
+                ));
             }
             Check::Done {
                 result: Err(error), ..
             } => {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             }
             Check::Done {
                 result: Ok(checked),
@@ -283,7 +309,11 @@ impl Ready {
 }
 
 fn step_preview(ui: &mut egui::Ui, file: &StepFile) {
-    ui.strong(format!("Solids ({})", file.solids.len()));
+    ui.strong(crate::localization::localized_format!(
+        "Solids ({})",
+        "Volumenkörper ({})",
+        file.solids.len()
+    ));
     egui::ScrollArea::vertical()
         .id_salt("step-solids")
         .max_height(220.)
@@ -294,7 +324,8 @@ fn step_preview(ui: &mut egui::Ui, file: &StepFile) {
                 } else {
                     name
                 };
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
+                    "{}. {name} · {:.3} mm³ · {}",
                     "{}. {name} · {:.3} mm³ · {}",
                     i + 1,
                     sig.volume_mm3,
@@ -302,22 +333,35 @@ fn step_preview(ui: &mut egui::Ui, file: &StepFile) {
                 ));
             }
             if file.solids.len() > ROWS {
-                ui.small(format!("… and {} more", file.solids.len() - ROWS));
+                ui.small(crate::localization::localized_format!(
+                    "… and {} more",
+                    "… und {} weitere",
+                    file.solids.len() - ROWS
+                ));
             }
         });
     if !file.surfaces.is_empty() {
         // Open sheets become surface bodies beside the Parts, not Parts.
-        ui.strong(format!("Surfaces ({})", file.surfaces.len()));
+        ui.strong(crate::localization::localized_format!(
+            "Surfaces ({})",
+            "Flächen ({})",
+            file.surfaces.len()
+        ));
         for (i, (_, sig)) in file.surfaces.iter().enumerate().take(ROWS) {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "{}. surface · {:.3} mm² · {} · no volume",
+                "{}. Fläche · {:.3} mm² · {} · Kein Volumen",
                 i + 1,
                 sig.area_mm2,
                 size(sig.min, sig.max)
             ));
         }
         if file.surfaces.len() > ROWS {
-            ui.small(format!("… and {} more", file.surfaces.len() - ROWS));
+            ui.small(crate::localization::localized_format!(
+                "… and {} more",
+                "… und {} weitere",
+                file.surfaces.len() - ROWS
+            ));
         }
     }
 }
@@ -337,11 +381,12 @@ fn report(ui: &mut egui::Ui, report: &Report, file: &ReadFile) {
             .unwrap_or_default(),
         ReadFile::Kicad(_) => String::new(),
     };
-    ui.strong("Apply will");
+    ui.strong(crate::localization::text("Apply will"));
     match report {
         Report::StepNew { parts } => {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Create {} as import features",
+                "{} als Importelemente erstellen",
                 plural(*parts, "Part")
             ));
         }
@@ -373,7 +418,9 @@ fn report(ui: &mut egui::Ui, report: &Report, file: &ReadFile) {
             missing_models,
             unsupported,
         } => {
-            ui.small("Create the board Part with its outline, cutouts and holes");
+            ui.small(crate::localization::text(
+                "Create the board Part with its outline, cutouts and holes",
+            ));
             let parts: Vec<_> = components
                 .iter()
                 .map(|(r, linked)| {
@@ -389,8 +436,9 @@ fn report(ui: &mut egui::Ui, report: &Report, file: &ReadFile) {
             missing_models,
             unsupported,
         } => {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Keep the board Part · outline {} · holes {}",
+                "Platine als Bauteil behalten · Umriss {} · Bohrungen {}",
                 if plan.outline_changed {
                     "changed"
                 } else {

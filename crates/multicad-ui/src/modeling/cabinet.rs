@@ -626,7 +626,7 @@ impl CabinetPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         let mut changed = false;
-        ui.strong(self.label());
+        ui.strong(crate::localization::text(self.label()));
         ui.small(match (self.kind, self.existing.is_some()) {
             (Kind::Carcass, false) => "Sides, top, bottom, back and shelves from an outside envelope. Each panel is a named Part you can select.",
             (Kind::Carcass, true) => "Edit the carcass. Panels whose role remains keep their Parts; shelves and backs are added or removed.",
@@ -637,7 +637,7 @@ impl CabinetPanel {
             // choices that change it.
             self.show_role_changes(ui, document, enabled);
         }
-        ui.label("Name");
+        ui.label(crate::localization::text("Name"));
         let typed = ui
             .add_enabled(
                 self.existing.is_none(),
@@ -647,7 +647,9 @@ impl CabinetPanel {
         self.name_generated &= !typed;
         changed |= typed;
         if self.name_generated {
-            ui.small("Named from the panel stock; type to choose your own name.");
+            ui.small(crate::localization::text(
+                "Named from the panel stock; type to choose your own name.",
+            ));
         }
         let stocks = panel_stocks(document);
         if stocks.is_empty() {
@@ -676,16 +678,24 @@ impl CabinetPanel {
         }
         ui.separator();
         if self.kind == Kind::Carcass {
-            ui.small("The viewport shows the envelope dimensions and shelf heights of this draft.");
+            ui.small(crate::localization::text(
+                "The viewport shows the envelope dimensions and shelf heights of this draft.",
+            ));
         }
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);
@@ -725,19 +735,22 @@ impl CabinetPanel {
         let changes = cabinet_edit::role_changes(document, carcass, &request.definition);
         ui.small(if self.options.is_some(){format!("Keeps {} panel Parts and their user-authored features. Generated connections follow these settings.",changes.kept)}else{format!("Keeps {} panel(s) with their Parts, drilling and joints.",changes.kept)});
         if !changes.added.is_empty() {
-            ui.small(format!("Adds: {}", changes.added.join(", ")));
+            ui.small(crate::localization::localized_format!(
+                "Adds: {}",
+                "Ergänzungen: {}",
+                changes.added.join(", ")
+            ));
         }
         for (name, blocker) in &changes.removed {
             match blocker {
                 Some(by) => ui.colored_label(
                     egui::Color32::LIGHT_RED,
-                    format!(
-                        "Cannot remove {name}: {by} uses it. Delete {by} first or keep the panel."
+                    crate::localization::localized_format!("Cannot remove {name}: {by} uses it. Delete {by} first or keep the panel.", "{name} kann nicht entfernt werden, weil {by} die Platte verwendet. Zuerst {by} löschen oder die Platte behalten."
                     ),
                 ),
                 None => ui.colored_label(
                     egui::Color32::LIGHT_YELLOW,
-                    format!("Removes {name} and its manufacturing record."),
+                    crate::localization::localized_format!("Removes {name} and its manufacturing record.", "Entfernt {name} und den zugehörigen Fertigungsdatensatz."),
                 ),
             };
         }
@@ -752,13 +765,15 @@ impl CabinetPanel {
     fn show_band(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = self.band.show(
             ui,
-            "Edge strip thickness",
-            "Thickness of the glued strip. The finished size includes it, so the core is cut smaller by this amount per banded edge",
+            crate::localization::text("Edge strip thickness"),
+            crate::localization::text("Thickness of the glued strip. The finished size includes it, so the core is cut smaller by this amount per banded edge"),
         );
         changed |= self.allowance.show(
             ui,
-            "Strip trim allowance",
-            "Extra core per banded edge, trimmed flush after the strip is applied",
+            crate::localization::text("Strip trim allowance"),
+            crate::localization::text(
+                "Extra core per banded edge, trimmed flush after the strip is applied",
+            ),
         );
         changed
     }
@@ -858,8 +873,10 @@ impl CabinetPanel {
             260.,
             &value,
         );
-        ui.small("Schematic of this draft · click a dimension to edit it");
-        ui.strong("Size");
+        ui.small(crate::localization::text(
+            "Schematic of this draft · click a dimension to edit it",
+        ));
+        ui.strong(crate::localization::text("Size"));
         changed |= link.field(
             ui,
             visual::WIDTH,
@@ -899,7 +916,7 @@ impl CabinetPanel {
             );
         }
         ui.separator();
-        ui.strong("Construction");
+        ui.strong(crate::localization::text("Construction"));
         let constructions = [
             (
                 Construction::SidesFullHeight,
@@ -931,7 +948,7 @@ impl CabinetPanel {
         if let Some((.., hint)) = constructions.iter().find(|c| c.0 == self.construction) {
             ui.small(*hint);
         }
-        ui.strong("Back");
+        ui.strong(crate::localization::text("Back"));
         let backs = [
             (
                 BackKind::None,
@@ -963,7 +980,7 @@ impl CabinetPanel {
             ui.small(*hint);
         }
         if self.back != BackKind::None {
-            ui.label("Back material / stock");
+            ui.label(crate::localization::text("Back material / stock"));
             changed |= stock_combo(
                 ui,
                 "cabinet-back-stock",
@@ -985,13 +1002,23 @@ impl CabinetPanel {
         }
         ui.separator();
         if self.options.is_none() {
-            ui.label("Legacy shelf layout");
+            ui.label(crate::localization::text("Legacy shelf layout"));
             ui.horizontal(|ui| {
-                changed |= ui.radio_value(&mut self.offsets, false, "Even").changed();
-                changed |= ui.radio_value(&mut self.offsets, true, "Offsets").changed();
+                changed |= ui
+                    .radio_value(&mut self.offsets, false, crate::localization::text("Even"))
+                    .changed();
+                changed |= ui
+                    .radio_value(
+                        &mut self.offsets,
+                        true,
+                        crate::localization::text("Offsets"),
+                    )
+                    .changed();
             });
             if self.offsets {
-                ui.label("Offsets from the interior bottom (mm, comma-separated)");
+                ui.label(crate::localization::text(
+                    "Offsets from the interior bottom (mm, comma-separated)",
+                ));
                 changed |= ui
                     .add(
                         egui::TextEdit::singleline(&mut self.shelf_offsets)
@@ -999,11 +1026,14 @@ impl CabinetPanel {
                     )
                     .changed();
             } else {
-                changed |= crate::numeric_field::NumericField::new("Count", "count")
-                    .id(ui.make_persistent_id("cabinet-shelf-count"))
-                    .value(ui, &mut self.shelf_count, 0..=model::MAX_SHELVES as u32)
-                    .input
-                    .changed();
+                changed |= crate::numeric_field::NumericField::new(
+                    crate::localization::text("Count"),
+                    "count",
+                )
+                .id(ui.make_persistent_id("cabinet-shelf-count"))
+                .value(ui, &mut self.shelf_count, 0..=model::MAX_SHELVES as u32)
+                .input
+                .changed();
             }
         }
         let fit_title = format!(
@@ -1088,7 +1118,10 @@ impl CabinetPanel {
             reveal,
             |ui| {
                 changed |= ui
-                    .checkbox(&mut self.banded, "Edge-band the front edges")
+                    .checkbox(
+                        &mut self.banded,
+                        crate::localization::text("Edge-band the front edges"),
+                    )
                     .on_hover_text(EDGE_BANDING_HELP)
                     .changed();
                 if self.banded {
@@ -1156,7 +1189,12 @@ impl CabinetPanel {
             },
         );
         if self.existing.is_none() {
-            changed |= ui.checkbox(&mut self.group, "Group the panels").changed();
+            changed |= ui
+                .checkbox(
+                    &mut self.group,
+                    crate::localization::text("Group the panels"),
+                )
+                .changed();
         }
         self.link = link;
         changed
@@ -1164,7 +1202,7 @@ impl CabinetPanel {
     /// Place the draft by moving one of its points onto other geometry.
     fn show_point_placement(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label("Place by point");
+            ui.label(crate::localization::text("Place by point"));
             let label = if self.point_pick.is_some() {
                 "Cancel Points"
             } else {
@@ -1172,7 +1210,7 @@ impl CabinetPanel {
             };
             if ui
                 .button(label)
-                .on_hover_text("Click a corner or edge midpoint of the new panel, then a vertex or edge midpoint on another part, or the world origin. Only the origin changes; plane, size and thickness stay.")
+                .on_hover_text(crate::localization::text("Click a corner or edge midpoint of the new panel, then a vertex or edge midpoint on another part, or the world origin. Only the origin changes; plane, size and thickness stay."))
                 .clicked()
             {
                 self.toggle_point_pick();
@@ -1180,17 +1218,20 @@ impl CabinetPanel {
         });
         match self.point_pick {
             Some(points::PanelPointPick::Source) => {
-                ui.small("1 · Click a source point on the panel draft (orange square).");
+                ui.small(crate::localization::text(
+                    "1 · Click a source point on the panel draft (orange square).",
+                ));
             }
             Some(points::PanelPointPick::Target { .. }) => {
-                ui.small(
+                ui.small(crate::localization::text(
                     "2 · Click a target point on other geometry or the world origin (green ring).",
-                );
+                ));
             }
             None => {
                 if let Some(alignment) = self.alignment {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "Placed on {} · Enter applies, Escape cancels",
+                        "Platziert auf {} · Enter übernimmt, Escape bricht ab",
                         alignment.target_label.to_lowercase()
                     ));
                 }
@@ -1218,7 +1259,7 @@ impl CabinetPanel {
             self.show_point_placement(ui);
             return changed | self.show_panel_details(ui);
         }
-        ui.label("Plane");
+        ui.label(crate::localization::text("Plane"));
         controls::inspector_combo(ui, "panel-plane")
             .selected_text(match self.plane {
                 PanelPlane::Xy => "XY · thickness up",
@@ -1231,7 +1272,9 @@ impl CabinetPanel {
                     (PanelPlane::Xz, "XZ · thickness toward −Y"),
                     (PanelPlane::Yz, "YZ · thickness toward +X"),
                 ] {
-                    changed |= ui.selectable_value(&mut self.plane, plane, label).changed();
+                    changed |= ui
+                        .selectable_value(&mut self.plane, plane, crate::localization::text(label))
+                        .changed();
                 }
             });
         changed |= self.show_panel_size(ui);
@@ -1242,19 +1285,19 @@ impl CabinetPanel {
     fn show_panel_size(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = self.length.show(
             ui,
-            "Length (u)",
-            "Finished size along the plane's first axis",
+            crate::localization::text("Length (u)"),
+            crate::localization::text("Finished size along the plane's first axis"),
         );
         changed |= self.panel_width.show(
             ui,
-            "Width (v)",
-            "Finished size along the plane's second axis",
+            crate::localization::text("Width (v)"),
+            crate::localization::text("Finished size along the plane's second axis"),
         );
         changed
     }
     fn show_panel_details(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.label("Grain direction (this panel)");
+        ui.label(crate::localization::text("Grain direction (this panel)"));
         ui.horizontal_wrapped(|ui| {
             for (axis, label, help) in [
                 (
@@ -1274,12 +1317,14 @@ impl CabinetPanel {
                 ),
             ] {
                 changed |= ui
-                    .radio_value(&mut self.grain, axis, label)
+                    .radio_value(&mut self.grain, axis, crate::localization::text(label))
                     .on_hover_text(help)
                     .changed();
             }
         });
-        ui.small("Saved on this panel; panels sharing a stock keep their own grain.");
+        ui.small(crate::localization::text(
+            "Saved on this panel; panels sharing a stock keep their own grain.",
+        ));
         changed |= panel_face_diagram(ui, &mut self.edges, self.banded, self.grain);
         ui.separator();
         changed |= ui
@@ -1288,7 +1333,7 @@ impl CabinetPanel {
             .changed();
         ui.small(EDGE_BANDING_HELP);
         if self.banded {
-            ui.label("Banded edges");
+            ui.label(crate::localization::text("Banded edges"));
             ui.horizontal_wrapped(|ui| {
                 for (i, (label, help)) in BAND_EDGES.into_iter().enumerate() {
                     changed |= ui
@@ -1298,14 +1343,16 @@ impl CabinetPanel {
                 }
             });
             if !self.edges.contains(&true) {
-                ui.small("Click an edge in the diagram or tick it to add a strip.");
+                ui.small(crate::localization::text(
+                    "Click an edge in the diagram or tick it to add a strip.",
+                ));
             }
             changed |= self.show_band(ui);
         }
         changed |= self.oversize.show(
             ui,
-            "Oversize",
-            "Extra core added to both cut dimensions, for trimming",
+            crate::localization::text("Oversize"),
+            crate::localization::text("Extra core added to both cut dimensions, for trimming"),
         );
         changed
     }

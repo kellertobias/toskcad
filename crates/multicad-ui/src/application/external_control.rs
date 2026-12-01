@@ -149,7 +149,7 @@ impl Application {
                 .last()
                 .map(|a| a.label.clone())
                 .unwrap_or_default();
-            self.message = format!("MCP · {label}");
+            self.message = crate::localization::localized_format!("MCP · {label}", "MCP · {label}");
             self.message_error = false;
         } else if project.control.pending().len() > before.1 {
             self.message = "MCP change awaiting review in Command and MCP history".into();
@@ -258,7 +258,10 @@ impl Application {
         let project = self.current_mut();
         let revision = project.control.accept(review, &mut project.session)?;
         self.close_review_preview();
-        self.message = format!("Accepted MCP change · revision {revision}");
+        self.message = crate::localization::localized_format!(
+            "Accepted MCP change · revision {revision}",
+            "MCP-Änderung angenommen · Revision {revision}"
+        );
         self.message_error = false;
         Ok(revision)
     }
@@ -276,24 +279,24 @@ impl Application {
             .map_or("next call binds the active project".into(), |p| p.title())
     }
     pub(super) fn external_control_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Connections");
+        ui.heading(crate::localization::text("Connections"));
         self.connections_section(ui);
         ui.separator();
-        ui.heading("Pending review");
+        ui.heading(crate::localization::text("Pending review"));
         self.review_section(ui);
         ui.separator();
-        ui.heading("Activity");
+        ui.heading(crate::localization::text("Activity"));
         self.activity_section(ui);
     }
     fn connections_section(&mut self, ui: &mut egui::Ui) {
         let Some(status) = self.external_control.as_ref().map(|c| c.status()) else {
-            ui.label("External MCP control is unavailable in this host. UI and command-line actions use the shared transaction API.");
+            ui.label(crate::localization::text("External MCP control is unavailable in this host. UI and command-line actions use the shared transaction API."));
             return;
         };
         let mut enabled = status.enabled;
         if ui
-            .checkbox(&mut enabled, "Allow local MCP connections")
-            .on_hover_text("Same-user local clients connect with `multicad --mcp --app`. No network port is opened.")
+            .checkbox(&mut enabled, crate::localization::text("Allow local MCP connections"))
+            .on_hover_text(crate::localization::text("Same-user local clients connect with `multicad --mcp --app`. No network port is opened."))
             .changed()
             && let Some(control) = self.external_control.as_mut()
             && let Err(error) = control.set_enabled(enabled)
@@ -302,15 +305,18 @@ impl Application {
             self.message_error = true;
         }
         if let Some(endpoint) = &status.endpoint {
-            ui.small(format!("Endpoint: {endpoint}"));
+            ui.small(crate::localization::localized_format!(
+                "Endpoint: {endpoint}",
+                "Endpunkt: {endpoint}"
+            ));
         }
         if let Some(error) = &status.error {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         if status.enabled {
-            ui.small("Clients run the same typed tools as headless MCP. Changes wait for review unless the client is trusted. File saves stay in the window; exports are unavailable.");
+            ui.small(crate::localization::text("Clients run the same typed tools as headless MCP. Changes wait for review unless the client is trusted. File saves stay in the window; exports are unavailable."));
             if status.clients.is_empty() {
-                ui.label("No clients connected.");
+                ui.label(crate::localization::text("No clients connected."));
             }
             for client in &status.clients {
                 ui.horizontal_wrapped(|ui| {
@@ -322,8 +328,8 @@ impl Application {
                     let id = multicad_core::control::mcp_actor(&client.name).id;
                     let mut trusted = self.trusted_clients.contains(&id);
                     if ui
-                        .checkbox(&mut trusted, "Apply without review")
-                        .on_hover_text("Trust this client for this window session; its changes commit directly and stay in Activity")
+                        .checkbox(&mut trusted, crate::localization::text("Apply without review"))
+                        .on_hover_text(crate::localization::text("Trust this client for this window session; its changes commit directly and stay in Activity"))
                         .changed()
                     {
                         self.set_client_trusted(&client.name, trusted);
@@ -348,7 +354,7 @@ impl Application {
                 .join(", ")
         };
         if project.control.pending().is_empty() {
-            ui.label("No changes awaiting review.");
+            ui.label(crate::localization::text("No changes awaiting review."));
             return;
         }
         let previewing = self.review_preview.as_ref().map(|p| p.review);
@@ -366,20 +372,18 @@ impl Application {
             let stale = change.is_stale(&project.session);
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.strong(format!("#{} · {} · {}", change.id, change.actor.id, change.label));
-                ui.small(format!(
-                    "Tool {} · prepared at revision {}{}",
+                ui.small(crate::localization::localized_format!("Tool {} · prepared at revision {}{}", "Werkzeug {} · vorbereitet auf Revision {}{}",
                     change.tool,
                     change.base_revision,
                     if stale { " · stale" } else { "" }
                 ));
                 if !change.affected.is_empty() {
-                    ui.small(format!(
-                        "Affects {} entities: {}",
+                    ui.small(crate::localization::localized_format!("Affects {} entities: {}", "Betrifft {} Elemente: {}",
                         change.affected.len(),
                         names(&change.affected)
                     ));
                 }
-                egui::CollapsingHeader::new("Arguments")
+                egui::CollapsingHeader::new(crate::localization::text("Arguments"))
                     .id_salt(("review-arguments", change.id))
                     .show(ui, |ui| {
                         ui.monospace(
@@ -393,22 +397,22 @@ impl Application {
                 }
                 ui.horizontal_wrapped(|ui| {
                     if ui
-                        .add_enabled(change.candidate().is_some(), egui::Button::new("Preview in viewport"))
-                        .on_hover_text("Evaluate this candidate natively and show it in Model without committing")
+                        .add_enabled(change.candidate().is_some(), egui::Button::new(crate::localization::text("Preview in viewport")))
+                        .on_hover_text(crate::localization::text("Evaluate this candidate natively and show it in Model without committing"))
                         .clicked()
                     {
                         action = Some((change.id, 0));
                     }
                     if ui
-                        .add_enabled(!stale, egui::Button::new("Accept"))
-                        .on_hover_text("Apply this change as one undoable transaction attributed to the client")
+                        .add_enabled(!stale, egui::Button::new(crate::localization::text("Accept")))
+                        .on_hover_text(crate::localization::text("Apply this change as one undoable transaction attributed to the client"))
                         .clicked()
                     {
                         action = Some((change.id, 1));
                     }
                     if ui
-                        .button("Reject")
-                        .on_hover_text("Discard this change; the client sees it rejected")
+                        .button(crate::localization::text("Reject"))
+                        .on_hover_text(crate::localization::text("Discard this change; the client sees it rejected"))
                         .clicked()
                     {
                         action = Some((change.id, 2));
@@ -431,8 +435,9 @@ impl Application {
     fn activity_section(&mut self, ui: &mut egui::Ui) {
         let ledger = &self.current().control;
         if ledger.dropped() > 0 {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "{} older entries are no longer kept.",
+                "{} ältere Einträge wurden entfernt.",
                 ledger.dropped()
             ));
         }

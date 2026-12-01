@@ -195,7 +195,7 @@ pub(super) fn section(ui: &mut egui::Ui, guide: &CornerGuide) {
         );
     }
     response.on_hover_text(
-        "Corner cross-section: A and B as they are, the yellow corner block both must fill, green material each one lacks",
+        crate::localization::text("Corner cross-section: A and B as they are, the yellow corner block both must fill, green material each one lacks"),
     );
     ui.colored_label(egui::Color32::LIGHT_RED, &guide.message);
 }

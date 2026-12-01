@@ -839,26 +839,27 @@ pub(super) fn actions(
     preview: PreviewState<'_>,
 ) -> Option<FormAction> {
     use crate::inspector_actions::{self, Button, Owner};
+    use crate::localization::text;
     let pending = matches!(preview, PreviewState::Pending { stamp: active } if active == stamp);
     let clicked = inspector_actions::row_with_progress(
         ui,
         Owner::Model,
         Some(Button::new(
-            "Preview",
+            text("Preview"),
             valid,
-            "Validate these exact local inputs using native geometry",
+            text("Validate these exact local inputs using native geometry"),
         )),
         Button::new(
-            "Apply",
+            text("Apply"),
             valid && !changed && preview.ready(stamp),
-            "Commit the exact transaction whose matching native preview succeeded",
+            text("Commit the exact transaction whose matching native preview succeeded"),
         ),
         Button::new(
-            "Cancel",
+            text("Cancel"),
             true,
-            "Discard the form and its uncommitted native preview",
+            text("Discard the form and its uncommitted native preview"),
         ),
-        pending.then_some("Generating native preview…"),
+        pending.then(|| text("Generating native preview…")),
     );
     if clicked.cancel {
         Some(FormAction::Cancel)
@@ -871,18 +872,19 @@ pub(super) fn actions(
     }
 }
 pub(super) fn preview_status(ui: &mut egui::Ui, stamp: FormStamp, preview: PreviewState<'_>) {
+    use crate::localization::text;
     match preview {
         PreviewState::Pending { stamp: ready } if ready == stamp => {
-            ui.label("Building native preview…");
+            ui.label(text("Building native preview…"));
         }
         PreviewState::Ready { stamp: ready } if ready == stamp => {
-            ui.label("Native preview ready");
+            ui.label(text("Native preview ready"));
         }
         PreviewState::Failed {
             stamp: failed,
             message,
         } if failed == stamp => {
-            ui.colored_label(egui::Color32::LIGHT_RED, message);
+            ui.colored_label(egui::Color32::LIGHT_RED, text(message));
         }
         _ => {}
     }

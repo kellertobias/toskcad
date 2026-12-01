@@ -229,8 +229,10 @@ impl SketchEditor {
                 self.element = Some(curve);
                 self.shape = None;
                 self.delete(session, Channel::Ui)?;
-                self.message =
-                    format!("Removed the {name} · nothing crosses it · Undo restores it");
+                self.message = crate::localization::localized_format!(
+                    "Removed the {name} · nothing crosses it · Undo restores it",
+                    "{name} entfernt · Keine kreuzende Geometrie · „Rückgängig“ stellt das Element wieder her"
+                );
             }
             Removal::Span(_) => {
                 let edit = multicad_solver::prepare_trim(
@@ -248,7 +250,10 @@ impl SketchEditor {
                     .preview
                     .ok_or("Trimming this span did not produce a valid sketch")?;
                 session.commit(preview).map_err(|e| e.to_string())?;
-                self.message = format!("Trimmed the {name} · Undo restores it");
+                self.message = crate::localization::localized_format!(
+                    "Trimmed the {name} · Undo restores it",
+                    "{name} getrimmt · „Rückgängig“ stellt die Geometrie wieder her"
+                );
             }
         }
         self.element = None;

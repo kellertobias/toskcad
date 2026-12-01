@@ -446,11 +446,11 @@ impl DrawingEditor {
         let Some(Placement::Note { position, text }) = &mut self.placement else {
             return;
         };
-        ui.heading("New text note");
-        ui.small("Type the text, click the sheet to place it, then Add note. Escape or Cancel discards it.");
+        ui.heading(crate::localization::text("New text note"));
+        ui.small(crate::localization::text("Type the text, click the sheet to place it, then Add note. Escape or Cancel discards it."));
         let edit = ui.add(
             egui::TextEdit::multiline(text)
-                .hint_text("Note text")
+                .hint_text(crate::localization::text("Note text"))
                 .desired_rows(3)
                 .desired_width(f32::INFINITY),
         );
@@ -458,7 +458,7 @@ impl DrawingEditor {
             edit.request_focus();
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label("X / Y mm");
+            ui.label(crate::localization::text("X / Y mm"));
             for value in position.iter_mut() {
                 ui.add(egui::DragValue::new(value).speed(1.));
             }
@@ -468,13 +468,18 @@ impl DrawingEditor {
         let mut cancel = false;
         ui.horizontal_wrapped(|ui| {
             add = ui
-                .add_enabled(ready, egui::Button::new("Add note"))
-                .on_hover_text("Add this note to the page draft; Apply page commits it")
-                .on_disabled_hover_text("Type the note text first")
+                .add_enabled(
+                    ready,
+                    egui::Button::new(crate::localization::text("Add note")),
+                )
+                .on_hover_text(crate::localization::text(
+                    "Add this note to the page draft; Apply page commits it",
+                ))
+                .on_disabled_hover_text(crate::localization::text("Type the note text first"))
                 .clicked();
             cancel = ui
-                .button("Cancel")
-                .on_hover_text("Discard this pending note")
+                .button(crate::localization::text("Cancel"))
+                .on_hover_text(crate::localization::text("Discard this pending note"))
                 .clicked();
         });
         if add && let Err(error) = self.finish_placement() {
@@ -493,21 +498,27 @@ impl DrawingEditor {
         let (tool, count) = (*tool, points.len());
         ui.heading(tool.label());
         ui.label(prompt(tool, count));
-        ui.small(format!(
-            "Points snap to drafting points within {SNAP_MM} mm, otherwise to a {GRID_MM} mm grid. Shift keeps lines horizontal or vertical."
+        ui.small(crate::localization::localized_format!("Points snap to drafting points within {SNAP_MM} mm, otherwise to a {GRID_MM} mm grid. Shift keeps lines horizontal or vertical.", "Punkte rasten im Abstand von bis zu {SNAP_MM} mm an Zeichenpunkten ein, sonst am Raster mit {GRID_MM} mm Abstand. Die Shift-Taste hält Linien horizontal oder vertikal."
         ));
         let mut finish = false;
         let mut cancel = false;
         ui.horizontal_wrapped(|ui| {
             if tool == DrawingTool::Hatch {
                 finish = ui
-                    .add_enabled(count >= 3, egui::Button::new("Finish hatch"))
-                    .on_hover_text("Close the boundary and add the hatch to the page draft")
+                    .add_enabled(
+                        count >= 3,
+                        egui::Button::new(crate::localization::text("Finish hatch")),
+                    )
+                    .on_hover_text(crate::localization::text(
+                        "Close the boundary and add the hatch to the page draft",
+                    ))
                     .clicked();
             }
             cancel = ui
-                .button("Cancel")
-                .on_hover_text("Discard the pending geometry (Escape)")
+                .button(crate::localization::text("Cancel"))
+                .on_hover_text(crate::localization::text(
+                    "Discard the pending geometry (Escape)",
+                ))
                 .clicked();
         });
         if finish && let Err(error) = self.finish_placement() {
@@ -662,7 +673,9 @@ impl DrawingEditor {
                     egui::Sense::drag(),
                 )
                 .on_hover_cursor(egui::CursorIcon::Grab)
-                .on_hover_text("Drag to adjust; the Inspector fields update");
+                .on_hover_text(crate::localization::text(
+                    "Drag to adjust; the Inspector fields update",
+                ));
             painter.rect_filled(rect.shrink(1.), 1, egui::Color32::WHITE);
             painter.rect_stroke(
                 rect.shrink(1.),

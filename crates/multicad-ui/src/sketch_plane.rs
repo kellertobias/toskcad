@@ -470,8 +470,10 @@ impl PlanePicker {
         ui: &mut egui::Ui,
         context: PlaneContext<'_>,
     ) -> Option<PlanePreview> {
-        ui.strong("Sketch plane");
-        ui.label("Select a plane in the viewer, or choose one below.");
+        ui.strong(crate::localization::text("Sketch plane"));
+        ui.label(crate::localization::text(
+            "Select a plane in the viewer, or choose one below.",
+        ));
         ui.horizontal(|ui| {
             for datum in Datum::ALL {
                 if ui
@@ -479,7 +481,11 @@ impl PlanePicker {
                         matches!(self.chosen,Some(PlaneChoice::Datum(d)) if d==datum),
                         datum.label(),
                     )
-                    .on_hover_text(format!("Preview the {} origin plane", datum.label()))
+                    .on_hover_text(crate::localization::localized_format!(
+                        "Preview the {} origin plane",
+                        "Ursprungsebene {} in der Vorschau anzeigen",
+                        datum.label()
+                    ))
                     .clicked()
                 {
                     self.choose(PlaneChoice::Datum(datum));
@@ -527,28 +533,32 @@ impl PlanePicker {
                 }
             })
             .response
-            .on_hover_text(
+            .on_hover_text(crate::localization::text(
                 "Use an existing construction plane; unresolved attachments cannot be selected",
-            );
-        crate::numeric_field::NumericField::new("Normal offset", "mm")
+            ));
+        crate::numeric_field::NumericField::new(crate::localization::text("Normal offset"), "mm")
             .id(ui.make_persistent_id("sketch-plane-normal-offset"))
             .help("Offset along the selected plane's positive normal")
             .value(ui, &mut self.options.normal_offset_mm, -1e7..=1e7);
         let mut angle = self.options.angle_rad.to_degrees();
-        if crate::numeric_field::NumericField::new("In-plane angle", "deg")
-            .id(ui.make_persistent_id("sketch-plane-angle"))
-            .help("Rotate sketch U and V around the plane's positive normal")
-            .value(ui, &mut angle, -360000.0..=360000.0)
-            .input
-            .changed()
+        if crate::numeric_field::NumericField::new(
+            crate::localization::text("In-plane angle"),
+            "deg",
+        )
+        .id(ui.make_persistent_id("sketch-plane-angle"))
+        .help("Rotate sketch U and V around the plane's positive normal")
+        .value(ui, &mut angle, -360000.0..=360000.0)
+        .input
+        .changed()
         {
             self.options.angle_rad = angle.to_radians();
         }
         let result = self.current_preview(context);
         if let Ok(Some(preview)) = &result {
             ui.label(label(&preview.choice, context.document));
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Origin {:.3}, {:.3}, {:.3} mm",
+                "Ursprung {:.3}, {:.3}, {:.3} mm",
                 preview.world_frame.origin[0],
                 preview.world_frame.origin[1],
                 preview.world_frame.origin[2]
@@ -565,7 +575,7 @@ impl PlanePicker {
             }
         }
         if let Some(error) = result.as_ref().err().or(self.message.as_ref()) {
-            ui.colored_label(Color32::LIGHT_YELLOW, error);
+            ui.colored_label(Color32::LIGHT_YELLOW, crate::localization::feedback(error));
         }
         use crate::inspector_actions::{self, Button, Owner};
         let clicked = inspector_actions::row(
@@ -573,12 +583,12 @@ impl PlanePicker {
             Owner::Plane,
             None,
             Button::new(
-                "Use plane",
+                crate::localization::text("Use plane"),
                 matches!(result, Ok(Some(_))),
                 "Create a sketch on this preview through the shared command API",
             ),
             Button::new(
-                "Cancel new sketch",
+                crate::localization::text("Cancel new sketch"),
                 true,
                 "Leave plane selection without changing the document",
             ),

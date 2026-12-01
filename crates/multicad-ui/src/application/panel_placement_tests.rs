@@ -76,6 +76,71 @@ fn assert_pilot_rim(solid: &multicad_kernel::Solid, feature: EntityId, center: [
 }
 
 #[test]
+fn german_wood_machining_localizes_controls_without_changing_user_text() {
+    let (before, _, part) = panel_document();
+    let mut renamed = before.get(part).unwrap().clone();
+    renamed.name = "Wood".into();
+    let before = before
+        .edited(&[multicad_core::document::Mutation::Replace(renamed)])
+        .unwrap();
+    let mut h = Harness::new(before.clone());
+    h.app
+        .set_system_language(crate::localization::Language::German);
+    h.click_label("Holz");
+    h.click_label("Wood");
+    h.click_label("Bohren");
+    let output = h.render(vec![]);
+    let access = output.platform_output.accesskit_update.as_ref().unwrap();
+    let languages_and_labels = (
+        access
+            .nodes
+            .iter()
+            .any(|(_, node)| node.language() == Some("de")),
+        access
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Falz")),
+        access
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Nut")),
+    );
+    output.drop_without_applying_deltas();
+    assert_eq!(languages_and_labels, (true, true, true));
+    h.click_label("Falz");
+    assert!(h.texts().iter().any(|label| label == "Falz"));
+    assert_eq!(h.app.current().session.document(), &before);
+
+    h.app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+    let mut preferences = h.app.preferences().clone();
+    preferences.language = crate::localization::LanguagePreference::English;
+    h.app.apply_preferences(preferences);
+    h.click_label("Drill");
+    let labels = h.texts();
+    assert!(labels.iter().any(|label| label == "Rabbet"));
+    assert!(labels.iter().any(|label| label == "Groove"));
+    assert_eq!(h.app.current().session.document(), &before);
+}
+
+#[test]
+fn preferred_language_switches_in_the_settings_window() {
+    let (project, _, _) = panel_document();
+    let mut h = Harness::new(project.clone());
+    h.app
+        .set_system_language(crate::localization::Language::German);
+    h.app
+        .invoke(Command::Extension("settings"), &[], Channel::Ui)
+        .unwrap();
+    h.frame(vec![]);
+    assert!(h.texts().iter().any(|label| label == "Bevorzugte Sprache"));
+    h.click_label("English");
+    assert!(h.texts().iter().any(|label| label == "Preferred language"));
+    h.click_label("System default");
+    assert!(h.texts().iter().any(|label| label == "Bevorzugte Sprache"));
+    assert_eq!(h.app.current().session.document(), &project);
+}
+
+#[test]
 fn mechanical_place_hardware_opens_the_shared_library_with_hardware_selected() {
     let (before, _, _) = panel_document();
     let mut h = Harness::new(before.clone());

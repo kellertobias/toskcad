@@ -148,10 +148,14 @@ impl Application {
         if p.sheet_pattern.authoring() {
             let mut return_to_pattern = false;
             ui.horizontal(|ui| {
-                ui.strong("Flat pattern");
+                ui.strong(crate::localization::text("Flat pattern"));
                 if !sketch_mode && !p.sketch.model_active() {
-                    return_to_pattern = ui.button("Back to flat pattern").clicked();
-                    ui.small("Select a closed sketch region, then choose Extrude.");
+                    return_to_pattern = ui
+                        .button(crate::localization::text("Back to flat pattern"))
+                        .clicked();
+                    ui.small(crate::localization::text(
+                        "Select a closed sketch region, then choose Extrude.",
+                    ));
                 }
             });
             if return_to_pattern {
@@ -161,13 +165,18 @@ impl Application {
                 return true;
             }
             if let Some(error) = p.sheet_pattern.error() {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             }
             if p.sheet_pattern.backdrop().is_none() {
                 if p.sheet_pattern.pending() {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Generating the sheet for this sketch…");
+                        ui.label(crate::localization::text(
+                            "Generating the sheet for this sketch…",
+                        ));
                     });
                 }
                 return true;

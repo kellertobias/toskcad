@@ -230,12 +230,17 @@ impl Binding {
         document: &Document,
     ) -> Result<bool, String> {
         if self.record.is_some() {
-            ui.label(format!("{} · revision {}", self.name, self.revision));
-            ui.small("Construction settings come from the embedded pin. Use Compare update for a newer revision.");
+            ui.label(crate::localization::localized_format!(
+                "{} · revision {}",
+                "{} · Revision {}",
+                self.name,
+                self.revision
+            ));
+            ui.small(crate::localization::text("Construction settings come from the embedded pin. Use Compare update for a newer revision."));
             return Ok(false);
         }
         let mut selected = self.definition;
-        ui.label("Construction source");
+        ui.label(crate::localization::text("Construction source"));
         egui::ComboBox::from_id_salt("architectural-definition")
             .width(controls::inspector_width(ui))
             .selected_text(if self.active() {
@@ -244,7 +249,11 @@ impl Binding {
                 "Local construction"
             })
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut selected, None, "Local construction");
+                ui.selectable_value(
+                    &mut selected,
+                    None,
+                    crate::localization::text("Local construction"),
+                );
                 for (id, name) in &self.choices {
                     ui.selectable_value(&mut selected, Some(*id), name);
                 }

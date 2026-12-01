@@ -74,7 +74,9 @@ impl PlaneFields {
             ] {
                 if ui
                     .button(label)
-                    .on_hover_text("Set literal plane directions; keep the bound origin")
+                    .on_hover_text(crate::localization::text(
+                        "Set literal plane directions; keep the bound origin",
+                    ))
                     .clicked()
                 {
                     self.u = u;
@@ -91,7 +93,7 @@ impl PlaneFields {
             |ui| {
                 changed |= direction(ui, "Plane U (unit direction)", &mut self.u);
                 changed |= direction(ui, "Plane V (orthogonal unit direction)", &mut self.v);
-                ui.small("U and V must be unit length and perpendicular. Preview reports invalid frames; axes are never silently corrected.");
+                ui.small(crate::localization::text("U and V must be unit length and perpendicular. Preview reports invalid frames; axes are never silently corrected."));
             },
         );
         changed
@@ -210,50 +212,55 @@ impl ParameterFields {
             Self::Shell { thickness } => {
                 changed |= thickness.show(
                     ui,
-                    "Wall thickness",
-                    "Signed millimeters: positive inward, negative outward; select opening faces",
+                    crate::localization::text("Wall thickness"),
+                    crate::localization::text("Signed millimeters: positive inward, negative outward; select opening faces"),
                 );
-                ui.small("This operation hollows the native Part with selected opening faces. It is not a mesh offset or slicer wall setting.");
+                ui.small(crate::localization::text("This operation hollows the native Part with selected opening faces. It is not a mesh offset or slicer wall setting."));
             }
             Self::Sweep => {
-                ui.small("One closed section follows an explicitly ordered open straight-line path. Arc/spline paths and section holes are unsupported in this version.");
+                ui.small(crate::localization::text("One closed section follows an explicitly ordered open straight-line path. Arc/spline paths and section holes are unsupported in this version."));
             }
             Self::Loft { ruled, .. } => {
                 changed |= ui
-                    .checkbox(ruled, "Ruled surfaces between sections")
-                    .on_hover_text(
-                        "Straight ruled transitions instead of a smooth through-sections surface",
+                    .checkbox(
+                        ruled,
+                        crate::localization::text("Ruled surfaces between sections"),
                     )
+                    .on_hover_text(crate::localization::text(
+                        "Straight ruled transitions instead of a smooth through-sections surface",
+                    ))
                     .changed();
-                ui.small("Sections and their start curves are explicitly ordered below. Holes or incompatible section correspondence are rejected by native Preview.");
+                ui.small(crate::localization::text("Sections and their start curves are explicitly ordered below. Holes or incompatible section correspondence are rejected by native Preview."));
             }
             Self::Draft {
                 angle,
                 neutral,
                 pull,
             } => {
-                changed|=angle.show(ui,"Draft angle","Signed angle about the neutral plane; native Preview checks the selected faces");
-                changed |= neutral.show(ui, "Neutral plane");
+                changed|=angle.show(ui,crate::localization::text("Draft angle"),crate::localization::text("Signed angle about the neutral plane; native Preview checks the selected faces"));
+                changed |= neutral.show(ui, crate::localization::text("Neutral plane"));
                 changed |= direction(ui, "Pull direction (world axes)", pull);
             }
             Self::Mirror { plane } => {
-                changed |= plane.show(ui, "Mirror plane");
-                ui.small("Replace this Part's shape with its reflected shape. Source history remains editable; linked Instances follow the Part definition.");
+                changed |= plane.show(ui, crate::localization::text("Mirror plane"));
+                ui.small(crate::localization::text("Replace this Part's shape with its reflected shape. Source history remains editable; linked Instances follow the Part definition."));
             }
             Self::Linear { count, step, merge } => {
                 changed |= count.show(
                     ui,
-                    "Member count",
-                    "Integer 1–128, including the original; expressions use count units",
+                    crate::localization::text("Member count"),
+                    crate::localization::text(
+                        "Integer 1–128, including the original; expressions use count units",
+                    ),
                 );
                 changed |= vector_fields(ui, step, "Step");
                 changed |= ui
-                    .checkbox(merge, "Fuse touching members")
-                    .on_hover_text(
+                    .checkbox(merge, crate::localization::text("Fuse touching members"))
+                    .on_hover_text(crate::localization::text(
                         "Perform a real native union; a failed union keeps this editable draft",
-                    )
+                    ))
                     .changed();
-                ui.small("One parametric Part contains the original and generated members. Members are not independent assembly Instances.");
+                ui.small(crate::localization::text("One parametric Part contains the original and generated members. Members are not independent assembly Instances."));
             }
             Self::Circular {
                 count,
@@ -262,16 +269,22 @@ impl ParameterFields {
                 axis,
                 merge,
             } => {
-                changed |= count.show(ui, "Member count", "Integer 1–128, including the original");
+                changed |= count.show(
+                    ui,
+                    crate::localization::text("Member count"),
+                    crate::localization::text("Integer 1–128, including the original"),
+                );
                 changed |= angle.show(
                     ui,
-                    "Step angle",
-                    "Angular spacing per member, not the total sweep",
+                    crate::localization::text("Step angle"),
+                    crate::localization::text("Angular spacing per member, not the total sweep"),
                 );
                 changed |= vector_fields(ui, origin, "Axis origin");
                 changed |= direction(ui, "Rotation axis (world direction)", axis);
-                changed |= ui.checkbox(merge, "Fuse touching members").changed();
-                ui.small("One native compound Part contains all members unless a real union is requested.");
+                changed |= ui
+                    .checkbox(merge, crate::localization::text("Fuse touching members"))
+                    .changed();
+                ui.small(crate::localization::text("One native compound Part contains all members unless a real union is requested."));
             }
         }
         changed

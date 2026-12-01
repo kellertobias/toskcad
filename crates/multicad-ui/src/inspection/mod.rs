@@ -193,19 +193,25 @@ impl MeasurementInspector {
         Ok(())
     }
     pub fn show(&mut self, ui: &mut egui::Ui, s: &mut Session, allow_pin: bool) {
-        ui.strong("Measure");
-        ui.small("Finite faces, exact edges and points · current model");
+        ui.strong(crate::localization::text("Measure"));
+        ui.small(crate::localization::text(
+            "Finite faces, exact edges and points · current model",
+        ));
         ui.horizontal_wrapped(|ui| {
             if ui
-                .button("New measurement")
-                .on_hover_text("Start a temporary A/B measurement without changing the model")
+                .button(crate::localization::text("New measurement"))
+                .on_hover_text(crate::localization::text(
+                    "Start a temporary A/B measurement without changing the model",
+                ))
                 .clicked()
             {
                 self.reset();
             }
             if ui
-                .button("Close Measure")
-                .on_hover_text("Return to the ordinary Inspector; visible pins remain")
+                .button(crate::localization::text("Close Measure"))
+                .on_hover_text(crate::localization::text(
+                    "Return to the ordinary Inspector; visible pins remain",
+                ))
                 .clicked()
             {
                 self.close();
@@ -217,8 +223,10 @@ impl MeasurementInspector {
                 (PickFilter::Edges, "Edges"),
                 (PickFilter::Vertices, "Points"),
             ] {
-                ui.selectable_value(&mut self.filter, filter, label)
-                    .on_hover_text("Choose the exact type to select in the model");
+                ui.selectable_value(&mut self.filter, filter, crate::localization::text(label))
+                    .on_hover_text(crate::localization::text(
+                        "Choose the exact type to select in the model",
+                    ));
             }
         });
         for (index, side, label) in [(0, Side::A, "A"), (1, Side::B, "B")] {
@@ -237,7 +245,9 @@ impl MeasurementInspector {
                     } else {
                         format!("Replace {label}")
                     })
-                    .on_hover_text("Select a replacement reference; the other side stays unchanged")
+                    .on_hover_text(crate::localization::text(
+                        "Select a replacement reference; the other side stays unchanged",
+                    ))
                     .clicked()
                 {
                     self.picking = Some(side);
@@ -265,27 +275,34 @@ impl MeasurementInspector {
                     )
                 })
                 .unwrap_or_else(|| "Not selected".into());
-            ui.label(text).on_hover_text("This is a persistent reference to the source geometry, including its selected subshape");
+            ui.label(text).on_hover_text(crate::localization::text("This is a persistent reference to the source geometry, including its selected subshape"));
         }
         if self.picking.is_some() {
-            ui.label("Click geometry in the current model");
+            ui.label(crate::localization::text(
+                "Click geometry in the current model",
+            ));
             if ui
-                .button("Cancel picking")
-                .on_hover_text("Keep the previous references")
+                .button(crate::localization::text("Cancel picking"))
+                .on_hover_text(crate::localization::text("Keep the previous references"))
                 .clicked()
             {
                 self.picking = None;
             }
         } else if self.query.is_some() {
-            ui.small("Click geometry to start the next measurement.");
+            ui.small(crate::localization::text(
+                "Click geometry to start the next measurement.",
+            ));
         }
         if self.query.is_some() && self.feed.pending() {
-            ui.label("Measuring current B-rep…");
+            ui.label(crate::localization::text("Measuring current B-rep…"));
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(16));
         }
         if let Some(error) = self.error.as_ref().or(self.feed.error.as_ref()) {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if let Some(q) = &self.query
             && let Some(e) = self.feed.current(s, q)
@@ -298,17 +315,26 @@ impl MeasurementInspector {
             }
         }
         ui.separator();
-        ui.label("Pinned name");
+        ui.label(crate::localization::text("Pinned name"));
         ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()))
-            .on_hover_text("Only Pin/Update writes this local label to the document");
-        ui.checkbox(&mut self.visible, "Show retained measurement")
-            .on_hover_text("Store whether this pin appears in the model");
+            .on_hover_text(crate::localization::text(
+                "Only Pin/Update writes this local label to the document",
+            ));
+        ui.checkbox(
+            &mut self.visible,
+            crate::localization::text("Show retained measurement"),
+        )
+        .on_hover_text(crate::localization::text(
+            "Store whether this pin appears in the model",
+        ));
         ui.collapsing("Label offset · world mm", |ui| {
             for (value, label) in self.offset.iter_mut().zip(["X", "Y", "Z"]) {
                 ui.horizontal(|ui| {
                     ui.label(label);
                     ui.add(egui::DragValue::new(value).speed(1.).suffix(" mm"))
-                        .on_hover_text("Move the label without moving its measurement references");
+                        .on_hover_text(crate::localization::text(
+                            "Move the label without moving its measurement references",
+                        ));
                 });
             }
         });
@@ -322,24 +348,26 @@ impl MeasurementInspector {
                     "Pin measurement"
                 }),
             )
-            .on_hover_text(
+            .on_hover_text(crate::localization::text(
                 "Retain only the exact references and label settings; measured values regenerate",
-            )
-            .on_disabled_hover_text(
+            ))
+            .on_disabled_hover_text(crate::localization::text(
                 "Choose resolved A/B references and finish other pending edits first",
-            )
+            ))
             .clicked()
             && let Err(e) = self.pin(s, allow_pin, Channel::Ui)
         {
             self.error = Some(e);
         }
         ui.separator();
-        ui.strong("Pinned measurements");
+        ui.strong(crate::localization::text("Pinned measurements"));
         let pins = self.feed.pins.clone();
         for pin in pins {
             if ui
                 .selectable_label(self.selected_pin == Some(pin.id), &pin.name)
-                .on_hover_text("Inspect or replace this retained measurement's references")
+                .on_hover_text(crate::localization::text(
+                    "Inspect or replace this retained measurement's references",
+                ))
                 .clicked()
             {
                 self.pin_baseline = Some(pin.clone());
@@ -364,10 +392,13 @@ impl MeasurementInspector {
         }
         if let Some(id) = self.selected_pin
             && ui
-                .add_enabled(allow_pin, egui::Button::new("Remove pin"))
-                .on_hover_text(
-                    "Remove this retained measurement as one Undo step; geometry is unchanged",
+                .add_enabled(
+                    allow_pin,
+                    egui::Button::new(crate::localization::text("Remove pin")),
                 )
+                .on_hover_text(crate::localization::text(
+                    "Remove this retained measurement as one Undo step; geometry is unchanged",
+                ))
                 .clicked()
         {
             match prepare_remove(s, s.revision(), Actor::local(Channel::Ui), id)
@@ -382,8 +413,10 @@ impl MeasurementInspector {
         }
         if self.feed.error.is_some()
             && ui
-                .button("Retry measurement")
-                .on_hover_text("Re-evaluate the current canonical source and references")
+                .button(crate::localization::text("Retry measurement"))
+                .on_hover_text(crate::localization::text(
+                    "Re-evaluate the current canonical source and references",
+                ))
                 .clicked()
         {
             self.feed.retry();
@@ -495,8 +528,9 @@ impl MeasurementInspector {
     }
 }
 fn values(ui: &mut egui::Ui, v: &MeasurementValues) {
-    ui.strong(format!(
+    ui.strong(crate::localization::localized_format!(
         "Minimum distance · {}",
+        "Mindestabstand · {}",
         crate::preferences::format_mm(v.minimum_mm)
     ));
     if let Some(d) = v.axis_components_mm {
@@ -512,26 +546,31 @@ fn values(ui: &mut egui::Ui, v: &MeasurementValues) {
     }
     match &v.angle {
         ScalarMetric::Radians { value } => {
-            ui.label(format!("Unoriented angle · {:.3}°", value.to_degrees()));
+            ui.label(crate::localization::localized_format!(
+                "Unoriented angle · {:.3}°",
+                "Ungerichteter Winkel · {:.3}°",
+                value.to_degrees()
+            ));
         }
         ScalarMetric::Unsupported { reason } => {
-            ui.small(reason);
+            ui.small(crate::localization::feedback(reason));
         }
         _ => {}
     }
     if let ScalarMetric::Millimeters { value } = v.parallel_plane_separation {
-        ui.label(format!(
+        ui.label(crate::localization::localized_format!(
             "Supporting-plane separation · {}",
+            "Abstand der Trägerebenen · {}",
             crate::preferences::format_mm(value)
         ));
     }
     ui.collapsing("Accuracy", |ui| {
-        ui.small(format!("Tolerance {} mm · Boolean fuzz {} mm", v.tolerance_mm, v.boolean_fuzzy_mm));
+        ui.small(crate::localization::localized_format!("Tolerance {} mm · Boolean fuzz {} mm", "Toleranz {} mm · Boolesche Zusatztoleranz {} mm", v.tolerance_mm, v.boolean_fuzzy_mm));
         match v.total_solutions {
-            Some(total) => { ui.small(format!("{total} closest-point solution(s){}", if v.witnesses_complete { "" } else { " · bounded witness display" })); }
-            None => { ui.small(format!("{} certified witnesses · total solutions not enumerated", v.witnesses.len())); }
+            Some(total) => { ui.small(crate::localization::localized_format!("{total} closest-point solution(s){}", "{total} Lösungen für die nächstgelegenen Punkte{}", if v.witnesses_complete { "" } else { " · bounded witness display" })); }
+            None => { ui.small(crate::localization::localized_format!("{} certified witnesses · total solutions not enumerated", "{} nachgewiesene Messpunkte · Gesamtzahl der Lösungen nicht ermittelt", v.witnesses.len())); }
         }
-        if v.inner_solution { ui.small("A solid contains the other selection; zero distance does not distinguish contact from penetration."); }
+        if v.inner_solution { ui.small(crate::localization::text("A solid contains the other selection; zero distance does not distinguish contact from penetration.")); }
     });
 }
 

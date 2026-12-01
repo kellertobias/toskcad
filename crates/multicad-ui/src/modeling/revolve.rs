@@ -206,12 +206,13 @@ impl RevolvePanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong("Revolve");
-        ui.label(format!(
+        ui.strong(crate::localization::text("Revolve"));
+        ui.label(crate::localization::localized_format!(
             "{} selected profiles · independent output bodies",
+            "Gewählte Profile: {} · eigenständige Ergebniskörper",
             self.request.outputs.len()
         ));
-        ui.small("The axis uses the selected sketch's local U/V plane. Native Preview checks exact profiles and volumetric results before Apply.");
+        ui.small(crate::localization::text("The axis uses the selected sketch's local U/V plane. Native Preview checks exact profiles and volumetric results before Apply."));
         ui.separator();
         let mut changed = false;
         if !self.axis_confirmed {
@@ -222,16 +223,20 @@ impl RevolvePanel {
         }
         ui.horizontal_wrapped(|ui| {
             if ui
-                .button("Sketch U axis")
-                .on_hover_text("Revolve about the sketch's local U axis through its origin")
+                .button(crate::localization::text("Sketch U axis"))
+                .on_hover_text(crate::localization::text(
+                    "Revolve about the sketch's local U axis through its origin",
+                ))
                 .clicked()
             {
                 self.set_axis([0., 0.], 0.);
                 changed = true;
             }
             if ui
-                .button("Sketch V axis")
-                .on_hover_text("Revolve about the sketch's local V axis through its origin")
+                .button(crate::localization::text("Sketch V axis"))
+                .on_hover_text(crate::localization::text(
+                    "Revolve about the sketch's local V axis through its origin",
+                ))
                 .clicked()
             {
                 self.set_axis([0., 0.], 90.);
@@ -239,8 +244,10 @@ impl RevolvePanel {
             }
             if !self.axis_confirmed
                 && ui
-                    .button("Use typed axis")
-                    .on_hover_text("Confirm the axis origin and bearing typed below")
+                    .button(crate::localization::text("Use typed axis"))
+                    .on_hover_text(crate::localization::text(
+                        "Confirm the axis origin and bearing typed below",
+                    ))
                     .clicked()
             {
                 self.axis_confirmed = true;
@@ -250,7 +257,7 @@ impl RevolvePanel {
         if !self.axis_lines.is_empty() {
             let mut chosen = None;
             controls::inspector_combo(ui, "revolve-axis-line")
-                .selected_text("Straight sketch line…")
+                .selected_text(crate::localization::text("Straight sketch line…"))
                 .show_ui(ui, |ui| {
                     for (index, line) in self.axis_lines.iter().enumerate() {
                         if ui
@@ -287,19 +294,27 @@ impl RevolvePanel {
         }
         changed |= self.bearing.show(
             ui,
-            "Axis bearing",
-            "Angle from sketch U towards V. A 90° bearing follows the sketch V axis.",
+            crate::localization::text("Axis bearing"),
+            crate::localization::text(
+                "Angle from sketch U towards V. A 90° bearing follows the sketch V axis.",
+            ),
         );
-        changed|=self.sweep.show(ui,"Signed sweep angle","Positive follows the right-hand rule about the axis; a negative angle reverses it. The native preview accepts a nonzero sweep up to one full turn (360°). ");
+        changed|=self.sweep.show(ui,crate::localization::text("Signed sweep angle"),crate::localization::text("Positive follows the right-hand rule about the axis; a negative angle reverses it. The native preview accepts a nonzero sweep up to one full turn (360°). "));
         ui.separator();
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         self.finish_frame(changed, action, document, enabled, preview)
     }

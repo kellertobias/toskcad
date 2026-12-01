@@ -25,22 +25,22 @@ impl ExportWorkspace {
         let modal = egui::Modal::new(egui::Id::new(("drawing-pdf", s.document().id()))).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 44.).clamp(240., 560.));
             crate::controls::inspector_layout(ui);
-            ui.heading("Export as PDF");
+            ui.heading(crate::localization::text("Export as PDF"));
             let has_pages = egui::ScrollArea::vertical()
                 .id_salt("pdf-dialog-fields")
                 .max_height((ctx.content_rect().height() - 125.).max(0.))
                 .show(ui, |ui| {
-            ui.label("Choose the sheets and output location before exporting.");
+            ui.label(crate::localization::text("Choose the sheets and output location before exporting."));
             ui.add_enabled_ui(!pending, |ui| {
                 for (scope, label) in [
                     (DrawingPdfScope::Sheet, "Current sheet"),
                     (DrawingPdfScope::Drawing, "All sheets in this drawing"),
                     (DrawingPdfScope::Project, "All project sheets"),
-                ] { ui.radio_value(&mut state.scope, scope, label); }
+                ] { ui.radio_value(&mut state.scope, scope, crate::localization::text(label)); }
             });
             let pages = state.pages();
-            ui.strong(format!("{} {} in one PDF", pages.len(), if pages.len() == 1 { "sheet" } else { "sheets" }));
-            egui::CollapsingHeader::new("Selected sheets")
+            ui.strong(crate::localization::localized_format!("{} {} in one PDF", "In einer PDF-Datei: {} {}", pages.len(), if pages.len() == 1 { "sheet" } else { "sheets" }));
+            egui::CollapsingHeader::new(crate::localization::text("Selected sheets"))
                 .id_salt("pdf-scope-sheets")
                 .default_open(true)
                 .show(ui, |ui| {
@@ -52,29 +52,29 @@ impl ExportWorkspace {
                 }
                 });
             });
-            if pages.is_empty() { ui.colored_label(egui::Color32::LIGHT_YELLOW, "This scope has no current sheets. Close and select a drawing sheet."); }
+            if pages.is_empty() { ui.colored_label(egui::Color32::LIGHT_YELLOW, crate::localization::text("This scope has no current sheets. Close and select a drawing sheet.")); }
             ui.separator();
-            ui.label("Output location");
+            ui.label(crate::localization::text("Output location"));
             ui.add_enabled_ui(!pending, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button("Choose folder…").clicked() { action = Some(Action::Folder); }
-                    ui.add(egui::TextEdit::singleline(&mut self.directory).desired_width(ui.available_width()).hint_text("Existing absolute folder path"));
+                    if ui.button(crate::localization::text("Choose folder…")).clicked() { action = Some(Action::Folder); }
+                    ui.add(egui::TextEdit::singleline(&mut self.directory).desired_width(ui.available_width()).hint_text(crate::localization::text("Existing absolute folder path")));
                 });
             });
-            ui.small("The PDF is written to a managed subfolder. The result shows the full file path.");
-            if let Some(problem) = &problem { ui.colored_label(egui::Color32::LIGHT_YELLOW, problem); }
-            if !source_ready { ui.colored_label(egui::Color32::LIGHT_YELLOW, "Apply/discard drawing edits or finish/cancel the active placement before exporting. Cancel keeps your edits."); }
-            if !allow_io { ui.colored_label(egui::Color32::LIGHT_YELLOW, "File output is unavailable in the current application-control context."); }
-            if self.backend.is_none() { ui.colored_label(egui::Color32::LIGHT_YELLOW, "Native PDF export is unavailable in this host."); }
+            ui.small(crate::localization::text("The PDF is written to a managed subfolder. The result shows the full file path."));
+            if let Some(problem) = &problem { ui.colored_label(egui::Color32::LIGHT_YELLOW, crate::localization::feedback(problem)); }
+            if !source_ready { ui.colored_label(egui::Color32::LIGHT_YELLOW, crate::localization::text("Apply/discard drawing edits or finish/cancel the active placement before exporting. Cancel keeps your edits.")); }
+            if !allow_io { ui.colored_label(egui::Color32::LIGHT_YELLOW, crate::localization::text("File output is unavailable in the current application-control context.")); }
+            if self.backend.is_none() { ui.colored_label(egui::Color32::LIGHT_YELLOW, crate::localization::text("Native PDF export is unavailable in this host.")); }
             if pending {
                 ui.horizontal(|ui| { ui.spinner(); ui.label(state.status.as_deref().unwrap_or("Exporting PDF…")); });
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
             } else if let Some(status) = &state.status { ui.label(status); }
-            if let Some(error) = &state.error { ui.colored_label(egui::Color32::LIGHT_RED, error); }
+            if let Some(error) = &state.error { ui.colored_label(egui::Color32::LIGHT_RED, crate::localization::feedback(error)); }
             if let Some(path) = &state.output {
-                ui.label("PDF file");
+                ui.label(crate::localization::text("PDF file"));
                 ui.label(path);
-                if ui.button("Copy PDF path").clicked() { ctx.copy_text(path.clone()); }
+                if ui.button(crate::localization::text("Copy PDF path")).clicked() { ctx.copy_text(path.clone()); }
             }
             !pages.is_empty()
             }).inner;
@@ -83,7 +83,7 @@ impl ExportWorkspace {
                 if ui.add(egui::Button::new(if pending { "Cancel export" } else if state.output.is_some() { "Close" } else { "Cancel" })
                     .min_size(egui::vec2(100., 34.))).clicked() { action = Some(Action::Close); }
                 if ui.add_enabled(!pending && source_ready && allow_io && self.backend.is_some() && has_pages && problem.is_none(),
-                    egui::Button::new("Export PDF").min_size(egui::vec2(130., 34.))).clicked() { action = Some(Action::Export); }
+                    egui::Button::new(crate::localization::text("Export PDF")).min_size(egui::vec2(130., 34.))).clicked() { action = Some(Action::Export); }
             });
         });
         if modal.should_close() {

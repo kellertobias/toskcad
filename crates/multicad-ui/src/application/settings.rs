@@ -1,7 +1,7 @@
 //! Application Settings window (CAD-187): default length unit and workbench
 //! visibility/order. Settings are user-local preferences, never project data.
 use super::*;
-use crate::localization::{Language, LanguagePreference, text};
+use crate::localization::{Language, LanguagePreference, message, text};
 use crate::preferences::{
     ALWAYS_VISIBLE, LengthUnit, PreferenceStore, PreferenceWorker, Preferences,
     SCALE_STEP_PERCENT_RANGE,
@@ -67,8 +67,9 @@ impl Application {
         if hidden_active {
             let title = self.registry.workspace(self.mode).tabs[self.tab].title;
             self.tab = self.first_visible_tab(self.mode);
-            self.message = format!(
+            self.message = crate::localization::localized_format!(
                 "{title} hidden · showing {}",
+                "{title} ausgeblendet · {} wird angezeigt",
                 self.registry.workspace(self.mode).tabs[self.tab].title
             );
             self.message_error = false;
@@ -119,48 +120,49 @@ impl Application {
             .open(&mut open)
             .resizable(true)
             .default_width(420.)
-            .default_height(660_f32.min(max_height))
+            .default_height(700_f32.min(max_height))
             .max_height(max_height)
             .vscroll(true)
             .show(ctx, |ui| {
                 crate::controls::inspector_layout(ui);
-                ui.small("Application preferences for this user. They never change project data and apply to every open document.");
+                ui.small(crate::localization::text("Application preferences for this user. They never change project data and apply to every open document."));
                 if let Some(problem) = &self.preference_error {
-                    ui.colored_label(Color32::LIGHT_RED, format!("Preferences: {problem}"));
+                    ui.colored_label(Color32::LIGHT_RED, crate::localization::localized_format!("Preferences: {problem}", "Einstellungen: {problem}"));
                 }
                 ui.separator();
-                ui.heading(text("Preferred language"));
                 ui.horizontal_wrapped(|ui| {
+                    ui.heading(text("Preferred language"));
                     for language in LanguagePreference::ALL {
                         ui.radio_value(&mut draft.language, language, language.label());
                     }
                 });
                 ui.separator();
-                ui.heading("Measurement units");
+                ui.heading(text("Measurement units"));
                 ui.horizontal_wrapped(|ui| {
                     for unit in LengthUnit::ALL {
-                        ui.radio_value(&mut draft.length_unit, unit, unit.label())
-                            .on_hover_text(format!("Show lengths and read unqualified length input in {}", unit.symbol()));
+                        ui.radio_value(&mut draft.length_unit, unit, text(unit.label()))
+                            .on_hover_text(message("Show lengths and read unqualified length input in {unit}", &[("unit", unit.symbol())]));
                     }
                 });
-                ui.small("Values typed with a unit, such as 25 mm or 1 in, keep that unit. Switching never changes model dimensions or stored formulas; parameters keep their own declared units, and drawing pages and export formats keep their explicit units.");
+                ui.small(crate::localization::text("Values typed with a unit, such as 25 mm or 1 in, keep that unit. Switching never changes model dimensions or stored formulas; parameters keep their own declared units, and drawing pages and export formats keep their explicit units."));
                 ui.separator();
-                ui.heading("Modeling");
+                ui.heading(crate::localization::text("Modeling"));
                 ui.horizontal(|ui| {
-                    let label = ui.label("Scale step");
+                    let label = ui.label(crate::localization::text("Scale step"));
                     ui.add(egui::DragValue::new(&mut draft.scale_step_percent)
                         .range(SCALE_STEP_PERCENT_RANGE)
                         .suffix("%"))
                         .labelled_by(label.id)
-                        .on_hover_text("Choose a factor increment from 1% to 100%. The default is 10%.");
+                        .on_hover_text(crate::localization::text("Choose a factor increment from 1% to 100%. The default is 10%."));
                 });
-                ui.small("Hold Shift while dragging a Scale handle to step the multiplier applied to its starting factors. With a 10% step, a starting factor of 1.0 can become 0.9, 1.0 or 1.1. Release Shift for continuous scaling.");
+                ui.small(crate::localization::text("Hold Shift while dragging a Scale handle to step the multiplier applied to its starting factors. With a 10% step, a starting factor of 1.0 can become 0.9, 1.0 or 1.1. Release Shift for continuous scaling."));
                 ui.separator();
-                ui.heading("Workbenches");
-                ui.small(format!("Show, hide and reorder each mode's workbenches. {ALWAYS_VISIBLE} always stays visible; tools of hidden workbenches stay available from Find tool and the command line."));
+                ui.heading(crate::localization::text("Workbenches"));
+                ui.small(message("Show, hide and reorder each mode's workbenches. {common} always stays visible; tools of hidden workbenches stay available from Find tool and the command line.", &[("common", text(ALWAYS_VISIBLE))]));
                 egui::ScrollArea::vertical().max_height(360.).show(ui, |ui| {
                     for mode in Mode::ALL.into_iter().filter(|mode| *mode != Mode::Parameters) {
-                        egui::CollapsingHeader::new(mode.title())
+                        egui::CollapsingHeader::new(mode.display_title())
+                            .id_salt(mode.title())
                             .default_open(mode == self.mode)
                             .show(ui, |ui| {
                             let order = draft.order(&self.registry, mode);
@@ -171,17 +173,18 @@ impl Application {
                                     let mut shown = visible;
                                     let locked = title == ALWAYS_VISIBLE;
                                     let response = ui
-                                        .add_enabled(!locked, egui::Checkbox::new(&mut shown, title))
-                                        .on_hover_text(format!("Show {} › {title} in the ribbon", mode.title()))
-                                        .on_disabled_hover_text(format!("{title} always stays visible"));
+                                        .add_enabled(!locked, egui::Checkbox::new(&mut shown, text(title)))
+                                        .on_hover_text(message("Show {mode} › {tab} in the ribbon", &[("mode", mode.display_title()), ("tab", text(title))]))
+                                        .on_disabled_hover_text(message("{tab} always stays visible", &[("tab", text(title))]));
                                     if response.changed()
                                         && let Err(e) = draft.set_visible(mode, title, shown)
                                     {
                                         error = Some(e);
                                     }
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        let later = format!("Move {title} later in {}", mode.title());
-                                        let earlier = format!("Move {title} earlier in {}", mode.title());
+                                        let values = [("mode", mode.display_title()), ("tab", text(title))];
+                                        let later = message("Move {tab} later in {mode}", &values);
+                                        let earlier = message("Move {tab} earlier in {mode}", &values);
                                         let down = ui
                                             .add_enabled_ui(position < last, |ui| crate::icons::compact_button(ui, crate::icons::Icon::ArrowDown, &later))
                                             .inner;
@@ -201,13 +204,13 @@ impl Application {
                     }
                 });
                 ui.separator();
-                ui.heading("Drawings");
-                ui.checkbox(&mut draft.title_logo, "Show app logo in title block on new pages")
-                    .on_hover_text("Default for new drawing pages. Each page keeps its own option in Page setup; existing pages are unchanged.");
+                ui.heading(crate::localization::text("Drawings"));
+                ui.checkbox(&mut draft.title_logo, crate::localization::text("Show app logo in title block on new pages"))
+                    .on_hover_text(crate::localization::text("Default for new drawing pages. Each page keeps its own option in Page setup; existing pages are unchanged."));
                 ui.separator();
                 if ui
-                    .button("Restore defaults")
-                    .on_hover_text("Restore all application preferences, including millimeters and a 10% scale step")
+                    .button(crate::localization::text("Restore defaults"))
+                    .on_hover_text(crate::localization::text("Restore all application preferences, including millimeters and a 10% scale step"))
                     .clicked()
                 {
                     draft = Preferences::defaults(&self.registry);

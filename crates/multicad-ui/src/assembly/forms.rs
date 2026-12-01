@@ -164,7 +164,7 @@ impl Form {
         let instances = choices(document, |d| matches!(d, EntityData::Instance { .. }));
         match &mut self.operation {
             Operation::Place(request) => {
-                ui.small("Place another occurrence of a Part or reusable assembly. The component definition stays shared.");
+                ui.small(crate::localization::text("Place another occurrence of a Part or reusable assembly. The component definition stays shared."));
                 let components = choices(document, |d| {
                     matches!(d, EntityData::Part { .. } | EntityData::Assembly { .. })
                 });
@@ -180,7 +180,7 @@ impl Form {
                     request.component = chosen.unwrap_or(missing());
                     changed = true;
                 }
-                ui.label("Occurrence name");
+                ui.label(crate::localization::text("Occurrence name"));
                 changed |= ui.text_edit_singleline(&mut request.name).changed();
                 self.fields.vector(
                     ui,
@@ -212,10 +212,10 @@ impl Form {
                 );
             }
             Operation::Assembly(request) => {
-                ui.small("A reusable definition contains the chosen member occurrences. Place the resulting assembly to reuse it.");
-                ui.label("Assembly name");
+                ui.small(crate::localization::text("A reusable definition contains the chosen member occurrences. Place the resulting assembly to reuse it."));
+                ui.label(crate::localization::text("Assembly name"));
                 changed |= ui.text_edit_singleline(&mut request.name).changed();
-                ui.label("Members (local placements)");
+                ui.label(crate::localization::text("Members (local placements)"));
                 for (id, name) in &instances {
                     let mut yes = request.members.contains(id);
                     if ui.checkbox(&mut yes, name).changed() {
@@ -232,7 +232,7 @@ impl Form {
                     "definition-parts",
                     "Definition-only Parts",
                     |ui| {
-                        ui.small("Choose Parts used only as reusable definitions, so they do not also appear as standalone solids.");
+                        ui.small(crate::localization::text("Choose Parts used only as reusable definitions, so they do not also appear as standalone solids."));
                         for (id, name) in
                             choices(document, |d| matches!(d, EntityData::Part { .. }))
                         {
@@ -271,10 +271,10 @@ impl Form {
                         self.fields.reset();
                         changed = true;
                     }
-                    ui.small("Set exact joint coordinates within the inclusive limits. Preview checks the complete assembled model.");
+                    ui.small(crate::localization::text("Set exact joint coordinates within the inclusive limits. Preview checks the complete assembled model."));
                 } else {
                     let old = request.parameters.kind;
-                    ui.label("Relationship type");
+                    ui.label(crate::localization::text("Relationship type"));
                     controls::inspector_combo(ui, "joint-kind")
                         .selected_text(old.label())
                         .show_ui(ui, |ui| {
@@ -330,8 +330,9 @@ impl Form {
                         changed = true;
                     }
                     if self.editing {
-                        ui.label(format!(
+                        ui.label(crate::localization::localized_format!(
                             "Moving: {}",
+                            "Beweglich: {}",
                             widgets::name(document, request.owner)
                         ));
                     }
@@ -355,8 +356,8 @@ impl Form {
                         self.preserve_placement = true;
                         changed = true;
                     }
-                    if ui.button("Use current placement").on_hover_text("Capture the moving occurrence’s present position and directions as a numeric target anchor").clicked(){self.preserve_placement=true;changed=true;}
-                    ui.small("Coordinates follow the target anchor: slider Z; hinge about Z; planar X/Y and rotation about Z.");
+                    if ui.button(crate::localization::text("Use current placement")).on_hover_text(crate::localization::text("Capture the moving occurrence’s present position and directions as a numeric target anchor")).clicked(){self.preserve_placement=true;changed=true;}
+                    ui.small(crate::localization::text("Coordinates follow the target anchor: slider Z; hinge about Z; planar X/Y and rotation about Z."));
                     for side in [AnchorSide::Moving, AnchorSide::Target] {
                         let (label, instance, anchor) = match side {
                             AnchorSide::Moving => (
@@ -375,10 +376,15 @@ impl Form {
                             format!("anchor-{side:?}"),
                             label,
                             |ui| {
-                                if instance.is_some_and(|id|!id.is_nil())&&ui.button(if self.pick==Some(side){"Picking native frame…"}else{"Pick face"}).on_hover_text("Select an explicitly named native face frame on this occurrence").clicked(){self.pick=Some(side);}
+                                if instance.is_some_and(|id|!id.is_nil())&&ui.button(if self.pick==Some(side){"Picking native frame…"}else{"Pick face"}).on_hover_text(crate::localization::text("Select an explicitly named native face frame on this occurrence")).clicked(){self.pick=Some(side);}
                                 if matches!(anchor, JointAnchor::Geometry { .. }) {
-                                    ui.label("Referenced native frame");
-                                    if ui.small_button("Use numeric local frame").clicked() {
+                                    ui.label(crate::localization::text("Referenced native frame"));
+                                    if ui
+                                        .small_button(crate::localization::text(
+                                            "Use numeric local frame",
+                                        ))
+                                        .clicked()
+                                    {
                                         *anchor = Default::default();
                                         self.fields.reset();
                                         changed = true;
@@ -420,9 +426,9 @@ impl Form {
                 }
             }
             Operation::Pose(request) => {
-                ui.label("Pose name");
+                ui.label(crate::localization::text("Pose name"));
                 changed |= ui.text_edit_singleline(&mut request.name).changed();
-                ui.small("Store explicit joint coordinates as one named pose. Saving does not move the assembly.");
+                ui.small(crate::localization::text("Store explicit joint coordinates as one named pose. Saving does not move the assembly."));
                 ui.horizontal_wrapped(|ui| {
                     for name in ["Closed", "Half-open", "Open"] {
                         if ui.small_button(name).clicked() {
@@ -431,7 +437,10 @@ impl Form {
                         }
                     }
                 });
-                if ui.button("Capture current joint values").clicked() {
+                if ui
+                    .button(crate::localization::text("Capture current joint values"))
+                    .clicked()
+                {
                     request.values = joint_values(document);
                     self.fields.reset();
                     changed = true;
@@ -467,10 +476,12 @@ impl Form {
                         &poses,
                         None,
                     );
-                    if let Some(pose)=self.pose && ui.button("Edit saved pose").on_hover_text("Edit this pose's stored joint coordinates without changing the assembly until a pose is applied").clicked(){match NamedPoseRequest::existing(document,pose){Ok(request)=>{self.operation=Operation::Pose(request);self.editing=true;self.fields.reset();changed=true;},Err(error)=>{self.fields.error=Some(error.to_string());}}}
+                    if let Some(pose)=self.pose && ui.button(crate::localization::text("Edit saved pose")).on_hover_text(crate::localization::text("Edit this pose's stored joint coordinates without changing the assembly until a pose is applied")).clicked(){match NamedPoseRequest::existing(document,pose){Ok(request)=>{self.operation=Operation::Pose(request);self.editing=true;self.fields.reset();changed=true;},Err(error)=>{self.fields.error=Some(error.to_string());}}}
                     if let Some(pose) = self.pose
                         && !self.editing
-                        && ui.button("Apply saved pose").clicked()
+                        && ui
+                            .button(crate::localization::text("Apply saved pose"))
+                            .clicked()
                     {
                         self.operation = Operation::ApplyPose(pose);
                         changed = true;
@@ -478,8 +489,14 @@ impl Form {
                 }
             }
             Operation::ApplyPose(id) => {
-                ui.label(format!("Restore {}", widgets::name(document, *id)));
-                ui.small("Apply commits the stored joint coordinates in one undoable transaction.");
+                ui.label(crate::localization::localized_format!(
+                    "Restore {}",
+                    "{} wiederherstellen",
+                    widgets::name(document, *id)
+                ));
+                ui.small(crate::localization::text(
+                    "Apply commits the stored joint coordinates in one undoable transaction.",
+                ));
             }
             Operation::ReadOnly => {}
         }

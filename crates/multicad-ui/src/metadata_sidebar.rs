@@ -73,25 +73,28 @@ pub fn show(
     ui.add_space(12.);
     let locked = editor.info_locked.clone();
     if let Some(reason) = &locked {
-        ui.colored_label(Color32::LIGHT_RED, reason);
+        ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(reason));
     }
     let mut info_focused = false;
     ui.add_enabled_ui(locked.is_none(), |ui| {
         ui.label(
-            egui::RichText::new("Project Name")
+            egui::RichText::new(crate::localization::text("Project Name"))
                 .strong()
                 .color(Color32::WHITE),
         );
         let name = ui.add(
             egui::TextEdit::singleline(&mut editor.info.name)
-                .hint_text("For example, Workshop cabinet")
+                .hint_text(crate::localization::text("For example, Workshop cabinet"))
                 .text_color(Color32::WHITE)
                 .char_limit(info::MAX_NAME_CHARS)
                 .desired_width(f32::INFINITY),
         );
         info_focused |= name.has_focus();
         if info::validate_name(&editor.info.name).is_err() {
-            ui.colored_label(Color32::LIGHT_RED, "Enter a project name.");
+            ui.colored_label(
+                Color32::LIGHT_RED,
+                crate::localization::text("Enter a project name."),
+            );
         }
         ui.add_space(7.);
         let listed = cx.listing.and_then(|(_, id)| *id);
@@ -133,17 +136,19 @@ pub fn show(
             );
         }
         ui.add_space(13.);
-        ui.label(egui::RichText::new("Project Description").strong());
+        ui.label(egui::RichText::new(crate::localization::text("Project Description")).strong());
         let description = ui.add(
             egui::TextEdit::multiline(&mut editor.info.description)
                 .char_limit(info::MAX_DESCRIPTION_CHARS)
                 .desired_rows(6)
                 .desired_width(f32::INFINITY)
-                .hint_text("What is this part or project for?"),
+                .hint_text(crate::localization::text(
+                    "What is this part or project for?",
+                )),
         );
         info_focused |= description.has_focus();
         ui.add_space(13.);
-        ui.label(egui::RichText::new("Preview Image").strong());
+        ui.label(egui::RichText::new(crate::localization::text("Preview Image")).strong());
         let width = ui.available_width();
         let aspect = editor.info.preview.as_ref().map_or(9. / 16., |image| {
             image.height() as f32 / image.width() as f32
@@ -177,7 +182,7 @@ pub fn show(
             if ui
                 .add_enabled(
                     editor.info.preview.is_some(),
-                    egui::Button::new("Remove Image").fill(fill),
+                    egui::Button::new(crate::localization::text("Remove Image")).fill(fill),
                 )
                 .clicked()
             {
@@ -192,7 +197,7 @@ pub fn show(
             if ui
                 .add_enabled(
                     cx.choose_image.is_ok(),
-                    egui::Button::new("Choose Image…").fill(fill),
+                    egui::Button::new(crate::localization::text("Choose Image…")).fill(fill),
                 )
                 .on_hover_text(choose_help)
                 .on_disabled_hover_text(choose_help)
@@ -207,14 +212,16 @@ pub fn show(
             "Capture 3D View on Save",
             &mut editor.info.capture_on_save,
         )
-        .on_hover_text("Replace the preview when saving from a visible Model view.");
+        .on_hover_text(crate::localization::text(
+            "Replace the preview when saving from a visible Model view.",
+        ));
     });
     if !info_focused
         && locked.is_none()
         && info::validate_name(&editor.info.name).is_ok()
         && let Err(error) = editor.commit_file_info(session)
     {
-        ui.colored_label(Color32::LIGHT_RED, error);
+        ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
     }
     action
 }

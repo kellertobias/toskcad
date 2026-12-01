@@ -137,9 +137,83 @@ pub fn text(source: &str) -> &str {
     current().text(source)
 }
 
+/// Localized app feedback at the presentation boundary. Raw errors can still
+/// be used for diagnostics, command protocol results, or comparisons.
+pub(crate) fn feedback(source: impl AsRef<str>) -> String {
+    text(source.as_ref()).to_owned()
+}
+
+/// Both language variants use Rust's format checker and the same arguments.
+macro_rules! localized_format {
+    ($english:literal, $german:literal $($arguments:tt)*) => {
+        if $crate::localization::current() == $crate::localization::Language::German {
+            format!($german $($arguments)*)
+        } else {
+            format!($english $($arguments)*)
+        }
+    };
+}
+pub(crate) use localized_format;
+
+/// Interpolate an app-authored message after looking up its template. Values
+/// are copied unchanged, including names with braces or English tool names.
+pub(crate) fn message(template: &str, values: &[(&str, &str)]) -> String {
+    let mut remaining = text(template);
+    let mut result = String::new();
+    while let Some((before, after)) = remaining.split_once('{') {
+        let Some((key, rest)) = after.split_once('}') else {
+            break;
+        };
+        result.push_str(before);
+        if let Some((_, value)) = values.iter().find(|(name, _)| *name == key) {
+            result.push_str(value);
+        } else {
+            result.push('{');
+            result.push_str(key);
+            result.push('}');
+        }
+        remaining = rest;
+    }
+    result.push_str(remaining);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn german_covers_registered_tools_and_workbenches() {
+        use crate::ribbon_ui::{Entry, groups};
+        use std::collections::BTreeSet;
+
+        let registry = crate::registry::Registry::default();
+        let mut labels = BTreeSet::new();
+        labels.extend(registry.tools.iter().map(|tool| tool.label));
+        for workspace in &registry.workspaces {
+            labels.insert(workspace.mode.title());
+            for tab in &workspace.tabs {
+                labels.insert(tab.title);
+                for group in groups(workspace.mode, tab) {
+                    labels.insert(group.label);
+                    for entry in group.entries {
+                        if let Entry::Menu { label, .. } = entry {
+                            labels.insert(label);
+                        }
+                    }
+                }
+            }
+        }
+        let missing: Vec<_> = labels
+            .into_iter()
+            .filter(|key| !key.is_empty() && !GERMAN.contains_key(key))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "Missing catalog entries:\n{}",
+            missing.join("\n")
+        );
+    }
 
     #[test]
     fn primary_system_language_and_explicit_overrides() {
@@ -176,6 +250,13 @@ mod tests {
         );
         let german = enter(Language::German);
         assert_eq!(text("Settings"), "Einstellungen");
+        assert_eq!(
+            message(
+                "Recent-project history: {error}",
+                &[("error", "Wood {tab}")]
+            ),
+            "Verlauf der zuletzt verwendeten Projekte: Wood {tab}"
+        );
         {
             let _english = enter(Language::English);
             assert_eq!(text("Settings"), "Settings");

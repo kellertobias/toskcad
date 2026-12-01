@@ -306,6 +306,7 @@ pub fn history_prompt(ui: &mut egui::Ui, expanded: bool) -> egui::Response {
     } else {
         "Expand command history"
     };
+    let label = crate::localization::text(label);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
     });
@@ -396,7 +397,7 @@ pub fn modal<R>(
         .backdrop_color(egui::Color32::from_black_alpha(80))
         .show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 48.).clamp(240., 520.));
-            ui.heading(title);
+            ui.heading(crate::localization::text(title));
             ui.add_space(8.);
             contents(ui)
         })

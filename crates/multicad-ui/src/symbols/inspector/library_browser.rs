@@ -28,12 +28,12 @@ impl Category {
     const ALL: [Self; 4] = [Self::All, Self::Projects, Self::Symbols, Self::Hardware];
 
     fn label(self) -> &'static str {
-        match self {
+        crate::localization::text(match self {
             Self::All => "All categories",
             Self::Projects => "Projects",
             Self::Symbols => "Symbols",
             Self::Hardware => "Hardware",
-        }
+        })
     }
 }
 
@@ -301,7 +301,10 @@ impl Catalogue<'_> {
         let tile = self.tile(item, query);
         ui.strong(tile.name);
         if let Some(problem) = tile.unavailable {
-            ui.colored_label(egui::Color32::LIGHT_RED, problem);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(problem),
+            );
         }
         match item {
             LibraryItem::Installed(index) => {
@@ -325,7 +328,7 @@ impl Catalogue<'_> {
             }
             LibraryItem::Embedded(index) => {
                 let (id, definition) = &self.embedded[index];
-                if focus_button(ui.small_button("Save definition…")) {
+                if focus_button(ui.small_button(crate::localization::text("Save definition…"))) {
                     return Some(SymbolAction::SaveDefinition(*id));
                 }
                 summary_details(ui, definition);
@@ -357,7 +360,11 @@ fn library_tile(
         ui.spacing_mut().item_spacing.y = 3.;
         match item {
             LibraryItem::Installed(index) => catalogue.installed.show_preview(ui, index, preview),
-            _ => crate::library::paint_preview_placeholder(ui, preview, "Symbol definition"),
+            _ => crate::library::paint_preview_placeholder(
+                ui,
+                preview,
+                crate::localization::text("Symbol definition"),
+            ),
         }
         let tile = catalogue.tile(item, query);
         let title = ui.add(
@@ -366,7 +373,7 @@ fn library_tile(
                 .sense(egui::Sense::click()),
         );
         let title = if let Some(reason) = tile.unavailable {
-            title.on_hover_text(reason)
+            title.on_hover_text(crate::localization::feedback(reason))
         } else {
             title
         };
@@ -374,10 +381,11 @@ fn library_tile(
             *selected = Some(item);
         }
         let tags = catalogue.tags(item);
+        let source = crate::localization::text(tile.source);
         let context = if tags.is_empty() {
-            tile.source.to_owned()
+            source.to_owned()
         } else {
-            format!("{} · {}", tile.source, tags.join(", "))
+            format!("{source} · {}", tags.join(", "))
         };
         ui.add(egui::Label::new(egui::RichText::new(&context).small().weak()).truncate())
             .on_hover_text(context);
@@ -387,11 +395,15 @@ fn library_tile(
             LibraryItem::Installed(index) => {
                 let entry = catalogue.installed.entry(index);
                 if tile.unavailable.is_some() {
-                    "Unavailable".into()
+                    crate::localization::text("Unavailable").into()
                 } else if entry.symbol_definitions == 1 {
-                    "1 reusable definition".into()
+                    crate::localization::text("1 reusable definition").into()
                 } else {
-                    format!("{} reusable definitions", entry.symbol_definitions)
+                    crate::localization::localized_format!(
+                        "{} reusable definitions",
+                        "{} wiederverwendbare Definitionen",
+                        entry.symbol_definitions
+                    )
                 }
             }
         };
@@ -399,7 +411,7 @@ fn library_tile(
         ui.horizontal(|ui| {
             let place = ui.add_enabled(
                 tile.unavailable.is_none(),
-                egui::Button::new(tile.primary.0),
+                egui::Button::new(crate::localization::text(tile.primary.0)),
             );
             if focus_button(place) {
                 choice = Some(tile.primary.1);
@@ -407,7 +419,7 @@ fn library_tile(
             if let Some((label, action)) = tile.secondary
                 && focus_button(ui.add_enabled(
                     tile.unavailable.is_none() || matches!(item, LibraryItem::Loaded(_)),
-                    egui::Button::new(label),
+                    egui::Button::new(crate::localization::text(label)),
                 ))
             {
                 choice = Some(action);
@@ -439,10 +451,10 @@ pub(in crate::symbols) fn show_library(
     };
     let close = ui
         .horizontal(|ui| {
-            ui.heading("Library");
+            ui.heading(crate::localization::text("Library"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.button("Close")
-                    .on_hover_text("Close Library (Escape)")
+                ui.button(crate::localization::text("Close"))
+                    .on_hover_text(crate::localization::text("Close Library (Escape)"))
                     .clicked()
             })
             .inner
@@ -458,14 +470,19 @@ pub(in crate::symbols) fn show_library(
             let search = ui.add(
                 egui::TextEdit::singleline(&mut form.filter)
                     .id_salt("library-search")
-                    .hint_text("Search by name, tag, size, or M3")
+                    .hint_text(crate::localization::text(
+                        "Search by name, tag, size, or M3",
+                    ))
                     .desired_width((ui.available_width() - 170.).max(70.)),
             );
             if !browser.focused_search {
                 search.request_focus();
                 browser.focused_search = true;
             }
-            if ui.button("Open library file…").clicked() {
+            if ui
+                .button(crate::localization::text("Open library file…"))
+                .clicked()
+            {
                 action = Some(SymbolAction::ImportLibrary);
             }
         });
@@ -488,11 +505,18 @@ pub(in crate::symbols) fn show_library(
                     }
                 });
             if !catalogue.installed.tags().is_empty() {
-                let label = browser.tag.as_deref().unwrap_or("All tags");
+                let label = browser
+                    .tag
+                    .as_deref()
+                    .unwrap_or_else(|| crate::localization::text("All tags"));
                 egui::ComboBox::from_id_salt("library-tag")
                     .selected_text(label)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut browser.tag, None, "All tags");
+                        ui.selectable_value(
+                            &mut browser.tag,
+                            None,
+                            crate::localization::text("All tags"),
+                        );
                         for tag in catalogue.installed.tags() {
                             ui.selectable_value(&mut browser.tag, Some(tag.clone()), tag);
                         }
@@ -517,13 +541,18 @@ pub(in crate::symbols) fn show_library(
     }
     scroll.show(ui, |ui| {
         if let Some(failure) = failure {
-            ui.colored_label(egui::Color32::LIGHT_RED, failure);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(failure),
+            );
         }
         ui.add_enabled_ui(enabled, |ui| {
             catalogue.installed.show_filters(ui);
             browser.update_results(&catalogue, &query);
             if browser.results.is_empty() {
-                ui.weak("No Library items match. Try another search or clear the filters.");
+                ui.weak(crate::localization::text(
+                    "No Library items match. Try another search or clear the filters.",
+                ));
                 return;
             }
 
@@ -602,12 +631,12 @@ pub(in crate::symbols) fn show_library(
         };
         let place = ui.add_enabled(
             enabled && tile.as_ref().is_some_and(|tile| tile.unavailable.is_none()),
-            egui::Button::new(label)
+            egui::Button::new(crate::localization::text(label))
                 .fill(ui.visuals().selection.bg_fill)
                 .min_size(egui::vec2(115., 30.)),
         );
         if let (Some(tile), Some(item)) = (tile, browser.selected) {
-            let details = ui.button("Details");
+            let details = ui.button(crate::localization::text("Details"));
             egui::Popup::from_toggle_button_response(&details)
                 .align(egui::RectAlign::TOP_START)
                 .show(|ui| {

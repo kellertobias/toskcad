@@ -221,8 +221,9 @@ impl ConstraintEditor {
         {
             if let Ok(binding) = multicad_core::sketch_external::read(preview.document(), reference)
             {
-                ui.label(format!(
+                ui.label(crate::localization::localized_format!(
                     "Source: {}",
+                    "Quelle: {}",
                     preview
                         .document()
                         .get(binding.source)
@@ -236,8 +237,9 @@ impl ConstraintEditor {
             } else if let Ok(request) =
                 multicad_core::sketch_external::read_occurrence(preview.document(), reference)
             {
-                ui.label(format!(
+                ui.label(crate::localization::localized_format!(
                     "Source: {}",
+                    "Quelle: {}",
                     preview
                         .document()
                         .get(request.query.source.component)
@@ -252,8 +254,9 @@ impl ConstraintEditor {
                     "{method} · {}",
                     crate::external_references::behavior_label(request.behavior)
                 ));
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
                     "Source path · {} nested members",
+                    "Quellpfad · {} verschachtelte Elemente",
                     request.query.source.path.members.len()
                 ))
                 .on_hover_text(format!("{:?}", request.query.source.path));
@@ -263,23 +266,30 @@ impl ConstraintEditor {
                     "Coordinates relative to the world sketch plane"
                 });
             } else if preview.document().get(reference).is_none() {
-                ui.label("This reference and its protected output geometry will be removed.");
+                ui.label(crate::localization::text(
+                    "This reference and its protected output geometry will be removed.",
+                ));
             }
         }
-        ui.small("This checked reference transaction changes geometry and its source links together. Apply or discard it before editing constraints.");
+        ui.small(crate::localization::text("This checked reference transaction changes geometry and its source links together. Apply or discard it before editing constraints."));
         if self.external_native.required && !self.external_native.ready {
             if let Some(error) = &self.external_native.error {
                 ui.colored_label(
                     Color32::LIGHT_RED,
-                    format!("Complete native model validation failed: {error}"),
+                    crate::localization::localized_format!(
+                        "Complete native model validation failed: {error}",
+                        "Vollständige native Modellprüfung fehlgeschlagen: {error}"
+                    ),
                 );
             } else {
-                ui.small("Validating the complete downstream native model…");
+                ui.small(crate::localization::text(
+                    "Validating the complete downstream native model…",
+                ));
             }
         }
         let valid = self.external_can_apply(session, id);
         if !valid && (!self.external_native.required || self.external_native.ready) {
-            ui.colored_label(Color32::LIGHT_RED,"The reference preview is stale or unavailable. Discard it and select the source again.");
+            ui.colored_label(Color32::LIGHT_RED,crate::localization::text("The reference preview is stale or unavailable. Discard it and select the source again."));
         }
         use crate::inspector_actions::{self, Button, Owner};
         let clicked = inspector_actions::row(
@@ -292,7 +302,7 @@ impl ConstraintEditor {
                 "Commit this checked source-linked edit as one undoable transaction",
             ),
             Button::new(
-                "Discard reference preview",
+                crate::localization::text("Discard reference preview"),
                 true,
                 "Leave canonical source unchanged",
             ),
@@ -307,7 +317,7 @@ impl ConstraintEditor {
         }
 
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
     }
 }

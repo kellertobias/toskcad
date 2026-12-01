@@ -151,10 +151,10 @@ impl PlateEditor {
         self.sync(session);
         self.refresh_choices(session);
         controls::inspector_layout(ui);
-        ui.heading("Print plate settings");
+        ui.heading(crate::localization::text("Print plate settings"));
         let dirty = self.dirty();
         let Some(draft) = &mut self.draft else {
-            ui.label("Choose or create a print plate.");
+            ui.label(crate::localization::text("Choose or create a print plate."));
             return None;
         };
         ui.separator();
@@ -165,10 +165,10 @@ impl PlateEditor {
             accent,
             true,
             |ui| {
-                let name = ui.label("Plate name");
+                let name = ui.label(crate::localization::text("Plate name"));
                 ui.add(egui::TextEdit::singleline(&mut draft.name).desired_width(f32::INFINITY))
                     .labelled_by(name.id);
-                ui.strong("Bed size");
+                ui.strong(crate::localization::text("Bed size"));
                 number(
                     ui,
                     "Bed width (X)",
@@ -186,7 +186,7 @@ impl PlateEditor {
                     1.,
                 );
                 ui.separator();
-                ui.strong("Add a Part or placed occurrence");
+                ui.strong(crate::localization::text("Add a Part or placed occurrence"));
                 let placed: BTreeSet<_> = draft
                     .definition
                     .placements
@@ -224,7 +224,10 @@ impl PlateEditor {
                         .as_ref()
                         .is_some_and(|source| !placed.contains(source));
                 if ui
-                    .add_enabled(can_add, egui::Button::new("Add to plate"))
+                    .add_enabled(
+                        can_add,
+                        egui::Button::new(crate::localization::text("Add to plate")),
+                    )
                     .clicked()
                     && let Some(source) = self.add_source.take()
                 {
@@ -240,11 +243,14 @@ impl PlateEditor {
                     self.selected_placement = Some(draft.definition.placements.len() - 1);
                 }
                 if self.choices.is_empty() {
-                    ui.small("Create a finished Part or placed occurrence in Model first.");
+                    ui.small(crate::localization::text(
+                        "Create a finished Part or placed occurrence in Model first.",
+                    ));
                 }
                 ui.separator();
-                ui.strong(format!(
+                ui.strong(crate::localization::localized_format!(
                     "Placed objects ({})",
+                    "Platzierte Objekte ({})",
                     draft.definition.placements.len()
                 ));
                 for (index, placement) in draft.definition.placements.iter().enumerate() {
@@ -263,7 +269,7 @@ impl PlateEditor {
                     && let Some(placement) = draft.definition.placements.get_mut(index)
                 {
                     ui.separator();
-                    ui.strong("Selected placement");
+                    ui.strong(crate::localization::text("Selected placement"));
                     for (axis, position) in ["X position", "Y position"]
                         .into_iter()
                         .zip(&mut placement.position_mm)
@@ -278,11 +284,15 @@ impl PlateEditor {
                     }
                     let remove = ui
                         .horizontal_wrapped(|ui| {
-                            if ui.button("Rotate Z +90°").clicked() {
+                            if ui
+                                .button(crate::localization::text("Rotate Z +90°"))
+                                .clicked()
+                            {
                                 placement.rotation_deg[2] =
                                     (placement.rotation_deg[2] + 90.).rem_euclid(360.);
                             }
-                            ui.button("Remove from plate").clicked()
+                            ui.button(crate::localization::text("Remove from plate"))
+                                .clicked()
                         })
                         .inner;
                     if remove {
@@ -292,12 +302,12 @@ impl PlateEditor {
                 }
                 ui.separator();
                 ui.collapsing("3MF mesh settings", |ui| {
-                    ui.small("3MF stores the arranged positions in millimeters.");
+                    ui.small(crate::localization::text("3MF stores the arranged positions in millimeters."));
                     number(ui, "Chord deviation", &mut draft.definition.quality.chord_deviation_mm, 0.001 ..=10., " mm", 0.01);
                     number(ui, "Angular deviation", &mut draft.definition.quality.angular_deviation_deg, 0.6 ..=57., "°", 0.1);
-                    ui.checkbox(&mut draft.definition.stl_per_part, "Also write one STL per object");
+                    ui.checkbox(&mut draft.definition.stl_per_part, crate::localization::text("Also write one STL per object"));
                     if draft.definition.stl_per_part {
-                        ui.small("Each STL contains the object in its arranged bed coordinates. STL stores no unit; coordinates are written in millimeters.");
+                        ui.small(crate::localization::text("Each STL contains the object in its arranged bed coordinates. STL stores no unit; coordinates are written in millimeters."));
                     }
                 });
                 if !dirty {
@@ -307,8 +317,16 @@ impl PlateEditor {
                     ui,
                     Owner::Output,
                     None,
-                    Button::new("Save", true, "Save this arrangement as one Undo step"),
-                    Button::new("Discard", true, "Discard changes to this print plate"),
+                    Button::new(
+                        crate::localization::text("Save"),
+                        true,
+                        "Save this arrangement as one Undo step",
+                    ),
+                    Button::new(
+                        crate::localization::text("Discard"),
+                        true,
+                        "Discard changes to this print plate",
+                    ),
                 );
                 if clicks.apply {
                     Some(PlateEditorAction::Save)
@@ -338,7 +356,9 @@ impl PlateEditor {
                 preview,
             );
         } else {
-            ui.label("Choose or create a print plate to arrange its output copies.");
+            ui.label(crate::localization::text(
+                "Choose or create a print plate to arrange its output copies.",
+            ));
         }
     }
 

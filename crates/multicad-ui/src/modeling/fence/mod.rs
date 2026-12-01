@@ -630,15 +630,15 @@ impl FencePanel {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        egui::CollapsingHeader::new("Adjust individual post positions").show(ui,|ui|{
-            ui.small("Offsets are center distances from each segment start. Move path vertices in the viewport.");
+        egui::CollapsingHeader::new(crate::localization::text("Adjust individual post positions")).show(ui,|ui|{
+            ui.small(crate::localization::text("Offsets are center distances from each segment start. Move path vertices in the viewport."));
             if self.selected_post.is_none_or(|key|!choices.iter().any(|(k,_)|*k==key)){self.selected_post=choices.first().map(|(key,_)|*key);}
             egui::ComboBox::from_id_salt("override-target").selected_text(self.selected_post.map(|key|self.post_label(key)).unwrap_or("No interior posts".into())).show_ui(ui,|ui|{for(key,label)in&choices{ui.selectable_value(&mut self.selected_post,Some(*key),label);}});
-            if ui.add_enabled(self.selected_post.is_some_and(|key|!self.positions.iter().any(|p|p.post==key)),egui::Button::new("Adjust selected post")).clicked()&&let Some(key)=self.selected_post&&let Some(plan)=draft.automatic.as_ref().ok(){
+            if ui.add_enabled(self.selected_post.is_some_and(|key|!self.positions.iter().any(|p|p.post==key)),egui::Button::new(crate::localization::text("Adjust selected post"))).clicked()&&let Some(key)=self.selected_post&&let Some(plan)=draft.automatic.as_ref().ok(){
                 let post=plan.posts.iter().find(|p|p.key==key).expect("selected post");let FencePostKey::Interior{start,..}=key else{unreachable!()};if let Ok(points)=self.outline.positions(document)&&let Some(i)=self.outline.vertex_ids().iter().position(|id|*id==start){let offset=(post.position_mm[0]-points[i][0]).portable_hypot(post.position_mm[1]-points[i][1]);self.positions.push(PositionRow{post:key,offset:field(offset)});changed=true;}
             }
             let labels=self.positions.iter().map(|p|self.post_label(p.post)).collect::<Vec<_>>();let mut remove=None;
-            for(index,row)in self.positions.iter_mut().enumerate(){ui.push_id(index,|ui|{ui.label(&labels[index]);ui.vertical(|ui|{changed|=row.offset.show(ui,"Offset along segment","Explicit center distance from the directed segment start");});if ui.button("Restore automatic position").clicked(){remove=Some(index);}});}
+            for(index,row)in self.positions.iter_mut().enumerate(){ui.push_id(index,|ui|{ui.label(&labels[index]);ui.vertical(|ui|{changed|=row.offset.show(ui,crate::localization::text("Offset along segment"),crate::localization::text("Explicit center distance from the directed segment start"));});if ui.button(crate::localization::text("Restore automatic position")).clicked(){remove=Some(index);}});}
             if let Some(index)=remove{self.positions.remove(index);changed=true;}
         });
         changed
@@ -685,7 +685,10 @@ impl FencePanel {
                 }
             }
             ui.horizontal_wrapped(|ui| {
-                if ui.button("New construction").clicked() {
+                if ui
+                    .button(crate::localization::text("New construction"))
+                    .clicked()
+                {
                     match ConstructionEditor::new(document) {
                         Ok(mut editor) => {
                             if let Some(source) = &self.source {
@@ -701,7 +704,10 @@ impl FencePanel {
                         Err(error) => self.error = Some(error),
                     }
                 }
-                if self.selected_type.is_some() && ui.button("Duplicate as separate type").clicked()
+                if self.selected_type.is_some()
+                    && ui
+                        .button(crate::localization::text("Duplicate as separate type"))
+                        .clicked()
                 {
                     self.selected_type = None;
                     self.new_type = EntityId::new();
@@ -711,19 +717,27 @@ impl FencePanel {
                 }
             });
             if let Some(id) = self.selected_type {
-                if !self.shared && ui.button("Edit shared construction").clicked() {
+                if !self.shared
+                    && ui
+                        .button(crate::localization::text("Edit shared construction"))
+                        .clicked()
+                {
                     self.shared = true;
                     changed = true;
                 }
                 if self.shared {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "Changes also affect {} existing run(s)",
+                        "Änderungen wirken auch auf {} vorhandene Abschnitte.",
                         self.users.len()
                     ));
                     for name in &self.users {
                         ui.small(name);
                     }
-                    if ui.button("Discard construction edits").clicked() {
+                    if ui
+                        .button(crate::localization::text("Discard construction edits"))
+                        .clicked()
+                    {
                         match self.choose_type(document, id) {
                             Ok(()) => changed = true,
                             Err(error) => self.error = Some(error),
@@ -732,21 +746,23 @@ impl FencePanel {
                 }
             }
             if self.selected_type.is_none() || self.shared {
-                ui.label("Construction name");
+                ui.label(crate::localization::text("Construction name"));
                 changed |= ui.text_edit_singleline(&mut self.type_name).changed();
             }
-            egui::CollapsingHeader::new("Construction and representative bay")
-                .default_open(true)
-                .show(ui, |ui| {
-                    changed |= self.construction.show(
-                        ui,
-                        document,
-                        self.selected_type.is_none() || self.shared,
-                    );
-                });
+            egui::CollapsingHeader::new(crate::localization::text(
+                "Construction and representative bay",
+            ))
+            .default_open(true)
+            .show(ui, |ui| {
+                changed |= self.construction.show(
+                    ui,
+                    document,
+                    self.selected_type.is_none() || self.shared,
+                );
+            });
         }
         ui.separator();
-        ui.label("Run placement");
+        ui.label(crate::localization::text("Run placement"));
         egui::ComboBox::from_id_salt("fence-level")
             .selected_text(
                 self.level
@@ -755,7 +771,11 @@ impl FencePanel {
             )
             .show_ui(ui, |ui| {
                 changed |= ui
-                    .selectable_value(&mut self.level, None, "World plane")
+                    .selectable_value(
+                        &mut self.level,
+                        None,
+                        crate::localization::text("World plane"),
+                    )
                     .changed();
                 for (id, name) in &self.levels {
                     changed |= ui
@@ -764,9 +784,11 @@ impl FencePanel {
                 }
             });
         ui.vertical(|ui| {
-            changed |=
-                self.base_z
-                    .show(ui, "Base above level", "World Z when no level is selected");
+            changed |= self.base_z.show(
+                ui,
+                crate::localization::text("Base above level"),
+                crate::localization::text("World Z when no level is selected"),
+            );
         });
         if !self.symbol.active() {
             changed |= ui
@@ -779,20 +801,23 @@ impl FencePanel {
                 ui.vertical(|ui| {
                     changed |= self.height.show(
                         ui,
-                        "Post height",
-                        "Infill keeps its construction dimensions",
+                        crate::localization::text("Post height"),
+                        crate::localization::text("Infill keeps its construction dimensions"),
                     );
                 });
             }
             changed |= ui
-                .checkbox(&mut self.spacing_override, "Override spacing for this run")
+                .checkbox(
+                    &mut self.spacing_override,
+                    crate::localization::text("Override spacing for this run"),
+                )
                 .changed();
             if self.spacing_override {
                 ui.vertical(|ui| {
                     changed |= self.spacing.show(
                         ui,
-                        "Post spacing",
-                        "Center pitch before explicit post adjustments",
+                        crate::localization::text("Post spacing"),
+                        crate::localization::text("Center pitch before explicit post adjustments"),
                     );
                 });
             }
@@ -807,31 +832,42 @@ impl FencePanel {
         }
         let draft = self.draft(document);
         if let Ok(layout) = &draft.layout {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "{} posts · {} bays · {} infill members",
+                "Pfosten: {} · Felder: {} · Füllprofile: {}",
                 layout.posts.len(),
                 layout.bays.len(),
                 layout.infills.len()
             ));
-            egui::CollapsingHeader::new("Actual bay widths").show(ui, |ui| {
-                for (index, bay) in layout.bays.iter().enumerate() {
-                    ui.small(format!(
-                        "Bay {}: {} center spacing · {} clear",
-                        index + 1,
-                        crate::preferences::format_mm(bay.center_spacing_mm),
-                        crate::preferences::format_mm(bay.clear_width_mm)
-                    ));
-                }
-            });
+            egui::CollapsingHeader::new(crate::localization::text("Actual bay widths")).show(
+                ui,
+                |ui| {
+                    for (index, bay) in layout.bays.iter().enumerate() {
+                        ui.small(crate::localization::localized_format!(
+                            "Bay {}: {} center spacing · {} clear",
+                            "Feld {}: Achsabstand {} · lichte Weite {}",
+                            index + 1,
+                            crate::preferences::format_mm(bay.center_spacing_mm),
+                            crate::preferences::format_mm(bay.clear_width_mm)
+                        ));
+                    }
+                },
+            );
         } else if let Err(error) = &draft.layout {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         form::preview_status(ui, self.stamp, preview);
         let valid =
             enabled && draft.layout.is_ok() && draft.command.is_ok() && !self.outline.capturing();
         let action = form::actions(ui, valid, changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

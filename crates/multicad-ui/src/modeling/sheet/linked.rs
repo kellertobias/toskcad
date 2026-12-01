@@ -83,11 +83,15 @@ impl SheetPanel {
                 .map_or_else(String::new, |(_, v)| v.clone())
         };
         link.diagram(ui, ("sheet-base", self.feature), &schematic, 220., &value);
-        ui.small("Representative bend · neutral axis dashed · click a callout to edit it");
+        ui.small(crate::localization::text(
+            "Representative bend · neutral axis dashed · click a callout to edit it",
+        ));
         if self.kept_base.is_some() {
-            ui.small("The base comes from a sketch region or a converted solid and is kept.");
+            ui.small(crate::localization::text(
+                "The base comes from a sketch region or a converted solid and is kept.",
+            ));
         } else {
-            ui.label("Plane");
+            ui.label(crate::localization::text("Plane"));
             controls::inspector_combo(ui, "sheet-plane")
                 .selected_text(plane_label(self.plane))
                 .show_ui(ui, |ui| {
@@ -115,7 +119,10 @@ impl SheetPanel {
             );
         }
         changed |= ui
-            .checkbox(&mut self.reverse, "Material on the other side")
+            .checkbox(
+                &mut self.reverse,
+                crate::localization::text("Material on the other side"),
+            )
             .changed();
         if self.kept_base.is_none() {
             let text: Vec<_> = self.origin.iter().map(|f| f.text.trim()).collect();
@@ -152,7 +159,10 @@ impl SheetPanel {
         let title = format!("Bend overrides · R {radius} · K {k}");
         let reveal = link.reveals(&visual::BEND);
         diagram::section(ui, "sheet-bend-section", &title, reveal, |ui| {
-            let response = ui.checkbox(&mut self.radius_override, "Override inside radius");
+            let response = ui.checkbox(
+                &mut self.radius_override,
+                crate::localization::text("Override inside radius"),
+            );
             link.track(visual::RADIUS_OVERRIDE, &response);
             changed |= response.changed();
             if self.radius_override {
@@ -165,7 +175,10 @@ impl SheetPanel {
                     "Inside bend radius for this part instead of the stock value",
                 );
             }
-            let response = ui.checkbox(&mut self.k_override, "Override K-factor");
+            let response = ui.checkbox(
+                &mut self.k_override,
+                crate::localization::text("Override K-factor"),
+            );
             link.track(visual::K_OVERRIDE, &response);
             changed |= response.changed();
             if self.k_override {

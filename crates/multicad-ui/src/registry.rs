@@ -49,6 +49,9 @@ impl Mode {
             Self::Export => "Export",
         }
     }
+    pub fn display_title(self) -> &'static str {
+        crate::localization::text(self.title())
+    }
     pub fn color(self) -> Color32 {
         match self {
             Self::Parameters => Color32::from_rgb(108, 73, 160),
@@ -122,11 +125,26 @@ pub struct Tool {
     pub action: Command,
     pub aliases: &'static [&'static str],
 }
+impl Tool {
+    pub fn display_label(&self) -> &'static str {
+        let language = crate::localization::current();
+        if self.id == "wood-box" && language == crate::localization::Language::German {
+            language.text("Wood box")
+        } else {
+            language.text(self.label)
+        }
+    }
+}
 #[derive(Clone)]
 pub struct RibbonTab {
     pub title: &'static str,
     pub tools: Vec<&'static str>,
     pub requires_active_sketch: bool,
+}
+impl RibbonTab {
+    pub fn display_title(&self) -> &'static str {
+        crate::localization::text(self.title)
+    }
 }
 #[derive(Clone)]
 pub struct Workspace {
@@ -904,13 +922,15 @@ impl Registry {
                 query.is_empty()
                     || tool.id.to_lowercase().contains(&query)
                     || tool.label.to_lowercase().contains(&query)
+                    || tool.display_label().to_lowercase().contains(&query)
                     || tool
                         .aliases
                         .iter()
                         .any(|alias| alias.to_lowercase().contains(&query))
                     || self.workspaces.iter().any(|workspace| {
                         workspace.tabs.iter().any(|tab| {
-                            tab.title.to_lowercase().contains(&query)
+                            (tab.title.to_lowercase().contains(&query)
+                                || tab.display_title().to_lowercase().contains(&query))
                                 && tab.tools.contains(&tool.id)
                         })
                     })
@@ -931,7 +951,8 @@ impl Registry {
             .collect();
         found.sort_by_key(|tool| {
             (
-                !tool.label.eq_ignore_ascii_case(&query),
+                !tool.label.eq_ignore_ascii_case(&query)
+                    && tool.display_label().to_lowercase() != query,
                 format_order
                     .iter()
                     .position(|id| *id == tool.id)

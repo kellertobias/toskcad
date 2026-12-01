@@ -209,7 +209,10 @@ impl SketchEditor {
                 self.selected = None;
                 self.solid.clear();
                 self.fit_requested = true;
-                self.message = format!("{label} applied · one undoable transaction");
+                self.message = crate::localization::localized_format!(
+                    "{label} applied · one undoable transaction",
+                    "{label} übernommen · Ein rückgängig machbarer Vorgang"
+                );
             }
             SymbolOutcome::Cancelled => {
                 self.message = "Symbol operation cancelled · document unchanged".into()
@@ -256,10 +259,20 @@ impl SketchEditor {
             }) = session.document().get(definition)
                 && let Some(name) = definition.data.get("name").and_then(|v| v.as_str())
             {
-                ui.label(format!("Architectural symbol · {name}"));
+                ui.label(crate::localization::localized_format!(
+                    "Architectural symbol · {name}",
+                    "Architektursymbol · {name}"
+                ));
             }
-            ui.small(format!("Pinned {pin}"));
-            if ui.button("Edit exposed construction inputs").clicked()
+            ui.small(crate::localization::localized_format!(
+                "Pinned {pin}",
+                "Gebunden: {pin}"
+            ));
+            if ui
+                .button(crate::localization::text(
+                    "Edit exposed construction inputs",
+                ))
+                .clicked()
                 && let Err(error) = self.symbols.begin_existing(
                     session,
                     resources,
@@ -271,7 +284,9 @@ impl SketchEditor {
             {
                 self.message = error;
             }
-            if ui.button("Review definition update").clicked()
+            if ui
+                .button(crate::localization::text("Review definition update"))
+                .clicked()
                 && let Err(error) =
                     self.begin_symbol(SymbolTool::Update, session, resources, feed, Channel::Ui)
             {
@@ -285,20 +300,26 @@ impl SketchEditor {
         if let Ok(definition) =
             multicad_core::symbols::read_definition(session.document(), instance.definition)
         {
-            ui.label(format!(
+            ui.label(crate::localization::localized_format!(
                 "Symbol · {} · revision {}",
-                definition.name, definition.revision
+                "Symbol · {} · Revision {}",
+                definition.name,
+                definition.revision
             ));
-            ui.small(format!("Pinned {}", instance.pin));
+            ui.small(crate::localization::localized_format!(
+                "Pinned {}",
+                "Angeheftet: {}",
+                instance.pin
+            ));
         }
-        if ui.button("Edit symbol parameters").on_hover_text("Change only this symbol's exposed values; native Preview checks its complete model").clicked()
+        if ui.button(crate::localization::text("Edit symbol parameters")).on_hover_text(crate::localization::text("Change only this symbol's exposed values; native Preview checks its complete model")).clicked()
             && let Err(error)=self.symbols.begin_existing(session,resources,
                 feed.visible().filter(|_|feed.is_current(session.document().id(),session.revision())),id,Channel::Ui){self.message=error;}
         if ui
-            .button("Review symbol update")
-            .on_hover_text(
+            .button(crate::localization::text("Review symbol update"))
+            .on_hover_text(crate::localization::text(
                 "Compare an explicitly chosen library revision before changing placed instances",
-            )
+            ))
             .clicked()
             && let Err(error) =
                 self.begin_symbol(SymbolTool::Update, session, resources, feed, Channel::Ui)

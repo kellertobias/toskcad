@@ -73,11 +73,14 @@ impl Application {
             return;
         }
         let response = egui::Modal::new(egui::Id::new("close-project-confirm")).show(ctx, |ui| {
-            ui.heading(format!(
+            ui.heading(crate::localization::localized_format!(
                 "Close {}?",
+                "{} schließen?",
                 self.current().session.document().name()
             ));
-            ui.label("This project has unsaved changes.");
+            ui.label(crate::localization::text(
+                "This project has unsaved changes.",
+            ));
             ui.add_space(12.);
             ui.horizontal(|ui| {
                 let cancel =
@@ -86,7 +89,7 @@ impl Application {
                 let close = ui
                     .add_enabled(
                         self.can_close_project(),
-                        egui::Button::new("Close Without Saving"),
+                        egui::Button::new(crate::localization::text("Close Without Saving")),
                     )
                     .clicked();
                 (cancel, close)
@@ -343,31 +346,38 @@ impl Application {
                     ui.add_space(12.);
                     ui.add_enabled_ui(!busy,|ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.strong(repeat_instruction());
-                            ui.label("to quit without saving.");
+                            ui.strong(crate::localization::text(repeat_instruction()));
+                            ui.label(crate::localization::text("to quit without saving."));
                         });
                     });
                     if !dirty.is_empty() {
                         ui.add_space(12.);
-                        ui.weak(format!("{} unsaved document{}",dirty.len(),if dirty.len()==1 {""} else {"s"}));
+                        if dirty.len() == 1 {
+                            ui.weak(crate::localization::text("1 unsaved document"));
+                        } else {
+                            ui.weak(crate::localization::localized_format!("{} unsaved documents", "{} Dokumente mit ungespeicherten Änderungen", dirty.len()));
+                        }
                         egui::ScrollArea::vertical().id_salt("quit-document-list").max_height(140.).show(ui,|ui| {
-                            for (name,draft) in &dirty { ui.label(format!("{name}{}",if *draft {" · unapplied edits"} else {""})); }
+                            for (name,draft) in &dirty {
+                                let suffix = if *draft { crate::localization::text(" · unapplied edits") } else { "" };
+                                ui.label(format!("{name}{suffix}"));
+                            }
                         });
                     }
                     if busy {
                         ui.add_space(10.);
                         ui.horizontal(|ui| {ui.spinner();ui.label(if self.close_save.is_some() {"Saving all unsaved documents…"} else {"Wait for the active file or export operation to finish."});});
                     }
-                    if drafts {ui.add_space(10.);ui.label("Quit discards pending tool edits. To save first, cancel this dialog and apply or discard the edits.");}
-                    if self.message_error {ui.add_space(10.);ui.colored_label(Color32::LIGHT_RED,&self.message);}
+                    if drafts {ui.add_space(10.);ui.label(crate::localization::text("Quit discards pending tool edits. To save first, cancel this dialog and apply or discard the edits."));}
+                    if self.message_error {ui.add_space(10.);ui.colored_label(Color32::LIGHT_RED,crate::localization::feedback(&self.message));}
                 });
             ui.add_space(20.);
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(),36.),egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true),|ui| {
                 ui.spacing_mut().item_spacing.x=8.;
                 let save=crate::controls::dialog_action(ui,"Save and Quit","Enter",195.,!busy && !drafts,Some(ui.visuals().selection.bg_fill))
-                    .on_hover_text("Save every unsaved document, then quit after all writes succeed").clicked();
+                    .on_hover_text(crate::localization::text("Save every unsaved document, then quit after all writes succeed")).clicked();
                 let quit=crate::controls::dialog_action(ui,"Quit",quit_shortcut_label(),135.,!busy,None)
-                    .on_hover_text("Quit without saving the unsaved documents").clicked();
+                    .on_hover_text(crate::localization::text("Quit without saving the unsaved documents")).clicked();
                 let cancel=crate::controls::dialog_action(ui,"Cancel","Escape",150.,true,None).clicked();
                 (save,quit,cancel)
             }).inner

@@ -171,27 +171,25 @@ impl Draft {
         planar: Option<&PlanarCatalog>,
     ) -> bool {
         let mut request_planar = false;
-        ui.label("Export name");
+        ui.label(crate::localization::text("Export name"));
         ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()))
-            .on_hover_text(
+            .on_hover_text(crate::localization::text(
                 "Saved name; the set's stable identity is independent of its display name",
-            );
+            ));
         ui.separator();
-        ui.strong("Part scope");
+        ui.strong(crate::localization::text("Part scope"));
         let mut mode = match self.source.scope.root {
             ScopeRoot::Project => 0,
             ScopeRoot::Assembly { .. } => 1,
             ScopeRoot::Explicit { .. } => 2,
         };
         let old = mode;
+        let scopes = ["Whole project", "Assembly", "Explicit parts and copies"];
         egui::ComboBox::from_id_salt("export-scope")
-            .selected_text(["Whole project", "Assembly", "Explicit parts and copies"][mode])
+            .selected_text(crate::localization::text(scopes[mode]))
             .show_ui(ui, |ui| {
-                for (i, label) in ["Whole project", "Assembly", "Explicit parts and copies"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    ui.selectable_value(&mut mode, i, label);
+                for (i, label) in scopes.into_iter().enumerate() {
+                    ui.selectable_value(&mut mode, i, crate::localization::text(label));
                 }
             });
         if mode != old {
@@ -227,7 +225,7 @@ impl Draft {
                     });
             }
             ScopeRoot::Explicit { entities } => {
-                if ui.button("Use captured model selection").on_hover_text("Use the Part and occurrence identities captured when entering Export; visibility is ignored").clicked(){*entities=captured.to_vec();}
+                if ui.button(crate::localization::text("Use captured model selection")).on_hover_text(crate::localization::text("Use the Part and occurrence identities captured when entering Export; visibility is ignored")).clicked(){*entities=captured.to_vec();}
                 egui::ScrollArea::vertical()
                     .id_salt("export-explicit-sources")
                     .max_height(130.)
@@ -252,9 +250,11 @@ impl Draft {
             _ => {}
         }
         let mut query = self.source.scope.tags.is_some();
-        if ui.checkbox(&mut query,"Filter by part tags").on_hover_text("Intersect this scope with exact case-sensitive tags; every copy uses its source Part's tags").changed(){self.source.scope.tags=if query{Some(TagQuery::default())}else{None};}
+        if ui.checkbox(&mut query,crate::localization::text("Filter by part tags")).on_hover_text(crate::localization::text("Intersect this scope with exact case-sensitive tags; every copy uses its source Part's tags")).changed(){self.source.scope.tags=if query{Some(TagQuery::default())}else{None};}
         if query {
-            ui.small("One tag per line. All, Any and Exclude combine.");
+            ui.small(crate::localization::text(
+                "One tag per line. All, Any and Exclude combine.",
+            ));
             for (label, text) in [
                 ("All tags", &mut self.all),
                 ("Any tag", &mut self.any),
@@ -295,8 +295,10 @@ impl Draft {
             }
             if let Pages::Selected { pages } = &mut self.source.pages {
                 if ui
-                    .button("Clear selected pages")
-                    .on_hover_text("Remove the explicit page selection, then choose current pages")
+                    .button(crate::localization::text("Clear selected pages"))
+                    .on_hover_text(crate::localization::text(
+                        "Remove the explicit page selection, then choose current pages",
+                    ))
                     .clicked()
                 {
                     pages.clear();
@@ -317,23 +319,26 @@ impl Draft {
                         }
                     }
                 }
-                ui.small(
+                ui.small(crate::localization::text(
                     "Explicit pages keep selection order; Preview lists their exact output order.",
-                );
+                ));
             }
             for error in &catalog.errors {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             }
         });
         ui.separator();
-        ui.strong("Output recipes");
+        ui.strong(crate::localization::text("Output recipes"));
         if self
             .source
             .recipes
             .iter()
             .any(|r| matches!(r.output, RecipeOutput::PlanarDxf { .. }))
         {
-            request_planar=ui.button("Load current planar faces").on_hover_text("Inspect real source-bound planar faces on the native worker. Selection remains explicit for each Part occurrence").clicked();
+            request_planar=ui.button(crate::localization::text("Load current planar faces")).on_hover_text(crate::localization::text("Inspect real source-bound planar faces on the native worker. Selection remains explicit for each Part occurrence")).clicked();
         }
         let fresh_planar = planar.filter(|p| {
             p.stamp.document == s.document().id()
@@ -348,8 +353,10 @@ impl Draft {
                 ui.horizontal_wrapped(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut recipe.name).desired_width(150.));
                     if ui
-                        .small_button("Remove recipe")
-                        .on_hover_text("Remove this recipe from the saved set")
+                        .small_button(crate::localization::text("Remove recipe"))
+                        .on_hover_text(crate::localization::text(
+                            "Remove this recipe from the saved set",
+                        ))
                         .clicked()
                     {
                         remove = Some(index);
@@ -365,28 +372,36 @@ impl Draft {
         if let Some(i) = remove {
             self.source.recipes.remove(i);
         }
-        if ui.add_enabled(self.source.recipes.len()<16,egui::Button::new("Add recipe")).on_hover_text("Add a recipe with a stable identity; unsupported providers remain explicit in Preview").clicked(){self.source.recipes.push(Recipe::step("STEP"));}
+        if ui.add_enabled(self.source.recipes.len()<16,egui::Button::new(crate::localization::text("Add recipe"))).on_hover_text(crate::localization::text("Add a recipe with a stable identity; unsupported providers remain explicit in Preview")).clicked(){self.source.recipes.push(Recipe::step("STEP"));}
         ui.collapsing("File naming and revision", |ui| {
-            ui.label("Filename template");
+            ui.label(crate::localization::text("Filename template"));
             ui.add(
                 egui::TextEdit::singleline(&mut self.source.naming.template)
                     .desired_width(ui.available_width()),
             );
-            ui.small("{project}, {set}, {part}, {id}, {occurrence}, {recipe}, {revision}, {page}");
+            ui.small(crate::localization::text(
+                "{project}, {set}, {part}, {id}, {occurrence}, {recipe}, {revision}, {page}",
+            ));
             ui.small(naming_help(&self.source.naming.template));
             if ui
                 .add_enabled(
                     self.source.naming.template != DEFAULT_NAMING_TEMPLATE,
-                    egui::Button::new("Use readable names"),
+                    egui::Button::new(crate::localization::text("Use readable names")),
                 )
-                .on_hover_text(format!("Set the template to {DEFAULT_NAMING_TEMPLATE}"))
+                .on_hover_text(crate::localization::localized_format!(
+                    "Set the template to {DEFAULT_NAMING_TEMPLATE}",
+                    "Vorlage auf {DEFAULT_NAMING_TEMPLATE} setzen"
+                ))
                 .clicked()
             {
                 self.source.naming.template = DEFAULT_NAMING_TEMPLATE.into();
             }
             let mut custom = matches!(self.source.naming.revision, RevisionRule::Label(_));
             if ui
-                .checkbox(&mut custom, "Use an authored revision label")
+                .checkbox(
+                    &mut custom,
+                    crate::localization::text("Use an authored revision label"),
+                )
                 .changed()
             {
                 self.source.naming.revision = if custom {
@@ -398,11 +413,13 @@ impl Draft {
             if let RevisionRule::Label(label) = &mut self.source.naming.revision {
                 ui.text_edit_singleline(label);
             } else {
-                ui.small(
+                ui.small(crate::localization::text(
                     "Content-hash revision stays stable when the identical source is reopened.",
-                );
+                ));
             }
-            ui.small("Preview lists the exact resolved filenames before Run.");
+            ui.small(crate::localization::text(
+                "Preview lists the exact resolved filenames before Run.",
+            ));
         });
         self.sync_query();
         request_planar
@@ -421,7 +438,7 @@ fn planar_controls(
     geometry: &mut Vec<Link>,
     catalog: Option<&PlanarCatalog>,
 ) {
-    ui.small("1:1 selected-face contours. World origin is projected onto the chosen face; the horizontal world axis is explicit. Internal contours do not imply machining depth.");
+    ui.small(crate::localization::text("1:1 selected-face contours. World origin is projected onto the chosen face; the horizontal world axis is explicit. Internal contours do not imply machining depth."));
     let Some(catalog) = catalog else {
         ui.colored_label(
             egui::Color32::LIGHT_YELLOW,
@@ -433,10 +450,15 @@ fn planar_controls(
         ui.push_id((part.subject.part, &part.subject.occurrence_path), |ui| {
             ui.strong(&part.name);
             if !part.subject.occurrence_path.is_empty() {
-                ui.small("Placed occurrence · world geometry");
+                ui.small(crate::localization::text(
+                    "Placed occurrence · world geometry",
+                ));
             }
             for message in &part.diagnostics {
-                ui.colored_label(egui::Color32::LIGHT_YELLOW, message);
+                ui.colored_label(
+                    egui::Color32::LIGHT_YELLOW,
+                    crate::localization::feedback(message),
+                );
             }
             let binding = bindings
                 .iter()
@@ -501,18 +523,30 @@ fn planar_controls(
                 .iter_mut()
                 .find(|f| f.recipe == recipe && f.subject == part.subject)
             {
-                ui.label("Horizontal axis projected into face");
+                ui.label(crate::localization::text(
+                    "Horizontal axis projected into face",
+                ));
                 crate::controls::inspector_combo(ui, "planar-axis")
-                    .selected_text(format!("{:?}", binding.horizontal))
+                    .selected_text(crate::localization::feedback(format!(
+                        "{:?}",
+                        binding.horizontal
+                    )))
                     .show_ui(ui, |ui| {
                         for axis in [PlanarAxis::WorldX, PlanarAxis::WorldY, PlanarAxis::WorldZ] {
-                            ui.selectable_value(&mut binding.horizontal, axis, format!("{axis:?}"));
+                            ui.selectable_value(
+                                &mut binding.horizontal,
+                                axis,
+                                crate::localization::feedback(format!("{axis:?}")),
+                            );
                         }
                     });
                 if let Some(face) = selected.and_then(|i| part.faces.get(i))
                     && let Err(error) = binding.horizontal.frame(face.plane)
                 {
-                    ui.colored_label(egui::Color32::LIGHT_RED, error);
+                    ui.colored_label(
+                        egui::Color32::LIGHT_RED,
+                        crate::localization::feedback(error),
+                    );
                 }
             }
         });
@@ -608,13 +642,13 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
         rename_generated(name, &previous, output);
     }
     if kind == 2 {
-        ui.small("STL stores no unit: coordinates use the chosen unit, which is named in the file header.");
+        ui.small(crate::localization::text("STL stores no unit: coordinates use the chosen unit, which is named in the file header."));
     }
     if kind == 4 {
-        ui.small("GLB is a meter-scale scene with names, assembly groups, shared instance meshes and part colors; choose meters.");
+        ui.small(crate::localization::text("GLB is a meter-scale scene with names, assembly groups, shared instance meshes and part colors; choose meters."));
     }
     if kind == 6 {
-        ui.small("Drawing DXF writes fixed role layers (VIEW_VISIBLE, DIMENSIONS, …); the layer names below apply to planar DXF only.");
+        ui.small(crate::localization::text("Drawing DXF writes fixed role layers (VIEW_VISIBLE, DIMENSIONS, …); the layer names below apply to planar DXF only."));
     }
     match output {
         RecipeOutput::Step {
@@ -649,7 +683,7 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
                     );
                 });
             let mut product = *names == NameHandling::ProductNames;
-            if ui.checkbox(&mut product,"Write product-name attributes").on_hover_text("File naming is always separate. STEP product-name attributes are not yet supported").changed(){*names=if product{NameHandling::ProductNames}else{NameHandling::FileNamesOnly};}
+            if ui.checkbox(&mut product,crate::localization::text("Write product-name attributes")).on_hover_text(crate::localization::text("File naming is always separate. STEP product-name attributes are not yet supported")).changed(){*names=if product{NameHandling::ProductNames}else{NameHandling::FileNamesOnly};}
             aids_control(ui, aids);
         }
         RecipeOutput::PlanarDxf { units, aids, .. } => {
@@ -660,7 +694,7 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
         RecipeOutput::Pdf => {}
         RecipeOutput::ScheduleCsv { schedule } => {
             crate::schedules::spec_controls(ui, "recipe-schedule", schedule);
-            ui.small("Writes the whole project's schedule, exactly as Schedule CSV in Export → Common; the Part scope and pages do not apply.");
+            ui.small(crate::localization::text("Writes the whole project's schedule, exactly as Schedule CSV in Export → Common; the Part scope and pages do not apply."));
         }
     }
     if let RecipeOutput::Mesh { quality, .. } = output {
@@ -707,13 +741,13 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
             ui.text_edit_singleline(value);
         }
         if planar {
-            ui.small(format!("Internal cut loops use {}_INNER. No bend records or machining depths are inferred.",layers.cut));
+            ui.small(crate::localization::localized_format!("Internal cut loops use {}_INNER. No bend records or machining depths are inferred.", "Innere Schnittkonturen verwenden {}_INNER. Biegedaten und Bearbeitungstiefen werden daraus nicht abgeleitet.",layers.cut));
         }
     }
 }
 fn units_control(ui: &mut egui::Ui, units: &mut LengthUnit) {
     egui::ComboBox::from_id_salt("export-units")
-        .selected_text(format!("{units:?}"))
+        .selected_text(crate::localization::feedback(format!("{units:?}")))
         .show_ui(ui, |ui| {
             for u in [
                 LengthUnit::Millimeter,
@@ -721,17 +755,17 @@ fn units_control(ui: &mut egui::Ui, units: &mut LengthUnit) {
                 LengthUnit::Meter,
                 LengthUnit::Inch,
             ] {
-                ui.selectable_value(units, u, format!("{u:?}"));
+                ui.selectable_value(units, u, crate::localization::feedback(format!("{u:?}")));
             }
         })
         .response
-        .on_hover_text(
+        .on_hover_text(crate::localization::text(
             "STEP currently supports millimeters; other units are explicitly rejected in Preview",
-        );
+        ));
 }
 fn aids_control(ui: &mut egui::Ui, aids: &mut AidPolicy) {
     let mut exclude = *aids == AidPolicy::ExcludeRemovable;
-    if ui.checkbox(&mut exclude,"Exclude removable design aids").on_hover_text("Leave out Parts produced by FDM aid features (tabs, bridges, supports). Aids are classified by their feature, never by name or tag; the preview lists what was left out").changed(){*aids=if exclude{AidPolicy::ExcludeRemovable}else{AidPolicy::IncludeAll};}
+    if ui.checkbox(&mut exclude,crate::localization::text("Exclude removable design aids")).on_hover_text(crate::localization::text("Leave out Parts produced by FDM aid features (tabs, bridges, supports). Aids are classified by their feature, never by name or tag; the preview lists what was left out")).changed(){*aids=if exclude{AidPolicy::ExcludeRemovable}else{AidPolicy::IncludeAll};}
 }
 /// A recipe still named after its old format follows the new one; an
 /// authored name is kept, and Preview shows the actual format beside it.

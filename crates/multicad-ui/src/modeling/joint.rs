@@ -132,54 +132,67 @@ impl TenonFields {
     }
     pub(super) fn show(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.small("Tenon: a rounded slot shape, thickness = cutter diameter, width including the rounded ends.");
-        changed |= self
-            .thickness
-            .show(ui, "Tenon thickness", "Cutter diameter");
+        ui.small(crate::localization::text("Tenon: a rounded slot shape, thickness = cutter diameter, width including the rounded ends."));
+        changed |= self.thickness.show(
+            ui,
+            crate::localization::text("Tenon thickness"),
+            crate::localization::text("Cutter diameter"),
+        );
         changed |= self.width.show(
             ui,
-            "Tenon width",
-            "Along the joint, including the rounded ends",
+            crate::localization::text("Tenon width"),
+            crate::localization::text("Along the joint, including the rounded ends"),
         );
-        changed |= self.length.show(ui, "Tenon length", "Mortise to mortise");
-        changed |= crate::numeric_field::NumericField::new("Tenons per pair", "count")
-            .value(ui, &mut self.count, 1..=model::MAX_TENONS)
-            .input
-            .changed();
+        changed |= self.length.show(
+            ui,
+            crate::localization::text("Tenon length"),
+            crate::localization::text("Mortise to mortise"),
+        );
+        changed |= crate::numeric_field::NumericField::new(
+            crate::localization::text("Tenons per pair"),
+            "count",
+        )
+        .value(ui, &mut self.count, 1..=model::MAX_TENONS)
+        .input
+        .changed();
         changed |= self.inset.show(
             ui,
-            "End inset",
-            "From each end of the contact to the first and last tenon center",
+            crate::localization::text("End inset"),
+            crate::localization::text(
+                "From each end of the contact to the first and last tenon center",
+            ),
         );
         changed |= self.offset.show(
             ui,
-            "Offset",
-            "Tenon center across the edge panel's thickness, from its middle",
+            crate::localization::text("Offset"),
+            crate::localization::text(
+                "Tenon center across the edge panel's thickness, from its middle",
+            ),
         );
         changed |= self.face_depth.show(
             ui,
-            "Face mortise depth",
-            "Into the panel whose face receives the joint",
+            crate::localization::text("Face mortise depth"),
+            crate::localization::text("Into the panel whose face receives the joint"),
         );
         changed |= self.edge_depth.show(
             ui,
-            "End mortise depth",
-            "Into the end of the panel whose edge meets the face",
+            crate::localization::text("End mortise depth"),
+            crate::localization::text("Into the end of the panel whose edge meets the face"),
         );
         changed |= self.face_play.show(
             ui,
-            "Face mortise play",
-            "Extra length beyond the tenon width (0 = tight)",
+            crate::localization::text("Face mortise play"),
+            crate::localization::text("Extra length beyond the tenon width (0 = tight)"),
         );
         changed |= self.edge_play.show(
             ui,
-            "End mortise play",
-            "Extra length beyond the tenon width (0 = tight)",
+            crate::localization::text("End mortise play"),
+            crate::localization::text("Extra length beyond the tenon width (0 = tight)"),
         );
         changed |= self.fit.show(
             ui,
-            "Thickness fit",
-            "Extra mortise thickness beyond the tenon thickness",
+            crate::localization::text("Thickness fit"),
+            crate::localization::text("Extra mortise thickness beyond the tenon thickness"),
         );
         changed
     }
@@ -358,7 +371,7 @@ impl JointPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(self.label());
+        ui.strong(crate::localization::text(self.label()));
         ui.small(if self.kind == Kind::Dowels {
             "One panel edge meets the other panel face. Paired circular blind holes follow the actual mating panels."
         } else if self.kind == Kind::LooseTenon {
@@ -366,16 +379,16 @@ impl JointPanel {
         } else {
             "Panels must overlap at a right-angle corner: each one runs through the other's thickness to the outside corner. Panels that only touch, butted face to edge, have no corner block; the viewport shows what is missing."
         });
-        ui.checkbox(&mut self.place, "Pick pairs in the viewport")
-            .on_hover_text("Click panel A, then panel B, on their visible faces. Use Pick beside A or B to replace one; Add pair for another corner.");
-        ui.label("Joint name");
+        ui.checkbox(&mut self.place, crate::localization::text("Pick pairs in the viewport"))
+            .on_hover_text(crate::localization::text("Click panel A, then panel B, on their visible faces. Use Pick beside A or B to replace one; Add pair for another corner."));
+        ui.label(crate::localization::text("Joint name"));
         let mut changed = ui
             .add_enabled(
                 self.existing.is_none(),
                 egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
             )
             .changed();
-        ui.label("Kind");
+        ui.label(crate::localization::text("Kind"));
         let loose = self.existing.is_some() && self.kind == Kind::LooseTenon;
         let corner = self.existing.is_some() && self.kind != Kind::LooseTenon;
         for (kind, label) in [
@@ -407,14 +420,21 @@ impl JointPanel {
             changed |= self.dowels.show(ui);
         }
         if self.kind == Kind::Finger {
-            changed |= crate::numeric_field::NumericField::new("Fingers", "count")
-                .value(ui, &mut self.count, 2..=model::MAX_FINGERS)
-                .input
-                .changed();
-            changed |= self.fit.show(ui, "Fit", "Total gap at each finger face");
+            changed |= crate::numeric_field::NumericField::new(
+                crate::localization::text("Fingers"),
+                "count",
+            )
+            .value(ui, &mut self.count, 2..=model::MAX_FINGERS)
+            .input
+            .changed();
+            changed |= self.fit.show(
+                ui,
+                crate::localization::text("Fit"),
+                crate::localization::text("Total gap at each finger face"),
+            );
         }
         ui.separator();
-        ui.strong("Panel pairs");
+        ui.strong(crate::localization::text("Panel pairs"));
         let parts = panel_parts(document);
         let name_of = |id: Option<EntityId>| {
             id.and_then(|id| parts.iter().find(|(p, _)| *p == id).map(|(_, n)| n.clone()))
@@ -426,7 +446,7 @@ impl JointPanel {
         let diagnoses = self.diagnoses(document);
         for i in 0..self.pairs.len() {
             ui.push_id(i, |ui| {
-                ui.label(format!("Pair {}", i + 1));
+                ui.label(crate::localization::localized_format!("Pair {}", "Paar {}", i + 1));
                 for (k, label) in ["A", "B"].into_iter().enumerate() {
                     let waiting = picking && self.active == Some((i, k));
                     ui.horizontal(|ui| {
@@ -459,8 +479,7 @@ impl JointPanel {
                         if picking
                             && ui
                                 .selectable_label(waiting, if waiting { "Picking" } else { "Pick" })
-                                .on_hover_text(format!(
-                                    "Click a panel in the viewport to set pair {} panel {label}",
+                                .on_hover_text(crate::localization::localized_format!("Click a panel in the viewport to set pair {} panel {label}", "Eine Platte im 3D-Fenster anklicken, um in Paar {} die Platte {label} festzulegen.",
                                     i + 1
                                 ))
                                 .clicked()
@@ -473,7 +492,7 @@ impl JointPanel {
                 if let Some(Some(guide)) = diagnoses.get(i) {
                     guide::section(ui, guide);
                 }
-                if editable && ui.small_button("Remove pair").clicked() {
+                if editable && ui.small_button(crate::localization::text("Remove pair")).clicked() {
                     remove = Some(i);
                 }
             });
@@ -486,13 +505,16 @@ impl JointPanel {
             });
         }
         if let Some(note) = &self.pick_note {
-            ui.colored_label(egui::Color32::LIGHT_RED, note);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(note),
+            );
         }
         if let Some(i) = remove {
             self.remove_pair(i);
             changed = true;
         }
-        if editable && ui.button("Add pair").clicked() {
+        if editable && ui.button(crate::localization::text("Add pair")).clicked() {
             self.pairs.push([None, None]);
             self.active = Some((self.pairs.len() - 1, 0));
             changed = true;
@@ -501,11 +523,17 @@ impl JointPanel {
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

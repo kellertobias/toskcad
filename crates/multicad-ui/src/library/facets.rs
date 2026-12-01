@@ -181,8 +181,8 @@ impl CatalogFilters {
             format!("Hardware filters ({count})")
         };
         egui::CollapsingHeader::new(title).id_salt("exact-hardware-filters").show(ui, |ui| {
-            ui.small("Filter source recipe facts. Values are available only when a single card has the selected combination.");
-            if ui.add_enabled(count != 0, egui::Button::new("Clear hardware filters")).clicked() {
+            ui.small(crate::localization::text("Filter source recipe facts. Values are available only when a single card has the selected combination."));
+            if ui.add_enabled(count != 0, egui::Button::new(crate::localization::text("Clear hardware filters"))).clicked() {
                 *self = Self::default();
             }
             let cards = entries.iter().filter(|entry| entry.problem.is_none())
@@ -199,7 +199,7 @@ impl CatalogFilters {
                 ui.label(facet.label());
                 ui.add_enabled_ui(!options.is_empty() || selection.is_some(), |ui| {
                     controls::inspector_combo(ui, ("hardware-facet", index)).selected_text(text).show_ui(ui, |ui| {
-                        ui.selectable_value(selection, None, "Any");
+                        ui.selectable_value(selection, None, crate::localization::text("Any"));
                         for option in options {
                             let label = option.label();
                             ui.selectable_value(selection, Some(option), label);

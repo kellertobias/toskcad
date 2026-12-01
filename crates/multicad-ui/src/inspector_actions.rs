@@ -261,7 +261,7 @@ fn pending_status(ui: &mut egui::Ui, message: &str) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.;
         ui.add(egui::Spinner::new().size(12.));
-        ui.label(egui::RichText::new(message).size(11.));
+        ui.label(egui::RichText::new(crate::localization::text(message)).size(11.));
     });
     ui.spacing_mut().interact_size.y = previous_height;
 }
@@ -272,7 +272,10 @@ fn button(
     fill: Option<Color32>,
     label: Option<&str>,
 ) -> egui::Response {
-    let mut text = egui::RichText::new(label.unwrap_or(spec.label));
+    let visible_label = crate::localization::text(label.unwrap_or(spec.label));
+    let action_label = crate::localization::text(spec.label);
+    let help = crate::localization::text(spec.help);
+    let mut text = egui::RichText::new(visible_label);
     if let Some(fill) = fill {
         text = text.color(if fill == Color32::WHITE {
             Color32::from_rgb(24, 33, 46)
@@ -294,11 +297,11 @@ fn button(
             .inner
     };
     ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_description(format!("{}: {}", spec.label, spec.help));
+        node.set_description(format!("{action_label}: {help}"));
     });
     response
-        .on_hover_text(format!("{}\n{}", spec.label, spec.help))
-        .on_disabled_hover_text(spec.help)
+        .on_hover_text(format!("{action_label}\n{help}"))
+        .on_disabled_hover_text(help)
 }
 
 #[cfg(test)]

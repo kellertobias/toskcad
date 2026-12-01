@@ -384,11 +384,11 @@ impl EdgeTreatmentPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(self.label());
+        ui.strong(crate::localization::text(self.label()));
         ui.label(&self.name);
-        ui.small("Part definition · changes propagate to linked Instances. Instance-only edge treatment is unavailable.");
+        ui.small(crate::localization::text("Part definition · changes propagate to linked Instances. Instance-only edge treatment is unavailable."));
         let mut changed = false;
-        ui.horizontal_wrapped(|ui|{for(profile,label)in[(EdgeTreatmentProfile::Fillet,"Fillet"),(EdgeTreatmentProfile::Chamfer,"Chamfer")]{changed|=ui.selectable_value(&mut self.profile,profile,label).on_hover_text("Switch profile while retaining the Part, selected edges and first bound dimension").changed();}});
+        ui.horizontal_wrapped(|ui|{for(profile,label)in[(EdgeTreatmentProfile::Fillet,"Fillet"),(EdgeTreatmentProfile::Chamfer,"Chamfer")]{changed|=ui.selectable_value(&mut self.profile,profile,crate::localization::text(label)).on_hover_text(crate::localization::text("Switch profile while retaining the Part, selected edges and first bound dimension")).changed();}});
         if self.profile == EdgeTreatmentProfile::Chamfer {
             controls::inspector_combo(ui, "chamfer-mode")
                 .selected_text(self.mode.label())
@@ -429,12 +429,16 @@ impl EdgeTreatmentPanel {
         );
         if self.profile == EdgeTreatmentProfile::Chamfer {
             match self.mode{
-                ChamferMode::TwoDistances=>changed|=self.second.show(ui,"Second distance","Positive millimeters measured from the original edge along the other adjacent face"),
-                ChamferMode::DistanceAngle=>changed|=self.angle.show(ui,"Chamfer angle","Angle between the chosen side face and the new chamfer surface; strictly between zero and 90 degrees"),
+                ChamferMode::TwoDistances=>changed|=self.second.show(ui,crate::localization::text("Second distance"),crate::localization::text("Positive millimeters measured from the original edge along the other adjacent face")),
+                ChamferMode::DistanceAngle=>changed|=self.angle.show(ui,crate::localization::text("Chamfer angle"),crate::localization::text("Angle between the chosen side face and the new chamfer surface; strictly between zero and 90 degrees")),
                 ChamferMode::Symmetric=>{}
             }
         }
-        ui.label(format!("{} captured edge(s)", self.edges.len()));
+        ui.label(crate::localization::localized_format!(
+            "{} captured edge(s)",
+            "Erfasste Kanten: {}",
+            self.edges.len()
+        ));
         if self.picking() {
             ui.small(if self.face_for.is_some() {
                 "Choose one adjacent face for the indicated edge."
@@ -448,7 +452,10 @@ impl EdgeTreatmentPanel {
             // CAD-409: nothing picked yet is the starting state, not an error.
             ui.label(self.pick_hint());
         } else if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         form::preview_status(ui, self.stamp, preview);
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);

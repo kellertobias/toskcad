@@ -80,20 +80,20 @@ impl Application {
                     ui.heading(project.plate.name().unwrap_or("Print plate"));
                     ui.horizontal_wrapped(|ui| {
                         choose_file = ui
-                            .add_enabled(allow_io && ready, egui::Button::new("Export 3MF…"))
+                            .add_enabled(allow_io && ready, egui::Button::new(crate::localization::text("Export 3MF…")))
                             .on_disabled_hover_text(
-                                "Save the plate and let native preflight finish before writing",
+                                crate::localization::text("Save the plate and let native preflight finish before writing"),
                             )
                             .clicked();
-                        if project.plate_jobs.busy() && ui.button("Cancel job").clicked() {
+                        if project.plate_jobs.busy() && ui.button(crate::localization::text("Cancel job")).clicked() {
                             project.plate_jobs.cancel();
                         }
                     });
                     ui.allocate_ui(egui::vec2(ui.available_width(), 22.), |ui| {
                         ui.horizontal_wrapped(|ui| {
                             if let Some(error) = project.plate_jobs.error() {
-                                ui.colored_label(Color32::LIGHT_RED, error);
-                                if ui.button("Retry preflight").clicked() {
+                                ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
+                                if ui.button(crate::localization::text("Retry preflight")).clicked() {
                                     project.plate_jobs.retry(time);
                                 }
                             } else if project.plate_jobs.busy() {
@@ -107,23 +107,23 @@ impl Application {
                                     .request_repaint_after(std::time::Duration::from_millis(16));
                             } else if project.plate_jobs.scheduled() {
                                 if allow_io {
-                                    ui.label("Preparing the print check…");
+                                    ui.label(crate::localization::text("Preparing the print check…"));
                                     ui.ctx().request_repaint_after(
                                         std::time::Duration::from_millis(16),
                                     );
                                 } else {
                                     ui.label(
-                                        "Finish the current file operation to check the arrangement.",
+                                        crate::localization::text("Finish the current file operation to check the arrangement."),
                                     );
                                 }
                             } else if ready {
-                                ui.label("Ready to export");
+                                ui.label(crate::localization::text("Ready to export"));
                             } else if project
                                 .plate_jobs
                                 .preview()
                                 .is_some_and(multicad_core::exchange::PrintPreview::can_write)
                             {
-                                ui.label("Save the plate to export");
+                                ui.label(crate::localization::text("Save the plate to export"));
                             }
                         });
                     });
@@ -182,7 +182,11 @@ impl Application {
         p.plate_jobs.write(&p.session, id, definition, &path)?;
         self.file_action = None;
         self.file_document = None;
-        self.message = format!("Writing print plate · {}", path.display());
+        self.message = crate::localization::localized_format!(
+            "Writing print plate · {}",
+            "Druckplatte wird gespeichert · {}",
+            path.display()
+        );
         self.message_error = false;
         Ok(())
     }

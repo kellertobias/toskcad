@@ -17,4 +17,6 @@ void observe_open_documents() noexcept;
 rust::Vec<rust::String> take_opened_documents() noexcept;
 bool open_documents_contract_test() noexcept;
 rust::String preferred_language() noexcept;
+void localize_menu(bool german, rust::Str about, rust::Str services, rust::Str hide,
+                   rust::Str hide_others, rust::Str show_all, rust::Str quit) noexcept;
 }

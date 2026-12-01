@@ -120,6 +120,6 @@ pub fn note(query: &str, id: &str) -> Option<String> {
             .tools
             .iter()
             .find(|(tool, _)| *tool == id)
-            .map(|(_, note)| format!("{}: {note}", route.format))
+            .map(|(_, note)| format!("{}: {}", route.format, crate::localization::text(note)))
     })
 }

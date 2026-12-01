@@ -703,7 +703,7 @@ impl TransferController {
             "Transfer features"
         });
         if form.choices.is_empty() {
-            ui.small("Waiting for current native Part occurrences. Source and receiving references stay editable in this form.");
+            ui.small(crate::localization::text("Waiting for current native Part occurrences. Source and receiving references stay editable in this form."));
         }
         if form.show(ui, session.document()) {
             if self
@@ -720,18 +720,25 @@ impl TransferController {
             .inspection
             .as_ref()
             .is_some_and(|i| !i.pending && i.scene.is_none())
-            && ui.button("Retry source inspection").clicked()
+            && ui
+                .button(crate::localization::text("Retry source inspection"))
+                .clicked()
         {
             self.inspection = None;
             self.error = None;
         }
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         } else if self.pending() {
             ui.spinner();
-            ui.label("Checking associative native cuts…");
+            ui.label(crate::localization::text(
+                "Checking associative native cuts…",
+            ));
         } else if self.can_apply(session, resources) {
-            ui.label("Native preview ready");
+            ui.label(crate::localization::text("Native preview ready"));
         }
         if let Some(candidate) = &self.candidate
             && self.can_apply(session, resources)
@@ -746,14 +753,14 @@ impl TransferController {
                     if *count == 0 {
                         ui.colored_label(
                             egui::Color32::LIGHT_YELLOW,
-                            format!(
-                                "Receiving Part {}: 0 source profiles · no machining cuts",
+                            crate::localization::localized_format!("Receiving Part {}: 0 source profiles · no machining cuts", "Aufnehmendes Bauteil {}: 0 Quellprofile · keine Bearbeitungsschnitte",
                                 index + 1
                             ),
                         );
                     } else {
-                        ui.small(format!(
+                        ui.small(crate::localization::localized_format!(
                             "Receiving Part {}: {count} native source profile(s)",
+                            "Aufnehmendes Bauteil {}: {count} native Quellprofile",
                             index + 1
                         ));
                     }
@@ -765,18 +772,18 @@ impl TransferController {
             Owner::Transfer,
             (!self.auto_preview.automatic()).then(|| {
                 Button::new(
-                    "Preview",
+                    crate::localization::text("Preview"),
                     !self.pending(),
                     "Evaluate every receiving cut using the current native source geometry",
                 )
             }),
             Button::new(
-                "Apply",
+                crate::localization::text("Apply"),
                 self.can_apply(session, resources),
                 "Commit all checked receiving features in one Undo step",
             ),
             Button::new(
-                "Cancel",
+                crate::localization::text("Cancel"),
                 true,
                 "Discard the transfer draft without changing source geometry",
             ),

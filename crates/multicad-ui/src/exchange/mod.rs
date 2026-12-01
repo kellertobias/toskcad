@@ -774,20 +774,20 @@ impl ExportWorkspace {
             )
             .show(ui, |ui| {
                 crate::controls::inspector_layout(ui);
-                ui.heading("Exports");
+                ui.heading(crate::localization::text("Exports"));
                 egui::ScrollArea::vertical()
                     .id_salt("export-sets-and-schedule")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         if let Some(name) = plates.as_ref().and_then(|plate| plate.unsaved) {
-                            ui.small(format!("{name} · Unsaved print plate"));
+                            ui.small(crate::localization::localized_format!("{name} · Unsaved print plate", "{name} · Ungespeicherte Druckplatte"));
                         }
                         if !quick_print
                             && selected_plate.is_none()
                             && self.selected.is_none()
                             && let Some(draft) = &self.draft
                         {
-                            ui.small(format!("{} · Unsaved", draft.name));
+                            ui.small(crate::localization::localized_format!("{} · Unsaved", "{} · Ungespeichert", draft.name));
                         }
                         let model = sets(s.document()).map(|id| (id, false));
                         let plate = print_plates(s.document()).map(|id| (id, true));
@@ -820,7 +820,7 @@ impl ExportWorkspace {
                         if plates.is_some() {
                             ui.separator();
                             if output_row(ui, "quick-3mf", "Quick 3MF package", crate::icons::Icon::PrintPlate, quick_print, can_switch)
-                                .on_hover_text("Package the current Model selection or a saved tag at its Model positions")
+                                .on_hover_text(crate::localization::text("Package the current Model selection or a saved tag at its Model positions"))
                                 .clicked() && !quick_print
                             {
                                 picked = Some(OutputPick::QuickPrint);
@@ -873,7 +873,7 @@ impl ExportWorkspace {
             .show(ui, |ui| {
                 use crate::inspector_actions::{self, Button, Owner};
                 crate::controls::inspector_layout(ui);
-                ui.heading("Output settings");
+                ui.heading(crate::localization::text("Output settings"));
                 ui.separator();
                 let dirty = self.dirty();
                 let accent = ui.visuals().selection.bg_fill;
@@ -896,7 +896,9 @@ impl ExportWorkspace {
                                 self.planar_catalog.as_ref(),
                             );
                         } else {
-                            ui.label("Choose a saved set or create one.");
+                            ui.label(crate::localization::text(
+                                "Choose a saved set or create one.",
+                            ));
                         }
                         if dirty {
                             let clicks = inspector_actions::row(
@@ -948,21 +950,27 @@ impl ExportWorkspace {
         }
     }
     fn destination_settings(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Output folder");
+        ui.strong(crate::localization::text("Output folder"));
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Choose folder…").clicked() {
+            if ui
+                .button(crate::localization::text("Choose folder…"))
+                .clicked()
+            {
                 self.folder_requested = true;
             }
             ui.add(
                 egui::TextEdit::singleline(&mut self.directory)
                     .desired_width(crate::controls::inspector_width(ui))
-                    .hint_text("Existing absolute folder path"),
+                    .hint_text(crate::localization::text("Existing absolute folder path")),
             );
         });
         if !self.directory.trim().is_empty()
             && let Some(problem) = self.directory_problem()
         {
-            ui.colored_label(egui::Color32::LIGHT_YELLOW, problem);
+            ui.colored_label(
+                egui::Color32::LIGHT_YELLOW,
+                crate::localization::feedback(problem),
+            );
         }
     }
 
@@ -978,7 +986,7 @@ impl ExportWorkspace {
             .inner_margin(egui::Margin::symmetric(18, 16))
             .show(ui, |ui| {
                 crate::controls::inspector_layout(ui);
-                ui.heading("Output preview");
+                ui.heading(crate::localization::text("Output preview"));
                 if let Some(draft) = &self.draft {
                     ui.strong(&draft.name);
                 }
@@ -986,9 +994,13 @@ impl ExportWorkspace {
                     .id_salt("export-results")
                     .show(ui, |ui| {
                         if self.draft.is_none() {
-                            ui.label("Choose a saved export or use Add export in the ribbon.");
+                            ui.label(crate::localization::text(
+                                "Choose a saved export or use Add export in the ribbon.",
+                            ));
                         } else if self.dirty() {
-                            ui.label("Edited · Save this definition to generate its preview.");
+                            ui.label(crate::localization::text(
+                                "Edited · Save this definition to generate its preview.",
+                            ));
                         } else if self.backend.is_none() {
                             ui.colored_label(
                                 egui::Color32::LIGHT_YELLOW,
@@ -1007,7 +1019,9 @@ impl ExportWorkspace {
                                     allow_io && self.enabled(ExportTool::Run, s),
                                     egui::Button::new(ExportTool::Run.label()),
                                 )
-                                .on_hover_text("Export the checked snapshot to the selected folder")
+                                .on_hover_text(crate::localization::text(
+                                    "Export the checked snapshot to the selected folder",
+                                ))
                                 .clicked()
                             {
                                 *action = Some(ExportTool::Run);
@@ -1022,18 +1036,24 @@ impl ExportWorkspace {
                                 preview_geometry::show(ui, scene, preview);
                             }
                             if let Some(error) = &self.error {
-                                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                                ui.colored_label(
+                                    egui::Color32::LIGHT_RED,
+                                    crate::localization::feedback(error),
+                                );
                             }
                             show_preview_details(ui, s, preview);
                         } else if let Some(error) = &self.error {
                             ui.colored_label(
                                 egui::Color32::LIGHT_RED,
-                                format!("Blocked · {error}"),
+                                crate::localization::localized_format!(
+                                    "Blocked · {error}",
+                                    "Blockiert · {error}"
+                                ),
                             );
                             if ui
                                 .add_enabled(
                                     allow_io && self.enabled(ExportTool::Preview, s),
-                                    egui::Button::new("Retry preview"),
+                                    egui::Button::new(crate::localization::text("Retry preview")),
                                 )
                                 .clicked()
                             {
@@ -1042,17 +1062,26 @@ impl ExportWorkspace {
                         } else if self.preview_job.is_some() || self.scheduled.is_some() {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                ui.label("Resolving native output scope…");
+                                ui.label(crate::localization::text(
+                                    "Resolving native output scope…",
+                                ));
                             });
                         } else {
-                            ui.label("Waiting to resolve this export.");
+                            ui.label(crate::localization::text("Waiting to resolve this export."));
                         }
                         if let Some(error) = &self.error
                             && self.dirty()
                         {
-                            ui.colored_label(egui::Color32::LIGHT_RED, error);
+                            ui.colored_label(
+                                egui::Color32::LIGHT_RED,
+                                crate::localization::feedback(error),
+                            );
                         }
-                        if self.pending() && ui.button("Cancel jobs").clicked() {
+                        if self.pending()
+                            && ui
+                                .button(crate::localization::text("Cancel jobs"))
+                                .clicked()
+                        {
                             *action = Some(ExportTool::Cancel);
                         }
                         if !self.history.is_empty() {
@@ -1062,11 +1091,20 @@ impl ExportWorkspace {
                                     ui.label(&job.text);
                                     if let Some(directory) = &job.directory {
                                         ui.monospace(directory);
-                                        if ui.small_button("Copy output directory").clicked() {
+                                        if ui
+                                            .small_button(crate::localization::text(
+                                                "Copy output directory",
+                                            ))
+                                            .clicked()
+                                        {
                                             ui.ctx().copy_text(directory.clone());
                                         }
                                     }
-                                    ui.small(format!("Job {}", job.id));
+                                    ui.small(crate::localization::localized_format!(
+                                        "Job {}",
+                                        "Auftrag {}",
+                                        job.id
+                                    ));
                                 }
                             });
                         }
@@ -1076,8 +1114,9 @@ impl ExportWorkspace {
 }
 
 fn show_preview_details(ui: &mut egui::Ui, s: &Session, preview: &ExportPreview) {
-    ui.label(format!(
+    ui.label(crate::localization::localized_format!(
         "{} matched source occurrence(s) · {} selected page(s) · revision {}",
+        "{} passende Quellinstanzen · {} ausgewählte Blätter · Revision {}",
         preview.selection.parts.len(),
         preview.selection.pages.len(),
         preview.key.source.revision,
@@ -1091,18 +1130,28 @@ fn show_preview_details(ui: &mut egui::Ui, s: &Session, preview: &ExportPreview)
             .map_or_else(|| "Recipe".to_owned(), recipe_title);
         match &report.status {
             RecipeStatus::Ready => {
-                ui.label(format!("{name} · Ready · {} file(s)", report.files));
+                ui.label(crate::localization::localized_format!(
+                    "{name} · Ready · {} file(s)",
+                    "{name} · Bereit · {} Dateien",
+                    report.files
+                ));
             }
             RecipeStatus::Empty => {
                 ui.colored_label(
                     egui::Color32::LIGHT_YELLOW,
-                    format!("{name} · Empty · Choose a scope containing this output."),
+                    crate::localization::localized_format!(
+                        "{name} · Empty · Choose a scope containing this output.",
+                        "{name} · Leer · Wählen Sie einen Umfang, der diese Ausgabe enthält."
+                    ),
                 );
             }
             RecipeStatus::Unsupported(reason) => {
                 ui.colored_label(
                     egui::Color32::LIGHT_YELLOW,
-                    format!("{name} · Unsupported · {reason}"),
+                    crate::localization::localized_format!(
+                        "{name} · Unsupported · {reason}",
+                        "{name} · Nicht unterstützt · {reason}"
+                    ),
                 );
             }
         }
@@ -1114,10 +1163,13 @@ fn show_preview_details(ui: &mut egui::Ui, s: &Session, preview: &ExportPreview)
             } else {
                 format!("{} / {}", part.occurrence_names.join(" / "), part.name)
             };
-            ui.label(path).on_hover_text(format!(
-                "Part {} · occurrence path {:?}",
-                part.reference.part, part.reference.occurrence_path,
-            ));
+            ui.label(path)
+                .on_hover_text(crate::localization::localized_format!(
+                    "Part {} · occurrence path {:?}",
+                    "Bauteil {} · Instanzpfad {:?}",
+                    part.reference.part,
+                    part.reference.occurrence_path,
+                ));
         }
     });
     if !preview.artifacts.is_empty() {
@@ -1143,26 +1195,36 @@ fn show_preview_details(ui: &mut egui::Ui, s: &Session, preview: &ExportPreview)
         };
         ui.strong(label);
         if let Some(drawing) = &artifact.drawing {
-            ui.label(format!(
+            ui.label(crate::localization::localized_format!(
                 "{} page(s) · {} vector item(s) · {} text line(s)",
+                "{} Blätter · {} Vektorelemente · {} Textzeilen",
                 drawing.pages.len(),
                 drawing.vectors,
                 drawing.texts
             ));
         } else if let Some(mesh) = &artifact.mesh {
-            ui.label(format!(
+            ui.label(crate::localization::localized_format!(
                 "{} object(s) · {} placement(s) · {} triangles · chord {} mm",
-                mesh.objects, mesh.build_items, mesh.triangles, mesh.chord_deviation_mm
+                "{} Objekte · {} Platzierungen · {} Dreiecke · Sehnenabweichung {} mm",
+                mesh.objects,
+                mesh.build_items,
+                mesh.triangles,
+                mesh.chord_deviation_mm
             ));
         } else if let Some(planar) = &artifact.planar {
-            ui.label(format!(
+            ui.label(crate::localization::localized_format!(
                 "1:1 · {:.3} mm² · {} outer / {} inner loop(s)",
-                planar.area_mm2, planar.outer_loops, planar.inner_loops
+                "1:1 · {:.3} mm² · Außenkonturen: {} / Innenkonturen: {}",
+                planar.area_mm2,
+                planar.outer_loops,
+                planar.inner_loops
             ));
         } else {
-            ui.label(format!(
+            ui.label(crate::localization::localized_format!(
                 "{:.3} mm³ · {} solid(s)",
-                artifact.volume_mm3, artifact.solid_count
+                "{:.3} mm³ · {} Volumenkörper",
+                artifact.volume_mm3,
+                artifact.solid_count
             ));
         }
         let format = preview
@@ -1185,29 +1247,50 @@ fn show_preview_details(ui: &mut egui::Ui, s: &Session, preview: &ExportPreview)
         };
         ui.colored_label(
             egui::Color32::LIGHT_YELLOW,
-            format!("Excluded · {name} · {reason}"),
+            crate::localization::localized_format!(
+                "Excluded · {name} · {reason}",
+                "Ausgeschlossen · {name} · {reason}"
+            ),
         );
     }
     for excluded in &preview.excluded_surfaces {
         ui.colored_label(
             egui::Color32::LIGHT_YELLOW,
-            format!("Excluded surface · {}", excluded.name),
+            crate::localization::localized_format!(
+                "Excluded surface · {}",
+                "Ausgeschlossene Fläche · {}",
+                excluded.name
+            ),
         )
         .on_hover_text(&excluded.reason);
     }
     for page in &preview.selection.pages {
-        ui.label(format!(
+        ui.label(crate::localization::localized_format!(
             "Page {} · {} · {} × {} mm",
-            page.number, page.title, page.paper_mm[0], page.paper_mm[1]
+            "Blatt {} · {} · {} × {} mm",
+            page.number,
+            page.title,
+            page.paper_mm[0],
+            page.paper_mm[1]
         ));
     }
     ui.collapsing("Source identities", |ui| {
-        ui.label(format!("Native provider {}", preview.provider));
-        ui.monospace(format!("Source {}", preview.key.source.source_hash));
+        ui.label(crate::localization::localized_format!(
+            "Native provider {}",
+            "Nativer Anbieter {}",
+            preview.provider
+        ));
+        ui.monospace(crate::localization::localized_format!(
+            "Source {}",
+            "Quelle {}",
+            preview.key.source.source_hash
+        ));
         for part in &preview.selection.parts {
-            ui.monospace(format!(
+            ui.monospace(crate::localization::localized_format!(
                 "Part {} · occurrences {:?}",
-                part.reference.part, part.reference.occurrence_path
+                "Bauteil {} · Instanzen {:?}",
+                part.reference.part,
+                part.reference.occurrence_path
             ));
         }
     });

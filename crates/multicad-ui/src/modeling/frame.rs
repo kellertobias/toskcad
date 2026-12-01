@@ -1357,7 +1357,7 @@ impl FramePanel {
             .fixed_pos(at)
             .show(view.painter.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.label(egui::RichText::new("Corner").strong());
+                    ui.label(egui::RichText::new(crate::localization::text("Corner")).strong());
                     for (i, corner) in FrameCorner::ALL.iter().enumerate() {
                         if ui
                             .selectable_label(i == menu.highlighted, corner.label())
@@ -1366,7 +1366,9 @@ impl FramePanel {
                             clicked = Some(i);
                         }
                     }
-                    ui.weak("↑ ↓ choose · Enter apply · Esc cancel");
+                    ui.weak(crate::localization::text(
+                        "↑ ↓ choose · Enter apply · Esc cancel",
+                    ));
                 });
             });
         match clicked {
@@ -1871,7 +1873,7 @@ impl FramePanel {
         controls::inspector_layout(ui);
         ui.strong(if self.editing { "Edit frame" } else { "Frame" });
         if self.direct_member.is_none() {
-            ui.small("Draw profile members as lines. Joints are made at every node: equal sections mitre, different sections butt with the larger through, round tubes cope.");
+            ui.small(crate::localization::text("Draw profile members as lines. Joints are made at every node: equal sections mitre, different sections butt with the larger through, round tubes cope."));
         }
         let mut changed = false;
         // The last refusal shows first, where it stays in view.
@@ -1882,7 +1884,10 @@ impl FramePanel {
             && let Some((_, label)) = &self.temp_plane
         {
             ui.label(label.clone());
-            if ui.button("Back to the frame plane").clicked() {
+            if ui
+                .button(crate::localization::text("Back to the frame plane"))
+                .clicked()
+            {
                 self.temp_plane = None;
                 self.chain.clear();
             }
@@ -1894,7 +1899,9 @@ impl FramePanel {
         {
             ui.separator();
             ui.strong(self.member_name(member));
-            if ui.button("Adjust member in 3D").clicked()
+            if ui
+                .button(crate::localization::text("Adjust member in 3D"))
+                .clicked()
                 && let Err(error) = self.begin_direct_member(Some(member))
             {
                 self.error = Some(error);
@@ -1904,7 +1911,10 @@ impl FramePanel {
                 .selected_text(own.map_or("Frame placement", side_label))
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(own.is_none(), "Frame placement")
+                        .selectable_label(
+                            own.is_none(),
+                            crate::localization::text("Frame placement"),
+                        )
                         .clicked()
                     {
                         if let Some(m) = self.definition.members.iter_mut().find(|m| m.id == member)
@@ -1925,11 +1935,14 @@ impl FramePanel {
                     }
                 });
             ui.horizontal(|ui| {
-                if ui.button("Reverse").clicked() {
+                if ui.button(crate::localization::text("Reverse")).clicked() {
                     self.reverse_member(member);
                     changed = true;
                 }
-                if ui.button("Delete member").clicked() {
+                if ui
+                    .button(crate::localization::text("Delete member"))
+                    .clicked()
+                {
                     match self.definition.remove_member(member) {
                         Ok(()) => {
                             self.new_members.remove(&member);
@@ -1949,10 +1962,12 @@ impl FramePanel {
             && self.definition.node(node).is_some()
         {
             ui.separator();
-            ui.strong("Joint");
+            ui.strong(crate::localization::text("Joint"));
             if ui
-                .button("Move node")
-                .on_hover_text("Then click the node's new place on the plane")
+                .button(crate::localization::text("Move node"))
+                .on_hover_text(crate::localization::text(
+                    "Then click the node's new place on the plane",
+                ))
                 .clicked()
             {
                 self.moving = Some(node);
@@ -1971,7 +1986,11 @@ impl FramePanel {
             let before = joint.clone();
             let mut picked = false;
             if let Some(corner) = joint.corner {
-                ui.label(format!("Corner: {}", corner.label()));
+                ui.label(crate::localization::localized_format!(
+                    "Corner: {}",
+                    "Ecke: {}",
+                    corner.label()
+                ));
             }
             ui.horizontal_wrapped(|ui| {
                 for (kind, label) in [
@@ -1999,14 +2018,17 @@ impl FramePanel {
                 .filter(|m| m.start == node || m.end == node)
                 .map(|m| m.id)
                 .collect();
-            ui.label("Through member");
+            ui.label(crate::localization::text("Through member"));
             controls::inspector_combo(ui, "frame-joint-through")
                 .selected_text(joint.through.map_or("Automatic".to_owned(), |m| {
                     format!("{} through", self.member_name(m))
                 }))
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(joint.through.is_none(), "Automatic")
+                        .selectable_label(
+                            joint.through.is_none(),
+                            crate::localization::text("Automatic"),
+                        )
                         .clicked()
                     {
                         picked = true;
@@ -2026,7 +2048,7 @@ impl FramePanel {
             // Slot profiles butt with a fastener instead of a weld gap.
             let slot = self.is_slot_node(document, node);
             if slot {
-                ui.label("Fastener");
+                ui.label(crate::localization::text("Fastener"));
                 let label = |f: Option<FrameFastener>| {
                     f.map_or(
                         "Automatic (universal end, else angle bracket)",
@@ -2048,7 +2070,9 @@ impl FramePanel {
                     });
             }
             if !slot {
-                ui.label("Weld gap (mm, empty = frame default 0 mm)");
+                ui.label(crate::localization::text(
+                    "Weld gap (mm, empty = frame default 0 mm)",
+                ));
                 let gap = ui.add(
                     egui::TextEdit::singleline(&mut self.gap_text)
                         .id_salt("frame-joint-gap")
@@ -2065,7 +2089,7 @@ impl FramePanel {
                 }
                 // Weld preparation, built as exact chamfers on the cut
                 // ends (CAD-444), and the node's weld records.
-                ui.label("Weld preparation");
+                ui.label(crate::localization::text("Weld preparation"));
                 let groove = joint.prep.as_ref().map(|p| p.groove);
                 ui.horizontal_wrapped(|ui| {
                     for (choice, label) in [
@@ -2094,7 +2118,7 @@ impl FramePanel {
                         value(d, multicad_core::parameters::Unit::Millimeter)
                     });
                     ui.horizontal(|ui| {
-                        ui.label("Bevel angle (deg)");
+                        ui.label(crate::localization::text("Bevel angle (deg)"));
                         if ui
                             .add(egui::DragValue::new(&mut angle).range(1.0..=89.0))
                             .changed()
@@ -2103,7 +2127,7 @@ impl FramePanel {
                         }
                     });
                     ui.horizontal(|ui| {
-                        ui.label("Root face (mm)");
+                        ui.label(crate::localization::text("Root face (mm)"));
                         if ui
                             .add(
                                 egui::DragValue::new(&mut land)
@@ -2116,7 +2140,10 @@ impl FramePanel {
                         }
                     });
                 }
-                ui.checkbox(&mut joint.weld, "Create weld record");
+                ui.checkbox(
+                    &mut joint.weld,
+                    crate::localization::text("Create weld record"),
+                );
                 // Gussets and end caps are Parts of Project sheet stock.
                 let sheets: Vec<(EntityId, String)> = document
                     .entities()
@@ -2142,7 +2169,10 @@ impl FramePanel {
                 };
                 if incident.len() == 2 {
                     let mut on = joint.gusset.is_some();
-                    if ui.checkbox(&mut on, "Gusset").changed() {
+                    if ui
+                        .checkbox(&mut on, crate::localization::text("Gusset"))
+                        .changed()
+                    {
                         joint.gusset = match (on, sheets.first()) {
                             (true, Some((stock, _))) => Some(model::GussetSpec {
                                 stock: *stock,
@@ -2178,7 +2208,7 @@ impl FramePanel {
                         let mut leg = mm(&g.leg);
                         let mut chamfer = g.chamfer.as_ref().map_or(0., mm);
                         ui.horizontal(|ui| {
-                            ui.label("Gusset leg (mm)");
+                            ui.label(crate::localization::text("Gusset leg (mm)"));
                             if ui
                                 .add(egui::DragValue::new(&mut leg).range(1.0..=5000.0))
                                 .changed()
@@ -2187,7 +2217,7 @@ impl FramePanel {
                             }
                         });
                         ui.horizontal(|ui| {
-                            ui.label("Corner chamfer (mm)");
+                            ui.label(crate::localization::text("Corner chamfer (mm)"));
                             if ui
                                 .add(egui::DragValue::new(&mut chamfer).range(0.0..=5000.0))
                                 .changed()
@@ -2199,7 +2229,10 @@ impl FramePanel {
                 }
                 if incident.len() == 1 {
                     let mut on = joint.end_cap.is_some();
-                    if ui.checkbox(&mut on, "End cap").changed() {
+                    if ui
+                        .checkbox(&mut on, crate::localization::text("End cap"))
+                        .changed()
+                    {
                         joint.end_cap = match (on, sheets.first()) {
                             (true, Some((stock, _))) => Some(model::EndCapSpec { stock: *stock }),
                             (true, None) => {
@@ -2245,7 +2278,7 @@ impl FramePanel {
                     order.extend(ends.iter().copied().filter(|m| Some(*m) != through));
                     order
                 });
-                ui.label("Member order (the first runs through; each later one is cut against the earlier ones)");
+                ui.label(crate::localization::text("Member order (the first runs through; each later one is cut against the earlier ones)"));
                 let mut moved = None;
                 for (k, m) in order.iter().enumerate() {
                     ui.horizontal(|ui| {
@@ -2274,9 +2307,9 @@ impl FramePanel {
                 self.definition.node(node).map(|n| n.position.clone())
                 && ui
                     .button(format!("Split {} here", self.member_name(member)))
-                    .on_hover_text(
+                    .on_hover_text(crate::localization::text(
                         "The member keeps its Part up to this node; a new member continues",
-                    )
+                    ))
                     .clicked()
             {
                 match self.split(document, parameters, member, node) {
@@ -2296,7 +2329,9 @@ impl FramePanel {
                         self.member_name(*a),
                         self.member_name(*b)
                     ))
-                    .on_hover_text("The first member runs on and keeps its Part")
+                    .on_hover_text(crate::localization::text(
+                        "The first member runs on and keeps its Part",
+                    ))
                     .clicked()
             {
                 match self.definition.merge_members(parameters, *a, *b) {
@@ -2355,7 +2390,7 @@ impl FramePanel {
             }
         }
         ui.separator();
-        ui.label("Frame name");
+        ui.label(crate::localization::text("Frame name"));
         changed |= ui
             .add_enabled(
                 !self.editing,
@@ -2364,7 +2399,7 @@ impl FramePanel {
             .changed();
         // Plane: chosen before the first node.
         if self.direct_member.is_none() {
-            ui.label("Drawing plane");
+            ui.label(crate::localization::text("Drawing plane"));
             let choices = plane_choices(document);
             let current = choices
                 .iter()
@@ -2398,7 +2433,9 @@ impl FramePanel {
                 };
                 if ui
                     .button(label)
-                    .on_hover_text("Then click a flat face of a model body to draw on it")
+                    .on_hover_text(crate::localization::text(
+                        "Then click a flat face of a model body to draw on it",
+                    ))
                     .clicked()
                 {
                     self.picking_face = !self.picking_face;
@@ -2407,7 +2444,7 @@ impl FramePanel {
             });
         }
         // Profile stock with pictures and plain names.
-        ui.label("Profile stock");
+        ui.label(crate::localization::text("Profile stock"));
         let stocks = super::weldment::profile_stock_specs(document, false);
         let selected = self
             .stock
@@ -2428,7 +2465,8 @@ impl FramePanel {
                         changed = true;
                     }
                 }
-                ui.button("New profile stock…").clicked()
+                ui.button(crate::localization::text("New profile stock…"))
+                    .clicked()
             })
             .inner
             .unwrap_or(false);
@@ -2447,13 +2485,16 @@ impl FramePanel {
                     Err(error) => self.error = Some(error),
                 }
             }
-            if ui.button("Finish member placement").clicked() {
+            if ui
+                .button(crate::localization::text("Finish member placement"))
+                .clicked()
+            {
                 self.direct_member = None;
             }
         } else if ui
             .add_enabled(
                 self.stock.is_some(),
-                egui::Button::new("Place member in 3D"),
+                egui::Button::new(crate::localization::text("Place member in 3D")),
             )
             .clicked()
         {
@@ -2463,7 +2504,7 @@ impl FramePanel {
             }
         }
         if self.direct_member.is_none() {
-            ui.label("Section placement");
+            ui.label(crate::localization::text("Section placement"));
             controls::inspector_combo(ui, "frame-side")
                 .selected_text(side_label(self.definition.side))
                 .show_ui(ui, |ui| {
@@ -2479,7 +2520,9 @@ impl FramePanel {
                 });
             ui.separator();
             if self.moving.is_some() {
-                ui.small("Click the new position on the plane; Esc keeps the node where it is.");
+                ui.small(crate::localization::text(
+                    "Click the new position on the plane; Esc keeps the node where it is.",
+                ));
             }
             ui.separator();
             // Drawing.
@@ -2495,14 +2538,18 @@ impl FramePanel {
                     self.chain.clear();
                     self.dismiss_corner_menu();
                 }
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
                     "{} members · {} nodes",
+                    "Profile: {} · Knoten: {}",
                     self.definition.members.len(),
                     self.definition.nodes.len()
                 ));
             });
             if ui
-                .checkbox(&mut self.z_lock, "Z lock (draw along the plane normal)")
+                .checkbox(
+                    &mut self.z_lock,
+                    crate::localization::text("Z lock (draw along the plane normal)"),
+                )
                 .changed()
             {
                 self.chain.clear();
@@ -2541,9 +2588,11 @@ impl FramePanel {
             let length_response = ui.add(
                 egui::TextEdit::singleline(&mut self.segment_length.text)
                     .id_salt("frame-segment-length")
-                    .hint_text("1000, 1 m, 39 in or =$width"),
+                    .hint_text(crate::localization::text("1000, 1 m, 39 in or =$width")),
             );
-            ui.label("Turn from the previous member (deg, counterclockwise)");
+            ui.label(crate::localization::text(
+                "Turn from the previous member (deg, counterclockwise)",
+            ));
             let angle_response = ui.add(
                 egui::TextEdit::singleline(&mut self.segment_angle.text)
                     .id_salt("frame-segment-angle")
@@ -2554,14 +2603,21 @@ impl FramePanel {
                 length_response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let _ = angle_response;
             ui.horizontal(|ui| {
-                if ui.button("Add segment").clicked() || entered {
+                if ui
+                    .button(crate::localization::text("Add segment"))
+                    .clicked()
+                    || entered
+                {
                     match self.add_segment(document, parameters) {
                         Ok(()) => changed = true,
                         Err(e) => self.error = Some(e),
                     }
                 }
                 if ui
-                    .add_enabled(self.chain.len() >= 3, egui::Button::new("Close loop"))
+                    .add_enabled(
+                        self.chain.len() >= 3,
+                        egui::Button::new(crate::localization::text("Close loop")),
+                    )
                     .clicked()
                 {
                     match self.close_loop() {

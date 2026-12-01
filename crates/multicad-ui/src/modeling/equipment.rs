@@ -444,7 +444,11 @@ impl EquipmentPanel {
             )
             .show_ui(ui, |ui| {
                 changed |= ui
-                    .selectable_value(&mut self.existing, None, "New equipment")
+                    .selectable_value(
+                        &mut self.existing,
+                        None,
+                        crate::localization::text("New equipment"),
+                    )
                     .changed();
                 for (id, name) in instances {
                     changed |= ui
@@ -467,7 +471,10 @@ impl EquipmentPanel {
                         ui.selectable_value(&mut self.category, category, category.label());
                     }
                 });
-            ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search equipment"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text(crate::localization::text("Search equipment")),
+            );
             let query = self.search.to_lowercase();
             egui::ScrollArea::vertical()
                 .id_salt("equipment-catalog")
@@ -487,11 +494,15 @@ impl EquipmentPanel {
                     }
                 });
         }
-        ui.small("Generic editable planning dimensions. ToskCAD generic v1 plan symbols.");
+        ui.small(crate::localization::text(
+            "Generic editable planning dimensions. ToskCAD generic v1 plan symbols.",
+        ));
         if self.kind.preset().power_connector.is_some() {
-            ui.small("Power connector: Type F (Schuko). Planning envelope only.");
+            ui.small(crate::localization::text(
+                "Power connector: Type F (Schuko). Planning envelope only.",
+            ));
         }
-        ui.label("Name");
+        ui.label(crate::localization::text("Name"));
         changed |= ui.text_edit_singleline(&mut self.name).changed();
         for (label, value) in ["Width", "Depth", "Height"].into_iter().zip(&mut self.size) {
             changed |= number(ui, label, "mm", value, 1. ..=100_000.);
@@ -499,13 +510,13 @@ impl EquipmentPanel {
         let floors: Vec<_> = model::levels(document)
             .map(|e| (e.id, e.name.clone()))
             .collect();
-        ui.label("Floor datum");
+        ui.label(crate::localization::text("Floor datum"));
         changed |= picker(ui, "equipment-floor", &mut self.floor, &floors);
         if matches!(
             self.kind.preset().mount,
             MountClass::WallCenter | MountClass::WallBottom
         ) {
-            ui.label("Wall host / repair");
+            ui.label(crate::localization::text("Wall host / repair"));
             let walls: Vec<_> = model::walls(document)
                 .map(|e| (e.id, e.name.clone()))
                 .collect();
@@ -515,19 +526,32 @@ impl EquipmentPanel {
             }
             ui.horizontal(|ui| {
                 changed |= ui
-                    .selectable_value(&mut self.side, WallSide::Left, "Left face")
+                    .selectable_value(
+                        &mut self.side,
+                        WallSide::Left,
+                        crate::localization::text("Left face"),
+                    )
                     .changed();
                 changed |= ui
-                    .selectable_value(&mut self.side, WallSide::Right, "Right face")
+                    .selectable_value(
+                        &mut self.side,
+                        WallSide::Right,
+                        crate::localization::text("Right face"),
+                    )
                     .changed();
             });
             changed |= number(ui, "Along wall", "mm", &mut self.along, 0. ..=1e9);
             changed |= number(ui, "From wall face", "mm", &mut self.standoff, 0. ..=1e6);
-            ui.small("Click a wall segment in the view to choose its attachment position.");
+            ui.small(crate::localization::text(
+                "Click a wall segment in the view to choose its attachment position.",
+            ));
         }
         if self.kind.preset().mount == MountClass::CeilingTop {
             changed |= ui
-                .checkbox(&mut self.ceiling_auto, "Ceiling = next slab underside")
+                .checkbox(
+                    &mut self.ceiling_auto,
+                    crate::localization::text("Ceiling = next slab underside"),
+                )
                 .changed();
             if !self.ceiling_auto {
                 changed |= number(
@@ -565,7 +589,11 @@ impl EquipmentPanel {
                     )
                     .changed();
                 changed |= ui
-                    .selectable_value(&mut self.installation, Installation::BuiltIn, "Built in")
+                    .selectable_value(
+                        &mut self.installation,
+                        Installation::BuiltIn,
+                        crate::localization::text("Built in"),
+                    )
                     .changed();
             });
         } else {
@@ -575,27 +603,36 @@ impl EquipmentPanel {
                 "Standalone type"
             });
         }
-        if ui.selectable_label(self.placing, "Place in view").clicked() {
+        if ui
+            .selectable_label(self.placing, crate::localization::text("Place in view"))
+            .clicked()
+        {
             self.placing = !self.placing;
             changed = true;
         }
-        ui.checkbox(&mut self.snap, "Snap to 100 mm grid / wall");
+        ui.checkbox(
+            &mut self.snap,
+            crate::localization::text("Snap to 100 mm grid / wall"),
+        );
         if self.existing.is_none() {
-            ui.checkbox(&mut self.repeat, "Keep placing this type").on_hover_text("After Apply, click to place another occurrence. Each placement remains one undoable edit.");
+            ui.checkbox(&mut self.repeat, crate::localization::text("Keep placing this type")).on_hover_text(crate::localization::text("After Apply, click to place another occurrence. Each placement remains one undoable edit."));
         }
-        ui.label("Optional plan label");
+        ui.label(crate::localization::text("Optional plan label"));
         changed |= ui.text_edit_singleline(&mut self.label).changed();
         if p.service_front_mm > 0. || p.door_front_mm > 0. {
             ui.collapsing("Access and service envelopes", |ui| {
                 changed |= number(ui, "Service front", "mm", &mut self.service, 0. ..=100_000.);
-                changed |= ui.checkbox(&mut self.service_visible, "Show service envelope").changed();
+                changed |= ui.checkbox(&mut self.service_visible, crate::localization::text("Show service envelope")).changed();
                 changed |= number(ui, "Door access front", "mm", &mut self.door, 0. ..=100_000.);
-                changed |= ui.checkbox(&mut self.door_visible, "Show door access envelope").changed();
-                ui.small("Conservative access boxes, separate from physical geometry; included in clearance checks.");
+                changed |= ui.checkbox(&mut self.door_visible, crate::localization::text("Show door access envelope")).changed();
+                ui.small(crate::localization::text("Conservative access boxes, separate from physical geometry; included in clearance checks."));
             });
         }
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         changed
     }

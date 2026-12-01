@@ -445,8 +445,7 @@ impl Interaction {
                     ui.id().with("scale-handle-tooltip"),
                     egui::Sense::hover(),
                 )
-                .on_hover_text(format!(
-                    "{} · drag to stage. Shift steps, Option / Alt copies. Enter applies, Escape cancels.",
+                .on_hover_text(crate::localization::localized_format!("{} · drag to stage. Shift steps, Option / Alt copies. Enter applies, Escape cancels.", "{} · zum Vormerken ziehen. Shift rastet in Schritten ein, Option / Alt kopiert. Enter übernimmt, Escape bricht ab.",
                     handle.label(),
                 ));
             }

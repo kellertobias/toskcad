@@ -45,9 +45,9 @@ impl JunctionEditor {
             return (false, None);
         }
         ui.separator();
-        ui.strong("Joined ends");
-        ui.small("Perpendicular flush-butt T: the host stays continuous and branch layers end at its physical face. No wrapping.");
-        ui.small("Align replaces only that path endpoint. The physical end may trim or extend from the reference path, including across an exterior air gap.");
+        ui.strong(crate::localization::text("Joined ends"));
+        ui.small(crate::localization::text("Perpendicular flush-butt T: the host stays continuous and branch layers end at its physical face. No wrapping."));
+        ui.small(crate::localization::text("Align replaces only that path endpoint. The physical end may trim or extend from the reference path, including across an exterior air gap."));
         let mut changed = false;
         let mut align = None;
         let mut remove = None;
@@ -60,7 +60,11 @@ impl JunctionEditor {
         for (index, junction) in junctions.iter_mut().enumerate() {
             ui.push_id(("wall-junction", index), |ui| {
                 controls::inspector_combo(ui, "joined-end")
-                    .selected_text(format!("{} end", junction.end.label()))
+                    .selected_text(crate::localization::localized_format!(
+                        "{} end",
+                        "Anschlusspunkt: {}",
+                        junction.end.label()
+                    ))
                     .show_ui(ui, |ui| {
                         for end in [WallEnd::Start, WallEnd::End] {
                             changed |= ui
@@ -101,10 +105,13 @@ impl JunctionEditor {
                         host.points.saturating_sub(1)
                     };
                     let mut shown = junction.host_segment + 1;
-                    if crate::numeric_field::NumericField::new("Host segment", "count")
-                        .value(ui, &mut shown, 1..=count.max(1))
-                        .input
-                        .changed()
+                    if crate::numeric_field::NumericField::new(
+                        crate::localization::text("Host segment"),
+                        "count",
+                    )
+                    .value(ui, &mut shown, 1..=count.max(1))
+                    .input
+                    .changed()
                     {
                         junction.host_segment = shown - 1;
                         junction.host_point_count = host.points;
@@ -122,7 +129,9 @@ impl JunctionEditor {
                     if ui
                         .add_enabled(
                             layered && !closed,
-                            egui::Button::new("Align endpoint perpendicular to host"),
+                            egui::Button::new(crate::localization::text(
+                                "Align endpoint perpendicular to host",
+                            )),
                         )
                         .clicked()
                     {
@@ -132,7 +141,10 @@ impl JunctionEditor {
                         changed = true;
                     }
                 }
-                if ui.button("Remove join").clicked() {
+                if ui
+                    .button(crate::localization::text("Remove join"))
+                    .clicked()
+                {
                     remove = Some(index);
                 }
             });
@@ -152,7 +164,11 @@ impl JunctionEditor {
                 if ui
                     .add_enabled(
                         enabled,
-                        egui::Button::new(format!("Add T at {}", end.label())),
+                        egui::Button::new(crate::localization::localized_format!(
+                            "Add T at {}",
+                            "T-Stoß hinzufügen · {}",
+                            end.label()
+                        )),
                     )
                     .clicked()
                 {
@@ -170,7 +186,9 @@ impl JunctionEditor {
             }
         });
         if layered && self.hosts.is_empty() {
-            ui.small("Create another direct architectural wall to use as a join host.");
+            ui.small(crate::localization::text(
+                "Create another direct architectural wall to use as a join host.",
+            ));
         }
         if changed {
             self.notice = None;

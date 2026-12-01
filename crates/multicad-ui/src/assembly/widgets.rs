@@ -37,7 +37,10 @@ impl Fields {
                 field.remember(value);
             }
             Err(error) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, &error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(&error),
+                );
                 self.error.get_or_insert(error);
             }
         }
@@ -94,7 +97,9 @@ impl Fields {
             ] {
                 if ui
                     .small_button(label)
-                    .on_hover_text("Set explicit local frame directions; keep the origin")
+                    .on_hover_text(crate::localization::text(
+                        "Set explicit local frame directions; keep the origin",
+                    ))
                     .clicked()
                 {
                     value.u = u;

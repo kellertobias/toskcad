@@ -665,9 +665,15 @@ impl ConstraintEditor {
         let point = *point;
         let index = source.sketch.points.iter().position(|p| p.id == point)?;
         ui.separator();
-        ui.strong(format!("Point P{} position", index + 1));
+        ui.strong(crate::localization::localized_format!(
+            "Point P{} position",
+            "Position von Punkt P{}",
+            index + 1
+        ));
         if self.dirty() {
-            ui.small("Apply or discard the current draft before editing point coordinates.");
+            ui.small(crate::localization::text(
+                "Apply or discard the current draft before editing point coordinates.",
+            ));
             return None;
         }
         let Some(position) = self
@@ -675,7 +681,9 @@ impl ConstraintEditor {
             .and_then(|points| points.get(&point).copied())
         else {
             self.point_position = None;
-            ui.small("Wait for the current sketch solution before editing this point.");
+            ui.small(crate::localization::text(
+                "Wait for the current sketch solution before editing this point.",
+            ));
             return None;
         };
         let scope = (session.document().id(), session.revision(), id, point);
@@ -698,8 +706,8 @@ impl ConstraintEditor {
                 .show(ui, value);
         }
         if !ui
-            .button("Preview position")
-            .on_hover_text("Preview this point or spline pole at the requested coordinates. Existing constraints stay in place; conflicting positions are rejected.")
+            .button(crate::localization::text("Preview position"))
+            .on_hover_text(crate::localization::text("Preview this point or spline pole at the requested coordinates. Existing constraints stay in place; conflicting positions are rejected."))
             .clicked()
         {
             return None;
@@ -1012,7 +1020,7 @@ impl ConstraintEditor {
         element: Option<EntityId>,
     ) {
         ui.separator();
-        ui.strong("Constraints");
+        ui.strong(crate::localization::text("Constraints"));
         if self.external_reference.is_some() {
             self.show_external_preview(ui, session, id);
             return;
@@ -1027,9 +1035,13 @@ impl ConstraintEditor {
                 ui,
                 Owner::Constraints,
                 None,
-                Button::new("Apply", false, "Repair or discard the invalid draft"),
                 Button::new(
-                    "Discard constraint draft",
+                    crate::localization::text("Apply"),
+                    false,
+                    "Repair or discard the invalid draft",
+                ),
+                Button::new(
+                    crate::localization::text("Discard constraint draft"),
                     true,
                     "Discard this stale constraint draft",
                 ),
@@ -1045,12 +1057,17 @@ impl ConstraintEditor {
             let legacy=session.document().get(id).is_some_and(|e|matches!(&e.data,multicad_core::document::EntityData::Sketch {definition,..} if definition.type_id==multicad_core::sketch::TYPE&&definition.schema_version==1));
             if !legacy {
                 if let Err(error) = &read {
-                    ui.colored_label(Color32::LIGHT_RED, error.to_string());
+                    ui.colored_label(
+                        Color32::LIGHT_RED,
+                        crate::localization::feedback(error.to_string()),
+                    );
                 }
                 return;
             }
-            ui.small("This snapshot uses the earlier sketch source.");
-            if ui.button("Enable constraints").on_hover_text("Convert rectangles to four constrained lines. Apply is undoable; Discard keeps the original source.").clicked() {
+            ui.small(crate::localization::text(
+                "This snapshot uses the earlier sketch source.",
+            ));
+            if ui.button(crate::localization::text("Enable constraints")).on_hover_text(crate::localization::text("Convert rectangles to four constrained lines. Apply is undoable; Discard keeps the original source.")).clicked() {
                 match Source::from_legacy(session.document(),id) {Ok(source)=>self.prepare(session,id,source),Err(e)=>self.error=Some(e.to_string())}
             }
             if let Some(e) = &self.error {
@@ -1059,15 +1076,22 @@ impl ConstraintEditor {
             return;
         }
         if let Err(error) = &read {
-            ui.colored_label(Color32::LIGHT_RED, error.to_string());
+            ui.colored_label(
+                Color32::LIGHT_RED,
+                crate::localization::feedback(error.to_string()),
+            );
             use crate::inspector_actions::{self, Button, Owner};
             if inspector_actions::row(
                 ui,
                 Owner::Constraints,
                 None,
-                Button::new("Apply", false, "Repair or discard the invalid draft"),
                 Button::new(
-                    "Discard constraint draft",
+                    crate::localization::text("Apply"),
+                    false,
+                    "Repair or discard the invalid draft",
+                ),
+                Button::new(
+                    crate::localization::text("Discard constraint draft"),
                     true,
                     "Discard this stale constraint draft",
                 ),
@@ -1095,7 +1119,10 @@ impl ConstraintEditor {
         } else if let Ok((source, _, _)) = read {
             source
         } else {
-            ui.colored_label(Color32::LIGHT_RED, "Sketch source is unavailable");
+            ui.colored_label(
+                Color32::LIGHT_RED,
+                crate::localization::text("Sketch source is unavailable"),
+            );
             return;
         };
         self.selection.retain(|id| {
@@ -1133,7 +1160,7 @@ impl ConstraintEditor {
             );
         }
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         if self.dirty() && self.revision != session.revision() {
             ui.colored_label(
@@ -1143,7 +1170,10 @@ impl ConstraintEditor {
         }
         let point_positions = self.display_positions(session, id);
         ui.collapsing("Select geometry (in order)", |ui| {
-            if ui.small_button("Clear selection").clicked() {
+            if ui
+                .small_button(crate::localization::text("Clear selection"))
+                .clicked()
+            {
                 self.selection.clear();
             }
             for (i, p) in source.sketch.points.iter().enumerate() {
@@ -1196,8 +1226,10 @@ impl ConstraintEditor {
                     }
                 });
             if ui
-                .button("Add")
-                .on_hover_text("Use the selected geometry in selection order")
+                .button(crate::localization::text("Add"))
+                .on_hover_text(crate::localization::text(
+                    "Use the selected geometry in selection order",
+                ))
                 .clicked()
             {
                 match self.tool.kind(
@@ -1255,22 +1287,21 @@ impl ConstraintEditor {
                 if let Some(d) = c.kind.dimension_mut() {
                     let fields = self.dimension_fields.entry(c.id).or_insert_with(||DimensionFields::from_dimension(d));
                     ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut fields.text).desired_width(125.).hint_text("80 or =$width / 2")).on_hover_text("A literal value or a formula beginning with =. Reference parameters with $name.");
-                        ui.label(&fields.unit).on_hover_text("Unit of this dimension");
+                        ui.add(egui::TextEdit::singleline(&mut fields.text).desired_width(125.).hint_text(crate::localization::text("80 or =$width / 2"))).on_hover_text(crate::localization::text("A literal value or a formula beginning with =. Reference parameters with $name."));
+                        ui.label(&fields.unit).on_hover_text(crate::localization::text("Unit of this dimension"));
                     });
                     ui.horizontal(|ui| {
-                        if ui.small_button("Preview value").on_hover_text("Validate this value or formula without changing the document").clicked() {
+                        if ui.small_button(crate::localization::text("Preview value")).on_hover_text(crate::localization::text("Validate this value or formula without changing the document")).clicked() {
                             dimension_edit=Some((c.id, fields.input()));
                         }
-                        changed |= ui.checkbox(&mut c.reference, "Reference").changed();
+                        changed |= ui.checkbox(&mut c.reference, crate::localization::text("Reference")).changed();
                     });
                     if let Some(measurement) = self
                         .result
                         .as_ref()
                         .and_then(|r| r.evaluation.measurements.get(&c.id))
                     {
-                        ui.small(format!(
-                            "Measured {:.4} {}",
+                        ui.small(crate::localization::localized_format!("Measured {:.4} {}", "Gemessen: {:.4} {}",
                             measurement.value, measurement.unit
                         ));
                     }
@@ -1320,7 +1351,11 @@ impl ConstraintEditor {
                     ready,
                     "Commit the checked sketch edit as one Undo step",
                 ),
-                Button::new("Discard", true, "Discard the uncommitted constraint draft"),
+                Button::new(
+                    crate::localization::text("Discard"),
+                    true,
+                    "Discard the uncommitted constraint draft",
+                ),
             );
             if clicked.apply
                 && let Err(e) = self.apply(session)

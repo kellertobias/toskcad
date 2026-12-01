@@ -61,11 +61,11 @@ pub(super) fn show(
                 ui.spacing_mut().item_spacing=Vec2::new(4.,4.);let mut remove=None;
                 for (index,tag) in tags.tokens.iter().enumerate(){let galley=ui.painter().layout_no_wrap(tag.clone(),egui::FontId::proportional(12.),Color32::WHITE);let desired=galley.size().x+28.;let (rect,badge)=ui.allocate_exact_size(Vec2::new(desired.min(width),23.),egui::Sense::hover());badge.on_hover_text(tag);ui.painter().rect_filled(rect,10,Color32::from_rgb(45,70,96));
                     let text_rect=egui::Rect::from_min_max(rect.min+egui::vec2(7.,2.),rect.max-egui::vec2(20.,2.));ui.painter().with_clip_rect(text_rect.intersect(ui.clip_rect())).galley(egui::pos2(text_rect.left(),rect.center().y-galley.size().y/2.),galley,Color32::WHITE);
-                    let close=egui::Rect::from_center_size(egui::pos2(rect.right()-10.,rect.center().y),Vec2::splat(18.));let response=ui.interact(close,ui.id().with(("remove-tag",index)),egui::Sense::click());cross(ui,close.shrink(5.),ui.visuals().text_color());response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,ui.is_enabled(),format!("Remove tag {tag}")));if response.on_hover_text(format!("Remove tag {tag}")).clicked(){remove=Some(index);}
+                    let close=egui::Rect::from_center_size(egui::pos2(rect.right()-10.,rect.center().y),Vec2::splat(18.));let response=ui.interact(close,ui.id().with(("remove-tag",index)),egui::Sense::click());cross(ui,close.shrink(5.),ui.visuals().text_color());response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,ui.is_enabled(),format!("Remove tag {tag}")));if response.on_hover_text(crate::localization::localized_format!("Remove tag {tag}", "Tag {tag} entfernen")).clicked(){remove=Some(index);}
                 }
                 if let Some(index)=remove{tags.tokens.remove(index);}
-                let entry_width=ui.available_width().max(72.).min(width);let response=ui.add(egui::TextEdit::singleline(&mut tags.text).id(ui.id().with("tag-entry")).hint_text("Add a tag…").frame(egui::Frame::NONE).desired_width(entry_width).min_size(Vec2::new(32.,23.)));
-                response.on_hover_text("Type a tag followed by a comma; continue typing the next tag. Confirm with the checkmark.");
+                let entry_width=ui.available_width().max(72.).min(width);let response=ui.add(egui::TextEdit::singleline(&mut tags.text).id(ui.id().with("tag-entry")).hint_text(crate::localization::text("Add a tag…")).frame(egui::Frame::NONE).desired_width(entry_width).min_size(Vec2::new(32.,23.)));
+                response.on_hover_text(crate::localization::text("Type a tag followed by a comma; continue typing the next tag. Confirm with the checkmark."));
                 if tags.tokenize(){ui.ctx().request_repaint();}
             });});
             ui.vertical(|ui|{ui.horizontal(|ui|{actions.apply=action(ui,"Apply tags",can_apply,true);actions.discard=action(ui,"Discard tag edits",can_discard,false);});});

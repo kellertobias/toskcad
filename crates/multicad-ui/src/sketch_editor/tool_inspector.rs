@@ -21,12 +21,19 @@ impl SketchEditor {
         self.tool_guide_ui(ui, tool);
         if !tool.corner() && tool != DrawTool::Text {
             ui.separator();
-            ui.label(egui::RichText::new("Options").small().weak());
+            ui.label(
+                egui::RichText::new(crate::localization::text("Options"))
+                    .small()
+                    .weak(),
+            );
             if ui
-                .checkbox(&mut self.construction, "Construction geometry")
-                .on_hover_text(
-                    "Construction curves constrain the sketch but are excluded from solid profiles",
+                .checkbox(
+                    &mut self.construction,
+                    crate::localization::text("Construction geometry"),
                 )
+                .on_hover_text(crate::localization::text(
+                    "Construction curves constrain the sketch but are excluded from solid profiles",
+                ))
                 .changed()
             {
                 self.message = if self.construction {
@@ -38,17 +45,28 @@ impl SketchEditor {
             }
         }
         if tool == DrawTool::Arc {
-            ui.checkbox(&mut self.arc_clockwise, "Clockwise arc")
-                .on_hover_text("Direction around the sketch's positive normal");
+            ui.checkbox(
+                &mut self.arc_clockwise,
+                crate::localization::text("Clockwise arc"),
+            )
+            .on_hover_text(crate::localization::text(
+                "Direction around the sketch's positive normal",
+            ));
         }
         if tool == DrawTool::Spline {
-            ui.small(format!("{} control poles", self.spline_poles.len()));
+            ui.small(crate::localization::localized_format!(
+                "{} control poles",
+                "{} Kontrollpunkte",
+                self.spline_poles.len()
+            ));
             if ui
                 .add_enabled(
                     !self.spline_poles.is_empty(),
-                    egui::Button::new("Remove last pole"),
+                    egui::Button::new(crate::localization::text("Remove last pole")),
                 )
-                .on_hover_text("Remove only the last uncommitted control pole")
+                .on_hover_text(crate::localization::text(
+                    "Remove only the last uncommitted control pole",
+                ))
                 .clicked()
             {
                 self.spline_poles.pop();
@@ -59,12 +77,12 @@ impl SketchEditor {
                 Owner::Drawing,
                 None,
                 Button::new(
-                    "Finish spline",
+                    crate::localization::text("Finish spline"),
                     self.can_finish_spline(),
                     "Commit the pending open spline; needs at least four control poles",
                 ),
                 Button::new(
-                    "Cancel drawing",
+                    crate::localization::text("Cancel drawing"),
                     true,
                     "Discard the uncommitted control poles and end the tool; existing geometry stays",
                 ),

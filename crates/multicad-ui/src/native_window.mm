@@ -238,6 +238,31 @@ rust::String preferred_language() noexcept {
         return rust::String(tag.UTF8String ?: "");
     }
 }
+void localize_menu(bool german, rust::Str about, rust::Str services, rust::Str hide,
+                   rust::Str hide_others, rust::Str show_all, rust::Str quit) noexcept {
+    if (![NSThread isMainThread]) return;
+    NSMenu* menu = NSApp.mainMenu.itemArray.firstObject.submenu;
+    if (!menu) return;
+    static __weak NSMenu* previous = nil;
+    static bool previous_german;
+    if (previous == menu && previous_german == german) return;
+    // Keep targets, responder selectors, key equivalents and the native quit guard.
+    auto label = [](NSMenuItem* item, rust::Str value) {
+        item.title = [[NSString alloc] initWithBytes:value.data() length:value.size()
+                                            encoding:NSUTF8StringEncoding];
+    };
+    for (NSMenuItem* item in menu.itemArray) {
+        SEL action = item.action;
+        if (action == @selector(orderFrontStandardAboutPanel:)) label(item, about);
+        else if (item.submenu && item.submenu == NSApp.servicesMenu) label(item, services);
+        else if (action == @selector(hide:)) label(item, hide);
+        else if (action == @selector(hideOtherApplications:)) label(item, hide_others);
+        else if (action == @selector(unhideAllApplications:)) label(item, show_all);
+        else if (action == @selector(terminate:)) label(item, quit);
+    }
+    previous = menu;
+    previous_german = german;
+}
 NativeTouchFrame poll_trackpad(std::size_t address) noexcept {
     NativeTouchFrame result{};
     if (![NSThread isMainThread] || !address) return result;

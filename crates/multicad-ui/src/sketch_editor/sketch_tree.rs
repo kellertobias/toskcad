@@ -297,8 +297,9 @@ impl SketchEditor {
             self.profiles.clear();
             self.cancel_profile_clicks();
             if self.tool.is_none() {
-                self.message = format!(
+                self.message = crate::localization::localized_format!(
                     "{} selected sketch entities · Shift-click adds or removes",
+                    "{} ausgewählte Skizzenelemente · Shift-Klick fügt hinzu oder entfernt",
                     self.constraints.selection().len()
                 );
             }
@@ -317,7 +318,9 @@ impl SketchEditor {
             return;
         };
         let Some(source) = canonical(session.document(), sketch) else {
-            ui.small("This sketch has no editable elements");
+            ui.small(crate::localization::text(
+                "This sketch has no editable elements",
+            ));
             return;
         };
         let listed = elements(session.document(), sketch, &source);
@@ -335,9 +338,9 @@ impl SketchEditor {
             self.sketch_sidebar.collapsed.remove(&parent);
         }
         let rows = element_rows(&listed, &self.sketch_sidebar.collapsed);
-        ui.strong("Sketch elements");
+        ui.strong(crate::localization::text("Sketch elements"));
         if listed.is_empty() {
-            ui.small("Nothing drawn yet");
+            ui.small(crate::localization::text("Nothing drawn yet"));
         }
         let reveal = (self.shape != self.sketch_sidebar.revealed)
             .then_some(self.shape)

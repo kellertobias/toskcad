@@ -54,8 +54,8 @@ impl BooleanEditPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong("Boolean operation");
-        ui.small("Edit the operation and tool retention. Saved target and tool producer versions remain fixed; replacing tools is not available in this form.");
+        ui.strong(crate::localization::text("Boolean operation"));
+        ui.small(crate::localization::text("Edit the operation and tool retention. Saved target and tool producer versions remain fixed; replacing tools is not available in this form."));
         let mut changed = false;
         controls::inspector_combo(ui, "boolean-edit-operation")
             .selected_text(label(self.request.operation))
@@ -66,20 +66,23 @@ impl BooleanEditPanel {
                         .changed();
                 }
             });
-        ui.strong("Saved target");
+        ui.strong(crate::localization::text("Saved target"));
         input_label(ui, document, &self.request.target);
-        ui.strong("Saved tools");
+        ui.strong(crate::localization::text("Saved tools"));
         for input in &self.request.tools {
             input_label(ui, document, input);
         }
-        changed|=ui.checkbox(&mut self.request.keep_tools,"Keep tool bodies").on_hover_text("Change consumption of these saved producer versions without switching to newer body history").changed();
+        changed|=ui.checkbox(&mut self.request.keep_tools,crate::localization::text("Keep tool bodies")).on_hover_text(crate::localization::text("Change consumption of these saved producer versions without switching to newer body history")).changed();
         if changed {
             self.stamp.changed();
         }
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         match form::actions(ui, validation.is_ok(), changed, self.stamp, preview) {
             Some(FormAction::Cancel) => Some(ModelEvent::Cancel),

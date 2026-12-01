@@ -463,7 +463,9 @@ impl SheetPanel {
             egui::Color32::from_gray(150),
         );
         response
-            .on_hover_text("Click an edge to add or select its flange")
+            .on_hover_text(crate::localization::text(
+                "Click an edge to add or select its flange",
+            ))
             .clicked()
             .then_some(hovered)
             .flatten()

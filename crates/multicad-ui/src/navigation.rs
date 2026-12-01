@@ -347,8 +347,9 @@ pub fn orientation_about(
                 ui.close();
             }
         });
-        r.on_hover_text(format!(
+        r.on_hover_text(crate::localization::localized_format!(
             "View from {} · drag to orbit · Shift-click for opposite view",
+            "Ansicht von {} · Zum Drehen ziehen · Shift-Klick für die Gegenansicht",
             axis.label()
         ));
     }
@@ -415,19 +416,29 @@ pub fn toolbar_for_model(
                 if let Some(selection) = selection {
                     actions.fit = ui
                         .add_enabled_ui(selection.fit_available, |ui| {
-                            icons::compact_button(ui, Icon::Fit, "Fit selection")
+                            icons::compact_button(
+                                ui,
+                                Icon::Fit,
+                                crate::localization::text("Fit selection"),
+                            )
                         })
                         .inner
-                        .on_disabled_hover_text("Select visible model geometry to fit")
+                        .on_disabled_hover_text(crate::localization::text(
+                            "Select visible model geometry to fit",
+                        ))
                         .clicked();
                     actions.clear = ui
                         .add_enabled_ui(selection.clear_available, |ui| {
-                            icons::compact_button(ui, Icon::ClearSelection, "Clear selection")
+                            icons::compact_button(
+                                ui,
+                                Icon::ClearSelection,
+                                crate::localization::text("Clear selection"),
+                            )
                         })
                         .inner
-                        .on_disabled_hover_text(
+                        .on_disabled_hover_text(crate::localization::text(
                             "Available with a selection while no tool is active",
-                        )
+                        ))
                         .clicked();
                 } else {
                     actions.fit = icons::compact_button(
@@ -451,14 +462,18 @@ pub fn toolbar_for_model(
                 if ui
                     .add_enabled_ui(!planar, |ui| icons::compact_button(ui, icon, label))
                     .inner
-                    .on_disabled_hover_text(
+                    .on_disabled_hover_text(crate::localization::text(
                         "2D plans use orthographic projection. Switch to 3D model for perspective.",
-                    )
+                    ))
                     .clicked()
                 {
                     camera.perspective = !camera.perspective;
                 }
-                let response = icons::compact_button(ui, style.icon(), "Visual style");
+                let response = icons::compact_button(
+                    ui,
+                    style.icon(),
+                    crate::localization::text("Visual style"),
+                );
                 let c = response.rect.right_bottom() - Vec2::new(3.0, 4.0);
                 ui.painter().add(egui::Shape::line(
                     vec![
@@ -483,10 +498,18 @@ pub fn toolbar_for_model(
                         });
                     }
                 });
-                response.on_hover_text(format!("Visual style: {}", style.label()));
+                response.on_hover_text(crate::localization::localized_format!(
+                    "Visual style: {}",
+                    "Darstellungsstil: {}",
+                    style.label()
+                ));
                 extra(ui);
                 ui.separator();
-                let grid = icons::compact_button(ui, Icon::Grid, "Configure XY grid");
+                let grid = icons::compact_button(
+                    ui,
+                    Icon::Grid,
+                    crate::localization::text("Configure XY grid"),
+                );
                 egui::Popup::menu(&grid)
                     .align(egui::RectAlign::TOP_END)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)

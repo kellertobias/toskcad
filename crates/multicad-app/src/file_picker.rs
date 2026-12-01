@@ -3,6 +3,7 @@
 use multicad_ui::{
     CreationContext,
     file_picker::{FilePicker, Kind, Reply, Request},
+    localization::text,
 };
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 pub struct NativePicker {
@@ -20,9 +21,9 @@ impl NativePicker {
 impl FilePicker for NativePicker {
     fn start(&mut self, request: Request) -> Result<(), String> {
         if self.pending.is_some() {
-            return Err("A native file dialog is already open".into());
+            return Err(text("A native file dialog is already open").into());
         }
-        let mut dialog = self.parent.clone().set_title(match request.kind {
+        let mut dialog = self.parent.clone().set_title(text(match request.kind {
             Kind::OpenProject => "Open ToskCAD project",
             Kind::SaveProject => "Save ToskCAD project",
             Kind::ImportSource => "Import source snapshot",
@@ -34,19 +35,21 @@ impl FilePicker for NativePicker {
             Kind::SavePrintPackage => "Save 3MF print package",
             Kind::SaveCsv => "Export schedule CSV",
             Kind::ChooseFolder => "Choose export output folder",
-        });
+        }));
         dialog = match request.kind {
-            Kind::ImportSource => dialog.add_filter("Source snapshot", &["json"]),
-            Kind::ImportArtwork => dialog.add_filter("DXF or SVG artwork", &["dxf", "svg"]),
-            Kind::ImportStep => dialog.add_filter("STEP file", &["step", "stp", "STEP", "STP"]),
-            Kind::ImportKicad => dialog.add_filter("KiCad board", &["kicad_pcb"]),
-            Kind::PreviewImage => dialog.add_filter("PNG image", &["png"]),
-            Kind::ImportHeightMap => dialog.add_filter("Grayscale PNG", &["png"]),
-            Kind::SavePrintPackage => dialog.add_filter("3MF print package", &["3mf"]),
-            Kind::SaveCsv => dialog.add_filter("CSV schedule", &["csv"]),
+            Kind::ImportSource => dialog.add_filter(text("Source snapshot"), &["json"]),
+            Kind::ImportArtwork => dialog.add_filter(text("DXF or SVG artwork"), &["dxf", "svg"]),
+            Kind::ImportStep => {
+                dialog.add_filter(text("STEP file"), &["step", "stp", "STEP", "STP"])
+            }
+            Kind::ImportKicad => dialog.add_filter(text("KiCad board"), &["kicad_pcb"]),
+            Kind::PreviewImage => dialog.add_filter(text("PNG image"), &["png"]),
+            Kind::ImportHeightMap => dialog.add_filter(text("Grayscale PNG"), &["png"]),
+            Kind::SavePrintPackage => dialog.add_filter(text("3MF print package"), &["3mf"]),
+            Kind::SaveCsv => dialog.add_filter(text("CSV schedule"), &["csv"]),
             Kind::ChooseFolder => dialog,
             _ => dialog.add_filter(
-                "ToskCAD project",
+                text("ToskCAD project"),
                 &multicad_core::project_path::OPEN_EXTENSIONS,
             ),
         };
@@ -103,7 +106,7 @@ impl FilePicker for NativePicker {
             Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => Reply {
                 id: *id,
-                result: Err("The native file dialog closed without a result".into()),
+                result: Err(text("The native file dialog closed without a result").into()),
             },
         };
         self.pending = None;

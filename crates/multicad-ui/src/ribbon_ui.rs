@@ -479,7 +479,7 @@ fn section_label(ui: &mut egui::Ui, label: &str) {
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        label,
+        crate::localization::text(label),
         egui::TextStyle::Small.resolve(ui.style()),
         egui::Color32::from_gray(160),
     );
@@ -521,7 +521,7 @@ pub fn menu_choice(
 }
 fn with_description(id: &str, text: String) -> String {
     match crate::tool_artwork::description(id) {
-        Some(more) => format!("{text}\n{more}"),
+        Some(more) => format!("{text}\n{}", crate::localization::text(more)),
         None => text,
     }
 }
@@ -537,13 +537,14 @@ fn tool_button(
     selected: &impl Fn(Command) -> bool,
 ) -> Option<Command> {
     let tool = registry.tool(id).expect("catalog entry");
+    let label = tool.display_label();
     let response = ui
         .add_enabled_ui(enabled(tool.action), |ui| {
             icons::tool_glyph_at_width(
                 ui,
                 tool_glyph(mode, id, tool.icon),
-                tool.label,
-                &with_description(id, hint(tool.action, tool.label)),
+                label,
+                &with_description(id, hint(tool.action, label)),
                 selected(tool.action),
                 tile_width,
             )
@@ -551,9 +552,9 @@ fn tool_button(
         .inner;
     response
         .on_disabled_hover_text(match tool.action {
-            Command::Modeling(tool) => tool.requirements().to_string(),
+            Command::Modeling(tool) => crate::localization::text(tool.requirements()).to_string(),
             Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
-                hint(tool.action, tool.label)
+                hint(tool.action, label)
             }
             _ => "Unavailable in the current context".into(),
         })
@@ -576,6 +577,7 @@ fn menu_button(
     selected: &impl Fn(Command) -> bool,
 ) -> Option<Command> {
     let is_selected = |id: &&str| registry.tool(id).is_some_and(|tool| selected(tool.action));
+    let display_label = crate::localization::text(label);
     let mut action = None;
     let response = if split {
         const ARROW_WIDTH: f32 = 18.;
@@ -599,16 +601,19 @@ fn menu_button(
                         rect,
                         main,
                         tool_glyph(mode, default.id, default.icon),
-                        label,
-                        &with_description(default.id, hint(default.action, default.label)),
+                        display_label,
+                        &with_description(
+                            default.id,
+                            hint(default.action, default.display_label()),
+                        ),
                         tools.iter().any(is_selected),
                         ARROW_WIDTH,
                     )
                 })
                 .inner
-                .on_disabled_hover_text(
+                .on_disabled_hover_text(crate::localization::text(
                     "The default is unavailable in this context. Open the options for other tools.",
-                );
+                ));
             let arrow = ui.interact(caret, slot.id.with("options"), egui::Sense::click());
             if arrow.hovered() || arrow.has_focus() {
                 ui.painter()
@@ -623,7 +628,12 @@ fn menu_button(
                 );
             }
             paint_menu_arrow(ui, caret.center());
-            let options = format!("{label} options");
+            let options = if crate::localization::current() == crate::localization::Language::German
+            {
+                format!("Optionen für {display_label}")
+            } else {
+                format!("{display_label} options")
+            };
             arrow.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &options)
             });
@@ -663,8 +673,11 @@ fn menu_button(
         let response = icons::tool_glyph_at_width(
             ui,
             glyph,
-            label,
-            &format!("{label} · choose a tool"),
+            display_label,
+            &format!(
+                "{display_label} · {}",
+                crate::localization::text("choose a tool")
+            ),
             tools.iter().any(is_selected),
             tile_width,
         );
@@ -691,7 +704,7 @@ fn menu_button(
                         } else {
                             icons::Glyph::Vector(tool.icon)
                         },
-                        tool.label,
+                        tool.display_label(),
                         egui::vec2(
                             ui.available_width().max(160.),
                             if compact { 24. } else { 28. },
@@ -699,7 +712,7 @@ fn menu_button(
                     )
                 })
                 .inner
-                .on_hover_text(with_description(id, hint(tool.action, tool.label)))
+                .on_hover_text(with_description(id, hint(tool.action, tool.display_label())))
                 .on_disabled_hover_text(if *id == "duplicate" {
                     "Select current Parts or Instances and finish any active tool before duplicating"
                 } else {
@@ -720,9 +733,11 @@ fn menu_button(
             }
         }
         if let Some((label, reason)) = unavailable {
+            let label = crate::localization::text(label);
+            let reason = crate::localization::text(reason);
             ui.separator();
             ui.add_enabled(false, egui::Button::new(label))
-                .on_disabled_hover_text(reason);
+                .on_disabled_hover_text(crate::localization::feedback(reason));
             ui.add(egui::Label::new(reason).wrap());
         }
     });
@@ -795,13 +810,13 @@ pub fn show_selectable_with_category(
         let scrolled = ui.allocate_ui(egui::vec2(scroll_width, height), |ui| {
             ui.set_width(scroll_width);
             if contents.sections.is_empty() {
-                let message = if mode == Mode::Sketch && !editing {
+                let message = crate::localization::text(if mode == Mode::Sketch && !editing {
                     "Choose a plane in the viewer, or open an existing sketch, to see its tools."
                 } else if mode == Mode::Sketch && editing {
                     "No further tools on this tab."
                 } else {
                     "No tools available in this workspace yet."
-                };
+                });
                 let (rect, response) = ui.allocate_exact_size(
                     egui::vec2(scroll_width, height),
                     egui::Sense::hover(),
@@ -906,6 +921,7 @@ fn show_scroll_controls(
                 ("‹", "Previous ribbon tools", offset > 0.5, -step),
                 ("›", "Next ribbon tools", offset < max - 0.5, step),
             ] {
+                let label = crate::localization::text(label);
                 let response = ui.add_enabled(
                     available,
                     egui::Button::new(glyph).min_size(egui::vec2(24., 26.)),
@@ -1680,6 +1696,45 @@ mod tests {
             }
         })
         .drop_without_applying_deltas();
+    }
+    #[test]
+    fn german_tool_labels_fit_compact_ribbon_tiles() {
+        use crate::localization::{Language, enter, text};
+        let _language = enter(Language::German);
+        let registry = Registry::default();
+        let ctx = egui::Context::default();
+        let mut clipped = std::collections::BTreeSet::new();
+        frame(&ctx, vec![], |ui| {
+            for workspace in &registry.workspaces {
+                for tab in &workspace.tabs {
+                    for entry in groups(workspace.mode, tab)
+                        .into_iter()
+                        .flat_map(|group| group.entries)
+                    {
+                        let (key, label, inset) = match entry {
+                            Entry::Tool(id) => {
+                                let tool = registry.tool(id).unwrap();
+                                (tool.label, tool.display_label(), 0.)
+                            }
+                            Entry::Menu { label, split, .. } => {
+                                (label, text(label), if split { 18. } else { 0. })
+                            }
+                        };
+                        let layout = ui.painter().layout(
+                            label.into(),
+                            egui::FontId::proportional(10.),
+                            egui::Color32::WHITE,
+                            COMPACT_TILE_WIDTH - inset - 6.,
+                        );
+                        if layout.rows.len() > 2 {
+                            clipped.insert((key, label));
+                        }
+                    }
+                }
+            }
+        })
+        .drop_without_applying_deltas();
+        assert!(clipped.is_empty(), "Clipped German labels: {clipped:#?}");
     }
     #[test]
     fn sketch_split_actions_keep_all_variants_and_dispatch_fixed_defaults() {

@@ -344,7 +344,7 @@ impl DrawingEditor {
             return;
         }
         ui.separator();
-        ui.strong("Schedule tables");
+        ui.strong(crate::localization::text("Schedule tables"));
         let mut action: Option<Result<String, String>> = None;
         if self.schedules.chooser {
             let mut choice = self.schedules.choice;
@@ -365,14 +365,16 @@ impl DrawingEditor {
                 if ui
                     .add_enabled(
                         !self.dirty() && self.schedules.place.is_none(),
-                        egui::Button::new("Place on page"),
+                        egui::Button::new(crate::localization::text("Place on page")),
                     )
-                    .on_hover_text("Place the schedule as a table on this page; one Undo step")
+                    .on_hover_text(crate::localization::text(
+                        "Place the schedule as a table on this page; one Undo step",
+                    ))
                     .clicked()
                 {
                     action = Some(self.place_schedule(session, choice, Channel::Ui));
                 }
-                if ui.button("Close").clicked() {
+                if ui.button(crate::localization::text("Close")).clicked() {
                     self.schedules.chooser = false;
                 }
             });
@@ -390,8 +392,7 @@ impl DrawingEditor {
         if !stale.is_empty() {
             ui.colored_label(
                 egui::Color32::LIGHT_YELLOW,
-                format!(
-                    "{} schedule table(s) on this page are stale; PDF and DXF export is blocked until they are refreshed",
+                crate::localization::localized_format!("{} schedule table(s) on this page are stale; PDF and DXF export is blocked until they are refreshed", "Auf diesem Blatt sind {} Listentabellen veraltet. Der PDF- und DXF-Export ist bis zur Aktualisierung gesperrt.",
                     stale.len()
                 ),
             );
@@ -399,16 +400,24 @@ impl DrawingEditor {
         if let Some(id) = self.selected_annotation.filter(|id| linked.contains(id)) {
             match self.schedule_status(session, id) {
                 ScheduleStatus::Current => {
-                    ui.small("The selected table shows the current schedule");
+                    ui.small(crate::localization::text(
+                        "The selected table shows the current schedule",
+                    ));
                 }
                 ScheduleStatus::Checking => {
-                    ui.small("Checking the selected table…");
+                    ui.small(crate::localization::text("Checking the selected table…"));
                 }
                 ScheduleStatus::Stale(message) => {
-                    ui.colored_label(egui::Color32::LIGHT_YELLOW, message);
+                    ui.colored_label(
+                        egui::Color32::LIGHT_YELLOW,
+                        crate::localization::feedback(message),
+                    );
                 }
                 ScheduleStatus::Failed(message) => {
-                    ui.colored_label(egui::Color32::LIGHT_RED, message);
+                    ui.colored_label(
+                        egui::Color32::LIGHT_RED,
+                        crate::localization::feedback(message),
+                    );
                 }
                 ScheduleStatus::Unlinked => {}
             }
@@ -416,16 +425,21 @@ impl DrawingEditor {
                 .add_enabled(
                     !self.dirty()
                         && matches!(self.schedule_status(session, id), ScheduleStatus::Stale(_)),
-                    egui::Button::new("Refresh table"),
+                    egui::Button::new(crate::localization::text("Refresh table")),
                 )
-                .on_hover_text("Replace the cells with the current schedule; one Undo step")
+                .on_hover_text(crate::localization::text(
+                    "Replace the cells with the current schedule; one Undo step",
+                ))
                 .clicked()
             {
                 action = Some(self.refresh_schedule_table(session, id, Channel::Ui));
             }
         }
         if let Some(error) = &self.schedules.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         match action {
             Some(Ok(_)) => self.schedules.error = None,

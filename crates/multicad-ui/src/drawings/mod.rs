@@ -582,7 +582,10 @@ impl DrawingEditor {
         let book = match self.sync(session) {
             Ok(book) => book,
             Err(error) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
                 return;
             }
         };
@@ -600,9 +603,15 @@ impl DrawingEditor {
         let mut event = canvas::CanvasEvent::default();
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some(page) = &self.draft {
-                if crate::icons::labeled_button(ui, Icon::Fit, "Fit sheet")
-                    .on_hover_text("Reset the sheet view. Scroll to zoom or drag with the wheel button to pan.")
-                    .clicked()
+                if crate::icons::labeled_button(
+                    ui,
+                    Icon::Fit,
+                    crate::localization::text("Fit sheet"),
+                )
+                .on_hover_text(crate::localization::text(
+                    "Reset the sheet view. Scroll to zoom or drag with the wheel button to pan.",
+                ))
+                .clicked()
                 {
                     self.sheet_view.fit();
                 }

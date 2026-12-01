@@ -194,7 +194,7 @@ impl WeldPanel {
                 "Connect two members with Miter / cope first.",
             );
         }
-        ui.label("Connection");
+        ui.label(crate::localization::text("Connection"));
         changed |= combo(
             ui,
             "weld-connection",
@@ -202,7 +202,7 @@ impl WeldPanel {
             &connections,
             &mut self.connection,
         );
-        ui.label("Mark");
+        ui.label(crate::localization::text("Mark"));
         changed |= ui.text_edit_singleline(&mut self.mark).changed();
         controls::inspector_combo(ui, "weld-symbol")
             .selected_text(
@@ -213,7 +213,9 @@ impl WeldPanel {
             )
             .show_ui(ui, |ui| {
                 for (s, label) in SYMBOLS {
-                    changed |= ui.selectable_value(&mut self.symbol, s, label).changed();
+                    changed |= ui
+                        .selectable_value(&mut self.symbol, s, crate::localization::text(label))
+                        .changed();
                 }
             });
         ui.horizontal(|ui| {
@@ -222,19 +224,28 @@ impl WeldPanel {
                 (WeldSide::Other, "Other side"),
                 (WeldSide::Both, "Both"),
             ] {
-                changed |= ui.radio_value(&mut self.side, s, label).changed();
+                changed |= ui
+                    .radio_value(&mut self.side, s, crate::localization::text(label))
+                    .changed();
             }
         });
         changed |= self.size.show(
             ui,
-            "Size",
-            "Authored weld size, e.g. the fillet leg; 0 for none",
+            crate::localization::text("Size"),
+            crate::localization::text("Authored weld size, e.g. the fillet leg; 0 for none"),
         );
-        changed |= ui.checkbox(&mut self.all_around, "All around").changed();
-        changed |= ui.checkbox(&mut self.field, "Field weld").changed();
-        ui.label("Process");
+        changed |= ui
+            .checkbox(
+                &mut self.all_around,
+                crate::localization::text("All around"),
+            )
+            .changed();
+        changed |= ui
+            .checkbox(&mut self.field, crate::localization::text("Field weld"))
+            .changed();
+        ui.label(crate::localization::text("Process"));
         changed |= ui.text_edit_singleline(&mut self.process).changed();
-        ui.label("Access and orientation notes");
+        ui.label(crate::localization::text("Access and orientation notes"));
         changed |= ui.text_edit_multiline(&mut self.notes).changed();
         changed
     }
@@ -246,13 +257,18 @@ impl WeldPanel {
         for (i, step) in self.steps.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(format!("{}. {}", i + 1, mark(step.weld)));
-                if ui.small_button("Up").clicked() && i > 0 {
+                if ui.small_button(crate::localization::text("Up")).clicked() && i > 0 {
                     swap = Some(i - 1);
                 }
-                if ui.small_button("Down").clicked() && i + 1 < self.steps.len() {
+                if ui.small_button(crate::localization::text("Down")).clicked()
+                    && i + 1 < self.steps.len()
+                {
                     swap = Some(i);
                 }
-                if ui.small_button("Remove").clicked() {
+                if ui
+                    .small_button(crate::localization::text("Remove"))
+                    .clicked()
+                {
                     remove = Some(i);
                 }
             });
@@ -290,13 +306,23 @@ impl WeldPanel {
         controls::inspector_layout(ui);
         let mut changed = false;
         ui.horizontal(|ui| {
-            changed |= ui.radio_value(&mut self.kind, Kind::Weld, "Weld").changed();
             changed |= ui
-                .radio_value(&mut self.kind, Kind::Sequence, "Sequence")
+                .radio_value(
+                    &mut self.kind,
+                    Kind::Weld,
+                    crate::localization::text("Weld"),
+                )
+                .changed();
+            changed |= ui
+                .radio_value(
+                    &mut self.kind,
+                    Kind::Sequence,
+                    crate::localization::text("Sequence"),
+                )
                 .changed();
         });
-        ui.strong(self.label());
-        ui.small("Documentation for drawings and schedules: not a welding procedure, distortion, strength or heat-input calculation.");
+        ui.strong(crate::localization::text(self.label()));
+        ui.small(crate::localization::text("Documentation for drawings and schedules: not a welding procedure, distortion, strength or heat-input calculation."));
         changed |= match self.kind {
             Kind::Weld => self.show_weld(ui, document),
             Kind::Sequence => self.show_sequence(ui, document),
@@ -305,11 +331,17 @@ impl WeldPanel {
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

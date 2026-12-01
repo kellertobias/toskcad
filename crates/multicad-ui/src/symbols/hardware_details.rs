@@ -107,27 +107,40 @@ pub(super) fn show(ui: &mut egui::Ui, parts: &[ConfiguredHardwarePart]) {
             ui.separator();
             ui.strong(attribution.basis.label());
             ui.label(format!("{} · {}", part.name, part.family));
-            ui.small(format!("Draft dimensions: {}", lengths(&part.current)));
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
+                "Draft dimensions: {}",
+                "Entwurfsmaße: {}",
+                lengths(&part.current)
+            ));
+            ui.small(crate::localization::localized_format!(
                 "Assigned material: {}",
+                "Zugewiesenes Material: {}",
                 attribution
                     .actual_material
                     .as_deref()
                     .unwrap_or("Unassigned")
             ));
             if let Some(reference) = &attribution.reference {
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
                     "Retained catalog reference: {} · {}",
-                    reference.designation, reference.revision
+                    "Beibehaltene Katalogreferenz: {} · {}",
+                    reference.designation,
+                    reference.revision
                 ));
-                ui.small(format!("Reference dimensions: {}", lengths(&part.retained)));
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
+                    "Reference dimensions: {}",
+                    "Referenzmaße: {}",
+                    lengths(&part.retained)
+                ));
+                ui.small(crate::localization::localized_format!(
                     "Catalog material: {}",
+                    "Katalogmaterial: {}",
                     reference.material.as_deref().unwrap_or("Not stated")
                 ));
             } else if part.current != part.retained {
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
                     "Pinned default dimensions: {}",
+                    "Gebundene Standardmaße: {}",
                     lengths(&part.retained)
                 ));
             }
@@ -135,8 +148,14 @@ pub(super) fn show(ui: &mut egui::Ui, parts: &[ConfiguredHardwarePart]) {
                 let mount = part.current.mount_pose();
                 let [x, y, z] = mount.translation_mm.map(mm);
                 let [u, v, w] = mount.vector([0., 0., 1.]).map(mm);
-                ui.small(format!("Definition origin: ({x}, {y}, {z}) mm"));
-                ui.small(format!("Axis direction: ({u}, {v}, {w})"));
+                ui.small(crate::localization::localized_format!(
+                    "Definition origin: ({x}, {y}, {z}) mm",
+                    "Definitionsursprung: ({x}, {y}, {z}) mm"
+                ));
+                ui.small(crate::localization::localized_format!(
+                    "Axis direction: ({u}, {v}, {w})",
+                    "Achsrichtung: ({u}, {v}, {w})"
+                ));
             });
         });
     }

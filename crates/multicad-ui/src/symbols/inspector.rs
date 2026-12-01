@@ -67,7 +67,7 @@ pub(super) fn show(
                 } else { request.symbol=EntityId::new();request.revision="1".into(); }
                 changed=true;
             }
-            ui.small("None creates a new symbol. Choose an existing identity to author a new revision from the selected source.");
+            ui.small(crate::localization::text("None creates a new symbol. Choose an existing identity to author a new revision from the selected source."));
             let owned=symbols::owned_entities_in_session(session).unwrap_or_default();
             let roots=document.entities().filter(|e|!owned.contains(&e.id) && (matches!(e.data,EntityData::Part{..}|EntityData::Assembly{..}) || super::architecture::author::construction_role(document,e.id).is_some())).map(|e|(e.id,entity_label(document,e.id))).collect::<Vec<_>>();
             let mut root=document.get(request.root).map(|e|e.id);
@@ -75,18 +75,18 @@ pub(super) fn show(
             changed|=fields::text(ui,"Symbol name",&mut request.name,"Library display name; identity and saved instance pins remain stable");
             changed|=fields::text(ui,"Revision",&mut request.revision,"Explicit revision label. Different contents cannot claim the same symbol and revision");
             ui.horizontal(|ui|{
-                changed|=ui.selectable_value(&mut request.kind,SymbolKind::Static,"Static").on_hover_text("Fixed design values for every placement").changed();
-                changed|=ui.selectable_value(&mut request.kind,SymbolKind::Dynamic,"Dynamic").on_hover_text("Each placement supplies only the parameters you expose below").changed();
+                changed|=ui.selectable_value(&mut request.kind,SymbolKind::Static,crate::localization::text("Static")).on_hover_text(crate::localization::text("Fixed design values for every placement")).changed();
+                changed|=ui.selectable_value(&mut request.kind,SymbolKind::Dynamic,crate::localization::text("Dynamic")).on_hover_text(crate::localization::text("Each placement supplies only the parameters you expose below")).changed();
             });
             if request.kind==SymbolKind::Dynamic {
-                ui.strong("Expose instance inputs");
+                ui.strong(crate::localization::text("Expose instance inputs"));
                 let evaluated=Some(session.parameters());
                 let mut exposed=request.exposed.iter().copied().collect::<BTreeSet<_>>();
                 for entity in document.entities().filter(|e|matches!(e.data,EntityData::Parameter{..})) {
                     let mut checked=exposed.contains(&entity.id);
                     if ui.checkbox(&mut checked,&entity.name).on_hover_text(format!("{}\nID: {}",entity.description,entity.id)).changed(){if checked{exposed.insert(entity.id);}else{exposed.remove(&entity.id);}changed=true;}
                     if let Some(value)=evaluated.as_ref().and_then(|values|values.values.get(&entity.id).and_then(|v|values.value(entity.id,v.unit).ok().map(|n|fields::display_value(n,v.unit.symbol())))){ui.small(value);}
-                    if let EntityData::Parameter{expression,..}=&entity.data{ui.small(format!("Default: {expression}"));}
+                    if let EntityData::Parameter{expression,..}=&entity.data{ui.small(crate::localization::localized_format!("Default: {expression}", "Standardwert: {expression}"));}
                 }
                 request.exposed=exposed.into_iter().collect();
             }else if !request.exposed.is_empty(){request.exposed.clear();changed=true;}
@@ -94,11 +94,11 @@ pub(super) fn show(
             let sketches=document.entities().filter(|e|matches!(e.data,EntityData::Sketch{..})).map(|e|(e.id,entity_label(document,e.id))).collect::<Vec<_>>();
             if entity_choice(ui,"symbol-create-plan","Optional simplified 2D sketch",&mut plan,&sketches,true){request.plan=plan.map(|sketch|SymbolPlan::aligned(sketch,request.plan.as_ref().map(|p|p.alignment).unwrap_or_default()));changed=true;}
             if let Some(plan)=&mut request.plan { changed|=alignment_fields(ui,&mut plan.alignment); }
-            ui.small("The chosen source and plan are embedded together. Parameter exposure does not change the source project's inputs.");
+            ui.small(crate::localization::text("The chosen source and plan are embedded together. Parameter exposure does not change the source project's inputs."));
         }
         Operation::ArchitecturalAuthor{request,editor}=>{
             ui.strong(match request.interface.role { symbols::architecture::ArchitectureRole::Wall=>"Reusable layered wall", symbols::architecture::ArchitectureRole::Fence=>"Reusable fence" });
-            ui.label(format!("Source: {}",document.get(request.interface.construction).map_or("Missing construction",|e|e.name.as_str())));
+            ui.label(crate::localization::localized_format!("Source: {}", "Quelle: {}",document.get(request.interface.construction).map_or("Missing construction",|e|e.name.as_str())));
             changed|=fields::text(ui,"Symbol name",&mut request.symbol.name,"Name shown in the existing Library");
             changed|=fields::text(ui,"Revision",&mut request.symbol.revision,"Publish changes as an explicit revision");
             let identities=definitions.iter().filter(|(_,d)|super::architecture::role(d)==Some(request.interface.role) && d.root==request.blueprint && d.template.id()==document.id()).map(|(_,d)|(d.symbol,d.name.clone())).collect::<BTreeMap<_,_>>().into_iter().collect::<Vec<_>>();
@@ -110,23 +110,23 @@ pub(super) fn show(
             }
             changed|=editor.show(ui,&mut request.interface);
             if let Ok(dependencies)=request.interface.dependencies(document){
-                ui.strong("Numeric parameters");
+                ui.strong(crate::localization::text("Numeric parameters"));
                 for entity in document.entities().filter(|e|dependencies.contains(&e.id)&&matches!(e.data,EntityData::Parameter{..})){
                     let mut exposed=request.symbol.exposed.contains(&entity.id);
                     if ui.checkbox(&mut exposed,&entity.name).changed(){if exposed{request.symbol.exposed.push(entity.id);}else{request.symbol.exposed.retain(|id|*id!=entity.id);}changed=true;}
                 }
             }
-            ui.small("Preview and Apply create the reusable definition. Save the project, set its name/description/preview in file metadata, then Add to Library.");
+            ui.small(crate::localization::text("Preview and Apply create the reusable definition. Save the project, set its name/description/preview in file metadata, then Add to Library."));
         }
         Operation::Import(definition)=>{
             summary(ui,definition);
-            ui.label("Preview and Apply to embed this immutable revision. Then use Library to place it.");
+            ui.label(crate::localization::text("Preview and Apply to embed this immutable revision. Then use Library to place it."));
         }
         Operation::Place{definition,library,parent,name,values,pose,..}=>{
             if library.is_none() {
                 let entries=definitions.iter().filter(|(_,def)|super::architecture::role(def).is_none()).map(|(id,def)|(*id,format!("{} · revision {}",def.name,def.revision))).collect::<Vec<_>>();
                 if entity_choice(ui,"symbol-place-definition","Embedded definition",definition,&entries,false)&&let Some(id)=definition{next=Some(Next::Place(*id));}
-            } else { ui.small("Library pin · embedded together with this occurrence on Apply"); }
+            } else { ui.small(crate::localization::text("Library pin · embedded together with this occurrence on Apply")); }
             let source = library.as_ref().or_else(|| definitions.iter().find(|(id,_)|Some(*id)==*definition).map(|(_,source)| source));
             if let Some(source)=source{
                 summary(ui,source);
@@ -136,59 +136,59 @@ pub(super) fn show(
                         .map(|index| crate::model_tree::container_path(document, &index, Some(id)))
                         .unwrap_or_else(|_| "Unavailable parent".into())
                 });
-                ui.add(egui::Label::new(format!("Parent: {parent_label}")).wrap());
+                ui.add(egui::Label::new(crate::localization::localized_format!("Parent: {parent_label}", "Übergeordnet: {parent_label}")).wrap());
                 changed|=fields::text(ui,"Instance name",name,"Name for this occurrence; the source definition and other instances are unchanged");
                 changed|=values.show(ui,source);
                 values.show_hardware_attribution(ui, source);
                 changed|=pose.show(ui);
-            }else{ui.small("Choose an embedded definition or use Place on a Library card.");}
+            }else{ui.small(crate::localization::text("Choose an embedded definition or use Place on a Library card."));}
         }
         Operation::ArchitecturalEdit{values,..}=>{
-            ui.label("Pinned architectural construction");
+            ui.label(crate::localization::text("Pinned architectural construction"));
             changed|=values.show(ui);
-            ui.small("Path, level, openings and placement are available in the Wall or Fence inspector.");
+            ui.small(crate::localization::text("Path, level, openings and placement are available in the Wall or Fence inspector."));
         }
         Operation::Edit{request,definition,values}=>{
-            summary(ui,definition);ui.small(format!("Instance: {}",instance_label(document,request.record)));
-            if let Ok(instance)=symbols::read_instance(document,request.record)&&let Ok(Some((_,source)))=symbols::project_source_of(document,instance.definition){ui.small(format!("Referenced project: {} · pinned revision {}",source.path,definition.revision));}
+            summary(ui,definition);ui.small(crate::localization::localized_format!("Instance: {}", "Instanz: {}",instance_label(document,request.record)));
+            if let Ok(instance)=symbols::read_instance(document,request.record)&&let Ok(Some((_,source)))=symbols::project_source_of(document,instance.definition){ui.small(crate::localization::localized_format!("Referenced project: {} · pinned revision {}", "Referenziertes Projekt: {} · gebundene Revision {}",source.path,definition.revision));}
             changed|=values.show(ui,definition);
             values.show_hardware_attribution(ui, definition);
-            ui.small("Only this instance's exposed inputs change. Move changes its shared 2D/3D placement.");
+            ui.small(crate::localization::text("Only this instance's exposed inputs change. Move changes its shared 2D/3D placement."));
             let definition_id=symbols::read_instance(document,request.record).map(|i|i.definition).ok();
-            if let Some(id)=definition_id && plan_editable(definition) && ui.button("Edit plan representation…").on_hover_text("Choose and align the fixed 2D symbol that plan views draw for every instance of this definition").clicked(){next=Some(Next::PlanEdit(id));}
+            if let Some(id)=definition_id && plan_editable(definition) && ui.button(crate::localization::text("Edit plan representation…")).on_hover_text(crate::localization::text("Choose and align the fixed 2D symbol that plan views draw for every instance of this definition")).clicked(){next=Some(Next::PlanEdit(id));}
         }
         Operation::Update{definition,replacement,request,values,architecture_values,report}=>{
             let entries=definitions.iter().map(|(id,def)|(*id,format!("{} · revision {}",def.name,def.revision))).collect::<Vec<_>>();
             if entity_choice(ui,"symbol-update-definition","Embedded definition to replace",definition,&entries,false){*replacement=None;*request=None;values.clear();*report=None;changed=true;}
             if let Some((old_id,old))=definitions.iter().find(|(id,_)|Some(*id)==*definition){
-                ui.small(format!("Pinned revision: {}",old.revision));
+                ui.small(crate::localization::localized_format!("Pinned revision: {}", "Gebundene Revision: {}",old.revision));
                 let selected=replacement.as_ref().map(|d|format!("{} · revision {}",d.name,d.revision)).unwrap_or_else(||"Choose incoming revision".into());
                 controls::inspector_combo(ui,"symbol-update-replacement").selected_text(selected).show_ui(ui,|ui|{
                     for (candidate,pin) in definitions.iter().map(|(id,d)|(d,catalogue.embedded_pins[id])).chain(library.iter().zip(catalogue.library_pins).map(|(d,pin)|(d,*pin))).filter(|(d,pin)|d.symbol==old.symbol&&*pin!=catalogue.embedded_pins[old_id]){
                         let label=format!("{} · revision {}",candidate.name,candidate.revision);
                         if ui.selectable_label(report.as_ref().is_some_and(|report|report.new_pin==pin),label).on_hover_text(pin.to_string()).clicked(){next=Some(Next::Replacement(Box::new(candidate.clone())));ui.close();}
                     }
-                }).response.on_hover_text("Only revisions of the same stable symbol identity can replace this definition");
-                if ui.button("Open library file…").clicked(){action=Some(SymbolAction::ImportLibrary);}
-                if plan_editable(old) && ui.button("Edit plan representation…").on_hover_text("Choose and align the fixed 2D symbol as a new revision of this definition").clicked(){next=Some(Next::PlanEdit(*old_id));}
+                }).response.on_hover_text(crate::localization::text("Only revisions of the same stable symbol identity can replace this definition"));
+                if ui.button(crate::localization::text("Open library file…")).clicked(){action=Some(SymbolAction::ImportLibrary);}
+                if plan_editable(old) && ui.button(crate::localization::text("Edit plan representation…")).on_hover_text(crate::localization::text("Choose and align the fixed 2D symbol as a new revision of this definition")).clicked(){next=Some(Next::PlanEdit(*old_id));}
             }
             if let (Some(replacement),Some(report))=(replacement.as_ref(),report.as_ref()){
-                ui.strong("Review definition changes");
-                ui.small(format!("Old pin: {}",report.old_pin));ui.small(format!("New pin: {}",report.new_pin));
-                ui.label(format!("{} changed entities · {} affected instance(s)",report.changed_entities.len(),report.affected_instances.len()));
+                ui.strong(crate::localization::text("Review definition changes"));
+                ui.small(crate::localization::localized_format!("Old pin: {}", "Bisherige Revisionsbindung: {}",report.old_pin));ui.small(crate::localization::localized_format!("New pin: {}", "Neue Revisionsbindung: {}",report.new_pin));
+                ui.label(crate::localization::localized_format!("{} changed entities · {} affected instance(s)", "{} geänderte Elemente · {} betroffene Instanzen",report.changed_entities.len(),report.affected_instances.len()));
                 let old=definition.and_then(|id|definitions.iter().find(|(key,_)|*key==id).map(|(_,d)|d));
                 for (heading,ids) in [("Added numeric parameters",&report.added_parameters),("Removed numeric parameters",&report.removed_parameters),("Changed numeric parameters/defaults",&report.changed_parameters)] {
                     ui.strong(heading);
-                    if ids.is_empty(){ui.small("None");}
+                    if ids.is_empty(){ui.small(crate::localization::text("None"));}
                     for id in ids {
                         let name=replacement.template.get(*id).or_else(||old.and_then(|d|d.template.get(*id))).map_or("Missing parameter",|e|e.name.as_str());
                         ui.label(name);
-                        if let Some(old)=old.and_then(|d|d.template.get(*id)) && let EntityData::Parameter{expression,unit,..}=&old.data{ui.small(format!("Before: {expression} ({unit})"));}
-                        if let Some(new)=replacement.template.get(*id) && let EntityData::Parameter{expression,unit,..}=&new.data{ui.small(format!("After: {expression} ({unit})"));}
+                        if let Some(old)=old.and_then(|d|d.template.get(*id)) && let EntityData::Parameter{expression,unit,..}=&old.data{ui.small(crate::localization::localized_format!("Before: {expression} ({unit})", "Vorher: {expression} ({unit})"));}
+                        if let Some(new)=replacement.template.get(*id) && let EntityData::Parameter{expression,unit,..}=&new.data{ui.small(crate::localization::localized_format!("After: {expression} ({unit})", "Nachher: {expression} ({unit})"));}
                     }
                 }
-                for conflict in &report.conflicts{ui.colored_label(egui::Color32::LIGHT_YELLOW,format!("Override needs review: {} · {}",instance_label(document,conflict.instance),conflict.reason));}
-                for instance in &report.affected_instances{ui.label(format!("Affected: {}",instance_label(document,*instance)));}
+                for conflict in &report.conflicts{ui.colored_label(egui::Color32::LIGHT_YELLOW,crate::localization::localized_format!("Override needs review: {} · {}", "Überschreibung prüfen: {} · {}",instance_label(document,conflict.instance),conflict.reason));}
+                for instance in &report.affected_instances{ui.label(crate::localization::localized_format!("Affected: {}", "Betroffen: {}",instance_label(document,*instance)));}
                 for (record,fields) in values {
                     ui.push_id(("symbol-update-instance",*record),|ui| {
                         ui.group(|ui|{ui.strong(instance_label(document,*record));changed|=fields.show(ui,replacement);});
@@ -198,36 +198,36 @@ pub(super) fn show(
                     ui.push_id(("symbol-update-architecture",change.record),|ui| {
                     ui.group(|ui| {
                         ui.strong(instance_label(document,change.output.anchors()[1]));
-                        for layer in &change.removed_layers { ui.label(format!("Removed layer: {}",layer.name)); }
-                        for recipe in &change.changed_recipes { ui.label(format!("Replaced infill: {}",recipe.name)); }
-                        if !change.removed_members.is_empty() { ui.label(format!("{} physical members will be removed",change.removed_members.len())); }
+                        for layer in &change.removed_layers { ui.label(crate::localization::localized_format!("Removed layer: {}", "Entfernte Ebene: {}",layer.name)); }
+                        for recipe in &change.changed_recipes { ui.label(crate::localization::localized_format!("Replaced infill: {}", "Ersetzte Füllung: {}",recipe.name)); }
+                        if !change.removed_members.is_empty() { ui.label(crate::localization::localized_format!("{} physical members will be removed", "{} physische Elemente werden entfernt",change.removed_members.len())); }
                         if let Some(fields)=architecture_values.get_mut(&change.record) { fields.show_changes(ui,change); changed|=fields.show(ui); }
                     });
                     });
                 }
-                if let Some(error)=&report.architecture_error { ui.colored_label(egui::Color32::LIGHT_YELLOW,error); }
+                if let Some(error)=&report.architecture_error { ui.colored_label(egui::Color32::LIGHT_YELLOW,crate::localization::feedback(error)); }
 
-                ui.small("Compatible overrides are retained. Uncheck removed or incompatible values explicitly. Preview validates the resolved inputs and exact geometry; Apply updates all listed instances in one undoable action.");
+                ui.small(crate::localization::text("Compatible overrides are retained. Uncheck removed or incompatible values explicitly. Preview validates the resolved inputs and exact geometry; Apply updates all listed instances in one undoable action."));
             }
         }
         Operation::PlanEdit{definition,sketch,alignment,revision,report}=>{
             match definitions.iter().find(|(id,_)|id==definition) {
-                None=>{ui.colored_label(egui::Color32::LIGHT_YELLOW,"The embedded definition is no longer in this project");}
+                None=>{ui.colored_label(egui::Color32::LIGHT_YELLOW,crate::localization::text("The embedded definition is no longer in this project"));}
                 Some((_,old))=>{
                     summary(ui,old);
-                    ui.strong("Plan representation");
-                    ui.small("Plan views (Architecture 2D and plan drawings) draw this fixed linework for every instance; 3D views and picking keep the detailed model.");
+                    ui.strong(crate::localization::text("Plan representation"));
+                    ui.small(crate::localization::text("Plan views (Architecture 2D and plan drawings) draw this fixed linework for every instance; 3D views and picking keep the detailed model."));
                     let sketches=old.template.entities().filter(|e|matches!(e.data,EntityData::Sketch{..})).map(|e|(e.id,e.name.clone())).collect::<Vec<_>>();
                     if entity_choice(ui,"symbol-plan-sketch","Plan sketch",sketch,&sketches,true){changed=true;}
                     if sketch.is_some(){changed|=alignment_fields(ui,alignment);}
-                    else {ui.small("None: plan views project the detailed geometry.");}
+                    else {ui.small(crate::localization::text("None: plan views project the detailed geometry."));}
                     changed|=fields::text(ui,"New revision",revision,"The edited definition is an explicit new revision; every placed instance updates to it in one undoable action");
                     let instances=symbols::instances(document,*definition).map(|v|v.len()).unwrap_or(0);
-                    ui.label(format!("{instances} placed instance(s) update together"));
+                    ui.label(crate::localization::localized_format!("{instances} placed instance(s) update together", "{instances} platzierte Instanzen werden gemeinsam aktualisiert"));
                     if let Some(report)=report {
-                        ui.small(format!("{} changed entities · new pin {}",report.changed_entities.len(),report.new_pin));
+                        ui.small(crate::localization::localized_format!("{} changed entities · new pin {}", "{} geänderte Elemente · Neue Revisionsbindung {}",report.changed_entities.len(),report.new_pin));
                     }
-                    ui.small("Preview shows the aligned symbol in the viewport; Apply saves the new revision with this project. Save definition in the Library to publish it.");
+                    ui.small(crate::localization::text("Preview shows the aligned symbol in the viewport; Apply saves the new revision with this project. Save definition in the Library to publish it."));
                 }
             }
         }
@@ -285,7 +285,9 @@ fn plan_editable(definition: &SymbolDefinition) -> bool {
 fn alignment_fields(ui: &mut egui::Ui, alignment: &mut PlanAlignment) -> bool {
     let limit = symbols::MAX_PLAN_OFFSET_MM;
     let mut changed = false;
-    ui.label("Plan alignment to the 3D content");
+    ui.label(crate::localization::text(
+        "Plan alignment to the 3D content",
+    ));
     for (label, value) in ["Offset X", "Offset Y"]
         .into_iter()
         .zip(alignment.offset_mm.iter_mut())
@@ -299,18 +301,20 @@ fn alignment_fields(ui: &mut egui::Ui, alignment: &mut PlanAlignment) -> bool {
                         .suffix(" mm")
                         .speed(1.),
                 )
-                .on_hover_text("Shift of the plan sketch along the symbol's local axis")
+                .on_hover_text(crate::localization::text(
+                    "Shift of the plan sketch along the symbol's local axis",
+                ))
                 .changed();
         });
     }
     ui.horizontal(|ui| {
-        ui.label("Rotation");
+        ui.label(crate::localization::text("Rotation"));
         changed |= ui
             .add(egui::DragValue::new(&mut alignment.rotation_deg).range(-360.0..=360.0).suffix("°").speed(1.))
-            .on_hover_text("Counter-clockwise rotation of the plan sketch about the symbol's local Z, seen from above")
+            .on_hover_text(crate::localization::text("Counter-clockwise rotation of the plan sketch about the symbol's local Z, seen from above"))
             .changed();
     });
-    ui.small("Rotation applies first, then the offset. Instances move and rotate both representations together.");
+    ui.small(crate::localization::text("Rotation applies first, then the offset. Instances move and rotate both representations together."));
     changed
 }
 
@@ -326,27 +330,29 @@ fn summary(ui: &mut egui::Ui, definition: &SymbolDefinition) {
 }
 
 fn summary_details(ui: &mut egui::Ui, definition: &SymbolDefinition) {
-    ui.small(format!(
+    ui.small(crate::localization::localized_format!(
+        "Revision {} · {}",
         "Revision {} · {}",
         definition.revision,
-        match definition.kind {
+        crate::localization::text(match definition.kind {
             SymbolKind::Static => "Static",
             SymbolKind::Dynamic => "Dynamic",
-        }
+        })
     ));
     ui.small(definition_input_summary(definition));
 }
 
 fn definition_input_summary(definition: &SymbolDefinition) -> String {
-    format!(
+    crate::localization::localized_format!(
         "{} exposed inputs · {}",
+        "{} freigegebene Eingaben · {}",
         super::architecture::input_count(definition),
-        match super::architecture::role(definition) {
+        crate::localization::text(match super::architecture::role(definition) {
             Some(symbols::architecture::ArchitectureRole::Wall) => "Path-driven wall",
             Some(symbols::architecture::ArchitectureRole::Fence) => "Path-driven fence",
             None if definition.plan.is_some() => "Linked 2D/3D",
             None => "3D",
-        }
+        })
     )
 }
 

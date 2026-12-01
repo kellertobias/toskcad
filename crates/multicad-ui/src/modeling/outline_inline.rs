@@ -353,7 +353,7 @@ impl OutlineEditor {
                             ui.label(unit);
                         });
                         if let Some(error) = &error {
-                            ui.colored_label(egui::Color32::LIGHT_RED, error);
+                            ui.colored_label(egui::Color32::LIGHT_RED, crate::localization::feedback(error));
                         }
                     });
                 });

@@ -489,8 +489,8 @@ impl SplitPanel {
         // original text focus before drawing them so that key cannot also execute Split.
         let enter = ui.is_enabled() && !ui.ctx().text_edit_focused() && !egui::Popup::is_any_open(ui.ctx()) && ui.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if *modifiers == egui::Modifiers::NONE)));
         controls::inspector_layout(ui);
-        ui.strong("Split");
-        ui.small("Select target bodies and a separate model, surface body or plane. Enter advances from Targets to Splitting tool, then executes after native validation.");
+        ui.strong(crate::localization::text("Split"));
+        ui.small(crate::localization::text("Select target bodies and a separate model, surface body or plane. Enter advances from Targets to Splitting tool, then executes after native validation."));
         let mut changed = false;
         let target_label = format!(
             "Targets · {} selected{}",
@@ -541,7 +541,7 @@ impl SplitPanel {
                 (ToolKind::Plane, "Plane"),
             ] {
                 if ui
-                    .selectable_value(&mut self.tool_kind, kind, label)
+                    .selectable_value(&mut self.tool_kind, kind, crate::localization::text(label))
                     .changed()
                 {
                     self.focus(SplitInputField::Tool);
@@ -645,12 +645,12 @@ impl SplitPanel {
             }
             changed |= self.plane_offset.show(
                 ui,
-                "Plane offset",
-                "Signed distance along the plane normal; values or =$parameter remain associative",
+                crate::localization::text("Plane offset"),
+                crate::localization::text("Signed distance along the plane normal; values or =$parameter remain associative"),
             );
         }
         ui.separator();
-        ui.label("Target bodies");
+        ui.label(crate::localization::text("Target bodies"));
         egui::ScrollArea::vertical()
             .id_salt("split-targets")
             .max_height(140.)
@@ -684,55 +684,61 @@ impl SplitPanel {
             );
         if self.tool_kind == ToolKind::Model {
             changed |= ui
-                .checkbox(&mut self.keep_tools, "Keep splitting model")
+                .checkbox(
+                    &mut self.keep_tools,
+                    crate::localization::text("Keep splitting model"),
+                )
                 .changed();
         }
         self.ensure_outputs();
-        egui::CollapsingHeader::new("Output part names").show(ui, |ui| {
-            if self.tool_kind == ToolKind::Surface {
-                for side in self.keep.sides() {
-                    if let Some(output) = self.surface_outputs.get_mut(side) {
-                        ui.push_id(output.feature, |ui| {
-                            ui.label(match side {
-                                SurfaceSide::Front => "Front side (surface normal)",
-                                SurfaceSide::Back => "Back side",
+        egui::CollapsingHeader::new(crate::localization::text("Output part names")).show(
+            ui,
+            |ui| {
+                if self.tool_kind == ToolKind::Surface {
+                    for side in self.keep.sides() {
+                        if let Some(output) = self.surface_outputs.get_mut(side) {
+                            ui.push_id(output.feature, |ui| {
+                                ui.label(match side {
+                                    SurfaceSide::Front => "Front side (surface normal)",
+                                    SurfaceSide::Back => "Back side",
+                                });
+                                changed |= ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut output.name)
+                                            .desired_width(ui.available_width()),
+                                    )
+                                    .changed();
                             });
-                            changed |= ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut output.name)
-                                        .desired_width(ui.available_width()),
-                                )
-                                .changed();
-                        });
+                        }
+                    }
+                    return;
+                }
+                for target in &self.targets {
+                    if let Some(entity) = document.get(*target) {
+                        ui.strong(&entity.name);
+                    }
+                    for side in self.sides() {
+                        if let Some(output) = self.outputs.get_mut(&(*target, side)) {
+                            ui.push_id(output.feature, |ui| {
+                                ui.label(match side {
+                                    SplitSideV2::InsideTool => "Inside splitting model",
+                                    SplitSideV2::OutsideTool => "Outside splitting model",
+                                    SplitSideV2::PositivePlane => "Positive plane side",
+                                    SplitSideV2::NegativePlane => "Negative plane side",
+                                });
+                                changed |= ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut output.name)
+                                            .desired_width(ui.available_width()),
+                                    )
+                                    .changed();
+                            });
+                        }
                     }
                 }
-                return;
-            }
-            for target in &self.targets {
-                if let Some(entity) = document.get(*target) {
-                    ui.strong(&entity.name);
-                }
-                for side in self.sides() {
-                    if let Some(output) = self.outputs.get_mut(&(*target, side)) {
-                        ui.push_id(output.feature, |ui| {
-                            ui.label(match side {
-                                SplitSideV2::InsideTool => "Inside splitting model",
-                                SplitSideV2::OutsideTool => "Outside splitting model",
-                                SplitSideV2::PositivePlane => "Positive plane side",
-                                SplitSideV2::NegativePlane => "Negative plane side",
-                            });
-                            changed |= ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut output.name)
-                                        .desired_width(ui.available_width()),
-                                )
-                                .changed();
-                        });
-                    }
-                }
-            }
-        });
-        ui.small("Only closed native solids are supported as models. Both output sides must be nonempty and connected; a failed target cancels the whole operation.");
+            },
+        );
+        ui.small(crate::localization::text("Only closed native solids are supported as models. Both output sides must be nonempty and connected; a failed target cancels the whole operation."));
         if changed {
             self.selection_generation = self.selection_generation.wrapping_add(1);
             self.auto_apply = false;
@@ -749,7 +755,10 @@ impl SplitPanel {
         }
         let validation = self.validate(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let mut action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if action == Some(FormAction::Cancel) {
@@ -787,7 +796,10 @@ impl SplitPanel {
             action = Some(FormAction::Apply);
         }
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         self.finish_frame(changed, action, document, enabled, preview)
     }
@@ -876,14 +888,16 @@ impl SplitPanel {
                 }
             });
         if self.surfaces.is_empty() {
-            ui.small("Import a STEP file with a surface body to cut with it.");
+            ui.small(crate::localization::text(
+                "Import a STEP file with a surface body to cut with it.",
+            ));
         }
         if picked != self.surface {
             self.surface = picked;
             self.focus(SplitInputField::Tool);
             changed = true;
         }
-        ui.label("Keep");
+        ui.label(crate::localization::text("Keep"));
         ui.horizontal(|ui| {
             for keep in [
                 SurfaceSplitKeep::Both,
@@ -895,7 +909,7 @@ impl SplitPanel {
                     .changed();
             }
         });
-        ui.small("Front is the side the surface's normal points to. Cutters: one convex planar face, or one circular-cylinder band or patch, crossing the whole target. The surface is never extended or thickened and stays for reuse.");
+        ui.small(crate::localization::text("Front is the side the surface's normal points to. Cutters: one convex planar face, or one circular-cylinder band or patch, crossing the whole target. The surface is never extended or thickened and stays for reuse."));
         changed
     }
 }

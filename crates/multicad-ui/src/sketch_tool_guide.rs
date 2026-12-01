@@ -240,8 +240,9 @@ impl SketchEditor {
     pub(super) fn set_tool_status(&mut self) {
         if let (Some(guide), Some(tool)) = (self.tool_guide(), self.tool) {
             // The status line names the active tool and how it ends (CAD-413).
-            self.message = format!(
+            self.message = crate::localization::localized_format!(
                 "{} · {} · Enter or right-click ends the tool",
+                "{} · {} · Enter oder Rechtsklick beendet das Werkzeug",
                 tool.label(),
                 guide.status()
             );
@@ -259,10 +260,17 @@ impl SketchEditor {
             noun[..1].make_ascii_uppercase();
             if tool.single_shot() {
                 // A tool that creates one thing returns to Select (CAD-413).
-                self.message = format!("{noun} committed · Undo removes it");
+                self.message = crate::localization::localized_format!(
+                    "{noun} committed · Undo removes it",
+                    "{noun} übernommen · „Rückgängig“ entfernt es"
+                );
                 self.end_single_shot(tool);
             } else {
-                self.message = format!("{noun} committed · Undo removes it · {}", guide.status());
+                self.message = crate::localization::localized_format!(
+                    "{noun} committed · Undo removes it · {}",
+                    "{noun} übernommen · „Rückgängig“ entfernt es · {}",
+                    guide.status()
+                );
             }
         }
     }
@@ -277,7 +285,7 @@ impl SketchEditor {
         ui.label(egui::RichText::new(&guide.step).color(Color32::LIGHT_YELLOW));
         match &guide.pending {
             Some(pending) => ui.small(pending),
-            None => ui.small("No pending input"),
+            None => ui.small(crate::localization::text("No pending input")),
         };
         ui.small(&guide.commit);
         ui.small(&guide.escape);
@@ -285,9 +293,9 @@ impl SketchEditor {
             let pending = self.drawing_pending_points();
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(pending > 0, egui::Button::new("Clear pending points"))
-                    .on_hover_text("Discard uncommitted clicks and keep the tool active; committed geometry stays")
-                    .on_disabled_hover_text("No uncommitted clicks")
+                    .add_enabled(pending > 0, egui::Button::new(crate::localization::text("Clear pending points")))
+                    .on_hover_text(crate::localization::text("Discard uncommitted clicks and keep the tool active; committed geometry stays"))
+                    .on_disabled_hover_text(crate::localization::text("No uncommitted clicks"))
                     .clicked()
                 {
                     self.clear_drawing_progress();
@@ -295,19 +303,21 @@ impl SketchEditor {
                 }
                 if ui
                     .button(format!("End {} (Esc)", tool.label()))
-                    .on_hover_text("End the tool and discard only uncommitted clicks; committed geometry stays and Undo removes it")
+                    .on_hover_text(crate::localization::text("End the tool and discard only uncommitted clicks; committed geometry stays and Undo removes it"))
                     .clicked()
                 {
                     self.cancel();
-                    self.message = format!("{} ended · committed geometry kept", tool.label());
+                    self.message = crate::localization::localized_format!("{} ended · committed geometry kept", "{} beendet · Übernommene Geometrie bleibt erhalten", tool.label());
                 }
             });
         }
-        egui::CollapsingHeader::new("Command entry")
+        egui::CollapsingHeader::new(crate::localization::text("Command entry"))
             .id_salt(("sketch-command-entry", tool.id()))
             .default_open(false)
             .show(ui, |ui| {
-                ui.small("Optional exact input for the command line:");
+                ui.small(crate::localization::text(
+                    "Optional exact input for the command line:",
+                ));
                 ui.monospace(tool.usage());
             });
     }

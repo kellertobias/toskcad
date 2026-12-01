@@ -452,8 +452,10 @@ impl MechanicalPartPanel {
             "Create hardware"
         });
         form::preview_status(ui, self.stamp, preview);
-        ui.small("Custom parametric hardware. Sourced presets are available through Library.");
-        ui.label("Part name");
+        ui.small(crate::localization::text(
+            "Custom parametric hardware. Sourced presets are available through Library.",
+        ));
+        ui.label(crate::localization::text("Part name"));
         let mut changed = ui
             .add_enabled(
                 !self.editing,
@@ -508,7 +510,9 @@ impl MechanicalPartPanel {
             240.,
             &value,
         );
-        ui.small("Schematic · click a dimension to edit it");
+        ui.small(crate::localization::text(
+            "Schematic · click a dimension to edit it",
+        ));
         let feature = self.request.feature;
         if self.kind == Kind::WoodScrew {
             changed |= self.wood.show_linked(ui, feature, &mut self.link);
@@ -524,7 +528,11 @@ impl MechanicalPartPanel {
                         (model::ScrewLengthConvention::Overall, "Overall length"),
                     ] {
                         if ui
-                            .selectable_value(&mut self.screw_length_convention, value, label)
+                            .selectable_value(
+                                &mut self.screw_length_convention,
+                                value,
+                                crate::localization::text(label),
+                            )
                             .changed()
                         {
                             self.screw_length_typed = true;
@@ -542,7 +550,7 @@ impl MechanicalPartPanel {
                 changed |= self.link.field(ui, key, &mut self.screw_fields[index], (feature, "screw", index), label, "Retained millimeters or a bound expression; the selected length convention is explicit.");
             }
             changed |= self.screw_shape.show_linked(ui, feature, &mut self.link);
-            ui.small("The head extends behind the neck datum. Overall length includes its actual height; underhead length runs from the neck datum to the tip. Thread length is independent and ends at the tip. Changing convention retains the authored value or expression.");
+            ui.small(crate::localization::text("The head extends behind the neck datum. Overall length includes its actual height; underhead length runs from the neck datum to the tip. Thread length is independent and ends at the tip. Changing convention retains the authored value or expression."));
             changed |= self.thread.recipe_controls_linked(
                 ui,
                 ThreadMode::NewExternal,
@@ -596,9 +604,9 @@ impl MechanicalPartPanel {
                 );
             }
             if self.kind == Kind::BearingEnvelope {
-                ui.small(
+                ui.small(crate::localization::text(
                     "Mounting envelope only. Races, rolling elements and seals are not modeled.",
-                );
+                ));
             }
         }
         ui.separator();
@@ -617,7 +625,7 @@ impl MechanicalPartPanel {
             &placement,
             reveal,
             |ui| {
-                ui.label("Part axis");
+                ui.label(crate::localization::text("Part axis"));
                 controls::inspector_combo(ui, "mechanical-plane")
                     .selected_text(self.plane.map_or("Stored orientation", Datum::label))
                     .show_ui(ui, |ui| {
@@ -663,36 +671,50 @@ impl MechanicalPartPanel {
                     ) {
                         Ok(attribution) => {
                             let reference = attribution.reference.expect("sourced hardware");
-                            ui.small(format!(
+                            ui.small(crate::localization::localized_format!(
                                 "{} · reference: {}",
+                                "{} · Referenz: {}",
                                 attribution.basis.label(),
                                 reference.designation
                             ));
-                            ui.small(format!(
+                            ui.small(crate::localization::localized_format!(
                                 "Assigned material: {}",
+                                "Zugewiesenes Material: {}",
                                 attribution
                                     .actual_material
                                     .as_deref()
                                     .unwrap_or("Unassigned")
                             ));
-                            ui.small(format!(
+                            ui.small(crate::localization::localized_format!(
                                 "Catalog material: {}",
+                                "Katalogmaterial: {}",
                                 reference.material.as_deref().unwrap_or("Not stated")
                             ));
                         }
                         Err(error) => {
-                            ui.small(format!("Hardware reference unavailable: {error}"));
+                            ui.small(crate::localization::localized_format!(
+                                "Hardware reference unavailable: {error}",
+                                "Referenz des Befestigungsteils nicht verfügbar: {error}"
+                            ));
                         }
                     }
                 } else {
-                    ui.small("Custom geometry · no verified catalog designation");
+                    ui.small(crate::localization::text(
+                        "Custom geometry · no verified catalog designation",
+                    ));
                     if let Some(material) = &self.assigned_material {
-                        ui.small(format!("Assigned material: {material}"));
+                        ui.small(crate::localization::localized_format!(
+                            "Assigned material: {material}",
+                            "Zugewiesenes Material: {material}"
+                        ));
                     }
                 }
             }
             Err(error) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             }
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);

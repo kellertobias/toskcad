@@ -3084,7 +3084,7 @@ impl ModelToolController {
             .as_ref()
             .is_some_and(|scope| matches!(scope.execution, Execution::Edit { .. }))
         {
-            ui.strong("Edit applied feature");
+            ui.strong(crate::localization::text("Edit applied feature"));
             if let Some(Scope {
                 execution: Execution::Edit { feature },
                 ..
@@ -3097,7 +3097,7 @@ impl ModelToolController {
                         .map_or("Missing feature", |entity| entity.name.as_str()),
                 );
             }
-            ui.small("Preview rebuilds this producer and its downstream model. Apply retains all body, feature and profile identities.");
+            ui.small(crate::localization::text("Preview rebuilds this producer and its downstream model. Apply retains all body, feature and profile identities."));
             ui.separator();
         }
         let connection_review = self

@@ -72,7 +72,7 @@ impl PlacementFields {
     }
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.label("Placement");
+        ui.label(crate::localization::text("Placement"));
         for (f, label) in self.position.iter_mut().zip(POSITION) {
             changed |= f.show(
                 ui,
@@ -96,7 +96,9 @@ impl PlacementFields {
             "Turn of the panel about its face direction, counter-clockwise looking at the face",
         );
         if self.facing.is_none() {
-            ui.small("Choose a face direction to place this panel from here.");
+            ui.small(crate::localization::text(
+                "Choose a face direction to place this panel from here.",
+            ));
         }
         self.edited |= changed;
         changed

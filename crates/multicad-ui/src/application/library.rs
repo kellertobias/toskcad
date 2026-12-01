@@ -321,8 +321,10 @@ impl Application {
         let mut reload = false;
         let modal = egui::Modal::new(egui::Id::new("settings-library-listings")).show(ctx, |ui| {
             ui.set_width(510_f32.min(ctx.content_rect().width() - 36.));
-            ui.heading("Projects listed in Library");
-            ui.label("Removing a listing keeps the project file and any parts already placed.");
+            ui.heading(crate::localization::text("Projects listed in Library"));
+            ui.label(crate::localization::text(
+                "Removing a listing keeps the project file and any parts already placed.",
+            ));
             ui.add_space(10.);
             let busy = self
                 .library
@@ -336,13 +338,13 @@ impl Application {
                 .filter(|entry| entry.origin == crate::library::LibraryOrigin::ListedOriginal)
                 .peekable();
             if let Some(error) = &self.library.error {
-                ui.colored_label(Color32::LIGHT_RED, error);
+                ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
             } else if listed.peek().is_none() {
-                ui.label("No projects listed.");
+                ui.label(crate::localization::text("No projects listed."));
             }
             if let Some((message, error)) = &self.library.status {
                 if *error {
-                    ui.colored_label(Color32::LIGHT_RED, message);
+                    ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(message));
                 } else {
                     ui.weak(message);
                 }
@@ -358,7 +360,12 @@ impl Application {
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         if ui
-                                            .add_enabled(!busy, egui::Button::new("Remove listing"))
+                                            .add_enabled(
+                                                !busy,
+                                                egui::Button::new(crate::localization::text(
+                                                    "Remove listing",
+                                                )),
+                                            )
                                             .clicked()
                                         {
                                             remove = Some(entry.id);
@@ -370,7 +377,10 @@ impl Application {
                             ui.add(egui::Label::new(&path).truncate())
                                 .on_hover_text(path);
                             if let Some(problem) = &entry.problem {
-                                ui.colored_label(Color32::LIGHT_RED, problem);
+                                ui.colored_label(
+                                    Color32::LIGHT_RED,
+                                    crate::localization::feedback(problem),
+                                );
                             }
                             let summary = if entry.tags.is_empty() {
                                 "Add tags".into()
@@ -383,13 +393,16 @@ impl Application {
                                     .ctx()
                                     .data(|data| data.get_temp::<String>(key))
                                     .unwrap_or_else(|| entry.tags.join(", "));
-                                let field = ui.label("Separate tags with commas");
+                                let field = ui
+                                    .label(crate::localization::text("Separate tags with commas"));
                                 if ui
                                     .add(
                                         egui::TextEdit::singleline(&mut draft)
                                             .desired_width(f32::INFINITY)
                                             .char_limit(420)
-                                            .hint_text("For example, workshop, metric"),
+                                            .hint_text(crate::localization::text(
+                                                "For example, workshop, metric",
+                                            )),
                                     )
                                     .labelled_by(field.id)
                                     .changed()
@@ -401,14 +414,17 @@ impl Application {
                                     draft.split(',').map(str::to_owned),
                                 );
                                 if let Err(error) = &tags {
-                                    ui.colored_label(Color32::LIGHT_RED, error);
+                                    ui.colored_label(
+                                        Color32::LIGHT_RED,
+                                        crate::localization::feedback(error),
+                                    );
                                 }
                                 if ui
                                     .add_enabled(
                                         !busy
                                             && self.library.worker.is_some()
                                             && tags.as_ref().is_ok_and(|tags| tags != &entry.tags),
-                                        egui::Button::new("Save tags"),
+                                        egui::Button::new(crate::localization::text("Save tags")),
                                     )
                                     .clicked()
                                     && let Ok(tags) = tags
@@ -425,10 +441,10 @@ impl Application {
                 reload = ui
                     .add_enabled(
                         !busy && self.library.worker.is_some(),
-                        egui::Button::new("Reload"),
+                        egui::Button::new(crate::localization::text("Reload")),
                     )
                     .clicked();
-                if ui.button("Done").clicked() {
+                if ui.button(crate::localization::text("Done")).clicked() {
                     ui.close();
                 }
             });

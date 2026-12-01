@@ -18,15 +18,28 @@ impl Application {
         category: Category,
         colors: TabColors,
     ) -> Option<Command> {
-        let mut action =
-            controls::tab_with_icon(ui, Some(Icon::Back), "Architecture", false, colors)
-                .on_hover_text("Return to Architecture tools and the full Model tab row")
-                .clicked()
-                .then_some(Command::ArchitectureParent);
+        let mut action = controls::tab_with_icon(
+            ui,
+            Some(Icon::Back),
+            crate::localization::text("Architecture"),
+            false,
+            colors,
+        )
+        .on_hover_text(crate::localization::text(
+            "Return to Architecture tools and the full Model tab row",
+        ))
+        .clicked()
+        .then_some(Command::ArchitectureParent);
         for entry in Category::ALL {
             let selected = entry == category;
-            if controls::tab_with_icon(ui, Some(entry.icon()), entry.label(), selected, colors)
-                .clicked()
+            if controls::tab_with_icon(
+                ui,
+                Some(entry.icon()),
+                crate::localization::text(entry.label()),
+                selected,
+                colors,
+            )
+            .clicked()
                 && !selected
             {
                 action = Some(Command::ArchitectureCategory(entry));
@@ -59,12 +72,13 @@ impl Application {
         self.tab = tab;
         self.current_mut().architecture_category = category;
         self.cancel_pending_view_restore();
-        let label = category.map_or("Architecture", Category::label);
-        self.message = if self.current().sketch.model_interaction_active() {
-            format!("{label} tools · the current operation remains open in the Inspector")
+        let label = crate::localization::text(category.map_or("Architecture", Category::label));
+        let template = if self.current().sketch.model_interaction_active() {
+            "{tool} tools · the current operation remains open in the Inspector"
         } else {
-            format!("{label} tools · choose a tool to begin")
+            "{tool} tools · choose a tool to begin"
         };
+        self.message = crate::localization::message(template, &[("tool", label)]);
         Ok(())
     }
     pub(super) fn route_architecture_tool(

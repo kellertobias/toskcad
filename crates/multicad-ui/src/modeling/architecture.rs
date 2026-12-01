@@ -678,16 +678,22 @@ impl ArchitecturePanel {
     }
     fn show_level_dimensions(&mut self, ui: &mut egui::Ui, show_elevation: bool) -> bool {
         let mut changed = show_elevation
-            && self
-                .elevation
-                .show(ui, "Elevation", "Finished floor height above Z = 0");
-        changed |= self
-            .height
-            .show(ui, "Floor-to-floor height", "Up to the next level");
+            && self.elevation.show(
+                ui,
+                crate::localization::text("Elevation"),
+                crate::localization::text("Finished floor height above Z = 0"),
+            );
+        changed |= self.height.show(
+            ui,
+            crate::localization::text("Floor-to-floor height"),
+            crate::localization::text("Up to the next level"),
+        );
         changed |= self.slab_thickness.show(
             ui,
-            "Slab thickness",
-            "Default thickness of floor slabs on this level, below the floor",
+            crate::localization::text("Slab thickness"),
+            crate::localization::text(
+                "Default thickness of floor slabs on this level, below the floor",
+            ),
         );
         changed
     }
@@ -898,7 +904,7 @@ impl ArchitecturePanel {
             _ => self.feature.is_none(),
         };
         if naming && !self.stair_base_draft() {
-            ui.label("Name");
+            ui.label(crate::localization::text("Name"));
             changed |= ui
                 .add(egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()))
                 .changed();
@@ -910,7 +916,9 @@ impl ArchitecturePanel {
                 if let Some(placement) = &mut self.level_placement {
                     changed |= placement.show(ui, document);
                 } else if self.existing.is_some() {
-                    ui.small("Editing a level rebuilds every slab, stair and wall placed on it.");
+                    ui.small(crate::localization::text(
+                        "Editing a level rebuilds every slab, stair and wall placed on it.",
+                    ));
                 }
                 changed |= self.show_level_dimensions(ui, !relative);
             }
@@ -921,7 +929,7 @@ impl ArchitecturePanel {
                 changed |= self.show_stair(ui, document, &levels);
             }
             ArchitectureKind::Envelope => {
-                ui.label("Target Part or Instance");
+                ui.label(crate::localization::text("Target Part or Instance"));
                 let targets: Vec<_> = document
                     .entities()
                     .filter(|e| {
@@ -937,9 +945,9 @@ impl ArchitecturePanel {
                 for (field, (label, help)) in self.clearances.iter_mut().zip(CLEARANCES) {
                     changed |= field.show(ui, label, help);
                 }
-                ui.label("Label");
+                ui.label(crate::localization::text("Label"));
                 changed |= ui.text_edit_singleline(&mut self.label).changed();
-                ui.small("The envelope follows the target's placement and is checked for overlaps with check_clearances.");
+                ui.small(crate::localization::text("The envelope follows the target's placement and is checked for overlaps with check_clearances."));
             }
             ArchitectureKind::Plant => {
                 changed |= self.plant.show(ui, document);
@@ -956,9 +964,12 @@ impl ArchitecturePanel {
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
             if self.picking_level_elevation() {
-                ui.label(error);
+                ui.label(crate::localization::feedback(error));
             } else if !(enabled && self.awaiting_stair_placement()) {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             }
         } else if self.level_placement.is_some()
             && let Ok(ArchitectureCommand::Level {
@@ -970,14 +981,18 @@ impl ArchitecturePanel {
                 ..
             }) = &validation
         {
-            ui.strong(format!(
+            ui.strong(crate::localization::localized_format!(
                 "New elevation · {}",
+                "Neue Höhenlage · {}",
                 crate::architecture_view::elevation_label(*value)
             ));
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

@@ -152,7 +152,7 @@ fn icon_button(
     response.on_hover_text(label)
 }
 pub fn compact_button(ui: &mut egui::Ui, icon: Icon, label: &str) -> egui::Response {
-    icon_button(ui, icon, label, 24.0, false)
+    icon_button(ui, icon, crate::localization::text(label), 24.0, false)
 }
 pub fn labeled_button(ui: &mut egui::Ui, icon: Icon, label: &str) -> egui::Response {
     labeled_button_sized(ui, icon, label, Vec2::ZERO)

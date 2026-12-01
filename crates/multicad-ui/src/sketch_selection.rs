@@ -145,7 +145,9 @@ impl ProfileSelection {
         ui.collapsing(
             format!("Profiles · {} closed areas", profiles.regions.len()),
             |ui| {
-                ui.small("Select areas independently. Shift-click adds or removes an area.");
+                ui.small(crate::localization::text(
+                    "Select areas independently. Shift-click adds or removes an area.",
+                ));
                 if self.invalidated {
                     ui.colored_label(
                         egui::Color32::LIGHT_YELLOW,
@@ -165,9 +167,9 @@ impl ProfileSelection {
                                 region.holes.len()
                             ),
                         )
-                        .on_hover_text(
+                        .on_hover_text(crate::localization::text(
                             "Exact closed profile from current solved curves; holes remain cutouts",
-                        );
+                        ));
                     if response.clicked() {
                         let modifiers = crate::selection_input::click_modifiers(ui, &response);
                         self.choose(intent, modifiers.shift || modifiers.command);
@@ -175,12 +177,17 @@ impl ProfileSelection {
                     }
                 }
                 if profiles.regions.is_empty() {
-                    ui.small("No closed profiles. Close a boundary before making a solid.");
+                    ui.small(crate::localization::text(
+                        "No closed profiles. Close a boundary before making a solid.",
+                    ));
                 }
                 for diagnostic in &profiles.diagnostics {
                     ui.colored_label(egui::Color32::LIGHT_YELLOW, &diagnostic.message);
                 }
-                if !self.selected.is_empty() && ui.small_button("Clear profile selection").clicked()
+                if !self.selected.is_empty()
+                    && ui
+                        .small_button(crate::localization::text("Clear profile selection"))
+                        .clicked()
                 {
                     self.clear();
                     changed = true;

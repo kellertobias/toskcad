@@ -338,17 +338,21 @@ impl MachiningPanel {
             .filter(|l| !l.trim().is_empty())
             .enumerate()
             .map(|(i, line)| {
+                let invalid = || {
+                    crate::localization::localized_format!(
+                        "Hole line {} must be \"u, v\" in millimeters",
+                        "Zeile {} der Bohrungsliste muss „u, v“ in Millimetern angeben.",
+                        i + 1
+                    )
+                };
                 let v: Vec<f64> = line
                     .split(',')
                     .map(|p| p.trim().parse::<f64>())
                     .collect::<Result<_, _>>()
-                    .map_err(|_| format!("Hole line {} must be \"u, v\" in millimeters", i + 1))?;
+                    .map_err(|_| invalid())?;
                 match v.as_slice() {
                     [u, w] => Ok([length(*u), length(*w)]),
-                    _ => Err(format!(
-                        "Hole line {} must be \"u, v\" in millimeters",
-                        i + 1
-                    )),
+                    _ => Err(invalid()),
                 }
             })
             .collect()
@@ -443,21 +447,31 @@ impl MachiningPanel {
         controls::inspector_layout(ui);
         let document = session.document();
         let has_batten = self.has_batten_target(document);
-        ui.strong(self.label());
-        ui.small("Place features in face coordinates (u along the length, v along the width).");
-        ui.checkbox(&mut self.place, "Place on faces in the viewport")
-            .on_hover_text("Click a visible target face to place the feature. Values snap to whole millimeters and to face edges and center lines.");
+        ui.strong(crate::localization::text(self.label()));
+        ui.small(crate::localization::text(
+            "Place features in face coordinates (u along the length, v along the width).",
+        ));
+        ui.checkbox(&mut self.place, crate::localization::text("Place on faces in the viewport"))
+            .on_hover_text(crate::localization::text("Click a visible target face to place the feature. Values snap to whole millimeters and to face edges and center lines."));
         if let Some(note) = &self.pick_note {
-            ui.colored_label(egui::Color32::LIGHT_RED, note);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(note),
+            );
         }
         let mut changed = self.clear_initial_batten_hole(document);
         if self.existing.is_some() {
             changed |= ui
-                .checkbox(&mut self.suppressed, "Suppressed")
-                .on_hover_text("Keep the operation and its cuts but remove no material")
+                .checkbox(
+                    &mut self.suppressed,
+                    crate::localization::text("Suppressed"),
+                )
+                .on_hover_text(crate::localization::text(
+                    "Keep the operation and its cuts but remove no material",
+                ))
                 .changed();
         }
-        ui.label("Name");
+        ui.label(crate::localization::text("Name"));
         changed |= ui
             .add_enabled(
                 self.existing.is_none(),
@@ -473,6 +487,14 @@ impl MachiningPanel {
                 (Kind::ShelfPins, "System 32"),
                 (Kind::Hardware, "Hardware"),
             ] {
+                let language = crate::localization::current();
+                let label = if kind == Kind::Hardware
+                    && language == crate::localization::Language::German
+                {
+                    language.text("Hardware drilling pattern")
+                } else {
+                    language.text(label)
+                };
                 let radio = egui::RadioButton::new(kind == self.kind, label);
                 if ui
                     .add_enabled(!has_batten || kind == Kind::Drill, radio)
@@ -490,19 +512,19 @@ impl MachiningPanel {
         }
         ui.horizontal(|ui| {
             changed |= ui
-                .radio_value(&mut self.side, Side::Top, "Top face")
+                .radio_value(&mut self.side, Side::Top, crate::localization::text("Top face"))
                 .changed();
             changed |= ui
-                .radio_value(&mut self.side, Side::Bottom, "Bottom face")
+                .radio_value(&mut self.side, Side::Bottom, crate::localization::text("Bottom face"))
                 .changed();
             if !has_batten {
                 changed |= ui
-                    .radio_value(&mut self.side, Side::Inside, "Inside")
-                    .on_hover_text("The top or bottom face that looks into the cabinet, chosen per panel: a left and a right side both take their inner face")
+                    .radio_value(&mut self.side, Side::Inside, crate::localization::text("Inside"))
+                    .on_hover_text(crate::localization::text("The top or bottom face that looks into the cabinet, chosen per panel: a left and a right side both take their inner face"))
                     .changed();
             }
             if drilling {
-                changed |= ui.radio_value(&mut self.side, Side::Edge, "Edge").changed();
+                changed |= ui.radio_value(&mut self.side, Side::Edge, crate::localization::text("Edge")).changed();
             }
         });
         if self.side == Side::Edge || self.kind == Kind::Rabbet {
@@ -511,15 +533,21 @@ impl MachiningPanel {
                     EDGES
                         .iter()
                         .find(|(e, _)| *e == self.edge)
-                        .map_or("", |e| e.1),
+                        .map_or("", |e| crate::localization::text(e.1)),
                 )
                 .show_ui(ui, |ui| {
                     for (edge, label) in EDGES {
-                        changed |= ui.selectable_value(&mut self.edge, edge, label).changed();
+                        changed |= ui
+                            .selectable_value(
+                                &mut self.edge,
+                                edge,
+                                crate::localization::text(label),
+                            )
+                            .changed();
                     }
                 });
             if self.side == Side::Edge {
-                ui.small("On an edge, the first coordinate runs along the edge and the second up the thickness.");
+                ui.small(crate::localization::text("On an edge, the first coordinate runs along the edge and the second up the thickness."));
             }
         }
         ui.separator();
@@ -527,33 +555,79 @@ impl MachiningPanel {
             Kind::Groove => {
                 ui.horizontal(|ui| {
                     changed |= ui
-                        .radio_value(&mut self.along, PanelAxis::U, "Along length")
+                        .radio_value(
+                            &mut self.along,
+                            PanelAxis::U,
+                            crate::localization::text("Along length"),
+                        )
                         .changed();
                     changed |= ui
-                        .radio_value(&mut self.along, PanelAxis::V, "Along width")
+                        .radio_value(
+                            &mut self.along,
+                            PanelAxis::V,
+                            crate::localization::text("Along width"),
+                        )
                         .changed();
                 });
-                changed |= self
-                    .offset
-                    .show(ui, "Offset", "From the start edge across the groove");
-                changed |= self.width.show(ui, "Width", "Groove width");
-                changed |= self.depth.show(ui, "Depth", "Blind depth into the face");
+                changed |= self.offset.show(
+                    ui,
+                    crate::localization::text("Offset"),
+                    crate::localization::text("From the start edge across the groove"),
+                );
+                changed |= self.width.show(
+                    ui,
+                    crate::localization::text("Width"),
+                    crate::localization::text("Groove width"),
+                );
+                changed |= self.depth.show(
+                    ui,
+                    crate::localization::text("Depth"),
+                    crate::localization::text("Blind depth into the face"),
+                );
             }
             Kind::Rabbet => {
-                changed |= self
-                    .width
-                    .show(ui, "Width", "Rabbet width in from the edge");
-                changed |= self.depth.show(ui, "Depth", "Blind depth into the face");
+                changed |= self.width.show(
+                    ui,
+                    crate::localization::text("Width"),
+                    crate::localization::text("Rabbet width in from the edge"),
+                );
+                changed |= self.depth.show(
+                    ui,
+                    crate::localization::text("Depth"),
+                    crate::localization::text("Blind depth into the face"),
+                );
             }
             Kind::Pocket => {
-                changed |= self.center[0].show(ui, "Center u", "Pocket center along the length");
-                changed |= self.center[1].show(ui, "Center v", "Pocket center along the width");
-                changed |= self.size[0].show(ui, "Length", "Pocket size along u");
-                changed |= self.size[1].show(ui, "Width", "Pocket size along v");
-                changed |= self.depth.show(ui, "Depth", "Blind depth into the face");
+                changed |= self.center[0].show(
+                    ui,
+                    crate::localization::text("Center u"),
+                    crate::localization::text("Pocket center along the length"),
+                );
+                changed |= self.center[1].show(
+                    ui,
+                    crate::localization::text("Center v"),
+                    crate::localization::text("Pocket center along the width"),
+                );
+                changed |= self.size[0].show(
+                    ui,
+                    crate::localization::text("Length"),
+                    crate::localization::text("Pocket size along u"),
+                );
+                changed |= self.size[1].show(
+                    ui,
+                    crate::localization::text("Width"),
+                    crate::localization::text("Pocket size along v"),
+                );
+                changed |= self.depth.show(
+                    ui,
+                    crate::localization::text("Depth"),
+                    crate::localization::text("Blind depth into the face"),
+                );
             }
             Kind::Drill => {
-                ui.label("Hole centers (u, v in mm, one per line)");
+                ui.label(crate::localization::text(
+                    "Hole centers (u, v in mm, one per line)",
+                ));
                 let edited = ui
                     .add(
                         egui::TextEdit::multiline(&mut self.holes)
@@ -565,10 +639,20 @@ impl MachiningPanel {
                 if edited {
                     self.initial_hole = false;
                 }
-                changed |= self.diameter.show(ui, "Diameter", "Hole diameter");
-                changed |= ui.checkbox(&mut self.through, "Through").changed();
+                changed |= self.diameter.show(
+                    ui,
+                    crate::localization::text("Diameter"),
+                    crate::localization::text("Hole diameter"),
+                );
+                changed |= ui
+                    .checkbox(&mut self.through, crate::localization::text("Through"))
+                    .changed();
                 if !self.through {
-                    changed |= self.depth.show(ui, "Depth", "Blind hole depth");
+                    changed |= self.depth.show(
+                        ui,
+                        crate::localization::text("Depth"),
+                        crate::localization::text("Blind hole depth"),
+                    );
                 }
                 changed |= self.show_selected_hole(ui);
             }
@@ -578,13 +662,16 @@ impl MachiningPanel {
                     .map(|e| (e.id, e.name.clone()))
                     .collect();
                 if patterns.is_empty() {
-                    ui.colored_label(egui::Color32::LIGHT_RED, "No hardware patterns yet; create one with the MCP set_hardware_pattern tool.");
+                    ui.colored_label(egui::Color32::LIGHT_RED, crate::localization::text("No hardware patterns yet; create one with the MCP set_hardware_pattern tool."));
                 }
                 controls::inspector_combo(ui, "machining-pattern")
                     .selected_text(
                         self.pattern
                             .and_then(|p| patterns.iter().find(|(id, _)| *id == p))
-                            .map_or("Choose a pattern".into(), |(_, n)| n.clone()),
+                            .map_or_else(
+                                || crate::localization::text("Choose a pattern").into(),
+                                |(_, n)| n.clone(),
+                            ),
                     )
                     .show_ui(ui, |ui| {
                         for (id, name) in &patterns {
@@ -593,21 +680,32 @@ impl MachiningPanel {
                                 .changed();
                         }
                     });
-                changed |= self.at[0].show(ui, "Position u", "Pattern origin along the length");
-                changed |= self.at[1].show(ui, "Position v", "Pattern origin along the width");
-                changed |= crate::numeric_field::NumericField::new("Quarter turns", "count")
-                    .id(ui.make_persistent_id("machining-quarter-turns"))
-                    .value(ui, &mut self.turns, 0..=3)
-                    .input
-                    .changed();
+                changed |= self.at[0].show(
+                    ui,
+                    crate::localization::text("Position u"),
+                    crate::localization::text("Pattern origin along the length"),
+                );
+                changed |= self.at[1].show(
+                    ui,
+                    crate::localization::text("Position v"),
+                    crate::localization::text("Pattern origin along the width"),
+                );
+                changed |= crate::numeric_field::NumericField::new(
+                    crate::localization::text("Quarter turns"),
+                    "count",
+                )
+                .id(ui.make_persistent_id("machining-quarter-turns"))
+                .value(ui, &mut self.turns, 0..=3)
+                .input
+                .changed();
             }
         }
         ui.separator();
-        ui.strong(if self.kind == Kind::Drill {
+        ui.strong(crate::localization::text(if self.kind == Kind::Drill {
             "Target panels and battens"
         } else {
             "Target panels"
-        });
+        }));
         let panels = model::panels(document)
             .filter_map(|entity| model::read_panel(document, entity.id).ok())
             .filter(|panel| !matches!(panel.source, model::PanelSource::Profile { .. }))
@@ -643,11 +741,17 @@ impl MachiningPanel {
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

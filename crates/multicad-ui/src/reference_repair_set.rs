@@ -522,8 +522,9 @@ impl RepairSetPanel {
         };
         let document = session.document();
         ui.separator();
-        ui.label(format!(
+        ui.label(crate::localization::localized_format!(
             "Staging {} in {}",
+            "{} in {} vormerken",
             name(document, reference),
             name(document, sketch)
         ));
@@ -578,8 +579,13 @@ impl RepairSetPanel {
             }
             let ready = self.draft.source.is_some() && self.draft.selected.is_some();
             if ui
-                .add_enabled(ready, egui::Button::new("Stage replacement"))
-                .on_disabled_hover_text("Choose a source and a current element of the same kind")
+                .add_enabled(
+                    ready,
+                    egui::Button::new(crate::localization::text("Stage replacement")),
+                )
+                .on_disabled_hover_text(crate::localization::text(
+                    "Choose a source and a current element of the same kind",
+                ))
                 .clicked()
                 && let Err(error) = self.stage_rebind(
                     session,
@@ -593,9 +599,9 @@ impl RepairSetPanel {
                 self.message = Some((true, error));
             }
         } else {
-            ui.small(
+            ui.small(crate::localization::text(
                 "Occurrence references are rebound through the reference API; stage removal here.",
-            );
+            ));
         }
         let dependents = dependents(document, sketch, reference);
         let removal = if dependents.constraints.is_empty() && dependents.curves.is_empty() {
@@ -609,14 +615,16 @@ impl RepairSetPanel {
         };
         if ui
             .button(removal)
-            .on_hover_text("Removes the reference geometry and the listed own items that use it")
+            .on_hover_text(crate::localization::text(
+                "Removes the reference geometry and the listed own items that use it",
+            ))
             .clicked()
             && let Err(error) =
                 self.stage_removal(session, resources, sketch, reference, &dependents)
         {
             self.message = Some((true, error));
         }
-        if ui.button("Cancel").clicked() {
+        if ui.button(crate::localization::text("Cancel")).clicked() {
             self.draft = Draft::default();
         }
     }
@@ -638,7 +646,7 @@ impl RepairSetPanel {
             return;
         }
         ui.separator();
-        ui.strong("Staged reference repairs");
+        ui.strong(crate::localization::text("Staged reference repairs"));
         if let Some((error, message)) = &self.message {
             ui.colored_label(
                 if *error {
@@ -667,8 +675,11 @@ impl RepairSetPanel {
             ui.horizontal(|ui| {
                 ui.label(label);
                 if staged.contains(&item.reference) {
-                    ui.small("staged");
-                } else if ui.small_button("Stage…").clicked() {
+                    ui.small(crate::localization::text("staged"));
+                } else if ui
+                    .small_button(crate::localization::text("Stage…"))
+                    .clicked()
+                {
                     self.draft = Draft {
                         sketch: Some(item.sketch),
                         reference: Some(item.reference),
@@ -694,17 +705,29 @@ impl RepairSetPanel {
                     index + 1,
                     Self::row_label(session.document(), step)
                 ));
-                if ui.small_button("Unstage").clicked() {
+                if ui
+                    .small_button(crate::localization::text("Unstage"))
+                    .clicked()
+                {
                     unstage = Some(index);
                 }
             });
             if let Some(row) = rows.as_ref().and_then(|r| r.get(index)) {
                 if !row.old.is_empty() {
-                    ui.small(format!("Was: {} · Now: {}", row.old, row.new));
+                    ui.small(crate::localization::localized_format!(
+                        "Was: {} · Now: {}",
+                        "Vorher: {} · Jetzt: {}",
+                        row.old,
+                        row.new
+                    ));
                 }
-                ui.small(format!("Affects {} entities", row.affected.len()));
+                ui.small(crate::localization::localized_format!(
+                    "Affects {} entities",
+                    "Betrifft {} Elemente",
+                    row.affected.len()
+                ));
                 if let Some(error) = &row.error {
-                    ui.colored_label(Color32::LIGHT_RED, error);
+                    ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
                 }
             }
         }
@@ -725,9 +748,9 @@ impl RepairSetPanel {
         ui.horizontal(|ui| {
             if self.checking() {
                 ui.spinner();
-                ui.small("Checking the complete model…");
+                ui.small(crate::localization::text("Checking the complete model…"));
             } else if ui
-                .add_enabled(!self.steps.is_empty(), egui::Button::new("Check repairs"))
+                .add_enabled(!self.steps.is_empty(), egui::Button::new(crate::localization::text("Check repairs")))
                 .clicked()
                 && let Err(error) = self.request_check(session, resources)
             {
@@ -735,16 +758,16 @@ impl RepairSetPanel {
             }
             let ready = self.can_apply(session, resources);
             if ui
-                .add_enabled(ready, egui::Button::new("Apply all"))
+                .add_enabled(ready, egui::Button::new(crate::localization::text("Apply all")))
                 .on_disabled_hover_text(
-                    "Every row must stage and the complete model must rebuild with all references resolved",
+                    crate::localization::text("Every row must stage and the complete model must rebuild with all references resolved"),
                 )
                 .clicked()
                 && let Err(error) = self.apply(session, resources)
             {
                 self.message = Some((true, error));
             }
-            if ui.button("Discard all").clicked() {
+            if ui.button(crate::localization::text("Discard all")).clicked() {
                 self.discard();
                 self.message = Some((false, "Staged repairs discarded · document unchanged".into()));
             }

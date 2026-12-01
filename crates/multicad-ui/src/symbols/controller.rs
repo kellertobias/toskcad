@@ -754,27 +754,36 @@ impl SymbolController {
             self.error = Some(error);
         }
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if pending {
-            ui.small("Evaluating exact symbol geometry…");
+            ui.small(crate::localization::text(
+                "Evaluating exact symbol geometry…",
+            ));
         }
         let clicks = inspector_actions::row(
             ui,
             Owner::Symbols,
             (!self.auto_preview.automatic()).then(|| {
                 Button::new(
-                    "Preview",
+                    crate::localization::text("Preview"),
                     enabled && current && !pending && self.dirty(),
                     "Rebuild the complete candidate before Apply",
                 )
             }),
             Button::new(
-                "Apply",
+                crate::localization::text("Apply"),
                 enabled && self.can_apply(session, resources),
                 "Commit one native-checked symbol transaction",
             ),
-            Button::new("Cancel", true, "Discard these uncommitted symbol controls"),
+            Button::new(
+                crate::localization::text("Cancel"),
+                true,
+                "Discard these uncommitted symbol controls",
+            ),
         );
         if clicks.cancel {
             self.cancel();

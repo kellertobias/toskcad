@@ -575,7 +575,7 @@ fn inline_editor(
         egui::TextEdit::singleline(&mut inline.text)
             .id(id)
             .desired_width(width)
-            .hint_text("Name"),
+            .hint_text(crate::localization::text("Name")),
     );
     response.widget_info(|| egui::WidgetInfo::text_edit(true, "", &inline.text, "Rename"));
     if std::mem::take(&mut inline.focus) {
@@ -847,14 +847,16 @@ impl ModelTree {
         let response = crate::controls::modal(
             ui.ctx(),
             "model-tree-delete-confirmation",
-            "Delete with dependents",
+            crate::localization::text("Delete with dependents"),
             |ui| {
                 ui.label(&pending.question);
-                ui.small("Undo restores everything this removes.");
+                ui.small(crate::localization::text(
+                    "Undo restores everything this removes.",
+                ));
                 ui.add_space(8.);
                 ui.horizontal(|ui| {
-                    confirm = ui.button("Delete all").clicked();
-                    cancel = ui.button("Cancel").clicked();
+                    confirm = ui.button(crate::localization::text("Delete all")).clicked();
+                    cancel = ui.button(crate::localization::text("Cancel")).clicked();
                 });
             },
         );
@@ -968,22 +970,22 @@ impl ModelTree {
         let mut toggle = None;
         let mut toggle_placements = None;
         ui.horizontal(|ui| {
-            ui.strong("Model");
+            ui.strong(crate::localization::text("Model"));
             if ui
-                .add_enabled(mutations_enabled, egui::Button::new("Create Assembly").small())
-                .on_hover_text("Create an assembly in the active modeling scope; review its parent in the Inspector")
+                .add_enabled(mutations_enabled, egui::Button::new(crate::localization::text("Create Assembly")).small())
+                .on_hover_text(crate::localization::text("Create an assembly in the active modeling scope; review its parent in the Inspector"))
                 .clicked()
             {
                 create = Some((ContainerKind::Component, session.document().hierarchy().active_component));
             }
             let response = ui
                 .add_enabled_ui(mutations_enabled, |ui| {
-                    icons::compact_button(ui, Icon::New, "Create group")
+                    icons::compact_button(ui, Icon::New, crate::localization::text("Create group"))
                 })
                 .inner;
             egui::Popup::menu(&response).show(|ui| {
                 if ui
-                    .add_enabled(mutations_enabled, egui::Button::new("New group"))
+                    .add_enabled(mutations_enabled, egui::Button::new(crate::localization::text("New group")))
                     .clicked()
                 {
                     create = Some((ContainerKind::Group, session.document().hierarchy().active_component));
@@ -992,7 +994,7 @@ impl ModelTree {
             });
         });
         let mut show_sources = self.show_sources;
-        if ui.checkbox(&mut show_sources, "Show sources").on_hover_text("Show underlying placements, datum planes, ungrouped features and private Library content. A part’s features are in its history.").changed() {
+        if ui.checkbox(&mut show_sources, crate::localization::text("Show sources")).on_hover_text(crate::localization::text("Show underlying placements, datum planes, ungrouped features and private Library content. A part’s features are in its history.")).changed() {
             self.set_show_sources(show_sources);
             if let Err(error) = self.ensure_view(session) {
                 return TreeEvents { error: Some(error), ..Default::default() };
@@ -1000,8 +1002,15 @@ impl ModelTree {
         }
         let view = self.view.as_ref().unwrap();
         ui.add(
-            egui::Label::new(egui::RichText::new(format!("Active: {}", view.active)).small())
-                .wrap(),
+            egui::Label::new(
+                egui::RichText::new(crate::localization::localized_format!(
+                    "Active: {}",
+                    "Aktiv: {}",
+                    view.active
+                ))
+                .small(),
+            )
+            .wrap(),
         );
         for warning in &view.diagnostics {
             ui.collapsing("Legacy ownership needs attention", |ui| {
@@ -1151,12 +1160,12 @@ impl ModelTree {
                             response.union(icon).context_menu(|ui| {
                                 if row.kind == NodeKind::Opening {
                                     ui.label(format!("{} · {}", row.presentation.label, row.owner));
-                                    ui.small("Select it to edit, move to another wall or remove it in the Inspector.");
+                                    ui.small(crate::localization::text("Select it to edit, move to another wall or remove it in the Inspector."));
                                     return;
                                 }
                                 if row.history_of.is_some() {
-                                    ui.label("Feature used by part");
-                                    ui.small("Feature history refers to the operation that produced this body.");
+                                    ui.label(crate::localization::text("Feature used by part"));
+                                    ui.small(crate::localization::text("Feature history refers to the operation that produced this body."));
                                     if let Some(delete) = delete_menu(ui, session, row.id, mutations_enabled && row.available, None) {
                                         action = Some(delete);
                                     }
@@ -1164,7 +1173,7 @@ impl ModelTree {
                                 }
                                 ui.add_enabled_ui(mutations_enabled && row.available, |ui| {
                                     if matches!(row.kind, NodeKind::Root | NodeKind::Component)
-                                        && ui.button("Activate modeling scope").clicked() {
+                                        && ui.button(crate::localization::text("Activate modeling scope")).clicked() {
                                         action = Some(Action::SetActive { component: if row.kind == NodeKind::Root { None } else { Some(row.id) } });
                                         ui.close();
                                     }
@@ -1176,18 +1185,18 @@ impl ModelTree {
                                             }
                                         }
                                     }
-                                    if inline_renamable(row.kind) && ui.button("Rename").clicked() {
+                                    if inline_renamable(row.kind) && ui.button(crate::localization::text("Rename")).clicked() {
                                         inline_start = Some(row.id);
                                         ui.close();
                                     }
-                                    if row.kind == NodeKind::Sketch && options.allow_open_sketch && ui.button("Edit sketch").on_hover_text("Open this sketch for editing; double-clicking it does the same").clicked() {
+                                    if row.kind == NodeKind::Sketch && options.allow_open_sketch && ui.button(crate::localization::text("Edit sketch")).on_hover_text(crate::localization::text("Open this sketch for editing; double-clicking it does the same")).clicked() {
                                         events.open_sketch = Some(row.id);
                                         ui.close();
                                     }
                                     let legacy = row.kind == NodeKind::Component
                                         && matches!(&session.document().get(row.id).unwrap().data, EntityData::Assembly { instances } if !instances.is_empty());
-                                    if legacy && ui.button("Normalize legacy membership")
-                                        .on_hover_text("Preserve IDs and order; shared legacy instances must be moved explicitly first").clicked() {
+                                    if legacy && ui.button(crate::localization::text("Normalize legacy membership"))
+                                        .on_hover_text(crate::localization::text("Preserve IDs and order; shared legacy instances must be moved explicitly first")).clicked() {
                                         action = Some(Action::NormalizeLegacy { component: row.id });
                                         ui.close();
                                     }
@@ -1363,22 +1372,22 @@ impl ModelTree {
                 match tool {
                     Tool::Create { kind, name, parent, .. } => {
                         ui.strong(match kind { ContainerKind::Component => "Create Assembly", ContainerKind::Group => "New group" });
-                        ui.label("Name");
-                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY)).on_hover_text("Name for the new model container");
+                        ui.label(crate::localization::text("Name"));
+                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY)).on_hover_text(crate::localization::text("Name for the new model container"));
                         parent_choice(ui, "create-parent", parent, &view.destinations);
                     }
                     Tool::Rename { name, .. } => {
-                        ui.strong("Rename container");
-                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY)).on_hover_text("New component or group name; identity and references remain stable");
+                        ui.strong(crate::localization::text("Rename container"));
+                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY)).on_hover_text(crate::localization::text("New component or group name; identity and references remain stable"));
                     }
                 }
                 if !current {
-                    ui.colored_label(Color32::LIGHT_RED, "The document changed. Cancel and reopen this tool to review the current state.");
+                    ui.colored_label(Color32::LIGHT_RED, crate::localization::text("The document changed. Cancel and reopen this tool to review the current state."));
                 }
                 use crate::inspector_actions::{self,Button,Owner};
                 let clicked=inspector_actions::row(ui,Owner::Tree,None,
-                    Button::new("Apply",current,"Commit one undoable hierarchy transaction"),
-                    Button::new("Cancel",true,"Discard this source-neutral form"));
+                    Button::new(crate::localization::text("Apply"),current,"Commit one undoable hierarchy transaction"),
+                    Button::new(crate::localization::text("Cancel"),true,"Discard this source-neutral form"));
                 apply=clicked.apply;cancel=clicked.cancel;
             });
             if cancel {
@@ -1434,19 +1443,24 @@ impl ModelTree {
                 if let Ok(index) = Index::new(session.document()) {
                     match index.owning_component(id) {
                         Ok(owner) => {
-                            ui.label(format!(
+                            ui.label(crate::localization::localized_format!(
                                 "Owning component: {}",
+                                "Zugehörige Komponente: {}",
                                 container_path(session.document(), &index, owner)
                             ));
                         }
                         Err(error) => {
-                            ui.colored_label(Color32::LIGHT_YELLOW, error.to_string());
+                            ui.colored_label(
+                                Color32::LIGHT_YELLOW,
+                                crate::localization::feedback(error.to_string()),
+                            );
                         }
                     }
                     if let Some(EntityData::Instance { component, .. }) =
                         entity.map(|entity| &entity.data)
                     {
-                        ui.label(format!(
+                        ui.label(crate::localization::localized_format!(
+                            "Definition: {}",
                             "Definition: {}",
                             session
                                 .document()
@@ -1460,23 +1474,33 @@ impl ModelTree {
                     entity.map(|entity| &entity.data)
                 {
                     if let Some(material) = material.and_then(|id| session.document().get(id)) {
-                        ui.label(format!("Material: {}", material.name));
+                        ui.label(crate::localization::localized_format!(
+                            "Material: {}",
+                            "Material: {}",
+                            material.name
+                        ));
                     }
                     if !tags.is_empty() {
-                        ui.label(format!(
+                        ui.label(crate::localization::localized_format!(
+                            "Tags: {}",
                             "Tags: {}",
                             tags.iter().cloned().collect::<Vec<_>>().join(", ")
                         ));
                     }
                 }
                 if let Some(body) = &history_body {
-                    ui.label(format!("Feature used by part: {body}"));
-                    ui.small(
+                    ui.label(crate::localization::localized_format!(
+                        "Feature used by part: {body}",
+                        "Vom Bauteil verwendete Funktion: {body}"
+                    ));
+                    ui.small(crate::localization::text(
                         "This entry opens the saved feature that created or modified the part.",
-                    );
+                    ));
                     if ui
-                        .button("Show source entry")
-                        .on_hover_text("Reveal this feature under its actual owning container")
+                        .button(crate::localization::text("Show source entry"))
+                        .on_hover_text(crate::localization::text(
+                            "Reveal this feature under its actual owning container",
+                        ))
                         .clicked()
                     {
                         self.locate_source(session.document(), id);
@@ -1485,8 +1509,10 @@ impl ModelTree {
                 ui.add_enabled_ui(enabled, |ui| {
                     if matches!(node_kind, NodeKind::Root | NodeKind::Component)
                         && ui
-                            .button("Activate modeling scope")
-                            .on_hover_text("Use this component for new model geometry")
+                            .button(crate::localization::text("Activate modeling scope"))
+                            .on_hover_text(crate::localization::text(
+                                "Use this component for new model geometry",
+                            ))
                             .clicked()
                     {
                         action = Some(Action::SetActive {
@@ -1494,7 +1520,7 @@ impl ModelTree {
                         });
                     }
                     if inline_renamable(node_kind) {
-                        rename = ui.button("Rename…").clicked();
+                        rename = ui.button(crate::localization::text("Rename…")).clicked();
                     }
                 });
             })
@@ -1683,7 +1709,10 @@ fn delete_menu(
         Ok(plan) if !plan.dependents.is_empty() => Some(plan.question()),
         _ => None,
     };
-    let mut button = ui.add_enabled(availability.is_ok(), egui::Button::new("Delete"));
+    let mut button = ui.add_enabled(
+        availability.is_ok(),
+        egui::Button::new(crate::localization::text("Delete")),
+    );
     if let Some(hint) = hint {
         button = button.on_hover_text(hint);
     }
@@ -1696,7 +1725,7 @@ fn delete_menu(
         });
     }
     if let Err(reason) = availability {
-        ui.small(reason);
+        ui.small(crate::localization::feedback(reason));
     }
     None
 }
@@ -1789,7 +1818,7 @@ fn parent_choice(
     parent: &mut Option<EntityId>,
     destinations: &[Destination],
 ) {
-    ui.label("Parent container");
+    ui.label(crate::localization::text("Parent container"));
     let current = destinations
         .iter()
         .find(|entry| entry.id == *parent)

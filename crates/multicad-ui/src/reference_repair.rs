@@ -276,7 +276,7 @@ impl RepairPanel {
             return;
         }
         ui.separator();
-        ui.strong("Geometry references");
+        ui.strong(crate::localization::text("Geometry references"));
         if let Some((error, message)) = &self.message {
             ui.colored_label(
                 if *error {
@@ -325,17 +325,21 @@ impl RepairPanel {
             return;
         };
         ui.separator();
-        ui.label(format!(
+        ui.label(crate::localization::localized_format!(
             "Used by: {}",
+            "Verwendet von: {}",
             name(session.document(), diagnostic.address.owner)
         ));
-        ui.label(format!(
+        ui.label(crate::localization::localized_format!(
             "Original source: {}",
+            "Ursprüngliche Quelle: {}",
             name(session.document(), diagnostic.source)
         ));
-        ui.small(format!(
+        ui.small(crate::localization::localized_format!(
             "Role: {} · {:?}",
-            diagnostic.role, diagnostic.intent.kind
+            "Rolle: {} · {:?}",
+            diagnostic.role,
+            diagnostic.intent.kind
         ));
         ui.collapsing(
             format!("Affected objects · {}", diagnostic.affected.len()),
@@ -371,7 +375,9 @@ impl RepairPanel {
                 }
             })
             .response
-            .on_hover_text("Choose a current source with named replacement geometry");
+            .on_hover_text(crate::localization::text(
+                "Choose a current source with named replacement geometry",
+            ));
         if source != self.source
             && let Some(source) = source
         {
@@ -379,8 +385,10 @@ impl RepairPanel {
         }
         let snapshot = self.source.and_then(|id| evaluation.snapshots().get(&id));
         if let Some(snapshot) = snapshot {
-            ui.label("Replacement candidates");
-            ui.small("Choose the geometry this reference should use.");
+            ui.label(crate::localization::text("Replacement candidates"));
+            ui.small(crate::localization::text(
+                "Choose the geometry this reference should use.",
+            ));
             let mut candidates: Vec<_> = snapshot
                 .elements
                 .iter()
@@ -392,7 +400,7 @@ impl RepairPanel {
                     let element=candidates[index];
                     let label=candidate_label(element);
                     if ui.add(egui::Button::selectable(self.selected==Some(element.key),label).truncate())
-                        .on_hover_text("Inspect this candidate; source stays unchanged until a prepared repair is accepted").clicked() {
+                        .on_hover_text(crate::localization::text("Inspect this candidate; source stays unchanged until a prepared repair is accepted")).clicked() {
                         self.choose_candidate(evaluation,element.key);
                     }
                 }
@@ -401,8 +409,8 @@ impl RepairPanel {
                 .selected
                 .and_then(|key| snapshot.elements.iter().find(|e| e.key == key))
             {
-                ui.checkbox(&mut self.inspecting,"Inspect replacement geometry")
-                    .on_hover_text("Temporarily show the current replacement source; the last valid model remains retained");
+                ui.checkbox(&mut self.inspecting,crate::localization::text("Inspect replacement geometry"))
+                    .on_hover_text(crate::localization::text("Temporarily show the current replacement source; the last valid model remains retained"));
                 ui.collapsing("Candidate provenance", |ui| {
                     for origin in &candidate.origins {
                         ui.small(format!(
@@ -412,7 +420,7 @@ impl RepairPanel {
                         ));
                     }
                     if !candidate.boundary.is_empty() {
-                        ui.label("Adjacent source boundaries");
+                        ui.label(crate::localization::text("Adjacent source boundaries"));
                         for origin in &candidate.boundary {
                             ui.small(format!(
                                 "{} · {}",
@@ -427,7 +435,7 @@ impl RepairPanel {
                     egui::ComboBox::from_id_salt("repair-anchor")
                         .selected_text(anchor.as_ref().map(|o|friendly_role(&o.role)).unwrap_or_else(||"Choose planar frame…".into()))
                         .show_ui(ui,|ui|{for frame in &candidate.frames {ui.selectable_value(&mut anchor,Some(frame.origin.clone()),format!("{} · {}",name(session.document(),frame.origin.source),friendly_role(&frame.origin.role)));}})
-                        .response.on_hover_text("Choose the semantic planar frame; authored offsets and rotation are preserved");
+                        .response.on_hover_text(crate::localization::text("Choose the semantic planar frame; authored offsets and rotation are preserved"));
                     if anchor != self.anchor {
                         self.anchor = anchor;
                         self.preview = None;
@@ -435,18 +443,19 @@ impl RepairPanel {
                 }
             }
         } else {
-            ui.small("No current topology for this source; choose a named replacement source.");
+            ui.small(crate::localization::text(
+                "No current topology for this source; choose a named replacement source.",
+            ));
         }
         if let Some(error) = &self.selection_error {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         if let Some(preview) = &self.preview {
             ui.colored_label(
                 Color32::LIGHT_BLUE,
                 "Replacement prepared · source is unchanged",
             );
-            ui.small(format!(
-                "{} affected objects · accepting creates one undoable transaction",
+            ui.small(crate::localization::localized_format!("{} affected objects · accepting creates one undoable transaction", "{} betroffene Objekte · Die Bestätigung erzeugt einen rückgängig machbaren Vorgang",
                 preview.affected.len()
             ));
         }
@@ -455,17 +464,17 @@ impl RepairPanel {
             ui,
             Owner::Repair,
             self.preview.is_none().then_some(Button::new(
-                "Preview replacement",
+                crate::localization::text("Preview replacement"),
                 self.selected.is_some() && self.selection_error.is_none(),
                 "Validate provenance and attachment without modifying source",
             )),
             Button::new(
-                "Accept replacement",
+                crate::localization::text("Accept replacement"),
                 self.preview.is_some(),
                 "Commit this explicit replacement through the shared transactional API",
             ),
             Button::new(
-                "Cancel repair",
+                crate::localization::text("Cancel repair"),
                 true,
                 "Discard the repair draft and return to the retained model",
             ),

@@ -413,7 +413,7 @@ impl ParameterEditor {
     ) {
         self.sync_preview(session);
         ui.horizontal(|ui| {
-            ui.heading("Parameters");
+            ui.heading(crate::localization::text("Parameters"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let width = ui.available_width().min(240.);
                 let response = ui
@@ -429,9 +429,11 @@ impl ParameterEditor {
                                 top: 3,
                                 bottom: 3,
                             })
-                            .hint_text("Search parameters…"),
+                            .hint_text(crate::localization::text("Search parameters…")),
                     )
-                    .on_hover_text("Search by parameter name or description");
+                    .on_hover_text(crate::localization::text(
+                        "Search by parameter name or description",
+                    ));
                 let center = response.rect.left_center() + Vec2::new(13., -1.);
                 let stroke = egui::Stroke::new(1.4, ui.visuals().weak_text_color());
                 ui.painter().circle_stroke(center, 4., stroke);
@@ -441,7 +443,7 @@ impl ParameterEditor {
                 );
             });
         });
-        ui.label("Enter a value or a formula such as =600 - $height. Comparisons return 1 or 0 (ratio). Complete a row to add another.");
+        ui.label(crate::localization::text("Enter a value or a formula such as =600 - $height. Comparisons return 1 or 0 (ratio). Complete a row to add another."));
         if let Some(error) = &self.error {
             ui.colored_label(Color32::LIGHT_RED, self.error_text(error));
         }
@@ -627,13 +629,21 @@ impl ParameterEditor {
                                 });
                                 egui::Popup::menu(&handle).show(|ui| {
                                     if ui
-                                        .add_enabled(index > 0, egui::Button::new("Move up"))
+                                        .add_enabled(
+                                            index > 0,
+                                            egui::Button::new(crate::localization::text("Move up")),
+                                        )
                                         .clicked()
                                     {
                                         movement = Some((row.id, index - 1));
                                     }
                                     if ui
-                                        .add_enabled(can_move_down, egui::Button::new("Move down"))
+                                        .add_enabled(
+                                            can_move_down,
+                                            egui::Button::new(crate::localization::text(
+                                                "Move down",
+                                            )),
+                                        )
                                         .clicked()
                                     {
                                         movement = Some((row.id, index + 2));
@@ -641,7 +651,9 @@ impl ParameterEditor {
                                 });
                                 handle
                                     .on_hover_cursor(egui::CursorIcon::Grab)
-                                    .on_hover_text("Drag to reorder. Click for move options.");
+                                    .on_hover_text(crate::localization::text(
+                                        "Drag to reorder. Click for move options.",
+                                    ));
                             }
                             1 => {
                                 changed |= ui
@@ -650,7 +662,7 @@ impl ParameterEditor {
                                         egui::TextEdit::singleline(&mut row.name)
                                             .min_size(cell.size())
                                             .vertical_align(egui::Align::Center)
-                                            .hint_text("name")
+                                            .hint_text(crate::localization::text("name"))
                                             .frame(crate::theme::input_frame()),
                                     )
                                     .on_hover_text(cell_help(column - 1))
@@ -663,7 +675,7 @@ impl ParameterEditor {
                                         egui::TextEdit::singleline(&mut row.description)
                                             .min_size(cell.size())
                                             .vertical_align(egui::Align::Center)
-                                            .hint_text("Description")
+                                            .hint_text(crate::localization::text("Description"))
                                             .frame(crate::theme::input_frame()),
                                     )
                                     .on_hover_text(cell_help(column - 1))
@@ -677,7 +689,9 @@ impl ParameterEditor {
                                             .min_size(cell.size())
                                             .vertical_align(egui::Align::Center)
                                             .font(egui::TextStyle::Monospace)
-                                            .hint_text("Value or expression")
+                                            .hint_text(crate::localization::text(
+                                                "Value or expression",
+                                            ))
                                             .frame(crate::theme::input_frame()),
                                     )
                                     .on_hover_text(cell_help(column - 1))

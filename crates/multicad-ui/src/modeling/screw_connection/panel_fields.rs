@@ -3,7 +3,7 @@ use super::*;
 impl ScrewConnectionPanel {
     pub(super) fn show_axis(&mut self, ui: &mut egui::Ui, document: &Document, changed: &mut bool) {
         ui.separator();
-        ui.strong("Receiving face and axis");
+        ui.strong(crate::localization::text("Receiving face and axis"));
         let selected = self.choices.get(self.choice);
         controls::inspector_combo(ui, (self.connection, "receiver-choice"))
             .selected_text(selected.map_or_else(
@@ -40,7 +40,11 @@ impl ScrewConnectionPanel {
                 });
                 *changed = true;
             }
-            if self.pick.is_some() && ui.button("Cancel face pick").clicked() {
+            if self.pick.is_some()
+                && ui
+                    .button(crate::localization::text("Cancel face pick"))
+                    .clicked()
+            {
                 self.pick = None;
                 *changed = true;
             }
@@ -60,8 +64,9 @@ impl ScrewConnectionPanel {
         }
         let direct_wood = self.is_direct_wood();
         if let Some(axis) = &mut self.axis {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Entry face selected · {}",
+                "Eintrittsfläche ausgewählt · {}",
                 part_name(document, axis.source.receiver.body)
             ));
             let mut adjustments = |ui: &mut egui::Ui| {
@@ -86,7 +91,10 @@ impl ScrewConnectionPanel {
                     &mut axis.source.roll,
                 );
                 *changed |= ui
-                    .checkbox(&mut axis.source.reverse, "Reverse connection direction")
+                    .checkbox(
+                        &mut axis.source.reverse,
+                        crate::localization::text("Reverse connection direction"),
+                    )
                     .changed();
             };
             if direct_wood {
@@ -99,19 +107,29 @@ impl ScrewConnectionPanel {
 
     pub(super) fn show_grip(&mut self, ui: &mut egui::Ui, document: &Document, changed: &mut bool) {
         ui.separator();
-        ui.strong("Clamped stack grip");
-        ui.small("Grip covers the clamped clearance stack only. Exclude the tapped or wood receiver; use 0 when hardware mounts directly into that receiver.");
+        ui.strong(crate::localization::text("Clamped stack grip"));
+        ui.small(crate::localization::text("Grip covers the clamped clearance stack only. Exclude the tapped or wood receiver; use 0 when hardware mounts directly into that receiver."));
         if let Some(end) = &self.parameters.end_reference {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Far face selected · {}",
+                "Gegenüberliegende Fläche ausgewählt · {}",
                 part_name(document, end.receiver.body)
             ));
             if let Some(review) = &self.review {
-                ui.label(format!("Native Preview grip: {:.3} mm", review.grip_mm));
+                ui.label(crate::localization::localized_format!(
+                    "Native Preview grip: {:.3} mm",
+                    "Klemmlänge laut nativer Vorschau: {:.3} mm",
+                    review.grip_mm
+                ));
             } else {
-                ui.small("Preview derives grip from the current native entry and far faces.");
+                ui.small(crate::localization::text(
+                    "Preview derives grip from the current native entry and far faces.",
+                ));
             }
-            if ui.button("Use explicit grip").clicked() {
+            if ui
+                .button(crate::localization::text("Use explicit grip"))
+                .clicked()
+            {
                 self.use_explicit_grip();
                 *changed = true;
             }
@@ -154,7 +172,7 @@ impl ScrewConnectionPanel {
             });
             *changed = true;
         }
-        ui.small("Choose an included receiving occurrence above, then pick its far face. Captured grip follows source dimensions; explicit grip retains your typed value or expression.");
+        ui.small(crate::localization::text("Choose an included receiving occurrence above, then pick its far face. Captured grip follows source dimensions; explicit grip retains your typed value or expression."));
     }
 
     pub(super) fn show_hardware(
@@ -171,9 +189,9 @@ impl ScrewConnectionPanel {
             "Hardware stack"
         });
         if !direct_wood {
-            ui.small(
+            ui.small(crate::localization::text(
                 "Stations follow each role. Up and Down reorder washers within the same role.",
-            );
+            ));
         }
         let mut action = None;
         let roles = self
@@ -187,18 +205,21 @@ impl ScrewConnectionPanel {
                 ui.group(|ui| {
                     ui.strong(format!("{} · {}", index + 1, role_name(hardware.role)));
                     if self.focus == Some(ConnectionPanelFocus::Hardware(hardware.role_id)) {
-                        ui.small("Selected in preview");
+                        ui.small(crate::localization::text("Selected in preview"));
                     }
                     if !direct_wood {
                         ui.horizontal_wrapped(|ui| {
-                            if ui.button("Choose from Library").clicked() {
+                            if ui
+                                .button(crate::localization::text("Choose from Library"))
+                                .clicked()
+                            {
                                 self.library.begin(hardware.role_id);
                                 *changed = true;
                             }
                             if ui
                                 .add_enabled(
                                     roles[..index].contains(&hardware.role),
-                                    egui::Button::new("Up"),
+                                    egui::Button::new(crate::localization::text("Up")),
                                 )
                                 .clicked()
                             {
@@ -207,13 +228,13 @@ impl ScrewConnectionPanel {
                             if ui
                                 .add_enabled(
                                     roles[index + 1..].contains(&hardware.role),
-                                    egui::Button::new("Down"),
+                                    egui::Button::new(crate::localization::text("Down")),
                                 )
                                 .clicked()
                             {
                                 action = Some((index, 1));
                             }
-                            if ui.button("Remove").clicked() {
+                            if ui.button(crate::localization::text("Remove")).clicked() {
                                 action = Some((index, 2));
                             }
                             if ui
@@ -222,7 +243,9 @@ impl ScrewConnectionPanel {
                                         hardware.source,
                                         ScrewConnectionHardwareSource::Library { .. }
                                     ),
-                                    egui::Button::new("Use custom engineering geometry"),
+                                    egui::Button::new(crate::localization::text(
+                                        "Use custom engineering geometry",
+                                    )),
                                 )
                                 .clicked()
                             {
@@ -232,7 +255,9 @@ impl ScrewConnectionPanel {
                     }
                     match &mut hardware.source {
                         ScrewConnectionHardwareSource::Generated { part } => {
-                            ui.small("Custom parametric hardware; no stock or fit certification");
+                            ui.small(crate::localization::text(
+                                "Custom parametric hardware; no stock or fit certification",
+                            ));
                             show_custom(
                                 &mut self.fields,
                                 ui,
@@ -246,7 +271,11 @@ impl ScrewConnectionPanel {
                             placement,
                         } => {
                             ui.label(&definition.name);
-                            ui.small(format!("Pinned revision {}", definition.revision));
+                            ui.small(crate::localization::localized_format!(
+                                "Pinned revision {}",
+                                "Fest eingebettete Revision {}",
+                                definition.revision
+                            ));
                             if let std::collections::btree_map::Entry::Vacant(entry) =
                                 self.overrides.entry(hardware.role_id)
                             {
@@ -338,7 +367,11 @@ impl ScrewConnectionPanel {
                             && self.role_available(role)
                             && (role != ScrewConnectionHardwareRole::Nut
                                 || !self.hardware.iter().any(|hardware| hardware.role == role)),
-                        egui::Button::new(format!("Add {}", role_name(role))),
+                        egui::Button::new(crate::localization::localized_format!(
+                            "Add {}",
+                            "{} hinzufügen",
+                            role_name(role)
+                        )),
                     )
                     .clicked()
                 {
@@ -358,7 +391,11 @@ impl ScrewConnectionPanel {
                         self.role_available(role)
                             && (self.hardware.iter().any(|hardware| hardware.role == role)
                                 || self.hardware.len() < 64),
-                        egui::Button::new(format!("Choose {}", role_name(role))),
+                        egui::Button::new(crate::localization::localized_format!(
+                            "Choose {}",
+                            "{} wählen",
+                            role_name(role)
+                        )),
                     )
                     .clicked()
                 {
@@ -375,7 +412,7 @@ impl ScrewConnectionPanel {
                 | ScrewConnectionMode::WoodInsert
                 | ScrewConnectionMode::HangerBolt
         ) {
-            ui.small("Purchased usable thread and installation spans must be explicit. Unknown point or proprietary thread geometry is not recovered from an envelope.");
+            ui.small(crate::localization::text("Purchased usable thread and installation spans must be explicit. Unknown point or proprietary thread geometry is not recovered from an envelope."));
         }
     }
 
@@ -449,14 +486,14 @@ impl ScrewConnectionPanel {
         changed: &mut bool,
     ) {
         ui.separator();
-        ui.strong("Receiving cuts");
+        ui.strong(crate::localization::text("Receiving cuts"));
         let direct_wood = self.is_direct_wood();
         if direct_wood {
-            ui.small("One blind pilot and an optional counterbore. Clamped clearance cuts require a separate operation.");
+            ui.small(crate::localization::text("One blind pilot and an optional counterbore. Clamped clearance cuts require a separate operation."));
         } else if ui
             .add_enabled(
                 self.axis.is_some() && !self.choices.is_empty() && self.receivers.len() < 16,
-                egui::Button::new("Pick additional receiver face"),
+                egui::Button::new(crate::localization::text("Pick additional receiver face")),
             )
             .clicked()
             && let Some(choice) = self.choices.get(self.choice)
@@ -493,22 +530,33 @@ impl ScrewConnectionPanel {
                         ui.strong(format!("{} · {name}", index + 1));
                     }
                     if self.focus == Some(ConnectionPanelFocus::Receiver(receiver.feature)) {
-                        ui.small("Selected in preview");
+                        ui.small(crate::localization::text("Selected in preview"));
                     }
-                    ui.small("Uses the selected receiving geometry");
-                    if ui.button("Remove receiver").clicked() {
+                    ui.small(crate::localization::text(
+                        "Uses the selected receiving geometry",
+                    ));
+                    if ui
+                        .button(crate::localization::text("Remove receiver"))
+                        .clicked()
+                    {
                         remove = Some(index);
                     }
                     if receiver.source.entry_reference.is_some() {
-                        ui.small("Receiving entry face selected");
+                        ui.small(crate::localization::text("Receiving entry face selected"));
                         if let Some(station) = self.entry_review.get(&receiver.feature) {
-                            ui.label(format!("Native Preview entry: {station:.3} mm along axis"));
+                            ui.label(crate::localization::localized_format!(
+                                "Native Preview entry: {station:.3} mm along axis",
+                                "Eintritt laut nativer Vorschau: {station:.3} mm entlang der Achse"
+                            ));
                         } else {
-                            ui.small(
+                            ui.small(crate::localization::text(
                                 "Preview resolves the entry from the current receiving geometry.",
-                            );
+                            ));
                         }
-                        if ui.button("Use explicit cut station").clicked() {
+                        if ui
+                            .button(crate::localization::text("Use explicit cut station"))
+                            .clicked()
+                        {
                             receiver.source.entry_reference = None;
                             *changed = true;
                         }
@@ -525,7 +573,10 @@ impl ScrewConnectionPanel {
                         matches!(receiver.source.cut, ConnectionReceiverCut::Tapped { .. });
                     if !direct_wood
                         && ui
-                            .checkbox(&mut tapped, "Modeled tapped receiver")
+                            .checkbox(
+                                &mut tapped,
+                                crate::localization::text("Modeled tapped receiver"),
+                            )
                             .changed()
                     {
                         receiver.source.cut = if tapped {
@@ -552,7 +603,9 @@ impl ScrewConnectionPanel {
                     if !direct_wood
                         && matches!(receiver.source.cut, ConnectionReceiverCut::Round { .. })
                     {
-                        ui.small("Choose the diameter for each receiving part.");
+                        ui.small(crate::localization::text(
+                            "Choose the diameter for each receiving part.",
+                        ));
                         ui.horizontal_wrapped(|ui| {
                             for (label, diameter) in [
                                 ("Metric clearance 3.4", 3.4),
@@ -593,7 +646,9 @@ impl ScrewConnectionPanel {
                         ConnectionReceiverExtent::Blind { .. }
                     );
                     if (!direct_wood || !blind)
-                        && ui.checkbox(&mut blind, "Blind receiving cut").changed()
+                        && ui
+                            .checkbox(&mut blind, crate::localization::text("Blind receiving cut"))
+                            .changed()
                     {
                         receiver.source.extent = if blind {
                             ConnectionReceiverExtent::Blind {
@@ -659,7 +714,11 @@ impl ScrewConnectionPanel {
                                 .enumerate()
                                 .filter(|(value, _)| !direct_wood || *value != 2)
                             {
-                                ui.selectable_value(&mut seat, value, label);
+                                ui.selectable_value(
+                                    &mut seat,
+                                    value,
+                                    crate::localization::text(label),
+                                );
                             }
                         });
                     if previous != seat {
@@ -751,31 +810,48 @@ fn show_thread(
         .show_ui(ui, |ui| {
             let mut changed = false;
             changed |= ui
-                .selectable_value(&mut thread.hand, ThreadHand::Right, "Right hand")
+                .selectable_value(
+                    &mut thread.hand,
+                    ThreadHand::Right,
+                    crate::localization::text("Right hand"),
+                )
                 .changed();
             changed |= ui
-                .selectable_value(&mut thread.hand, ThreadHand::Left, "Left hand")
+                .selectable_value(
+                    &mut thread.hand,
+                    ThreadHand::Left,
+                    crate::localization::text("Left hand"),
+                )
                 .changed();
             changed
         })
         .inner
         .unwrap_or(false);
-    ui.small(format!("Retained fit: {}", thread.fit.label()));
+    ui.small(crate::localization::localized_format!(
+        "Retained fit: {}",
+        "Beibehaltene Passung: {}",
+        thread.fit.label()
+    ));
     if matches!(
         thread.metric_fit_engagement,
         Some(MetricFitEngagement::NormalGroupAssumed {})
     ) {
-        ui.small("Metric fit uses an explicitly assumed normal engagement group; actual mating engagement is checked separately.");
+        ui.small(crate::localization::text("Metric fit uses an explicitly assumed normal engagement group; actual mating engagement is checked separately."));
     }
     if thread.representation_parameter.is_some() {
-        ui.small("Thread representation follows the selected source parameter.");
+        ui.small(crate::localization::text(
+            "Thread representation follows the selected source parameter.",
+        ));
     } else {
-        ui.small(format!(
+        ui.small(crate::localization::localized_format!(
             "Thread representation: {}",
+            "Gewindedarstellung: {}",
             thread.representation.label()
         ));
     }
-    ui.small("Native Preview validates the complete pairing and its usable spans.");
+    ui.small(crate::localization::text(
+        "Native Preview validates the complete pairing and its usable spans.",
+    ));
 }
 fn show_custom(
     fields: &mut fields::Fields,
@@ -883,10 +959,10 @@ fn show_custom(
                 ("diameter", "Nominal stock diameter", "mm"),
                 &mut parameters.nominal_diameter,
             );
-            ui.small("Simplified stock envelope. Manufacturer point and wood helix remain unknown; hardware manufacturing is unavailable.");
+            ui.small(crate::localization::text("Simplified stock envelope. Manufacturer point and wood helix remain unknown; hardware manufacturing is unavailable."));
         }
         MechanicalPartParameters::CustomConnection { parameters } => {
-            ui.small("Custom engineering geometry. No manufacturer thread, point, installation or strength certification.");
+            ui.small(crate::localization::text("Custom engineering geometry. No manufacturer thread, point, installation or strength certification."));
             match parameters.as_mut() {
                 CustomConnectionHardwareParameters::WoodScrew {
                     wood_thread,
@@ -895,7 +971,7 @@ fn show_custom(
                     head,
                     ..
                 } => {
-                    ui.strong("Explicit custom wood thread");
+                    ui.strong(crate::localization::text("Explicit custom wood thread"));
                     show_thread_named(fields, ui, document, owner, wood_thread, false);
                     fields.dimension(
                         ui,
@@ -919,11 +995,11 @@ fn show_custom(
                     ..
                 } => {
                     ui.push_id("insert-outer", |ui| {
-                        ui.strong("Custom outside thread");
+                        ui.strong(crate::localization::text("Custom outside thread"));
                         show_thread_named(fields, ui, document, owner, outer_thread, true);
                     });
                     ui.push_id("insert-inner", |ui| {
-                        ui.strong("Inside metric receiving thread");
+                        ui.strong(crate::localization::text("Inside metric receiving thread"));
                         show_thread(fields, ui, document, owner, inner_thread);
                     });
                 }
@@ -935,7 +1011,7 @@ fn show_custom(
                     ..
                 } => {
                     ui.push_id("hanger-wood", |ui| {
-                        ui.strong("Custom wood end");
+                        ui.strong(crate::localization::text("Custom wood end"));
                         show_thread_named(fields, ui, document, owner, wood_thread, true);
                     });
                     fields.dimension(
@@ -953,7 +1029,7 @@ fn show_custom(
                         plain_diameter,
                     );
                     ui.push_id("hanger-metric", |ui| {
-                        ui.strong("Metric nut end");
+                        ui.strong(crate::localization::text("Metric nut end"));
                         show_thread(fields, ui, document, owner, metric_thread);
                     });
                 }
@@ -1012,7 +1088,7 @@ fn show_head(
             );
         }
         _ => {
-            ui.small("Retained head profile; use its sourced Library inputs to alter its physical shape.");
+            ui.small(crate::localization::text("Retained head profile; use its sourced Library inputs to alter its physical shape."));
         }
     }
 }

@@ -398,7 +398,7 @@ impl LibraryThumbnails {
             Ok(worker) => worker,
             Err(error) => {
                 preview_placeholder(ui, rect, "Preview unavailable");
-                response.on_hover_text(error.as_str());
+                response.on_hover_text(crate::localization::feedback(error.as_str()));
                 return;
             }
         };
@@ -431,7 +431,7 @@ impl LibraryThumbnails {
             }
             Some(Err(error)) => {
                 preview_placeholder(ui, rect, "Preview unavailable");
-                response.on_hover_text(error);
+                response.on_hover_text(crate::localization::feedback(error));
             }
             None => {
                 if !worker.pending.contains(&key) {
@@ -583,7 +583,7 @@ impl PreviewTextures {
                 };
                 preview_placeholder(ui, rect, text);
                 if let Some(Err(error)) = other {
-                    response.on_hover_text(error);
+                    response.on_hover_text(crate::localization::feedback(error));
                 }
             }
         }

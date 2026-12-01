@@ -485,7 +485,7 @@ fn family_row(ui: &mut egui::Ui, shape: &mut ProfileShape, family: ProfileShape)
         }
         ui.vertical(|ui| {
             changed |= ui
-                .selectable_value(shape, family, label)
+                .selectable_value(shape, family, crate::localization::text(label))
                 .on_hover_text(hint)
                 .changed();
             ui.label(egui::RichText::new(hint).small().weak());
@@ -498,7 +498,7 @@ fn family_row(ui: &mut egui::Ui, shape: &mut ProfileShape, family: ProfileShape)
 /// pictured families. Returns whether the family changed.
 pub(crate) fn type_picker(ui: &mut egui::Ui, spec: &StockKind, shape: &mut ProfileShape) -> bool {
     let before = *shape;
-    ui.label("Section type");
+    ui.label(crate::localization::text("Section type"));
     ui.horizontal(|ui| {
         let current = match section(spec) {
             Some(section) if section.custom.is_some() || *shape != ProfileShape::Sketch => {
@@ -547,7 +547,7 @@ pub(crate) fn size_picker(ui: &mut egui::Ui, spec: &mut StockKind) -> bool {
         |series: SectionSeries| format!("{} ({})", series.plain_name(), series.code());
     let width = (ui.available_width() - 8.).clamp(80., 260.);
     let mut picked: Option<Option<&'static TableSize>> = None;
-    let series_label = ui.label("Series");
+    let series_label = ui.label(crate::localization::text("Series"));
     egui::ComboBox::from_id_salt("profile-standard-series")
         .selected_text(current.map_or("Custom size".into(), |row| series_text(row.series)))
         .width(width)
@@ -555,8 +555,10 @@ pub(crate) fn size_picker(ui: &mut egui::Ui, spec: &mut StockKind) -> bool {
         .show_ui(ui, |ui| {
             ui.set_min_width(240.);
             if ui
-                .selectable_label(current.is_none(), "Custom size")
-                .on_hover_text("Enter your own dimensions; corners stay sharp")
+                .selectable_label(current.is_none(), crate::localization::text("Custom size"))
+                .on_hover_text(crate::localization::text(
+                    "Enter your own dimensions; corners stay sharp",
+                ))
                 .clicked()
             {
                 picked = Some(None);
@@ -567,7 +569,9 @@ pub(crate) fn size_picker(ui: &mut egui::Ui, spec: &mut StockKind) -> bool {
                         current.is_some_and(|row| row.series == series),
                         series_text(series),
                     )
-                    .on_hover_text("Standard EN 10365 sizes with their root radii")
+                    .on_hover_text(crate::localization::text(
+                        "Standard EN 10365 sizes with their root radii",
+                    ))
                     .clicked()
                 {
                     // The size of the series nearest the current depth.
@@ -582,7 +586,7 @@ pub(crate) fn size_picker(ui: &mut egui::Ui, spec: &mut StockKind) -> bool {
         .response
         .labelled_by(series_label.id);
     if let Some(row) = current {
-        let size_label = ui.label("Size");
+        let size_label = ui.label(crate::localization::text("Size"));
         egui::ComboBox::from_id_salt("profile-standard-size")
             .selected_text(row.designation)
             .width(width)

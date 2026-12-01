@@ -292,36 +292,46 @@ impl ScalePanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong("Scale");
-        ui.small("Release the handle to stage. Press Enter to apply or Escape to cancel.");
-        ui.small(format!("{} selected object(s)", self.selected.len()));
-        ui.small("Part edits affect linked Instances. An Instance selection scales only its own geometry.");
+        ui.strong(crate::localization::text("Scale"));
+        ui.small(crate::localization::text(
+            "Release the handle to stage. Press Enter to apply or Escape to cancel.",
+        ));
+        ui.small(crate::localization::localized_format!(
+            "{} selected object(s)",
+            "Gewählte Objekte: {}",
+            self.selected.len()
+        ));
+        ui.small(crate::localization::text("Part edits affect linked Instances. An Instance selection scales only its own geometry."));
         let mut changed = false;
         if self.alternate.is_some() {
-            changed|=ui.checkbox(&mut self.create_copy,"Create copy").on_hover_text("Keep originals and create independent scale identities; Option / Alt temporarily copies; Shift changes targets").changed();
+            changed|=ui.checkbox(&mut self.create_copy,crate::localization::text("Create copy")).on_hover_text(crate::localization::text("Keep originals and create independent scale identities; Option / Alt temporarily copies; Shift changes targets")).changed();
             if self.copy_modifier {
-                ui.small("Option / Alt: copying this gesture");
+                ui.small(crate::localization::text(
+                    "Option / Alt: copying this gesture",
+                ));
             }
         }
         ui.separator();
-        ui.strong("Factors");
+        ui.strong(crate::localization::text("Factors"));
         for (field, label) in self.factors.iter_mut().zip(["X", "Y", "Z"]) {
             changed|=field.show(ui,label,"Positive ratio or =$parameter; zero, negative and nonfinite factors are unsupported");
         }
-        ui.strong("Pivot · world coordinates");
+        ui.strong(crate::localization::text("Pivot · world coordinates"));
         let label = if self.picking_origin {
             "Cancel Origin"
         } else {
             "Place Origin"
         };
         if ui.add_enabled(enabled && !self.selected.is_empty(), egui::Button::new(label))
-            .on_hover_text("Snap the scale origin to a visible vertex, a straight edge midpoint or the world origin.")
+            .on_hover_text(crate::localization::text("Snap the scale origin to a visible vertex, a straight edge midpoint or the world origin."))
             .clicked()
         {
             self.toggle_origin_pick();
         }
         if self.picking_origin {
-            ui.small("Click a highlighted snap point in the viewport.");
+            ui.small(crate::localization::text(
+                "Click a highlighted snap point in the viewport.",
+            ));
         }
         for (field, label) in self.pivot.iter_mut().zip(["Pivot X", "Pivot Y", "Pivot Z"]) {
             changed |= field.show(
@@ -330,10 +340,11 @@ impl ScalePanel {
                 "Shared explicit world pivot; initial value is the selected native bounds center",
             );
         }
-        ui.small("Drag the center for all axes, a square for one axis, or a planar handle for two axes. Hold Shift to step by the Scale setting.");
+        ui.small(crate::localization::text("Drag the center for all axes, a square for one axis, or a planar handle for two axes. Hold Shift to step by the Scale setting."));
         for (i, axis) in self.axes.iter().enumerate() {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "{} direction: {:.3}, {:.3}, {:.3}",
+                "Richtung {}: {:.3}, {:.3}, {:.3}",
                 ["X", "Y", "Z"][i],
                 axis[0],
                 axis[1],
@@ -342,7 +353,10 @@ impl ScalePanel {
         }
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if !self.picking_origin {
             form::preview_status(ui, self.stamp, preview);

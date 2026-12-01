@@ -292,7 +292,7 @@ impl BooleanPanel {
             Operation::Cut => "Removes the bodies to cut away from the body to cut. Choose them in the viewer, the browser or the lists below.",
             _ => "Merges the chosen bodies into one. Choose them in the viewer, the browser or the list below; the first in the order keeps its name.",
         });
-        ui.label("Operation");
+        ui.label(crate::localization::text("Operation"));
         let mut changed = false;
         let before = self.operation;
         controls::inspector_combo(ui, "boolean-operation")
@@ -307,8 +307,10 @@ impl BooleanPanel {
                         )
                         .changed();
                 }
-                ui.add_enabled(false, egui::Button::new("Split"))
-                    .on_disabled_hover_text("Split is not available in this build.");
+                ui.add_enabled(false, egui::Button::new(crate::localization::text("Split")))
+                    .on_disabled_hover_text(crate::localization::text(
+                        "Split is not available in this build.",
+                    ));
             });
         if self.operation != before && self.symmetric() {
             // Join and Intersect have one list; keep every chosen body.
@@ -318,14 +320,17 @@ impl BooleanPanel {
         ui.add(
             egui::TextEdit::singleline(&mut self.filter)
                 .desired_width(ui.available_width())
-                .hint_text("Filter bodies"),
+                .hint_text(crate::localization::text("Filter bodies")),
         )
-        .on_hover_text("Filter the lists without changing the chosen bodies");
+        .on_hover_text(crate::localization::text(
+            "Filter the lists without changing the chosen bodies",
+        ));
         ui.separator();
         let mut edited = false;
         if self.symmetric() {
-            ui.strong(format!(
+            ui.strong(crate::localization::localized_format!(
                 "Bodies to {} · {}",
+                "Vorgang: {} · Anzahl der Körper: {}",
                 self.verb(),
                 self.targets.len()
             ));
@@ -343,7 +348,11 @@ impl BooleanPanel {
             }
             changed |= self.show_order(ui);
         } else {
-            ui.strong(format!("Body to cut · {}", self.targets.len()));
+            ui.strong(crate::localization::localized_format!(
+                "Body to cut · {}",
+                "Zielkörper für den Schnitt · {}",
+                self.targets.len()
+            ));
             edited |= Self::body_list(
                 ui,
                 "boolean-targets",
@@ -352,7 +361,11 @@ impl BooleanPanel {
                 &mut self.targets,
                 &mut self.tools,
             );
-            ui.strong(format!("Bodies to cut away · {}", self.tools.len()));
+            ui.strong(crate::localization::localized_format!(
+                "Bodies to cut away · {}",
+                "Werkzeugkörper zum Abziehen · {}",
+                self.tools.len()
+            ));
             edited |= Self::body_list(
                 ui,
                 "boolean-tools",
@@ -362,8 +375,8 @@ impl BooleanPanel {
                 &mut self.targets,
             );
             changed |= ui
-                .checkbox(&mut self.keep_tools, "Keep the bodies cut away")
-                .on_hover_text("Keep each body cut away as its own body. Otherwise it is consumed by the cut; its history remains in the document.")
+                .checkbox(&mut self.keep_tools, crate::localization::text("Keep the bodies cut away"))
+                .on_hover_text(crate::localization::text("Keep each body cut away as its own body. Otherwise it is consumed by the cut; its history remains in the document."))
                 .changed();
         }
         if edited {
@@ -376,9 +389,15 @@ impl BooleanPanel {
         if let Some(hint) = self.hint() {
             ui.label(hint);
         } else if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         } else if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         } else {
             form::preview_status(ui, self.stamp, preview);
         }
@@ -392,7 +411,7 @@ impl BooleanPanel {
         if ordered.len() < 2 {
             return false;
         }
-        ui.small("Order");
+        ui.small(crate::localization::text("Order"));
         let mut raise = None;
         for (index, id) in ordered.iter().enumerate() {
             let label = self
@@ -404,10 +423,12 @@ impl BooleanPanel {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(format!("{}. {label}", index + 1));
                     if index == 0 {
-                        ui.small("keeps its name");
+                        ui.small(crate::localization::text("keeps its name"));
                     } else if ui
-                        .small_button("Move up")
-                        .on_hover_text("Move this body up; the first body keeps its name")
+                        .small_button(crate::localization::text("Move up"))
+                        .on_hover_text(crate::localization::text(
+                            "Move this body up; the first body keeps its name",
+                        ))
                         .clicked()
                     {
                         raise = Some(index);

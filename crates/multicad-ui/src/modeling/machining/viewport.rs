@@ -179,9 +179,11 @@ impl MachiningPanel {
         let size = hit.frame.size;
         let off = (0..2).any(|k| at[k] - half[k] < -1e-6 || at[k] + half[k] > size[k] + 1e-6);
         off.then(|| {
-            format!(
+            crate::localization::localized_format!(
                 "Outside the {:.0} × {:.0} mm face here; move inward",
-                size[0], size[1]
+                "Außerhalb der Fläche ({:.0} × {:.0} mm) · weiter nach innen bewegen",
+                size[0],
+                size[1]
             )
         })
     }
@@ -197,7 +199,9 @@ impl MachiningPanel {
     /// The selected hole's coordinates, editable in the Inspector.
     pub(super) fn show_selected_hole(&mut self, ui: &mut egui::Ui) -> bool {
         let Some(i) = self.selected_hole else {
-            ui.small("Click a face to add a hole. Click an existing hole to select and move it.");
+            ui.small(crate::localization::text(
+                "Click a face to add a hole. Click an existing hole to select and move it.",
+            ));
             return false;
         };
         let mut holes = self.hole_points();
@@ -206,7 +210,11 @@ impl MachiningPanel {
             return false;
         };
         let mut changed = false;
-        ui.label(format!("Hole {} (the next face click moves it)", i + 1));
+        ui.label(crate::localization::localized_format!(
+            "Hole {} (the next face click moves it)",
+            "Bohrung {} (der nächste Klick auf die Fläche verschiebt sie)",
+            i + 1
+        ));
         ui.horizontal(|ui| {
             ui.label("u");
             changed |= ui
@@ -219,8 +227,13 @@ impl MachiningPanel {
         });
         let mut remove = false;
         ui.horizontal(|ui| {
-            remove = ui.small_button("Delete hole").clicked();
-            if ui.small_button("Add holes").clicked() {
+            remove = ui
+                .small_button(crate::localization::text("Delete hole"))
+                .clicked();
+            if ui
+                .small_button(crate::localization::text("Add holes"))
+                .clicked()
+            {
                 self.selected_hole = None;
             }
         });
@@ -308,13 +321,15 @@ impl MachiningPanel {
         distance: impl Fn(&model::MachiningFaceFrame, [f64; 2]) -> f32,
     ) -> bool {
         self.pick_note = None;
-        let name = document
-            .get(hit.part)
-            .map_or("This Part".into(), |e| e.name.clone());
+        let name = document.get(hit.part).map_or_else(
+            || crate::localization::text("This Part").into(),
+            |e| e.name.clone(),
+        );
         if !self.targets.contains(&hit.part) {
             if self.existing.is_some() {
-                self.pick_note = Some(format!(
-                    "{name} is not a target of this operation; its target Parts are fixed"
+                self.pick_note = Some(crate::localization::localized_format!(
+                    "{name} is not a target of this operation; its target Parts are fixed",
+                    "{name} ist kein Ziel dieser Bearbeitung. Die Zielbauteile sind festgelegt."
                 ));
                 return false;
             }
@@ -331,9 +346,10 @@ impl MachiningPanel {
                 self.edge = edge;
             }
             (_, MachiningFace::Edge { .. }) => {
-                self.pick_note = Some(format!(
+                self.pick_note = Some(crate::localization::localized_format!(
                     "{} are cut into a top, bottom or inside face; click the face of {name}",
-                    self.kind_noun()
+                    "{} werden in die Ober-, Unter- oder Innenseite geschnitten. Eine Fläche von {name} anklicken.",
+                    crate::localization::text(self.kind_noun())
                 ));
                 return true;
             }
@@ -436,34 +452,55 @@ impl MachiningPanel {
     /// Inspector controls of the System 32 shelf-pin rows.
     pub(super) fn show_shelf_pins(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = false;
-        ui.small("Rows of blind shelf-pin holes on each target's face, every pitch along the row. Opposite sides targeted together get the same rows, so a shelf sits level on matching pins.");
+        ui.small(crate::localization::text("Rows of blind shelf-pin holes on each target's face, every pitch along the row. Opposite sides targeted together get the same rows, so a shelf sits level on matching pins."));
         ui.horizontal(|ui| {
             changed |= ui
-                .radio_value(&mut self.pin_along, PanelAxis::V, "Rows along width (v)")
+                .radio_value(
+                    &mut self.pin_along,
+                    PanelAxis::V,
+                    crate::localization::text("Rows along width (v)"),
+                )
                 .changed();
             changed |= ui
-                .radio_value(&mut self.pin_along, PanelAxis::U, "Rows along length (u)")
+                .radio_value(
+                    &mut self.pin_along,
+                    PanelAxis::U,
+                    crate::localization::text("Rows along length (u)"),
+                )
                 .changed();
         });
         let mut remove = None;
         for (i, (from, offset)) in self.pin_rows.iter_mut().enumerate() {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut self.active_row, i, format!("Row {}", i + 1))
-                    .on_hover_text("A face click in the viewport moves this row");
+                ui.radio_value(
+                    &mut self.active_row,
+                    i,
+                    crate::localization::localized_format!("Row {}", "Reihe {}", i + 1),
+                )
+                .on_hover_text(crate::localization::text(
+                    "A face click in the viewport moves this row",
+                ));
                 changed |= ui
-                    .selectable_value(from, RowEdge::Start, "from start")
+                    .selectable_value(
+                        from,
+                        RowEdge::Start,
+                        crate::localization::text("from start"),
+                    )
                     .changed();
                 changed |= ui
-                    .selectable_value(from, RowEdge::End, "from end")
+                    .selectable_value(from, RowEdge::End, crate::localization::text("from end"))
                     .changed();
-                if ui.small_button("Remove").clicked() {
+                if ui
+                    .small_button(crate::localization::text("Remove"))
+                    .clicked()
+                {
                     remove = Some(i);
                 }
             });
             changed |= offset.show(
                 ui,
-                "Row offset",
-                "Distance from the chosen edge across the rows",
+                crate::localization::text("Row offset"),
+                crate::localization::text("Distance from the chosen edge across the rows"),
             );
         }
         if let Some(i) = remove.filter(|_| self.pin_rows.len() > 1) {
@@ -471,13 +508,15 @@ impl MachiningPanel {
             self.active_row = self.active_row.min(self.pin_rows.len() - 1);
             changed = true;
         }
-        if self.pin_rows.len() < model::MAX_PIN_ROWS && ui.button("Add row").clicked() {
+        if self.pin_rows.len() < model::MAX_PIN_ROWS
+            && ui.button(crate::localization::text("Add row")).clicked()
+        {
             self.pin_rows
                 .push((RowEdge::Start, field(super::SYSTEM32_ROW_OFFSET_MM)));
             changed = true;
         }
         ui.horizontal(|ui| {
-            ui.label("Pitch");
+            ui.label(crate::localization::text("Pitch"));
             if ui
                 .button(format!("System 32 ({} mm)", model::SYSTEM32_PITCH_MM))
                 .clicked()
@@ -486,21 +525,26 @@ impl MachiningPanel {
                 changed = true;
             }
         });
-        changed |= self
-            .pitch
-            .show(ui, "Pitch", "Distance between hole centers along a row");
+        changed |= self.pitch.show(
+            ui,
+            crate::localization::text("Pitch"),
+            crate::localization::text("Distance between hole centers along a row"),
+        );
         changed |= self.pin_start.show(
             ui,
-            "Start",
-            "First hole center from the start edge along the row",
+            crate::localization::text("Start"),
+            crate::localization::text("First hole center from the start edge along the row"),
         );
         changed |= self.pin_end.show(
             ui,
-            "End limit",
-            "No hole center closer than this to the end edge",
+            crate::localization::text("End limit"),
+            crate::localization::text("No hole center closer than this to the end edge"),
         );
         let mut fixed = self.pin_count.is_some();
-        if ui.checkbox(&mut fixed, "Fixed hole count").changed() {
+        if ui
+            .checkbox(&mut fixed, crate::localization::text("Fixed hole count"))
+            .changed()
+        {
             self.pin_count = fixed.then_some(self.pin_count.unwrap_or(10));
             changed = true;
         }
@@ -509,14 +553,23 @@ impl MachiningPanel {
                 .add(egui::DragValue::new(count).range(1..=model::MAX_HOLES as u32))
                 .changed();
         }
-        changed |= self.diameter.show(ui, "Diameter", "Hole diameter");
-        changed |= self.depth.show(ui, "Depth", "Blind hole depth");
+        changed |= self.diameter.show(
+            ui,
+            crate::localization::text("Diameter"),
+            crate::localization::text("Hole diameter"),
+        );
+        changed |= self.depth.show(
+            ui,
+            crate::localization::text("Depth"),
+            crate::localization::text("Blind hole depth"),
+        );
         if let Ok(parameters) = multicad_core::parameters::evaluate(document) {
             for (part, r) in self.resolved(document, &parameters) {
                 let name = document.get(part).map_or(String::new(), |e| e.name.clone());
                 if let Ok(r) = r {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "{name}: {} holes on the {}",
+                        "{name}: Bohrungen: {} · Fläche: {}",
                         r.holes.len(),
                         panel_face::face_label(r.face)
                     ));
@@ -538,8 +591,9 @@ impl MachiningPanel {
                     .and_then(|c| model::shelf_support_offsets(document, &parameters, *c).ok())
             }) && !levels.is_empty()
             {
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
                     "Applied shelf support levels (interior bottom to shelf underside): {}",
+                    "Übernommene Bodenträgerhöhen (vom Innenboden bis zur Fachbodenunterseite): {}",
                     levels
                         .iter()
                         .take(12)

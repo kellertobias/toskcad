@@ -100,8 +100,7 @@ impl SketchEditor {
                 self.operations
                     .set_extension_contacts(&request, contacts)
                     .map(|()| {
-                        self.message = format!(
-                            "{count} exact extension contacts · choose a contact, then Preview"
+                        self.message = crate::localization::localized_format!("{count} exact extension contacts · choose a contact, then Preview", "{count} exakte Verlängerungskontakte · Einen Kontakt wählen und dann die Vorschau erstellen"
                         );
                         self.operation_error = None;
                     })
@@ -350,7 +349,7 @@ impl SketchEditor {
     }
     pub(super) fn show_operation_report(&self, ui: &mut egui::Ui) {
         if self.trim_worker.pending() {
-            ui.small("Checking exact curve geometry…");
+            ui.small(crate::localization::text("Checking exact curve geometry…"));
         }
         if let Some(report) = self
             .operation_report
@@ -365,18 +364,23 @@ impl SketchEditor {
                 Action::Extend { from_mm, to_mm, .. }
                 | Action::ExtendArc { from_mm, to_mm, .. } => ("Extend", *from_mm, *to_mm),
             };
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "{verb}: ({:.3}, {:.3}) → ({:.3}, {:.3}) mm.",
-                from[0], from[1], to[0], to[1]
+                "{verb}: ({:.3}, {:.3}) → ({:.3}, {:.3}) mm.",
+                from[0],
+                from[1],
+                to[0],
+                to[1]
             ));
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Curve identities: {} removed, {} created; {} constraints preserved.",
+                "Kurvenkennungen: {} entfernt, {} erstellt · {} Zwangsbedingungen erhalten.",
                 report.removed_curves.len(),
                 report.created_curves.len(),
                 report.preserved_constraints.len()
             ));
             if !report.removed_curves.is_empty() {
-                ui.small("References to removed curves require explicit repair. Unchanged source geometry remains linked.");
+                ui.small(crate::localization::text("References to removed curves require explicit repair. Unchanged source geometry remains linked."));
             }
         }
     }

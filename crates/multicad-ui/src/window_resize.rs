@@ -65,7 +65,9 @@ fn region(
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Resize window")
                 });
-                response.on_hover_text("Resize window from the edges or corners")
+                response.on_hover_text(crate::localization::text(
+                    "Resize window from the edges or corners",
+                ))
             } else {
                 response
             }

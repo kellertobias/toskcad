@@ -210,7 +210,11 @@ impl PlantPanel {
             )
             .show_ui(ui, |ui| {
                 changed |= ui
-                    .selectable_value(&mut self.existing, None, "New plant")
+                    .selectable_value(
+                        &mut self.existing,
+                        None,
+                        crate::localization::text("New plant"),
+                    )
                     .changed();
                 for (id, name) in instances {
                     changed |= ui
@@ -229,7 +233,7 @@ impl PlantPanel {
             }
         }
         ui.horizontal(|ui| {
-            ui.label("Plant");
+            ui.label(crate::localization::text("Plant"));
             for (kind, label) in [(PlantKind::Tree, "Tree"), (PlantKind::Shrub, "Shrub")] {
                 if ui
                     .add_enabled(
@@ -250,7 +254,7 @@ impl PlantPanel {
                 }
             }
         });
-        ui.label("Name");
+        ui.label(crate::localization::text("Name"));
         changed |= ui.text_edit_singleline(&mut self.name).changed();
         for (label, value) in [
             ("Height", &mut self.height),
@@ -262,7 +266,7 @@ impl PlantPanel {
                 .input
                 .changed();
         }
-        ui.label("Size describes");
+        ui.label(crate::localization::text("Size describes"));
         ui.horizontal_wrapped(|ui| {
             changed |= ui
                 .selectable_value(
@@ -272,10 +276,14 @@ impl PlantPanel {
                 )
                 .changed();
             changed |= ui
-                .selectable_value(&mut self.size_basis, SizeBasis::Current, "Current")
+                .selectable_value(
+                    &mut self.size_basis,
+                    SizeBasis::Current,
+                    crate::localization::text("Current"),
+                )
                 .changed();
         });
-        ui.small("Generic envelope. Spread is the outer canopy footprint; no species or growth prediction.");
+        ui.small(crate::localization::text("Generic envelope. Spread is the outer canopy footprint; no species or growth prediction."));
         for (label, value) in ["Position X", "Position Y", "Elevation Z"]
             .into_iter()
             .zip(&mut self.position)
@@ -290,16 +298,20 @@ impl PlantPanel {
                 self.placed = true;
             }
         }
-        changed |= crate::numeric_field::NumericField::new("Rotation", "deg")
-            .id(ui.make_persistent_id("plant-rotation"))
-            .value(
-                ui,
-                &mut self.rotation_deg,
-                f64::NEG_INFINITY..=f64::INFINITY,
-            )
-            .input
-            .changed();
-        if ui.selectable_label(self.placing, "Place in view").clicked() {
+        changed |=
+            crate::numeric_field::NumericField::new(crate::localization::text("Rotation"), "deg")
+                .id(ui.make_persistent_id("plant-rotation"))
+                .value(
+                    ui,
+                    &mut self.rotation_deg,
+                    f64::NEG_INFINITY..=f64::INFINITY,
+                )
+                .input
+                .changed();
+        if ui
+            .selectable_label(self.placing, crate::localization::text("Place in view"))
+            .clicked()
+        {
             self.placing = !self.placing;
             changed = true;
         }
@@ -309,9 +321,12 @@ impl PlantPanel {
             "Use Place in view to reposition graphically."
         });
         changed |= ui
-            .checkbox(&mut self.plan_visible, "Show footprint in planting plans")
+            .checkbox(
+                &mut self.plan_visible,
+                crate::localization::text("Show footprint in planting plans"),
+            )
             .changed();
-        ui.label("Optional plan label");
+        ui.label(crate::localization::text("Optional plan label"));
         changed |= ui.text_edit_singleline(&mut self.label).changed();
         changed
     }

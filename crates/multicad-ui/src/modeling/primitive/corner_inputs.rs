@@ -95,10 +95,13 @@ impl CornerInputs {
                     .show(ui, |ui| {
                         ui.set_width(width);
                         ui.horizontal(|ui| {
-                            ui.strong("Dimensions");
+                            ui.strong(crate::localization::text("Dimensions"));
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| done = ui.small_button("Done").clicked(),
+                                |ui| {
+                                    done =
+                                        ui.small_button(crate::localization::text("Done")).clicked()
+                                },
                             );
                         });
                         let mut valid = true;
@@ -115,7 +118,9 @@ impl CornerInputs {
                                             egui::TextEdit::singleline(&mut field.value.text)
                                                 .id(field_id)
                                                 .desired_width(ui.available_width())
-                                                .hint_text("Length or =$parameter")
+                                                .hint_text(crate::localization::text(
+                                                    "Length or =$parameter",
+                                                ))
                                                 .lock_focus(true)
                                                 .return_key(None),
                                         )

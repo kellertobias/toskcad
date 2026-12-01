@@ -146,20 +146,24 @@ impl GuideFields {
                 (GuideView::Section, "Section"),
                 (GuideView::Elevation, "Elevation"),
             ] {
-                changed |= ui.radio_value(&mut self.view, view, label).changed();
+                changed |= ui
+                    .radio_value(&mut self.view, view, crate::localization::text(label))
+                    .changed();
             }
         });
         match self.view {
             GuideView::Plan => {
                 changed |= self.cut_height.show(
                     ui,
-                    "Cut height",
-                    "Height of the horizontal cut above each level's floor",
+                    crate::localization::text("Cut height"),
+                    crate::localization::text(
+                        "Height of the horizontal cut above each level's floor",
+                    ),
                 );
                 changed |= self.view_depth.show(
                     ui,
-                    "View depth",
-                    "How far below the cut uncut geometry is drawn",
+                    crate::localization::text("View depth"),
+                    crate::localization::text("How far below the cut uncut geometry is drawn"),
                 );
             }
             GuideView::Section => {
@@ -174,23 +178,30 @@ impl GuideFields {
                             .changed();
                     }
                 }
-                ui.small("The view looks across the line toward its left side; the cut is limited to the line.");
+                ui.small(crate::localization::text("The view looks across the line toward its left side; the cut is limited to the line."));
                 changed |= ui
-                    .checkbox(&mut self.limit_depth, "Limit the depth behind the cut")
+                    .checkbox(
+                        &mut self.limit_depth,
+                        crate::localization::text("Limit the depth behind the cut"),
+                    )
                     .changed();
                 if self.limit_depth {
-                    changed |= self.depth.show(ui, "Depth", "Shown behind the cut plane");
+                    changed |= self.depth.show(
+                        ui,
+                        crate::localization::text("Depth"),
+                        crate::localization::text("Shown behind the cut plane"),
+                    );
                 }
             }
             GuideView::Elevation => {
                 ui.horizontal(|ui| {
-                    ui.label("Looking toward °");
+                    ui.label(crate::localization::text("Looking toward °"));
                     changed |= ui
                         .add(egui::DragValue::new(&mut self.direction_deg).range(-360.0..=360.0))
                         .changed();
                 })
                 .response
-                .on_hover_text("0 looks toward +X, 90 toward +Y");
+                .on_hover_text(crate::localization::text("0 looks toward +X, 90 toward +Y"));
             }
         }
         ui.label(match self.view {
@@ -208,7 +219,7 @@ impl GuideFields {
                 }
             }
         }
-        ui.label("Shown Parts and Instances");
+        ui.label(crate::localization::text("Shown Parts and Instances"));
         egui::ScrollArea::vertical()
             .id_salt("guide-sources")
             .max_height(140.)
@@ -225,18 +236,23 @@ impl GuideFields {
                     }
                 }
             });
-        changed |= crate::numeric_field::NumericField::new("Scale 1 :", "count")
-            .id(ui.make_persistent_id("guide-scale"))
-            .value(ui, &mut self.scale, 1..=10000)
-            .input
-            .changed();
+        changed |= crate::numeric_field::NumericField::new(
+            crate::localization::text("Scale 1 :"),
+            "count",
+        )
+        .id(ui.make_persistent_id("guide-scale"))
+        .value(ui, &mut self.scale, 1..=10000)
+        .input
+        .changed();
         changed |= ui
             .checkbox(
                 &mut self.generate,
                 "Generate or update the drawing pages on Apply",
             )
             .changed();
-        ui.small("Generated views stay linked: level and guide edits move their cut.");
+        ui.small(crate::localization::text(
+            "Generated views stay linked: level and guide edits move their cut.",
+        ));
         changed
     }
 }

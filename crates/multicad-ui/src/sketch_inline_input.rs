@@ -593,10 +593,10 @@ impl SketchEditor {
                                 "Fix this sketch coordinate in millimeters; Enter places the point."
                             };
                             response.on_hover_text(tip);
-                            ui.label("mm");
+                            ui.label(crate::localization::text("mm"));
                         });
                         if let Some(error) = &error {
-                            ui.colored_label(Color32::LIGHT_RED, error);
+                            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
                         }
                     });
                 });

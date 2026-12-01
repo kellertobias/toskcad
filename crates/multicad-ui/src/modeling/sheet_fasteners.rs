@@ -235,7 +235,7 @@ impl FastenerPanel {
             format!("Existing patterns ({})", self.existing.len()),
             |ui| {
                 if self.existing.is_empty() {
-                    ui.label("No attached patterns");
+                    ui.label(crate::localization::text("No attached patterns"));
                 }
                 for pattern in &self.existing {
                     ui.label(pattern_label(pattern));
@@ -243,16 +243,20 @@ impl FastenerPanel {
             },
         );
         ui.separator();
-        ui.label("Add metric socket-head screws");
-        ui.small("Mounting points use the selected face's local coordinates. Preview checks that the new hardware fits the sheet.");
+        ui.label(crate::localization::text("Add metric socket-head screws"));
+        ui.small(crate::localization::text("Mounting points use the selected face's local coordinates. Preview checks that the new hardware fits the sheet."));
         let mut changed = false;
         ui.horizontal(|ui| {
-            ui.label("Mounting face");
+            ui.label(crate::localization::text("Mounting face"));
             egui::ComboBox::from_id_salt("sheet-fastener-face")
                 .selected_text(face_label(self.face))
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut self.face, CutoutFace::Base, "Base sheet")
+                        .selectable_value(
+                            &mut self.face,
+                            CutoutFace::Base,
+                            crate::localization::text("Base sheet"),
+                        )
                         .changed();
                     for (index, edge) in self.flanges.iter().enumerate() {
                         let face = CutoutFace::Flange {
@@ -269,7 +273,7 @@ impl FastenerPanel {
                 });
         });
         ui.horizontal(|ui| {
-            ui.label("Screw head side");
+            ui.label(crate::localization::text("Screw head side"));
             egui::ComboBox::from_id_salt("sheet-fastener-side")
                 .selected_text(match self.side {
                     HardwareSide::Material => "Material side",
@@ -277,15 +281,23 @@ impl FastenerPanel {
                 })
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut self.side, HardwareSide::Material, "Material side")
+                        .selectable_value(
+                            &mut self.side,
+                            HardwareSide::Material,
+                            crate::localization::text("Material side"),
+                        )
                         .changed();
                     changed |= ui
-                        .selectable_value(&mut self.side, HardwareSide::Base, "Base side")
+                        .selectable_value(
+                            &mut self.side,
+                            HardwareSide::Base,
+                            crate::localization::text("Base side"),
+                        )
                         .changed();
                 });
         });
         ui.horizontal(|ui| {
-            ui.label("Metric thread");
+            ui.label(crate::localization::text("Metric thread"));
             egui::ComboBox::from_id_salt("sheet-fastener-thread")
                 .selected_text(self.thread.label())
                 .show_ui(ui, |ui| {
@@ -299,8 +311,12 @@ impl FastenerPanel {
         changed |=
             self.length
                 .show_named(ui, "screw-length", "Screw length", "Length below the head");
-        changed |= ui.checkbox(&mut self.washers, "Washers").changed();
-        changed |= ui.checkbox(&mut self.nut, "Hex nuts").changed();
+        changed |= ui
+            .checkbox(&mut self.washers, crate::localization::text("Washers"))
+            .changed();
+        changed |= ui
+            .checkbox(&mut self.nut, crate::localization::text("Hex nuts"))
+            .changed();
 
         let mut remove = None;
         let can_remove = self.points.len() > 1;
@@ -316,8 +332,16 @@ impl FastenerPanel {
         };
         for (index, [u, v]) in self.points.iter_mut().enumerate() {
             ui.horizontal(|ui| {
-                ui.label(format!("Mounting point {}", index + 1));
-                if can_remove && ui.small_button("Remove").clicked() {
+                ui.label(crate::localization::localized_format!(
+                    "Mounting point {}",
+                    "Montagepunkt {}",
+                    index + 1
+                ));
+                if can_remove
+                    && ui
+                        .small_button(crate::localization::text("Remove"))
+                        .clicked()
+                {
                     remove = Some(index);
                 }
             });
@@ -331,7 +355,7 @@ impl FastenerPanel {
         if ui
             .add_enabled(
                 self.points.len() < model::MAX_PATTERN_POINTS,
-                egui::Button::new("Add mounting point"),
+                egui::Button::new(crate::localization::text("Add mounting point")),
             )
             .clicked()
         {
@@ -345,7 +369,10 @@ impl FastenerPanel {
         }
         let request = self.request(document, enabled);
         if let Err(error) = &request {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         form::preview_status(ui, self.stamp, preview);
         match form::actions(ui, request.is_ok(), changed, self.stamp, preview) {

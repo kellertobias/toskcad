@@ -91,7 +91,7 @@ impl<'a> NumericField<'a> {
             let label = self.paint_label(ui);
             let mut edit = egui::TextEdit::singleline(text)
                 .desired_width(width)
-                .hint_text(self.hint);
+                .hint_text(crate::localization::text(self.hint));
             if let Some(id) = self.id {
                 edit = edit.id(id);
             }
@@ -103,7 +103,7 @@ impl<'a> NumericField<'a> {
             }
             let mut input = ui.add(edit).labelled_by(label.id);
             if !self.help.is_empty() {
-                input = input.on_hover_text(self.help);
+                input = input.on_hover_text(crate::localization::text(self.help));
             }
             if input.changed() {
                 // Validation of the new text runs after this paint; show its
@@ -113,7 +113,7 @@ impl<'a> NumericField<'a> {
             if let Some(error) = self.error.filter(|error| !error.is_empty()) {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(error)
+                        egui::RichText::new(crate::localization::text(error))
                             .small()
                             .color(ui.visuals().error_fg_color),
                     )

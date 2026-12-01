@@ -157,7 +157,7 @@ impl WoodBoxPanel {
         enabled: bool,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
-        ui.heading("Wood Box");
+        ui.heading(crate::localization::text("Wood Box"));
         let mut changed = ui
             .add(
                 egui::TextEdit::singleline(&mut self.source.name)
@@ -166,7 +166,7 @@ impl WoodBoxPanel {
             .changed();
         let mut link = std::mem::take(&mut self.link);
         self.paint_diagram(ui, document, &mut link);
-        ui.label("Outside dimensions");
+        ui.label(crate::localization::text("Outside dimensions"));
         for (i, label) in ["Width", "Depth", "Height"].into_iter().enumerate() {
             changed |= link.field(
                 ui,
@@ -177,7 +177,9 @@ impl WoodBoxPanel {
                 "Outside design envelope; formulas may reference project parameters",
             );
         }
-        ui.label("Panel stock / thickness / material");
+        ui.label(crate::localization::text(
+            "Panel stock / thickness / material",
+        ));
         let choices = stocks(document);
         let selected = choices
             .iter()
@@ -192,16 +194,18 @@ impl WoodBoxPanel {
                         .changed();
                 }
             });
-        ui.small("Shared stock is defined in Project → Materials.");
+        ui.small(crate::localization::text(
+            "Shared stock is defined in Project → Materials.",
+        ));
         ui.horizontal(|ui| {
-            if ui.button("Open top").clicked() {
+            if ui.button(crate::localization::text("Open top")).clicked() {
                 self.source.definition.faces = WoodBoxFace::ALL
                     .into_iter()
                     .filter(|face| *face != WoodBoxFace::Top)
                     .collect();
                 changed = true;
             }
-            if ui.button("All faces").clicked() {
+            if ui.button(crate::localization::text("All faces")).clicked() {
                 self.source.definition.faces = WoodBoxFace::ALL.into_iter().collect();
                 changed = true;
             }
@@ -267,27 +271,40 @@ impl WoodBoxPanel {
         }
         let diagnostic = &self.diagnostic.as_ref().expect("diagnosed").1;
         if let Ok(layout) = diagnostic {
-            ui.small(format!("Outside: {}", dimensions(layout.outside_mm)));
-            ui.small(format!("Usable inner: {}", dimensions(layout.clear_mm)));
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
+                "Outside: {}",
+                "Außen: {}",
+                dimensions(layout.outside_mm)
+            ));
+            ui.small(crate::localization::localized_format!(
+                "Usable inner: {}",
+                "Nutzbare Innenmaße: {}",
+                dimensions(layout.clear_mm)
+            ));
+            ui.small(crate::localization::localized_format!(
                 "Assembly bounds: {}",
+                "Begrenzung der Baugruppe: {}",
                 dimensions(std::array::from_fn(
                     |i| layout.actual_bounds[1][i] - layout.actual_bounds[0][i]
                 ))
             ));
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "{} separate panels · {:.1} mm stock",
+                "Einzelne Platten: {} · Halbzeugdicke {:.1} mm",
                 layout.panels.len(),
                 layout.thickness_mm
             ));
         } else if let Err(error) = diagnostic {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if let Ok(layout) = diagnostic {
             ui.collapsing("Panel layout", |ui| diagram(ui, layout));
         }
         ui.collapsing("Butt corner policy", |ui| {
-            ui.small("Sides span full depth and height. Front/back fit between sides; top/bottom fit between vertical faces. Missing faces remove their thickness allowance.");
+            ui.small(crate::localization::text("Sides span full depth and height. Front/back fit between sides; top/bottom fit between vertical faces. Missing faces remove their thickness allowance."));
         });
         form::preview_status(ui, self.stamp, preview);
         let action = form::actions(

@@ -517,7 +517,7 @@ impl WeldmentPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         let mut changed = false;
-        ui.strong(self.label());
+        ui.strong(crate::localization::text(self.label()));
         ui.small(if self.existing.is_some() {
             "Edit this member. Its Part keeps its identity; a sketch-line member keeps following its line."
         } else {
@@ -537,7 +537,9 @@ impl WeldmentPanel {
             )
             .changed();
         if self.batten {
-            ui.small("Choose solid rectangular profile stock linked to your timber material.");
+            ui.small(crate::localization::text(
+                "Choose solid rectangular profile stock linked to your timber material.",
+            ));
         }
         let stocks = profile_stocks(document, self.batten);
         let kind = if self.batten {
@@ -545,7 +547,7 @@ impl WeldmentPanel {
         } else {
             crate::materials::ToolStock::Profile
         };
-        ui.label("Profile stock");
+        ui.label(crate::localization::text("Profile stock"));
         let selected = self
             .stock
             .and_then(|id| stocks.iter().find(|(stock, _)| *stock == id))
@@ -585,16 +587,26 @@ impl WeldmentPanel {
         if self.existing.is_none() {
             ui.horizontal(|ui| {
                 changed |= ui
-                    .radio_value(&mut self.path_kind, PathKind::Sketch, "Sketch lines")
+                    .radio_value(
+                        &mut self.path_kind,
+                        PathKind::Sketch,
+                        crate::localization::text("Sketch lines"),
+                    )
                     .changed();
                 changed |= ui
-                    .radio_value(&mut self.path_kind, PathKind::Points, "Two points")
+                    .radio_value(
+                        &mut self.path_kind,
+                        PathKind::Points,
+                        crate::localization::text("Two points"),
+                    )
                     .changed();
             });
         }
         match self.path_kind {
             PathKind::Sketch if sketch_path => {
-                ui.small("Follows its sketch line; edit the sketch to move it.");
+                ui.small(crate::localization::text(
+                    "Follows its sketch line; edit the sketch to move it.",
+                ));
             }
             PathKind::Sketch => {
                 changed |= combo(
@@ -607,7 +619,11 @@ impl WeldmentPanel {
                 if let Some(sketch) = self.sketch {
                     match model::sketch_path_lines(document, sketch) {
                         Ok(lines) => {
-                            ui.small(format!("{} solid lines become members", lines.len()));
+                            ui.small(crate::localization::localized_format!(
+                                "{} solid lines become members",
+                                "Durchgezogene Linien als Profile: {}",
+                                lines.len()
+                            ));
                         }
                         Err(e) => {
                             ui.colored_label(egui::Color32::LIGHT_RED, e.to_string());
@@ -615,7 +631,10 @@ impl WeldmentPanel {
                     }
                 }
                 changed |= ui
-                    .checkbox(&mut self.group, "Group the members under the prefix")
+                    .checkbox(
+                        &mut self.group,
+                        crate::localization::text("Group the members under the prefix"),
+                    )
                     .changed();
             }
             PathKind::Points => {
@@ -630,11 +649,17 @@ impl WeldmentPanel {
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

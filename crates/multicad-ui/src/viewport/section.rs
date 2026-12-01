@@ -108,37 +108,59 @@ impl SectionView {
             .align(egui::RectAlign::TOP_END)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                ui.strong("Section view");
-                ui.checkbox(&mut self.enabled, "Enable section")
-                    .on_hover_text("Clip the display; source geometry and exports stay unchanged");
+                ui.strong(crate::localization::text("Section view"));
+                ui.checkbox(
+                    &mut self.enabled,
+                    crate::localization::text("Enable section"),
+                )
+                .on_hover_text(crate::localization::text(
+                    "Clip the display; source geometry and exports stay unchanged",
+                ));
                 ui.horizontal(|ui| {
-                    ui.label("Normal");
+                    ui.label(crate::localization::text("Normal"));
                     for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
-                        ui.selectable_value(&mut self.axis, axis, label)
-                            .on_hover_text(format!("Section perpendicular to {label}"));
+                        ui.selectable_value(&mut self.axis, axis, crate::localization::text(label))
+                            .on_hover_text(crate::localization::localized_format!(
+                                "Section perpendicular to {label}",
+                                "Schnitt senkrecht zu {label}"
+                            ));
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Position · mm");
+                    ui.label(crate::localization::text("Position · mm"));
                     ui.add(
                         egui::DragValue::new(&mut self.offset_mm)
                             .range(-1e7..=1e7)
                             .speed(0.5),
                     )
-                    .on_hover_text("World coordinate of the clipping plane");
+                    .on_hover_text(crate::localization::text(
+                        "World coordinate of the clipping plane",
+                    ));
                 });
-                ui.checkbox(&mut self.flipped, "Reverse visible side")
-                    .on_hover_text("Keep the other side of the plane");
+                ui.checkbox(
+                    &mut self.flipped,
+                    crate::localization::text("Reverse visible side"),
+                )
+                .on_hover_text(crate::localization::text(
+                    "Keep the other side of the plane",
+                ));
                 if ui
-                    .add_enabled(bounds.is_some(), egui::Button::new("Center in model"))
-                    .on_hover_text("Place the section through the middle of the scene bounds")
+                    .add_enabled(
+                        bounds.is_some(),
+                        egui::Button::new(crate::localization::text("Center in model")),
+                    )
+                    .on_hover_text(crate::localization::text(
+                        "Place the section through the middle of the scene bounds",
+                    ))
                     .clicked()
                     && let Some(bounds) = bounds
                 {
                     self.offset_mm = (bounds[0][self.axis] + bounds[1][self.axis]) * 0.5;
                     self.enabled = true;
                 }
-                ui.small("Display cut only · uncapped · no source changes");
+                ui.small(crate::localization::text(
+                    "Display cut only · uncapped · no source changes",
+                ));
             });
     }
     pub fn overlay(

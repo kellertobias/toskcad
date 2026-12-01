@@ -38,8 +38,9 @@ impl SketchEditor {
         self.tool = None;
         self.clear_drawing_progress();
         self.mechanical.begin(backend, kind, path, target)?;
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} {} · review the preview in the Inspector, then Apply",
+            "{} {} · Vorschau im Inspektor prüfen und dann übernehmen",
             if matches!(target, Target::Update(_)) {
                 "Update"
             } else {
@@ -52,7 +53,10 @@ impl SketchEditor {
     pub(super) fn mechanical_import_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         match self.mechanical.show(ui, session) {
             Some(Outcome::Applied { label, summary }) => {
-                self.message = format!("{label} · {summary} · Undo restores the previous document");
+                self.message = crate::localization::localized_format!(
+                    "{label} · {summary} · Undo restores the previous document",
+                    "{label} · {summary} · „Rückgängig“ stellt das vorherige Dokument wieder her"
+                );
                 self.fit_requested = true;
             }
             Some(Outcome::Cancelled) => {

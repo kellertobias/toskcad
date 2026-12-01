@@ -210,21 +210,29 @@ impl Application {
             // The OS sheet owns its controls. This layer also blocks shortcuts
             // and canvas input on platforms that expose a separate dialog window.
             crate::controls::modal(ctx, "native-file-picker", title, |ui| {
-                ui.label("Complete or cancel the operating system file dialog.");
+                ui.label(crate::localization::text(
+                    "Complete or cancel the operating system file dialog.",
+                ));
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(32));
         } else if self.file_busy() {
             crate::controls::modal(ctx, "project-file-progress", title, |ui| {
-                ui.label(&self.message);
+                ui.label(crate::localization::text(&self.message));
                 ui.spinner();
             });
         } else {
             let response = crate::controls::modal(ctx, "file-picker-error", title, |ui| {
-                ui.colored_label(Color32::LIGHT_RED, &self.message);
-                if ui.button("Try file dialog again").clicked() {
+                ui.colored_label(
+                    Color32::LIGHT_RED,
+                    crate::localization::feedback(&self.message),
+                );
+                if ui
+                    .button(crate::localization::text("Try file dialog again"))
+                    .clicked()
+                {
                     self.picker_started = false;
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(crate::localization::text("Cancel")).clicked() {
                     self.file_action = None;
                     self.file_document = None;
                 }

@@ -137,7 +137,11 @@ impl LevelPlacement {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         if let Some(level) = document.get(self.reference) {
-            ui.label(format!("Reference level · {}", level.name));
+            ui.label(crate::localization::localized_format!(
+                "Reference level · {}",
+                "Bezugsgeschoss · {}",
+                level.name
+            ));
         }
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
@@ -168,8 +172,8 @@ impl LevelPlacement {
             ElevationSource::Height => {
                 changed |= self.height.show(
                     ui,
-                    "Height difference",
-                    "Positive distance from the reference level",
+                    crate::localization::text("Height difference"),
+                    crate::localization::text("Positive distance from the reference level"),
                 );
             }
             ElevationSource::Picking(_) => {}

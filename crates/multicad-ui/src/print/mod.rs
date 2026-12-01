@@ -547,22 +547,22 @@ impl PrintWorkspace {
             .frame(egui::Frame::new().fill(crate::theme::PANEL).inner_margin(12))
             .show(ui, |ui| {
                 crate::controls::inspector_layout(ui);
-                ui.heading("Output settings");
+                ui.heading(crate::localization::text("Output settings"));
                 egui::ScrollArea::vertical()
                     .id_salt("quick-3mf-settings")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.strong("Printable Parts");
-                        ui.radio_value(&mut self.by_tag, false, "Chosen Parts")
+                        ui.strong(crate::localization::text("Printable Parts"));
+                        ui.radio_value(&mut self.by_tag, false, crate::localization::text("Chosen Parts"))
                             .on_hover_text(
-                                "Choose world Parts, placed copies and placed Assemblies here; each copy is packaged at its placement. Entering Export starts from the model selection",
+                                crate::localization::text("Choose world Parts, placed copies and placed Assemblies here; each copy is packaged at its placement. Entering Export starts from the model selection"),
                             );
                         if !self.by_tag {
                             self.source_picker(ui, s);
                         }
-                        ui.radio_value(&mut self.by_tag, true, "Tag")
+                        ui.radio_value(&mut self.by_tag, true, crate::localization::text("Tag"))
                             .on_hover_text(
-                                "Every world Part and every placed copy of a Part carrying this exact, case-sensitive tag",
+                                crate::localization::text("Every world Part and every placed copy of a Part carrying this exact, case-sensitive tag"),
                             );
                         if self.by_tag {
                             ui.add(
@@ -574,9 +574,9 @@ impl PrintWorkspace {
                         ui.separator();
                         let mut include = self.aids == AidPolicy::IncludeAll;
                         if ui
-                            .checkbox(&mut include, "Include removable FDM aids")
+                            .checkbox(&mut include, crate::localization::text("Include removable FDM aids"))
                             .on_hover_text(
-                                "Tabs, bridges and supports serving the chosen Parts, classified by their aid feature",
+                                crate::localization::text("Tabs, bridges and supports serving the chosen Parts, classified by their aid feature"),
                             )
                             .changed()
                         {
@@ -586,23 +586,23 @@ impl PrintWorkspace {
                                 AidPolicy::ExcludeRemovable
                             };
                         }
-                        ui.checkbox(&mut self.stl_per_part, "Also write one STL per Part")
-                            .on_hover_text("Binary STL files beside the 3MF, named after the 3MF and the Part");
+                        ui.checkbox(&mut self.stl_per_part, crate::localization::text("Also write one STL per Part"))
+                            .on_hover_text(crate::localization::text("Binary STL files beside the 3MF, named after the 3MF and the Part"));
                         ui.add(
                             egui::Slider::new(&mut self.chord_mm, 0.01..=1.0)
                                 .logarithmic(true)
                                 .text("chord mm"),
                         )
-                        .on_hover_text("Tessellation chord deviation from the exact solid");
-                        ui.small("Units: millimeter, declared in the 3MF. +Z is the build direction; model coordinates are kept.");
+                        .on_hover_text(crate::localization::text("Tessellation chord deviation from the exact solid"));
+                        ui.small(crate::localization::text("Units: millimeter, declared in the 3MF. +Z is the build direction; model coordinates are kept."));
                     });
             });
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(22, 16))
             .show(ui, |ui| {
                 crate::controls::inspector_layout(ui);
-                ui.heading("Quick 3MF package");
-                ui.label("Package the chosen Parts in their model positions.");
+                ui.heading(crate::localization::text("Quick 3MF package"));
+                ui.label(crate::localization::text("Package the chosen Parts in their model positions."));
                 ui.horizontal_wrapped(|ui| {
                     for tool in [PrintTool::Write, PrintTool::Cancel] {
                         if ui
@@ -618,7 +618,7 @@ impl PrintWorkspace {
                 });
                 egui::ScrollArea::vertical().id_salt("print-preview").show(ui, |ui| {
                     if self.backend.is_none() {
-                        ui.colored_label(egui::Color32::LIGHT_YELLOW, "Native print service is not installed.");
+                        ui.colored_label(egui::Color32::LIGHT_YELLOW, crate::localization::text("Native print service is not installed."));
                     }
                     if self.pending() {
                         ui.horizontal(|ui| {
@@ -627,12 +627,12 @@ impl PrintWorkspace {
                         });
                     }
                     if let Some(error) = &self.error {
-                        ui.colored_label(egui::Color32::LIGHT_RED, error);
+                        ui.colored_label(egui::Color32::LIGHT_RED, crate::localization::feedback(error));
                     }
                     if let Some(preview) = &self.preview {
                         self.show_preview(ui, s, preview);
                     } else {
-                        ui.label("The preview lists every packaged Part, aid, process record and finding before anything is written.");
+                        ui.label(crate::localization::text("The preview lists every packaged Part, aid, process record and finding before anything is written."));
                     }
                     if !self.history.is_empty() {
                         ui.separator();
@@ -657,21 +657,26 @@ impl PrintWorkspace {
         let candidates = match self.candidates(s) {
             Ok(list) => list.to_vec(),
             Err(error) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
                 return;
             }
         };
         ui.horizontal_wrapped(|ui| {
             if ui
-                .small_button("All")
-                .on_hover_text("Choose every Part, placed copy and placed Assembly")
+                .small_button(crate::localization::text("All"))
+                .on_hover_text(crate::localization::text(
+                    "Choose every Part, placed copy and placed Assembly",
+                ))
                 .clicked()
             {
                 self.captured = candidates.iter().map(|c| c.entity).collect();
             }
             if ui
-                .small_button("None")
-                .on_hover_text("Clear the chosen list")
+                .small_button(crate::localization::text("None"))
+                .on_hover_text(crate::localization::text("Clear the chosen list"))
                 .clicked()
             {
                 self.captured.clear();
@@ -679,16 +684,19 @@ impl PrintWorkspace {
             if ui
                 .add_enabled(
                     self.captured != self.entered,
-                    egui::Button::new("Model selection").small(),
+                    egui::Button::new(crate::localization::text("Model selection")).small(),
                 )
-                .on_hover_text("Return to the selection captured when Export was entered")
+                .on_hover_text(crate::localization::text(
+                    "Return to the selection captured when Export was entered",
+                ))
                 .clicked()
             {
                 self.restore_captured();
             }
         });
-        ui.small(format!(
+        ui.small(crate::localization::localized_format!(
             "{} of {} chosen",
+            "{} von {} ausgewählt",
             self.captured
                 .iter()
                 .filter(|id| candidates.iter().any(|c| c.entity == **id))
@@ -696,7 +704,9 @@ impl PrintWorkspace {
             candidates.len()
         ));
         if candidates.is_empty() {
-            ui.small("This project has no Part, placed copy or placed Assembly yet.");
+            ui.small(crate::localization::text(
+                "This project has no Part, placed copy or placed Assembly yet.",
+            ));
         }
         for c in &candidates {
             let mut on = self.captured.contains(&c.entity);
@@ -710,7 +720,11 @@ impl PrintWorkspace {
             };
             if ui
                 .checkbox(&mut on, format!("{} · {kind}", c.name))
-                .on_hover_text(format!("Identity {}", c.entity))
+                .on_hover_text(crate::localization::localized_format!(
+                    "Identity {}",
+                    "Kennung {}",
+                    c.entity
+                ))
                 .changed()
             {
                 if on {
@@ -728,8 +742,9 @@ impl PrintWorkspace {
             .filter(|id| !candidates.iter().any(|c| c.entity == **id))
             .take(12)
         {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Also chosen: {}",
+                "Ebenfalls ausgewählt: {}",
                 s.document()
                     .get(*id)
                     .map_or_else(|| format!("missing {id}"), |e| e.name.clone())
@@ -744,7 +759,10 @@ impl PrintWorkspace {
             );
         }
         if let Some(reason) = &preview.blocked {
-            ui.colored_label(egui::Color32::LIGHT_YELLOW, reason);
+            ui.colored_label(
+                egui::Color32::LIGHT_YELLOW,
+                crate::localization::feedback(reason),
+            );
         }
         let total: f64 = preview.objects.iter().map(|o| o.volume_mm3).sum();
         let placed = preview
@@ -752,8 +770,7 @@ impl PrintWorkspace {
             .iter()
             .filter(|o| !o.occurrence_path.is_empty())
             .count();
-        ui.label(format!(
-            "{} object(s), {placed} of them placed occurrence(s) · {:.1} mm³ exact volume · revision {}",
+        ui.label(crate::localization::localized_format!("{} object(s), {placed} of them placed occurrence(s) · {:.1} mm³ exact volume · revision {}", "{} Objekte, davon {placed} platzierte Instanzen · Exaktes Volumen {:.1} mm³ · Revision {}",
             preview.objects.len(),
             total,
             preview.key.source.revision
@@ -788,9 +805,21 @@ impl PrintWorkspace {
                 object_name(ui, object);
                 ui.horizontal_wrapped(|ui| {
                     ui.small(role(object));
-                    ui.small(format!("Z {} mm", z_range(object)));
-                    ui.small(format!("{:.3} mm³", object.volume_mm3));
-                    ui.small(format!("{} triangles", object.triangles));
+                    ui.small(crate::localization::localized_format!(
+                        "Z {} mm",
+                        "Z {} mm",
+                        z_range(object)
+                    ));
+                    ui.small(crate::localization::localized_format!(
+                        "{:.3} mm³",
+                        "{:.3} mm³",
+                        object.volume_mm3
+                    ));
+                    ui.small(crate::localization::localized_format!(
+                        "{} triangles",
+                        "{} Dreiecke",
+                        object.triangles
+                    ));
                 });
             }
         } else {
@@ -817,32 +846,39 @@ impl PrintWorkspace {
         }
         if !preview.files.is_empty() {
             ui.separator();
-            ui.strong("Files");
+            ui.strong(crate::localization::text("Files"));
             for file in &preview.files {
-                ui.label(format!(
+                ui.label(crate::localization::localized_format!(
                     "{} · {} mesh object(s) · {} build item(s) · {} triangles",
+                    "{} · {} Netzobjekte · {} Druckobjekte · {} Dreiecke",
                     file.filename("<name>"),
                     file.objects,
                     file.items,
                     file.triangles
                 ));
             }
-            ui.small("<name> is the file chosen in the save dialog; existing files with these names are replaced after readback.");
+            ui.small(crate::localization::text("<name> is the file chosen in the save dialog; existing files with these names are replaced after readback."));
         }
         for skip in &preview.selection.skipped {
             ui.colored_label(
                 egui::Color32::LIGHT_YELLOW,
-                format!("Not packaged: {} · {}", skip.name, skip.reason),
+                crate::localization::localized_format!(
+                    "Not packaged: {} · {}",
+                    "Nicht enthalten: {} · {}",
+                    skip.name,
+                    skip.reason
+                ),
             );
         }
         ui.separator();
-        ui.strong("FDM process records");
+        ui.strong(crate::localization::text("FDM process records"));
         if preview.processes.is_empty() {
-            ui.small("No aid serving these Parts names a process record.");
+            ui.small(crate::localization::text(
+                "No aid serving these Parts names a process record.",
+            ));
         }
         for p in &preview.processes {
-            ui.label(format!(
-                "{} · layer {:.3} mm · line {:.3} mm · ≥ {} layers · ≥ {} lines · support gap {:.3} mm · fit clearance {:.3} mm",
+            ui.label(crate::localization::localized_format!("{} · layer {:.3} mm · line {:.3} mm · ≥ {} layers · ≥ {} lines · support gap {:.3} mm · fit clearance {:.3} mm", "{} · Schichthöhe {:.3} mm · Linienbreite {:.3} mm · ≥ {} Schichten · ≥ {} Linien · Stützabstand {:.3} mm · Passungsspiel {:.3} mm",
                 p.name,
                 p.layer_height_mm,
                 p.line_width_mm,
@@ -853,9 +889,11 @@ impl PrintWorkspace {
             ));
         }
         ui.separator();
-        ui.strong("Findings");
+        ui.strong(crate::localization::text("Findings"));
         if preview.findings.is_empty() {
-            ui.small("No findings. This is not a printability check.");
+            ui.small(crate::localization::text(
+                "No findings. This is not a printability check.",
+            ));
         }
         for f in &preview.findings {
             ui.colored_label(

@@ -91,8 +91,9 @@ impl SketchEditor {
         }
         match outcome.event {
             Some(snap::DwellEvent::Acquired(_)) => {
-                self.message = format!(
+                self.message = crate::localization::localized_format!(
                     "Reference acquired ({} held) · follow its X, Y or edge-extension guides · dwell again to release",
+                    "Referenz erfasst ({} gehalten) · X-, Y- oder Kantenverlängerung folgen · Zum Lösen erneut kurz stillhalten",
                     self.snap_assist.references().len()
                 );
             }

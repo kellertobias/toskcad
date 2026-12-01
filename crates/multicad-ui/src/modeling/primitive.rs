@@ -430,10 +430,10 @@ impl PrimitivePanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(self.label());
+        ui.strong(crate::localization::text(self.label()));
         ui.small(if self.editing {"Edit this existing producer and rebuild its downstream features. Click a corner to enter dimensions."}else{"Click a corner to enter dimensions or drag it to resize. Use the origin gizmo to move and rotate."});
         ui.small(snap_hint(self.snap));
-        ui.label("Body name");
+        ui.label(crate::localization::text("Body name"));
         let mut changed = ui
             .add_enabled(
                 !self.editing,
@@ -441,10 +441,12 @@ impl PrimitivePanel {
                     .id(ui.make_persistent_id("primitive-name"))
                     .desired_width(ui.available_width()),
             )
-            .on_hover_text("Editable body name; intentional duplicate names are allowed")
+            .on_hover_text(crate::localization::text(
+                "Editable body name; intentional duplicate names are allowed",
+            ))
             .changed();
         ui.separator();
-        ui.label("Orientation plane");
+        ui.label(crate::localization::text("Orientation plane"));
         let current = self.plane();
         controls::inspector_combo(ui,"primitive-plane").selected_text(current.map_or("Custom orientation", Datum::label)).show_ui(ui,|ui| {
             for plane in Datum::ALL {
@@ -456,7 +458,7 @@ impl PrimitivePanel {
                     ui.close();
                 }
             }
-        }).response.on_hover_text("Choose a datum orientation or rotate freely in the viewport. The origin stays in world XYZ.");
+        }).response.on_hover_text(crate::localization::text("Choose a datum orientation or rotate freely in the viewport. The origin stays in world XYZ."));
         ui.small(match self.plane() {
             Some(Datum::Xy) => "U = +X · V = +Y · height = +Z",
             Some(Datum::Xz) => "U = +X · V = +Z · height = −Y",
@@ -509,11 +511,17 @@ impl PrimitivePanel {
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         self.finish_frame(changed, action, document, enabled, preview)
     }

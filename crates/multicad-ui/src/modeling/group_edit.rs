@@ -213,12 +213,12 @@ impl GroupEditPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong("Edit extrusion operation");
+        ui.strong(crate::localization::text("Edit extrusion operation"));
         ui.label(&self.title);
         if self.legacy {
-            ui.small("This edit affects only the selected extrusion. Choosing a body operation creates an editable operation with the target bodies you select.");
+            ui.small(crate::localization::text("This edit affects only the selected extrusion. Choosing a body operation creates an editable operation with the target bodies you select."));
         }
-        ui.label("Operation");
+        ui.label(crate::localization::text("Operation"));
         let mut changed = false;
         controls::inspector_combo(ui, "grouped-extrusion-operation")
             .selected_text(operation_label(self.edit.operation))
@@ -242,10 +242,11 @@ impl GroupEditPanel {
             ui.strong(note);
         }
         if self.edit.operation != Operation::NewBody {
-            ui.small("The checked bodies are an explicit captured target set. Changing dimensions does not rediscover targets. Saved predecessor versions stay fixed.");
-            changed|=ui.checkbox(&mut self.edit.keep_tools,"Keep extrusion tool bodies").on_hover_text("Change retention of the group's saved extrusion producer versions without replacing their identities").changed();
-            ui.strong(format!(
+            ui.small(crate::localization::text("The checked bodies are an explicit captured target set. Changing dimensions does not rediscover targets. Saved predecessor versions stay fixed."));
+            changed|=ui.checkbox(&mut self.edit.keep_tools,crate::localization::text("Keep extrusion tool bodies")).on_hover_text(crate::localization::text("Change retention of the group's saved extrusion producer versions without replacing their identities")).changed();
+            ui.strong(crate::localization::localized_format!(
                 "Affected bodies · {}",
+                "Betroffene Körper · {}",
                 self.rows.iter().filter(|row| row.checked).count()
             ));
             for row in &mut self.rows {
@@ -263,18 +264,19 @@ impl GroupEditPanel {
                     ))
                     .changed();
                 if row.checked {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "{} input: {}",
+                        "Eingabe ({}): {}",
                         if row.saved { "Saved" } else { "New" },
                         row.predecessor
                     ));
                 }
             }
             if let Some(error) = &self.context_error {
-                ui.small(error);
+                ui.small(crate::localization::feedback(error));
             }
         } else {
-            ui.small("Keep the existing extrusion body identities. Any owned body-operation results are removed only after a successful Preview and Apply; their targets return to the saved upstream results.");
+            ui.small(crate::localization::text("Keep the existing extrusion body identities. Any owned body-operation results are removed only after a successful Preview and Apply; their targets return to the saved upstream results."));
         }
         if !self.legacy {
             controls::inspector_collapsing(
@@ -283,7 +285,9 @@ impl GroupEditPanel {
                 "Original capture context",
                 |ui| {
                     if let Some(scope) = &self.state.definition.captured_scope {
-                        ui.small("Historical context only; it is not an active automatic rule.");
+                        ui.small(crate::localization::text(
+                            "Historical context only; it is not an active automatic rule.",
+                        ));
                         let component = scope
                             .component
                             .map(|id| {
@@ -293,7 +297,10 @@ impl GroupEditPanel {
                                     .unwrap_or_else(|| format!("Unavailable component {id}"))
                             })
                             .unwrap_or_else(|| "Document root".into());
-                        ui.label(format!("Component: {component}"));
+                        ui.label(crate::localization::localized_format!(
+                            "Component: {component}",
+                            "Komponente: {component}"
+                        ));
                         for (label, ids) in
                             [("Included", &scope.include), ("Excluded", &scope.exclude)]
                         {
@@ -308,7 +315,9 @@ impl GroupEditPanel {
                             }
                         }
                     } else {
-                        ui.small("Body-operation targets are selected explicitly.");
+                        ui.small(crate::localization::text(
+                            "Body-operation targets are selected explicitly.",
+                        ));
                     }
                 },
             );
@@ -317,7 +326,10 @@ impl GroupEditPanel {
             self.extrusion.changed();
         }
         if let Err(error) = self.request(document, capabilities) {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         ui.separator();
         let event = self.extrusion.show(ui, document, capabilities, preview);

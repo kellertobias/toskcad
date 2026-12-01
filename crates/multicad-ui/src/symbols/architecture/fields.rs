@@ -273,7 +273,7 @@ impl Fields {
         ] {
             ui.strong(heading);
             if ids.is_empty() {
-                ui.small("None");
+                ui.small(crate::localization::text("None"));
             }
             for id in ids {
                 if let Some((name, _)) = current.get(id).or_else(|| self.previous_defaults.get(id))
@@ -281,10 +281,16 @@ impl Fields {
                     ui.label(name);
                 }
                 if let Some((_, value)) = self.previous_defaults.get(id) {
-                    ui.small(format!("Before default: {value}"));
+                    ui.small(crate::localization::localized_format!(
+                        "Before default: {value}",
+                        "Bisheriger Standardwert: {value}"
+                    ));
                 }
                 if let Some((_, value)) = current.get(id) {
-                    ui.small(format!("After default: {value}"));
+                    ui.small(crate::localization::localized_format!(
+                        "After default: {value}",
+                        "Neuer Standardwert: {value}"
+                    ));
                 }
             }
         }
@@ -342,7 +348,11 @@ impl Fields {
                             "Value or receiving-project parameter for this placement",
                         );
                     }
-                    ui.small(format!("Authored default: {}", row.default));
+                    ui.small(crate::localization::localized_format!(
+                        "Authored default: {}",
+                        "Festgelegter Standardwert: {}",
+                        row.default
+                    ));
                     changed
                 })
                 .inner;
@@ -354,7 +364,11 @@ impl Fields {
                     if row.enabled && !row.retargeted {
                         changed |= choice(ui, &mut row.value, &row.choices);
                     }
-                    ui.small(format!("Authored default: {}", row.default));
+                    ui.small(crate::localization::localized_format!(
+                        "Authored default: {}",
+                        "Festgelegter Standardwert: {}",
+                        row.default
+                    ));
                     changed
                 })
                 .inner;
@@ -366,7 +380,11 @@ impl Fields {
                     if row.enabled && !row.retargeted {
                         changed |= choice(ui, &mut row.value, &row.choices);
                     }
-                    ui.small(format!("Authored default: {}", row.default));
+                    ui.small(crate::localization::localized_format!(
+                        "Authored default: {}",
+                        "Festgelegter Standardwert: {}",
+                        row.default
+                    ));
                     changed
                 })
                 .inner;
@@ -387,9 +405,15 @@ impl Fields {
             ui.horizontal(|ui| {
                 ui.colored_label(
                     egui::Color32::LIGHT_RED,
-                    format!("{name} is no longer exposed"),
+                    crate::localization::localized_format!(
+                        "{name} is no longer exposed",
+                        "{name} ist nicht mehr freigegeben"
+                    ),
                 );
-                if ui.small_button("Discard override").clicked() {
+                if ui
+                    .small_button(crate::localization::text("Discard override"))
+                    .clicked()
+                {
                     self.unavailable.dimensions.remove(&id);
                     self.unavailable.materials.remove(&id);
                     self.unavailable.options.remove(&id);
@@ -402,7 +426,9 @@ impl Fields {
             && self.materials.is_empty()
             && self.options.is_empty()
         {
-            ui.label("This definition exposes no construction settings");
+            ui.label(crate::localization::text(
+                "This definition exposes no construction settings",
+            ));
         }
         changed
     }
@@ -415,12 +441,17 @@ fn enable(ui: &mut egui::Ui, name: &str, enabled: &mut bool, retargeted: bool) -
                 egui::Color32::LIGHT_RED,
                 "This input now controls a different setting",
             );
-            if ui.button("Reset for this update").clicked() {
+            if ui
+                .button(crate::localization::text("Reset for this update"))
+                .clicked()
+            {
                 *enabled = false;
                 return true;
             }
         } else {
-            ui.small("Reset · configure the new setting after applying the update");
+            ui.small(crate::localization::text(
+                "Reset · configure the new setting after applying the update",
+            ));
         }
         false
     } else {

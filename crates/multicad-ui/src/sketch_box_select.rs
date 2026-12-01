@@ -180,8 +180,9 @@ impl SketchEditor {
         let last = self.constraints.selection().last().copied();
         self.element = last.filter(|e| presentation.geometry.iter().any(|g| g.id() == *e));
         self.select_element_of_curve(session.document(), id, self.element);
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} selected sketch entities · {} · Shift adds",
+            "{} ausgewählte Skizzenelemente · {} · Shift fügt hinzu",
             self.constraints.selection().len(),
             if crossing {
                 "crossing selection"

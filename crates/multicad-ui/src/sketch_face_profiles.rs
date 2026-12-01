@@ -355,8 +355,9 @@ impl SketchEditor {
         } else {
             self.profile_faces = vec![pick];
         }
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} planar face(s) selected · Shift, Command or Control adds or removes",
+            "{} planare Flächen ausgewählt · Shift, Command oder Control fügt hinzu oder entfernt",
             self.profile_faces.len()
         );
         true

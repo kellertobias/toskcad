@@ -96,8 +96,8 @@ impl WoodForm {
         link: &mut DiagramLink,
     ) -> bool {
         let mut changed = false;
-        ui.strong("Simplified wood-screw envelope");
-        ui.small("External hex head and drive. Smooth stock envelope; thread and manufacturer point are not modeled. Manufacturing export is unavailable.");
+        ui.strong(crate::localization::text("Simplified wood-screw envelope"));
+        ui.small(crate::localization::text("External hex head and drive. Smooth stock envelope; thread and manufacturer point are not modeled. Manufacturing export is unavailable."));
         controls::inspector_combo(ui, (feature, "wood_length_convention"))
             .selected_text(match self.convention {
                 ScrewLengthConvention::Underhead => "Underhead length",
@@ -109,7 +109,11 @@ impl WoodForm {
                     (ScrewLengthConvention::Overall, "Overall length"),
                 ] {
                     changed |= ui
-                        .selectable_value(&mut self.convention, value, label)
+                        .selectable_value(
+                            &mut self.convention,
+                            value,
+                            crate::localization::text(label),
+                        )
                         .changed();
                 }
             });
@@ -140,7 +144,9 @@ impl WoodForm {
         );
         let reveal = link.reveals(&visual::WOOD[4..7]);
         diagram::section(ui, (feature, "wood-reference"), &title, reveal, |ui| {
-            ui.small("Reference intent only; the modeled envelope is a smooth stock cylinder.");
+            ui.small(crate::localization::text(
+                "Reference intent only; the modeled envelope is a smooth stock cylinder.",
+            ));
             for (i, field) in self.fields.iter_mut().enumerate().take(7).skip(4) {
                 changed |= link.field(
                     ui,
@@ -152,7 +158,7 @@ impl WoodForm {
                 );
             }
         });
-        ui.small("The minimum extent includes the unspecified point and thread-start transition. It is a lower bound, not the actual thread length or start. The flat distal plane encloses the unknown point. Changing length convention retains the authored value.");
+        ui.small(crate::localization::text("The minimum extent includes the unspecified point and thread-start transition. It is a lower bound, not the actual thread length or start. The flat distal plane encloses the unknown point. Changing length convention retains the authored value."));
         changed
     }
 }

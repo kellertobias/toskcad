@@ -53,33 +53,33 @@ impl PinFields {
     fn show(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = self.diameter.show(
             ui,
-            "Pin diameter",
-            "The shelf underside rests one radius above a hole center",
+            crate::localization::text("Pin diameter"),
+            crate::localization::text("The shelf underside rests one radius above a hole center"),
         );
         changed |= self.depth.show(
             ui,
-            "Pin receiving depth",
-            "Blind drilling into each cabinet side",
+            crate::localization::text("Pin receiving depth"),
+            crate::localization::text("Blind drilling into each cabinet side"),
         );
         changed |= self.start.show(
             ui,
-            "First hole above bottom",
-            "Hole center measured from the bottom panel top",
+            crate::localization::text("First hole above bottom"),
+            crate::localization::text("Hole center measured from the bottom panel top"),
         );
         changed |= self.end.show(
             ui,
-            "Top hole clearance",
-            "From the top panel underside to the final hole center",
+            crate::localization::text("Top hole clearance"),
+            crate::localization::text("From the top panel underside to the final hole center"),
         );
         changed |= self.front.show(
             ui,
-            "Front support row",
-            "From each adjustable shelf's front edge",
+            crate::localization::text("Front support row"),
+            crate::localization::text("From each adjustable shelf's front edge"),
         );
         changed |= self.rear.show(
             ui,
-            "Rear support row",
-            "From each adjustable shelf's rear edge",
+            crate::localization::text("Rear support row"),
+            crate::localization::text("From each adjustable shelf's rear edge"),
         );
         changed
     }
@@ -279,12 +279,12 @@ impl CabinetFields {
         link: &mut DiagramLink,
     ) -> bool {
         let mut changed = false;
-        ui.strong("Individual shelves");
-        ui.label("Default shelf material / stock");
+        ui.strong(crate::localization::text("Individual shelves"));
+        ui.label(crate::localization::text("Default shelf material / stock"));
         changed |= stock_combo(ui, "default-shelf-stock", stocks, &mut self.stock, false).0;
-        ui.small(
+        ui.small(crate::localization::text(
             "New shelves inherit this stock. Explicit overrides keep their material and thickness.",
-        );
+        ));
         let parameters = parameters::evaluate(d).ok();
         let stock_name = |id: Option<EntityId>| {
             id.and_then(|id| stocks.iter().find(|(s, ..)| *s == id))
@@ -329,13 +329,21 @@ impl CabinetFields {
                                 .as_ref()
                                 .and_then(|p| value(&shelf.underside, d, p).ok())
                         };
-                        ui.label("Support");
+                        ui.label(crate::localization::text("Support"));
                         ui.horizontal_wrapped(|ui| {
                             changed |= ui
-                                .radio_value(&mut shelf.adjustable, false, "Fixed")
+                                .radio_value(
+                                    &mut shelf.adjustable,
+                                    false,
+                                    crate::localization::text("Fixed"),
+                                )
                                 .changed();
                             changed |= ui
-                                .radio_value(&mut shelf.adjustable, true, "System 32 adjustable")
+                                .radio_value(
+                                    &mut shelf.adjustable,
+                                    true,
+                                    crate::localization::text("System 32 adjustable"),
+                                )
                                 .changed();
                         });
                         if previous != shelf.adjustable {
@@ -350,14 +358,17 @@ impl CabinetFields {
                             }
                         }
                         if shelf.adjustable {
-                            changed |=
-                                crate::numeric_field::NumericField::new("Support level", "count")
-                                    .value(ui, &mut shelf.level, 0..=1_000_000)
-                                    .input
-                                    .changed();
+                            changed |= crate::numeric_field::NumericField::new(
+                                crate::localization::text("Support level"),
+                                "count",
+                            )
+                            .value(ui, &mut shelf.level, 0..=1_000_000)
+                            .input
+                            .changed();
                             if let Some((first, _)) = grid {
-                                ui.small(format!(
+                                ui.small(crate::localization::localized_format!(
                                     "Underside from floor: {} · 32 mm pitch",
+                                    "Unterseite ab Boden: {} · 32-mm-Raster",
                                     cabinet_edit::format_mm(
                                         first + shelf.level as f64 * model::SYSTEM32_PITCH_MM
                                     )
@@ -381,7 +392,7 @@ impl CabinetFields {
                             "Shelf depth",
                             "Finished front-to-back dimension; never shortened silently",
                         );
-                        ui.label("Shelf material / stock");
+                        ui.label(crate::localization::text("Shelf material / stock"));
                         controls::inspector_combo(ui, "shelf-stock")
                             .selected_text(shelf.stock.map_or_else(
                                 || format!("Default · {defaults}"),
@@ -405,7 +416,10 @@ impl CabinetFields {
                                         .changed();
                                 }
                             });
-                        if ui.small_button("Remove shelf").clicked() {
+                        if ui
+                            .small_button(crate::localization::text("Remove shelf"))
+                            .clicked()
+                        {
                             remove = Some(shelf.key);
                         }
                     });
@@ -423,7 +437,10 @@ impl CabinetFields {
             && new_position.is_ok()
             && available_depth.is_some_and(|d| d > 0.);
         if ui
-            .add_enabled(can_add, egui::Button::new("Add shelf"))
+            .add_enabled(
+                can_add,
+                egui::Button::new(crate::localization::text("Add shelf")),
+            )
             .on_disabled_hover_text(new_position.as_ref().err().map_or(
                 "The cabinet has reached its shelf limit or has no usable depth",
                 String::as_str,
@@ -447,21 +464,29 @@ impl CabinetFields {
             changed = true;
         }
         ui.separator();
-        ui.strong("Fixed connections");
-        ui.small("Side, top, bottom and fixed-shelf connections. The back retains its inset or overlay construction.");
+        ui.strong(crate::localization::text("Fixed connections"));
+        ui.small(crate::localization::text("Side, top, bottom and fixed-shelf connections. The back retains its inset or overlay construction."));
         ui.horizontal(|ui| {
-            changed |= ui.radio_value(&mut self.domino, false, "Dowels").changed();
-            changed |= ui.radio_value(&mut self.domino, true, "Domino").changed();
+            changed |= ui
+                .radio_value(&mut self.domino, false, crate::localization::text("Dowels"))
+                .changed();
+            changed |= ui
+                .radio_value(&mut self.domino, true, crate::localization::text("Domino"))
+                .changed();
         });
-        egui::CollapsingHeader::new("Connection sizes and spacing").show(ui, |ui| {
-            if self.domino {
-                changed |= self.tenon.show(ui);
-            } else {
-                changed |= self.dowels.show(ui);
-            }
-        });
+        egui::CollapsingHeader::new(crate::localization::text("Connection sizes and spacing"))
+            .show(ui, |ui| {
+                if self.domino {
+                    changed |= self.tenon.show(ui);
+                } else {
+                    changed |= self.dowels.show(ui);
+                }
+            });
         if self.shelves.iter().any(|s| s.adjustable) {
-            egui::CollapsingHeader::new("System 32 support rows · 32 mm pitch").show(ui, |ui| {
+            egui::CollapsingHeader::new(crate::localization::text(
+                "System 32 support rows · 32 mm pitch",
+            ))
+            .show(ui, |ui| {
                 changed |= self.pins.show(ui);
             });
         }

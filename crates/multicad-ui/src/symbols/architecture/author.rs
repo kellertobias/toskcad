@@ -398,23 +398,23 @@ impl Interface {
         blueprint: &mut ArchitectureBlueprint,
     ) -> bool {
         let mut changed = false;
-        ui.label("Receiving projects draw their own path and choose level/base placement. Check the construction settings they may override.");
-        ui.strong("Dimensions");
+        ui.label(crate::localization::text("Receiving projects draw their own path and choose level/base placement. Check the construction settings they may override."));
+        ui.strong(crate::localization::text("Dimensions"));
         for row in &mut self.dimensions {
             changed |= ui.checkbox(&mut row.enabled, &row.slot.name).changed();
             if row.enabled {
                 ui.indent(row.slot.id, |ui| {
-                    ui.label("Input name");
+                    ui.label(crate::localization::text("Input name"));
                     changed |= ui.text_edit_singleline(&mut row.slot.name).changed();
                 });
             }
         }
-        ui.strong("Materials");
+        ui.strong(crate::localization::text("Materials"));
         for row in &mut self.materials {
             changed |= ui.checkbox(&mut row.enabled, &row.slot.name).changed();
             if row.enabled {
                 ui.indent(row.slot.id, |ui| {
-                    ui.label("Input name");
+                    ui.label(crate::localization::text("Input name"));
                     changed |= ui.text_edit_singleline(&mut row.slot.name).changed();
                     changed |= ui
                         .checkbox(
@@ -422,7 +422,7 @@ impl Interface {
                             "Allow receiving-project materials",
                         )
                         .changed();
-                    ui.label("Authored choices");
+                    ui.label(crate::localization::text("Authored choices"));
                     for (id, name) in &self.material_names {
                         let mut enabled = row.slot.choices.contains(id);
                         if ui.checkbox(&mut enabled, name).changed() {
@@ -437,12 +437,12 @@ impl Interface {
                 });
             }
         }
-        ui.strong("Options");
+        ui.strong(crate::localization::text("Options"));
         for row in &mut self.options {
             changed |= ui.checkbox(&mut row.enabled, &row.slot.name).changed();
             if row.enabled {
                 ui.indent(row.slot.id, |ui| {
-                    ui.label("Input name");
+                    ui.label(crate::localization::text("Input name"));
                     changed |= ui.text_edit_singleline(&mut row.slot.name).changed();
                     for (value, name) in &row.available {
                         let mut enabled = row.slot.choices.contains(value);
@@ -461,7 +461,11 @@ impl Interface {
         if changed {
             self.write(blueprint);
         }
-        ui.small(format!("{} public settings", blueprint.input_count()));
+        ui.small(crate::localization::localized_format!(
+            "{} public settings",
+            "{} öffentliche Einstellungen",
+            blueprint.input_count()
+        ));
         changed
     }
 }

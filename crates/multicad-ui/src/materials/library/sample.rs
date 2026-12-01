@@ -13,7 +13,9 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: Option<&Draft>
     crate::controls::panel_heading(ui, "Preview");
     ui.add_space(8.);
     let Some(draft) = draft else {
-        ui.weak("Select a definition to see its sample.");
+        ui.weak(crate::localization::text(
+            "Select a definition to see its sample.",
+        ));
         return;
     };
     ui.label(egui::RichText::new(&draft.entity.name).size(16.));
@@ -43,7 +45,10 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: Option<&Draft>
             ..
         } = draft.entity.data
         {
-            ui.weak(format!("{density} kg/m³"));
+            ui.weak(crate::localization::localized_format!(
+                "{density} kg/m³",
+                "{density} kg/m³"
+            ));
         }
         return;
     }
@@ -52,15 +57,18 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: Option<&Draft>
         Ok(Some(LibraryDefinition::Appearance(appearance))) => {
             swatch(&painter, bounds, appearance.color_rgba);
             show_color(ui, appearance.color_rgba);
-            ui.weak(format!(
+            ui.weak(crate::localization::localized_format!(
                 "Roughness {:.2}  ·  Metallic {:.2}",
-                appearance.roughness, appearance.metallic
+                "Rauheit {:.2} · Metallgrad {:.2}",
+                appearance.roughness,
+                appearance.metallic
             ));
         }
         Ok(Some(LibraryDefinition::Hatch(hatch))) => {
             hatch_sample(&painter, bounds, &hatch);
-            ui.weak(format!(
+            ui.weak(crate::localization::localized_format!(
                 "{}  ·  {}°  ·  {} mm spacing",
+                "{} · {}° · Abstand {} mm",
                 hatch.pattern.label(),
                 hatch.angle_deg,
                 hatch.spacing_mm
@@ -87,7 +95,9 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: Option<&Draft>
             }
         }
         _ => {
-            ui.weak("Enter valid values to see the sample.");
+            ui.weak(crate::localization::text(
+                "Enter valid values to see the sample.",
+            ));
         }
     }
 }
@@ -106,7 +116,11 @@ fn to_color([r, g, b, a]: [u8; 4]) -> Color32 {
 fn show_color(ui: &mut egui::Ui, [r, g, b, a]: [u8; 4]) {
     ui.label(egui::RichText::new(format!("#{r:02X}{g:02X}{b:02X}")).monospace());
     if a < 255 {
-        ui.weak(format!("{}% opacity", (f32::from(a) * 100. / 255.).round()));
+        ui.weak(crate::localization::localized_format!(
+            "{}% opacity",
+            "{} % Deckkraft",
+            (f32::from(a) * 100. / 255.).round()
+        ));
     }
 }
 
@@ -337,7 +351,10 @@ fn stock_sample(
                     painter.line_segment([point(start), point(end)], stroke);
                 }
             }
-            ui.weak(format!("{length_mm} × {width_mm} × {thickness_mm} mm"));
+            ui.weak(crate::localization::localized_format!(
+                "{length_mm} × {width_mm} × {thickness_mm} mm",
+                "{length_mm} × {width_mm} × {thickness_mm} mm"
+            ));
         }
         StockKind::Sheet {
             thickness_mm,
@@ -347,7 +364,10 @@ fn stock_sample(
         } => {
             let face = to_fit(*length_mm, *width_mm);
             painter.rect_filled(face, 1., color);
-            ui.weak(format!("{length_mm} × {width_mm} × {thickness_mm} mm"));
+            ui.weak(crate::localization::localized_format!(
+                "{length_mm} × {width_mm} × {thickness_mm} mm",
+                "{length_mm} × {width_mm} × {thickness_mm} mm"
+            ));
         }
         StockKind::Profile {
             width_mm,
@@ -358,8 +378,9 @@ fn stock_sample(
             if let Ok(profile) = ProfileSection::from_stock(stock) {
                 section_sample(painter, to_fit(*width_mm, *height_mm), &profile);
             }
-            ui.weak(format!(
-                "{width_mm} × {height_mm} mm section  ·  {length_mm} mm long"
+            ui.weak(crate::localization::localized_format!(
+                "{width_mm} × {height_mm} mm section  ·  {length_mm} mm long",
+                "Querschnitt {width_mm} × {height_mm} mm · Länge {length_mm} mm"
             ));
         }
         StockKind::Print {
@@ -376,7 +397,10 @@ fn stock_sample(
                 );
                 painter.rect_filled(strip, 2., color);
             }
-            ui.weak(format!("{process}  ·  {layer_height_mm} mm layers"));
+            ui.weak(crate::localization::localized_format!(
+                "{process}  ·  {layer_height_mm} mm layers",
+                "{process} · {layer_height_mm} mm Schichthöhe"
+            ));
         }
     }
 }

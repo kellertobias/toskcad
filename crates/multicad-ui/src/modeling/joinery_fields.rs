@@ -56,35 +56,46 @@ impl DowelFields {
     pub(super) fn show(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = self.diameter.show(
             ui,
-            "Dowel diameter",
-            "Nominal diameter; receiving holes include the fit allowance",
+            crate::localization::text("Dowel diameter"),
+            crate::localization::text(
+                "Nominal diameter; receiving holes include the fit allowance",
+            ),
         );
-        changed |= crate::numeric_field::NumericField::new("Dowels per pair", "count")
-            .value(ui, &mut self.count, 1..=model::MAX_TENONS)
-            .input
-            .changed();
+        changed |= crate::numeric_field::NumericField::new(
+            crate::localization::text("Dowels per pair"),
+            "count",
+        )
+        .value(ui, &mut self.count, 1..=model::MAX_TENONS)
+        .input
+        .changed();
         changed |= self.inset.show(
             ui,
-            "End inset",
-            "First and last centers measured from each end of the mating contact",
+            crate::localization::text("End inset"),
+            crate::localization::text(
+                "First and last centers measured from each end of the mating contact",
+            ),
         );
         changed |= self.offset.show(
             ui,
-            "Thickness offset",
-            "Hole center offset from the middle of the edge panel thickness",
+            crate::localization::text("Thickness offset"),
+            crate::localization::text(
+                "Hole center offset from the middle of the edge panel thickness",
+            ),
         );
-        changed |=
-            self.face_depth
-                .show(ui, "Face receiving depth", "Blind hole into the panel face");
+        changed |= self.face_depth.show(
+            ui,
+            crate::localization::text("Face receiving depth"),
+            crate::localization::text("Blind hole into the panel face"),
+        );
         changed |= self.edge_depth.show(
             ui,
-            "End receiving depth",
-            "Blind hole into the mating panel end",
+            crate::localization::text("End receiving depth"),
+            crate::localization::text("Blind hole into the mating panel end"),
         );
         changed |= self.fit.show(
             ui,
-            "Diametral fit",
-            "Total allowance added to the hole diameter",
+            crate::localization::text("Diametral fit"),
+            crate::localization::text("Total allowance added to the hole diameter"),
         );
         changed
     }

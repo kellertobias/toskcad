@@ -39,7 +39,10 @@ impl Fields {
                 field.remember(value);
             }
             Err(error) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, &error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(&error),
+                );
                 self.error.get_or_insert(error);
             }
         }

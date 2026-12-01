@@ -210,7 +210,7 @@ impl Workspace {
         let folded = crate::controls::inspector_panel(ui, "source-inspector")
             .show(ui, |ui| {
                 crate::controls::inspector_layout(ui);
-                ui.heading("Inspector");
+                ui.heading(crate::localization::text("Inspector"));
                 ui.separator();
                 if let Some(sheet) = document.get(part) {
                     ui.strong(&sheet.name);
@@ -228,26 +228,40 @@ impl Workspace {
             .inner_margin(egui::Margin::same(crate::theme::GUTTER))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.heading("Flat pattern");
-                    if view.backdrop.is_some() && ui.button("Fit pattern").clicked() {
+                    ui.heading(crate::localization::text("Flat pattern"));
+                    if view.backdrop.is_some()
+                        && ui
+                            .button(crate::localization::text("Fit pattern"))
+                            .clicked()
+                    {
                         view.pan = Vec2::ZERO;
                         view.scale = 1.;
                     }
-                    if view.picking.is_some() && ui.button("Cancel sketch").clicked() {
+                    if view.picking.is_some()
+                        && ui
+                            .button(crate::localization::text("Cancel sketch"))
+                            .clicked()
+                    {
                         view.picking = None;
                         view.pick_error = None;
                     }
                 });
                 if view.picking.is_some() {
-                    ui.label("Click the base or a flat flange leg to start the sketch.");
+                    ui.label(crate::localization::text(
+                        "Click the base or a flat flange leg to start the sketch.",
+                    ));
                     if let Some(message) = view.pick_error {
-                        ui.colored_label(Color32::LIGHT_YELLOW, message);
+                        ui.colored_label(
+                            Color32::LIGHT_YELLOW,
+                            crate::localization::feedback(message),
+                        );
                     }
                 }
                 match &view.result {
                     Some(Ok(pattern)) => {
-                        ui.label(format!(
+                        ui.label(crate::localization::localized_format!(
                             "{} · {:.2} × {:.2} mm · {:.2} mm thick · {} bends · {} drill points",
+                            "{} · {:.2} × {:.2} mm · Dicke {:.2} mm · {} Biegungen · {} Bohrpunkte",
                             pattern.name,
                             pattern.size_mm[0],
                             pattern.size_mm[1],
@@ -256,9 +270,9 @@ impl Workspace {
                             pattern.drills.len()
                         ));
                         ui.horizontal(|ui| {
-                            ui.colored_label(CUT, "Cut contours");
-                            ui.colored_label(BEND, "Bend lines");
-                            ui.colored_label(DRILL, "Drill centers");
+                            ui.colored_label(CUT, crate::localization::text("Cut contours"));
+                            ui.colored_label(BEND, crate::localization::text("Bend lines"));
+                            ui.colored_label(DRILL, crate::localization::text("Drill centers"));
                         });
                         let point = paint(
                             ui,
@@ -280,13 +294,15 @@ impl Workspace {
                         }
                     }
                     Some(Err(error)) => {
-                        ui.colored_label(Color32::LIGHT_RED, error);
-                        ui.label("Use Fold/Unfold in the Inspector to return to the 3D model.");
+                        ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
+                        ui.label(crate::localization::text(
+                            "Use Fold/Unfold in the Inspector to return to the 3D model.",
+                        ));
                     }
                     None => {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label("Generating flat pattern…");
+                            ui.label(crate::localization::text("Generating flat pattern…"));
                         });
                         if let Some(pattern) = &view.backdrop {
                             paint(ui, pattern, &mut view.scale, &mut view.pan, false);
@@ -327,11 +343,14 @@ pub(crate) fn sheet_inspector(
     flat: bool,
     bends: Result<&[Bend], &'static str>,
 ) -> bool {
-    ui.strong("Sheet metal");
+    ui.strong(crate::localization::text("Sheet metal"));
     let mut toggle = false;
     ui.horizontal_wrapped(|ui| {
         toggle = ui
-            .add_enabled(flat || bends.is_ok(), egui::Button::new("Fold/Unfold"))
+            .add_enabled(
+                flat || bends.is_ok(),
+                egui::Button::new(crate::localization::text("Fold/Unfold")),
+            )
             .on_hover_text(if flat {
                 "Return to the folded 3D view"
             } else {
@@ -340,14 +359,14 @@ pub(crate) fn sheet_inspector(
             .clicked();
         ui.small(if flat { "Flat view" } else { "Folded view" });
     });
-    egui::CollapsingHeader::new("Bend schedule")
+    egui::CollapsingHeader::new(crate::localization::text("Bend schedule"))
         .default_open(true)
         .show(ui, |ui| match bends {
             Ok([]) => {
-                ui.label("This sheet has no bends.");
+                ui.label(crate::localization::text("This sheet has no bends."));
             }
             Ok(bends) => {
-                ui.small("Proposed bend order");
+                ui.small(crate::localization::text("Proposed bend order"));
                 for bend in bends {
                     ui.strong(format!(
                         "{} · {:.2}° {}",
@@ -355,9 +374,11 @@ pub(crate) fn sheet_inspector(
                         bend.angle_deg,
                         bend.direction
                     ));
-                    ui.label(format!(
+                    ui.label(crate::localization::localized_format!(
                         "Inside radius {:.2} mm · Allowance {:.2} mm",
-                        bend.inside_radius_mm, bend.allowance_mm
+                        "Innenradius {:.2} mm · Biegezugabe {:.2} mm",
+                        bend.inside_radius_mm,
+                        bend.allowance_mm
                     ));
                     ui.separator();
                 }

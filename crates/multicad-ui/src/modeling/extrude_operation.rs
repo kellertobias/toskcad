@@ -349,10 +349,12 @@ impl OperationControls {
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
         controls::inspector_layout(ui);
         let mut changed = false;
-        ui.label("Operation");
+        ui.label(crate::localization::text("Operation"));
         if self.developed {
-            ui.strong("Cut");
-            ui.small("The selected developed profile cuts through its sheet.");
+            ui.strong(crate::localization::text("Cut"));
+            ui.small(crate::localization::text(
+                "The selected developed profile cuts through its sheet.",
+            ));
             return false;
         }
         let automatic = self.automatic();
@@ -365,7 +367,11 @@ impl OperationControls {
                 operation_label(self.operation).to_owned()
             })
             .show_ui(ui, |ui| {
-                if can_automate && ui.selectable_label(automatic, "Automatic").clicked() {
+                if can_automate
+                    && ui
+                        .selectable_label(automatic, crate::localization::text("Automatic"))
+                        .clicked()
+                {
                     picked = Some(None);
                 }
                 for operation in [
@@ -399,16 +405,21 @@ impl OperationControls {
         if let Some(summary) = self.automatic_summary() {
             ui.strong(summary);
             if !self.fresh && self.decision.is_some() {
-                ui.small("Previous automatic choice; Preview to update");
+                ui.small(crate::localization::text(
+                    "Previous automatic choice; Preview to update",
+                ));
             }
             if self.operation == Operation::NewBody {
                 return changed;
             }
             changed |= ui
-                .checkbox(&mut self.keep_tools, "Keep extrusion tool bodies")
-                .on_hover_text(
-                    "Keep the generated extrusion Parts alongside the resulting target Parts",
+                .checkbox(
+                    &mut self.keep_tools,
+                    crate::localization::text("Keep extrusion tool bodies"),
                 )
+                .on_hover_text(crate::localization::text(
+                    "Keep the generated extrusion Parts alongside the resulting target Parts",
+                ))
                 .changed();
             if changed {
                 self.invalidate();
@@ -428,14 +439,17 @@ impl OperationControls {
             return changed;
         }
         changed |= ui
-            .checkbox(&mut self.keep_tools, "Keep extrusion tool bodies")
-            .on_hover_text(
-                "Keep the generated extrusion Parts alongside the resulting target Parts",
+            .checkbox(
+                &mut self.keep_tools,
+                crate::localization::text("Keep extrusion tool bodies"),
             )
+            .on_hover_text(crate::localization::text(
+                "Keep the generated extrusion Parts alongside the resulting target Parts",
+            ))
             .changed();
         if self.operation == Operation::Cut {
-            ui.small("Cut finds visible intersecting bodies in the chosen component scope. Preview computes exact solid intersections.");
-            ui.label("Cut scope").on_hover_text("Starts with the active component when this extrusion opens; explicit includes can reach other bodies or components");
+            ui.small(crate::localization::text("Cut finds visible intersecting bodies in the chosen component scope. Preview computes exact solid intersections."));
+            ui.label(crate::localization::text("Cut scope")).on_hover_text(crate::localization::text("Starts with the active component when this extrusion opens; explicit includes can reach other bodies or components"));
             controls::inspector_combo(ui, "extrude-cut-component")
                 .selected_text(
                     self.component
@@ -449,7 +463,11 @@ impl OperationControls {
                 )
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut self.component, None, "Document root")
+                        .selectable_value(
+                            &mut self.component,
+                            None,
+                            crate::localization::text("Document root"),
+                        )
                         .changed();
                     for (id, label, is_body) in &self.choices {
                         if !is_body {
@@ -469,7 +487,7 @@ impl OperationControls {
                     ui.label(choice_label(&self.choices, target.body));
                 }
                 if selection.targets.is_empty() {
-                    ui.small("No intersecting targets");
+                    ui.small(crate::localization::text("No intersecting targets"));
                 }
                 controls::inspector_collapsing(
                     ui,
@@ -500,8 +518,9 @@ impl OperationControls {
                     },
                 );
                 for id in &selection.not_intersecting {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "No solid overlap: {}",
+                        "Keine Volumenüberschneidung: {}",
                         choice_label(&self.choices, *id)
                     ));
                 }
@@ -518,9 +537,9 @@ impl OperationControls {
                                 !is_body || self.native.contains_key(id),
                                 egui::Checkbox::new(&mut included, label),
                             )
-                            .on_disabled_hover_text(
+                            .on_disabled_hover_text(crate::localization::text(
                                 "This Part has no current unconsumed native output",
-                            )
+                            ))
                             .changed()
                         {
                             if included {
@@ -535,7 +554,7 @@ impl OperationControls {
             );
         } else {
             if self.operation == Operation::Join {
-                ui.small("With no explicit targets, Join finds the one body the extrusion touches face-to-face or overlaps, including the body the sketch face belongs to.");
+                ui.small(crate::localization::text("With no explicit targets, Join finds the one body the extrusion touches face-to-face or overlaps, including the body the sketch face belongs to."));
                 if let Some(selection) = self.selection.as_ref().filter(|_| self.targets.is_empty())
                 {
                     ui.strong(match (self.fresh, selection.targets.len()) {
@@ -549,9 +568,9 @@ impl OperationControls {
                     }
                 }
             }
-            ui.strong("Explicit target bodies");
+            ui.strong(crate::localization::text("Explicit target bodies"));
             if let Some(error) = &self.context_error {
-                ui.small(error);
+                ui.small(crate::localization::feedback(error));
             }
             for (id, label, is_body) in &self.choices {
                 if !is_body {
@@ -563,7 +582,9 @@ impl OperationControls {
                         self.native.contains_key(id),
                         egui::Checkbox::new(&mut selected, label),
                     )
-                    .on_disabled_hover_text("This Part has no current unconsumed native output")
+                    .on_disabled_hover_text(crate::localization::text(
+                        "This Part has no current unconsumed native output",
+                    ))
                     .changed()
                 {
                     if selected {

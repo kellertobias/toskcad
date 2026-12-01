@@ -377,7 +377,7 @@ impl ThreadPanel {
     ) -> bool {
         let mut changed = false;
         ui.separator();
-        ui.label("Profile family");
+        ui.label(crate::localization::text("Profile family"));
         controls::inspector_combo(ui, "thread-family")
             .selected_text(self.family.label())
             .show_ui(ui, |ui| {
@@ -388,9 +388,9 @@ impl ThreadPanel {
                             egui::Button::selectable(self.family == family, family.label()),
                         )
                         .on_hover_text(family.source())
-                        .on_disabled_hover_text(
+                        .on_disabled_hover_text(crate::localization::text(
                             "Not implemented; no standard-family geometry is claimed",
-                        );
+                        ));
                     if response.clicked() && self.family != family {
                         changed = true;
                         self.family = family;
@@ -465,7 +465,7 @@ impl ThreadPanel {
         if self.family == ThreadFamily::IsoMetric {
             let mut preset = None;
             controls::inspector_combo(ui, "thread-preset")
-                .selected_text("Choose a sourced metric preset…")
+                .selected_text(crate::localization::text("Choose a sourced metric preset…"))
                 .show_ui(ui, |ui| {
                     for p in model::metric_thread_presets() {
                         if ui.selectable_label(false, &p.designation).clicked() {
@@ -484,7 +484,7 @@ impl ThreadPanel {
         }
         if self.family.is_unified() {
             let fit = Self::fit_for(self.family, mode);
-            ui.label("Fit class");
+            ui.label(crate::localization::text("Fit class"));
             controls::inspector_combo(ui, "thread-fit")
                 .selected_text(self.fit.label())
                 .show_ui(ui, |ui| {
@@ -494,9 +494,9 @@ impl ThreadPanel {
                                 class == fit,
                                 egui::Button::selectable(self.fit == class, class.label()),
                             )
-                            .on_disabled_hover_text(
+                            .on_disabled_hover_text(crate::localization::text(
                                 "Choose an external or internal thread mode for this class",
-                            )
+                            ))
                             .clicked()
                         {
                             changed |= self.fit != class;
@@ -510,14 +510,21 @@ impl ThreadPanel {
                 .filter(|p| p.family == self.family)
                 .collect();
             controls::inspector_combo(ui, "thread-unified-preset")
-                .selected_text(format!("Choose a sourced {} preset…", self.family.label()))
+                .selected_text(crate::localization::localized_format!(
+                    "Choose a sourced {} preset…",
+                    "Eine Vorlage mit Quelldaten für {} wählen …",
+                    self.family.label()
+                ))
                 .show_ui(ui, |ui| {
                     for p in &presets {
                         if ui
                             .selectable_label(false, &p.designation)
-                            .on_hover_text(format!(
+                            .on_hover_text(crate::localization::localized_format!(
                                 "{} in nominal · {} TPI · {:.9} mm pitch",
-                                p.nominal_diameter_inch, p.threads_per_inch, p.pitch_mm
+                                "Nennmaß {} in · {} TPI · Steigung {:.9} mm",
+                                p.nominal_diameter_inch,
+                                p.threads_per_inch,
+                                p.pitch_mm
                             ))
                             .clicked()
                         {
@@ -536,11 +543,16 @@ impl ThreadPanel {
                 self.fit = fit;
                 changed = true;
             }
-            ui.small("Only listed 1/4 and 5/16 inch sizes, single-start uncoated UN flat roots. UNR and other classes are unavailable.");
-            ui.small("Thread length must not exceed 1.5 times the nominal diameter. Physical fit and current ASME compliance are unverified.");
+            ui.small(crate::localization::text("Only listed 1/4 and 5/16 inch sizes, single-start uncoated UN flat roots. UNR and other classes are unavailable."));
+            ui.small(crate::localization::text("Thread length must not exceed 1.5 times the nominal diameter. Physical fit and current ASME compliance are unverified."));
             ui.collapsing("Published size and fit limits", |ui| {
                 for p in &presets {
-                    ui.strong(format!("{} · {} TPI", p.designation, p.threads_per_inch));
+                    ui.strong(crate::localization::localized_format!(
+                        "{} · {} TPI",
+                        "{} · {} TPI",
+                        p.designation,
+                        p.threads_per_inch
+                    ));
                     let limits = if mode == ThreadMode::CutInternal {
                         &p.internal
                     } else {
@@ -588,11 +600,14 @@ impl ThreadPanel {
                     | ThreadFamily::Round
             );
         ui.add_enabled_ui(starts_enabled, |ui| {
-            changed |= crate::numeric_field::NumericField::new("Starts", "count")
-                .id(ui.make_persistent_id("thread-starts"))
-                .value(ui, &mut self.starts, 1..=8)
-                .input
-                .changed();
+            changed |= crate::numeric_field::NumericField::new(
+                crate::localization::text("Starts"),
+                "count",
+            )
+            .id(ui.make_persistent_id("thread-starts"))
+            .value(ui, &mut self.starts, 1..=8)
+            .input
+            .changed();
         });
         ui.horizontal(|ui| {
             for (hand, label) in [
@@ -603,7 +618,9 @@ impl ThreadPanel {
                     !matches!(self.family, ThreadFamily::Bspt | ThreadFamily::Npt)
                         || hand == ThreadHand::Right,
                     |ui| {
-                        changed |= ui.radio_value(&mut self.hand, hand, label).changed();
+                        changed |= ui
+                            .radio_value(&mut self.hand, hand, crate::localization::text(label))
+                            .changed();
                     },
                 );
             }
@@ -633,7 +650,7 @@ impl ThreadPanel {
             ThreadFit::Metric6gExternal | ThreadFit::Metric6HInternal
         ) || self.engagement_basis != model::MetricFitEngagementBasis::LegacyCompleteProfile
         {
-            ui.strong("Metric fit engagement");
+            ui.strong(crate::localization::text("Metric fit engagement"));
             for (basis, label) in [
                 (
                     model::MetricFitEngagementBasis::LegacyCompleteProfile,
@@ -649,7 +666,11 @@ impl ThreadPanel {
                 ),
             ] {
                 if ui
-                    .radio_value(&mut self.engagement_basis, basis, label)
+                    .radio_value(
+                        &mut self.engagement_basis,
+                        basis,
+                        crate::localization::text(label),
+                    )
                     .changed()
                 {
                     self.implicit_engagement = false;
@@ -657,12 +678,11 @@ impl ThreadPanel {
                 }
             }
             if !Self::metric_fit(self.fit) {
-                ui.small("The selected fit uses no metric engagement; this choice is retained for 6g/6H.");
+                ui.small(crate::localization::text("The selected fit uses no metric engagement; this choice is retained for 6g/6H."));
             } else if self.implicit_engagement
                 && self.engagement_basis == model::MetricFitEngagementBasis::NormalGroupAssumed
             {
-                ui.small(format!(
-                    "No mating depth was given, so {} assumes the normal engagement group. Declare the intended engagement, or choose the complete physical thread to validate all {} of it.",
+                ui.small(crate::localization::localized_format!("No mating depth was given, so {} assumes the normal engagement group. Declare the intended engagement, or choose the complete physical thread to validate all {} of it.", "Es wurde keine Eingriffstiefe angegeben. Daher verwendet {} die normale Eingriffslängengruppe. Die vorgesehene Eingriffslänge angeben oder das vollständige physische Gewinde wählen, um seine gesamte Länge ({}) zu prüfen.",
                     self.fit.label(),
                     diagram::field_value(&self.length)
                 ));
@@ -677,7 +697,7 @@ impl ThreadPanel {
                     "Mating length inside the complete thread profile; does not shorten the screw",
                 );
             }
-            ui.small("Fit intent does not verify assembled engagement, strength or blind-hole clearance.");
+            ui.small(crate::localization::text("Fit intent does not verify assembled engagement, strength or blind-hole clearance."));
         }
         ui.separator();
         let allowance_title = format!(
@@ -687,7 +707,7 @@ impl ThreadPanel {
         );
         let reveal = link.reveals(&visual::ALLOWANCE);
         diagram::section(ui, "thread-allowance", &allowance_title, reveal, |ui| {
-            ui.small("Separate from the nominal basic profile. Positive clearance shrinks external material or enlarges an internal cut.");
+            ui.small(crate::localization::text("Separate from the nominal basic profile. Positive clearance shrinks external material or enlarges an internal cut."));
             changed |= link.field(
                 ui,
                 visual::ALLOWANCE[0],
@@ -705,11 +725,11 @@ impl ThreadPanel {
                 "Total tooth-width allowance in millimetres",
             );
             if self.family.is_rounded() || self.family == ThreadFamily::Bspt {
-                ui.small("Rounded profiles currently require zero axial clearance; radial clearance must remain within the selected fit limits.");
+                ui.small(crate::localization::text("Rounded profiles currently require zero axial clearance; radial clearance must remain within the selected fit limits."));
             }
             if self.family == ThreadFamily::Npt {
                 ui.small(
-                    "NPT requires zero axial clearance and radial clearance from zero to pitch / 32.",
+                    crate::localization::text("NPT requires zero axial clearance and radial clearance from zero to pitch / 32."),
                 );
             }
             if mode == ThreadMode::CutInternal {
@@ -734,7 +754,10 @@ impl ThreadPanel {
             if self.end_treatments_enabled {
                 self.starts = 1;
                 changed |= ui
-                    .checkbox(&mut self.start_chamfer, "45° entry chamfer at z = 0")
+                    .checkbox(
+                        &mut self.start_chamfer,
+                        crate::localization::text("45° entry chamfer at z = 0"),
+                    )
                     .changed();
                 if self.start_chamfer {
                     changed |= link.field(
@@ -747,7 +770,10 @@ impl ThreadPanel {
                     );
                 }
                 changed |= ui
-                    .checkbox(&mut self.end_relief, "Cylindrical relief at z = length")
+                    .checkbox(
+                        &mut self.end_relief,
+                        crate::localization::text("Cylindrical relief at z = length"),
+                    )
                     .changed();
                 if self.end_relief {
                     changed |= link.field(
@@ -767,7 +793,7 @@ impl ThreadPanel {
                         "Beyond the external root or internal major radius",
                     );
                 }
-                ui.small("Custom geometry inside unchanged length. Retains at least one full pitch. Not DIN 76 shoulder relief or natural runout. Modeled geometry required.");
+                ui.small(crate::localization::text("Custom geometry inside unchanged length. Retains at least one full pitch. Not DIN 76 shoulder relief or natural runout. Modeled geometry required."));
             }
         }
         if show_frame {
@@ -778,7 +804,7 @@ impl ThreadPanel {
             );
             let reveal = link.reveals(&visual::ORIGIN);
             diagram::section(ui, "thread-placement", &title, reveal, |ui| {
-                ui.label("Axis plane");
+                ui.label(crate::localization::text("Axis plane"));
                 controls::inspector_combo(ui, "thread-plane")
                     .selected_text(self.plane.map_or("Stored orientation", Datum::label))
                     .show_ui(ui, |ui| {
@@ -788,7 +814,7 @@ impl ThreadPanel {
                                 .changed();
                         }
                     });
-                ui.small("The thread axis follows the plane normal. Origin is the base center in project coordinates.");
+                ui.small(crate::localization::text("The thread axis follows the plane normal. Origin is the base center in project coordinates."));
                 for ((key, field), label) in visual::ORIGIN
                     .into_iter()
                     .zip(self.origin.iter_mut())
@@ -836,7 +862,7 @@ impl ThreadPanel {
     fn representation_controls(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
         ui.separator();
-        ui.strong("Representation");
+        ui.strong(crate::localization::text("Representation"));
         let effective = ThreadParameters {
             representation: self.representation,
             representation_parameter: self.representation_parameter,
@@ -844,16 +870,26 @@ impl ThreadPanel {
         }
         .resolved_representation(&self.parameters);
         if self.representation_parameter.is_some() {
-            ui.add(egui::Label::new("Thread representation follows a parameter; edit its value in Project or the Library instance").wrap());
+            ui.add(egui::Label::new(crate::localization::text("Thread representation follows a parameter; edit its value in Project or the Library instance")).wrap());
             match &effective {
                 Ok(value) => {
-                    ui.label(format!("Effective representation: {}", value.label()));
+                    ui.label(crate::localization::localized_format!(
+                        "Effective representation: {}",
+                        "Wirksame Darstellung: {}",
+                        value.label()
+                    ));
                 }
                 Err(error) => {
-                    ui.colored_label(egui::Color32::LIGHT_RED, error.to_string());
+                    ui.colored_label(
+                        egui::Color32::LIGHT_RED,
+                        crate::localization::feedback(error.to_string()),
+                    );
                 }
             }
-            if ui.button("Use fixed thread representation").clicked() {
+            if ui
+                .button(crate::localization::text("Use fixed thread representation"))
+                .clicked()
+            {
                 if let Ok(value) = &effective {
                     self.representation = *value;
                 }
@@ -892,7 +928,7 @@ impl ThreadPanel {
         let mut changed = false;
         let mut selected = None;
         controls::inspector_combo(ui, "thread-buttress-preset")
-            .selected_text("Choose sourced ST size…")
+            .selected_text(crate::localization::text("Choose sourced ST size…"))
             .show_ui(ui, |ui| {
                 for row in model::buttress_thread_presets() {
                     if ui.selectable_label(false, row.designation).clicked() {
@@ -920,7 +956,7 @@ impl ThreadPanel {
             changed = true;
         }
         if let Some(intent) = &mut self.buttress {
-            ui.label("3° load flank placement");
+            ui.label(crate::localization::text("3° load flank placement"));
             for (side, label) in [
                 (
                     model::ButtressLoadFlankSide::NegativeAxisSide,
@@ -932,18 +968,22 @@ impl ThreadPanel {
                 ),
             ] {
                 changed |= ui
-                    .radio_value(&mut intent.load_flank_side, side, label)
+                    .radio_value(
+                        &mut intent.load_flank_side,
+                        side,
+                        crate::localization::text(label),
+                    )
                     .changed();
             }
         }
-        ui.small("The side names the external tooth's 3° face, independently of RH/LH. It does not name applied force; the mating material normal reverses.");
-        ui.small("BIS 2004 nominal ST20×4 only, one start. External roots are circular; the internal cutter is flat. Axial fabrication allowance is zero. No default 7e/7H fit class is claimed.");
+        ui.small(crate::localization::text("The side names the external tooth's 3° face, independently of RH/LH. It does not name applied force; the mating material normal reverses."));
+        ui.small(crate::localization::text("BIS 2004 nominal ST20×4 only, one start. External roots are circular; the internal cutter is flat. Axial fabrication allowance is zero. No default 7e/7H fit class is claimed."));
         changed
     }
     fn round_controls(&mut self, ui: &mut egui::Ui) -> bool {
         let mut selected = None;
         controls::inspector_combo(ui, "thread-round-preset")
-            .selected_text("Choose a sourced Rd preset…")
+            .selected_text(crate::localization::text("Choose a sourced Rd preset…"))
             .show_ui(ui, |ui| {
                 for row in model::round_thread_presets() {
                     if ui.selectable_label(false, row.designation).clicked() {
@@ -961,14 +1001,18 @@ impl ThreadPanel {
             self.fit = ThreadFit::NominalBasic;
             self.starts = 1;
         }
-        ui.small("Metric nominal diameter with reciprocal-inch pitch. True 30° circular crest/root profiles; external and internal threads use different radii.");
-        ui.small("Nominal source contour and radial crest clearance; RH/LH, one start, zero axial fabrication allowance. No fit-class or physical-fit certification.");
+        ui.small(crate::localization::text("Metric nominal diameter with reciprocal-inch pitch. True 30° circular crest/root profiles; external and internal threads use different radii."));
+        ui.small(crate::localization::text("Nominal source contour and radial crest clearance; RH/LH, one start, zero axial fabrication allowance. No fit-class or physical-fit certification."));
         selected.is_some()
     }
     fn lead_screw_controls(&mut self, ui: &mut egui::Ui) -> bool {
         let mut selected = None;
         controls::inspector_combo(ui, "thread-lead-screw-preset")
-            .selected_text(format!("Choose a sourced {} preset…", self.family.label()))
+            .selected_text(crate::localization::localized_format!(
+                "Choose a sourced {} preset…",
+                "Eine Vorlage mit Quelldaten für {} wählen …",
+                self.family.label()
+            ))
             .show_ui(ui, |ui| {
                 for row in model::lead_screw_presets()
                     .into_iter()
@@ -995,8 +1039,8 @@ impl ThreadPanel {
             }
             self.fit = ThreadFit::NominalBasic;
         }
-        ui.small("Nominal sharp limiting profiles with separate source crest/root clearance. Equal basic pitch diameters have zero theoretical flank allowance; fabrication clearance is separate.");
-        ui.small("RH/LH, 1–8 starts are bounded engineering geometry. Pitch is adjacent thread spacing; lead is pitch × starts. No fit-class or physical-fit certification.");
+        ui.small(crate::localization::text("Nominal sharp limiting profiles with separate source crest/root clearance. Equal basic pitch diameters have zero theoretical flank allowance; fabrication clearance is separate."));
+        ui.small(crate::localization::text("RH/LH, 1–8 starts are bounded engineering geometry. Pitch is adjacent thread spacing; lead is pitch × starts. No fit-class or physical-fit certification."));
         selected.is_some()
     }
     fn rounded_controls(&mut self, ui: &mut egui::Ui, mode: ThreadMode) -> bool {
@@ -1010,7 +1054,7 @@ impl ThreadPanel {
                 ThreadFit::WhitworthMediumInternal,
             ]
         };
-        ui.label("Fit class");
+        ui.label(crate::localization::text("Fit class"));
         controls::inspector_combo(ui, "thread-rounded-fit")
             .selected_text(self.fit.label())
             .show_ui(ui, |ui| {
@@ -1020,9 +1064,9 @@ impl ThreadPanel {
                             class == fit,
                             egui::Button::selectable(self.fit == class, class.label()),
                         )
-                        .on_disabled_hover_text(
+                        .on_disabled_hover_text(crate::localization::text(
                             "Choose the corresponding external or internal thread mode",
-                        )
+                        ))
                         .clicked()
                     {
                         changed |= self.fit != class;
@@ -1036,14 +1080,21 @@ impl ThreadPanel {
             .collect();
         let mut selected = None;
         controls::inspector_combo(ui, "thread-rounded-preset")
-            .selected_text(format!("Choose a sourced {} preset…", self.family.label()))
+            .selected_text(crate::localization::localized_format!(
+                "Choose a sourced {} preset…",
+                "Eine Vorlage mit Quelldaten für {} wählen …",
+                self.family.label()
+            ))
             .show_ui(ui, |ui| {
                 for p in &presets {
                     if ui
                         .selectable_label(false, &p.designation)
-                        .on_hover_text(format!(
+                        .on_hover_text(crate::localization::localized_format!(
                             "Physical major {:.6} mm · {} TPI · {:.9} mm pitch",
-                            p.diameter_mm, p.threads_per_inch, p.pitch_mm
+                            "Tatsächlicher Außen-Ø {:.6} mm · {} TPI · Steigung {:.9} mm",
+                            p.diameter_mm,
+                            p.threads_per_inch,
+                            p.pitch_mm
                         ))
                         .clicked()
                     {
@@ -1065,15 +1116,20 @@ impl ThreadPanel {
             self.fit = fit;
             changed = true;
         }
-        ui.small("55° profile with circular crests and roots. Listed sizes support one start and zero axial relief.");
+        ui.small(crate::localization::text("55° profile with circular crests and roots. Listed sizes support one start and zero axial relief."));
         if self.family == ThreadFamily::Bspp {
-            ui.small("G pipe-size labels are nominal; use the listed physical major diameter. A BSPP joint seals outside the thread.");
+            ui.small(crate::localization::text("G pipe-size labels are nominal; use the listed physical major diameter. A BSPP joint seals outside the thread."));
         } else {
-            ui.small("Uncoated Medium limits from BS 84:2007; supported engagement is at most 15 pitches.");
+            ui.small(crate::localization::text("Uncoated Medium limits from BS 84:2007; supported engagement is at most 15 pitches."));
         }
         ui.collapsing("Published size and fit limits", |ui| {
             for p in &presets {
-                ui.strong(format!("{} · {} TPI", p.designation, p.threads_per_inch));
+                ui.strong(crate::localization::localized_format!(
+                    "{} · {} TPI",
+                    "{} · {} TPI",
+                    p.designation,
+                    p.threads_per_inch
+                ));
                 Self::show_limits(
                     ui,
                     if mode == ThreadMode::CutInternal {
@@ -1153,10 +1209,10 @@ impl ThreadPanel {
             self.hand = ThreadHand::Right;
         }
         if let Some(npt) = self.npt {
-            ui.small(format!("Gauge {:.6} mm inward · radius slope {:+.5} · nominal gauge pitch diameter {:.6} mm", npt.gauge_offset_mm(),npt.radial_taper(),npt.preset().published.e1_inch*25.4));
+            ui.small(crate::localization::localized_format!("Gauge {:.6} mm inward · radius slope {:+.5} · nominal gauge pitch diameter {:.6} mm", "Lehrenebene {:.6} mm nach innen · Radiussteigung {:+.5} · Nenn-Flanken-Ø an der Lehrenebene {:.6} mm", npt.gauge_offset_mm(),npt.radial_taper(),npt.preset().published.e1_inch*25.4));
             ui.small(if form==model::NptThreadForm::External {"External length is sourced L2; crests are clipped to nominal pipe stock OD."}else{"Internal depth includes three wrench turns plus positive gauge travel; the default adds one pitch of gauge travel."});
         }
-        ui.small("Historical NBS 1959 dimensions; midpoint cone-parallel truncations. RH, one start, 1/8 and 1/4 only. NPTF and vanish/runout are unavailable.");
+        ui.small(crate::localization::text("Historical NBS 1959 dimensions; midpoint cone-parallel truncations. RH, one start, 1/8 and 1/4 only. NPTF and vanish/runout are unavailable."));
         selected.is_some()
     }
     fn pipe_controls(&mut self, ui: &mut egui::Ui, mode: ThreadMode) -> bool {
@@ -1218,8 +1274,7 @@ impl ThreadPanel {
             self.hand = ThreadHand::Right;
         }
         if let Some(pipe) = self.pipe {
-            ui.small(format!(
-                "{} reference · gauge {:.6} mm inward · radius slope {:+.5} · gauge major {:.3} mm",
+            ui.small(crate::localization::localized_format!("{} reference · gauge {:.6} mm inward · radius slope {:+.5} · gauge major {:.3} mm", "Referenz: {} · Lehrenebene {:.6} mm nach innen · Radiussteigung {:+.5} · Außen-Ø an der Lehrenebene {:.3} mm",
                 if pipe.form == model::PipeThreadForm::R {
                     "Small end"
                 } else {
@@ -1229,9 +1284,9 @@ impl ThreadPanel {
                 pipe.radial_taper(),
                 pipe.preset().gauge_major_mm
             ));
-            ui.small(format!("Minimum complete/useful length {:.6} mm. Nominal gauge; position tolerance ±{} turns. Flat ends, no washout.", pipe.default_length_mm(), if pipe.form == model::PipeThreadForm::R { 1. } else { 1.25 }));
+            ui.small(crate::localization::localized_format!("Minimum complete/useful length {:.6} mm. Nominal gauge; position tolerance ±{} turns. Flat ends, no washout.", "Mindestlänge des vollständigen, nutzbaren Profils: {:.6} mm. Nennposition der Lehre mit einer Toleranz von ±{} Umdrehungen. Ebene Enden ohne Gewindeauslauf.", pipe.default_length_mm(), if pipe.form == model::PipeThreadForm::R { 1. } else { 1.25 }));
         }
-        ui.small("Right-hand R/Rc 1/8 and 1/4 only; Rp unavailable. Suitable jointing medium is required; geometry does not certify sealing or pressure rating.");
+        ui.small(crate::localization::text("Right-hand R/Rc 1/8 and 1/4 only; Rp unavailable. Suitable jointing medium is required; geometry does not certify sealing or pressure rating."));
         selected.is_some()
     }
     fn metric_fit_controls(&mut self, ui: &mut egui::Ui, mode: ThreadMode) -> bool {
@@ -1241,7 +1296,7 @@ impl ThreadPanel {
         } else {
             ThreadFit::Metric6gExternal
         };
-        ui.label("Fit class");
+        ui.label(crate::localization::text("Fit class"));
         controls::inspector_combo(ui, "thread-metric-fit")
             .selected_text(self.fit.label())
             .show_ui(ui, |ui| {
@@ -1255,7 +1310,9 @@ impl ThreadPanel {
                             class == ThreadFit::NominalBasic || class == mode_fit,
                             egui::Button::selectable(self.fit == class, class.label()),
                         )
-                        .on_disabled_hover_text("Choose the matching external/internal mode")
+                        .on_disabled_hover_text(crate::localization::text(
+                            "Choose the matching external/internal mode",
+                        ))
                         .clicked()
                     {
                         changed |= self.fit != class;
@@ -1268,7 +1325,9 @@ impl ThreadPanel {
             });
         let mut selected = None;
         controls::inspector_combo(ui, "thread-metric-fit-preset")
-            .selected_text("Choose a sourced M3/M6 fit preset…")
+            .selected_text(crate::localization::text(
+                "Choose a sourced M3/M6 fit preset…",
+            ))
             .show_ui(ui, |ui| {
                 for p in model::metric_fit_presets() {
                     if ui
@@ -1292,13 +1351,15 @@ impl ThreadPanel {
             }
             changed = true;
         }
-        ui.small("6g/6H: historical 2001/1998 source, M3×0.5 and M6×1 only, one start. Other metric sizes retain Nominal basic. Fabrication allowance cannot change the selected class or its limits.");
+        ui.small(crate::localization::text("6g/6H: historical 2001/1998 source, M3×0.5 and M6×1 only, one start. Other metric sizes retain Nominal basic. Fabrication allowance cannot change the selected class or its limits."));
         ui.collapsing("Published metric fit limits", |ui| {
             for p in model::metric_fit_presets() {
                 ui.strong(p.designation);
-                ui.small(format!(
+                ui.small(crate::localization::localized_format!(
                     "Complete profile engagement > {} and ≤ {} mm",
-                    p.engagement_over_mm, p.engagement_up_to_mm
+                    "Eingriff mit vollständigem Profil > {} und ≤ {} mm",
+                    p.engagement_over_mm,
+                    p.engagement_up_to_mm
                 ));
                 Self::show_limits(
                     ui,
@@ -1324,7 +1385,10 @@ impl ThreadPanel {
                 (None, Some(max)) => format!("at most {max:.6} mm"),
                 (None, None) => "No published bound in this table".into(),
             };
-            ui.small(format!("{label} diameter: {text}"));
+            ui.small(crate::localization::localized_format!(
+                "{label} diameter: {text}",
+                "Durchmesser ({label}): {text}"
+            ));
         }
     }
     pub fn show(
@@ -1335,8 +1399,8 @@ impl ThreadPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong("Thread");
-        ui.small("Preview checks the complete native solid before one undoable Apply. End geometry is explicit; no automatic runout.");
+        ui.strong(crate::localization::text("Thread"));
+        ui.small(crate::localization::text("Preview checks the complete native solid before one undoable Apply. End geometry is explicit; no automatic runout."));
         ui.label(if self.mode == ThreadMode::NewExternal {
             "Part name"
         } else {
@@ -1362,11 +1426,17 @@ impl ThreadPanel {
                         (ThreadMode::CutExternal, "Cut external thread"),
                         (ThreadMode::CutInternal, "Cut internal thread"),
                     ] {
-                        changed |= ui.selectable_value(&mut self.mode, mode, label).changed();
+                        changed |= ui
+                            .selectable_value(
+                                &mut self.mode,
+                                mode,
+                                crate::localization::text(label),
+                            )
+                            .changed();
                     }
                 });
             if self.mode != ThreadMode::NewExternal {
-                ui.label("Receiving Part");
+                ui.label(crate::localization::text("Receiving Part"));
                 let selected = self
                     .choices
                     .iter()
@@ -1387,9 +1457,9 @@ impl ThreadPanel {
                         }
                     });
                 if self.choices.is_empty() {
-                    ui.small(
+                    ui.small(crate::localization::text(
                         "Wait for current native bodies, then reopen Thread to choose a receiver.",
-                    );
+                    ));
                 }
             }
         });
@@ -1438,8 +1508,9 @@ impl ThreadPanel {
         if self.editing
             && let Some(target) = &self.request.target
         {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Receiving Part: {} · original predecessor retained",
+                "Aufnahmebauteil: {} · ursprünglicher Vorgänger bleibt erhalten",
                 document
                     .get(target.body)
                     .map_or("Missing Part", |e| e.name.as_str())
@@ -1472,135 +1543,152 @@ impl ThreadPanel {
         match &validation {
             Ok(request) => {
                 if let Ok(resolved) = request.parameters.resolve(&self.parameters, request.mode) {
-                    ui.small(format!(
+                    ui.small(crate::localization::localized_format!(
                         "Pitch {:.4} mm · lead {:.4} mm · {} starts",
-                        resolved.pitch_mm, resolved.lead_mm, resolved.starts
+                        "Teilung {:.4} mm · Vorschub pro Umdrehung {:.4} mm · Gangzahl {}",
+                        resolved.pitch_mm,
+                        resolved.lead_mm,
+                        resolved.starts
                     ));
                     if let Some(round) = &resolved.round {
                         ui.strong(&round.designation);
-                        ui.small(format!("Thread crest R {:.6} mm · root R {:.6} mm · source radial crest clearance {:.6} mm",round.material_crest_radius_mm,round.material_root_radius_mm,round.source_radial_crest_clearance_mm));
+                        ui.small(crate::localization::localized_format!("Thread crest R {:.6} mm · root R {:.6} mm · source radial crest clearance {:.6} mm", "Gewindekopf R {:.6} mm · Gewindegrund R {:.6} mm · radiales Spiel am Gewindekopf laut Quelle: {:.6} mm",round.material_crest_radius_mm,round.material_root_radius_mm,round.source_radial_crest_clearance_mm));
                         ui.small(round.scope);
                     }
                     if let Some(buttress) = &resolved.buttress {
                         ui.strong(&buttress.designation);
-                        ui.small(format!(
+                        ui.small(crate::localization::localized_format!(
                             "Engagement height {:.6} mm · actual profile depth {:.6} mm",
-                            buttress.nominal_engagement_height_mm, buttress.depth_mm
+                            "Tragende Gewindehöhe {:.6} mm · tatsächliche Profiltiefe {:.6} mm",
+                            buttress.nominal_engagement_height_mm,
+                            buttress.depth_mm
                         ));
                         if let Some(circle) = &buttress.root_circle {
-                            ui.small(format!(
-                                "Tangent external root circle · radius {:.6} mm",
+                            ui.small(crate::localization::localized_format!("Tangent external root circle · radius {:.6} mm", "Tangentialer Ausrundungskreis am Außengewindefuß · Radius {:.6} mm",
                                 circle.radius_mm
                             ));
                         } else {
-                            ui.small(format!("Flat internal cutter · source relief-side axial clearance {:.6} mm · crest phase {:+.6} mm",buttress.axial_relief_clearance_mm,buttress.crest_phase_axial_mm));
+                            ui.small(crate::localization::localized_format!("Flat internal cutter · source relief-side axial clearance {:.6} mm · crest phase {:+.6} mm", "Flaches Schneidprofil für Innengewinde · axiales Spiel an der Freiseite laut Quelle: {:.6} mm · axiale Lage des Gewindekopfs: {:+.6} mm",buttress.axial_relief_clearance_mm,buttress.crest_phase_axial_mm));
                         }
                     }
                     if let Some(lead) = &resolved.lead_screw {
                         ui.strong(&lead.designation);
-                        ui.small(format!(
-                            "{}° axial form · source radial crest/root clearance {:.6} mm",
+                        ui.small(crate::localization::localized_format!("{}° axial form · source radial crest/root clearance {:.6} mm", "Axialprofil {}° · radiales Spiel an Gewindekopf und -grund laut Quelle: {:.6} mm",
                             lead.preset.included_angle_deg, lead.preset.basic_radial_clearance_mm
                         ));
-                        ui.small(format!("Basic pitch diameter {:.6} mm · construction major {:.6} mm · minor {:.6} mm",lead.nominal_pitch_diameter_mm,lead.nominal_construction_major_diameter_mm,lead.nominal_construction_minor_diameter_mm));
+                        ui.small(crate::localization::localized_format!("Basic pitch diameter {:.6} mm · construction major {:.6} mm · minor {:.6} mm", "Grund-Flanken-Ø {:.6} mm · Konstruktions-Außen-Ø {:.6} mm · Kern-Ø {:.6} mm",lead.nominal_pitch_diameter_mm,lead.nominal_construction_major_diameter_mm,lead.nominal_construction_minor_diameter_mm));
                         if let Some(tpi) = lead.preset.threads_per_inch {
-                            ui.small(format!("{tpi} adjacent threads per inch"));
+                            ui.small(crate::localization::localized_format!(
+                                "{tpi} adjacent threads per inch",
+                                "{tpi} Gewindegänge pro Zoll"
+                            ));
                         }
                     }
                     if let Some(npt) = &resolved.npt {
                         ui.strong(&npt.designation);
-                        ui.small(format!("Pitch diameter at nominal gauge plane {:.6} mm · gauge shift {:.6} turns",npt.actual_pitch_at_nominal_gauge_mm,npt.gauge_displacement_turns));
+                        ui.small(crate::localization::localized_format!("Pitch diameter at nominal gauge plane {:.6} mm · gauge shift {:.6} turns", "Flanken-Ø an der Nenn-Lehrenebene {:.6} mm · Lehrenversatz {:.6} Umdrehungen",npt.actual_pitch_at_nominal_gauge_mm,npt.gauge_displacement_turns));
                         if let Some(z) = npt.actual_stock_intersection_mm {
-                            ui.small(format!(
-                                "Actual stock intersection {:.6} mm · source basic L5 {:.6} mm",
+                            ui.small(crate::localization::localized_format!("Actual stock intersection {:.6} mm · source basic L5 {:.6} mm", "Tatsächlicher Schnittpunkt mit dem Rohteil: {:.6} mm · Grundmaß L5 laut Quelle: {:.6} mm",
                                 z, npt.source_basic_complete_length_mm
                             ));
                         }
                     }
                     if let Some(pipe) = &resolved.pipe {
                         ui.strong(&pipe.designation);
-                        ui.small(format!(
-                            "At nominal gauge plane: major {:.6} mm · pitch {:.6} mm · minor {:.6} mm",
+                        ui.small(crate::localization::localized_format!("At nominal gauge plane: major {:.6} mm · pitch {:.6} mm · minor {:.6} mm", "An der Nenn-Lehrenebene: Außen-Ø {:.6} mm · Flanken-Ø {:.6} mm · Kern-Ø {:.6} mm",
                             pipe.actual_gauge_major_mm,
                             pipe.actual_gauge_pitch_mm,
                             pipe.actual_gauge_minor_mm
                         ));
-                        ui.small(format!("Allowance shifts nominal gauge position {:.6} turns; this is construction intent, not a measured gage result.", pipe.gauge_displacement_turns));
+                        ui.small(crate::localization::localized_format!("Allowance shifts nominal gauge position {:.6} turns; this is construction intent, not a measured gage result.", "Die Zugabe verschiebt die Nennposition der Lehre um {:.6} Umdrehungen. Der Wert beschreibt die Konstruktion. Er wurde nicht mit einer Lehre gemessen.", pipe.gauge_displacement_turns));
                     }
                     if let Some(fit) = &resolved.fit {
                         ui.strong(format!("{} · {}", fit.designation, fit.class.label()));
                         if self.family == ThreadFamily::IsoMetric {
-                            ui.small(format!(
+                            ui.small(crate::localization::localized_format!(
                                 "Nominal {:.6} mm · pitch {:.6} mm",
+                                "Nennmaß {:.6} mm · Steigung {:.6} mm",
                                 2. * resolved.nominal_major_radius_mm,
                                 resolved.pitch_mm
                             ));
                         } else if self.family == ThreadFamily::Bspp {
-                            ui.small(format!(
+                            ui.small(crate::localization::localized_format!(
                                 "Basic physical major {:.6} mm · {:.0} TPI",
+                                "Tatsächlicher Grund-Außen-Ø {:.6} mm · {:.0} TPI",
                                 2. * resolved.nominal_major_radius_mm,
                                 25.4 / resolved.pitch_mm
                             ));
                         } else {
-                            ui.small(format!(
+                            ui.small(crate::localization::localized_format!(
                                 "Nominal {:.4} in · {:.0} TPI",
+                                "Nennmaß {:.4} in · {:.0} TPI",
                                 2. * resolved.nominal_major_radius_mm / 25.4,
                                 25.4 / resolved.pitch_mm
                             ));
                         }
-                        ui.small(format!(
+                        ui.small(crate::localization::localized_format!(
                             "Resolved major {:.6} mm · pitch {:.6} mm · minor {:.6} mm",
-                            fit.major_diameter_mm, fit.pitch_diameter_mm, fit.minor_diameter_mm
+                            "Berechneter Außen-Ø {:.6} mm · Flanken-Ø {:.6} mm · Kern-Ø {:.6} mm",
+                            fit.major_diameter_mm,
+                            fit.pitch_diameter_mm,
+                            fit.minor_diameter_mm
                         ));
                         if let Some(limit) = fit.engagement_limit_mm {
-                            ui.small(format!("Maximum sourced engagement length {limit:.6} mm"));
+                            ui.small(crate::localization::localized_format!(
+                                "Maximum sourced engagement length {limit:.6} mm",
+                                "Maximale nutzbare Eingriffslänge laut Quelle: {limit:.6} mm"
+                            ));
                         } else {
-                            ui.small("The source table specifies no engagement-length bound; native construction limits still apply.");
+                            ui.small(crate::localization::text("The source table specifies no engagement-length bound; native construction limits still apply."));
                         }
                         if let Some(engagement) = &resolved.metric_fit_engagement {
-                            ui.small(format!(
-                                "Physical thread {:.4} mm · complete profile {:.4} to {:.4} mm",
+                            ui.small(crate::localization::localized_format!("Physical thread {:.4} mm · complete profile {:.4} to {:.4} mm", "Physisches Gewinde {:.4} mm · vollständiges Profil von {:.4} bis {:.4} mm",
                                 resolved.length_mm,
                                 engagement.full_profile_start_mm,
                                 engagement.full_profile_end_mm
                             ));
                             match engagement.basis {
                                 model::MetricFitEngagementBasis::NormalGroupAssumed => {
-                                    ui.small("Normal group assumed; actual mating engagement is unknown.");
+                                    ui.small(crate::localization::text("Normal group assumed; actual mating engagement is unknown."));
                                 }
                                 model::MetricFitEngagementBasis::IntendedLength => {
-                                    ui.small(format!("Intended engagement {:.4} mm; assembled overlap not yet verified.", engagement.intended_length_mm.expect("intended receipt")));
+                                    ui.small(crate::localization::localized_format!("Intended engagement {:.4} mm; assembled overlap not yet verified.", "Vorgesehener Gewindeeingriff: {:.4} mm. Die Überdeckung im montierten Zustand wurde noch nicht geprüft.", engagement.intended_length_mm.expect("intended receipt")));
                                 }
                                 model::MetricFitEngagementBasis::LegacyCompleteProfile => {
-                                    ui.small("Fit group uses the complete physical profile (legacy source).");
+                                    ui.small(crate::localization::text("Fit group uses the complete physical profile (legacy source)."));
                                 }
                             }
                         }
                         if let Some(radius) = resolved.profile.rounding_radius_mm {
-                            ui.small(format!("Rounded crest and root · radius {radius:.6} mm · 55° included angle"));
+                            ui.small(crate::localization::localized_format!("Rounded crest and root · radius {radius:.6} mm · 55° included angle", "Gerundeter Gewindekopf und -grund · Radius {radius:.6} mm · Flankenwinkel 55°"));
                         }
                         if let Some(metric) = &resolved.metric_fit
                             && let Some(radius) = metric.external_root_radius_mm
                         {
-                            ui.small(format!(
-                                "Tangent external root radius {radius:.6} mm · 60° included angle"
+                            ui.small(crate::localization::localized_format!("Tangent external root radius {radius:.6} mm · 60° included angle", "Tangentialer Fußradius des Außengewindes {radius:.6} mm · Flankenwinkel 60°"
                             ));
                         }
                         Self::show_limits(ui, &fit.limits);
                         if let Some(reference) = fit.external_minor_reference_mm {
-                            ui.small(format!("Published external minor reference {reference:.6} mm; not a fit limit"));
+                            ui.small(crate::localization::localized_format!("Published external minor reference {reference:.6} mm; not a fit limit", "Veröffentlichter Referenz-Kern-Ø für das Außengewinde: {reference:.6} mm. Der Wert gibt keine Passungsgrenze an."));
                         }
                     }
                 }
             }
             Err(error) => {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
             }
         }
         form::preview_status(ui, self.stamp, preview);
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

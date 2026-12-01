@@ -86,7 +86,7 @@ impl Inputs {
     ) -> bool {
         let mut changed = false;
         if self.choices.is_empty() {
-            ui.small("Waiting for current solved closed-profile choices. Saved selections remain visible and editable; Native Preview validates them.");
+            ui.small(crate::localization::text("Waiting for current solved closed-profile choices. Saved selections remain visible and editable; Native Preview validates them."));
         }
         let title = if kind == AdvancedKind::Sweep {
             "Section profile"
@@ -130,11 +130,11 @@ impl Inputs {
         for (index, p) in self.profiles.iter().enumerate() {
             ui.push_id(("advanced-section",index),|ui|{
                 ui.label(format!("{}. {}",index+1,profile_label(document,p,&self.choices)));
-                ui.horizontal(|ui|{if ui.add_enabled_ui(index>0,|ui|mini_button(ui,Icon::ArrowUp,"Move section earlier")).inner.on_hover_text("Move this section earlier; its seam follows").clicked(){reorder=Some((index,index-1));}
-if ui.add_enabled_ui(index+1<self.profiles.len(),|ui|mini_button(ui,Icon::ArrowDown,"Move section later")).inner.on_hover_text("Move this section later; its seam follows").clicked(){reorder=Some((index,index+1));}
-if ui.button("Remove section").clicked(){remove=Some(index);}});
+                ui.horizontal(|ui|{if ui.add_enabled_ui(index>0,|ui|mini_button(ui,Icon::ArrowUp,"Move section earlier")).inner.on_hover_text(crate::localization::text("Move this section earlier; its seam follows")).clicked(){reorder=Some((index,index-1));}
+if ui.add_enabled_ui(index+1<self.profiles.len(),|ui|mini_button(ui,Icon::ArrowDown,"Move section later")).inner.on_hover_text(crate::localization::text("Move this section later; its seam follows")).clicked(){reorder=Some((index,index+1));}
+if ui.button(crate::localization::text("Remove section")).clicked(){remove=Some(index);}});
                 if let fields::ParameterFields::Loft{seams,..}=fields
-                    && let Some(seam)=seams.get_mut(index){controls::inspector_combo(ui,"section-seam").selected_text(format!("Start: {}",curve_label(document,p.sketch,*seam))).show_ui(ui,|ui|{for curve in &p.region.outer.curves{let choice=ui.selectable_value(seam,*curve,curve_label(document,p.sketch,*curve));changed|=choice.changed();if choice.clicked(){ui.close();}}});ui.small("Start curves are explicit correspondence choices; native Preview rejects incompatible sections.");}
+                    && let Some(seam)=seams.get_mut(index){controls::inspector_combo(ui,"section-seam").selected_text(crate::localization::localized_format!("Start: {}", "Anfang: {}",curve_label(document,p.sketch,*seam))).show_ui(ui,|ui|{for curve in &p.region.outer.curves{let choice=ui.selectable_value(seam,*curve,curve_label(document,p.sketch,*curve));changed|=choice.changed();if choice.clicked(){ui.close();}}});ui.small(crate::localization::text("Start curves are explicit correspondence choices; native Preview rejects incompatible sections."));}
 
             });
         }
@@ -163,14 +163,14 @@ if ui.button("Remove section").clicked(){remove=Some(index);}});
     }
     fn show_path(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         ui.separator();
-        ui.strong("Ordered path segments");
-        ui.small(
+        ui.strong(crate::localization::text("Ordered path segments"));
+        ui.small(crate::localization::text(
             "Use an open chain of straight lines from one sketch in their authored direction.",
-        );
+        ));
         let mut changed = self.show_path_chains(ui, document);
         let mut add = None;
         controls::inspector_combo(ui, "advanced-path-choice")
-            .selected_text("Add path segment")
+            .selected_text(crate::localization::text("Add path segment"))
             .show_ui(ui, |ui| {
                 for (index, p) in self.paths.iter().enumerate() {
                     let [curve] = p.curves.as_slice() else {
@@ -219,7 +219,7 @@ if ui.button("Remove section").clicked(){remove=Some(index);}});
                                 mini_button(ui, Icon::ArrowUp, "Move segment earlier")
                             })
                             .inner
-                            .on_hover_text("Move this segment earlier")
+                            .on_hover_text(crate::localization::text("Move this segment earlier"))
                             .clicked()
                         {
                             reorder = Some((index, index - 1));
@@ -229,12 +229,15 @@ if ui.button("Remove section").clicked(){remove=Some(index);}});
                                 mini_button(ui, Icon::ArrowDown, "Move segment later")
                             })
                             .inner
-                            .on_hover_text("Move this segment later")
+                            .on_hover_text(crate::localization::text("Move this segment later"))
                             .clicked()
                         {
                             reorder = Some((index, index + 1));
                         }
-                        if ui.button("Remove segment").clicked() {
+                        if ui
+                            .button(crate::localization::text("Remove segment"))
+                            .clicked()
+                        {
                             remove = Some(index);
                         }
                     });
@@ -260,7 +263,7 @@ if ui.button("Remove section").clicked(){remove=Some(index);}});
         }
         let mut choice = None;
         controls::inspector_combo(ui, "advanced-path-chain")
-            .selected_text("Choose connected path")
+            .selected_text(crate::localization::text("Choose connected path"))
             .show_ui(ui, |ui| {
                 for (index, path) in self.paths.iter().enumerate() {
                     let [first, .., last] = path.curves.as_slice() else {

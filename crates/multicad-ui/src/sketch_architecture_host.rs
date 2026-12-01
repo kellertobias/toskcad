@@ -85,20 +85,23 @@ impl SketchEditor {
         let mut edit_level = false;
         let mut relative = None;
         ui.horizontal_wrapped(|ui| {
-            ui.strong("Levels");
+            ui.strong(crate::localization::text("Levels"));
             new_level = ui
-                .add_enabled(can_author, egui::Button::new("New level"))
+                .add_enabled(
+                    can_author,
+                    egui::Button::new(crate::localization::text("New level")),
+                )
                 .clicked();
             edit_level = ui
                 .add_enabled(
                     can_author && active.is_some(),
-                    egui::Button::new("Edit level"),
+                    egui::Button::new(crate::localization::text("Edit level")),
                 )
                 .clicked();
         });
         let elevation = self.architecture.elevation();
         if let Err(error) = &elevation {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         if let Some(reference) = active {
             ui.horizontal_wrapped(|ui| {
@@ -148,17 +151,26 @@ impl SketchEditor {
                             ui.indent(("architecture-level-members", level.id), |ui| {
                                 match &level.owner {
                                     Ok(owner) => {
-                                        ui.weak(format!("Owner · {owner}"));
+                                        ui.weak(crate::localization::localized_format!(
+                                            "Owner · {owner}",
+                                            "Zugeordnet zu · {owner}"
+                                        ));
                                     }
                                     Err(error) => {
-                                        ui.colored_label(Color32::LIGHT_RED, error);
+                                        ui.colored_label(
+                                            Color32::LIGHT_RED,
+                                            crate::localization::feedback(error),
+                                        );
                                     }
                                 }
                                 if let Err(error) = &level.elevation_mm {
-                                    ui.colored_label(Color32::LIGHT_RED, error);
+                                    ui.colored_label(
+                                        Color32::LIGHT_RED,
+                                        crate::localization::feedback(error),
+                                    );
                                 }
                                 if level.members.is_empty() {
-                                    ui.weak("No level-owned objects");
+                                    ui.weak(crate::localization::text("No level-owned objects"));
                                 }
                                 for member in &level.members {
                                     let response = ui.add_enabled(
@@ -177,7 +189,7 @@ impl SketchEditor {
                         }
                     }
                     for error in &levels.diagnostics {
-                        ui.colored_label(Color32::LIGHT_RED, error);
+                        ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
                     }
                 }
             });
@@ -229,7 +241,11 @@ impl SketchEditor {
             }
         }
         if self.model.active() {
-            ui.label(format!("Object · {}", self.model.label()));
+            ui.label(crate::localization::localized_format!(
+                "Object · {}",
+                "Objekt · {}",
+                self.model.label()
+            ));
         } else if let Some(member) = self.architecture.levels.as_ref().and_then(|levels| {
             levels
                 .rows
@@ -237,7 +253,11 @@ impl SketchEditor {
                 .flat_map(|level| &level.members)
                 .find(|member| self.tree_selection.contains(&member.id))
         }) {
-            ui.label(format!("Object · {}", member.kind));
+            ui.label(crate::localization::localized_format!(
+                "Object · {}",
+                "Objekt · {}",
+                member.kind
+            ));
         }
         ui.separator();
     }

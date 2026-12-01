@@ -66,19 +66,25 @@ impl SketchEditor {
             .filter(|_| feed.is_current(session.document().id(), session.revision()));
         let mut selected = None;
         if scene.is_none() {
-            ui.small("Waiting for the current native model…");
+            ui.small(crate::localization::text(
+                "Waiting for the current native model…",
+            ));
         }
         if !studies.is_empty() {
-            ui.strong("Motion studies");
+            ui.strong(crate::localization::text("Motion studies"));
             for study in studies {
                 if ui
                     .add_enabled(
                         scene.is_some() && self.assembly.has_query_factory(),
-                        egui::Button::new(format!("Run {}", study.name)),
+                        egui::Button::new(crate::localization::localized_format!(
+                            "Run {}",
+                            "{} ausführen",
+                            study.name
+                        )),
                     )
-                    .on_hover_text(
+                    .on_hover_text(crate::localization::text(
                         "Evaluate the saved native samples without changing the assembly",
-                    )
+                    ))
                     .clicked()
                 {
                     selected = Some((study.id, true));
@@ -86,7 +92,7 @@ impl SketchEditor {
             }
         }
         if !poses.is_empty() {
-            ui.strong("Saved poses");
+            ui.strong(crate::localization::text("Saved poses"));
             for pose in poses {
                 if ui
                     .add_enabled(
@@ -96,7 +102,7 @@ impl SketchEditor {
                             &pose.name,
                         ),
                     )
-                    .on_hover_text("Preview this saved pose")
+                    .on_hover_text(crate::localization::text("Preview this saved pose"))
                     .clicked()
                 {
                     selected = Some((pose.id, false));
@@ -332,7 +338,7 @@ impl SketchEditor {
     ) {
         for (entity, label) in self.assembly_edit_actions(session.document()) {
             if ui.add_enabled(self.modeling_available(),egui::Button::new(label))
-                .on_hover_text("Reopen the stored controls; a matching native Preview is required before Apply").clicked()
+                .on_hover_text(crate::localization::text("Reopen the stored controls; a matching native Preview is required before Apply")).clicked()
                 && let Err(error)=self.begin_assembly_edit(session,resources,feed,entity){self.message=error;}
         }
     }
@@ -414,7 +420,11 @@ impl SketchEditor {
             channel,
         )?;
         self.assembly_anchor = None;
-        self.message = format!("{} · choose inputs in the Inspector", tool.label());
+        self.message = crate::localization::localized_format!(
+            "{} · choose inputs in the Inspector",
+            "{} · Eingaben im Inspektor wählen",
+            tool.label()
+        );
         Ok(())
     }
     pub(super) fn accept_assembly_outcome(&mut self, outcome: AssemblyOutcome) {
@@ -426,7 +436,10 @@ impl SketchEditor {
             AssemblyOutcome::Applied { selected, label } => {
                 self.tree_selection = selected.into_iter().collect();
                 self.selected = None;
-                self.message = format!("{label} applied · one undoable source edit");
+                self.message = crate::localization::localized_format!(
+                    "{label} applied · one undoable source edit",
+                    "{label} übernommen · ein rückgängig machbarer Bearbeitungsschritt"
+                );
             }
             AssemblyOutcome::Cancelled => {
                 self.message = "Assembly tool closed · document unchanged".into()
@@ -456,14 +469,18 @@ impl SketchEditor {
             .assembly_anchor
             .as_ref()
             .expect("checked anchor choice");
-        ui.strong("Choose a face reference frame");
-        ui.small("This face has multiple authored origins. Choose one explicitly in component coordinates.");
+        ui.strong(crate::localization::text("Choose a face reference frame"));
+        ui.small(crate::localization::text("This face has multiple authored origins. Choose one explicitly in component coordinates."));
         let mut chosen = None;
         for (index, frame) in pending.frames.iter().enumerate() {
             let [x, y, z] = frame.frame.origin_mm;
             if ui
                 .button(format!("Frame {} · ({x:.2}, {y:.2}, {z:.2}) mm", index + 1))
-                .on_hover_text(format!("Authored frame: {}", frame.origin.role))
+                .on_hover_text(crate::localization::localized_format!(
+                    "Authored frame: {}",
+                    "Festgelegtes Koordinatensystem: {}",
+                    frame.origin.role
+                ))
                 .clicked()
             {
                 chosen = Some(index);

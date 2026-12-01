@@ -526,14 +526,20 @@ impl DrawingEditor {
         } else {
             "Add view"
         });
-        ui.label(format!("Shows {}", placement.target));
+        ui.label(crate::localization::localized_format!(
+            "Shows {}",
+            "Zeigt {}",
+            placement.target
+        ));
         if !placement.standard {
-            ui.label("Orientation");
+            ui.label(crate::localization::text("Orientation"));
             ui.horizontal_wrapped(|ui| {
                 for orientation in StandardView::ALL {
                     if ui
                         .selectable_label(placement.orientation == orientation, orientation.label())
-                        .on_hover_text("Show the model from this standard direction")
+                        .on_hover_text(crate::localization::text(
+                            "Show the model from this standard direction",
+                        ))
                         .clicked()
                     {
                         self.set_placement_orientation(orientation);
@@ -561,8 +567,10 @@ impl DrawingEditor {
                 }
             });
         if ui
-            .button("Cancel")
-            .on_hover_text("Stop adding the view; the page stays as it was")
+            .button(crate::localization::text("Cancel"))
+            .on_hover_text(crate::localization::text(
+                "Stop adding the view; the page stays as it was",
+            ))
             .clicked()
         {
             self.cancel_view_placement();

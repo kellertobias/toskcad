@@ -26,6 +26,15 @@ mod ffi {
         fn take_opened_documents() -> Vec<String>;
         fn open_documents_contract_test() -> bool;
         fn preferred_language() -> String;
+        fn localize_menu(
+            german: bool,
+            about: &str,
+            services: &str,
+            hide: &str,
+            hide_others: &str,
+            show_all: &str,
+            quit: &str,
+        );
     }
     extern "Rust" {
         fn wake_for_opened_documents();
@@ -34,6 +43,17 @@ mod ffi {
 }
 pub(crate) fn preferred_language() -> String {
     ffi::preferred_language()
+}
+pub(crate) fn localize_menu(language: crate::localization::Language) {
+    ffi::localize_menu(
+        language == crate::localization::Language::German,
+        language.text("About ToskCAD"),
+        language.text("Services"),
+        language.text("Hide ToskCAD"),
+        language.text("Hide Others"),
+        language.text("Show All"),
+        language.text("Quit ToskCAD"),
+    );
 }
 fn observed_quit_shortcut(window: usize, stamp: u64, repeated: bool) {
     crate::quit_shortcut::observe(window, stamp, repeated);

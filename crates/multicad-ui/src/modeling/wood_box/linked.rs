@@ -80,6 +80,8 @@ impl WoodBoxPanel {
                 .map_or_else(String::new, |(_, v)| v.clone())
         };
         link.diagram(ui, ("wood-box", self.source.id), &schematic, 200., &value);
-        ui.small("Outside envelope · omitted faces dashed · click a dimension to edit it");
+        ui.small(crate::localization::text(
+            "Outside envelope · omitted faces dashed · click a dimension to edit it",
+        ));
     }
 }

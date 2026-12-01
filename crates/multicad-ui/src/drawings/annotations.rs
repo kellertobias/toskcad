@@ -210,7 +210,7 @@ impl DrawingEditor {
             return;
         }
         ui.separator();
-        ui.strong("Annotations");
+        ui.strong(crate::localization::text("Annotations"));
         let names: Vec<_> = page
             .annotations
             .iter()
@@ -234,7 +234,7 @@ impl DrawingEditor {
                         self.selected_annotation == Some(*id),
                         format!("{} {}", name, index + 1),
                     )
-                    .on_hover_text("Edit this annotation")
+                    .on_hover_text(crate::localization::text("Edit this annotation"))
                     .clicked()
                 {
                     self.selected_annotation = Some(*id);
@@ -266,7 +266,9 @@ impl DrawingEditor {
                 ui.label(label);
                 for v in p {
                     ui.add(egui::DragValue::new(v).speed(0.5).suffix(" mm"))
-                        .on_hover_text("Paper position from the page's top left");
+                        .on_hover_text(crate::localization::text(
+                            "Paper position from the page's top left",
+                        ));
                 }
             });
         };
@@ -307,28 +309,43 @@ impl DrawingEditor {
                         .prefix("Offset ")
                         .suffix(" mm"),
                 )
-                .on_hover_text("Paper distance of the dimension line from the geometry");
+                .on_hover_text(crate::localization::text(
+                    "Paper distance of the dimension line from the geometry",
+                ));
                 ui.add(
                     egui::DragValue::new(precision)
                         .range(0..=6)
                         .prefix("Decimals "),
                 );
-                ui.checkbox(reference, "Reference dimension (parentheses)")
-                    .on_hover_text(
-                        "Non-driving reference value; drawing dimensions never drive the model",
-                    );
+                ui.checkbox(
+                    reference,
+                    crate::localization::text("Reference dimension (parentheses)"),
+                )
+                .on_hover_text(crate::localization::text(
+                    "Non-driving reference value; drawing dimensions never drive the model",
+                ));
                 match evaluation {
                     Some(AnnotationEvaluation::Ready { graphic }) => {
-                        ui.small(format!(
+                        ui.small(crate::localization::localized_format!(
                             "Current model value: {} {}",
-                            graphic.text, graphic.unit
+                            "Aktueller Modellwert: {} {}",
+                            graphic.text,
+                            graphic.unit
                         ));
                     }
                     Some(AnnotationEvaluation::Detached { message }) => {
-                        ui.colored_label(egui::Color32::LIGHT_RED, format!("Detached: {message}"));
+                        ui.colored_label(
+                            egui::Color32::LIGHT_RED,
+                            crate::localization::localized_format!(
+                                "Detached: {message}",
+                                "Verknüpfung gelöst: {message}"
+                            ),
+                        );
                     }
                     None => {
-                        ui.small("Waiting for the native drawing preview…");
+                        ui.small(crate::localization::text(
+                            "Waiting for the native drawing preview…",
+                        ));
                     }
                 }
             }
@@ -356,8 +373,24 @@ impl DrawingEditor {
                 field,
                 tail,
             } => {
+                let weld_symbol_name = |symbol| {
+                    if symbol == WeldSymbol::Fillet
+                        && crate::localization::current() == crate::localization::Language::German
+                    {
+                        "Kehlnaht".into()
+                    } else {
+                        crate::localization::feedback(format!("{symbol:?}"))
+                    }
+                };
+                let weld_side_name = |side| {
+                    crate::localization::text(match side {
+                        WeldSide::Arrow => "Arrow side",
+                        WeldSide::Other => "Other side",
+                        WeldSide::Both => "Both sides",
+                    })
+                };
                 controls::inspector_combo(ui, "weld-symbol")
-                    .selected_text(format!("{symbol:?}"))
+                    .selected_text(weld_symbol_name(*symbol))
                     .show_ui(ui, |ui| {
                         for s in [
                             WeldSymbol::Fillet,
@@ -368,14 +401,14 @@ impl DrawingEditor {
                             WeldSymbol::Spot,
                             WeldSymbol::Seam,
                         ] {
-                            ui.selectable_value(symbol, s, format!("{s:?}"));
+                            ui.selectable_value(symbol, s, weld_symbol_name(s));
                         }
                     });
                 controls::inspector_combo(ui, "weld-side")
-                    .selected_text(format!("{side:?} side"))
+                    .selected_text(weld_side_name(*side))
                     .show_ui(ui, |ui| {
                         for s in [WeldSide::Arrow, WeldSide::Other, WeldSide::Both] {
-                            ui.selectable_value(side, s, format!("{s:?} side"));
+                            ui.selectable_value(side, s, weld_side_name(s));
                         }
                     });
                 for (label, value) in [("Size", size), ("Length", length), ("Tail", tail)] {
@@ -384,8 +417,8 @@ impl DrawingEditor {
                         ui.text_edit_singleline(value);
                     });
                 }
-                ui.checkbox(all_around, "Weld all around");
-                ui.checkbox(field, "Field weld");
+                ui.checkbox(all_around, crate::localization::text("Weld all around"));
+                ui.checkbox(field, crate::localization::text("Field weld"));
                 for (i, p) in points_mm.iter_mut().enumerate() {
                     point(ui, if i == 0 { "Arrow" } else { "Point" }, p);
                 }
@@ -399,7 +432,8 @@ impl DrawingEditor {
                 row_height_mm,
                 schedule,
             } => {
-                ui.text_edit_singleline(title).on_hover_text("Table title");
+                ui.text_edit_singleline(title)
+                    .on_hover_text(crate::localization::text("Table title"));
                 point(ui, "Top left", position_mm);
                 ui.add(
                     egui::DragValue::new(row_height_mm)
@@ -408,14 +442,15 @@ impl DrawingEditor {
                         .suffix(" mm"),
                 );
                 if let Some(spec) = schedule {
-                    ui.small(format!(
-                        "{} rows × {} columns from the {} schedule. Refresh replaces the cells; edit the model, not the table.",
+                    ui.small(crate::localization::localized_format!("{} rows × {} columns from the {} schedule. Refresh replaces the cells; edit the model, not the table.", "{} Zeilen × {} Spalten aus der Liste „{}“. Beim Aktualisieren werden die Zellen ersetzt. Nehmen Sie Änderungen im Modell vor.",
                         rows.len(),
                         columns.len(),
                         spec.label()
                     ));
                 } else {
-                    ui.small("Scroll sideways to edit all table columns.");
+                    ui.small(crate::localization::text(
+                        "Scroll sideways to edit all table columns.",
+                    ));
                     egui::ScrollArea::horizontal()
                         .id_salt(("table-columns", id))
                         .show(ui, |ui| {
@@ -438,13 +473,17 @@ impl DrawingEditor {
                             });
                         });
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button("Add row").clicked() && rows.len() < 256 {
+                        if ui.button(crate::localization::text("Add row")).clicked()
+                            && rows.len() < 256
+                        {
                             rows.push(vec![String::new(); columns.len()]);
                         }
-                        if ui.button("Remove row").clicked() {
+                        if ui.button(crate::localization::text("Remove row")).clicked() {
                             rows.pop();
                         }
-                        if ui.button("Add column").clicked() && columns.len() < 32 {
+                        if ui.button(crate::localization::text("Add column")).clicked()
+                            && columns.len() < 32
+                        {
                             columns.push(String::new());
                             widths_mm.push(20.);
                             rows.iter_mut().for_each(|r| r.push(String::new()));
@@ -535,7 +574,9 @@ impl DrawingEditor {
                         .range(0..=6)
                         .prefix("Decimals "),
                 );
-                ui.small("Reads paper length divided by the page scale.");
+                ui.small(crate::localization::text(
+                    "Reads paper length divided by the page scale.",
+                ));
             }
         }
         let movable = !matches!(annotation.kind, AnnotationKind::Dimension { .. });
@@ -544,7 +585,7 @@ impl DrawingEditor {
         let mut action = None;
         if movable {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Move / rotate");
+                ui.label(crate::localization::text("Move / rotate"));
                 ui.add(egui::DragValue::new(&mut step[0]).suffix(" mm X"));
                 ui.add(egui::DragValue::new(&mut step[1]).suffix(" mm Y"));
                 ui.add(egui::DragValue::new(&mut step[2]).suffix("°"));
@@ -553,28 +594,38 @@ impl DrawingEditor {
         ui.horizontal_wrapped(|ui| {
             if movable
                 && ui
-                    .button("Move")
-                    .on_hover_text("Translate by X / Y on the sheet")
+                    .button(crate::localization::text("Move"))
+                    .on_hover_text(crate::localization::text("Translate by X / Y on the sheet"))
                     .clicked()
             {
                 action = Some(0);
             }
             if movable
                 && ui
-                    .button("Rotate")
-                    .on_hover_text("Rotate about the first point; lengths are preserved")
+                    .button(crate::localization::text("Rotate"))
+                    .on_hover_text(crate::localization::text(
+                        "Rotate about the first point; lengths are preserved",
+                    ))
                     .clicked()
             {
                 action = Some(1);
             }
             if ui
-                .button("Copy")
-                .on_hover_text("Duplicate with a new identity, offset on the sheet")
+                .button(crate::localization::text("Copy"))
+                .on_hover_text(crate::localization::text(
+                    "Duplicate with a new identity, offset on the sheet",
+                ))
                 .clicked()
             {
                 action = Some(2);
             }
-            if crate::icons::compact_button(ui, Icon::Trash, "Remove annotation").clicked() {
+            if crate::icons::compact_button(
+                ui,
+                Icon::Trash,
+                crate::localization::text("Remove annotation"),
+            )
+            .clicked()
+            {
                 action = Some(3);
             }
         });
@@ -605,7 +656,9 @@ impl DrawingEditor {
             return;
         }
         ui.separator();
-        ui.small("Add a model dimension from a pinned measurement");
+        ui.small(crate::localization::text(
+            "Add a model dimension from a pinned measurement",
+        ));
         for pin in &pins {
             let name = session
                 .document()

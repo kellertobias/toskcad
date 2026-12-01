@@ -262,9 +262,9 @@ impl LayerEditor {
                 "Outside → Inside"
             });
         });
-        ui.small(
+        ui.small(crate::localization::text(
             "Bands use true proportions. Select thin layers or coatings by their labeled row.",
-        );
+        ));
         if let Ok(diagram) = &diagram {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 68.), Sense::hover());
             let mut x = if flipped { rect.right() } else { rect.left() };
@@ -305,7 +305,12 @@ impl LayerEditor {
                     );
                     if ui
                         .interact(band, ui.id().with(row.id), Sense::click())
-                        .on_hover_text(format!("{} · {} · {width} mm", row.name, row.kind.label()))
+                        .on_hover_text(crate::localization::localized_format!(
+                            "{} · {} · {width} mm",
+                            "{} · {} · {width} mm",
+                            row.name,
+                            row.kind.label()
+                        ))
                         .clicked()
                     {
                         picked = Some(row.id);
@@ -330,16 +335,23 @@ impl LayerEditor {
                     );
                 }
                 Err(error) => {
-                    ui.colored_label(Color32::LIGHT_RED, error.to_string());
+                    ui.colored_label(
+                        Color32::LIGHT_RED,
+                        crate::localization::feedback(error.to_string()),
+                    );
                 }
             }
             if let Some(id) = picked {
                 self.selected = Some(id);
             }
-            ui.label(format!("Total: {:.3} mm (derived)", diagram.total));
-            ui.small("Accent line: drawn path reference. Flip mirrors placement, preserving the Outside-to-Inside order.");
+            ui.label(crate::localization::localized_format!(
+                "Total: {:.3} mm (derived)",
+                "Gesamt: {:.3} mm (abgeleitet)",
+                diagram.total
+            ));
+            ui.small(crate::localization::text("Accent line: drawn path reference. Flip mirrors placement, preserving the Outside-to-Inside order."));
         } else if let Err(error) = &diagram {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         let mut changed = false;
         for row in &self.rows {
@@ -357,18 +369,18 @@ impl LayerEditor {
         ui.horizontal_wrapped(|ui| {
             let room = self.rows.len() < model::MAX_WALL_LAYERS;
             if ui
-                .add_enabled(room, egui::Button::new("Add solid"))
+                .add_enabled(room, egui::Button::new(crate::localization::text("Add solid")))
                 .clicked()
             {
                 self.add(Kind::Solid);
                 changed = true;
             }
-            if ui.add_enabled(room, egui::Button::new("Add air")).clicked() {
+            if ui.add_enabled(room, egui::Button::new(crate::localization::text("Add air"))).clicked() {
                 self.add(Kind::Air);
                 changed = true;
             }
             if ui
-                .add_enabled(room, egui::Button::new("Add coating"))
+                .add_enabled(room, egui::Button::new(crate::localization::text("Add coating")))
                 .clicked()
             {
                 self.add(Kind::Coating);
@@ -380,12 +392,12 @@ impl LayerEditor {
             .and_then(|id| self.rows.iter().position(|r| r.id == id))
         {
             ui.horizontal_wrapped(|ui| {
-                if ui.add_enabled(index > 0, egui::Button::new("Up")).clicked() {
+                if ui.add_enabled(index > 0, egui::Button::new(crate::localization::text("Up"))).clicked() {
                     self.rows.swap(index, index - 1);
                     changed = true;
                 }
                 if ui
-                    .add_enabled(index + 1 < self.rows.len(), egui::Button::new("Down"))
+                    .add_enabled(index + 1 < self.rows.len(), egui::Button::new(crate::localization::text("Down")))
                     .clicked()
                 {
                     self.rows.swap(index, index + 1);
@@ -394,14 +406,14 @@ impl LayerEditor {
                 if ui
                     .add_enabled(
                         self.rows.len() < model::MAX_WALL_LAYERS,
-                        egui::Button::new("Duplicate"),
+                        egui::Button::new(crate::localization::text("Duplicate")),
                     )
                     .clicked()
                 {
                     self.duplicate(index);
                     changed = true;
                 }
-                if ui.button("Remove").clicked() {
+                if ui.button(crate::localization::text("Remove")).clicked() {
                     self.rows.remove(index);
                     self.selected = self
                         .rows
@@ -415,9 +427,9 @@ impl LayerEditor {
             .selected
             .and_then(|id| self.rows.iter_mut().find(|r| r.id == id))
         {
-            ui.label("Layer name");
+            ui.label(crate::localization::text("Layer name"));
             changed |= ui.text_edit_singleline(&mut row.name).changed();
-            ui.label("Role (optional)");
+            ui.label(crate::localization::text("Role (optional)"));
             changed |= ui.text_edit_singleline(&mut row.role).changed();
             controls::inspector_combo(ui, "layer-kind")
                 .selected_text(row.kind.label())
@@ -431,8 +443,8 @@ impl LayerEditor {
             if row.kind != Kind::Coating {
                 changed |= row.thickness.show(
                     ui,
-                    "Layer thickness",
-                    "The physical construction width; not a display exaggeration",
+                    crate::localization::text("Layer thickness"),
+                    crate::localization::text("The physical construction width; not a display exaggeration"),
                 );
             }
             if row.kind != Kind::Air {
@@ -455,25 +467,25 @@ impl LayerEditor {
                         }
                     });
                 if self.materials.is_empty() {
-                    ui.small("Add a material in the Library to define solid layers and coatings.");
+                    ui.small(crate::localization::text("Add a material in the Library to define solid layers and coatings."));
                 }
                 if row
                     .material
                     .and_then(|id| self.materials.iter().find(|m| m.id == id))
                     .is_some_and(|m| m.color.is_none())
                 {
-                    ui.colored_label(Color32::LIGHT_RED,"Material appearance needs repair; native preview will report the broken assignment.");
+                    ui.colored_label(Color32::LIGHT_RED,crate::localization::text("Material appearance needs repair; native preview will report the broken assignment."));
                 }
             }
         }
-        ui.label("Construction reference");
+        ui.label(crate::localization::text("Construction reference"));
         let references = self.references();
         controls::inspector_combo(ui, "layer-reference")
             .selected_text(
                 references
                     .iter()
                     .find(|(r, _)| *r == self.reference)
-                    .map_or("Missing boundary — choose a reference", |(_, label)| {
+                    .map_or(crate::localization::text("Missing boundary — choose a reference"), |(_, label)| {
                         label.as_str()
                     }),
             )
@@ -492,9 +504,18 @@ impl LayerEditor {
     }
     pub fn references(&self) -> Vec<(WallLayerReference, String)> {
         let mut references = vec![
-            (WallLayerReference::Outside, "Outside face".into()),
-            (WallLayerReference::Center, "Construction center".into()),
-            (WallLayerReference::Inside, "Inside face".into()),
+            (
+                WallLayerReference::Outside,
+                crate::localization::text("Outside face").into(),
+            ),
+            (
+                WallLayerReference::Center,
+                crate::localization::text("Construction center").into(),
+            ),
+            (
+                WallLayerReference::Inside,
+                crate::localization::text("Inside face").into(),
+            ),
         ];
         for row in &self.rows {
             for side in [WallLayerSide::Outside, WallLayerSide::Inside] {
@@ -503,7 +524,15 @@ impl LayerEditor {
                         layer: row.id,
                         side,
                     },
-                    format!("{} · {side:?} boundary", row.name),
+                    crate::localization::localized_format!(
+                        "{} · {} boundary",
+                        "{} · {}",
+                        row.name,
+                        crate::localization::text(match side {
+                            WallLayerSide::Outside => "Outside",
+                            WallLayerSide::Inside => "Inside",
+                        })
+                    ),
                 ));
             }
         }

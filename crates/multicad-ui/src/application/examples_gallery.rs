@@ -100,7 +100,10 @@ impl Application {
                     }) {
                         Ok(copy) => self.examples.opening = Some((copy.path, name)),
                         Err(error) => {
-                            self.message = format!("Example “{name}” could not be opened: {error}");
+                            self.message = crate::localization::localized_format!(
+                                "Example “{name}” could not be opened: {error}",
+                                "Beispiel „{name}“ konnte nicht geöffnet werden: {error}"
+                            );
                             self.message_error = true;
                         }
                     }
@@ -128,8 +131,9 @@ impl Application {
                     }
                     self.examples.origins.insert(path.clone(), name.clone());
                     self.examples.open = false;
-                    self.message = format!(
+                    self.message = crate::localization::localized_format!(
                         "Opened your editable copy of the example “{name}” · {} · the bundled original stays unchanged",
+                        "Bearbeitbare Kopie des Beispiels „{name}“ geöffnet · {} · das mitgelieferte Original bleibt unverändert",
                         path.display()
                     );
                     self.message_error = false;
@@ -165,7 +169,10 @@ impl Application {
         let name = entry.title();
         let sender = self.examples.sender.clone();
         self.examples.copying = true;
-        self.message = format!("Copying the example “{name}” to your examples folder…");
+        self.message = crate::localization::localized_format!(
+            "Copying the example “{name}” to your examples folder…",
+            "Das Beispiel „{name}“ wird in den Beispielordner kopiert…"
+        );
         self.message_error = false;
         std::thread::spawn(move || {
             let result =
@@ -217,10 +224,10 @@ impl Application {
         let busy = self.file_busy() || self.examples.pending();
         match self.examples.catalog.clone() {
             None => {
-                ui.weak("Loading examples…");
+                ui.weak(crate::localization::text("Loading examples…"));
             }
             Some(Err(error)) => {
-                ui.colored_label(Color32::LIGHT_RED, error);
+                ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
             }
             Some(Ok(catalog)) if catalog.entries.is_empty() => {
                 ui.colored_label(
@@ -274,10 +281,15 @@ impl Application {
                                                 };
                                                 ui.label(job).on_hover_text(&card.info.description);
                                             }
-                                            ui.weak("Example · opens an editable copy");
+                                            ui.weak(crate::localization::text(
+                                                "Example · opens an editable copy",
+                                            ));
                                         }
                                         Err(error) => {
-                                            ui.colored_label(Color32::LIGHT_RED, error);
+                                            ui.colored_label(
+                                                Color32::LIGHT_RED,
+                                                crate::localization::feedback(error),
+                                            );
                                         }
                                     }
                                 });
@@ -285,7 +297,11 @@ impl Application {
                         })
                         .response
                         .interact(egui::Sense::click())
-                        .on_hover_text(format!("Bundled example {}", entry.file));
+                        .on_hover_text(crate::localization::localized_format!(
+                            "Bundled example {}",
+                            "Mitgeliefertes Beispiel {}",
+                            entry.file
+                        ));
                     response.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, available, &title)
                     });
@@ -332,7 +348,8 @@ impl Application {
         }
         let mut open = true;
         let mut chosen = None;
-        egui::Window::new("Examples")
+        egui::Window::new(crate::localization::text("Examples"))
+            .id(egui::Id::new("example-project-gallery"))
             .open(&mut open)
             .default_width(620.)
             .collapsible(false)

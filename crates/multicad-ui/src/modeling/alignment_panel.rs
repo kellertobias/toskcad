@@ -429,11 +429,11 @@ impl AlignmentPanel {
             .map_or("No anchor selected", |a| a.label.as_str()),
         );
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Pick geometry").on_hover_text("Capture named current B-rep topology; no display coordinates are stored").clicked(){self.picking=Some(side);self.pending=None;self.error=None;changed=true;}
-            controls::inspector_combo(ui,("alignment-datum",side==Side::Source)).selected_text("Choose datum…").show_ui(ui,|ui| {
+            if ui.button(crate::localization::text("Pick geometry")).on_hover_text(crate::localization::text("Capture named current B-rep topology; no display coordinates are stored")).clicked(){self.picking=Some(side);self.pending=None;self.error=None;changed=true;}
+            controls::inspector_combo(ui,("alignment-datum",side==Side::Source)).selected_text(crate::localization::text("Choose datum…")).show_ui(ui,|ui| {
                 for datum in Datum::ALL {if ui.selectable_label(false,format!("{} {}",if side==Side::Source && self.moving!=self.component {"Component"}else{"World"},datum.label())).clicked(){let f=datum.frame();self.set_anchor(side,AnchorChoice{anchor:AlignmentAnchor::Frame{frame:multicad_core::references::ReferenceFrame{origin_mm:f.origin,u:f.u,v:f.v}},input:None,label:format!("Explicit {} datum",datum.label())});changed=true;}}
                 for entity in document.entities().filter(|e|matches!(e.data,EntityData::Plane{..})){if ui.selectable_label(false,&entity.name).clicked(){self.set_anchor(side,AnchorChoice{anchor:AlignmentAnchor::Plane{plane:entity.id},input:None,label:format!("Construction plane · {}",entity.name)});changed=true;}}
-            }).response.on_hover_text("Select an explicit world/component basis or a persistent construction-plane identity");
+            }).response.on_hover_text(crate::localization::text("Select an explicit world/component basis or a persistent construction-plane identity"));
         });
         changed
     }
@@ -445,9 +445,9 @@ impl AlignmentPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong("Referenced alignment");
+        ui.strong(crate::localization::text("Referenced alignment"));
         ui.label(&self.name);
-        ui.small("Part transforms change the definition; Instance alignment changes only its occurrence. Source and target remain persistent references.");
+        ui.small(crate::localization::text("Part transforms change the definition; Instance alignment changes only its occurrence. Source and target remain persistent references."));
         let mut changed = false;
         let before = self.mode;
         controls::inspector_combo(ui, "alignment-mode")
@@ -462,7 +462,9 @@ impl AlignmentPanel {
                     (AlignmentMode::Axis, "Edge / axis / normal"),
                     (AlignmentMode::Position, "Point / origin"),
                 ] {
-                    changed |= ui.selectable_value(&mut self.mode, mode, label).changed();
+                    changed |= ui
+                        .selectable_value(&mut self.mode, mode, crate::localization::text(label))
+                        .changed();
                 }
             });
         if before != self.mode {
@@ -473,16 +475,20 @@ impl AlignmentPanel {
             self.highlight = None;
         }
         if self.mode == AlignmentMode::Axis {
-            changed|=ui.checkbox(&mut self.axis_faces,"Pick face normals instead of edges").on_hover_text("Normal alignment uses the real plane normal and explicit Up vector; face UV is not inferred").changed();
+            changed|=ui.checkbox(&mut self.axis_faces,crate::localization::text("Pick face normals instead of edges")).on_hover_text(crate::localization::text("Normal alignment uses the real plane normal and explicit Up vector; face UV is not inferred")).changed();
         }
         ui.separator();
         changed |= self.anchor_controls(ui, document, Side::Source);
         changed |= self.anchor_controls(ui, document, Side::Target);
         if self.picking.is_some() {
-            ui.small("Click the current model to capture this anchor");
+            ui.small(crate::localization::text(
+                "Click the current model to capture this anchor",
+            ));
             if ui
-                .button("Cancel picking")
-                .on_hover_text("Keep the previous anchor and discard only the pending capture")
+                .button(crate::localization::text("Cancel picking"))
+                .on_hover_text(crate::localization::text(
+                    "Keep the previous anchor and discard only the pending capture",
+                ))
                 .clicked()
             {
                 self.picking = None;
@@ -493,9 +499,11 @@ impl AlignmentPanel {
         }
         if let Some(pending) = &self.pending {
             let mut selected = None;
-            ui.label("This face has several semantic anchors. Choose one explicitly:");
+            ui.label(crate::localization::text(
+                "This face has several semantic anchors. Choose one explicitly:",
+            ));
             for anchor in &pending.anchors {
-                if ui.button(format!("{} · {}",anchor.role,anchor.source)).on_hover_text("Use this persistent authored semantic frame, rather than an arbitrary native plane basis").clicked(){selected=Some(anchor.clone());}
+                if ui.button(format!("{} · {}",anchor.role,anchor.source)).on_hover_text(crate::localization::text("Use this persistent authored semantic frame, rather than an arbitrary native plane basis")).clicked(){selected=Some(anchor.clone());}
             }
             if let Some(anchor) = selected {
                 let pending = self.pending.take().expect("shown capture");
@@ -534,22 +542,29 @@ impl AlignmentPanel {
         }
         {
             if self.mode == AlignmentMode::Position {
-                ui.small(
+                ui.small(crate::localization::text(
                     "Point alignment preserves rotation; Roll must be zero and opposed axes off.",
-                );
+                ));
             }
             changed |= self.roll.show(
                 ui,
-                "Roll",
-                "Signed rotation about the target normal after matching anchors",
+                crate::localization::text("Roll"),
+                crate::localization::text(
+                    "Signed rotation about the target normal after matching anchors",
+                ),
             );
             changed |= ui
-                .checkbox(&mut self.opposed, "Opposed normals / axes")
-                .on_hover_text("Reverse the target normal using a proper rotation")
+                .checkbox(
+                    &mut self.opposed,
+                    crate::localization::text("Opposed normals / axes"),
+                )
+                .on_hover_text(crate::localization::text(
+                    "Reverse the target normal using a proper rotation",
+                ))
                 .changed();
         }
         if self.mode == AlignmentMode::Axis {
-            ui.label("World Up vector");
+            ui.label(crate::localization::text("World Up vector"));
             for (value, label) in self.up.iter_mut().zip(["Up X", "Up Y", "Up Z"]) {
                 changed |= crate::numeric_field::NumericField::new(label, "ratio")
                     .id(ui.make_persistent_id(("alignment-up", label)))
@@ -561,10 +576,16 @@ impl AlignmentPanel {
         }
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         form::preview_status(ui, self.stamp, preview);
         let action = form::actions(

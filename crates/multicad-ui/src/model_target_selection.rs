@@ -305,8 +305,9 @@ impl SketchEditor {
         self.prepare_architecture_level(session)?;
         self.model
             .begin_opening(session, resources, tool, wall, channel)?;
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} · click a wall face in the viewport or enter the segment and offset",
+            "{} · Eine Wandfläche in der Ansicht anklicken oder Segment und Versatz eingeben",
             tool.label()
         );
         Ok(())
@@ -1127,21 +1128,33 @@ impl SketchEditor {
                     "Select two or more bodies in the viewer or the browser. Shift-click adds or removes a body.",
                 ),
             };
-            ui.strong(format!("{title} · select bodies"));
+            ui.strong(crate::localization::localized_format!(
+                "{title} · select bodies",
+                "{title} · Körper auswählen"
+            ));
             ui.label(hint);
         } else {
-            ui.strong(format!("{} · select targets", a.tool.label()));
+            ui.strong(crate::localization::localized_format!(
+                "{} · select targets",
+                "{} · Ziele wählen",
+                a.tool.label()
+            ));
         }
         if a.tool != ModelingTool::Boolean {
             ui.label(if a.tool==ModelingTool::EdgeTreatment {"Select one Part definition in the tree or viewer, then its native edges. Linked occurrences follow; Instance-only treatment is unsupported."} else if a.profiles() { "Select a sketch in the tree, then choose one or more closed areas below or in the viewer. Or click planar model faces in the viewer (Shift, Command or Control adds)." } else { "Select objects in the tree or viewer. Shift-click adds or removes a target." });
         }
         if a.profiles() && !self.profile_faces.is_empty() {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "{} planar face(s) selected as profiles",
+                "{} planare Flächen als Profile ausgewählt",
                 self.profile_faces.len()
             ));
         }
-        ui.small(format!("{} selected", self.tree_selection.len()));
+        ui.small(crate::localization::localized_format!(
+            "{} selected",
+            "{} ausgewählt",
+            self.tree_selection.len()
+        ));
         let profiles = a.profiles();
         if profiles && let Some(id) = self.selected {
             if let Some(p) = self.sketch_evaluation.current(id).filter(|p| {
@@ -1152,11 +1165,15 @@ impl SketchEditor {
                     self.whole_sketch = None;
                 }
             } else {
-                ui.small("Waiting for current solved profiles…");
+                ui.small(crate::localization::text(
+                    "Waiting for current solved profiles…",
+                ));
             }
         }
         if !feed.is_current(session.document().id(), session.revision()) && !profiles {
-            ui.small("Waiting for the current native model…");
+            ui.small(crate::localization::text(
+                "Waiting for the current native model…",
+            ));
         }
         let enough = self
             .acquisition
@@ -1174,12 +1191,12 @@ impl SketchEditor {
             crate::inspector_actions::Owner::Targets,
             None,
             crate::inspector_actions::Button::new(
-                "Use selected targets",
+                crate::localization::text("Use selected targets"),
                 ready,
                 "Open the same modeling controls as selection-first entry",
             ),
             crate::inspector_actions::Button::new(
-                "Cancel tool",
+                crate::localization::text("Cancel tool"),
                 true,
                 "Leave selection mode without changing the document",
             ),

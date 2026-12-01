@@ -180,36 +180,36 @@ impl DrawingEditor {
             .show(ui, |ui| {
                 ui.spacing_mut().button_padding = egui::vec2(12., 6.);
                 ui.style_mut().override_text_valign = Some(egui::Align::Center);
-                ui.strong("Drawings");
-                ui.small(format!("{} drawings · {} sheets", books.len(), books.iter().map(|b| b.pages.len()).sum::<usize>()));
+                ui.strong(crate::localization::text("Drawings"));
+                ui.small(crate::localization::localized_format!("{} drawings · {} sheets", "{} Zeichnungen · {} Blätter", books.len(), books.iter().map(|b| b.pages.len()).sum::<usize>()));
                 ui.add_space(6.);
                 if ui.add_enabled_ui(has_selection, |ui| crate::icons::labeled_button_sized(
-                    ui, Icon::Export, "Export as PDF", egui::vec2(ui.available_width(), 34.)
-                )).inner.on_disabled_hover_text("Add or select a drawing sheet first").clicked() {
+                    ui, Icon::Export, crate::localization::text("Export as PDF"), egui::vec2(ui.available_width(), 34.)
+                )).inner.on_disabled_hover_text(crate::localization::text("Add or select a drawing sheet first")).clicked() {
                     pdf_requested = true;
                 }
                 // With no drawing yet, the sheet area's New drawing is the one entry.
                 if !books.is_empty() && ui.add_enabled_ui(ready, |ui| crate::icons::labeled_button_sized(
-                    ui, Icon::New, "New drawing", egui::vec2(ui.available_width(), 34.)
-                )).inner.on_disabled_hover_text("Apply/discard page edits or finish/cancel the current placement first").clicked() {
+                    ui, Icon::New, crate::localization::text("New drawing"), egui::vec2(ui.available_width(), 34.)
+                )).inner.on_disabled_hover_text(crate::localization::text("Apply/discard page edits or finish/cancel the current placement first")).clicked() {
                     action = Some(Action::New);
                 }
                 ui.separator();
-                if !ready { ui.small("Apply/discard edits or finish/cancel the active placement before switching sheets."); }
+                if !ready { ui.small(crate::localization::text("Apply/discard edits or finish/cancel the active placement before switching sheets.")); }
                 egui::ScrollArea::vertical().id_salt("drawing-sheet-list").auto_shrink([false, false]).show(ui, |ui| {
-                    if books.is_empty() { ui.label("No drawings yet."); ui.small("Create a drawing to add its first sheet."); }
+                    if books.is_empty() { ui.label(crate::localization::text("No drawings yet.")); ui.small(crate::localization::text("Create a drawing to add its first sheet.")); }
                     for book in books {
                         let current_book = self.book == Some(book.id);
                         if row(ui, 0, Icon::Page, current_book && self.selected.is_none(), ready || current_book, &book.name).clicked() && book.error.is_none() {
                             action = Some(Action::Select { book:book.id, page:if current_book {self.selected} else {book.pages.first().map(|p| p.id)} });
                         }
-                        if let Some(error) = &book.error { ui.colored_label(egui::Color32::LIGHT_YELLOW, error); }
-                        if book.pages.is_empty() && book.error.is_none() { ui.small("No sheets · select this drawing, then Add page."); }
+                        if let Some(error) = &book.error { ui.colored_label(egui::Color32::LIGHT_YELLOW, crate::localization::feedback(error)); }
+                        if book.pages.is_empty() && book.error.is_none() { ui.small(crate::localization::text("No sheets · select this drawing, then Add page.")); }
                         for sheet in &book.pages {
                             let current = current_book && self.selected == Some(sheet.id);
                             // The selected sheet shows its pending draft.
                             let page = if current { self.draft.as_ref().unwrap_or(&sheet.page) } else { &sheet.page };
-                            let title = if page.info.title.trim().is_empty() { "Untitled sheet" } else { page.info.title.as_str() };
+                            let title = if page.info.title.trim().is_empty() { crate::localization::text("Untitled sheet") } else { page.info.title.as_str() };
                             let label = format!("{} · {title}{}", page.number, if current && !ready { " •" } else { "" });
                             if row(ui, 1, Icon::Grid, current && self.selected_view.is_none(), ready || current, &label).clicked() {
                                 action = Some(Action::Select { book:book.id, page:Some(sheet.id) });
@@ -221,15 +221,15 @@ impl DrawingEditor {
                                 }
                                 let filter = page.part_filter(view.id);
                                 for part in drawings::view_parts(document, view) {
-                                    let name = document.get(part).map_or("Missing part", |e| e.name.as_str());
+                                    let name = document.get(part).map_or_else(|| crate::localization::text("Missing part"), |e| e.name.as_str());
                                     let mut shown = filter.is_none_or(|f| f.shows(document, part));
                                     ui.horizontal(|ui| {
                                         ui.add_space(3. * 14.);
                                         let (rect, _) = ui.allocate_exact_size(egui::vec2(16., 16.), egui::Sense::hover());
                                         crate::icons::paint_sized(ui, Icon::Box, rect.center(), ui.visuals().text_color(), 13.);
                                         if ui.add_enabled(current && !self.dirty(), egui::Checkbox::new(&mut shown, name))
-                                            .on_hover_text("Show or hide this part in the view; one undoable edit")
-                                            .on_disabled_hover_text("Select this sheet and apply or discard its edits first")
+                                            .on_hover_text(crate::localization::text("Show or hide this part in the view; one undoable edit"))
+                                            .on_disabled_hover_text(crate::localization::text("Select this sheet and apply or discard its edits first"))
                                             .changed() {
                                             action = Some(Action::Part { view: view.id, part, shown });
                                         }

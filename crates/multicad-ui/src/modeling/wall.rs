@@ -520,7 +520,7 @@ impl WallPanel {
         let points = self.outline.positions(document).unwrap_or_default();
         let closed = self.outline.closed();
         let turn = closed.then(|| orientation(&points)).flatten();
-        ui.label("Drawn line runs along");
+        ui.label(crate::localization::text("Drawn line runs along"));
         ui.horizontal(|ui| {
             for (value, label, hover) in [
                 (
@@ -552,13 +552,13 @@ impl WallPanel {
         if ui
             .add_enabled(
                 reversible && points.len() >= 2,
-                egui::Button::new("Reverse direction"),
+                egui::Button::new(crate::localization::text("Reverse direction")),
             )
             .on_hover_text(
-                "Run the path the other way and swap Left and Right, so the wall stays in place",
+                crate::localization::text("Run the path the other way and swap Left and Right, so the wall stays in place"),
             )
             .on_disabled_hover_text(
-                "Doors, windows, cutouts and joined ends are placed along the current direction; remove them to reverse",
+                crate::localization::text("Doors, windows, cutouts and joined ends are placed along the current direction; remove them to reverse"),
             )
             .clicked()
         {
@@ -750,10 +750,16 @@ impl WallPanel {
     fn construction_controls(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = false;
         if self.wall_type.is_none() {
-            ui.label("Type name");
+            ui.label(crate::localization::text("Type name"));
             changed |= ui.text_edit_singleline(&mut self.type_name).changed();
             let mut layered = self.layers.is_some();
-            if ui.checkbox(&mut layered, "Layered construction").changed() {
+            if ui
+                .checkbox(
+                    &mut layered,
+                    crate::localization::text("Layered construction"),
+                )
+                .changed()
+            {
                 if layered {
                     match super::wall_layers::LayerEditor::new(document) {
                         Ok(mut editor) => {
@@ -773,12 +779,16 @@ impl WallPanel {
         }
         if self.layers.is_some() {
             if let Some(id) = self.wall_type {
-                if !self.shared_edit && ui.button("Edit shared construction").clicked() {
+                if !self.shared_edit
+                    && ui
+                        .button(crate::localization::text("Edit shared construction"))
+                        .clicked()
+                {
                     self.shared_edit = true;
                     changed = true;
                 }
                 if self.shared_edit {
-                    ui.label("Shared type name");
+                    ui.label(crate::localization::text("Shared type name"));
                     changed |= ui.text_edit_singleline(&mut self.type_name).changed();
                     if self.impacted.as_ref().is_none_or(|(ty, _)| *ty != id) {
                         self.impacted = Some((
@@ -800,17 +810,27 @@ impl WallPanel {
                     }
                     match &self.impacted.as_ref().expect("populated above").1 {
                         Ok(users) => {
-                            ui.strong(format!("Shared edit: {} existing wall(s)", users.len()));
+                            ui.strong(crate::localization::localized_format!(
+                                "Shared edit: {} existing wall(s)",
+                                "Gemeinsame Bearbeitung · betroffene vorhandene Wände: {}",
+                                users.len()
+                            ));
                             for name in users {
                                 ui.small(name);
                             }
-                            ui.small("Preview checks the affected model. Height and reference overrides remain on their instances. Cancel leaves all walls unchanged.");
+                            ui.small(crate::localization::text("Preview checks the affected model. Height and reference overrides remain on their instances. Cancel leaves all walls unchanged."));
                         }
                         Err(error) => {
-                            ui.colored_label(egui::Color32::LIGHT_RED, error);
+                            ui.colored_label(
+                                egui::Color32::LIGHT_RED,
+                                crate::localization::feedback(error),
+                            );
                         }
                     }
-                    if ui.button("Discard construction edits").clicked() {
+                    if ui
+                        .button(crate::localization::text("Discard construction edits"))
+                        .clicked()
+                    {
                         let instance_height = self.override_size.then(|| self.height.clone());
                         if let Err(error) = self.load_type(document) {
                             self.error = Some(error);
@@ -821,7 +841,10 @@ impl WallPanel {
                         changed = true;
                     }
                 }
-                if ui.button("Duplicate as a separate type").clicked() {
+                if ui
+                    .button(crate::localization::text("Duplicate as a separate type"))
+                    .clicked()
+                {
                     self.wall_type = None;
                     self.new_type = EntityId::new();
                     self.shared_edit = false;
@@ -836,8 +859,10 @@ impl WallPanel {
             if editable {
                 changed |= self.type_height.show(
                     ui,
-                    "Type height",
-                    "Shared construction height; instance overrides remain independent",
+                    crate::localization::text("Type height"),
+                    crate::localization::text(
+                        "Shared construction height; instance overrides remain independent",
+                    ),
                 );
             }
             let editor = self.layers.as_mut().expect("checked above");
@@ -854,7 +879,7 @@ impl WallPanel {
                     "Flip construction across path",
                 )
                 .changed();
-            ui.label("This wall's path reference");
+            ui.label(crate::localization::text("This wall's path reference"));
             let references = editor.references();
             controls::inspector_combo(ui, "wall-layer-reference")
                 .selected_text(
@@ -891,19 +916,30 @@ impl WallPanel {
                     }
                 });
             changed |= ui
-                .checkbox(&mut self.override_size, "Override height for this wall")
+                .checkbox(
+                    &mut self.override_size,
+                    crate::localization::text("Override height for this wall"),
+                )
                 .changed();
             if self.override_size {
-                changed |= self.height.show(ui, "Wall height", "This wall only");
+                changed |= self.height.show(
+                    ui,
+                    crate::localization::text("Wall height"),
+                    crate::localization::text("This wall only"),
+                );
             }
         } else {
             if self.wall_type.is_none() {
-                changed |= self
-                    .thickness
-                    .show(ui, "Thickness", "Saved with the new reusable type");
-                changed |= self
-                    .height
-                    .show(ui, "Height", "Saved with the new reusable type");
+                changed |= self.thickness.show(
+                    ui,
+                    crate::localization::text("Thickness"),
+                    crate::localization::text("Saved with the new reusable type"),
+                );
+                changed |= self.height.show(
+                    ui,
+                    crate::localization::text("Height"),
+                    crate::localization::text("Saved with the new reusable type"),
+                );
             } else {
                 changed |= ui
                     .checkbox(
@@ -912,8 +948,16 @@ impl WallPanel {
                     )
                     .changed();
                 if self.override_size {
-                    changed |= self.thickness.show(ui, "Thickness", "This wall only");
-                    changed |= self.height.show(ui, "Height", "This wall only");
+                    changed |= self.thickness.show(
+                        ui,
+                        crate::localization::text("Thickness"),
+                        crate::localization::text("This wall only"),
+                    );
+                    changed |= self.height.show(
+                        ui,
+                        crate::localization::text("Height"),
+                        crate::localization::text("This wall only"),
+                    );
                 }
             }
             changed |= self.justification_controls(ui, document);
@@ -961,7 +1005,7 @@ impl WallPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong("Wall");
+        ui.strong(crate::localization::text("Wall"));
         ui.small(if self.editing {
             "Edit this wall's path, overrides and openings. Its Part and opening identities are kept."
         } else {
@@ -995,7 +1039,7 @@ impl WallPanel {
                 });
             ui.separator();
         }
-        ui.label("Wall name");
+        ui.label(crate::localization::text("Wall name"));
         let mut changed = ui
             .add_enabled(
                 !self.editing,
@@ -1016,7 +1060,7 @@ impl WallPanel {
                 )
                 .changed();
         } else {
-            ui.label("Wall type");
+            ui.label(crate::localization::text("Wall type"));
             let types = &self.types;
             let previous_type = self.wall_type;
             let selected = self
@@ -1033,7 +1077,11 @@ impl WallPanel {
                                 .changed();
                         }
                         changed |= ui
-                            .selectable_value(&mut self.wall_type, None, "New type…")
+                            .selectable_value(
+                                &mut self.wall_type,
+                                None,
+                                crate::localization::text("New type…"),
+                            )
                             .changed();
                     });
             });
@@ -1046,7 +1094,7 @@ impl WallPanel {
             changed |= self.construction_controls(ui, document);
         }
         ui.separator();
-        ui.label("Hosting level");
+        ui.label(crate::localization::text("Hosting level"));
         controls::inspector_combo(ui, "wall-level")
             .selected_text(
                 self.level
@@ -1055,7 +1103,11 @@ impl WallPanel {
             )
             .show_ui(ui, |ui| {
                 changed |= ui
-                    .selectable_value(&mut self.level, None, "World plane")
+                    .selectable_value(
+                        &mut self.level,
+                        None,
+                        crate::localization::text("World plane"),
+                    )
                     .changed();
                 for (id, name) in &self.levels {
                     changed |= ui
@@ -1065,20 +1117,20 @@ impl WallPanel {
             });
         changed |= self.base_z.show(
             ui,
-            "Base elevation",
-            "Height of the wall base above its level",
+            crate::localization::text("Base elevation"),
+            crate::localization::text("Height of the wall base above its level"),
         );
         let plane = format!(
             "the wall base plane (z = {} mm)",
             self.plane_z(document, None)
         );
         changed |= self.outline.show(ui, document, &plane);
-        changed |= ui.checkbox(&mut self.automatic_slab, "Automatic floor slab")
-            .on_hover_text("Create a floor when the boundary walls close a room on this level. Clear this setting on a boundary wall to leave the room unfloored.")
+        changed |= ui.checkbox(&mut self.automatic_slab, crate::localization::text("Automatic floor slab"))
+            .on_hover_text(crate::localization::text("Create a floor when the boundary walls close a room on this level. Clear this setting on a boundary wall to leave the room unfloored."))
             .changed();
         changed |= self.junction_controls(ui, document);
         ui.separator();
-        ui.strong("Doors and windows");
+        ui.strong(crate::localization::text("Doors and windows"));
         let opening_types: Vec<_> = model::opening_types(document)
             .map(|e| (e.id, e.name.clone()))
             .collect();
@@ -1112,63 +1164,106 @@ impl WallPanel {
                                     .changed();
                             }
                             changed |= ui
-                                .selectable_value(&mut row.existing, None, "New type…")
+                                .selectable_value(
+                                    &mut row.existing,
+                                    None,
+                                    crate::localization::text("New type…"),
+                                )
                                 .changed();
                         });
                     if row.existing != previous_type {
                         row.door_orientation = None;
                     }
-                    if ui.small_button("Remove").clicked() {
+                    if ui
+                        .small_button(crate::localization::text("Remove"))
+                        .clicked()
+                    {
                         remove = Some(k);
                     }
                 });
                 if row.existing.is_none() {
                     ui.horizontal(|ui| {
-                        changed |= ui.radio_value(&mut row.window, false, "Door").changed();
-                        changed |= ui.radio_value(&mut row.window, true, "Window").changed();
+                        changed |= ui
+                            .radio_value(&mut row.window, false, crate::localization::text("Door"))
+                            .changed();
+                        changed |= ui
+                            .radio_value(&mut row.window, true, crate::localization::text("Window"))
+                            .changed();
                     });
                     if !row.window {
                         ui.horizontal(|ui| {
                             changed |= ui
-                                .radio_value(&mut row.hinge, Hinge::Start, "Hinge at start")
+                                .radio_value(
+                                    &mut row.hinge,
+                                    Hinge::Start,
+                                    crate::localization::text("Hinge at start"),
+                                )
                                 .changed();
                             changed |= ui
-                                .radio_value(&mut row.hinge, Hinge::End, "Hinge at end")
+                                .radio_value(
+                                    &mut row.hinge,
+                                    Hinge::End,
+                                    crate::localization::text("Hinge at end"),
+                                )
                                 .changed();
                         });
                         ui.horizontal(|ui| {
                             changed |= ui
-                                .radio_value(&mut row.swing, Swing::Left, "Opens left")
+                                .radio_value(
+                                    &mut row.swing,
+                                    Swing::Left,
+                                    crate::localization::text("Opens left"),
+                                )
                                 .changed();
                             changed |= ui
-                                .radio_value(&mut row.swing, Swing::Right, "Opens right")
+                                .radio_value(
+                                    &mut row.swing,
+                                    Swing::Right,
+                                    crate::localization::text("Opens right"),
+                                )
                                 .changed();
                         });
                     }
                 }
-                changed |= crate::numeric_field::NumericField::new("Segment", "count")
-                    .value(ui, &mut row.segment, 1..=256)
-                    .input
-                    .changed();
+                changed |= crate::numeric_field::NumericField::new(
+                    crate::localization::text("Segment"),
+                    "count",
+                )
+                .value(ui, &mut row.segment, 1..=256)
+                .input
+                .changed();
                 changed |= row.offset.show(
                     ui,
-                    "Offset along segment",
-                    "From the segment start point to the opening's start jamb",
+                    crate::localization::text("Offset along segment"),
+                    crate::localization::text(
+                        "From the segment start point to the opening's start jamb",
+                    ),
                 );
                 if row.existing.is_some() {
                     changed |= ui
-                        .checkbox(&mut row.sized, "Override size for this opening")
+                        .checkbox(
+                            &mut row.sized,
+                            crate::localization::text("Override size for this opening"),
+                        )
                         .changed();
                 }
                 if row.existing.is_none() || row.sized {
-                    changed |= row.width.show(ui, "Width", "Opening width along the wall");
-                    changed |= row
-                        .height
-                        .show(ui, "Height", "Opening height above its sill");
+                    changed |= row.width.show(
+                        ui,
+                        crate::localization::text("Width"),
+                        crate::localization::text("Opening width along the wall"),
+                    );
+                    changed |= row.height.show(
+                        ui,
+                        crate::localization::text("Height"),
+                        crate::localization::text("Opening height above its sill"),
+                    );
                     changed |= row.sill.show(
                         ui,
-                        "Sill",
-                        "Height of the opening bottom above the wall base",
+                        crate::localization::text("Sill"),
+                        crate::localization::text(
+                            "Height of the opening bottom above the wall base",
+                        ),
                     );
                 }
             });
@@ -1189,8 +1284,7 @@ impl WallPanel {
             }
         });
         if !self.cutouts.is_empty() {
-            ui.small(format!(
-                "{} vertical cutout(s) are kept. Edit them with Room → Vertical cutout; a path change that no longer fits them is refused.",
+            ui.small(crate::localization::localized_format!("{} vertical cutout(s) are kept. Edit them with Room → Vertical cutout; a path change that no longer fits them is refused.", "Beibehaltene vertikale Ausschnitte: {}. Bearbeitung unter Raum → Vertikaler Ausschnitt. Passt der geänderte Pfad nicht mehr zu den Ausschnitten, wird er nicht übernommen.",
                 self.cutouts.len()
             ));
         }
@@ -1198,11 +1292,17 @@ impl WallPanel {
         form::preview_status(ui, self.stamp, preview);
         let validation = self.model_request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
         }
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

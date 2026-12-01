@@ -552,7 +552,10 @@ impl Application {
         }
         let label = project.sketch.model_label();
         project.sketch.cancel_model();
-        self.message = format!("{label} ended · nothing to apply · right-click repeats it");
+        self.message = crate::localization::localized_format!(
+            "{label} ended · nothing to apply · right-click repeats it",
+            "{label} beendet · keine Änderungen · Rechtsklick wiederholt den Befehl"
+        );
         self.message_error = false;
     }
     /// A plain right-click in the Model viewport with no tool active restarts
@@ -567,8 +570,9 @@ impl Application {
             return;
         }
         if !self.enabled(command) {
-            self.message = format!(
+            self.message = crate::localization::localized_format!(
                 "{} cannot restart here · select what it works on first",
+                "{} kann hier erst nach Auswahl eines passenden Elements erneut gestartet werden",
                 self.command_label(command)
             );
             self.message_error = true;
@@ -583,8 +587,9 @@ impl Application {
                 .sketch
                 .restore_model_tool_settings(&settings);
         }
-        self.message = format!(
+        self.message = crate::localization::localized_format!(
             "{} repeated · {}",
+            "{} wiederholt · {}",
             self.command_label(command),
             self.message
         );
@@ -698,6 +703,12 @@ impl Application {
         args: &[&str],
         channel: Channel,
     ) -> Result<(), String> {
+        // The MCP protocol keeps the language-independent command vocabulary.
+        let _language = crate::localization::enter(if channel == Channel::Mcp {
+            crate::localization::Language::English
+        } else {
+            self.language()
+        });
         use multicad_core::response_trace as trace;
         let mut span = trace::span(trace::Stage::Preparation, "command");
         if span.is_some() {
@@ -923,7 +934,11 @@ impl Application {
                 {
                     self.tab = index;
                 }
-                self.message = format!("{} · select exact native geometry", tool.label());
+                self.message = crate::localization::localized_format!(
+                    "{} · select exact native geometry",
+                    "{} · exakte Geometrie auswählen",
+                    tool.label()
+                );
             }
             Command::Export(tool) => {
                 if self.current().editor.dirty()
@@ -997,8 +1012,9 @@ impl Application {
                 };
                 self.mode = Mode::Drawings;
                 self.active_tool = Some((self.active, command));
-                self.message = format!(
+                self.message = crate::localization::localized_format!(
                     "{} · revision {}",
+                    "{} · Revision {}",
                     tool.label(),
                     self.current().session.revision()
                 );
@@ -1104,18 +1120,22 @@ impl Application {
                 }
                 let p = self.current_mut();
                 if p.sketch.model_active() {
-                    let label = p.sketch.model_label();
+                    let label = crate::localization::text(p.sketch.model_label());
                     p.sketch.apply_model(&mut p.session, &p.resources)?;
                     p.sheet_pattern.set_authoring(false);
                     p.editor.reload(&p.session);
-                    self.message = format!("{label} applied · one undoable source edit");
+                    self.message = crate::localization::localized_format!(
+                        "{label} applied · one undoable source edit",
+                        "{label} übernommen · ein rückgängig machbarer Bearbeitungsschritt"
+                    );
                     return Ok(());
                 }
                 p.editor
                     .apply(&mut p.session, channel)
                     .map_err(|e| p.editor.error_text(&e))?;
-                self.message = format!(
+                self.message = crate::localization::localized_format!(
                     "Applied one transaction · revision {}",
+                    "Ein Vorgang übernommen · Revision {}",
                     self.current().session.revision()
                 );
             }
@@ -1246,7 +1266,11 @@ impl Application {
                 self.active = self.projects.len() - 1;
                 self.mode = Mode::Parameters;
                 self.tab = 0;
-                self.message = format!("Created {}", self.current().title());
+                self.message = crate::localization::localized_format!(
+                    "Created {}",
+                    "{} erstellt",
+                    self.current().title()
+                );
             }
             Command::CloseProject => unreachable!("handled before project commands"),
             Command::NewWindow => {
@@ -1530,8 +1554,9 @@ impl Application {
                 {
                     self.tab = index;
                 }
-                self.message = format!(
+                self.message = crate::localization::localized_format!(
                     "{} · enter sketch-plane values in the Inspector, then Preview",
+                    "{} · Werte für die Skizzenebene im Inspektor eingeben und Vorschau ausführen",
                     tool.label()
                 );
             }
@@ -1658,7 +1683,11 @@ impl Application {
                     Mode::Model
                 };
                 self.tab = self.workbench_tab(self.mode, command);
-                self.message = format!("{} · choose controls in the Inspector", tool.label());
+                self.message = crate::localization::localized_format!(
+                    "{} · choose controls in the Inspector",
+                    "{} · Einstellungen im Inspektor wählen",
+                    crate::localization::text(tool.label())
+                );
             }
             Command::Transfer => {
                 if self.current().editor.dirty() {
@@ -2025,12 +2054,12 @@ impl Application {
                 if cfg!(target_os = "macos") {
                     ui.add_space(74.0);
                 }
-                let brand = ui.heading("ToskCAD").interact(egui::Sense::drag());
+                let brand = ui.heading(crate::localization::text("ToskCAD")).interact(egui::Sense::drag());
                 if brand.drag_started() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
                 ui.add_space(12.0);
-                let file = ui.add(egui::Button::new("File").frame(false).min_size(egui::vec2(32., 26.)));
+                let file = ui.add(egui::Button::new(crate::localization::text("File")).frame(false).min_size(egui::vec2(32., 26.)));
                 egui::Popup::menu(&file).show(|ui| {
                     let groups: &[&[(&str, Command)]] = &[
                         &[("New Document", Command::New), ("New Window", Command::NewWindow)],
@@ -2043,15 +2072,16 @@ impl Application {
                             ui.separator();
                         }
                         for &(label, command) in *group {
+                            let label = crate::localization::text(label);
                             if ui.add_enabled(self.enabled(command), egui::Button::new(label))
                                 .on_hover_text(self.command_help(command, label, ui.ctx())).clicked() {
                                 action = Some(command);
                                 ui.close();
                             }
                             if command == Command::Open {
-                                ui.menu_button("Recent Projects", |ui| {
+                                ui.menu_button(crate::localization::text("Recent Projects"), |ui| {
                                     if self.recents.is_empty() {
-                                        ui.label("No recent projects");
+                                        ui.label(crate::localization::text("No recent projects"));
                                     }
                                     egui::ScrollArea::vertical().max_height(250.).show(ui, |ui| {
                                         for item in &self.recents {
@@ -2074,6 +2104,7 @@ impl Application {
                     (Icon::Undo, "Undo", Command::Undo),
                     (Icon::Redo, "Redo", Command::Redo),
                 ] {
+                    let label = crate::localization::text(label);
                     let enabled = self.enabled(command);
                     if ui
                         .add_enabled_ui(enabled, |ui| {
@@ -2094,7 +2125,7 @@ impl Application {
                     .map(|m| {
                         ui.painter()
                             .layout_no_wrap(
-                                m.title().into(),
+                                m.display_title().into(),
                                 egui::FontId::proportional(12.0),
                                 Color32::WHITE,
                             )
@@ -2130,7 +2161,7 @@ impl Application {
                     [search_width, 28.],
                     egui::TextEdit::singleline(&mut self.find)
                         .id(search_id)
-                        .hint_text("Find a tool…")
+                        .hint_text(crate::localization::text("Find a tool…"))
                         .horizontal_align(egui::Align::Center)
                         .vertical_align(egui::Align::Center)
                         .margin(egui::Margin::symmetric(24, 4)),
@@ -2166,7 +2197,7 @@ impl Application {
                 }
                 search
                     .clone()
-                    .on_hover_text("Find tools by name or command alias · Cmd/Ctrl+F · Up/Down to choose · Enter to run · Escape to close");
+                    .on_hover_text(crate::localization::text("Find tools by name or command alias · Cmd/Ctrl+F · Up/Down to choose · Enter to run · Escape to close"));
                 let mut open = self.find_open;
                 egui::Popup::from_response(&search)
                     .open_bool(&mut open)
@@ -2184,15 +2215,15 @@ impl Application {
                                     if enabled {index+=1;}
                                     // Where the tool lives and, for a format
                                     // search, what it writes (CAD-157).
-                                    let place = self.registry.location(tool.action).map(|(mode, tab)| format!("{} › {tab}", mode.title())).unwrap_or_default();
-                                    let note = crate::tool_search::note(&self.find, tool.id).map(|note| format!("\n{note}")).unwrap_or_default();
+                                    let place = self.registry.location(tool.action).map(|(mode, tab)| format!("{} › {}", mode.display_title(), crate::localization::text(tab))).unwrap_or_default();
+                                    let note = crate::tool_search::note(&self.find, tool.id).map(|note| format!("\n{}", crate::localization::text(&note))).unwrap_or_default();
                                     let response = ui
                                         .add_enabled(
                                             enabled,
-                                            egui::Button::new(tool.label).shortcut_text(place.as_str()).selected(selected),
+                                            egui::Button::new(tool.display_label()).shortcut_text(place.as_str()).selected(selected),
                                         )
-                                        .on_disabled_hover_text(format!("Unavailable in this context{note}"))
-                                        .on_hover_text(format!("{}{note}", self.command_help(tool.action,tool.label,ui.ctx())));
+                                        .on_disabled_hover_text(format!("{}{note}", crate::localization::text("Unavailable in this context")))
+                                        .on_hover_text(format!("{}{note}", self.command_help(tool.action,tool.display_label(),ui.ctx())));
                                     if selected && find_step != 0 {response.scroll_to_me(Some(egui::Align::Center));}
                                     if response.clicked() {
                                         action = Some(tool.action);
@@ -2200,8 +2231,8 @@ impl Application {
                                 }
                                 if index == 0 {
                                     if no_matches {
-                                    ui.label("No matching tools");
-                                    } else {ui.label("Matching tools are unavailable in this context");}
+                                    ui.label(crate::localization::text("No matching tools"));
+                                    } else {ui.label(crate::localization::text("Matching tools are unavailable in this context"));}
                                 }
                             });
                     });
@@ -2229,12 +2260,12 @@ impl Application {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if !cfg!(target_os = "macos") {
-                        if ui.small_button("x").on_hover_text("Close window").clicked() {
+                        if ui.small_button("x").on_hover_text(crate::localization::text("Close window")).clicked() {
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                         if ui
                             .small_button("[]")
-                            .on_hover_text("Maximize / restore")
+                            .on_hover_text(crate::localization::text("Maximize / restore"))
                             .clicked()
                         {
                             let maximized =
@@ -2242,22 +2273,22 @@ impl Application {
                             ui.ctx()
                                 .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
                         }
-                        if ui.small_button("_").on_hover_text("Minimize").clicked() {
+                        if ui.small_button("_").on_hover_text(crate::localization::text("Minimize")).clicked() {
                             ui.ctx()
                                 .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
                     }
-                    let settings = icons::compact_button(ui, Icon::Settings, "Settings");
+                    let settings = icons::compact_button(ui, Icon::Settings, crate::localization::text("Settings"));
                     egui::Popup::menu(&settings).show(|ui| {
-                        if ui.button("Preferences…").clicked() {
+                        if ui.button(crate::localization::text("Preferences…")).clicked() {
                             action = Some(Command::Extension("settings"));
                             ui.close();
                         }
-                        if ui.button("Projects listed in Library…").clicked() {
+                        if ui.button(crate::localization::text("Projects listed in Library…")).clicked() {
                             self.library_management_open = true;
                             ui.close();
                         }
-                        if ui.button("Keyboard Shortcuts").clicked() {
+                        if ui.button(crate::localization::text("Keyboard Shortcuts")).clicked() {
                             action = Some(Command::KeyboardShortcuts);
                             ui.close();
                         }
@@ -2273,17 +2304,17 @@ impl Application {
                     // The user menu returns with server functionality (signed-in
                     // users, shared projects). Until then every transaction is the
                     // local user, so the title bar shows no user button.
-                    // let user=icons::compact_button(ui,Icon::User,"Local user · session and controls");
+                    // let user=icons::compact_button(ui,Icon::User,crate::localization::text("Local user · session and controls"));
                     // egui::Popup::menu(&user).show(|ui| {
-                    //     ui.strong("Local session");
-                    //     ui.label("Actor: local-user");
-                    //     ui.small("Document transactions record their actor and control channel.");
+                    //     ui.strong(crate::localization::text("Local session"));
+                    //     ui.label(crate::localization::text("Actor: local-user"));
+                    //     ui.small(crate::localization::text("Document transactions record their actor and control channel."));
                     // });
                     for mode in Mode::ALL.into_iter().rev() {
                         let color = mode.color().gamma_multiply(1.6);
                         let mut tab = controls::tab(
                             ui,
-                            mode.title(),
+                            mode.display_title(),
                             self.mode.top_level() == mode,
                             TabColors {
                                 text: color,
@@ -2295,7 +2326,7 @@ impl Application {
                         if mode == Mode::Parameters && self.project_tab_pending() {
                             self.paint_project_pending_marker(ui, &tab);
                             tab = tab.on_hover_text(
-                                "Unapplied parameter edits · Apply and Rebuild or Discard Edit",
+                                crate::localization::text("Unapplied parameter edits · Apply and Rebuild or Discard Edit"),
                             );
                         }
                         if tab.clicked() {
@@ -2393,7 +2424,7 @@ impl Application {
                             controls::tab_with_icon(
                                 ui,
                                 crate::ribbon_ui::workspace_tab_icon(visible_mode, tab.title),
-                                tab.title,
+                                tab.display_title(),
                                 selected == index,
                                 colors,
                             )
@@ -2401,14 +2432,16 @@ impl Application {
                         let response = if project && self.project_tab_blocked(index) {
                             ui.add_enabled_ui(false, button)
                                 .inner
-                                .on_disabled_hover_text("Apply or discard the current draft first")
+                                .on_disabled_hover_text(crate::localization::text(
+                                    "Apply or discard the current draft first",
+                                ))
                         } else {
                             button(ui)
                         };
                         let response = if hidden {
-                            response.on_hover_text(
+                            response.on_hover_text(crate::localization::text(
                                 "Hidden in Settings · shown while this workbench is in use",
-                            )
+                            ))
                         } else {
                             response
                         };
@@ -2501,7 +2534,7 @@ impl Application {
     }
     fn command_line(&mut self, ui: &mut egui::Ui) {
         if self.command_history_open {
-            ui.strong("Command history");
+            ui.strong(crate::localization::text("Command history"));
             egui::ScrollArea::vertical()
                 .max_height(190.)
                 .stick_to_bottom(true)
@@ -2514,11 +2547,11 @@ impl Application {
                             } else {
                                 Color32::GRAY
                             },
-                            &record.result,
+                            crate::localization::text(&record.result),
                         );
                     }
                     ui.separator();
-                    ui.small("Document transactions");
+                    ui.small(crate::localization::text("Document transactions"));
                     for entry in self.current().session.activity() {
                         ui.small(format!(
                             "r{} · {:?} · {}",
@@ -2537,7 +2570,7 @@ impl Application {
             let response = ui.add_sized(
                 [width, 28.],
                 egui::TextEdit::singleline(&mut self.command)
-                    .hint_text("Command…")
+                    .hint_text(crate::localization::text("Command…"))
                     .vertical_align(egui::Align::Center)
                     .background_color(Color32::BLACK)
                     .frame(egui::Frame::new().fill(Color32::BLACK).inner_margin(4))
@@ -2547,11 +2580,14 @@ impl Application {
                 response.request_focus();
                 self.focus_command = false;
             }
+            let message = displayed_status(&self.message);
             response.clone().on_hover_text(format!(
-                "Enter a command: params, param, start, rect, apply, undo, save\n{}",
-                self.message
+                "{}\n{message}",
+                crate::localization::text(
+                    "Enter a command: params, param, start, rect, apply, undo, save"
+                )
             ));
-            let status = format!("{} · r{}", self.message, self.current().session.revision());
+            let status = format!("{message} · r{}", self.current().session.revision());
             let font = egui::TextStyle::Monospace.resolve(ui.style());
             let typed_width = ui
                 .painter()
@@ -2634,7 +2670,7 @@ impl Application {
             Command::SheetFlange | Command::SheetFasteners | Command::SheetView
         ) && let Err(reason) = self.sheet_action_ready(command)
         {
-            return reason;
+            return crate::localization::text(&reason).into();
         }
         let hint = self
             .shortcuts
@@ -2642,7 +2678,11 @@ impl Application {
             .map(|key| format!("{label} · {key}"))
             .unwrap_or_else(|| label.into());
         if let Command::Draw(tool) = command {
-            format!("{hint}\nCommand: {}", tool.usage())
+            format!(
+                "{hint}\n{} {}",
+                crate::localization::text("Command:"),
+                tool.usage()
+            )
         } else {
             hint
         }
@@ -2815,8 +2855,9 @@ impl Application {
                         self.execute(command, &[], Channel::Ui);
                     } else {
                         // A consumed key must say why nothing started.
-                        self.message = format!(
+                        self.message = crate::localization::localized_format!(
                             "{} ({}) is not available here",
+                            "{} ({}) ist hier nicht verfügbar",
                             binding.label,
                             binding.chord.label()
                         );
@@ -2881,8 +2922,9 @@ impl Application {
                         self.tab = next;
                     }
                     ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-                    self.message = format!(
+                    self.message = crate::localization::localized_format!(
                         "{} workspace",
+                        "Arbeitsbereich {}",
                         self.registry.workspace(visible_mode).tabs[next].title
                     );
                     self.message_error = false;
@@ -3276,7 +3318,11 @@ impl Application {
                         self.message = label;
                         self.message_error = false;
                         if model_ended && let Some(tool) = &repeat_label {
-                            self.message = format!("{} · right-click repeats {tool}", self.message);
+                            self.message = crate::localization::localized_format!(
+                                "{} · right-click repeats {tool}",
+                                "{} · Rechtsklick wiederholt {tool}",
+                                self.message
+                            );
                         }
                         ctx.request_repaint();
                     } else if let Some(error) = confirmation_error {
@@ -3330,7 +3376,8 @@ impl Application {
         self.file_windows(&ctx);
         if self.history_open {
             let mut open = self.history_open;
-            egui::Window::new("Command and MCP history")
+            egui::Window::new(crate::localization::text("Command and MCP history"))
+                .id(egui::Id::new("command-and-mcp-history"))
                 .open(&mut open)
                 .show(&ctx, |ui| {
                     self.external_control_panel(ui);
@@ -3341,9 +3388,9 @@ impl Application {
         self.settings_window(&ctx);
         self.library_management(&ctx);
         if self.shortcut_help {
-            egui::Window::new("Keyboard shortcuts").open(&mut self.shortcut_help).show(&ctx,|ui|{
-                ui.label("WASD pans the view. Tab / Shift+Tab cycles ribbon workspaces. Text inputs keep their typing and Tab behavior.");
-                egui::ScrollArea::vertical().max_height(460.).show(ui,|ui|{egui::Grid::new("shortcut-list").striped(true).show(ui,|ui|{ui.strong("Key");ui.strong("Context");ui.strong("Action");ui.end_row();for binding in self.shortcuts.bindings(){ui.monospace(binding.chord.label());ui.label(binding.scope.label());ui.label(binding.label);ui.end_row();}});});
+            egui::Window::new(crate::localization::text("Keyboard shortcuts")).id(egui::Id::new("keyboard-shortcuts")).open(&mut self.shortcut_help).show(&ctx,|ui|{
+                ui.label(crate::localization::text("WASD pans the view. Tab / Shift+Tab cycles ribbon workspaces. Text inputs keep their typing and Tab behavior."));
+                egui::ScrollArea::vertical().max_height(460.).show(ui,|ui|{egui::Grid::new("shortcut-list").striped(true).show(ui,|ui|{ui.strong(crate::localization::text("Key"));ui.strong(crate::localization::text("Context"));ui.strong(crate::localization::text("Action"));ui.end_row();for binding in self.shortcuts.bindings(){ui.monospace(binding.chord.label());ui.label(binding.scope.label());ui.label(binding.label);ui.end_row();}});});
             });
         }
         if !self.current().sketch.measurement.active()
@@ -3362,6 +3409,44 @@ impl Application {
 }
 fn building_preview_status(label: &str) -> String {
     format!("Building native {label} preview · document unchanged")
+}
+
+fn displayed_status(status: &str) -> std::borrow::Cow<'_, str> {
+    use crate::localization::{Language, current, localized_format, text};
+    if current() == Language::German {
+        if let Some(label) = status
+            .strip_prefix("Building native ")
+            .and_then(|inner| inner.strip_suffix(" preview · document unchanged"))
+        {
+            let label = text(label);
+            return localized_format!(
+                "Building native {label} preview · document unchanged",
+                "Native Vorschau für {label} wird erstellt · Dokument unverändert"
+            )
+            .into();
+        }
+        if let Some(label) = status
+            .strip_prefix("Native ")
+            .and_then(|inner| inner.strip_suffix(" preview ready · document unchanged"))
+        {
+            let label = text(label);
+            return localized_format!(
+                "Native {label} preview ready · document unchanged",
+                "Native Vorschau für {label} bereit · Dokument unverändert"
+            )
+            .into();
+        }
+        if let Some((label, error)) = status.split_once(" preview failed · ") {
+            let label = text(label);
+            let error = text(error);
+            return localized_format!(
+                "{label} preview failed · {error}",
+                "Vorschau für {label} fehlgeschlagen · {error}"
+            )
+            .into();
+        }
+    }
+    text(status).into()
 }
 /// The status that replaces a pending preview status for this tool, if the
 /// preview has settled. Other status messages are never replaced.
@@ -3388,12 +3473,14 @@ impl eframe::App for Application {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         #[cfg(target_os = "macos")]
         {
+            crate::native_window::localize_menu(self.language());
+            let _language = crate::localization::enter(self.language());
             if let Err(error) = crate::native_window::guard_application_quit(_frame) {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    ui.heading("Native close protection unavailable");
-                    ui.label("ToskCAD cannot protect unsaved documents from macOS Quit. Editing is unavailable until this window can be protected.");
-                    ui.label(error);
-                    if ui.button("Close window").on_hover_text("Close this window without entering the editor").clicked() {
+                    ui.heading(crate::localization::text("Native close protection unavailable"));
+                    ui.label(crate::localization::text("ToskCAD cannot protect unsaved documents from macOS Quit. Editing is unavailable until this window can be protected."));
+                    ui.label(crate::localization::feedback(error));
+                    if ui.button(crate::localization::text("Close window")).on_hover_text(crate::localization::text("Close this window without entering the editor")).clicked() {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });

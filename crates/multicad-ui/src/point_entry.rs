@@ -92,7 +92,7 @@ impl PlanPointEntry {
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label("First point");
+                        ui.label(crate::localization::text("First point"));
                         let input = ui.add(
                             egui::TextEdit::singleline(&mut self.text)
                                 .id(id)
@@ -109,7 +109,10 @@ impl PlanPointEntry {
                         ui.label(unit.symbol());
                     });
                     if let Some(error) = &self.error {
-                        ui.colored_label(egui::Color32::LIGHT_RED, error);
+                        ui.colored_label(
+                            egui::Color32::LIGHT_RED,
+                            crate::localization::feedback(error),
+                        );
                     }
                 });
             });

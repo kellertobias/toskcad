@@ -352,7 +352,11 @@ impl SketchEditor {
         else {
             return;
         };
-        ui.strong(format!("Selected: {}", element.label));
+        ui.strong(crate::localization::localized_format!(
+            "Selected: {}",
+            "Ausgewählt: {}",
+            element.label
+        ));
         let ElementKey::Shape(shape_id) = key else {
             ui.small(match key {
                 ElementKey::Text(_) => "Edit text in the Text tool.",
@@ -460,7 +464,11 @@ impl SketchEditor {
         };
         let sizes = shape_edit::sizes(&shape);
         if !sizes.is_empty() {
-            ui.label(egui::RichText::new("Size").small().weak());
+            ui.label(
+                egui::RichText::new(crate::localization::text("Size"))
+                    .small()
+                    .weak(),
+            );
         }
         for (index, size) in sizes.iter().enumerate() {
             row(
@@ -496,7 +504,9 @@ impl SketchEditor {
             );
         }
         if sizes.is_empty() && anchor_at.is_none() {
-            ui.small("This shape has no editable sizes.");
+            ui.small(crate::localization::text(
+                "This shape has no editable sizes.",
+            ));
         }
         if let Some(presentation) = self.sketch_evaluation.current(sketch) {
             let diagnostics = &presentation.evaluated.evaluation.diagnostics;
@@ -510,20 +520,21 @@ impl SketchEditor {
                 .filter(|e| mine.contains(e))
                 .count();
             if diagnostics.state == SolveState::FullyConstrained || free == 0 {
-                ui.small("Fully defined");
+                ui.small(crate::localization::text("Fully defined"));
             } else {
                 ui.colored_label(
                     Color32::LIGHT_YELLOW,
-                    format!(
-                        "Under-defined · {free} free element(s); add sizes or a position to fix it"
+                    crate::localization::localized_format!(
+                        "Under-defined · {free} free element(s); add sizes or a position to fix it",
+                        "Unterbestimmt · {free} freie Elemente. Maße oder eine Position festlegen."
                     ),
                 );
             }
         } else if !ready {
-            ui.small("Solving the sketch…");
+            ui.small(crate::localization::text("Solving the sketch…"));
         }
         if let Some(error) = &self.shape_fields.error {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
         ui.separator();
         if let Some((field, text)) = commit {

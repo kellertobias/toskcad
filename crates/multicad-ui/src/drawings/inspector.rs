@@ -4,7 +4,7 @@ use drawings::{Orientation, PaperSize, Projection};
 impl DrawingEditor {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         controls::inspector_layout(ui);
-        ui.heading("Drawing Inspector");
+        ui.heading(crate::localization::text("Drawing Inspector"));
         ui.label(
             self.book
                 .and_then(|id| session.document().get(id))
@@ -25,18 +25,24 @@ impl DrawingEditor {
             .max_height(status_rect.height())
             .show(&mut status, |ui| {
                 if let Some(error) = &self.error {
-                    ui.colored_label(egui::Color32::LIGHT_RED, error);
+                    ui.colored_label(
+                        egui::Color32::LIGHT_RED,
+                        crate::localization::feedback(error),
+                    );
                 }
                 if let Some(notice) = &self.notice {
                     ui.colored_label(egui::Color32::LIGHT_GREEN, notice);
                 }
                 if let Some(error) = &self.feed.error {
-                    ui.colored_label(egui::Color32::LIGHT_RED, error);
+                    ui.colored_label(
+                        egui::Color32::LIGHT_RED,
+                        crate::localization::feedback(error),
+                    );
                 }
                 if self.feed.pending() {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Building this drawing page…");
+                        ui.label(crate::localization::text("Building this drawing page…"));
                     });
                 }
             });
@@ -55,7 +61,7 @@ impl DrawingEditor {
                 for view in &page.views {
                     if ui
                         .button(&view.name)
-                        .on_hover_text("Edit this model view")
+                        .on_hover_text(crate::localization::text("Edit this model view"))
                         .clicked()
                     {
                         self.selected_view = Some(view.id);
@@ -64,15 +70,18 @@ impl DrawingEditor {
             });
         }
         let Some(page) = &mut self.draft else {
-            ui.label("Select a page or add a new page.");
+            ui.label(crate::localization::text(
+                "Select a page or add a new page.",
+            ));
             self.fixture_inspector(ui, session);
             return;
         };
-        ui.small("Paper dimensions and note positions use millimeters. Changes remain a draft until Apply.");
-        ui.label("Page number");
-        ui.text_edit_singleline(&mut page.number).on_hover_text(
-            "Authored drawing number; stable page identity does not depend on this text",
-        );
+        ui.small(crate::localization::text("Paper dimensions and note positions use millimeters. Changes remain a draft until Apply."));
+        ui.label(crate::localization::text("Page number"));
+        ui.text_edit_singleline(&mut page.number)
+            .on_hover_text(crate::localization::text(
+                "Authored drawing number; stable page identity does not depend on this text",
+            ));
         controls::inspector_combo(ui, "paper-size")
             .selected_text(match page.settings.paper {
                 PaperSize::A4 => "A4",
@@ -97,7 +106,11 @@ impl DrawingEditor {
                         "Custom",
                     ),
                 ] {
-                    ui.selectable_value(&mut page.settings.paper, size, label);
+                    ui.selectable_value(
+                        &mut page.settings.paper,
+                        size,
+                        crate::localization::text(label),
+                    );
                 }
             });
         if let PaperSize::Custom {
@@ -105,7 +118,7 @@ impl DrawingEditor {
             height_mm,
         } = &mut page.settings.paper
         {
-            ui.label("Custom width × height (mm)");
+            ui.label(crate::localization::text("Custom width × height (mm)"));
             ui.horizontal_wrapped(|ui| {
                 ui.add(egui::DragValue::new(width_mm).range(50.0..=2000.));
                 ui.add(egui::DragValue::new(height_mm).range(50.0..=2000.));
@@ -145,28 +158,34 @@ impl DrawingEditor {
                     "Third angle",
                 );
             });
-        ui.label("Default scale (paper : model)");
+        ui.label(crate::localization::text("Default scale (paper : model)"));
         ui.horizontal_wrapped(|ui| {
             ui.add(egui::DragValue::new(&mut page.settings.scale.numerator).range(1..=100000));
             ui.label(":");
             ui.add(egui::DragValue::new(&mut page.settings.scale.denominator).range(1..=100000));
         });
-        ui.label("Printable margin (mm)");
+        ui.label(crate::localization::text("Printable margin (mm)"));
         ui.add(
             egui::DragValue::new(&mut page.settings.margin_mm)
                 .speed(0.5)
                 .range(0.0..=500.),
         );
-        ui.checkbox(&mut page.settings.title_block, "Show title block").on_hover_text("Keep the saved drawing information and print its field layout inside the page margins");
+        ui.checkbox(
+            &mut page.settings.title_block,
+            crate::localization::text("Show title block"),
+        )
+        .on_hover_text(crate::localization::text(
+            "Keep the saved drawing information and print its field layout inside the page margins",
+        ));
         ui.add_enabled(
             page.settings.title_block,
             egui::Checkbox::new(&mut page.settings.app_logo, "Show app logo in title block"),
         )
-        .on_hover_text("Print the ToskCAD logo beside the project name; when off, the project field uses the full width. Saved with this page");
-        ui.checkbox(&mut page.settings.panel_grain, "Show panel wood grain")
-            .on_hover_text("Draw faint gray grain lines on wood panels seen face-on, along each panel's grain direction and clipped at holes and cutouts. Display only: panel geometry and cut-list grain are unchanged. Panels with grain Any show none. Saved with this page");
+        .on_hover_text(crate::localization::text("Print the ToskCAD logo beside the project name; when off, the project field uses the full width. Saved with this page"));
+        ui.checkbox(&mut page.settings.panel_grain, crate::localization::text("Show panel wood grain"))
+            .on_hover_text(crate::localization::text("Draw faint gray grain lines on wood panels seen face-on, along each panel's grain direction and clipped at holes and cutouts. Display only: panel geometry and cut-list grain are unchanged. Panels with grain Any show none. Saved with this page"));
         ui.separator();
-        ui.strong("Drawing information");
+        ui.strong(crate::localization::text("Drawing information"));
         for (label, value) in [
             ("Title", &mut page.info.title),
             ("Author", &mut page.info.author),
@@ -179,24 +198,34 @@ impl DrawingEditor {
                 egui::TextEdit::multiline(value)
                     .desired_rows(1)
                     .desired_width(f32::INFINITY),
-            ).on_hover_text("The complete saved value wraps in its title-block field. Unprintable text produces an explicit fit error");
+            ).on_hover_text(crate::localization::text("The complete saved value wraps in its title-block field. Unprintable text produces an explicit fit error"));
         }
-        ui.small("Page / total is calculated from the saved page order. Missing title values print as —.");
+        ui.small(crate::localization::text("Page / total is calculated from the saved page order. Missing title values print as —."));
         let mut remove = None;
         for (index, note) in page.notes.iter_mut().enumerate() {
             ui.separator();
-            ui.label(format!("Text note {}", index + 1));
+            ui.label(crate::localization::localized_format!(
+                "Text note {}",
+                "Textnotiz {}",
+                index + 1
+            ));
             ui.add(
                 egui::TextEdit::multiline(&mut note.text)
                     .desired_rows(2)
                     .desired_width(f32::INFINITY),
             );
             ui.horizontal_wrapped(|ui| {
-                ui.label("X / Y mm");
+                ui.label(crate::localization::text("X / Y mm"));
                 for value in &mut note.position_mm {
                     ui.add(egui::DragValue::new(value).speed(1.));
                 }
-                if crate::icons::compact_button(ui, Icon::Trash, "Remove note").clicked() {
+                if crate::icons::compact_button(
+                    ui,
+                    Icon::Trash,
+                    crate::localization::text("Remove note"),
+                )
+                .clicked()
+                {
                     remove = Some(index);
                 }
             });

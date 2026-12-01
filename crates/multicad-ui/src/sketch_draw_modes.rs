@@ -298,8 +298,7 @@ impl SketchEditor {
             })
             .inner;
         if !self.corner_session.is_empty() {
-            ui.small(format!(
-                "Changing it resizes the {} {} made in this session · one Undo step",
+            ui.small(crate::localization::localized_format!("Changing it resizes the {} {} made in this session · one Undo step", "Eine Änderung passt die Größe der {} {} aus diesem Werkzeugvorgang an · Ein rückgängig machbarer Schritt",
                 self.corner_session.len(),
                 if tool == DrawTool::Fillet {
                     "fillet(s)"

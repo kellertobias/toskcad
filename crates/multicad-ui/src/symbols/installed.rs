@@ -72,12 +72,18 @@ pub(super) fn show_cards(
 fn show_card(ui: &mut egui::Ui, part: &MechanicalPartCard) {
     ui.strong(format!("{} · {}", part.name, part.family));
     if let Some((_, revision)) = &part.symbol {
-        ui.small(format!("Pinned template defaults · revision {revision}"));
+        ui.small(crate::localization::localized_format!(
+            "Pinned template defaults · revision {revision}",
+            "Gebundene Vorlagenstandards · Revision {revision}"
+        ));
     } else {
-        ui.small("Source recipe dimensions");
+        ui.small(crate::localization::text("Source recipe dimensions"));
     }
     for (name, value) in &part.dimensions_mm {
-        ui.small(format!("{name}: {value} mm"));
+        ui.small(crate::localization::localized_format!(
+            "{name}: {value} mm",
+            "{name}: {value} mm"
+        ));
     }
     for detail in &part.profile_details {
         if let Some(angle) = detail.strip_suffix(" degrees") {
@@ -88,40 +94,54 @@ fn show_card(ui: &mut egui::Ui, part: &MechanicalPartCard) {
     }
     let facts = part.catalog_facts.as_ref();
     if let Some(nominal) = facts.and_then(|f| f.nominal_fastener_diameter_mm) {
-        ui.small(format!("Source nominal fastener diameter: {nominal} mm"));
+        ui.small(crate::localization::localized_format!(
+            "Source nominal fastener diameter: {nominal} mm",
+            "Nenndurchmesser des Quell-Verbindungselements: {nominal} mm"
+        ));
     } else {
-        ui.small("Source nominal fastener diameter: not specified");
+        ui.small(crate::localization::text(
+            "Source nominal fastener diameter: not specified",
+        ));
     }
     for (label, value) in [
         ("Series", facts.and_then(|f| f.series.as_deref())),
         ("Material", facts.and_then(|f| f.material.as_deref())),
         ("Grade", facts.and_then(|f| f.grade.as_deref())),
     ] {
-        ui.small(format!(
+        ui.small(crate::localization::localized_format!(
             "Source {}: {}",
+            "Quelle {}: {}",
             label.to_lowercase(),
             value.unwrap_or("not specified")
         ));
     }
     ui.small(&part.representation);
     if let Some(designation) = &part.designation {
-        ui.small(format!(
+        ui.small(crate::localization::localized_format!(
             "Reference: {designation} · {}",
+            "Referenz: {designation} · {}",
             if part.matches_reference_dimensions {
                 "dimensions match retained reference"
             } else {
                 "custom / derived dimensions"
             }
         ));
-        ui.small("Reference metadata is not catalog or stock certification.");
+        ui.small(crate::localization::text(
+            "Reference metadata is not catalog or stock certification.",
+        ));
     } else {
-        ui.small("Custom geometry · no catalog attribution");
+        ui.small(crate::localization::text(
+            "Custom geometry · no catalog attribution",
+        ));
     }
     if let Some(source) = &part.source_url {
         ui.hyperlink_to("Dimensional source", source);
     }
     if let Some(problem) = &part.problem {
-        ui.colored_label(egui::Color32::LIGHT_RED, problem);
+        ui.colored_label(
+            egui::Color32::LIGHT_RED,
+            crate::localization::feedback(problem),
+        );
     }
 }
 #[cfg(test)]

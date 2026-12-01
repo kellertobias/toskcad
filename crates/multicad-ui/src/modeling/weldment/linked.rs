@@ -106,7 +106,9 @@ impl WeldmentPanel {
                 .map_or_else(String::new, |(_, v)| v.clone())
         };
         link.diagram(ui, ("weldment", self.body), &schematic, 260., &value);
-        ui.small("Stock section at the path anchor · click a callout to edit it");
+        ui.small(crate::localization::text(
+            "Stock section at the path anchor · click a callout to edit it",
+        ));
         self.link = link;
     }
     pub(super) fn show_points(&mut self, ui: &mut egui::Ui) -> bool {
@@ -167,7 +169,7 @@ impl WeldmentPanel {
     pub(super) fn show_section_placement(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
         let mut link = std::mem::take(&mut self.link);
-        ui.label("Section placement");
+        ui.label(crate::localization::text("Section placement"));
         changed |= Self::anchor_radio(ui, &mut link, true, "Width", &mut self.anchor[0]);
         changed |= Self::anchor_radio(ui, &mut link, false, "Height", &mut self.anchor[1]);
         changed |= link.field(

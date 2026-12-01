@@ -277,17 +277,17 @@ impl PartEditor {
             self.cached = Some((key, lines));
         }
         ui.separator();
-        ui.strong("Manufacturing properties");
+        ui.strong(crate::localization::text("Manufacturing properties"));
         if let Some((_, lines)) = &self.cached {
             for line in lines {
                 ui.label(line);
             }
         }
         if stale {
-            ui.colored_label(Color32::LIGHT_YELLOW,format!("Tag draft for {names}. Source or selection changed; discard to load the current selection."));
+            ui.colored_label(Color32::LIGHT_YELLOW,crate::localization::localized_format!("Tag draft for {names}. Source or selection changed; discard to load the current selection.", "Tag-Entwurf für {names}. Quelle oder Auswahl wurde geändert. Verwerfen Sie den Entwurf, um die aktuelle Auswahl zu laden."));
         }
         let mut properties_changed = false;
-        ui.add_enabled_ui(enabled&&!stale,|ui|{let d=self.draft.as_mut().expect("loaded");ui.small(format!("{} selected part(s)",d.parts.len()));if d.parts.len()>1{ui.small("Each changed property applies immediately to all selected Parts; other assignments are kept.");}properties_changed|=choice(ui,"Manufacturing material",&mut d.assignment.material,s,0);properties_changed|=choice(ui,"Stock",&mut d.assignment.stock,s,1);properties_changed|=choice(ui,"Appearance override",&mut d.assignment.appearance,s,2);properties_changed|=choice(ui,"Section hatch override",&mut d.assignment.hatch,s,3);});
+        ui.add_enabled_ui(enabled&&!stale,|ui|{let d=self.draft.as_mut().expect("loaded");ui.small(crate::localization::localized_format!("{} selected part(s)", "{} ausgewählte Bauteile",d.parts.len()));if d.parts.len()>1{ui.small(crate::localization::text("Each changed property applies immediately to all selected Parts; other assignments are kept."));}properties_changed|=choice(ui,"Manufacturing material",&mut d.assignment.material,s,0);properties_changed|=choice(ui,"Stock",&mut d.assignment.stock,s,1);properties_changed|=choice(ui,"Appearance override",&mut d.assignment.appearance,s,2);properties_changed|=choice(ui,"Section hatch override",&mut d.assignment.hatch,s,3);});
         if properties_changed {
             match self.apply_properties(s, &parts) {
                 Ok(()) => self.error = None,
@@ -299,8 +299,10 @@ impl PartEditor {
             }
         }
         ui.separator();
-        ui.label("Part tags");
-        ui.small("Comma creates a tag. Use the checkmark to apply; tags are case-sensitive.");
+        ui.label(crate::localization::text("Part tags"));
+        ui.small(crate::localization::text(
+            "Comma creates a tag. Use the checkmark to apply; tags are case-sensitive.",
+        ));
         ui.add_enabled_ui(enabled && !stale, |ui| {
             let d = self.draft.as_mut().expect("loaded");
             egui::ComboBox::from_id_salt("tag-mode")
@@ -310,7 +312,10 @@ impl PartEditor {
                         .into_iter()
                         .enumerate()
                     {
-                        if ui.selectable_value(&mut d.tag_mode, i, label).clicked() {
+                        if ui
+                            .selectable_value(&mut d.tag_mode, i, crate::localization::text(label))
+                            .clicked()
+                        {
                             ui.close();
                         }
                     }
@@ -331,7 +336,7 @@ impl PartEditor {
             self.error = self.apply_tags(s, &parts).err();
         }
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::LIGHT_RED, error);
+            ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
     }
 }

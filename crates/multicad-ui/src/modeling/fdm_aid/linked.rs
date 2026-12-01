@@ -111,7 +111,9 @@ impl FdmAidPanel {
                 .map_or_else(String::new, |(_, v)| v.clone())
         };
         link.diagram(ui, ("fdm-aid", self.feature), &schematic, 240., &value);
-        ui.small("Schematic · finished Part dashed · click a dimension to edit it");
+        ui.small(crate::localization::text(
+            "Schematic · finished Part dashed · click a dimension to edit it",
+        ));
         let mut field = |link: &mut diagram::DiagramLink,
                          ui: &mut egui::Ui,
                          key: Key,
@@ -308,7 +310,9 @@ impl FdmAidPanel {
             },
         );
         if kind == AidKind::Support {
-            ui.small("Height is derived from the underside during native Preview.");
+            ui.small(crate::localization::text(
+                "Height is derived from the underside during native Preview.",
+            ));
         }
         self.link = link;
         changed

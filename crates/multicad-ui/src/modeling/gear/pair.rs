@@ -554,14 +554,13 @@ impl GearPairPanel {
         Ok(command)
     }
     fn show_travel_limits(ui: &mut egui::Ui, travel: &model::ResolvedRackTravel) {
-        ui.small(format!(
-            "Conservative finite travel {:.4} to {:.4} mm · pinion drive {:.4} to {:.4}°",
+        ui.small(crate::localization::localized_format!("Conservative finite travel {:.4} to {:.4} mm · pinion drive {:.4} to {:.4}°", "Begrenzter Verfahrweg mit Sicherheitsreserve: {:.4} bis {:.4} mm · Ritzelbewegung: {:.4} bis {:.4}°",
             travel.min_translation_mm,
             travel.max_translation_mm,
             travel.min_drive_angle_rad.to_degrees(),
             travel.max_drive_angle_rad.to_degrees()
         ));
-        ui.small("The full pinion tip-circle projection must stay within the finite rack ends. Out-of-range drive is refused.");
+        ui.small(crate::localization::text("The full pinion tip-circle projection must stay within the finite rack ends. Out-of-range drive is refused."));
     }
     fn show_resolved(ui: &mut egui::Ui, resolved: &ResolvedGearPair) {
         if let (Some(a), Some(b)) = (resolved.gears[0].rotary(), resolved.gears[1].rotary())
@@ -570,33 +569,38 @@ impl GearPairPanel {
             && (a.profile_shift_coefficient != 0. || b.profile_shift_coefficient != 0.)
             && let Ok(shift) = model::shifted_gear_pair_geometry(a, b)
         {
-            ui.small(format!("Shifted operating pressure {:.4}° · center {:.4} mm · contact ratio {:.4} · tip shortening {:.6}",shift.working_pressure_angle_rad.to_degrees(),shift.center_distance_mm,shift.contact_ratio,shift.tip_shortening_coefficient));
+            ui.small(crate::localization::localized_format!("Shifted operating pressure {:.4}° · center {:.4} mm · contact ratio {:.4} · tip shortening {:.6}", "Betriebseingriffswinkel nach Profilverschiebung {:.4}° · Achsabstand {:.4} mm · Überdeckungsgrad {:.4} · Kopfkürzung {:.6}",shift.working_pressure_angle_rad.to_degrees(),shift.center_distance_mm,shift.contact_ratio,shift.tip_shortening_coefficient));
         }
         if let Some(worm) = &resolved.worm {
-            ui.small(format!("ZA worm {:?} / wheel {:?} · crossed axes 90° · center distance {:.4} mm · one start : {} wheel teeth",worm.worm_member,worm.wheel_member,worm.center_distance_mm,worm.wheel_teeth));
-            ui.small("Drive is the worm angle for either member order. Native proximity is a geometry witness, not a load or manufactured-contact certificate.");
+            ui.small(crate::localization::localized_format!("ZA worm {:?} / wheel {:?} · crossed axes 90° · center distance {:.4} mm · one start : {} wheel teeth", "ZA-Schnecke {:?} / Schneckenrad {:?} · Achsenwinkel 90° · Achsabstand {:.4} mm · eingängig : {} Zähne am Schneckenrad",worm.worm_member,worm.wheel_member,worm.center_distance_mm,worm.wheel_teeth));
+            ui.small(crate::localization::text("Drive is the worm angle for either member order. Native proximity is a geometry witness, not a load or manufactured-contact certificate."));
         } else if let Some(travel) = &resolved.rack_travel {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Rack {:?} / pinion {:?} · translation {:.4} mm",
-                travel.rack_member, travel.pinion_member, travel.translation_mm
+                "Zahnstange {:?} / Ritzel {:?} · Verschiebung {:.4} mm",
+                travel.rack_member,
+                travel.pinion_member,
+                travel.translation_mm
             ));
             Self::show_travel_limits(ui, travel);
         } else if let Some(bevel) = &resolved.bevel {
-            ui.small(format!(
-                "Shared pitch apex · shaft {:.4}° · pitch cones {:.4}° / {:.4}° · ratio {} : {}",
+            ui.small(crate::localization::localized_format!("Shared pitch apex · shaft {:.4}° · pitch cones {:.4}° / {:.4}° · ratio {} : {}", "Gemeinsame Teilkegelspitze · Achsenwinkel {:.4}° · Teilkegelwinkel {:.4}° / {:.4}° · Übersetzung {} : {}",
                 bevel.shaft_angle_rad.to_degrees(),
                 bevel.pitch_cone_angles_rad[0].to_degrees(),
                 bevel.pitch_cone_angles_rad[1].to_degrees(),
                 resolved.gears[0].teeth(),
                 resolved.gears[1].teeth()
             ));
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Outer cone distance {:.4} mm · pitch-cone face width {:.4} mm",
-                bevel.cone_distance_mm, bevel.face_width_mm
+                "Äußere Kegeldistanz {:.4} mm · Zahnbreite am Teilkegel {:.4} mm",
+                bevel.cone_distance_mm,
+                bevel.face_width_mm
             ));
         } else {
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "Center distance {:.4} mm · {} : {} teeth",
+                "Achsabstand {:.4} mm · Zähne {} : {}",
                 resolved.center_distance_mm,
                 resolved.gears[0].teeth(),
                 resolved.gears[1].teeth()
@@ -616,11 +620,15 @@ impl GearPairPanel {
             "Mating gear pair"
         });
         form::preview_status(ui, self.stamp, preview);
-        if !self.editing && ui.button("Single gear").clicked() {
+        if !self.editing
+            && ui
+                .button(crate::localization::text("Single gear"))
+                .clicked()
+        {
             self.single_requested = true;
             return Some(ModelEvent::Changed);
         }
-        ui.label("Pair name");
+        ui.label(crate::localization::text("Pair name"));
         let mut changed = ui
             .add_enabled(
                 !self.editing,
@@ -631,12 +639,15 @@ impl GearPairPanel {
             .changed();
         if self.editing {
             changed |= ui
-                .checkbox(&mut self.update_geometry, "Update both gear recipes")
+                .checkbox(
+                    &mut self.update_geometry,
+                    crate::localization::text("Update both gear recipes"),
+                )
                 .changed();
-            ui.small("Leave this off to change only the drive or pair layout. Enabling it applies the shared geometry controls to both gears.");
+            ui.small(crate::localization::text("Leave this off to change only the drive or pair layout. Enabling it applies the shared geometry controls to both gears."));
         }
         if self.update_geometry {
-            ui.label("Pair type");
+            ui.label(crate::localization::text("Pair type"));
             let old_kind = if self.worm_member.is_some() {
                 2
             } else if self.rack_member.is_some() {
@@ -652,9 +663,15 @@ impl GearPairPanel {
                     _ => "Rotary gears",
                 })
                 .show_ui(ui, |ui| {
-                    changed |= ui.selectable_value(&mut kind, 0, "Rotary gears").changed();
                     changed |= ui
-                        .selectable_value(&mut kind, 1, "Rack and pinion")
+                        .selectable_value(&mut kind, 0, crate::localization::text("Rotary gears"))
+                        .changed();
+                    changed |= ui
+                        .selectable_value(
+                            &mut kind,
+                            1,
+                            crate::localization::text("Rack and pinion"),
+                        )
                         .changed();
                     if ui
                         .add_enabled(
@@ -678,21 +695,41 @@ impl GearPairPanel {
             }
             if let Some(index) = self.worm_member {
                 let mut member = index;
-                ui.label("Worm member / wheel member");
-                changed |= ui.radio_value(&mut member, 0, "Worm A / Wheel B").changed();
-                changed |= ui.radio_value(&mut member, 1, "Wheel A / Worm B").changed();
+                ui.label(crate::localization::text("Worm member / wheel member"));
+                changed |= ui
+                    .radio_value(
+                        &mut member,
+                        0,
+                        crate::localization::text("Worm A / Wheel B"),
+                    )
+                    .changed();
+                changed |= ui
+                    .radio_value(
+                        &mut member,
+                        1,
+                        crate::localization::text("Wheel A / Worm B"),
+                    )
+                    .changed();
                 if member != index {
                     self.set_worm_member(Some(member));
                 }
             }
             if let Some(index) = self.rack_member {
                 let mut member = index;
-                ui.label("Rack member / pinion member");
+                ui.label(crate::localization::text("Rack member / pinion member"));
                 changed |= ui
-                    .radio_value(&mut member, 0, "Rack A / Pinion B")
+                    .radio_value(
+                        &mut member,
+                        0,
+                        crate::localization::text("Rack A / Pinion B"),
+                    )
                     .changed();
                 changed |= ui
-                    .radio_value(&mut member, 1, "Pinion A / Rack B")
+                    .radio_value(
+                        &mut member,
+                        1,
+                        crate::localization::text("Pinion A / Rack B"),
+                    )
                     .changed();
                 if member != index {
                     self.set_rack_member(Some(member));
@@ -706,9 +743,11 @@ impl GearPairPanel {
                 || self.primary.shift.text.trim().parse::<f64>() != Ok(0.)
                 || self.secondary_shift.text.trim().parse::<f64>() != Ok(0.);
             if !shift_supported && shifted_draft {
-                ui.colored_label(egui::Color32::LIGHT_RED,"This pair type does not support the retained shifts. Clear both members explicitly to continue unshifted.");
+                ui.colored_label(egui::Color32::LIGHT_RED,crate::localization::text("This pair type does not support the retained shifts. Clear both members explicitly to continue unshifted."));
                 if ui
-                    .button("Clear profile shifts and mate contexts")
+                    .button(crate::localization::text(
+                        "Clear profile shifts and mate contexts",
+                    ))
                     .clicked()
                 {
                     self.primary.shift.set_literal(0., "ratio");
@@ -717,7 +756,9 @@ impl GearPairPanel {
                     changed = true;
                 }
             }
-            ui.strong("Shared geometry and first member");
+            ui.strong(crate::localization::text(
+                "Shared geometry and first member",
+            ));
             if self.rack_member.is_some() {
                 ui.small(if self.rack_member == Some(0) {
                     "Member A: straight rack"
@@ -757,7 +798,10 @@ impl GearPairPanel {
             if self.rack_member.is_none()
                 && self.primary.family == GearFamily::Spur
                 && ui
-                    .checkbox(&mut self.secondary_ring, "Internal ring as second member")
+                    .checkbox(
+                        &mut self.secondary_ring,
+                        crate::localization::text("Internal ring as second member"),
+                    )
                     .changed()
             {
                 changed = true;
@@ -839,7 +883,7 @@ impl GearPairPanel {
                 || self.secondary_shift.text.trim().parse::<f64>() != Ok(0.)
             {
                 changed|=self.secondary_shift.show_named(ui,(self.template.gears[1].feature,"gear-shift"),"Mating profile shift coefficient","Independent external coefficient in the selected module plane; matched contexts clone original opposite count/shift sources");
-                ui.small("Shifted pairs derive the KHK operating center and tip shortening from both authored shifts. Helical/chevron pairs require matching selected conventions; source undercut, contact ratio and native interference gates remain.");
+                ui.small(crate::localization::text("Shifted pairs derive the KHK operating center and tip shortening from both authored shifts. Helical/chevron pairs require matching selected conventions; source undercut, contact ratio and native interference gates remain."));
             }
             changed |= self.secondary_hub.show(
                 ui,
@@ -882,7 +926,7 @@ impl GearPairPanel {
             }
         }
         ui.separator();
-        ui.strong("Pair layout and drive");
+        ui.strong(crate::localization::text("Pair layout and drive"));
         changed|=self.drive.show_named(ui, (self.template.pair, "pair-drive"),if self.primary.family==GearFamily::Worm {"Worm drive angle"}else if self.primary.family == GearFamily::InternalRing {"Ring drive angle"}else{"Pinion drive angle"},if self.primary.family==GearFamily::Worm {"Worm rotation regardless of member order; wheel follows the signed one-start tooth-count ratio"}else if self.rack_member.is_some() { "Pinion angle regardless of member role: rack translation s = pinion pitch radius × angle in radians. Finite-end travel is bounded." } else { "The second member follows the tooth-count ratio; copies share this definition's drive coordinate" });
         controls::inspector_combo(ui, "gear-pair-plane")
             .selected_text(self.plane.map_or("Stored orientation", Datum::label))
@@ -920,7 +964,10 @@ impl GearPairPanel {
                 Self::show_resolved(ui, &r);
             }
         } else if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
             if self.rack_member.is_some() {
                 let mut neutral = self.clone();
                 neutral.drive =
@@ -933,7 +980,7 @@ impl GearPairPanel {
                 }
             }
         }
-        ui.small("Preview checks the current mating pose and sampled phases. It does not certify continuous motion, strength or physical fit.");
+        ui.small(crate::localization::text("Preview checks the current mating pose and sampled phases. It does not certify continuous motion, strength or physical fit."));
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

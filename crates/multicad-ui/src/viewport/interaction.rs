@@ -235,7 +235,7 @@ impl Interaction {
         if rows.is_empty() {
             return false;
         }
-        ui.strong("Parts & instances");
+        ui.strong(crate::localization::text("Parts & instances"));
         let mut changed = false;
         egui::ScrollArea::vertical()
             .id_salt("solid-tree")
@@ -244,7 +244,7 @@ impl Interaction {
                 for i in range {
                     let e = rows[i];
                     let response = ui.selectable_label(self.parts.contains(&e.id)||self.selected.as_ref().is_some_and(|h|h.instance==e.id), &e.name)
-                        .on_hover_text("Select this part · Cmd/Ctrl-click toggles · Shift-click selects a range");
+                        .on_hover_text(crate::localization::text("Select this part · Cmd/Ctrl-click toggles · Shift-click selects a range"));
                     if response.clicked() {
                         self.member_faces = Arc::default();
                         let modifiers=crate::selection_input::click_modifiers(ui, &response);
@@ -266,14 +266,22 @@ impl Interaction {
     pub fn inspector(&self, ui: &mut egui::Ui, document: &Document) {
         crate::controls::inspector_layout(ui);
         if self.parts.len() > 1 {
-            ui.strong(format!("{} selected parts", self.parts.len()));
+            ui.strong(crate::localization::localized_format!(
+                "{} selected parts",
+                "{} ausgewählte Bauteile",
+                self.parts.len()
+            ));
             for id in self.parts.iter().take(12) {
                 if let Some(entity) = document.get(*id) {
                     ui.label(&entity.name);
                 }
             }
             if self.parts.len() > 12 {
-                ui.small(format!("… and {} more", self.parts.len() - 12));
+                ui.small(crate::localization::localized_format!(
+                    "… and {} more",
+                    "… und {} weitere",
+                    self.parts.len() - 12
+                ));
             }
             let components: Vec<_> = self
                 .parts
@@ -294,14 +302,18 @@ impl Interaction {
                 })
                 .collect();
             if materials.len() > 1 {
-                ui.label("Material: Mixed");
+                ui.label(crate::localization::text("Material: Mixed"));
             } else if let Some(material) = materials
                 .first()
                 .copied()
                 .flatten()
                 .and_then(|id| document.get(id))
             {
-                ui.label(format!("Material: {}", material.name));
+                ui.label(crate::localization::localized_format!(
+                    "Material: {}",
+                    "Material: {}",
+                    material.name
+                ));
             }
             let shared_tags = components
                 .iter()
@@ -312,8 +324,9 @@ impl Interaction {
                 .reduce(|a, b| a.intersection(&b).cloned().collect())
                 .unwrap_or_default();
             if !shared_tags.is_empty() {
-                ui.label(format!(
+                ui.label(crate::localization::localized_format!(
                     "Shared tags: {}",
+                    "Gemeinsame Tags: {}",
                     shared_tags.into_iter().collect::<Vec<_>>().join(", ")
                 ));
             }
@@ -325,16 +338,27 @@ impl Interaction {
         };
         ui.strong(&entity.name);
         if self.faces.len() > 1 {
-            ui.label(format!("{} faces selected", self.faces.len()));
-            ui.small("Command/Control-click adds or removes a face · Escape clears");
+            ui.label(crate::localization::localized_format!(
+                "{} faces selected",
+                "{} Flächen ausgewählt",
+                self.faces.len()
+            ));
+            ui.small(crate::localization::text(
+                "Command/Control-click adds or removes a face · Escape clears",
+            ));
         } else if let Some(hit) = &self.selected {
             ui.label(format!("{:?}", hit.key.kind));
             if hit.intent.is_none() {
-                ui.small("No unique source reference is available for this selection.");
+                ui.small(crate::localization::text(
+                    "No unique source reference is available for this selection.",
+                ));
             }
-            ui.small(format!(
+            ui.small(crate::localization::localized_format!(
                 "X {:.3} · Y {:.3} · Z {:.3} mm",
-                hit.point_mm[0], hit.point_mm[1], hit.point_mm[2]
+                "X {:.3} · Y {:.3} · Z {:.3} mm",
+                hit.point_mm[0],
+                hit.point_mm[1],
+                hit.point_mm[2]
             ));
         }
         let component = match entity.data {
@@ -343,10 +367,15 @@ impl Interaction {
         };
         if let EntityData::Part { material, tags, .. } = &component.data {
             if let Some(material) = material.and_then(|id| document.get(id)) {
-                ui.label(format!("Material: {}", material.name));
+                ui.label(crate::localization::localized_format!(
+                    "Material: {}",
+                    "Material: {}",
+                    material.name
+                ));
             }
             if !tags.is_empty() {
-                ui.label(format!(
+                ui.label(crate::localization::localized_format!(
+                    "Tags: {}",
                     "Tags: {}",
                     tags.iter().cloned().collect::<Vec<_>>().join(", ")
                 ));

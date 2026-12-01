@@ -479,8 +479,9 @@ impl Application {
             (PendingFile::Discover, FileResult::Discover(result)) => {
                 self.recoveries = result.map_err(|e| e.to_string())?;
                 if !self.recoveries.entries.is_empty() && !self.recovery_open {
-                    self.message = format!(
+                    self.message = crate::localization::localized_format!(
                         "{} recovery snapshots available · File → Recover projects",
+                        "{} Wiederherstellungskopien verfügbar · Datei → Projekte wiederherstellen",
                         self.recoveries.entries.len()
                     );
                     self.message_error = false;
@@ -502,8 +503,9 @@ impl Application {
                     .entries
                     .retain(|old| old.info.id != entry.info.id);
                 self.recoveries.entries.insert(0, entry);
-                self.message = format!(
+                self.message = crate::localization::localized_format!(
                     "Recovery snapshot saved{} · revision {revision}",
+                    "Wiederherstellungskopie gespeichert{} · Revision {revision}",
                     if automatic { " automatically" } else { "" }
                 );
                 self.message_error = false;
@@ -580,7 +582,10 @@ impl Application {
             if let Some(due) = p.recovery_due {
                 if now >= due {
                     if let Err(error) = self.submit_snapshot(index, true) {
-                        self.message = format!("Recovery snapshot failed: {error}");
+                        self.message = crate::localization::localized_format!(
+                            "Recovery snapshot failed: {error}",
+                            "Wiederherstellungskopie fehlgeschlagen: {error}"
+                        );
                         self.message_error = true;
                         self.projects[index].recovery_due = None;
                     }
@@ -652,13 +657,18 @@ impl Application {
             let response = crate::controls::modal(
                 ctx,
                 "replace-project",
-                "Replace existing project?",
+                crate::localization::text("Replace existing project?"),
                 |ui| {
-                    ui.label(format!("Replace {}? The existing project will be replaced only if it has not changed since this confirmation opened.",path.display()));
+                    ui.label(crate::localization::localized_format!("Replace {}? The existing project will be replaced only if it has not changed since this confirmation opened.", "{} ersetzen? Das vorhandene Projekt wird nur ersetzt, wenn es seit dem Öffnen dieser Bestätigung unverändert ist.",path.display()));
                     replace = ui
-                        .add_enabled(!self.file_busy(), egui::Button::new("Replace project"))
+                        .add_enabled(
+                            !self.file_busy(),
+                            egui::Button::new(crate::localization::text("Replace project")),
+                        )
                         .clicked();
-                    cancel = ui.button("Choose another path").clicked();
+                    cancel = ui
+                        .button(crate::localization::text("Choose another path"))
+                        .clicked();
                 },
             );
             if cancel {
@@ -694,12 +704,12 @@ impl Application {
                 .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok());
             let mut open = true;
             let mut restore = None;
-            egui::Window::new("Recover projects").open(&mut open).show(ctx,|ui| {
+            egui::Window::new(crate::localization::text("Recover projects")).id(egui::Id::new("recover-projects")).open(&mut open).show(ctx,|ui| {
                 crate::controls::block_modal_background(ui,self.close_confirm || self.file_action.is_some() || self.replacement.is_some());
-                ui.label("Restore opens an unsaved copy. Your original project and recovery snapshot remain unchanged.");
-                if ui.add_enabled(!self.file_busy(),egui::Button::new("Refresh snapshots")).clicked() && let Err(error)=self.discover_recoveries() {self.message=error;self.message_error=true;}
+                ui.label(crate::localization::text("Restore opens an unsaved copy. Your original project and recovery snapshot remain unchanged."));
+                if ui.add_enabled(!self.file_busy(),egui::Button::new(crate::localization::text("Refresh snapshots"))).clicked() && let Err(error)=self.discover_recoveries() {self.message=error;self.message_error=true;}
                 for diagnostic in &self.recoveries.diagnostics {ui.colored_label(Color32::GRAY,diagnostic);}
-                if self.recoveries.entries.is_empty() {ui.label("No recovery snapshots found.");}
+                if self.recoveries.entries.is_empty() {ui.label(crate::localization::text("No recovery snapshots found."));}
                 egui::ScrollArea::vertical().max_height(360.).show(ui,|ui| {
                     for entry in &self.recoveries.entries {
                         let RecoveryInfo {source_revision,created_unix_ms,original_path,..}=&entry.info;
@@ -710,7 +720,7 @@ impl Application {
                                 let filename=recovery_filename(original_path.as_deref());
                                 ui.weak(format!("{filename} · {}",recovery_age(*created_unix_ms,now_ms))).on_hover_text(format!("{}\nSaved timestamp: {created_unix_ms} ms since Unix epoch",original_path.as_deref().unwrap_or("Unsaved project")));
                             });
-                            if ui.add_enabled(!self.file_busy(),egui::Button::new("Restore copy")).clicked(){restore=Some(entry.info.clone());}
+                            if ui.add_enabled(!self.file_busy(),egui::Button::new(crate::localization::text("Restore copy"))).clicked(){restore=Some(entry.info.clone());}
                         });
                     }
                 });

@@ -71,8 +71,13 @@ pub fn spec_controls(ui: &mut egui::Ui, salt: &str, spec: &mut ScheduleSpec) -> 
             }
         });
     if spec.kind == ScheduleKind::Bom {
-        ui.checkbox(&mut spec.include_aids, "Include FDM aid Parts")
-            .on_hover_text("Aid Parts are removed after printing and left out by default");
+        ui.checkbox(
+            &mut spec.include_aids,
+            crate::localization::text("Include FDM aid Parts"),
+        )
+        .on_hover_text(crate::localization::text(
+            "Aid Parts are removed after printing and left out by default",
+        ));
         ui.checkbox(
             &mut spec.include_purchased,
             "Include purchased and imported Parts",
