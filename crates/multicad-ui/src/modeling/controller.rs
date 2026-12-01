@@ -987,6 +987,15 @@ impl ModelToolController {
             _ => None,
         }
     }
+    pub(crate) fn batten_preview_caption(
+        &self,
+        document: &multicad_core::document::Document,
+    ) -> Option<String> {
+        match &self.form {
+            Some(ModelForm::WeldConnection(panel)) => panel.batten_preview_caption(document),
+            _ => None,
+        }
+    }
     /// A joint form picks its panel pairs in the viewport.
     pub fn joint_picking(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Joint(panel)) if panel.picking())
@@ -1281,6 +1290,23 @@ impl ModelToolController {
             ModelForm::Joint(Box::new(
                 super::joint::JointPanel::new(name).with_pair(pair[0], pair[1]),
             )),
+        )
+    }
+    pub fn begin_batten_joint(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        battens: Vec<EntityId>,
+        channel: Channel,
+    ) -> Result<(), String> {
+        let name = GeneratedNames::new(session.document()).numbered("Batten joint", "");
+        self.begin_form(
+            session,
+            resources,
+            channel,
+            ModelForm::WeldConnection(Box::new(super::weld_connection::ConnectionPanel::battens(
+                name, battens,
+            ))),
         )
     }
     /// The loose-tenon (Domino) tool: the joint form preset to loose tenons,
@@ -2021,6 +2047,9 @@ impl ModelToolController {
             let capabilities = self.capabilities();
             let form = self.form.as_mut().ok_or("Start a modeling tool first")?;
             let request = form.request(session.document(), capabilities)?;
+            if let ModelForm::WeldConnection(panel) = form {
+                panel.validate_batten_pair(session)?;
+            }
             form.remember_preview(&request);
             self.submit(session, resources, channel, stamp, &request)
         })();
@@ -2709,7 +2738,12 @@ impl ModelToolController {
             && self.can_apply(session, resources)
     }
 
-    pub(crate) fn transform_highlight(&self, scene: &Scene) -> Option<crate::viewport::Selection> {
+    pub(crate) fn tool_highlight(&self, scene: &Scene) -> Option<crate::viewport::Selection> {
+        if let Some(ModelForm::WeldConnection(panel)) = &self.form {
+            return panel.batten_pair().map(|pair| {
+                crate::viewport::Selection::Parts(Arc::new(pair.into_iter().collect()))
+            });
+        }
         let targets = self.placement_targets().or_else(|| self.scale_targets())?;
         let ids = if let Some(candidate) = &self.candidate
             && candidate
@@ -3134,7 +3168,7 @@ impl ModelToolController {
             .form
             .as_mut()
             .ok_or("Start a modeling tool first")?
-            .show(ui, session.document(), capabilities, preview);
+            .show(ui, session, capabilities, preview);
         if self.scale_origin_picking()
             || self.placement_point_picking()
             || self.panel_point_picking()

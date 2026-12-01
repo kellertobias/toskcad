@@ -95,6 +95,7 @@ pub(crate) use screw_connection::{
 };
 pub(crate) use split::SplitInputField;
 pub use termination::TerminationViewport;
+pub(crate) use weld_connection::is_batten_part;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelingTool {
@@ -545,7 +546,7 @@ impl ModelingTool {
                 "Usage: domino (select or click the two mating panels, set the tenon, spacing, mortise depths and fits in the Inspector, then Preview and Apply)"
             }
             Self::Joint => {
-                "Usage: joint (choose panel pairs that overlap at a corner and a butt, miter or finger joint in the Inspector, then Preview and Apply)"
+                "Usage: joint (select battens or choose panel pairs in the Inspector, choose an applicable joint, then Preview and Apply)"
             }
             Self::FdmAid => {
                 "Usage: fdm-aid (pick a base-edge contact and outward direction; set reach, overlap, width and thickness; Preview and Apply)"
@@ -677,7 +678,7 @@ impl ModelingTool {
                 "Requires two rectangular panels where one panel's edge lies flat on the other's face, and no pending edits. Modeled mortises and tenons, not toolpaths or a machine compatibility claim."
             }
             Self::Joint => {
-                "Requires rectangular panels that overlap at a right-angle corner, one full thickness of each, and no pending edits."
+                "Requires solid rectangular battens or compatible rectangular panel pairs, native modeling, and no pending edits."
             }
             Self::FdmAid | Self::FdmBridge | Self::FdmSupport => {
                 "Requires native modeling, a finished Part and no pending edits. Each aid is its own Part; the finished Part is not changed. No slicer, support generation or G-code."

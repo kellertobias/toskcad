@@ -375,6 +375,112 @@ fn move_presents_create_copy_first_and_keeps_the_batten_at_its_original_pose() {
         original_bounds.map(|[x, y, z]| [x + 250., y, z])
     );
 }
+
+#[test]
+fn wood_joint_previews_matching_batten_mitres_and_preserves_a_larger_selection() {
+    let (mut session, stock) = project_with_flat_stock();
+    let corner = [500., 0., 0.];
+    let requests = [
+        ("East batten", [0.; 3], corner),
+        ("North batten", corner, [500., 500., 0.]),
+        ("South batten", corner, [500., -500., 0.]),
+    ]
+    .map(|(name, start, end)| {
+        model::MemberRequest::new(
+            name,
+            model::MemberDefinition {
+                output: model::BodyOutput {
+                    body: EntityId::new(),
+                },
+                stock,
+                path: model::MemberPath::Points {
+                    start: start.map(model::length),
+                    end: end.map(model::length),
+                },
+                anchor: [model::AxisAnchor::Center; 2],
+                rotation: None,
+                extend_start: None,
+                extend_end: None,
+            },
+        )
+    });
+    let prepared = model::prepare_members(
+        &session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        &requests,
+        None,
+    )
+    .unwrap();
+    let [east, north, south] = prepared.outputs.as_slice() else {
+        panic!("expected three batten Parts");
+    };
+    let [east, north, south] = [east.body, north.body, south.body];
+    session.commit(prepared.prepared).unwrap();
+    let before = session.document().clone();
+    let mut h = Harness::new(before.clone());
+    h.click_label("Wood");
+    let all: std::collections::BTreeSet<_> = [east, north, south].into();
+    h.app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests(all.clone());
+    h.click_label("Joint");
+    assert_eq!(h.app.current().sketch.tree_selection_for_tests(), &all);
+    assert_eq!(h.app.current().sketch.model_label(), "Batten joint");
+    let texts = h.texts();
+    assert!(texts.iter().any(|label| {
+        label.starts_with("Selected battens")
+            && ["East batten", "North batten", "South batten"]
+                .iter()
+                .all(|name| label.contains(name))
+    }));
+    assert!(
+        texts
+            .iter()
+            .any(|label| label.starts_with("Choose two of the selected battens"))
+    );
+    assert!(h.app.invoke(Command::Preview, &[], Channel::Ui).is_err());
+    h.app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+
+    h.app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests([east, north].into());
+    h.click_label("Joint");
+    h.click_label("Butt");
+    h.click_label("Mitre");
+    h.until("the checked batten mitre preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    });
+    assert_eq!(h.app.current().session.document(), &before);
+    assert!(h.texts().iter().any(|label| {
+        label.starts_with("Mitre joint preview")
+            && label.contains("East batten")
+            && label.contains("North batten")
+    }));
+    h.click_label("Apply");
+    h.until("the applied batten joint", |app| {
+        !app.current().sketch.model_active()
+    });
+
+    let doc = h.app.current().session.document();
+    let list = cut_list(doc);
+    for (part, end, partner) in [(east, 1, north), (north, 0, east)] {
+        let member = list.iter().find(|member| member.part == part).unwrap();
+        assert_eq!(member.measured_section_mm, [30., 50.]);
+        let end = &member.ends[end];
+        assert_eq!(end.kind, Some(ConnectionKind::Miter));
+        assert_eq!(end.partner, Some(partner));
+        assert!((end.angle_deg - 45.).abs() < 1e-6);
+    }
+    let third = list.iter().find(|member| member.part == south).unwrap();
+    assert!(third.ends.iter().all(|end| end.kind.is_none()));
+}
+
 fn apply(h: &mut Harness) {
     h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
     h.until("the native frame preview", |app| {

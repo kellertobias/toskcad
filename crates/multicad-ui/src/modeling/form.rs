@@ -737,10 +737,11 @@ impl ModelForm {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        document: &Document,
+        session: &Session,
         capabilities: ExtrudeCapabilities,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
+        let document = session.document();
         match self {
             Self::Extrude(panel) => panel
                 .show(ui, document, capabilities, preview)
@@ -802,7 +803,7 @@ impl ModelForm {
             Self::Machining(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::FdmAid(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::Weldment(panel) => panel.show(ui, document, capabilities.new_body, preview),
-            Self::WeldConnection(panel) => panel.show(ui, document, capabilities.new_body, preview),
+            Self::WeldConnection(panel) => panel.show(ui, session, capabilities.new_body, preview),
             Self::Weld(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::Sheet(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::SheetFasteners(panel) => panel.show(ui, document, capabilities.new_body, preview),

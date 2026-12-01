@@ -9,10 +9,69 @@ use super::{
 };
 use crate::{controls, egui};
 use multicad_core::{
+    commands::Session,
     constraint_sketch::Dimension,
     document::{Document, EntityId},
-    model::{self, ConnectionDefinition, ConnectionKind, length},
+    materials::{ProfileShape, StockKind},
+    model::{self, ConnectionDefinition, ConnectionKind, MemberPath, ResolvedMember, length},
 };
+
+const STYLES: [(ConnectionKind, &str); 6] = [
+    (ConnectionKind::Miter, "Miter"),
+    (ConnectionKind::Butt, "Butt"),
+    (ConnectionKind::Cope, "Cope"),
+    (ConnectionKind::Overlap, "Overlap"),
+    (ConnectionKind::Notch, "Notch"),
+    (ConnectionKind::TabSlot, "Tab and slot"),
+];
+
+struct BattenGeometry {
+    a: ResolvedMember,
+    b: ResolvedMember,
+    gap_mm: f64,
+}
+impl BattenGeometry {
+    fn validate(&self, kind: ConnectionKind) -> Result<(), String> {
+        model::resolve_connection(kind, &self.a, &self.b, self.gap_mm)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
+pub(crate) fn is_batten_part(document: &Document, part: EntityId) -> bool {
+    model::member_feature(document, part)
+        .and_then(|feature| model::read_member(document, feature).ok())
+        .and_then(|member| model::read_profile_stock(document, member.stock).ok())
+        .is_some_and(|stock| {
+            matches!(
+                stock.specification,
+                StockKind::Profile {
+                    shape: ProfileShape::Rectangular,
+                    wall_mm: None,
+                    ..
+                }
+            )
+        })
+}
+
+fn resolved_batten(session: &Session, part: EntityId) -> Result<Option<ResolvedMember>, String> {
+    let document = session.document();
+    let parameters = session.parameters();
+    let feature = model::member_feature(document, part).ok_or("The selected batten is missing")?;
+    let member = model::read_member(document, feature).map_err(|error| error.to_string())?;
+    let path = match &member.path {
+        MemberPath::Points { .. } => model::point_path(&member.path, parameters),
+        MemberPath::FrameMember { frame, member } => {
+            model::frame_member_path(document, parameters, *frame, *member).map(Some)
+        }
+        // The native preview solves legacy sketch-driven paths.
+        MemberPath::SketchLine { .. } => Ok(None),
+    }
+    .map_err(|error| error.to_string())?;
+    path.map(|path| model::resolve_member(document, parameters, &member, path))
+        .transpose()
+        .map_err(|error| error.to_string())
+}
 
 fn member_parts(document: &Document) -> Vec<(EntityId, String)> {
     model::members(document)
@@ -54,6 +113,7 @@ fn combo(
 pub(super) struct ConnectionPanel {
     stamp: FormStamp,
     existing: Option<EntityId>,
+    battens: Option<Vec<EntityId>>,
     name: String,
     kind: ConnectionKind,
     members: [Option<EntityId>; 2],
@@ -63,12 +123,31 @@ pub(super) struct ConnectionPanel {
 impl ConnectionPanel {
     pub fn new(document: &Document, name: String) -> Self {
         let parts = member_parts(document);
+        Self::with_members(
+            name,
+            [parts.first().map(|p| p.0), parts.get(1).map(|p| p.0)],
+            None,
+        )
+    }
+    pub fn battens(name: String, battens: Vec<EntityId>) -> Self {
+        let members = match battens.as_slice() {
+            [a, b] => [Some(*a), Some(*b)],
+            _ => [None; 2],
+        };
+        Self::with_members(name, members, Some(battens))
+    }
+    fn with_members(
+        name: String,
+        members: [Option<EntityId>; 2],
+        battens: Option<Vec<EntityId>>,
+    ) -> Self {
         Self {
             stamp: FormStamp::new(),
             existing: None,
+            battens,
             name,
             kind: ConnectionKind::Miter,
-            members: [parts.first().map(|p| p.0), parts.get(1).map(|p| p.0)],
+            members,
             gap: DimensionField::from_dimension(&length(0.), "mm").expect("literal field"),
             error: None,
         }
@@ -87,7 +166,55 @@ impl ConnectionPanel {
         self.stamp
     }
     pub fn label(&self) -> &'static str {
-        "Miter / butt / cope"
+        self.battens
+            .as_ref()
+            .map_or("Miter / butt / cope", |_| "Batten joint")
+    }
+    pub fn batten_pair(&self) -> Option<[EntityId; 2]> {
+        let [Some(a), Some(b)] = self.members else {
+            return None;
+        };
+        self.battens.as_ref().filter(|_| a != b).map(|_| [a, b])
+    }
+    pub fn batten_preview_caption(&self, document: &Document) -> Option<String> {
+        let [a, b] = self.batten_pair()?;
+        let kind = match self.kind {
+            ConnectionKind::Miter => "Mitre",
+            ConnectionKind::Butt => "Butt",
+            ConnectionKind::Cope => "Cope",
+            ConnectionKind::Overlap => "Overlap",
+            _ => return None,
+        };
+        Some(format!(
+            "{kind} joint preview · {} and {} · pending Apply",
+            document.get(a)?.name,
+            document.get(b)?.name,
+        ))
+    }
+    fn batten_geometry(
+        &self,
+        session: &Session,
+        members: [EntityId; 2],
+    ) -> Result<Option<BattenGeometry>, String> {
+        let [a, b] = members;
+        let gap_mm = ConnectionDefinition {
+            kind: self.kind,
+            members,
+            gap: Some(self.gap.resolve(session.document())?),
+        }
+        .gap_mm(session.parameters())
+        .map_err(|error| error.to_string())?;
+        Ok(resolved_batten(session, a)?
+            .zip(resolved_batten(session, b)?)
+            .map(|(a, b)| BattenGeometry { a, b, gap_mm }))
+    }
+    pub fn validate_batten_pair(&self, session: &Session) -> Result<(), String> {
+        if let Some(pair) = self.batten_pair()
+            && let Some(geometry) = self.batten_geometry(session, pair)?
+        {
+            geometry.validate(self.kind)?;
+        }
+        Ok(())
     }
     pub fn request(&self, document: &Document, enabled: bool) -> Result<WeldmentCommand, String> {
         if !enabled {
@@ -97,7 +224,11 @@ impl ConnectionPanel {
             return Err("Enter a name with 1–1000 bytes".into());
         }
         let [Some(a), Some(b)] = self.members else {
-            return Err("Choose both members".into());
+            return Err(if self.battens.is_some() {
+                "Choose two of the selected battens".into()
+            } else {
+                "Choose both members".into()
+            });
         };
         if a == b {
             return Err("Choose two different members".into());
@@ -117,15 +248,23 @@ impl ConnectionPanel {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        document: &Document,
+        session: &Session,
         enabled: bool,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
+        let document = session.document();
         let mut changed = false;
         ui.strong(self.label());
-        ui.small("Cuts both member ends from their actual geometry. The members stay separate Parts, and the cuts follow later path edits.");
-        let existing = connection_list(document);
+        let is_batten = self.battens.is_some();
+        if !is_batten {
+            ui.small("Cuts both member ends from their actual geometry. The members stay separate Parts, and the cuts follow later path edits.");
+        }
+        let existing = if is_batten {
+            Vec::new()
+        } else {
+            connection_list(document)
+        };
         if !existing.is_empty() {
             let mut pick = self.existing;
             if combo(
@@ -149,18 +288,13 @@ impl ConnectionPanel {
                 egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
             )
             .changed();
-        ui.horizontal(|ui| {
-            for (k, text) in [
-                (ConnectionKind::Miter, "Miter"),
-                (ConnectionKind::Butt, "Butt"),
-                (ConnectionKind::Cope, "Cope"),
-                (ConnectionKind::Overlap, "Overlap"),
-                (ConnectionKind::Notch, "Notch"),
-                (ConnectionKind::TabSlot, "Tab and slot"),
-            ] {
-                changed |= ui.radio_value(&mut self.kind, k, text).changed();
-            }
-        });
+        if !is_batten {
+            ui.horizontal(|ui| {
+                for (kind, label) in STYLES {
+                    changed |= ui.radio_value(&mut self.kind, kind, label).changed();
+                }
+            });
+        }
         let (first, second) = match self.kind {
             ConnectionKind::Miter => ("First member", "Second member"),
             ConnectionKind::Butt => ("Terminating member", "Continuing member"),
@@ -169,45 +303,125 @@ impl ConnectionPanel {
             ConnectionKind::Notch => ("Notched member", "Butting member"),
             ConnectionKind::TabSlot => ("Tabbed tube", "Slotted tube"),
         };
-        ui.small(match self.kind {
-            ConnectionKind::Miter => "Both members end at the joint and are cut on the bisecting plane. Their sections must mirror each other.",
-            ConnectionKind::Butt => "The terminating member ends square against a flat face of the continuing member, which is cut square to cover a corner.",
-            ConnectionKind::Cope => "The branch is fitted to the actual outside of the receiving member, plus the gap.",
-            ConnectionKind::Overlap => "Both members end square and run past each other to the far side of the other, side by side. They must not intersect.",
-            ConnectionKind::Notch => "The angle or channel runs on with its outside leg; its other leg is removed over the butting member's width. The butting member ends on the inside of that leg.",
-            ConnectionKind::TabSlot => "The tabbed tube ends on a face of the slotted tube; two tabs of its walls run through slots in that wall. The gap is the slot clearance.",
-        });
-        let parts = member_parts(document);
-        if parts.len() < 2 {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                "Create at least two members with Tube / profile first.",
-            );
+        let description = match self.kind {
+            ConnectionKind::Miter => {
+                "Both members end at the joint and are cut on the bisecting plane. Their sections must mirror each other."
+            }
+            ConnectionKind::Butt => {
+                "The terminating member ends square against a flat face of the continuing member, which is cut square to cover a corner."
+            }
+            ConnectionKind::Cope => {
+                "The branch is fitted to the actual outside of the receiving member, plus the gap."
+            }
+            ConnectionKind::Overlap => {
+                "Both members end square and run past each other to the far side of the other, side by side. They must not intersect."
+            }
+            ConnectionKind::Notch => {
+                "The angle or channel runs on with its outside leg; its other leg is removed over the butting member's width. The butting member ends on the inside of that leg."
+            }
+            ConnectionKind::TabSlot => {
+                "The tabbed tube ends on a face of the slotted tube; two tabs of its walls run through slots in that wall. The gap is the slot clearance."
+            }
+        };
+        if let Some(battens) = &self.battens {
+            let parts: Vec<_> = battens
+                .iter()
+                .filter_map(|&id| document.get(id).map(|part| (id, part.name.clone())))
+                .collect();
+            if parts.len() == 2 {
+                for ((_, name), role) in self
+                    .members
+                    .iter()
+                    .filter_map(|id| parts.iter().find(|(part, _)| Some(*part) == *id))
+                    .zip([first, second])
+                {
+                    ui.label(format!("{role} · {name}"));
+                }
+            } else {
+                let names: Vec<_> = parts.iter().map(|(_, name)| name.as_str()).collect();
+                ui.small(format!("Selected battens · {}", names.join(", ")));
+                ui.small("Choose two of the selected battens for this joint.");
+                for (slot, (role, id)) in [(first, "batten-a"), (second, "batten-b")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let mut choices = parts.clone();
+                    choices.retain(|(id, _)| Some(*id) != self.members[1 - slot]);
+                    ui.label(role);
+                    changed |= combo(ui, id, "Choose a batten", &choices, &mut self.members[slot]);
+                }
+            }
+            if self.batten_pair().is_some() && ui.button("Swap battens").clicked() {
+                self.members.swap(0, 1);
+                changed = true;
+            }
+        } else {
+            ui.small(description);
+            let parts = member_parts(document);
+            if parts.len() < 2 {
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    "Create at least two members with Tube / profile first.",
+                );
+            }
+            for (slot, (role, id)) in [(first, "weld-connection-a"), (second, "weld-connection-b")]
+                .into_iter()
+                .enumerate()
+            {
+                ui.label(role);
+                changed |= combo(ui, id, "Choose a member", &parts, &mut self.members[slot]);
+            }
         }
-        ui.label(first);
-        changed |= combo(
-            ui,
-            "weld-connection-a",
-            "Choose a member",
-            &parts,
-            &mut self.members[0],
-        );
-        ui.label(second);
-        changed |= combo(
-            ui,
-            "weld-connection-b",
-            "Choose a member",
-            &parts,
-            &mut self.members[1],
-        );
         changed |= self.gap.show(
             ui,
             "Gap",
             "Clearance between the cut end and the face it meets; a miter gap is shared",
         );
+        let mut style_error = None;
+        if is_batten {
+            let geometry = self
+                .batten_pair()
+                .map(|members| self.batten_geometry(session, members));
+            ui.label("Joint type");
+            ui.horizontal_wrapped(|ui| {
+                for (kind, label) in STYLES.into_iter().filter(|(kind, _)| {
+                    !matches!(kind, ConnectionKind::Notch | ConnectionKind::TabSlot)
+                }) {
+                    let label = if kind == ConnectionKind::Miter {
+                        "Mitre"
+                    } else {
+                        label
+                    };
+                    let error = geometry.as_ref().and_then(|geometry| match geometry {
+                        Ok(Some(geometry)) => geometry.validate(kind).err(),
+                        Ok(None) => None,
+                        Err(error) => Some(error.clone()),
+                    });
+                    let response = ui.add_enabled(
+                        geometry.is_some() && error.is_none(),
+                        egui::RadioButton::new(kind == self.kind, label),
+                    );
+                    if response.clicked() && kind != self.kind {
+                        self.kind = kind;
+                        changed = true;
+                    }
+                    if let Some(error) = &error {
+                        response.on_disabled_hover_text(error);
+                    }
+                    if self.kind == kind {
+                        style_error = error;
+                    }
+                }
+            });
+            if geometry.is_some() {
+                ui.small(description);
+            }
+        }
         ui.separator();
         form::preview_status(ui, self.stamp, preview);
-        let validation = self.request(document, enabled);
+        let validation = self
+            .request(document, enabled)
+            .and_then(|request| style_error.map_or(Ok(request), Err));
         if let Err(error) = &validation {
             ui.colored_label(egui::Color32::LIGHT_RED, error);
         }
@@ -226,7 +440,7 @@ impl ConnectionPanel {
             }
         }
         match action {
-            Some(FormAction::Preview) => match self.request(document, enabled) {
+            Some(FormAction::Preview) => match validation {
                 Ok(request) => Some(ModelEvent::Preview {
                     stamp: self.stamp,
                     request: ModelRequest::Weldment(Box::new(request)),
@@ -236,9 +450,7 @@ impl ConnectionPanel {
                     None
                 }
             },
-            Some(FormAction::Apply)
-                if preview.ready(self.stamp) && self.request(document, enabled).is_ok() =>
-            {
+            Some(FormAction::Apply) if preview.ready(self.stamp) && validation.is_ok() => {
                 Some(ModelEvent::Apply)
             }
             _ => None,

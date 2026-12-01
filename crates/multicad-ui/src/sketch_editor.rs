@@ -1785,13 +1785,31 @@ impl SketchEditor {
     ) -> Result<(), String> {
         if !self.primitive_ready() {
             return Err(
-                "Install native modeling and apply or cancel pending edits before joining panels"
+                "Install native modeling and apply or cancel pending edits before joining parts"
                     .into(),
             );
         }
         let document = session.document();
         let (panels, mut refused) =
             crate::modeling::selected_panels(document, self.tree_selection.iter().copied());
+        let battens: Vec<_> = self
+            .tree_selection
+            .iter()
+            .copied()
+            .filter(|&part| crate::modeling::is_batten_part(document, part))
+            .collect();
+        if !battens.is_empty() && panels.len() < 2 {
+            if battens.len() == 1 {
+                return Err(
+                    "Select at least two solid rectangular battens to start a batten joint".into(),
+                );
+            }
+            self.finish()?;
+            self.model
+                .begin_batten_joint(session, resources, battens, channel)?;
+            self.message = "Batten joint · choose the joint type, Preview, then Apply".into();
+            return Ok(());
+        }
         if panels.len() > 2 {
             refused.push(format!(
                 "{} panels are selected; the first pair uses two",
@@ -4578,7 +4596,9 @@ impl SketchEditor {
             ui.painter().text(
                 rect.left_top() + Vec2::new(14., 12.),
                 Align2::LEFT_TOP,
-                format!("{} preview · not applied", self.model_label()),
+                self.model
+                    .batten_preview_caption(session.document())
+                    .unwrap_or_else(|| format!("{} preview · not applied", self.model_label())),
                 FontId::proportional(12.),
                 Color32::LIGHT_YELLOW,
             );
@@ -5183,7 +5203,7 @@ impl SketchEditor {
             }
             solid.set_section_override(section);
             if !self.measurement.active()
-                && let Some(highlight) = self.model.transform_highlight(scene)
+                && let Some(highlight) = self.model.tool_highlight(scene)
             {
                 solid.highlight_reference(Some(highlight));
             }
