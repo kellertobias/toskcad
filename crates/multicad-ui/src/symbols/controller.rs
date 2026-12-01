@@ -1,4 +1,7 @@
-use super::{SymbolAction, SymbolOutcome, SymbolSelection, SymbolTool, forms::Form};
+use super::{
+    SymbolAction, SymbolOutcome, SymbolSelection, SymbolTool, forms::Form,
+    inspector::LibraryBrowser,
+};
 use crate::{
     auxiliary_preview::Schedule,
     egui,
@@ -53,7 +56,7 @@ pub struct SymbolController {
     handoff: Option<Handoff>,
     pub(super) library: Vec<SymbolDefinition>,
     installed: super::installed::Installed,
-    library_browser: super::inspector::LibraryBrowser,
+    library_browser: LibraryBrowser,
     library_pins: Vec<ContentHash>,
     library_search: Vec<super::installed::SearchIndex>,
     actions: VecDeque<SymbolAction>,
@@ -133,7 +136,7 @@ impl SymbolController {
     pub(crate) fn library_active(&self) -> bool {
         self.form
             .as_ref()
-            .is_some_and(|form| form.tool == SymbolTool::Library)
+            .is_some_and(|form| form.tool.is_library())
     }
     pub fn dirty(&self) -> bool {
         self.form.as_ref().is_some_and(Form::authoring)
@@ -154,7 +157,11 @@ impl SymbolController {
         _channel: Channel,
     ) -> Result<(), String> {
         let form = Form::new(kind, session.document(), selection)?;
-        self.open(form, session, resources)
+        self.open(form, session, resources)?;
+        if kind == SymbolTool::HardwareLibrary {
+            self.library_browser = LibraryBrowser::hardware();
+        }
+        Ok(())
     }
     pub fn begin_existing(
         &mut self,

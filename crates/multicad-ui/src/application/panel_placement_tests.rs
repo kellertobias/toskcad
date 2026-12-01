@@ -76,6 +76,26 @@ fn assert_pilot_rim(solid: &multicad_kernel::Solid, feature: EntityId, center: [
 }
 
 #[test]
+fn mechanical_place_hardware_opens_the_shared_library_with_hardware_selected() {
+    let (before, _, _) = panel_document();
+    let mut h = Harness::new(before.clone());
+    h.click_label("Mechanical");
+    h.click_label("Place hardware");
+    assert!(h.app.current().sketch.symbol_library_active());
+    assert!(!h.app.current().pending_edits());
+    let labels = h.texts();
+    assert!(labels.iter().filter(|label| *label == "Hardware").count() >= 2);
+    assert!(!labels.iter().any(|label| label == "All categories"));
+
+    let global_library = Command::Extension("library");
+    h.app.invoke(global_library, &[], Channel::Ui).unwrap();
+    assert!(!h.app.current().sketch.symbol_library_active());
+    h.app.invoke(global_library, &[], Channel::Ui).unwrap();
+    assert!(h.texts().iter().any(|label| label == "All categories"));
+    assert_eq!(h.app.current().session.document(), &before);
+}
+
+#[test]
 fn wood_screw_placement_applies_and_reopens_a_linked_native_pilot() {
     use multicad_core::project_file::{self, FileLimits, ProjectFile};
 
@@ -83,7 +103,7 @@ fn wood_screw_placement_applies_and_reopens_a_linked_native_pilot() {
     let mut h = Harness::new(before.clone());
     h.click_label("Wood");
     h.click_label("Panel 1");
-    h.click_label("Screw / Hardware");
+    h.click_label("Screw pilot");
     h.click_label("Pick insertion point");
     h.frame(vec![]);
     let camera = crate::camera::Camera {

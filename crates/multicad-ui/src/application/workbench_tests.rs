@@ -137,7 +137,7 @@ fn search_or_command_entry_opens_the_tools_workbench_instead_of_common() {
     assert_eq!(app.tab, 0);
 }
 #[test]
-fn wood_presets_route_and_cancel_without_committing_or_replacing_pending_inputs() {
+fn wood_and_hardware_presets_route_and_cancel_without_replacing_pending_inputs() {
     use crate::wood_navigation::Preset;
     for preset in Preset::ALL {
         let mut app = app();
@@ -145,7 +145,12 @@ fn wood_presets_route_and_cancel_without_committing_or_replacing_pending_inputs(
         let before = app.current().session.document().clone();
         let command = action(&app, preset.id());
         app.invoke(command, &[], Channel::CommandLine).unwrap();
-        assert_eq!(app.tab, tab_index(&app, Mode::Model, "Wood"));
+        let title = if preset == Preset::Hardware {
+            "Mechanical"
+        } else {
+            "Wood"
+        };
+        assert_eq!(app.tab, tab_index(&app, Mode::Model, title));
         assert!(app.tool_active(command));
         assert!(app.invoke(action(&app, "panel"), &[], Channel::Ui).is_err());
         assert!(app.tool_active(command));

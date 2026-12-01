@@ -166,6 +166,9 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
         Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
             Some((Mode::Model, METAL_TITLE))
         }
+        Command::WoodPreset(crate::wood_navigation::Preset::Hardware) => {
+            Some((Mode::Model, "Mechanical"))
+        }
         Command::WoodPreset(_)
         | Command::Modeling(
             ModelingTool::Panel
@@ -429,6 +432,13 @@ impl Default for Registry {
             icon: ModelingTool::Member.icon(),
             action: Command::Modeling(ModelingTool::Member),
             aliases: &["line-8-member", "aluminum-profile"],
+        });
+        registry.tools.push(Tool {
+            id: "place-hardware",
+            label: "Place hardware",
+            icon: Icon::Library,
+            action: Command::Extension("place-hardware"),
+            aliases: &["wood-library"],
         });
         for (id, label, operation, aliases) in BOOLEAN_OPERATIONS {
             registry.tools.push(Tool {
@@ -724,6 +734,8 @@ impl Default for Registry {
                             "thread",
                             "gear",
                             "mechanical-part",
+                            "wood-hardware",
+                            "place-hardware",
                             "screw-connection",
                             "profile-member",
                             "profile-connection",
@@ -1144,6 +1156,13 @@ mod tests {
                 assert_eq!(tool.action, Command::Modeling(ModelingTool::Gear));
             } else if *id == "mechanical-part" {
                 assert_eq!(tool.action, Command::Modeling(ModelingTool::MechanicalPart));
+            } else if *id == "wood-hardware" {
+                assert_eq!(
+                    tool.action,
+                    Command::WoodPreset(crate::wood_navigation::Preset::Hardware)
+                );
+            } else if *id == "place-hardware" {
+                assert_eq!(tool.action, Command::Extension("place-hardware"));
             } else if *id == "screw-connection" {
                 assert_eq!(
                     tool.action,

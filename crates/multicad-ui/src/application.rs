@@ -498,7 +498,9 @@ impl Application {
     }
     /// Ribbon highlight for the specialized tool whose form is open.
     fn tool_active(&self, command: Command) -> bool {
-        if let Command::WoodPreset(preset) = command {
+        if let Command::WoodPreset(preset) = command
+            && preset != crate::wood_navigation::Preset::Hardware
+        {
             return self.current().sketch.wood_preset() == Some(preset);
         }
         if command == Command::Extension("library") {
@@ -1331,7 +1333,7 @@ impl Application {
                         .into();
             }
             Command::Extension("drawing-pdf") => self.open_drawing_pdf()?,
-            Command::Extension("symbol" | "library") => {
+            Command::Extension("symbol" | "library" | "place-hardware") => {
                 if command == Command::Extension("library")
                     && self.current().sketch.symbol_active()
                     && !self.current().pending_edits()
@@ -1343,24 +1345,29 @@ impl Application {
                 if self.current().editor.dirty() {
                     return Err("Apply or discard parameter edits before opening symbols".into());
                 }
-                let tool = if command == Command::Extension("symbol") {
-                    crate::symbols::SymbolTool::Create
-                } else {
-                    crate::symbols::SymbolTool::Library
+                use crate::symbols::SymbolTool;
+                let tool = match command {
+                    Command::Extension("place-hardware") => SymbolTool::HardwareLibrary,
+                    Command::Extension("library") => SymbolTool::Library,
+                    _ => SymbolTool::Create,
                 };
                 let installed = self.library.entries.clone();
                 let p = self.current_mut();
                 p.sketch.set_installed_symbol_library(installed);
                 p.sketch
                     .begin_symbol(tool, &p.session, &p.resources, &p.scene, channel)?;
-                if tool == crate::symbols::SymbolTool::Create {
+                if tool == SymbolTool::HardwareLibrary {
+                    self.tab = self.workbench_tab(Mode::Model, command);
+                    self.mode = Mode::Model;
+                } else if tool == SymbolTool::Create {
                     self.mode = Mode::Model;
                 }
-                self.message = if tool == crate::symbols::SymbolTool::Library {
-                    "Library · browse parts and symbols".into()
-                } else {
-                    "Symbols · embedded definitions and explicit library revisions".into()
-                };
+                self.message = match tool {
+                    SymbolTool::HardwareLibrary => "Library · choose hardware to place",
+                    SymbolTool::Library => "Library · browse parts and symbols",
+                    _ => "Symbols · embedded definitions and explicit library revisions",
+                }
+                .into();
             }
             Command::Extension(id @ ("appearance" | "render-view" | "blender")) => {
                 self.invoke_render_view(id, channel)?;
@@ -1945,7 +1952,7 @@ impl Application {
             Command::Extension(id @ ("appearance" | "render-view" | "blender")) => {
                 self.render_command_enabled(id)
             }
-            Command::Extension("symbol" | "library") => {
+            Command::Extension("symbol" | "library" | "place-hardware") => {
                 !pending() && self.current().sketch.has_symbol_backend()
             }
             Command::Extension(

@@ -74,7 +74,7 @@ impl Form {
         selection: SymbolSelection,
     ) -> Result<Self, String> {
         let operation = match tool {
-            SymbolTool::Library => Operation::Library,
+            SymbolTool::Library | SymbolTool::HardwareLibrary => Operation::Library,
             SymbolTool::Create => {
                 let root = selection
                     .component

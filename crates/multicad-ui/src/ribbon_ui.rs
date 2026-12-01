@@ -133,6 +133,30 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
     if mode == Mode::Model && tab.title == "Architecture" {
         return crate::architecture_navigation::groups(None);
     }
+    if mode == Mode::Model && tab.title == "Mechanical" {
+        return vec![
+            Group {
+                label: "Hardware",
+                entries: vec![
+                    Entry::Tool("mechanical-part"),
+                    Entry::Tool("wood-hardware"),
+                    Entry::Tool("place-hardware"),
+                    Entry::Tool("screw-connection"),
+                ],
+            },
+            Group {
+                label: "Threads and gears",
+                entries: vec![Entry::Tool("thread"), Entry::Tool("gear")],
+            },
+            Group {
+                label: "Profiles",
+                entries: vec![
+                    Entry::Tool("profile-member"),
+                    Entry::Tool("profile-connection"),
+                ],
+            },
+        ];
+    }
     if mode == Mode::Sketch && tab.title == "Common" {
         let (create, edit) = sketch_entries(tab).into_iter().partition(|entry| {
             !matches!(entry, Entry::Tool("construction" | "dimension" | "delete"))
@@ -320,7 +344,23 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
     sections
 }
 fn implemented(command: Command) -> bool {
-    !matches!(command,Command::Extension(id) if !matches!(id,"duplicate"|"library"|"materials"|"drawing-pdf"|"print-plate"|"appearance"|"render-view"|"import-step"|"import-kicad"|"import-update") && !crate::materials::is_new_definition(id))
+    let Command::Extension(id) = command else {
+        return true;
+    };
+    matches!(
+        id,
+        "duplicate"
+            | "library"
+            | "place-hardware"
+            | "materials"
+            | "drawing-pdf"
+            | "print-plate"
+            | "appearance"
+            | "render-view"
+            | "import-step"
+            | "import-kicad"
+            | "import-update"
+    ) || crate::materials::is_new_definition(id)
 }
 /// Session actions pinned at the right end of the ribbon while a sketch is
 /// open, on every Sketch tab and outside the horizontal scroll.
@@ -1276,7 +1316,6 @@ mod tests {
             ("Common", "Boolean", "boolean-join"),
             ("Common", "Move / Copy", "move"),
             ("Common", "Pattern", "model-linear-pattern"),
-            ("Wood", "Screw / Hardware", "wood-screw-pilot"),
         ] {
             let tab = model
                 .tabs
@@ -1558,10 +1597,17 @@ mod tests {
                         "Assistance",
                         "Panel",
                         "Batten",
-                        "Screw / Hardware",
                         "Drill",
+                        "Screw pilot",
                         "Pocket",
                         "Joint",
+                    ],
+                    (Mode::Model, "Mechanical") => &[
+                        "Hardware",
+                        "Create hardware",
+                        "Create screw",
+                        "Place hardware",
+                        "Attach screw connection",
                     ],
                     (Mode::Model, METAL_TITLE) => &[
                         "Create sheet part",
@@ -1796,79 +1842,36 @@ mod tests {
         chosen
     }
     #[test]
-    fn wood_hardware_menu_routes_parts_library_and_canonical_connections() {
+    fn wood_machining_and_mechanical_hardware_have_direct_actions() {
         let registry = Registry::default();
-        let tab = registry
-            .workspace(Mode::Model)
-            .tabs
+        let tabs = &registry.workspace(Mode::Model).tabs;
+        let wood = tabs.iter().find(|tab| tab.title == "Wood").unwrap();
+        assert!(
+            [
+                "mechanical-part",
+                "wood-hardware",
+                "place-hardware",
+                "screw-connection"
+            ]
             .iter()
-            .find(|tab| tab.title == "Wood")
-            .unwrap();
-        for (label, expected) in [
-            (
-                "Wood screw with pilot hole",
-                Command::WoodPreset(crate::wood_navigation::Preset::Screw),
-            ),
-            (
-                "Configure screw / hardware",
-                Command::WoodPreset(crate::wood_navigation::Preset::Hardware),
-            ),
-            ("Browse Library", Command::Extension("library")),
-            (
-                "Attach screw connection",
-                Command::Modeling(crate::modeling::ModelingTool::ScrewConnection),
-            ),
-        ] {
-            let ctx = egui::Context::default();
-            ctx.enable_accesskit();
-            ribbon(&registry, Mode::Model, tab, false, 1360., vec![], &ctx)
-                .0
-                .drop_without_applying_deltas();
-            let output = ribbon(&registry, Mode::Model, tab, false, 1360., vec![], &ctx).0;
-            let pos = accessible_button(&output, "Screw / Hardware options");
-            output.drop_without_applying_deltas();
-            for pressed in [true, false] {
-                ribbon(
-                    &registry,
-                    Mode::Model,
-                    tab,
-                    false,
-                    1360.,
-                    events(pos, pressed),
-                    &ctx,
-                )
-                .0
-                .drop_without_applying_deltas();
-            }
-            let output = ribbon(&registry, Mode::Model, tab, false, 1360., vec![], &ctx).0;
-            assert!(
-                output
-                    .platform_output
-                    .accesskit_update
-                    .as_ref()
-                    .unwrap()
-                    .nodes
-                    .iter()
-                    .any(|(_, node)| node.label() == Some("Attach screw connection")
-                        && !node.is_disabled())
-            );
-            let pos = text(&output, label);
-            output.drop_without_applying_deltas();
-            let mut chosen = None;
-            for pressed in [true, false] {
-                let (output, command) = ribbon(
-                    &registry,
-                    Mode::Model,
-                    tab,
-                    false,
-                    1360.,
-                    events(pos, pressed),
-                    &ctx,
+            .all(|id| !wood.tools.contains(id))
+        );
+        for width in [1024., 1360.] {
+            for (title, label, id) in [
+                ("Wood", "Drill", "drill"),
+                ("Wood", "Screw pilot", "wood-screw-pilot"),
+                ("Mechanical", "Create hardware", "mechanical-part"),
+                ("Mechanical", "Create screw", "wood-hardware"),
+                ("Mechanical", "Place hardware", "place-hardware"),
+                ("Mechanical", "Attach screw connection", "screw-connection"),
+            ] {
+                let tab = tabs.iter().find(|tab| tab.title == title).unwrap();
+                assert_eq!(
+                    click(&registry, Mode::Model, tab, false, width, label),
+                    Some(registry.tool(id).unwrap().action),
+                    "{title} / {label} at {width}px"
                 );
-                output.drop_without_applying_deltas();
-                chosen = chosen.or(command);
             }
-            assert_eq!(chosen, Some(expected));
         }
     }
     #[test]

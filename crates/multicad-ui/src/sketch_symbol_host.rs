@@ -172,7 +172,7 @@ impl SketchEditor {
         // Closing the active modeling context must not drop an exact viewport
         // selection just because the user opened the Library to browse.
         let solid_selection =
-            (tool == SymbolTool::Library && !self.editing).then(|| std::mem::take(&mut self.solid));
+            (tool.is_library() && !self.editing).then(|| std::mem::take(&mut self.solid));
         let finished = self.finish();
         if let Some(selection) = solid_selection {
             self.solid = selection;
@@ -192,7 +192,7 @@ impl SketchEditor {
             },
             channel,
         )?;
-        self.message = if tool == SymbolTool::Library {
+        self.message = if tool.is_library() {
             "Library · browse parts and symbols".into()
         } else {
             format!(

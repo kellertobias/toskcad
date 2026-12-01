@@ -986,7 +986,6 @@ impl ModelToolController {
                 Some(Preset::Screw)
             }
             Some(ModelForm::Weldment(panel)) if panel.is_batten() => Some(Preset::Batten),
-            Some(ModelForm::MechanicalPart(_)) => Some(Preset::Hardware),
             _ => None,
         }
     }

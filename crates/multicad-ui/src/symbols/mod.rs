@@ -20,6 +20,7 @@ use multicad_core::document::EntityId;
 pub enum SymbolTool {
     Create,
     Library,
+    HardwareLibrary,
     Place,
     Edit,
     Update,
@@ -28,11 +29,14 @@ impl SymbolTool {
     pub fn label(self) -> &'static str {
         match self {
             Self::Create => "Create symbol",
-            Self::Library => "Library",
+            Self::Library | Self::HardwareLibrary => "Library",
             Self::Place => "Place symbol",
             Self::Edit => "Edit symbol instance",
             Self::Update => "Update symbol definition",
         }
+    }
+    pub(crate) fn is_library(self) -> bool {
+        matches!(self, Self::Library | Self::HardwareLibrary)
     }
 }
 #[derive(Clone, Debug, Default)]

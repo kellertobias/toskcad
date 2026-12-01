@@ -36,8 +36,8 @@ impl Preset {
             Self::Batten => "Batten",
             Self::Drill => "Drill",
             Self::Pocket => "Pocket",
-            Self::Hardware => "Screw / Hardware",
-            Self::Screw => "Wood screw with pilot hole",
+            Self::Hardware => "Create screw",
+            Self::Screw => "Screw pilot",
         }
     }
     pub fn tool(self) -> ModelingTool {
@@ -54,29 +54,18 @@ pub fn tools() -> Vec<Tool> {
         .into_iter()
         .map(|preset| Tool {
             id: preset.id(),
-            label: if preset == Preset::Hardware {
-                "Configure screw / hardware"
-            } else {
-                preset.label()
-            },
+            label: preset.label(),
             icon: preset.tool().icon(),
             action: Command::WoodPreset(preset),
             aliases: match preset {
                 Preset::Batten => &["timber", "latte", "wood-batten"],
                 Preset::Drill => &["drilling", "panel-drill"],
                 Preset::Pocket => &["panel-pocket"],
-                Preset::Hardware => &["wood-hardware", "screw-hardware"],
+                Preset::Hardware => &["screw-hardware", "configure screw / hardware"],
                 Preset::Screw => &["wood-screw", "pilot-hole"],
             },
         })
         .chain([
-            Tool {
-                id: "wood-library",
-                label: "Browse Library",
-                icon: Icon::Library,
-                action: Command::Extension("library"),
-                aliases: &[],
-            },
             Tool {
                 id: "wood-joint",
                 label: "Joint",
@@ -99,9 +88,6 @@ pub fn tab_tools() -> Vec<&'static str> {
         "panel",
         "batten",
         "wood-screw-pilot",
-        "wood-hardware",
-        "wood-library",
-        "screw-connection",
         "drill",
         "pocket",
         "wood-joint",
@@ -119,27 +105,13 @@ pub fn groups() -> Vec<Group> {
     vec![
         Group {
             label: "Create",
-            entries: vec![
-                Entry::Tool("panel"),
-                Entry::Tool("batten"),
-                Entry::Menu {
-                    label: "Screw / Hardware",
-                    icon: Icon::Revolve,
-                    tools: vec![
-                        "wood-screw-pilot",
-                        "wood-hardware",
-                        "wood-library",
-                        "screw-connection",
-                    ],
-                    unavailable: None,
-                    split: true,
-                },
-            ],
+            entries: vec![Entry::Tool("panel"), Entry::Tool("batten")],
         },
         Group {
             label: "Modify",
             entries: vec![
                 Entry::Tool("drill"),
+                Entry::Tool("wood-screw-pilot"),
                 Entry::Tool("pocket"),
                 Entry::Tool("wood-joint"),
             ],
@@ -192,13 +164,18 @@ mod tests {
             assert!(registry.tool(id).is_some(), "{id}");
         }
         for preset in Preset::ALL {
+            let title = if preset == Preset::Hardware {
+                "Mechanical"
+            } else {
+                "Wood"
+            };
             assert_eq!(
                 registry.resolve(preset.id()).unwrap().action,
                 Command::WoodPreset(preset)
             );
             assert_eq!(
                 registry.location(Command::WoodPreset(preset)),
-                Some((Mode::Model, "Wood"))
+                Some((Mode::Model, title))
             );
         }
         assert_eq!(

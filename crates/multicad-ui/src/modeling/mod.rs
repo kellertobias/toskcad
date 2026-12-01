@@ -317,7 +317,7 @@ impl ModelingTool {
             Self::ProfileConnection => "Connect profiles",
             Self::SurfaceStructure => "Surface Structure",
             Self::Gear => "Gear",
-            Self::MechanicalPart => "Hardware",
+            Self::MechanicalPart => "Create hardware",
             Self::Revolve => "Revolve",
             Self::Boolean => "Boolean",
             Self::Split => "Split",

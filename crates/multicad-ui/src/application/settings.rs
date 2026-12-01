@@ -350,7 +350,7 @@ mod tests {
             "pocket",
             "wood-joint",
             "domino",
-            "wood-hardware",
+            "wood-screw-pilot",
         ] {
             let command = app.registry.tool(id).unwrap().action;
             app.invoke(command, &[], Channel::CommandLine).unwrap();

@@ -50,6 +50,13 @@ pub(in crate::symbols) struct LibraryBrowser {
 }
 
 impl LibraryBrowser {
+    pub(in crate::symbols) fn hardware() -> Self {
+        Self {
+            category: Category::Hardware,
+            ..Self::default()
+        }
+    }
+
     pub(in crate::symbols) fn reset_catalogue(&mut self) {
         self.selected = None;
         self.facets = None;
