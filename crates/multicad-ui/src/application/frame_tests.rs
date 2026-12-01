@@ -589,7 +589,7 @@ fn wood_drill_cuts_the_picked_batten_face_and_undo_redo_rebuild_the_hole() {
     assert!(hole.through);
     assert!((record.removed_mm3 - std::f64::consts::PI * 16. * 50.).abs() < 1e-4);
 
-    let visible_rims = |h: &Harness| physical_rims(&h.app.current().scene.visible().unwrap());
+    let visible_rims = |h: &Harness| physical_rims(h.app.current().scene.visible().unwrap());
     let rims = visible_rims(&h);
     assert_eq!(rims, preview_rims);
     assert_eq!(rims.len(), 2);
