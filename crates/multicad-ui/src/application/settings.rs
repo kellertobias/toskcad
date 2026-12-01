@@ -1,6 +1,7 @@
 //! Application Settings window (CAD-187): default length unit and workbench
 //! visibility/order. Settings are user-local preferences, never project data.
 use super::*;
+use crate::localization::{Language, LanguagePreference, text};
 use crate::preferences::{
     ALWAYS_VISIBLE, LengthUnit, PreferenceStore, PreferenceWorker, Preferences,
     SCALE_STEP_PERCENT_RANGE,
@@ -29,6 +30,12 @@ impl Application {
     }
     pub fn preferences(&self) -> &Preferences {
         &self.preferences
+    }
+    pub fn set_system_language(&mut self, language: Language) {
+        self.system_language = language;
+    }
+    pub fn language(&self) -> Language {
+        self.preferences.language.resolve(self.system_language)
     }
     /// Apply a changed preference set to navigation and display and persist it.
     pub fn apply_preferences(&mut self, mut preferences: Preferences) {
@@ -107,7 +114,8 @@ impl Application {
         let mut draft = self.preferences.clone();
         let mut error = None;
         let max_height = (ctx.content_rect().height() - 24.).max(0.);
-        egui::Window::new("Settings")
+        egui::Window::new(text("Settings"))
+            .id(egui::Id::new("application-settings"))
             .open(&mut open)
             .resizable(true)
             .default_width(420.)
@@ -120,6 +128,13 @@ impl Application {
                 if let Some(problem) = &self.preference_error {
                     ui.colored_label(Color32::LIGHT_RED, format!("Preferences: {problem}"));
                 }
+                ui.separator();
+                ui.heading(text("Preferred language"));
+                ui.horizontal_wrapped(|ui| {
+                    for language in LanguagePreference::ALL {
+                        ui.radio_value(&mut draft.language, language, language.label());
+                    }
+                });
                 ui.separator();
                 ui.heading("Measurement units");
                 ui.horizontal_wrapped(|ui| {
@@ -201,6 +216,9 @@ impl Application {
         if let Some(error) = error {
             self.message = error;
             self.message_error = true;
+        }
+        if self.preferences.language != draft.language {
+            ctx.request_repaint();
         }
         self.apply_preferences(draft);
         self.settings_open = open;
@@ -322,6 +340,28 @@ mod tests {
         assert!(crate::preferences::title_logo_default());
         // The preference file is independent of the project document.
         assert_eq!(second.current().session.revision(), 0);
+    }
+    #[test]
+    fn language_changes_take_effect_and_survive_an_immediate_restart() {
+        let store = Memory::default();
+        let mut first = app(&store);
+        first.set_system_language(Language::German);
+        assert_eq!(first.language(), Language::German);
+        let before = first.current().session.document().clone();
+        let mut preferences = first.preferences().clone();
+        preferences.language = LanguagePreference::English;
+        first.apply_preferences(preferences);
+        assert_eq!(first.language(), Language::English);
+        assert_eq!(first.current().session.document(), &before);
+        drop(first);
+
+        let mut restarted = app(&store);
+        restarted.set_system_language(Language::German);
+        assert_eq!(restarted.language(), Language::English);
+        let mut preferences = restarted.preferences().clone();
+        preferences.language = LanguagePreference::System;
+        restarted.apply_preferences(preferences);
+        assert_eq!(restarted.language(), Language::German);
     }
     #[test]
     fn hiding_the_active_workbench_moves_to_a_visible_one_and_showing_restores_it() {

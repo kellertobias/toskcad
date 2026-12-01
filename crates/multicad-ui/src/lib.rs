@@ -52,7 +52,10 @@ pub use eframe::{
 pub fn launch_with_storage(storage: Box<dyn application::DocumentStorage>) -> Result<(), String> {
     launch_with(Box::new(move |_| {
         application::Application::new(storage)
-            .map(|app| Box::new(app) as Box<dyn eframe::App>)
+            .map(|mut app| {
+                app.set_system_language(localization::Language::system());
+                Box::new(app) as Box<dyn eframe::App>
+            })
             .map_err(|e| e.into())
     }))
 }
@@ -119,5 +122,6 @@ pub mod viewport;
 mod window_resize;
 
 pub mod exchange;
+pub mod localization;
 pub mod print;
 pub mod sheet_pattern;

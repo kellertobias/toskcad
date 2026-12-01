@@ -146,6 +146,7 @@ fn run_application(project: Option<PathBuf>, model_backend: GeometryBackend) -> 
     }
     let mut app =
         multicad_ui::application::Application::welcome(Box::new(files::ProjectStore::default()))?;
+    app.set_system_language(multicad_ui::localization::Language::system());
     app.request_open_documents(project);
     app.set_recent_store(Box::new(recent_projects::RecentFileStore::default()));
     app.set_library_store(Box::new(library::LibraryFileStore::default()));

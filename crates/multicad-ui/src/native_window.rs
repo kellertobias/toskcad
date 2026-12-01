@@ -25,11 +25,15 @@ mod ffi {
         fn observe_open_documents();
         fn take_opened_documents() -> Vec<String>;
         fn open_documents_contract_test() -> bool;
+        fn preferred_language() -> String;
     }
     extern "Rust" {
         fn wake_for_opened_documents();
         fn observed_quit_shortcut(window: usize, stamp: u64, repeated: bool);
     }
+}
+pub(crate) fn preferred_language() -> String {
+    ffi::preferred_language()
 }
 fn observed_quit_shortcut(window: usize, stamp: u64, repeated: bool) {
     crate::quit_shortcut::observe(window, stamp, repeated);

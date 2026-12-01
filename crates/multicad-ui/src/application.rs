@@ -241,6 +241,7 @@ pub struct Application {
     mechanical_imports: Option<crate::mechanical_import::MechanicalImportBackendRef>,
     /// User-local Settings (CAD-187); never part of a project.
     preferences: crate::preferences::Preferences,
+    system_language: crate::localization::Language,
     preference_worker: Option<crate::preferences::PreferenceWorker>,
     preference_error: Option<String>,
     settings_open: bool,
@@ -321,6 +322,7 @@ impl Application {
             sketch_queries: None,
             repair_set_checker: None,
             preferences: crate::preferences::Preferences::defaults(&Registry::default()),
+            system_language: crate::localization::Language::English,
             preference_worker: None,
             preference_error: None,
             settings_open: false,
@@ -2973,6 +2975,12 @@ impl Application {
         (&self.message, self.message_error)
     }
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        let language = self.language();
+        let _language = crate::localization::enter(language);
+        ui.ctx()
+            .accesskit_node_builder(egui::accesskit_root_id(), |node| {
+                node.set_language(language.tag());
+            });
         crate::window_resize::show(ui);
         let ctx = ui.ctx().clone();
         if self.run_external_jobs() {

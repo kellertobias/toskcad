@@ -16,4 +16,5 @@ bool quit_guard_contract_test() noexcept;
 void observe_open_documents() noexcept;
 rust::Vec<rust::String> take_opened_documents() noexcept;
 bool open_documents_contract_test() noexcept;
+rust::String preferred_language() noexcept;
 }

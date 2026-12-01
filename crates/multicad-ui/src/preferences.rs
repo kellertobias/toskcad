@@ -2,7 +2,10 @@
 //! Scale drag step and each mode's ribbon workbenches. Preferences
 //! are never part of a project, Undo or MCP document state; they change
 //! presentation and input defaults only.
-use crate::registry::{Mode, Registry};
+use crate::{
+    localization::LanguagePreference,
+    registry::{Mode, Registry},
+};
 pub use multicad_core::parameters::LengthUnit;
 use std::{
     cell::Cell,
@@ -44,6 +47,7 @@ fn metal_workbench(entries: &[WorkbenchPreference]) -> Option<(usize, bool)> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
+    pub language: LanguagePreference,
     pub length_unit: LengthUnit,
     /// Factor increment while holding Shift during a Scale drag.
     pub scale_step_percent: u8,
@@ -58,6 +62,7 @@ impl Preferences {
     /// Millimetres and every workbench visible in the established order.
     pub fn defaults(registry: &Registry) -> Self {
         let mut preferences = Self {
+            language: LanguagePreference::System,
             length_unit: LengthUnit::default(),
             scale_step_percent: DEFAULT_SCALE_STEP_PERCENT,
             workbenches: BTreeMap::new(),
@@ -283,14 +288,15 @@ pub trait PreferenceStore: Send + 'static {
 /// Writes preferences on a dedicated thread, coalescing bursts so only the
 /// latest state is written.
 pub struct PreferenceWorker {
-    tx: Sender<Preferences>,
+    tx: Option<Sender<Preferences>>,
     rx: Receiver<Result<(), String>>,
+    writer: Option<std::thread::JoinHandle<()>>,
 }
 impl PreferenceWorker {
     pub fn new(mut store: Box<dyn PreferenceStore>) -> Result<Self, String> {
         let (tx, jobs) = mpsc::channel::<Preferences>();
         let (results, rx) = mpsc::channel();
-        std::thread::Builder::new()
+        let writer = std::thread::Builder::new()
             .name("multicad-preferences".into())
             .spawn(move || {
                 while let Ok(mut latest) = jobs.recv() {
@@ -303,10 +309,16 @@ impl PreferenceWorker {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { tx, rx })
+        Ok(Self {
+            tx: Some(tx),
+            rx,
+            writer: Some(writer),
+        })
     }
     pub fn save(&self, preferences: &Preferences) -> Result<(), String> {
         self.tx
+            .as_ref()
+            .expect("live preference writer")
             .send(preferences.clone())
             .map_err(|_| "Preference writer stopped".to_string())
     }
@@ -321,6 +333,16 @@ impl PreferenceWorker {
                     return Some(Err("Preference writer stopped".into()));
                 }
             }
+        }
+    }
+}
+
+impl Drop for PreferenceWorker {
+    fn drop(&mut self) {
+        // Closing the queue lets the writer persist its last value before application exit.
+        drop(self.tx.take());
+        if let Some(writer) = self.writer.take() {
+            let _ = writer.join();
         }
     }
 }
@@ -601,6 +623,7 @@ mod tests {
     fn normalization_drops_unknown_entries_and_appends_new_workbenches() {
         let registry = Registry::default();
         let mut preferences = Preferences {
+            language: LanguagePreference::System,
             title_logo: true,
             length_unit: LengthUnit::Inch,
             scale_step_percent: DEFAULT_SCALE_STEP_PERCENT,

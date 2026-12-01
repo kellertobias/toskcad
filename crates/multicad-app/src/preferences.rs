@@ -2,6 +2,7 @@
 //! recent-project metadata, never inside a project, and is replaced
 //! atomically under a persistent lock shared by every instance.
 use multicad_ui::{
+    localization::LanguagePreference,
     preferences::{
         DEFAULT_SCALE_STEP_PERCENT, LengthUnit, PreferenceStore, Preferences, WorkbenchPreference,
     },
@@ -60,6 +61,9 @@ fn decode(bytes: &[u8]) -> Result<Preferences, String> {
     if value.get("scale_step_percent").is_some() {
         expected.push("scale_step_percent");
     }
+    if value.get("language").is_some() {
+        expected.push("language");
+    }
     fields(&value, &expected)?;
     if value["application"].as_str() != Some(APPLICATION)
         || value["version"].as_u64() != Some(VERSION)
@@ -105,7 +109,15 @@ fn decode(bytes: &[u8]) -> Result<Preferences, String> {
             .ok_or_else(|| invalid("scale_step_percent must be a whole percentage"))?,
         None => DEFAULT_SCALE_STEP_PERCENT,
     };
+    let language = match value.get("language") {
+        Some(value) => value
+            .as_str()
+            .and_then(LanguagePreference::from_stored_name)
+            .ok_or_else(|| invalid("language must be \"system\", \"de\" or \"en\""))?,
+        None => LanguagePreference::System,
+    };
     let preferences = Preferences {
+        language,
         title_logo,
         length_unit,
         scale_step_percent,
@@ -129,6 +141,7 @@ fn encode(preferences: &Preferences) -> Result<Vec<u8>, String> {
     let bytes = serde_json::to_vec_pretty(&json!({
         "application": APPLICATION,
         "version": VERSION,
+        "language": preferences.language.stored_name(),
         "length_unit": preferences.length_unit.symbol(),
         "workbenches": modes,
         "title_logo": preferences.title_logo,
@@ -220,6 +233,7 @@ mod tests {
         expected.set_visible(Mode::Sketch, "Edit", false).unwrap();
         let mut old: Value = serde_json::from_slice(&encode(&expected).unwrap()).unwrap();
         old.as_object_mut().unwrap().remove("scale_step_percent");
+        old.as_object_mut().unwrap().remove("language");
         let modes = old["workbenches"].as_object_mut().unwrap();
         let project = modes.remove("Project").unwrap();
         modes.insert("Parameters".into(), project);
@@ -243,6 +257,7 @@ mod tests {
         let mut store = PreferenceFileStore::new(path.clone());
         assert_eq!(store.load().unwrap(), None);
         let mut preferences = Preferences::defaults(&registry);
+        preferences.language = LanguagePreference::German;
         preferences.length_unit = LengthUnit::Inch;
         preferences.scale_step_percent = 25;
         preferences.title_logo = false;
@@ -258,6 +273,7 @@ mod tests {
         assert_eq!(loaded, preferences);
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"length_unit\": \"in\""), "{text}");
+        assert!(text.contains("\"language\": \"de\""), "{text}");
         // Restore defaults overwrites the stored choice.
         let defaults = Preferences::defaults(&registry);
         restarted.save(&defaults).unwrap();

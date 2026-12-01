@@ -232,6 +232,12 @@ std::uint8_t install_on_delegate(id delegate, NSWindow* window) {
 @end
 
 namespace multicad::window {
+rust::String preferred_language() noexcept {
+    @autoreleasepool {
+        NSString* tag = [NSLocale preferredLanguages].firstObject;
+        return rust::String(tag.UTF8String ?: "");
+    }
+}
 NativeTouchFrame poll_trackpad(std::size_t address) noexcept {
     NativeTouchFrame result{};
     if (![NSThread isMainThread] || !address) return result;
