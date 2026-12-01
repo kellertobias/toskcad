@@ -1671,10 +1671,13 @@ impl SketchEditor {
         if !self.primitive_ready() {
             return Err("Apply or cancel pending edits before starting a Wood tool".into());
         }
-        let (targets, refused) = crate::modeling::selected_panels(
-            session.document(),
-            self.tree_selection.iter().copied(),
-        );
+        let document = session.document();
+        let selection = self.tree_selection.iter().copied();
+        let (targets, refused) = if preset == crate::wood_navigation::Preset::Drill {
+            crate::modeling::selected_drill_targets(document, selection)
+        } else {
+            crate::modeling::selected_panels(document, selection)
+        };
         self.finish()?;
         self.model
             .begin_wood_preset(session, resources, targets.clone(), channel, preset)?;
@@ -1683,7 +1686,11 @@ impl SketchEditor {
             session.document(),
             &targets,
             &refused,
-            "choose the inputs in the Inspector. Apply after the preview is ready",
+            if preset == crate::wood_navigation::Preset::Drill {
+                "click a panel or batten face to place a hole, then Apply after the preview is ready"
+            } else {
+                "choose the inputs in the Inspector. Apply after the preview is ready"
+            },
         );
         Ok(())
     }

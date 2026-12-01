@@ -770,7 +770,7 @@ pub struct MachiningArgs {
     /// Rabbets: the edge; edge faces: the edge drilled into.
     #[serde(default)]
     pub edge: Option<EdgeArg>,
-    /// Panel Parts that receive the operation (fixed after creation).
+    /// Parts that receive the operation. Drill accepts panels and square-cornered solid battens with point-pair or frame-member paths.
     pub targets: Vec<String>,
     /// Grooves: "u" or "v", the axis the groove runs along. Shelf pins: the
     /// axis the rows run along (default v).

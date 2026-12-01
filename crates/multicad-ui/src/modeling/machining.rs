@@ -1,7 +1,7 @@
 //! Machining inspector: cut a groove, rabbet, pocket, drilling, System 32
-//! shelf-pin rows or a placed hardware pattern into one or more panels.
-//! Positions are panel face coordinates; the viewport places them on the
-//! visible panel face and draws the axes, offsets and cuts. An applied
+//! shelf-pin rows or a placed hardware pattern into panels, and drill battens.
+//! Positions are face coordinates; the viewport places them on the visible
+//! face and draws the axes, offsets and cuts. An applied
 //! operation reopens with its targets fixed.
 #[cfg(test)]
 mod placement_tests;
@@ -89,6 +89,7 @@ pub(super) struct MachiningPanel {
     center: [DimensionField; 2],
     size: [DimensionField; 2],
     holes: String,
+    initial_hole: bool,
     diameter: DimensionField,
     pattern: Option<EntityId>,
     at: [DimensionField; 2],
@@ -143,6 +144,7 @@ impl MachiningPanel {
             center: [field(100.), field(100.)],
             size: [field(40.), field(30.)],
             holes: "100, 50".into(),
+            initial_hole: true,
             diameter: field(5.),
             pattern: None,
             at: [field(100.), field(100.)],
@@ -188,6 +190,19 @@ impl MachiningPanel {
     pub fn target_parts(&self) -> &[EntityId] {
         &self.targets
     }
+    fn has_batten_target(&self, document: &Document) -> bool {
+        self.targets
+            .iter()
+            .any(|&part| model::member_feature(document, part).is_some())
+    }
+    fn clear_initial_batten_hole(&mut self, document: &Document) -> bool {
+        if self.kind == Kind::Drill && self.initial_hole && self.has_batten_target(document) {
+            self.holes.clear();
+            self.initial_hole = false;
+            return true;
+        }
+        false
+    }
     /// Seed new-operation targets, for example from the current selection.
     pub fn with_targets(mut self, targets: Vec<EntityId>) -> Self {
         if self.existing.is_none() {
@@ -207,6 +222,7 @@ impl MachiningPanel {
         );
         form.existing = Some(cut.operation);
         form.targets = op.targets.clone();
+        form.initial_hole = false;
         form.suppressed = op.suppressed;
         (form.side, form.edge) = match op.face {
             MachiningFace::Top => (Side::Top, form.edge),
@@ -314,6 +330,9 @@ impl MachiningPanel {
         }
     }
     fn hole_list(&self) -> Result<Vec<[multicad_core::constraint_sketch::Dimension; 2]>, String> {
+        if self.holes.trim().is_empty() {
+            return Err("Place a hole on a face or enter its coordinates".into());
+        }
         self.holes
             .lines()
             .filter(|l| !l.trim().is_empty())
@@ -342,7 +361,11 @@ impl MachiningPanel {
             return Err("Enter a name with 1–1000 bytes".into());
         }
         if self.targets.is_empty() {
-            return Err("Choose at least one target panel".into());
+            return Err(if self.kind == Kind::Drill {
+                "Choose a target panel or batten".into()
+            } else {
+                "Choose at least one target panel".into()
+            });
         }
         let r = |f: &DimensionField| f.resolve(document);
         let kind = match self.kind {
@@ -413,19 +436,21 @@ impl MachiningPanel {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        document: &Document,
+        session: &Session,
         enabled: bool,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
+        let document = session.document();
+        let has_batten = self.has_batten_target(document);
         ui.strong(self.label());
-        ui.small("Modeled cuts in panel face coordinates (u along the length, v along the width). Not a CNC toolpath.");
-        ui.checkbox(&mut self.place, "Place on panel faces in the viewport")
-            .on_hover_text("Click a visible panel face to add it as a target and place the hole, pocket or row there. Values snap to whole millimeters and to the face edges and center lines.");
+        ui.small("Place features in face coordinates (u along the length, v along the width).");
+        ui.checkbox(&mut self.place, "Place on faces in the viewport")
+            .on_hover_text("Click a visible target face to place the feature. Values snap to whole millimeters and to face edges and center lines.");
         if let Some(note) = &self.pick_note {
             ui.colored_label(egui::Color32::LIGHT_RED, note);
         }
-        let mut changed = false;
+        let mut changed = self.clear_initial_batten_hole(document);
         if self.existing.is_some() {
             changed |= ui
                 .checkbox(&mut self.suppressed, "Suppressed")
@@ -448,7 +473,15 @@ impl MachiningPanel {
                 (Kind::ShelfPins, "System 32"),
                 (Kind::Hardware, "Hardware"),
             ] {
-                changed |= ui.radio_value(&mut self.kind, kind, label).changed();
+                let radio = egui::RadioButton::new(kind == self.kind, label);
+                if ui
+                    .add_enabled(!has_batten || kind == Kind::Drill, radio)
+                    .clicked()
+                    && self.kind != kind
+                {
+                    self.kind = kind;
+                    changed = true;
+                }
             }
         });
         let drilling = matches!(self.kind, Kind::Drill | Kind::Hardware);
@@ -462,10 +495,12 @@ impl MachiningPanel {
             changed |= ui
                 .radio_value(&mut self.side, Side::Bottom, "Bottom face")
                 .changed();
-            changed |= ui
-                .radio_value(&mut self.side, Side::Inside, "Inside")
-                .on_hover_text("The top or bottom face that looks into the cabinet, chosen per panel: a left and a right side both take their inner face")
-                .changed();
+            if !has_batten {
+                changed |= ui
+                    .radio_value(&mut self.side, Side::Inside, "Inside")
+                    .on_hover_text("The top or bottom face that looks into the cabinet, chosen per panel: a left and a right side both take their inner face")
+                    .changed();
+            }
             if drilling {
                 changed |= ui.radio_value(&mut self.side, Side::Edge, "Edge").changed();
             }
@@ -519,13 +554,17 @@ impl MachiningPanel {
             }
             Kind::Drill => {
                 ui.label("Hole centers (u, v in mm, one per line)");
-                changed |= ui
+                let edited = ui
                     .add(
                         egui::TextEdit::multiline(&mut self.holes)
                             .desired_rows(3)
                             .desired_width(ui.available_width()),
                     )
                     .changed();
+                changed |= edited;
+                if edited {
+                    self.initial_hole = false;
+                }
                 changed |= self.diameter.show(ui, "Diameter", "Hole diameter");
                 changed |= ui.checkbox(&mut self.through, "Through").changed();
                 if !self.through {
@@ -564,15 +603,23 @@ impl MachiningPanel {
             }
         }
         ui.separator();
-        ui.strong("Target panels");
-        for e in model::panels(document) {
-            let Ok(panel) = model::read_panel(document, e.id) else {
-                continue;
-            };
-            if matches!(panel.source, model::PanelSource::Profile { .. }) {
-                continue;
-            }
-            let part = panel.output.body;
+        ui.strong(if self.kind == Kind::Drill {
+            "Target panels and battens"
+        } else {
+            "Target panels"
+        });
+        let panels = model::panels(document)
+            .filter_map(|entity| model::read_panel(document, entity.id).ok())
+            .filter(|panel| !matches!(panel.source, model::PanelSource::Profile { .. }))
+            .map(|panel| panel.output.body);
+        let battens = (self.kind == Kind::Drill)
+            .then(|| model::members(document))
+            .into_iter()
+            .flatten()
+            .filter_map(|entity| model::read_member(document, entity.id).ok())
+            .map(|member| member.output.body)
+            .filter(|&part| model::drill_target_box(document, session.parameters(), part).is_ok());
+        for part in panels.chain(battens) {
             let name = document.get(part).map_or(String::new(), |e| e.name.clone());
             let mut on = self.targets.contains(&part);
             if ui
@@ -587,6 +634,11 @@ impl MachiningPanel {
                 changed = true;
             }
         }
+        if self.has_batten_target(document) && self.side == Side::Inside {
+            self.side = Side::Top;
+            changed = true;
+        }
+        changed |= self.clear_initial_batten_hole(document);
         ui.separator();
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);

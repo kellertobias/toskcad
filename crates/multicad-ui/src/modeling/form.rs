@@ -800,7 +800,7 @@ impl ModelForm {
             Self::Architecture(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::Cabinet(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::Joint(panel) => panel.show(ui, document, capabilities.new_body, preview),
-            Self::Machining(panel) => panel.show(ui, document, capabilities.new_body, preview),
+            Self::Machining(panel) => panel.show(ui, session, capabilities.new_body, preview),
             Self::FdmAid(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::Weldment(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::WeldConnection(panel) => panel.show(ui, session, capabilities.new_body, preview),

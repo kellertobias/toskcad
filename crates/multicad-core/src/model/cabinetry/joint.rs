@@ -323,6 +323,17 @@ pub fn panel_pose_after(
     part: EntityId,
     feature: EntityId,
 ) -> Result<RigidPose, DocumentError> {
+    rigid_pose_after(document, parameters, part, feature, None, "a joint")
+}
+
+pub(super) fn rigid_pose_after(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    part: EntityId,
+    feature: EntityId,
+    before: Option<EntityId>,
+    operation: &str,
+) -> Result<RigidPose, DocumentError> {
     let Some(EntityData::Part { features, .. }) = document.get(part).map(|e| &e.data) else {
         return Err(invalid("A joint panel must be a Part"));
     };
@@ -331,6 +342,9 @@ pub fn panel_pose_after(
         return Ok(pose);
     };
     for id in &features[start + 1..] {
+        if Some(*id) == before {
+            break;
+        }
         let Some(entity) = document.get(*id) else {
             continue;
         };
@@ -350,7 +364,7 @@ pub fn panel_pose_after(
             crate::model::ALIGN_TYPE | crate::model::SCALE_TYPE => {
                 let part = document.get(part).map_or("A panel", |e| e.name.as_str());
                 return Err(invalid(format!(
-                    "{part} is placed by {}; a joint follows Move / rotate only, so replace it with a Move / rotate",
+                    "{part} is placed by {}; {operation} follows Move / rotate only, so replace it with a Move / rotate",
                     entity.name
                 )));
             }

@@ -1,6 +1,6 @@
-//! Visual placement for the machining form: the receiving panel faces,
+//! Visual placement for the machining form: the receiving faces,
 //! their local axes and the resolved cuts are drawn over the scene, and a
-//! click on a visible panel face adds that panel and places the hole,
+//! click on a visible face adds that Part and places the hole,
 //! pocket, groove or shelf-pin row at the snapped face point. The Inspector
 //! fields are the same values, so either can edit them.
 use super::{Kind, MachiningPanel, Side, field};
@@ -24,7 +24,7 @@ impl MachiningPanel {
     pub fn picking(&self) -> bool {
         self.place
     }
-    /// The panels the current values cut, with the face each one is cut on,
+    /// The Parts the current values cut, with the face each one is cut on,
     /// or why the values are refused for it.
     pub(super) fn resolved(
         &self,
@@ -60,8 +60,21 @@ impl MachiningPanel {
             self.hover = None;
             return false;
         }
-        self.hover = panel_face::hover(document, revision, &view);
+        self.hover = panel_face::hover_with(document, revision, &view, |part, point| {
+            let target = self.target_box(document, &parameters, part)?;
+            panel_face::locate_in_box(part, point, &target)
+        });
         let Some(hit) = self.hover else {
+            if self.kind == Kind::Drill
+                && view.clicked
+                && let Some(part) = panel_face::hovered_part(document, revision, &view)
+                && model::member_feature(document, part).is_some()
+            {
+                self.pick_note = Some(match model::drill_target_box(document, &parameters, part) {
+                    Ok(_) => "Choose a flat side or square end of the batten".into(),
+                    Err(error) => error.to_string(),
+                });
+            }
             return false;
         };
         let at = self.snapped(&hit);
@@ -116,6 +129,18 @@ impl MachiningPanel {
     fn snapped(&self, hit: &FaceHit) -> [f64; 2] {
         panel_face::snap(hit.at, hit.frame.size, 1., 5.)
     }
+    fn target_box(
+        &self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+        part: EntityId,
+    ) -> Option<model::PanelBox> {
+        if self.kind == Kind::Drill {
+            model::drill_target_box(document, parameters, part).ok()
+        } else {
+            model::machining_panel_box(document, parameters, part).ok()
+        }
+    }
     fn mm(
         field: &super::DimensionField,
         document: &Document,
@@ -162,6 +187,7 @@ impl MachiningPanel {
     }
     /// Replace the hole list with literal centers.
     pub(super) fn set_holes(&mut self, holes: &[[f64; 2]]) {
+        self.initial_hole = false;
         self.holes = holes
             .iter()
             .map(|[u, v]| format!("{}, {}", num(*u), num(*v)))
@@ -171,7 +197,7 @@ impl MachiningPanel {
     /// The selected hole's coordinates, editable in the Inspector.
     pub(super) fn show_selected_hole(&mut self, ui: &mut egui::Ui) -> bool {
         let Some(i) = self.selected_hole else {
-            ui.small("Click a panel face to add a hole; click a hole to select and move it.");
+            ui.small("Click a face to add a hole. Click an existing hole to select and move it.");
             return false;
         };
         let mut holes = self.hole_points();
@@ -256,7 +282,8 @@ impl MachiningPanel {
                         Side::Edge => MachiningFace::Edge { edge: self.edge },
                         _ => MachiningFace::Top,
                     };
-                    if let Some(frame) = panel_face::frame(document, parameters, part, face) {
+                    if let Some(target) = self.target_box(document, parameters, part) {
+                        let frame = model::panel_face_frame(&target, face);
                         panel_face::outline(view, &frame, panel_face::INVALID);
                         panel_face::label(
                             view,
@@ -269,7 +296,7 @@ impl MachiningPanel {
             }
         }
     }
-    /// Apply a face click: add the panel as a target, take its face, then
+    /// Apply a face click: add the Part as a target, take its face, then
     /// place the feature at `at` in that face's coordinates. `distance`
     /// measures the screen distance from the pointer to a face point.
     pub(super) fn click(
@@ -283,15 +310,19 @@ impl MachiningPanel {
         self.pick_note = None;
         let name = document
             .get(hit.part)
-            .map_or("This panel".into(), |e| e.name.clone());
+            .map_or("This Part".into(), |e| e.name.clone());
         if !self.targets.contains(&hit.part) {
             if self.existing.is_some() {
                 self.pick_note = Some(format!(
-                    "{name} is not a target of this operation; its target panels are fixed"
+                    "{name} is not a target of this operation; its target Parts are fixed"
                 ));
                 return false;
             }
             self.targets.push(hit.part);
+        }
+        self.clear_initial_batten_hole(document);
+        if self.side == Side::Inside && self.has_batten_target(document) {
+            self.side = Side::Top;
         }
         let drilling = matches!(self.kind, Kind::Drill | Kind::Hardware);
         match (self.side, hit.face) {

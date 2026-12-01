@@ -657,6 +657,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::PANEL_JOINT_CUT_CAPABILITY.into(),
         crate::model::MACHINING_CAPABILITY.into(),
         crate::model::MACHINING_CUT_CAPABILITY.into(),
+        crate::model::BATTEN_DRILL_CAPABILITY.into(),
         crate::model::LOOSE_TENON_CAPABILITY.into(),
         crate::model::SHELF_PIN_CAPABILITY.into(),
         crate::model::INSIDE_FACE_CAPABILITY.into(),

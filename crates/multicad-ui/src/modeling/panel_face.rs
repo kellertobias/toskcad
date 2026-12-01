@@ -10,7 +10,7 @@ use crate::{
 };
 use multicad_core::{
     document::{Document, EntityData, EntityId},
-    model::{self, MachiningFace, MachiningFaceFrame, PanelEdgeName},
+    model::{self, MachiningFace, MachiningFaceFrame, PanelBox, PanelEdgeName},
     parameters::EvaluatedParameters,
 };
 use multicad_precision::PortableMath as _;
@@ -87,26 +87,47 @@ pub(crate) fn selected_panels(
     document: &Document,
     selection: impl IntoIterator<Item = EntityId>,
 ) -> (Vec<EntityId>, Vec<String>) {
+    selected_targets(document, selection, false)
+}
+
+pub(crate) fn selected_drill_targets(
+    document: &Document,
+    selection: impl IntoIterator<Item = EntityId>,
+) -> (Vec<EntityId>, Vec<String>) {
+    selected_targets(document, selection, true)
+}
+
+fn selected_targets(
+    document: &Document,
+    selection: impl IntoIterator<Item = EntityId>,
+    drilling: bool,
+) -> (Vec<EntityId>, Vec<String>) {
     let Ok(parameters) = multicad_core::parameters::evaluate(document) else {
         return (vec![], vec![]);
     };
-    let mut panels = vec![];
+    let mut targets = vec![];
     let mut refused = vec![];
     for id in selection {
         let name = document.get(id).map_or(String::new(), |e| e.name.clone());
         match selected_part(document, id) {
+            Some(part) if drilling => match model::drill_target_box(document, &parameters, part) {
+                Ok(_) if !targets.contains(&part) => targets.push(part),
+                Err(error) => refused.push(format!("{name} · {error}")),
+                _ => {}
+            },
             Some(part) if model::machining_panel_box(document, &parameters, part).is_ok() => {
-                if !panels.contains(&part) {
-                    panels.push(part);
+                if !targets.contains(&part) {
+                    targets.push(part);
                 }
             }
             Some(part) if model::panel_feature(document, part).is_some() => refused.push(format!(
                 "{name} is a sketch-region panel; choose a rectangular panel"
             )),
+            _ if drilling => refused.push(format!("{name} · choose a panel or batten Part")),
             _ => refused.push(format!("{name} is not a cabinet panel")),
         }
     }
-    (panels, refused)
+    (targets, refused)
 }
 /// The status line of a tool opened with targets taken from the selection:
 /// it names the targets it kept and why any selected item was not used.
@@ -184,10 +205,14 @@ pub(super) fn locate(
     point: [f64; 3],
 ) -> Option<FaceHit> {
     let b = model::machining_panel_box(document, parameters, part).ok()?;
+    locate_in_box(part, point, &b)
+}
+
+pub(super) fn locate_in_box(part: EntityId, point: [f64; 3], b: &PanelBox) -> Option<FaceHit> {
     FACES
         .iter()
         .filter_map(|&face| {
-            let frame = model::panel_face_frame(&b, face);
+            let frame = model::panel_face_frame(b, face);
             let (at, depth) = frame.local(point);
             let inside = (-ON_FACE_MM..=frame.size[0] + ON_FACE_MM).contains(&at[0])
                 && (-ON_FACE_MM..=frame.size[1] + ON_FACE_MM).contains(&at[1]);
@@ -232,6 +257,18 @@ pub(super) fn hover(
     revision: u64,
     view: &TerminationViewport<'_>,
 ) -> Option<FaceHit> {
+    hover_with(document, revision, view, |part, point| {
+        let parameters = multicad_core::parameters::evaluate(document).ok()?;
+        locate(document, &parameters, part, point)
+    })
+}
+
+pub(super) fn hover_with(
+    document: &Document,
+    revision: u64,
+    view: &TerminationViewport<'_>,
+    locate: impl FnOnce(EntityId, [f64; 3]) -> Option<FaceHit>,
+) -> Option<FaceHit> {
     let scene = view.scene?;
     if scene.stamp().document != document.id() || scene.stamp().revision != revision {
         return None;
@@ -247,8 +284,7 @@ pub(super) fn hover(
             section: view.section,
         },
     )?;
-    let parameters = multicad_core::parameters::evaluate(document).ok()?;
-    locate(document, &parameters, hit.instance, hit.point_mm)
+    locate(hit.instance, hit.point_mm)
 }
 
 /// The Part under the pointer, panel or not, if the scene is current. Tools

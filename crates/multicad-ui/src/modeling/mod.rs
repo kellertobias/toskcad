@@ -84,7 +84,9 @@ pub use gizmo::{GizmoBasis, PlacementViewport, TransformSnap};
 use multicad_core::document::EntityId;
 pub use object_basis::{ObjectGizmoBasis, object_gizmo_basis};
 pub use operation_guide::{GuideLine, ProfileGuide, anchor as profile_anchor};
-pub(crate) use panel_face::{seeded_message, selected_panels, with_opposite_sides};
+pub(crate) use panel_face::{
+    seeded_message, selected_drill_targets, selected_panels, with_opposite_sides,
+};
 pub use placement::{PlacementCommand, PlacementMode};
 pub(crate) use profile_connection::{ProfileConnectorPick, profile_cap_frame};
 pub use scale_gizmo::ScaleViewport;
@@ -537,7 +539,7 @@ impl ModelingTool {
                 "Usage: drawing-guide (choose a floor plan, section or elevation and its view settings)"
             }
             Self::Machining => {
-                "Usage: machining (choose a groove, rabbet, pocket, drilling or hardware pattern, click target panel faces in the viewport or tick them in the Inspector, then Preview and Apply)"
+                "Usage: machining (choose a machining operation on a panel, or Drill on a solid rectangular batten, pick the face, then Preview and Apply)"
             }
             Self::ShelfPins => {
                 "Usage: system32 (select cabinet sides or click their inside faces, set rows, pitch, limits, diameter and depth in the Inspector, then Preview and Apply)"

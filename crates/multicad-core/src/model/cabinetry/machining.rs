@@ -1,15 +1,16 @@
-//! Panel machining: grooves, rabbets, pockets, drilled holes and placed
+//! Wood machining: grooves, rabbets, pockets, drilled holes and placed
 //! hardware hole patterns. An operation is a document extension that targets
-//! one or more rectangular panels; each target Part gets its own
-//! `cabinetry.machining_cut` feature. Positions are in the panel's (u, v)
+//! one or more rectangular panels or drillable battens; each target Part gets its own
+//! `cabinetry.machining_cut` feature. Positions are in the target's (u, v)
 //! face coordinates, so an operation follows the panel when it moves or is
 //! resized. These are modeled features, not CNC toolpaths.
 use super::*;
 use crate::{
     commands::{Actor, CommandError, Prepared, Request, Session},
     document::Mutation,
+    materials::ProfileShape,
     model::{
-        BodyInput, CreatedBody, ModelPrepared,
+        self, BodyInput, CreatedBody, MemberPath, ModelPrepared,
         common::{error, number, revision},
     },
     parameters::EvaluatedParameters,
@@ -28,6 +29,8 @@ pub const HARDWARE_PATTERN_CAPABILITY: &str = "cabinetry.hardware.1";
 pub const SHELF_PIN_CAPABILITY: &str = "cabinetry.shelf_pins.1";
 /// Declared by a file whose machining enters on the `inside` face.
 pub const INSIDE_FACE_CAPABILITY: &str = "cabinetry.machining_inside.1";
+/// A machining feature that drills a rectangular profile member.
+pub const BATTEN_DRILL_CAPABILITY: &str = "cabinetry.batten_drill.1";
 pub const MAX_TARGETS: usize = 64;
 pub const MAX_HOLES: usize = 256;
 pub const MAX_PIN_ROWS: usize = 8;
@@ -147,7 +150,7 @@ pub struct MachiningDefinition {
     pub generated_by: Option<EntityId>,
     pub kind: MachiningKind,
     pub face: MachiningFace,
-    /// Panel Parts that receive the operation.
+    /// Parts that receive the operation.
     pub targets: Vec<EntityId>,
     /// A suppressed operation keeps its cuts in each Part's history but
     /// removes no material and reports no holes.
@@ -345,7 +348,16 @@ impl MachiningDefinition {
         }
         for (i, part) in self.targets.iter().enumerate() {
             let feature = panel_feature(document, *part)
-                .ok_or_else(|| invalid(format!("{part} is not a panel")))?;
+                .or_else(|| {
+                    if matches!(self.kind, MachiningKind::Drill { .. }) {
+                        model::member_feature(document, *part)
+                    } else {
+                        None
+                    }
+                })
+                .ok_or_else(|| {
+                    invalid(format!("{part} cannot receive this machining operation"))
+                })?;
             links.push(Link::new(feature, format!("target/{i}")));
         }
         if let MachiningKind::Hardware { pattern, .. } = &self.kind {
@@ -394,12 +406,12 @@ pub fn machinings(document: &Document) -> impl Iterator<Item = &Entity> {
     document.entities().filter(|e| is_kind(e, MACHINING_KIND))
 }
 /// The file capabilities that machining features added after
-/// `cabinetry.machining.1` need: shelf-pin rows and the `inside` face.
+/// `cabinetry.machining.1` need: shelf-pin rows, the `inside` face and batten drilling.
 /// Read from the stored JSON so an unreadable operation still declares them.
 pub fn machining_capabilities(document: &Document) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for entity in machinings(document) {
-        let EntityData::Extension { definition, .. } = &entity.data else {
+        let EntityData::Extension { definition, inputs } = &entity.data else {
             continue;
         };
         let data = &definition.data;
@@ -414,6 +426,13 @@ pub fn machining_capabilities(document: &Document) -> BTreeSet<String> {
         }
         if data.pointer("/face/face").and_then(|v| v.as_str()) == Some("inside") {
             out.insert(INSIDE_FACE_CAPABILITY.to_owned());
+        }
+        if inputs.iter().any(|link| {
+            link.role.starts_with("target/")
+                && matches!(document.get(link.target).map(|feature| &feature.data),
+                    Some(EntityData::Feature { definition, .. }) if definition.type_id == model::MEMBER_TYPE)
+        }) {
+            out.insert(BATTEN_DRILL_CAPABILITY.to_owned());
         }
     }
     out
@@ -543,6 +562,57 @@ pub fn machining_panel_box(
     part: EntityId,
 ) -> Result<PanelBox, DocumentError> {
     super::joint::unplaced_panel_box(document, parameters, part)
+}
+
+/// The rectangular face coordinates accepted by Drill on panels and battens.
+pub fn drill_target_box(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    part: EntityId,
+) -> Result<PanelBox, DocumentError> {
+    drill_target_box_before(document, parameters, part, None)
+}
+
+fn drill_target_box_before(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    part: EntityId,
+    before: Option<EntityId>,
+) -> Result<PanelBox, DocumentError> {
+    if panel_feature(document, part).is_some() {
+        return machining_panel_box(document, parameters, part);
+    }
+    let feature = model::member_feature(document, part)
+        .ok_or_else(|| invalid("Choose a rectangular panel or a solid rectangular batten"))?;
+    let member = model::read_member(document, feature)?;
+    let path = match &member.path {
+        MemberPath::Points { .. } => model::point_path(&member.path, parameters)?,
+        MemberPath::FrameMember { frame, member } => Some(model::frame_member_path(
+            document, parameters, *frame, *member,
+        )?),
+        MemberPath::SketchLine { .. } => None,
+    }
+    .ok_or_else(|| invalid("Drilling a batten requires a direct or frame-member path"))?;
+    let member = model::resolve_member(document, parameters, &member, path)?;
+    let section = &member.section;
+    if section.shape != ProfileShape::Rectangular
+        || section.wall_mm.is_some()
+        || section.corner_radius_mm.is_some_and(|radius| radius > TOL)
+    {
+        return Err(invalid(
+            "Choose a solid rectangular batten with square corners",
+        ));
+    }
+    let pose =
+        super::joint::rigid_pose_after(document, parameters, part, feature, before, "drilling")?;
+    Ok(PanelBox {
+        origin: pose.point(member.section_origin(member.start_offset_mm())),
+        u: pose.vector(member.frame.axis),
+        v: pose.vector(member.frame.x),
+        length_mm: member.length_mm(),
+        width_mm: section.width_mm,
+        thickness_mm: section.height_mm,
+    })
 }
 fn box_center(b: &PanelBox) -> [f64; 3] {
     let n = b.normal();
@@ -815,13 +885,24 @@ pub fn shelf_pin_points(
     Ok(out)
 }
 
-/// Resolve an operation on one target panel, refusing cuts that leave no
+/// Resolve an operation on one target, refusing cuts that leave no
 /// material, leave the face or cannot be reached from it.
 pub fn resolve_machining(
     document: &Document,
     parameters: &EvaluatedParameters,
     machining: &MachiningDefinition,
     target: EntityId,
+) -> Result<ResolvedMachining, DocumentError> {
+    resolve_machining_before(document, parameters, machining, target, None)
+}
+
+/// Resolve a cut against the geometry at its place in the target's history.
+pub fn resolve_machining_before(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    machining: &MachiningDefinition,
+    target: EntityId,
+    before: Option<EntityId>,
 ) -> Result<ResolvedMachining, DocumentError> {
     if matches!(machining.kind, MachiningKind::CabinetShelfPins) {
         let owner = machining
@@ -840,7 +921,13 @@ pub fn resolve_machining(
     let name = document
         .get(target)
         .map_or("A panel".into(), |e| e.name.clone());
-    let b = super::joint::unplaced_panel_box(document, parameters, target)?;
+    let b = if matches!(machining.kind, MachiningKind::Drill { .. })
+        && machining.face != MachiningFace::Inside
+    {
+        drill_target_box_before(document, parameters, target, before)?
+    } else {
+        machining_panel_box(document, parameters, target)?
+    };
     let which = resolve_machining_face(document, parameters, machining, target)?;
     let f = face(&b, which);
     let m = MARGIN_MM;

@@ -481,6 +481,145 @@ fn wood_joint_previews_matching_batten_mitres_and_preserves_a_larger_selection()
     assert!(third.ends.iter().all(|end| end.kind.is_none()));
 }
 
+#[test]
+fn wood_drill_cuts_the_picked_batten_face_and_undo_redo_rebuild_the_hole() {
+    use multicad_core::references::AnalyticGeometry;
+
+    let (source, stock) = project_with_flat_stock();
+    let mut h = Harness::new(source.document().clone());
+    h.click_label("Wood");
+    h.click_label("Batten");
+    apply(&mut h);
+    let placed = h.app.current().session.document().clone();
+    let feature = model::members(&placed).next().unwrap().id;
+    let member = model::read_member(&placed, feature).unwrap();
+    let part = member.output.body;
+    assert_eq!(member.stock, stock);
+    let name = &placed.get(part).unwrap().name;
+    let translate = |h: &mut Harness| {
+        h.click_label(name);
+        h.app
+            .invoke(Command::Modeling(ModelingTool::Move), &[], Channel::Ui)
+            .unwrap();
+        h.type_into_field_and_enter("X", "100");
+        apply(h);
+    };
+    translate(&mut h);
+    let before = h.app.current().session.document().clone();
+    h.click_label("Wood");
+    h.click_label(name);
+    h.click_label("Drill");
+    assert_eq!(
+        h.app.current().sketch.model_for_tests().form_targets(),
+        Some(vec![part])
+    );
+    h.type_into_field_and_enter("Diameter", "8");
+    h.click_label("Through");
+
+    let camera = crate::camera::Camera {
+        yaw: crate::camera::Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        target: [600., 0., 0.],
+        scale: 0.6,
+        ..Default::default()
+    };
+    h.app.current_mut().sketch.camera = camera;
+    h.frame(vec![]);
+    let rect = h.app.current().sketch.viewport_rect.unwrap();
+    let [x, y, _] = camera.project([375., 0., 25.], rect);
+    h.click_at(egui::pos2(x, y));
+    h.until("the checked through-hole preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    });
+    assert_eq!(h.app.current().session.document(), &before);
+
+    let physical_rims = |scene: &crate::viewport::Scene| {
+        let topology = scene.topology_snapshot(part).unwrap();
+        let mut rims: Vec<_> = topology
+            .elements
+            .into_iter()
+            .filter_map(|element| match element.geometry {
+                Some(AnalyticGeometry::CircularArc {
+                    frame, radius_mm, ..
+                }) if (radius_mm - 4.).abs() < 1e-6 => Some(frame.origin_mm),
+                _ => None,
+            })
+            .collect();
+        rims.sort_by(|a, b| a[2].total_cmp(&b[2]));
+        rims.dedup_by(|a, b| a.iter().zip(b).all(|(a, b)| (a - *b).abs() < 1e-6));
+        rims
+    };
+    let project = h.app.current();
+    let preview = project
+        .sketch
+        .model_for_tests()
+        .display_scene(&project.session, &project.resources)
+        .unwrap();
+    let preview_rims = physical_rims(&preview);
+
+    h.click_label("Apply");
+    let scene_current = |app: &Application| {
+        let project = app.current();
+        project
+            .scene
+            .is_current(project.session.document().id(), project.session.revision())
+    };
+    h.until("the drilled batten's native scene", scene_current);
+    let drilled = h.app.current().session.document().clone();
+    assert!(model::machining_capabilities(&drilled).contains(model::BATTEN_DRILL_CAPABILITY));
+    let evaluated = multicad_model::Compiler::default()
+        .compile(&drilled, 0)
+        .unwrap();
+    let records = evaluated.machining(&drilled).unwrap();
+    let [record] = records.as_slice() else {
+        panic!("expected one drilling operation")
+    };
+    let [hole] = record.holes.as_slice() else {
+        panic!("expected one actual hole")
+    };
+    assert_eq!(record.part, part);
+    assert_eq!(record.stock, stock);
+    assert_eq!(hole.at, [275., 15.]);
+    assert_eq!(hole.center, [375., 0., 25.]);
+    assert_eq!(hole.diameter_mm, 8.);
+    assert_eq!(hole.depth_mm, 50.);
+    assert!(hole.through);
+    assert!((record.removed_mm3 - std::f64::consts::PI * 16. * 50.).abs() < 1e-4);
+
+    let visible_rims = |h: &Harness| physical_rims(&h.app.current().scene.visible().unwrap());
+    let rims = visible_rims(&h);
+    assert_eq!(rims, preview_rims);
+    assert_eq!(rims.len(), 2);
+    for (actual, expected) in rims.iter().zip([[375., 0., -25.], [375., 0., 25.]]) {
+        assert!(
+            actual
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 1e-6)
+        );
+    }
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    h.until("the restored undrilled batten", scene_current);
+    assert_eq!(h.app.current().session.document(), &before);
+    assert!(visible_rims(&h).is_empty());
+    h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+    h.until("the restored drilled batten", scene_current);
+    assert_eq!(h.app.current().session.document(), &drilled);
+    assert_eq!(visible_rims(&h), rims);
+
+    translate(&mut h);
+    h.until("the moved drilled batten", scene_current);
+    assert_eq!(
+        visible_rims(&h),
+        rims.iter()
+            .map(|[x, y, z]| [x + 100., *y, *z])
+            .collect::<Vec<_>>()
+    );
+}
+
 fn apply(h: &mut Harness) {
     h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
     h.until("the native frame preview", |app| {

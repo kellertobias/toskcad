@@ -447,7 +447,7 @@ pub(crate) fn build_joint_cut(
         backend,
     )
 }
-/// Cut one machining operation into one target panel.
+/// Cut one machining operation into one target Part.
 pub(crate) fn build_machining_cut(
     document: &Document,
     parameters: &EvaluatedParameters,
@@ -460,10 +460,11 @@ pub(crate) fn build_machining_cut(
     let cut = model::read_machining_cut(document, id).map_err(e)?;
     let op = model::read_machining(document, cut.operation).map_err(e)?;
     let resolved =
-        model::resolve_machining(document, parameters, &op, cut.output.body).map_err(e)?;
+        model::resolve_machining_before(document, parameters, &op, cut.output.body, Some(id))
+            .map_err(e)?;
     let base = solids
         .get(&cut.input.producer)
-        .ok_or_else(|| error(Some(id), "The panel before this operation has no solid"))?;
+        .ok_or_else(|| error(Some(id), "The Part before this operation has no solid"))?;
     let role = format!("machining.{}", cut.operation);
     if backend == GeometryBackend::Rust && resolved.holes.iter().any(|hole| hole.through) {
         if resolved.holes.len() != resolved.prisms.len() {
@@ -548,7 +549,7 @@ pub struct StackLayer {
     pub span_mm: [f64; 2],
 }
 
-/// One machining operation as cut into one panel, with the volume it
+/// One machining operation as cut into one Part, with the volume it
 /// measurably removed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MachiningRecord {
@@ -583,18 +584,25 @@ impl Model {
             };
             let op = model::read_machining(document, cut.operation).map_err(e)?;
             let part = cut.output.body;
-            let resolved = model::resolve_machining(document, &parameters, &op, part).map_err(e)?;
-            let panel = model::resolve_panel(
-                document,
-                &parameters,
-                &model::read_panel(
+            let resolved =
+                model::resolve_machining_before(document, &parameters, &op, part, Some(id))
+                    .map_err(e)?;
+            let (stock, material) = if let Some(feature) = model::panel_feature(document, part) {
+                let panel = model::resolve_panel(
                     document,
-                    model::panel_feature(document, part)
-                        .ok_or_else(|| error(Some(id), "The machined Part is not a panel"))?,
+                    &parameters,
+                    &model::read_panel(document, feature).map_err(e)?,
                 )
-                .map_err(e)?,
-            )
-            .map_err(e)?;
+                .map_err(e)?;
+                (panel.stock, panel.stock_spec.material)
+            } else {
+                let feature = model::member_feature(document, part).ok_or_else(|| {
+                    error(Some(id), "The machined Part has no panel or member source")
+                })?;
+                let member = model::read_member(document, feature).map_err(e)?;
+                let stock = model::read_profile_stock(document, member.stock).map_err(e)?;
+                (member.stock, stock.material)
+            };
             let volume = |s: &Solid| s.volume_mm3().map_err(|e| error(Some(id), e));
             out.push(MachiningRecord {
                 part,
@@ -606,8 +614,8 @@ impl Model {
                     .unwrap_or_default(),
                 kind: op.label(),
                 face: resolved.face,
-                material: Some(panel.stock_spec.material),
-                stock: panel.stock,
+                material: Some(material),
+                stock,
                 holes: resolved.holes,
                 recesses: resolved.recesses,
                 removed_mm3: volume(before)? - volume(after)?,
