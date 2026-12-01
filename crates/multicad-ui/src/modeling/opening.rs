@@ -1475,6 +1475,7 @@ mod tests {
         let request = WallRequest::new(
             "Wall 1",
             WallDefinition {
+                automatic_slab: false,
                 layer_placement: None,
                 output: BodyOutput {
                     body: EntityId::new(),
@@ -1834,6 +1835,7 @@ mod tests {
                 Actor::local(Channel::Ui),
                 "Slab",
                 &model::SlabDefinition {
+                    room_walls: vec![],
                     output: BodyOutput {
                         body: EntityId::new(),
                     },

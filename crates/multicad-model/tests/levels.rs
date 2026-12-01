@@ -199,6 +199,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
             actor(),
             "Ground slab",
             &SlabDefinition {
+                room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),
                 },
@@ -219,6 +220,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
             actor(),
             "Pedestal",
             &SlabDefinition {
+                room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),
                 },
@@ -284,6 +286,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
             &WallRequest::new(
                 "Upper wall",
                 WallDefinition {
+                    automatic_slab: false,
                     layer_placement: None,
                     output: BodyOutput {
                         body: EntityId::new(),
@@ -386,6 +389,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
         .to_string();
     assert!(msg.contains("above its base level"), "{msg}");
     let bow = SlabDefinition {
+        room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),
         },
@@ -477,6 +481,7 @@ fn service_envelope_workflow(backend: GeometryBackend) {
     let wall = WallRequest::new(
         "Front wall",
         WallDefinition {
+            automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
                 body: EntityId::new(),

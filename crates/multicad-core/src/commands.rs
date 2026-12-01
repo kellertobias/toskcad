@@ -398,6 +398,16 @@ impl Session {
             // material links and hierarchy. Parameter values stay authoritative.
             evaluated.document = evaluated.document.edited(&derived)?;
         }
+        let floors = crate::model::room_slab::reconcile_room_slabs(self.parameters(), &evaluated)?;
+        if request.edits.len() + derived.len() + floors.len() > MAX_TRANSACTION_EDITS {
+            return Err(CommandError::new(
+                ErrorCode::InvalidRequest,
+                "Source and automatic floor changes exceed the atomic transaction budget",
+            ));
+        }
+        if !floors.is_empty() {
+            evaluated.document = evaluated.document.edited(&floors)?;
+        }
         Ok(Prepared {
             session: self.id,
             base_revision: self.revision,

@@ -31,6 +31,7 @@ mod primitive;
 mod profile_connections;
 mod render;
 mod revolve;
+pub(crate) mod room_slab;
 mod scale;
 mod screw_connection_axis;
 mod screw_connection_kinematics;

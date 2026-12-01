@@ -104,6 +104,7 @@ fn output_entities(
             },
         ) => {
             let mut wall = WallDefinition {
+                automatic_slab: false,
                 output: BodyOutput { body: *body },
                 wall_type: construction,
                 layer_placement: Some(WallLayerPlacement {

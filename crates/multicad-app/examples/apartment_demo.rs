@@ -263,6 +263,7 @@ fn wall(
     let request = WallRequest::new(
         name,
         WallDefinition {
+            automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
                 body: EntityId::new(),
@@ -506,6 +507,7 @@ pub fn build(output: &Path) -> Result<Scenario, Error> {
     )?;
 
     let floor = SlabDefinition {
+        room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),
         },

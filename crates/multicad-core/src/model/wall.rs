@@ -134,6 +134,9 @@ pub struct WallDefinition {
     pub path: Vec<[Dimension; 2]>,
     #[serde(default)]
     pub closed: bool,
+    /// Contribute this wall to automatic floor slabs on its hosting level.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic_slab: bool,
     /// Optional hosting level; `base_z` is then measured from its elevation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<EntityId>,
@@ -1654,7 +1657,7 @@ fn prepare_wall_construction_change_inner(
                     .filter(|entity| entity.id != *feature && entity.id != wall.output.body)
                     .any(|entity| {
                         entity.references().iter().any(|link| {
-                            link.target == *feature
+                            (link.target == *feature && !link.role.starts_with("room_wall/"))
                                 || (link.target == wall.output.body && link.geometry.is_some())
                         })
                     });
@@ -1679,10 +1682,20 @@ fn prepare_wall_construction_change_inner(
         label: history_label.unwrap_or(label).into(),
         edits,
     })?;
-    Ok(ModelPrepared {
-        prepared,
-        outputs: vec![output],
-    })
+    let wall_feature = output.feature;
+    let mut outputs = vec![output];
+    if wall.automatic_slab && wall.level.is_some() {
+        for slab in super::slabs(prepared.document()) {
+            let source = super::read_slab(prepared.document(), slab.id)?;
+            if source.room_walls.contains(&wall_feature) {
+                outputs.push(CreatedBody {
+                    feature: slab.id,
+                    body: source.output.body,
+                });
+            }
+        }
+    }
+    Ok(ModelPrepared { prepared, outputs })
 }
 
 #[cfg(test)]
@@ -1799,6 +1812,7 @@ mod tests {
             }),
         );
         let wall = WallDefinition {
+            automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
                 body: EntityId::new(),

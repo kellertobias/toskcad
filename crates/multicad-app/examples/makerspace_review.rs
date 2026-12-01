@@ -413,6 +413,7 @@ pub fn build() -> Result<Scenario, Error> {
     let request = WallRequest::new(
         "Makerspace walls",
         WallDefinition {
+            automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
                 body: EntityId::new(),
@@ -445,6 +446,7 @@ pub fn build() -> Result<Scenario, Error> {
     // Floor slab under the whole room and a mezzanine deck in the back-left
     // corner, both following the room parameters.
     let floor = SlabDefinition {
+        room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),
         },
@@ -469,6 +471,7 @@ pub fn build() -> Result<Scenario, Error> {
     )?;
     checked(&mut session, prepared.prepared)?;
     let deck = SlabDefinition {
+        room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),
         },

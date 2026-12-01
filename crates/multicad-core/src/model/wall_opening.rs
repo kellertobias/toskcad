@@ -283,6 +283,7 @@ mod tests {
         let request = WallRequest::new(
             "Wall",
             WallDefinition {
+                automatic_slab: false,
                 layer_placement: None,
                 output: BodyOutput {
                     body: EntityId::new(),

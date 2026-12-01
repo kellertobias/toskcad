@@ -197,6 +197,16 @@ pub fn deletion_plan(session: &Session, id: EntityId) -> Result<DeletionPlan, St
         return Err("The document root cannot be deleted".into());
     }
     let entity = document.get(id).ok_or("The model entry no longer exists")?;
+    let automatic_slab =
+        |id| crate::model::read_slab(document, id).is_ok_and(|slab| !slab.room_walls.is_empty());
+    if automatic_slab(id)
+        || matches!(&entity.data, EntityData::Part { features, .. } if features.iter().copied().any(automatic_slab))
+    {
+        return Err(
+            "Turn off Automatic floor slab on one of its boundary walls to remove this floor"
+                .into(),
+        );
+    }
     let index = Index::new(document).map_err(|error| error.to_string())?;
     let parent = index.parent(id).map_err(|error| error.to_string())?;
     match &entity.data {

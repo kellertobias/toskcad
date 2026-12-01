@@ -161,6 +161,7 @@ pub(super) fn create_slab(host: &dyn Host, call: &Request, args: SlabArgs) -> To
     let (document, revision, evaluated) = snapshot(host)?;
     guard(revision, args.expected_revision)?;
     let slab = SlabDefinition {
+        room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),
         },

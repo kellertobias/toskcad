@@ -11,6 +11,8 @@ pub struct ArchitectureOpeningTypeRequest {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArchitectureWallDetails {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automatic_slab: Option<bool>,
     #[serde(default)]
     pub openings: Option<Vec<model::Opening>>,
     #[serde(default)]
@@ -22,6 +24,9 @@ pub struct ArchitectureWallDetails {
 }
 pub(super) fn apply(wall: &mut model::WallDefinition, details: &Option<ArchitectureWallDetails>) {
     if let Some(details) = details {
+        if let Some(enabled) = details.automatic_slab {
+            wall.automatic_slab = enabled;
+        }
         if let Some(openings) = &details.openings {
             wall.openings = openings.clone();
         }

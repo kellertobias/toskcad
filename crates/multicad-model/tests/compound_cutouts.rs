@@ -47,6 +47,7 @@ fn fixture_with_outline(outline: [[f64; 2]; 4]) -> (Session, CompoundCutoutReque
             actor(),
             name,
             &SlabDefinition {
+                room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),
                 },
@@ -107,6 +108,7 @@ fn add_wall(session: &mut Session, y: f64) -> CompoundCutoutReceiver {
     let wall = WallRequest::new(
         "Receiving wall",
         WallDefinition {
+            automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
                 body: EntityId::new(),

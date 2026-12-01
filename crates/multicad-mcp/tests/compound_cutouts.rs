@@ -36,6 +36,7 @@ fn fixture() -> (Headless, Value) {
             actor.clone(),
             "Slab",
             &SlabDefinition {
+                room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),
                 },

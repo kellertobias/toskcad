@@ -31,6 +31,7 @@ fn fixture() -> (Session, CompoundCutoutRequest) {
             actor(),
             name,
             &SlabDefinition {
+                room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),
                 },

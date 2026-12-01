@@ -126,6 +126,9 @@ pub struct WallArgs {
     /// Close the path into a loop (a room).
     #[serde(default)]
     pub closed: bool,
+    /// Contribute to automatic floor slabs. Defaults to enabled for new walls.
+    #[serde(default)]
+    pub automatic_slab: Option<bool>,
     /// Hosting level; the base offset is then measured from its elevation.
     #[serde(default)]
     pub level: Option<String>,
@@ -234,6 +237,9 @@ fn wall_value(
             .map(|[x, y]| [length(*x), length(*y)])
             .collect(),
         closed: args.closed,
+        automatic_slab: args
+            .automatic_slab
+            .unwrap_or_else(|| previous.is_none_or(|wall| wall.automatic_slab)),
         level: args.level.as_deref().map(id).transpose()?,
         base_z: length(args.base_z_mm),
         thickness: opt(&args.thickness)?,

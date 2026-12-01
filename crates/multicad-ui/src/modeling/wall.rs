@@ -125,6 +125,7 @@ pub(super) struct WallPanel {
     justification: Justification,
     override_size: bool,
     outline: OutlineEditor,
+    automatic_slab: bool,
     /// Snap targets from other walls and slabs, cached per document revision.
     targets: Option<(u64, WallSnapTargets)>,
     /// The wall's resolved construction (thickness, justification, layers),
@@ -184,6 +185,7 @@ impl WallPanel {
             justification: Justification::Center,
             override_size: false,
             outline: OutlineEditor::from_mm(OutlineKind::WallPath, &[[0., 0.], [4000., 0.]], false),
+            automatic_slab: true,
             targets: None,
             band: None,
             level: model::levels(document).next().map(|e| e.id),
@@ -325,6 +327,7 @@ impl WallPanel {
         panel.outline.inline_entry = true;
         panel.outline.chain_drawing = true;
         panel.level = wall.level;
+        panel.automatic_slab = wall.automatic_slab;
         panel.base_z = DimensionField::from_dimension(&wall.base_z, "mm")?;
         panel.cutouts = wall.cutouts.clone();
         for o in &wall.openings {
@@ -682,6 +685,7 @@ impl WallPanel {
                 wall_type,
                 path: self.outline.dimensions(document)?,
                 closed: self.outline.closed(),
+                automatic_slab: self.automatic_slab,
                 level: self.level,
                 base_z: self.base_z.resolve(document)?,
                 thickness: (overrides && !layered)
@@ -727,6 +731,7 @@ impl WallPanel {
             flipped: self.layer_placement.flipped,
             details: Some(
                 multicad_core::symbols::architecture::ArchitectureWallDetails {
+                    automatic_slab: Some(command.wall.automatic_slab),
                     openings: Some(command.wall.openings),
                     cutouts: Some(command.wall.cutouts),
                     junctions: Some(self.layer_placement.junctions.clone()),
@@ -1064,6 +1069,9 @@ impl WallPanel {
             self.plane_z(document, None)
         );
         changed |= self.outline.show(ui, document, &plane);
+        changed |= ui.checkbox(&mut self.automatic_slab, "Automatic floor slab")
+            .on_hover_text("Create a floor when the boundary walls close a room on this level. Clear this setting on a boundary wall to leave the room unfloored.")
+            .changed();
         changed |= self.junction_controls(ui, document);
         ui.separator();
         ui.strong("Doors and windows");
@@ -1437,6 +1445,7 @@ mod tests {
         let host = model::WallRequest::new(
             "Main",
             WallDefinition {
+                automatic_slab: false,
                 output: BodyOutput {
                     body: EntityId::new(),
                 },
@@ -2032,6 +2041,159 @@ mod tests {
                     if path.closed && path.points.len() == 4 && path.fill.a() > 0)
             })
             .count()
+    }
+
+    fn floor_test_level() -> (Session, EntityId) {
+        let mut session = Session::new(Document::new("Automatic room floors").unwrap()).unwrap();
+        let (level, prepared) = model::prepare_level(
+            &session,
+            0,
+            Actor::local(Channel::Ui),
+            "Ground floor",
+            &model::LevelDefinition {
+                elevation: length(0.),
+                height: length(3000.),
+                slab_thickness: length(160.),
+            },
+        )
+        .unwrap();
+        session.commit(prepared).unwrap();
+        (session, level)
+    }
+
+    fn apply_wall_panel(panel: &WallPanel, session: &mut Session) -> EntityId {
+        let command = panel.request(session.document(), true).unwrap();
+        let prepared = command.prepare(session, Actor::local(Channel::Ui)).unwrap();
+        session.commit(prepared.prepared).unwrap();
+        command.feature
+    }
+
+    #[test]
+    fn closing_a_wall_on_a_level_creates_one_native_floor_and_rebuilds_it_in_place() {
+        let (mut session, level) = floor_test_level();
+        let mut panel = WallPanel::new(session.document(), "Workshop".into()).unwrap();
+        panel.sync_source(&session);
+        panel.start_new_path();
+        let ctx = egui::Context::default();
+        for at in [[0., 0.], [4000., 0.], [4000., 3000.], [0., 3000.], [0., 0.]] {
+            assert!(plan_frame(&ctx, &mut panel, &session, at, true, &[]).0);
+        }
+        let revision = session.revision();
+        let wall = apply_wall_panel(&panel, &mut session);
+        assert_eq!(session.revision(), revision + 1);
+        let floor = model::slabs(session.document()).next().unwrap().id;
+        let slab = model::read_slab(session.document(), floor).unwrap();
+        assert_eq!(slab.room_walls, [wall]);
+        assert_eq!(slab.level, level);
+        assert_eq!(slab.thickness, None);
+        let check_volume = |session: &Session, expected: f64| {
+            let native = Compiler::default()
+                .compile(session.document(), session.revision())
+                .unwrap();
+            let volume = native.snapshot().shapes[&floor].volume_mm3;
+            assert!((volume - expected).abs() < 1e-3, "{volume}");
+        };
+        check_volume(&session, 3800. * 2800. * 160.);
+        session
+            .undo(session.revision(), Actor::local(Channel::Ui))
+            .unwrap();
+        assert!(model::slabs(session.document()).next().is_none());
+        assert!(session.document().get(wall).is_none());
+        session
+            .redo(session.revision(), Actor::local(Channel::Ui))
+            .unwrap();
+        assert_eq!(model::slabs(session.document()).next().unwrap().id, floor);
+
+        let mut edit = WallPanel::existing(session.document(), wall, "Workshop".into()).unwrap();
+        edit.outline
+            .set_points(&[[0., 0.], [5000., 0.], [5000., 3000.], [0., 3000.]], true);
+        apply_wall_panel(&edit, &mut session);
+        assert_eq!(
+            model::slabs(session.document())
+                .map(|e| e.id)
+                .collect::<Vec<_>>(),
+            [floor]
+        );
+        assert_eq!(
+            model::read_slab(session.document(), floor).unwrap().output,
+            slab.output
+        );
+        check_volume(&session, 4800. * 2800. * 160.);
+    }
+
+    #[test]
+    fn shared_wall_boundaries_allow_one_room_to_opt_out_and_stay_unfloored_on_reopen() {
+        use multicad_core::project_file::{self, ProjectFile};
+
+        let (mut session, _) = floor_test_level();
+        let mut walls = Vec::new();
+        for (i, path) in [
+            [[0., 0.], [8000., 0.]],
+            [[4000., 0.], [4000., 3000.]],
+            [[8000., 3000.], [0., 3000.]],
+            [[0., 3000.], [0., 0.]],
+            [[8000., 0.], [8000., 3000.]],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut wall = WallPanel::new(session.document(), format!("Wall {}", i + 1)).unwrap();
+            wall.outline.set_points(&path, false);
+            walls.push(apply_wall_panel(&wall, &mut session));
+            if i < 3 {
+                assert!(model::slabs(session.document()).next().is_none());
+            }
+        }
+        let floors: Vec<_> = model::slabs(session.document())
+            .map(|entity| {
+                (
+                    entity.id,
+                    model::read_slab(session.document(), entity.id).unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(floors.len(), 2);
+        assert!(
+            floors
+                .iter()
+                .all(|(_, slab)| slab.room_walls.contains(&walls[1]))
+        );
+        let remaining = floors
+            .iter()
+            .find(|(_, slab)| slab.room_walls.contains(&walls[4]))
+            .unwrap()
+            .0;
+
+        let mut edit = WallPanel::existing(session.document(), walls[3], "Wall 4".into()).unwrap();
+        edit.automatic_slab = false;
+        apply_wall_panel(&edit, &mut session);
+        let mut bytes = vec![];
+        project_file::write(
+            &ProjectFile::new(session.document().clone()).unwrap(),
+            &mut bytes,
+            Default::default(),
+        )
+        .unwrap();
+        let reopened = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        assert!(
+            !model::read_wall(&reopened, walls[3])
+                .unwrap()
+                .automatic_slab
+        );
+        assert_eq!(
+            model::slabs(&reopened).map(|e| e.id).collect::<Vec<_>>(),
+            [remaining]
+        );
+        let native = Compiler::default().compile(&reopened, 0).unwrap();
+        let volume = native.snapshot().shapes[&remaining].volume_mm3;
+        assert!((volume - 3800. * 2800. * 160.).abs() < 1e-3, "{volume}");
     }
 
     #[test]

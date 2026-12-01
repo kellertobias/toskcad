@@ -133,6 +133,7 @@ fn fixture() -> Fixture {
 }
 fn l_wall(f: &Fixture) -> WallDefinition {
     WallDefinition {
+        automatic_slab: false,
         layer_placement: None,
         output: model::BodyOutput {
             body: EntityId::new(),

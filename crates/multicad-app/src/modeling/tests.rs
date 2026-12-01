@@ -1011,6 +1011,7 @@ fn native_architecture_plan_exposes_real_opening_gaps_symbols_and_source_bound_p
     let request = WallRequest::new(
         "Wall with openings",
         WallDefinition {
+            automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),
             },
@@ -1819,6 +1820,7 @@ fn layered_wall_scene_publishes_each_live_source_material_without_flattening_the
     let wall = WallRequest::new(
         "Layered wall",
         WallDefinition {
+            automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),
             },

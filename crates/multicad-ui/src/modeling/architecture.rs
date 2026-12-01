@@ -363,6 +363,9 @@ impl ArchitecturePanel {
     /// Reopen an applied slab, pedestal or stair feature for editing.
     pub fn existing(document: &Document, feature: EntityId, name: String) -> Result<Self, String> {
         if let Ok(slab) = model::read_slab(document, feature) {
+            if !slab.room_walls.is_empty() {
+                return Err("Edit the boundary walls to change this automatic slab".into());
+            }
             let kind = match slab.kind {
                 SlabKind::Slab => ArchitectureKind::Slab,
                 SlabKind::Pedestal => ArchitectureKind::Pedestal,
@@ -670,6 +673,7 @@ impl ArchitecturePanel {
                     edit: self.feature,
                     name,
                     slab: SlabDefinition {
+                        room_walls: vec![],
                         output: BodyOutput { body: self.body },
                         level: self.level.ok_or("Choose the level")?,
                         kind: if pedestal {
@@ -1181,6 +1185,7 @@ mod tests {
             let request = WallRequest::new(
                 format!("Room {}", k + 1),
                 WallDefinition {
+                    automatic_slab: false,
                     layer_placement: None,
                     output: BodyOutput {
                         body: EntityId::new(),

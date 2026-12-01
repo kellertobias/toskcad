@@ -51,6 +51,7 @@ pub fn build() -> Result<Apartment, Error> {
     let wall = WallRequest::new(
         "Apartment perimeter",
         WallDefinition {
+            automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
                 body: EntityId::new(),
@@ -90,6 +91,7 @@ pub fn build() -> Result<Apartment, Error> {
         let request = WallRequest::new(
             name,
             WallDefinition {
+                automatic_slab: false,
                 layer_placement: None,
                 output: BodyOutput {
                     body: EntityId::new(),

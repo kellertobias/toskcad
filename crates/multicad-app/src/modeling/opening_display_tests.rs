@@ -69,6 +69,7 @@ fn room() -> Room {
     let request = WallRequest::new(
         "Wall with door",
         WallDefinition {
+            automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),
             },

@@ -70,6 +70,7 @@ fn building() -> Building {
             actor(),
             name,
             &SlabDefinition {
+                room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),
                 },
@@ -100,6 +101,7 @@ fn building() -> Building {
     let request = WallRequest::new(
         "Wall",
         WallDefinition {
+            automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
                 body: EntityId::new(),

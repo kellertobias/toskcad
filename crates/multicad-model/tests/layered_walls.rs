@@ -94,6 +94,7 @@ fn request(ty: EntityId, points: &[[f64; 2]], closed: bool) -> WallRequest {
     WallRequest::new(
         "Layered wall",
         WallDefinition {
+            automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),
             },

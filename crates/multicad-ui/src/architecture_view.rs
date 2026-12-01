@@ -464,6 +464,7 @@ pub(crate) mod tests {
                     "Upper floor"
                 },
                 &SlabDefinition {
+                    room_walls: vec![],
                     output: BodyOutput { body },
                     level,
                     kind: SlabKind::Slab,

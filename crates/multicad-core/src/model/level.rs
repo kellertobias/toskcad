@@ -56,7 +56,11 @@ pub struct SlabDefinition {
     pub level: EntityId,
     pub kind: SlabKind,
     /// Closed outline in world X/Y millimeters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outline: Vec<[Dimension; 2]>,
+    /// The sorted, distinct wall features whose inside faces define an automatic floor.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub room_walls: Vec<EntityId>,
     /// Slab thickness override, or pedestal height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thickness: Option<Dimension>,
@@ -163,10 +167,22 @@ impl LevelDefinition {
 }
 impl SlabDefinition {
     pub fn validate(&self) -> Result<(), DocumentError> {
-        if self.outline.len() < 3 || self.outline.len() > MAX_SLAB_POINTS {
+        if self.room_walls.is_empty() && !(3..=MAX_SLAB_POINTS).contains(&self.outline.len()) {
             return Err(invalid(format!(
                 "A slab outline needs 3–{MAX_SLAB_POINTS} points"
             )));
+        }
+        if !self.room_walls.is_empty()
+            && (self.kind != SlabKind::Slab
+                || !self.outline.is_empty()
+                || self.thickness.is_some()
+                || self.room_walls.len() > MAX_SLAB_POINTS
+                || self.room_walls.iter().any(|id| id.is_nil())
+                || self.room_walls.windows(2).any(|ids| ids[0] >= ids[1]))
+        {
+            return Err(invalid(
+                "An automatic slab uses distinct boundary walls and its level's default thickness",
+            ));
         }
         if self.holes.len() > MAX_SLAB_HOLES {
             return Err(invalid(format!(
@@ -198,6 +214,11 @@ impl SlabDefinition {
         let dims = self.dimensions();
         let mut links = parameter_links(dims);
         links.push(Link::new(self.level, "level"));
+        links.extend(
+            self.room_walls
+                .iter()
+                .map(|&wall| Link::new(wall, format!("room_wall/{wall}"))),
+        );
         links
     }
 }
@@ -456,11 +477,14 @@ pub fn resolve_slab(
 ) -> Result<ResolvedSlab, DocumentError> {
     let level = resolve_level(document, parameters, slab.level)?;
     let mm = |d: &Dimension| number(d, Unit::Millimeter, parameters);
-    let outline = slab
-        .outline
-        .iter()
-        .map(|[x, y]| Ok([mm(x)?, mm(y)?]))
-        .collect::<Result<Vec<_>, DocumentError>>()?;
+    let outline = if slab.room_walls.is_empty() {
+        slab.outline
+            .iter()
+            .map(|[x, y]| Ok([mm(x)?, mm(y)?]))
+            .collect::<Result<Vec<_>, DocumentError>>()?
+    } else {
+        super::room_slab::room_outline(document, parameters, slab.level, &slab.room_walls)?
+    };
     let n = outline.len();
     let area: f64 = (0..n)
         .map(|i| outline[i][0] * outline[(i + 1) % n][1] - outline[(i + 1) % n][0] * outline[i][1])
@@ -1067,6 +1091,11 @@ pub fn prepare_slab_edit(
     let current = read_slab(session.document(), feature)?;
     if current.output != slab.output {
         return Err(error("A slab edit keeps its output Part"));
+    }
+    if !current.room_walls.is_empty() {
+        return Err(error(
+            "Edit the boundary walls to change this automatic slab",
+        ));
     }
     slab.validate()?;
     resolve_slab(session.document(), session.parameters(), slab)?;
