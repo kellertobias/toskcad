@@ -7,6 +7,153 @@ pub(crate) fn inspector_layout(ui: &mut egui::Ui) {
     let combo_width = ui.spacing().combo_width.min(ui.available_width().max(0.));
     ui.spacing_mut().combo_width = combo_width;
 }
+
+pub(crate) fn inspector_form(ui: &mut egui::Ui, title: &str) {
+    inspector_layout(ui);
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.data_mut(|data| data.insert_temp(egui::Id::new("inspector-form-frame"), frame));
+    ui.spacing_mut().item_spacing.y = 5.;
+    ui.spacing_mut().interact_size.y = 24.;
+    ui.label(
+        egui::RichText::new(crate::localization::text(title))
+            .size(18.)
+            .strong(),
+    );
+}
+
+pub(crate) fn form_section(ui: &mut egui::Ui, title: &str, help: Option<&str>) {
+    ui.add_space(7.);
+    ui.separator();
+    let label = crate::localization::text(title);
+    let heading = egui::RichText::new(label).size(14.).strong();
+    if let Some(message) = help {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(heading);
+            inspector_help(ui, title, label, crate::localization::text(message));
+        });
+    } else {
+        ui.label(heading);
+    }
+}
+
+pub(crate) fn form_instruction(ui: &mut egui::Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(crate::localization::text(text))
+            .color(ui.visuals().strong_text_color())
+            .size(13.),
+    );
+}
+
+#[derive(Clone, Copy)]
+struct HelpPopup {
+    widget: egui::Id,
+    painted_frame: u64,
+    anchor: egui::Rect,
+    focused: bool,
+}
+
+fn active_help() -> egui::Id {
+    egui::Id::new("active-inspector-help")
+}
+
+pub(crate) fn inspector_form_visible(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<u64>(egui::Id::new("inspector-form-frame")))
+        .is_some_and(|frame| ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
+}
+
+fn inspector_help(ui: &mut egui::Ui, title: &str, label: &str, message: &str) {
+    let name = crate::localization::localized_format!("{label} help", "Hilfe zu {label}");
+    let id = ui.make_persistent_id(("inspector-help", title));
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.), egui::Sense::empty());
+    let response = ui.interact(rect, id, egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &name)
+    });
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.set_description(message));
+    let dismissed = id.with("dismissed");
+    if response.clicked() {
+        response.request_focus();
+    }
+    if response.clicked() || response.gained_focus() {
+        ui.data_mut(|data| data.remove::<bool>(dismissed));
+    }
+
+    let focused = response.has_focus();
+    if focused {
+        ui.data_mut(|data| data.insert_temp(egui::Id::new("focused-inspector-help"), id));
+    }
+    if response.gained_focus() && !ui.clip_rect().contains_rect(rect) {
+        response.scroll_to_me(None);
+    }
+    let engaged = response.hovered() || focused;
+    let visuals = ui.style().interact(&response);
+    let stroke = Stroke::new(1.25, visuals.fg_stroke.color);
+    if focused {
+        ui.painter()
+            .rect_stroke(rect.shrink(1.), 4, stroke, egui::StrokeKind::Inside);
+    }
+    ui.painter().circle_stroke(rect.center(), 7., stroke);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "i",
+        FontId::proportional(11.),
+        stroke.color,
+    );
+
+    if !engaged {
+        ui.data_mut(|data| data.remove::<bool>(dismissed));
+    } else if (focused || !inspector_help_focused(ui.ctx()))
+        && ui.is_rect_visible(rect)
+        && !ui.data(|data| data.get_temp::<bool>(dismissed).unwrap_or_default())
+    {
+        let anchor = ui
+            .ctx()
+            .layer_transform_to_global(response.layer_id)
+            .map_or(rect, |transform| transform * rect);
+        let frame = ui.ctx().cumulative_frame_nr();
+        ui.data_mut(|data| {
+            data.insert_temp(
+                active_help(),
+                HelpPopup {
+                    widget: id,
+                    painted_frame: frame,
+                    anchor,
+                    focused,
+                },
+            )
+        });
+        egui::Tooltip::for_widget(&response)
+            .width(260.)
+            .show(|ui| form_instruction(ui, message));
+    }
+}
+
+pub(crate) fn inspector_help_focused(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<egui::Id>(egui::Id::new("focused-inspector-help")))
+        .is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)))
+}
+
+/// Application shortcuts run before the inspector is painted each frame.
+pub(crate) fn dismiss_inspector_help(ctx: &egui::Context) {
+    let frame = ctx.cumulative_frame_nr();
+    let active = active_help();
+    let help = ctx.data(|data| data.get_temp::<HelpPopup>(active));
+    if let Some(help) = help
+        && frame.saturating_sub(help.painted_frame) <= 1
+        && (help.focused
+            || ctx
+                .pointer_hover_pos()
+                .is_some_and(|pos| help.anchor.contains(pos)))
+        && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        ctx.data_mut(|data| {
+            data.remove::<HelpPopup>(active);
+            data.insert_temp(help.widget.with("dismissed"), true);
+        });
+    }
+}
 /// Finite remaining width on this row. A wrapping horizontal layout reports
 /// its whole row through available_width(), even after another control used
 /// part of that row; using it as a selector minimum creates sizing feedback.

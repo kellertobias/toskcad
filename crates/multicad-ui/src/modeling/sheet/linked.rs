@@ -70,37 +70,11 @@ impl SheetPanel {
         let mut changed = false;
         let mut link = std::mem::take(&mut self.link);
         link.invalid = diagram::first_invalid(document, self.linked_fields());
-        let schematic = visual::diagram(&self.diagram_values(document));
-        let values: Vec<(Key, String)> = schematic
-            .keys()
-            .into_iter()
-            .map(|k| (k, self.callout_value(document, k)))
-            .collect();
-        let value = |key: Key| {
-            values
-                .iter()
-                .find(|(k, _)| *k == key)
-                .map_or_else(String::new, |(_, v)| v.clone())
-        };
-        link.diagram(ui, ("sheet-base", self.feature), &schematic, 220., &value);
-        ui.small(crate::localization::text(
-            "Representative bend · neutral axis dashed · click a callout to edit it",
-        ));
         if self.kept_base.is_some() {
             ui.small(crate::localization::text(
                 "The base comes from a sketch region or a converted solid and is kept.",
             ));
         } else {
-            ui.label(crate::localization::text("Plane"));
-            controls::inspector_combo(ui, "sheet-plane")
-                .selected_text(plane_label(self.plane))
-                .show_ui(ui, |ui| {
-                    for plane in [PanelPlane::Xy, PanelPlane::Xz, PanelPlane::Yz] {
-                        changed |= ui
-                            .selectable_value(&mut self.plane, plane, plane_label(plane))
-                            .changed();
-                    }
-                });
             changed |= link.field(
                 ui,
                 visual::LENGTH,
@@ -117,6 +91,19 @@ impl SheetPanel {
                 "Width (v)",
                 "Base size along the plane's second axis",
             );
+        }
+        controls::form_section(ui, "Placement", None);
+        if self.kept_base.is_none() {
+            ui.label(crate::localization::text("Plane"));
+            controls::inspector_combo(ui, "sheet-plane")
+                .selected_text(plane_label(self.plane))
+                .show_ui(ui, |ui| {
+                    for plane in [PanelPlane::Xy, PanelPlane::Xz, PanelPlane::Yz] {
+                        changed |= ui
+                            .selectable_value(&mut self.plane, plane, plane_label(plane))
+                            .changed();
+                    }
+                });
         }
         changed |= ui
             .checkbox(
@@ -145,6 +132,25 @@ impl SheetPanel {
                 }
             });
         }
+        controls::form_section(
+            ui,
+            "Bend diagram",
+            Some("The dashed line is the neutral axis. Click a labeled dimension to edit it."),
+        );
+        let schematic = visual::diagram(&self.diagram_values(document));
+        let values: Vec<(Key, String)> = schematic
+            .keys()
+            .into_iter()
+            .map(|k| (k, self.callout_value(document, k)))
+            .collect();
+        let value = |key: Key| {
+            values
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map_or_else(String::new, |(_, v)| v.clone())
+        };
+        link.diagram(ui, ("sheet-base", self.feature), &schematic, 220., &value);
+
         let stock = self.stock_values(document);
         let radius = if self.radius_override {
             diagram::field_value(&self.radius)

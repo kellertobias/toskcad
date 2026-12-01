@@ -72,13 +72,20 @@ impl PlacementFields {
     }
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.label(crate::localization::text("Placement"));
-        for (f, label) in self.position.iter_mut().zip(POSITION) {
-            changed |= f.show(
-                ui,
-                label,
-                "World position of the panel's origin corner, where the panel is now",
-            );
+        let mut show_position = |columns: &mut [egui::Ui]| {
+            let count = columns.len();
+            for (index, (field, label)) in self.position.iter_mut().zip(POSITION).enumerate() {
+                changed |= field.show(
+                    &mut columns[index % count],
+                    label,
+                    "World position of the panel's origin corner, where the panel is now",
+                );
+            }
+        };
+        if ui.available_width() >= 226. {
+            ui.columns(3, show_position);
+        } else {
+            show_position(std::slice::from_mut(ui));
         }
         ui.label(FACING);
         controls::inspector_combo(ui, "panel-facing")

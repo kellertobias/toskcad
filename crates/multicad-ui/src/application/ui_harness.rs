@@ -100,17 +100,26 @@ impl Harness {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("Missing {label}"));
-        let field = out
-            .platform_output
-            .accesskit_update
-            .as_ref()
-            .unwrap()
-            .nodes
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        let fields = nodes
             .iter()
-            .filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput)
-            .filter_map(|(_, n)| n.bounds())
-            .filter(|b| b.y0 as f32 >= caption.max.y - 1.)
-            .min_by(|a, b| a.y0.total_cmp(&b.y0))
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput);
+        let field = fields
+            .clone()
+            .filter(|(_, field)| {
+                field.labelled_by().iter().any(|label_id| {
+                    nodes.iter().any(|(id, node)| {
+                        id == label_id && node.label().or(node.value()) == Some(label)
+                    })
+                })
+            })
+            .find_map(|(_, field)| field.bounds())
+            .or_else(|| {
+                fields
+                    .filter_map(|(_, field)| field.bounds())
+                    .filter(|bounds| bounds.y0 as f32 >= caption.max.y - 1.)
+                    .min_by(|a, b| a.y0.total_cmp(&b.y0))
+            })
             .expect("a text field under the caption");
         out.drop_without_applying_deltas();
         let pos = egui::pos2(

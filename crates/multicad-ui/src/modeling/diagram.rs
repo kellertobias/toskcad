@@ -609,6 +609,7 @@ impl DiagramLink {
         let painted = show(ui, id_salt, diagram, max_height, self.emphasis(), value);
         if let Some(key) = painted.clicked {
             self.focus(key);
+            ui.ctx().request_repaint();
         }
         painted
     }

@@ -19,12 +19,12 @@ impl DocumentStorage for Storage {
 }
 const SIZE: egui::Vec2 = egui::vec2(1360., 860.);
 const NUMERIC: [&str; 6] = [
-    "Origin X",
-    "Origin Y",
-    "Origin Z",
     "Width along U",
     "Depth along V",
     "Height along normal",
+    "Origin X",
+    "Origin Y",
+    "Origin Z",
 ];
 
 /// One Inspector text input: its label text, value and bounds.

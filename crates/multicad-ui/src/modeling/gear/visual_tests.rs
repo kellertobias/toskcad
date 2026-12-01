@@ -154,6 +154,12 @@ fn family_tiles_and_face_width_callout_edit_the_staged_recipe() {
         let mut p = panel(&s);
         frame(&ctx, &mut p, &s, width, vec![]);
         let painted = frame(&ctx, &mut p, &s, width, vec![]);
+        let reveal = find(&painted, "Browse gear family diagrams").expect("family diagrams");
+        frame(&ctx, &mut p, &s, width, click(reveal.center()));
+        for _ in 0..10 {
+            frame(&ctx, &mut p, &s, width, vec![]);
+        }
+        let painted = frame(&ctx, &mut p, &s, width, vec![]);
         let helical = find(&painted, "Helical").expect("helical tile");
         frame(&ctx, &mut p, &s, width, click(helical.center()));
         assert_eq!(p.family, GearFamily::Helical);

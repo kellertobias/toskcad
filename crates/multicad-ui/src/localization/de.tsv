@@ -371,6 +371,7 @@ Batten requires solid rectangular profile stock; choose or repair its shared sto
 Bed size	Druckbettgröße
 Bend	Biegung
 Bend angle, above 0° and at most 180°	Biegewinkel, größer als 0° und höchstens 180°
+Bend diagram	Biegediagramm
 Bend lines	Biegelinien
 Bend schedule	Biegeliste
 Bend schedule is unavailable for this sheet.	Für dieses Blech ist keine Biegeliste verfügbar.
@@ -409,6 +410,7 @@ Box name must contain 1–1000 bytes	Der Name des Kastens muss 1–1000 Byte ent
 Box top	Kastenoberseite
 Boxes	Quader
 Breakaway tab	Sollbruchlasche
+Browse gear family diagrams	Diagramme der Verzahnungsarten anzeigen
 Browse pinned symbols and original Library projects	Fixierte Symbole und Originalprojekte der Bibliothek durchsuchen
 Browse the bundled example projects; each opens as your own editable copy	Mitgelieferte Beispielprojekte durchsuchen. Jedes öffnet sich als eigene bearbeitbare Kopie.
 Building	Gebäude
@@ -716,6 +718,7 @@ Choose this reference tool, select a current native source in the viewport, then
 Choose two different members	Zwei verschiedene Profile wählen.
 Choose two distinct physical profile members	Zwei verschiedene physische Profile wählen.
 Choose two of the selected battens for this joint.	Zwei der ausgewählten Latten für diese Verbindung wählen.
+Choose unthreaded geometry for the cut.	Wähle für den Schnitt Geometrie ohne Gewinde.
 Choose up to four faces on the same Part	Bis zu vier Flächen am selben Bauteil wählen.
 Choose what the cutout cuts: the wall, floor slabs or both	Wählen, was der Ausschnitt durchschneidet: die Wand, die Geschossdecken oder beides.
 Choose what to pick first	Wählen, was zuerst ausgewählt werden soll.
@@ -738,10 +741,12 @@ Clear the chosen list	Auswahlliste leeren
 Clear the tag filter and part toggles of this view	Tag-Filter und Sichtbarkeitseinstellungen der Bauteile in dieser Ansicht zurücksetzen
 Clearance between the cut end and the face it meets; a miter gap is shared	Abstand zwischen zugeschnittenem Ende und Anschlussfläche. Bei einer Gehrung verteilt sich der Spalt auf beide Seiten.
 Clearance hole	Durchgangsbohrung
+Click a base edge in the diagram or viewport. The viewport shows the bend, leg and direction.	Klicke im Diagramm oder Ansichtsfenster auf eine Grundkante. Die Ansicht zeigt Biegung, Schenkel und Richtung.
 Click a boundary curve; Shift-click adds or removes individual boundaries	Eine Begrenzungskurve anklicken. Mit Umschalt-Klick weitere Begrenzungen hinzufügen oder entfernen.
 Click a corner handle in the viewport to move it, or a segment to edit its length. Continue path adds corners after the last one.	Einen Eckgriff in der Ansicht anklicken, um ihn zu verschieben. Durch Anklicken eines Abschnitts lässt sich seine Länge ändern. „Pfad fortsetzen“ fügt nach der letzten Ecke weitere Ecken hinzu.
 Click a corner or edge midpoint of the new panel, then a vertex or edge midpoint on another part, or the world origin. Only the origin changes; plane, size and thickness stay.	Eine Ecke oder einen Kantenmittelpunkt der neuen Platte anklicken, dann einen Eckpunkt oder Kantenmittelpunkt eines anderen Bauteils oder den Weltursprung. Nur der Ursprung ändert sich. Ebene, Größe und Dicke bleiben gleich.
 Click a corner shared by exactly two lines or arcs	Eine gemeinsame Ecke von genau zwei Linien oder Bögen anklicken
+Click a corner to enter dimensions, or drag it to resize. In a field, enter a value or a formula such as =$width.	Klicke auf eine Ecke, um Maße einzugeben, oder ziehe sie zum Ändern der Größe. Gib einen Wert oder eine Formel wie =$width ein.
 Click a current solved curve for the active operation pick	Eine aktuell gelöste Kurve für den aktiven Auswahlschritt anklicken
 Click a curve in the viewer to choose the curve to edit	Die zu bearbeitende Kurve im 3D-Fenster anklicken
 Click a curve to remove the red span between its crossings, or drag across curves to erase them. A curve that nothing crosses is removed completely.	Eine Kurve anklicken, um den roten Abschnitt zwischen ihren Schnittpunkten zu entfernen. Zum Löschen mehrerer Kurven darüberziehen. Eine Kurve ohne Schnittpunkte wird vollständig entfernt.
@@ -749,6 +754,7 @@ Click a different point	Einen anderen Punkt anklicken
 Click a face to add a hole. Click an existing hole to select and move it.	Eine Fläche anklicken, um eine Bohrung hinzuzufügen. Eine vorhandene Bohrung anklicken, um sie auszuwählen und zu verschieben.
 Click a floor slab in the viewport to center the cutout there, or enter it.	Eine Bodenplatte in der Ansicht anklicken, um den Ausschnitt dort zu zentrieren, oder die Position eingeben.
 Click a highlighted snap point in the viewport.	Einen markierten Fangpunkt in der Ansicht anklicken.
+Click a labeled dimension in the diagram to edit it.	Klicke auf ein beschriftetes Maß im Diagramm, um es zu ändern.
 Click a native edge or vertex in the viewport. Source stays unchanged until Preview and Apply.	Eine native Kante oder einen Eckpunkt im 3D-Fenster anklicken. Die Quelle bleibt bis zur Vorschau und zum Übernehmen unverändert.
 Click a planar face. Hold Shift to add or remove a face.	Eine ebene Fläche anklicken. Mit der Umschalttaste Flächen hinzufügen oder abwählen.
 Click a post or infill, or use the labeled list below.	Einen Pfosten oder eine Füllung anklicken oder die beschriftete Liste unten verwenden.
@@ -939,6 +945,7 @@ Cut internal thread	Innengewinde schneiden
 Cut list	Zuschnittliste
 Cut plane position along the view normal from the view origin	Position der Schnittebene entlang der Ansichtsnormale, gemessen ab dem Ansichtsursprung
 Cut scope	Schnittbereich
+Cut settings	Schnitteinstellungen
 Cut target body is missing	Der Zielkörper des Schnitts fehlt.
 Cut target results belong to an obsolete modeling request	Die Ergebnisse für die Schnittziele gehören zu einem veralteten Modellierungsvorgang.
 Cut target results describe different extrusion source	Die Ergebnisse der Schnittziele beziehen sich auf eine andere Extrusionsquelle.
@@ -1051,6 +1058,7 @@ Down	Nach unten
 Draft	Formschräge
 Draft angle	Entformungsschräge
 Drafting	Zeichnen
+Drag a blue corner in the viewport to resize. Click a corner to type length and width.	Ziehe eine blaue Ecke im Ansichtsfenster zum Ändern der Größe. Klicke auf eine Ecke, um Länge und Breite einzugeben.
 Drag an axis to move the member or a ring to rotate it about its center.	Zum Verschieben des Profils eine Achse ziehen oder zum Drehen um seinen Mittelpunkt einen Ring ziehen.
 Drag the center for all axes, a square for one axis, or a planar handle for two axes. Hold Shift to step by the Scale setting.	In der Mitte ziehen, um alle Achsen zu skalieren, am Quadrat für eine Achse oder am Flächengriff für zwei Achsen. Mit der Umschalttaste gilt die eingestellte Skalierungsschrittweite.
 Drag to adjust; the Inspector fields update	Zum Anpassen ziehen. Die Felder im Inspektor werden aktualisiert.
@@ -1459,6 +1467,7 @@ Fold/Unfold	Abwicklung
 Folded model	Abgekantetes Modell
 Follows its sketch line; edit the sketch to move it.	Folgt ihrer Skizzenlinie. Zum Verschieben die Skizze bearbeiten.
 Font	Schriftart
+For a circular cut, the final diameter is the source or override diameter plus twice the radial clearance.	Bei einem kreisförmigen Schnitt ergibt sich der Enddurchmesser aus dem Quell- oder Ersatzdurchmesser plus dem doppelten radialen Spiel.
 For example, Workshop cabinet	Zum Beispiel Werkstattschrank
 For example, workshop, metric	Zum Beispiel Werkstatt, metrisch
 Form	Form
@@ -1490,6 +1499,8 @@ Gap at both ends of the edge, so flanges on neighboring edges do not touch	Spalt
 Gap between the folded leg and the base face	Spalt zwischen dem gefalteten Schenkel und der Grundfläche
 Gear	Zahnrad
 Gear Part is missing	Das Zahnradbauteil fehlt.
+Gear diagram	Verzahnungsdiagramm
+Gear dimensions	Verzahnungsmaße
 Gear family	Zahnradtyp
 Gear pair is missing	Das Zahnradpaar fehlt.
 Gear pair preview requires source-bound physical occurrence evidence	Die Vorschau des Zahnradpaars benötigt einen Geometrienachweis der physischen Instanzen mit Quellbezug.
@@ -1511,8 +1522,10 @@ Geometry and entered dimensions committed · Undo removes both	Geometrie und ein
 Geometry committed · Undo restores the previous sketch	Geometrie übernommen · „Rückgängig“ stellt die vorherige Skizze wieder her
 Geometry references	Geometriereferenzen
 Geometry references need repair. The previous valid model is retained.	Geometriereferenzen müssen repariert werden. Das vorige gültige Modell bleibt erhalten.
+Grain and edge treatment	Maserung und Kantenbehandlung
 Grain direction	Faserrichtung
 Grain direction (this panel)	Faserrichtung dieser Platte
+Grain is saved on this panel. Edge banding adds strips and reduces the core cut size; oversize adds material for trimming.	Die Maserung gehört zu dieser Platte. Kantenstreifen verkleinern den Kernzuschnitt. Die Übergröße gibt Material zum Besäumen zu.
 Grain runs along the panel's width (v)	Maserung in Richtung der Plattenbreite (v)
 Grayscale PNG	PNG in Graustufen
 Grip covers the clamped clearance stack only. Exclude the tapped or wood receiver; use 0 when hardware mounts directly into that receiver.	Die Klemmlänge umfasst nur die geklemmten Teile mit Durchgangsbohrung. Das Teil mit Innengewinde oder die Holzaufnahme bleibt unberücksichtigt. Bei direkter Befestigung in der Aufnahme 0 eingeben.
@@ -1793,6 +1806,7 @@ Material side	Materialseite
 Material/stock draft discarded · document unchanged	Material- oder Rohmaterialentwurf verworfen · Dokument unverändert
 Material: Mixed	Material: Gemischt
 Materials	Materialien
+Mating	Gegenrad
 Maximize / restore	Maximieren / wiederherstellen
 Maximum continuation must be finite, greater than zero and at most 1000000 mm	Die maximale Verlängerung muss endlich sein, größer als null und höchstens 1000000 mm.
 Measure	Messen
@@ -1854,6 +1868,7 @@ Modeling candidate content changed; preview it again	Der Inhalt des Modellentwur
 Modeling inputs changed; preview the current values	Die Modellierungseingaben haben sich geändert. Die Vorschau mit den aktuellen Werten neu berechnen.
 Modify	Bearbeiten
 Module (mm)	Modul (mm)
+Module is measured in length. Diametral pitch counts teeth per inch of reference diameter; module in mm is 25.4 divided by diametral pitch.	Das Modul hat eine Längeneinheit. Diametral Pitch gibt die Zähne je Zoll Teilkreisdurchmesser an. Das Modul in Millimetern ist 25,4 geteilt durch den Diametral Pitch.
 More	Weitere
 More than one exact region contains this point	Dieser Punkt liegt in mehr als einem exakten Bereich.
 Mortise to mortise	Von Zapfenloch zu Zapfenloch
@@ -1902,6 +1917,7 @@ Name of this view; source identity stays unchanged	Name dieser Ansicht. Die Quel
 Name the frame	Den Rahmen benennen.
 Named from the panel stock; type to choose your own name.	Der Name stammt aus dem Plattenhalbzeug. Eigene Bezeichnung eingeben, um ihn zu ändern.
 Named pose	Gespeicherte Pose
+Naming	Benennung
 Native PDF export is unavailable in this host	Der native PDF-Export steht in dieser Anwendungsumgebung nicht zur Verfügung.
 Native PDF export is unavailable in this host.	Der native PDF-Export steht in dieser Anwendungsumgebung nicht zur Verfügung.
 Native PDF preview differs from the selected sheets or cannot be exported	Die native PDF-Vorschau weicht von den ausgewählten Blättern ab oder kann nicht exportiert werden.
@@ -2309,6 +2325,7 @@ Panel face placed · check the axes and offsets in the viewport and Inspector	Pl
 Panel joint	Plattenverbindung
 Panel pairs	Plattenpaare
 Panel stock / thickness / material	Plattenhalbzeug / Dicke / Material
+Panel stock sets the thickness.	Das Plattenmaterial bestimmt die Dicke.
 Panel · drag the corners or type Length and Width in the viewport; thickness comes from the stock	Platte · Eckpunkte ziehen oder Länge und Breite im 3D-Fenster eingeben. Die Dicke stammt aus dem Halbzeug.
 Paper dimensions and note positions use millimeters. Changes remain a draft until Apply.	Papiermaße und Notizpositionen werden in Millimetern angegeben. Änderungen bleiben bis zum Übernehmen im Entwurf.
 Paper distance of the dimension line from the geometry	Abstand der Maßlinie von der Geometrie auf dem Blatt
@@ -2354,6 +2371,7 @@ Perspective	Perspektive
 Pick a finished Part; aids cannot serve aids	Ein Fertigteil auswählen. Eine Konstruktionshilfe kann nicht als Grundlage für eine weitere Hilfe dienen.
 Pick a floor slab to place the cutout	Eine Bodenplatte auswählen, um den Ausschnitt zu platzieren.
 Pick a planar face on a Part	Eine ebene Fläche eines Bauteils auswählen.
+Pick a planar face on each receiving Part. Cut direction follows that face's normal unless you reverse it.	Wähle eine ebene Fläche an jedem aufnehmenden Bauteil. Die Schnittrichtung folgt der Flächennormalen und lässt sich umkehren.
 Pick a point inside the current member length	Einen Punkt innerhalb der aktuellen Profillänge wählen.
 Pick a side face: a tab grows outward from the part outline	Eine Seitenfläche auswählen. Eine Lasche wächst vom Bauteilumriss nach außen.
 Pick a site on each profile member	Einen Anschlusspunkt an jedem Profil auswählen.
@@ -2397,6 +2415,8 @@ Pinned measurements	Angeheftete Messungen
 Pinned name	Name der angehefteten Messung
 Pinned symbol library saved · project save state unchanged	Fixierte Symbolbibliothek gespeichert · Speicherzustand des Projekts unverändert
 Pitch	Teilung
+Pitch convention	Teilungsebene
+Pitch input	Teilungseingabe
 Pitch x/y mm	Rasterabstand x/y mm
 Pivot · world coordinates	Drehpunkt · Weltkoordinaten
 Place	Platzieren
@@ -3033,6 +3053,7 @@ Select a planar face in the 3D view, then Create engraving	In der 3D-Ansicht ein
 Select a planar face to start a face sketch	Eine ebene Fläche auswählen, um eine Flächenskizze zu beginnen.
 Select a planar model face	Eine ebene Modellfläche auswählen.
 Select a plane in the viewer, or choose one below.	Wählen Sie eine Ebene in der Ansicht oder über die folgende Auswahl.
+Select a receiving planar face.	Wähle eine ebene Zielfläche.
 Select a replacement reference; the other side stays unchanged	Wählen Sie eine Ersatzreferenz. Die andere Seite bleibt unverändert.
 Select a sampled pose to display its actual native geometry. The saved assembly is unchanged.	Wählen Sie eine Beispielpose, um ihre tatsächlich berechnete native Geometrie anzuzeigen. Die gespeicherte Baugruppe bleibt unverändert.
 Select a saved export set	Einen gespeicherten Exportsatz auswählen.
@@ -3090,6 +3111,7 @@ Select one or more planar model faces	Mindestens eine ebene Modellfläche auswä
 Select one sheet-metal part in the model tree or viewport	Ein Blechteil im Modellbaum oder in der Ansicht auswählen.
 Select sheet drafting	Ein Zeichnungselement auf dem Blatt auswählen.
 Select sketch points or curves before previewing this operation	Vor der Vorschau dieser Operation Skizzenpunkte oder Kurven auswählen.
+Select source geometry in the viewport.	Wähle die Quellgeometrie im Ansichtsfenster.
 Select spline control poles to add point distances or geometric constraints	Spline-Kontrollpunkte auswählen, um Punktabstände oder geometrische Zwangsbedingungen festzulegen.
 Select target bodies and a separate model, surface body or plane. Enter advances from Targets to Splitting tool, then executes after native validation.	Zielkörper und ein separates Modell, einen Flächenkörper oder eine Ebene auswählen. Eingabe wechselt von „Ziele“ zu „Trennwerkzeug“ und führt die Trennung nach der nativen Prüfung aus.
 Select the native geometry family to pick in the viewer	Die Art der nativen Geometrie für die Auswahl in der Ansicht festlegen
@@ -3157,6 +3179,7 @@ Sheet flange edge chosen · adjust it in the Inspector	Flanschkante ausgewählt 
 Sheet hatch	Schraffur
 Sheet line	Blattlinie
 Sheet metal	Blech
+Sheet stock sets thickness, inside radius and K-factor.	Das Blechmaterial bestimmt Dicke, Innenradius und K-Faktor.
 Shelf material / stock	Fachbodenmaterial / Rohmaterial
 Shelf-pin rows	Lochreihen für Bodenträger
 Shell / Thickness	Schale / Dicke
@@ -3332,6 +3355,7 @@ Static	Statisch
 Stations follow each role. Up and Down reorder washers within the same role.	Die Positionen folgen ihrer jeweiligen Funktion. Mit „Nach oben“ und „Nach unten“ lassen sich Scheiben innerhalb derselben Funktion umsortieren.
 Stay	Hier bleiben
 Step angle	Winkelschritt
+Stock and size	Material und Maße
 Stock draft cancelled · modeling inputs kept	Rohmaterialentwurf verworfen · Modellierungseingaben beibehalten
 Stock has no color of its own; it shows its material's color.	Das Halbzeug hat keine eigene Farbe. Es übernimmt die Farbe seines Materials.
 Stock section at the path anchor · click a callout to edit it	Rohmaterialquerschnitt am Pfadanker · Maßangabe zum Bearbeiten anklicken
@@ -3444,6 +3468,7 @@ The axis uses the selected sketch's local U/V plane. Native Preview checks exact
 The bar length each saw cut takes when cut lists nest members into bars.	Breite je Sägeschnitt, wenn die Zuschnittliste Profile auf Stangen verteilt.
 The bar length you buy, for the cut list. Each member's length comes from its drawn path or placement.	Einkaufslänge einer Stange für die Zuschnittliste. Die Länge jedes Profils ergibt sich aus dem gezeichneten Pfad oder seiner Platzierung.
 The base comes from a sketch region or a converted solid and is kept.	Die Basis stammt aus einem Skizzenbereich oder einem konvertierten Volumenkörper und bleibt erhalten.
+The base face stays fixed. Set an inside radius or K-factor override only if this part needs different bend values.	Die Grundfläche bleibt fest. Passe den Innenradius oder den K-Faktor an, wenn dieses Teil andere Biegewerte benötigt.
 The candidate omits owned editable symbol content	Im Entwurf fehlen bearbeitbare Inhalte, die zum Symbol gehören.
 The canonical source model is unavailable; the placement gesture was cancelled	Das kanonische Quellmodell ist nicht verfügbar. Die Platzierung wurde abgebrochen.
 The canonical source model is unavailable; the scale gesture was cancelled	Das kanonische Quellmodell ist nicht verfügbar. Die Skalierung wurde abgebrochen.
@@ -3469,6 +3494,7 @@ The current point position is invalid	Die aktuelle Punktposition ist ungültig.
 The current schedule is still being built	Die aktuelle Liste wird noch erstellt.
 The current tool no longer accepts this stock	Das aktuelle Werkzeug akzeptiert dieses Rohmaterial nicht mehr.
 The cut query is no longer active	Die Schnittabfrage ist nicht mehr aktiv.
+The dashed line is the neutral axis. Click a labeled dimension to edit it.	Die gestrichelte Linie ist die neutrale Faser. Klicke auf ein beschriftetes Maß, um es zu ändern.
 The default is unavailable in this context. Open the options for other tools.	Das Standardwerkzeug ist hier nicht verfügbar. Öffnen Sie die Optionen für weitere Werkzeuge.
 The destination or active document changed. Start Save As again.	Speicherziel oder aktives Dokument hat sich geändert. „Speichern unter“ erneut starten.
 The dimension conflicts with existing constraints	Das Maß steht im Widerspruch zu vorhandenen Zwangsbedingungen.
@@ -3498,6 +3524,7 @@ The face occurrence is unavailable	Die Flächeninstanz ist nicht verfügbar.
 The face source has no current topology	Für die Flächenquelle liegt keine aktuelle Topologie vor.
 The face source is unavailable	Die Quelle der Fläche ist nicht verfügbar.
 The file reader stopped without a result	Der Dateilesevorgang wurde ohne Ergebnis beendet.
+The finished size includes the strips. The core is cut smaller.	Das Fertigmaß enthält die Kantenstreifen. Der Kern wird kleiner zugeschnitten.
 The first member runs on and keeps its Part	Das erste Profil läuft durch und behält sein Bauteil.
 The frame cannot be evaluated	Der Rahmen kann nicht ausgewertet werden.
 The frozen source Part topology is unavailable	Die Topologie des fixierten Quellbauteils ist nicht verfügbar.
@@ -3654,6 +3681,7 @@ The source coincides with the sketch plane; choose a distinct finite source or p
 The source content changed; cancel the modeling tool and start again	Die Quelldaten haben sich geändert. Das Modellierungswerkzeug abbrechen und neu starten.
 The source or native resources changed; cancel and reopen this assembly tool	Quelle oder native Ressourcen haben sich geändert. Dieses Baugruppenwerkzeug abbrechen und erneut öffnen.
 The source reference being repaired no longer exists	Die zu reparierende Quellreferenz ist nicht mehr vorhanden.
+The source stays independent. The receiving features follow the selected occurrences and their placements.	Die Quelle bleibt eigenständig. Die übertragenen Elemente folgen den gewählten Instanzen und deren Positionen.
 The source table specifies no engagement-length bound; native construction limits still apply.	Die Quelltabelle nennt keinen Grenzwert für die Eingriffslänge. Die konstruktiven Grenzen des Geometriekerns gelten weiterhin.
 The span pick has multiple exact projections; choose a less ambiguous point	Für die Auswahl des Kurvenabschnitts sind mehrere exakte Projektionen möglich. Einen eindeutigeren Punkt wählen.
 The span pick lies outside a usable sketch view	Der gewählte Kurvenabschnitt liegt außerhalb einer verwendbaren Skizzenansicht.
@@ -3795,6 +3823,8 @@ Too many projects were requested at once; some were not opened	Es wurden zu viel
 Too many staged repairs	Zu viele Reparaturen vorgemerkt.
 Too many workbench entries	Zu viele Arbeitsbereichseinträge.
 Tools that use this stock read its live thickness or section. Applying checks any affected geometry.	Werkzeuge verwenden die aktuelle Dicke oder den aktuellen Querschnitt dieses Halbzeugs. Beim Übernehmen wird die betroffene Geometrie geprüft.
+Tooth and fabrication options	Verzahnung und Fertigung
+Tooth system	Verzahnungssystem
 Top	Oben
 Top face	Oberseite
 Top hole clearance	Oberer Bohrungsabstand
@@ -3918,6 +3948,7 @@ Use tags of up to 32 characters, separated by commas.	Schlagwörter mit höchste
 Use the Part and occurrence identities captured when entering Export; visibility is ignored	Die beim Öffnen des Exports erfassten Bauteil- und Instanzkennungen verwenden. Die Sichtbarkeit spielt dabei keine Rolle.
 Use the complete pinned construction transaction	Die vollständige fixierte Transaktion des Aufbaus verwenden.
 Use the coordinate fields instead of continuing the viewer pick	Koordinaten eingeben, statt die Auswahl in der Ansicht fortzusetzen.
+Use the origin gizmo to move or rotate the body.	Verwende den Ursprungsgriff, um den Körper zu verschieben oder zu drehen.
 Use the outline point the native solid gives near this contact	Den vom nativen Volumenkörper gelieferten Konturpunkt nahe diesem Kontakt verwenden.
 Use the selected geometry in selection order	Die ausgewählte Geometrie in der Reihenfolge der Auswahl verwenden
 Use the sketch external-reference tool to solve the consumer before accepting this repair	Vor dem Annehmen dieser Reparatur die abhängige Skizzengeometrie mit dem Werkzeug für externe Skizzenreferenzen lösen.
@@ -4108,6 +4139,7 @@ Worm	Schnecke
 Worm A / Wheel B	Schnecke A / Schneckenrad B
 Worm dimensions are missing	Die Schneckenmaße fehlen.
 Worm length 16–32 × module; wheel face width 0.5–2 × module; wheel 32–64 teeth. Total thinning ≤ 0.1 × module. No load, fit or accuracy certification.	Schneckenlänge 16–32 × module, Zahnbreite des Schneckenrads 0.5–2 × module, Schneckenrad mit 32–64 Zähnen. Gesamte Zahnverdünnung ≤ 0.1 × module. Kein Nachweis zu Tragfähigkeit, Passung oder Genauigkeit.
+Worm member	Schneckenbauteil
 Worm member / wheel member	Schnecke / Schneckenrad
 Worm wheel	Schneckenrad
 Write 3MF package	3MF speichern

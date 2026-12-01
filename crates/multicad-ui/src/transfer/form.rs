@@ -428,13 +428,13 @@ impl Form {
     pub fn show(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         self.fields.start();
         let mut changed = false;
-        if self.wood_pilot {
-            ui.small(crate::localization::text("Choose the receiving wood part and face. Enter the pilot diameter and depth for this screw and stock."));
-        } else {
-            ui.label(crate::localization::text("Transfer name"));
-            changed |= ui.text_edit_singleline(&mut self.name).changed();
-            ui.small(crate::localization::text("Source geometry remains independent. Receiving features follow the chosen occurrences and their placements."));
-        }
+        controls::form_section(
+            ui,
+            "Source",
+            Some(
+                "The source stays independent. The receiving features follow the selected occurrences and their placements.",
+            ),
+        );
         let mut source = self.source.as_ref().map(|c| c.path.clone());
         if !self.wood_pilot
             && choose(
@@ -492,22 +492,22 @@ impl Form {
             self.fields.clear();
             changed = true;
         }
+        if self.source.is_some() && self.captures.is_empty() && !self.wood_pilot {
+            controls::form_instruction(ui, "Select source geometry in the viewport.");
+        }
         if self.mode == SourceMode::FaceHoles {
             ui.small(crate::localization::text("All circular inner loops of this face follow source pattern count and pitch. An empty pattern makes no cuts."));
         } else if self.mode == SourceMode::FaceBoundary {
             ui.small(crate::localization::text("Transfer the face’s outer outline. Nonzero clearance supports circles and strictly convex line outlines; native Preview checks support."));
         }
-        if ui
-            .add_enabled(
-                self.source.is_some(),
-                egui::Button::new(if self.pick == Some(TransferLane::Source) {
-                    "Finish source selection"
-                } else if self.wood_pilot {
-                    "Select screw shank"
-                } else {
-                    "Select source geometry"
-                }),
-            )
+        if self.source.is_some() && ui
+            .button(if self.pick == Some(TransferLane::Source) {
+                "Finish source selection"
+            } else if self.wood_pilot {
+                "Select screw shank"
+            } else {
+                "Select source geometry"
+            })
             .on_hover_text(crate::localization::text("Pick exact source geometry in the selected Part. Circles supply hole centers; face modes supply a hole pattern or outer outline."))
             .clicked()
         {
@@ -553,41 +553,28 @@ impl Form {
             }
             changed = true;
         }
-        if self.wood_pilot {
-            if self.captures.is_empty() {
-                ui.small(crate::localization::text("Select a circular rim or the cylindrical screw shank to locate the pilot axis."));
-            }
-        } else {
-            ui.small(crate::localization::text("Threaded-hole transfer is not supported. Native Preview refuses known thread references before Apply; create the receiving thread explicitly."));
+        if self.wood_pilot && self.captures.is_empty() {
+            controls::form_instruction(
+                ui,
+                "Select a circular rim or the cylindrical screw shank to locate the pilot axis.",
+            );
+        } else if self.source.is_some() && !self.wood_pilot && self.mode != SourceMode::FaceBoundary
+        {
+            controls::form_instruction(ui, "Choose unthreaded geometry for the cut.");
         }
-        ui.separator();
-        ui.strong(crate::localization::text("Receiving Parts"));
-        ui.colored_label(
-            egui::Color32::LIGHT_YELLOW,
-            "Cuts edit each Part definition. Every copy of that Part receives the same local cuts.",
+        controls::form_section(
+            ui,
+            "Receiving Parts",
+            Some(
+                "Pick a planar face on each receiving Part. Cut direction follows that face's normal unless you reverse it.",
+            ),
         );
+        let mut show_shared_part_effect = true;
         let mut remove = None;
         let mut reorder = None;
         for (index, target) in self.targets.iter_mut().enumerate() {
             let lane = TransferLane::Target { target: target.id };
             ui.push_id(target.id.to_string(), |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(crate::localization::localized_format!("Receiving Part {}", "Aufnehmendes Bauteil {}", index + 1));
-                    if icons::mini_button(ui, Icon::ArrowUp, "Move receiving row up").clicked()
-                        && index > 0
-                    {
-                        reorder = Some((index, index - 1));
-                    }
-                    if icons::mini_button(ui, Icon::ArrowDown, "Move receiving row down").clicked()
-                    {
-                        reorder = Some((index, index + 1));
-                    }
-                    if !self.editing
-                        && icons::mini_button(ui, Icon::Trash, "Remove receiving Part").clicked()
-                    {
-                        remove = Some(index);
-                    }
-                });
                 let choices = self
                     .choices
                     .iter()
@@ -600,7 +587,7 @@ impl Form {
                 if choose(
                     ui,
                     "receiver",
-                    "Occurrence",
+                    &crate::localization::localized_format!("Receiving Part {}", "Aufnehmendes Bauteil {}", index + 1),
                     &mut path,
                     &choices,
                     target.path.as_ref().map(|p|{let component=target.input.as_ref().map_or(p.root,|i|i.body);format!("{} · {}",document.get(component).map_or("Missing Part",|e|e.name.as_str()),path_name(document,p))}),
@@ -622,7 +609,36 @@ impl Form {
                     self.replace_capture = None;
                     changed = true;
                 }
+                ui.horizontal_wrapped(|ui| {
+                    if icons::mini_button(ui, Icon::ArrowUp, "Move receiving row up").clicked()
+                        && index > 0
+                    {
+                        reorder = Some((index, index - 1));
+                    }
+                    if icons::mini_button(ui, Icon::ArrowDown, "Move receiving row down").clicked()
+                    {
+                        reorder = Some((index, index + 1));
+                    }
+                    if !self.editing
+                        && icons::mini_button(ui, Icon::Trash, "Remove receiving Part").clicked()
+                    {
+                        remove = Some(index);
+                    }
+                });
+                if target.input.is_some() && target.face.is_none() {
+                    controls::form_instruction(ui, "Select a receiving planar face.");
+                }
                 if let Some(input) = &target.input {
+                    if show_shared_part_effect {
+                        show_shared_part_effect = false;
+                        ui.colored_label(
+                            egui::Color32::LIGHT_YELLOW,
+                            egui::RichText::new(crate::localization::text(
+                                "Cuts edit each Part definition. Every copy of that Part receives the same local cuts.",
+                            ))
+                            .size(13.),
+                        );
+                    }
                     if let Ok(properties) = materials::resolve(document, input.body) {
                         ui.small(crate::localization::localized_format!("Material: {}", "Material: {}",
                             properties
@@ -646,6 +662,13 @@ impl Form {
                         self.replace_capture = None;
                     }
                 }
+                controls::form_section(
+                    ui,
+                    "Cut settings",
+                    (!self.wood_pilot && self.mode != SourceMode::FaceBoundary).then_some(
+                        "For a circular cut, the final diameter is the source or override diameter plus twice the radial clearance.",
+                    ),
+                );
                 if self.mode != SourceMode::FaceBoundary {
                     let mut override_diameter = target.parameters.diameter.is_some();
                     if !self.wood_pilot && ui
@@ -664,9 +687,6 @@ impl Form {
                             if self.wood_pilot { "Pilot diameter" } else { "Hole diameter" },
                             diameter,
                         );
-                    }
-                    if !self.wood_pilot {
-                        ui.small(crate::localization::text("Final diameter = source or override diameter + 2 × radial clearance."));
                     }
                 }
                 if !self.wood_pilot {
@@ -755,6 +775,18 @@ impl Form {
         if self.editing {
             ui.small(crate::localization::text("Receiving definitions and upstream geometry stay fixed in an applied transfer. Create another transfer to add/remove receiving Parts."));
         }
+        if !self.wood_pilot {
+            controls::form_section(ui, "Naming", None);
+            let label = ui.label(crate::localization::text("Transfer name"));
+            changed |= ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.name)
+                        .id(ui.make_persistent_id("transfer-name"))
+                        .desired_width(ui.available_width()),
+                )
+                .labelled_by(label.id)
+                .changed();
+        }
         changed |= self.fields.changed;
         if changed {
             self.changed();
@@ -770,7 +802,7 @@ fn choose(
     choices: &[&Choice],
     fallback: Option<String>,
 ) -> bool {
-    ui.label(label);
+    let label = ui.label(crate::localization::text(label));
     let mut changed = false;
     let selected = path
         .as_ref()
@@ -796,6 +828,7 @@ fn choose(
             }
         })
         .response
+        .labelled_by(label.id)
         .on_hover_text(help);
     changed
 }

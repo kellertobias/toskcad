@@ -91,6 +91,7 @@ impl<'a> NumericField<'a> {
             let label = self.paint_label(ui);
             let mut edit = egui::TextEdit::singleline(text)
                 .desired_width(width)
+                .min_size(egui::vec2(0., ui.spacing().interact_size.y))
                 .hint_text(crate::localization::text(self.hint));
             if let Some(id) = self.id {
                 edit = edit.id(id);

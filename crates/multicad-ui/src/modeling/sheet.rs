@@ -587,27 +587,26 @@ impl SheetPanel {
         enabled: bool,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
-        controls::inspector_layout(ui);
+        controls::inspector_form(ui, self.label());
         let mut changed = false;
-        ui.strong(crate::localization::text(self.label()));
         if self.flange_edit.is_some() {
-            ui.small(&self.name);
-            ui.small(crate::localization::text(
+            ui.label(&self.name);
+            controls::form_instruction(
+                ui,
                 "Choose an open base edge in the viewport or in the diagram below.",
-            ));
-        } else {
-            ui.small(
-                "A flat sheet-metal Part from sheet stock. The base face is stationary; thickness \
-                 comes from the stock, and the inside radius and K-factor come from the stock \
-                 unless you override them.",
             );
-            ui.label(crate::localization::text("Name"));
-            changed |= ui
-                .add_enabled(
-                    self.existing.is_none(),
-                    egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
-                )
-                .changed();
+        } else {
+            controls::form_section(
+                ui,
+                "Stock and size",
+                Some(
+                    "The base face stays fixed. Set an inside radius or K-factor override only if this part needs different bend values.",
+                ),
+            );
+            controls::form_instruction(
+                ui,
+                "Sheet stock sets thickness, inside radius and K-factor.",
+            );
             let stocks = sheet_stocks(document);
             ui.label(crate::localization::text("Metal sheet stock"));
             let describe = |s: &(EntityId, String, f64, f64, f64)| {
@@ -639,18 +638,27 @@ impl SheetPanel {
             if create {
                 return Some(ModelEvent::CreateStock(ToolStock::Sheet));
             }
-            ui.separator();
             changed |= self.show_base(ui, document);
-            ui.separator();
+            controls::form_section(ui, "Naming", None);
+            let label = ui.label(crate::localization::text("Name"));
+            changed |= ui
+                .add_enabled(
+                    self.existing.is_none(),
+                    egui::TextEdit::singleline(&mut self.name)
+                        .id(ui.make_persistent_id("sheet-part-name"))
+                        .desired_width(ui.available_width()),
+                )
+                .labelled_by(label.id)
+                .changed();
         }
-        ui.strong(crate::localization::text("Flanges"));
+        controls::form_section(
+            ui,
+            "Flanges",
+            Some(
+                "Click a base edge in the diagram or viewport. The viewport shows the bend, leg and direction.",
+            ),
+        );
         if self.rows.is_some() {
-            if self.flange_edit.is_none() {
-                ui.small(
-                    "Click a base edge here or in the viewport to add or select its flange; the \
-                     viewport shows its bend, leg and direction.",
-                );
-            }
             let review = self.review(document);
             if let Some(edge) = self.diagram(ui, review.as_ref()) {
                 changed |= self.pick_edge(edge);

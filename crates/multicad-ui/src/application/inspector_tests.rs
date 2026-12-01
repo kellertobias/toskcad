@@ -78,6 +78,139 @@ fn click(ctx: &egui::Context, app: &mut Application, size: egui::Vec2, label: &s
     }
 }
 #[test]
+fn compact_box_help_preserves_tab_order_and_owns_only_its_escape() {
+    let size = egui::vec2(1024., 600.);
+    let mut app =
+        Application::with_document(Box::new(Storage), Document::new("Inspector help").unwrap())
+            .unwrap();
+    app.set_model_backends(Arc::new(|| Box::new(NativeBackend::new())));
+    app.mode = Mode::Model;
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::theme::configure(&ctx);
+    app.invoke(Command::Modeling(ModelingTool::Box), &[], Channel::Ui)
+        .unwrap();
+    let workbench = app.tab;
+    let before = app.current().session.document().clone();
+    let until = Instant::now() + Duration::from_secs(5);
+    let ready = loop {
+        let out = frame(&ctx, &mut app, size, vec![]);
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        if nodes
+            .iter()
+            .any(|(_, n)| n.label() == Some("Apply") && !n.is_disabled())
+        {
+            break out;
+        }
+        out.drop_without_applying_deltas();
+        assert!(Instant::now() < until, "Box native preview");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    let nodes = ready
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .clone();
+    ready.drop_without_applying_deltas();
+    let (help_id, help) = nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some("Dimensions help"))
+        .unwrap();
+    let help_id = *help_id;
+    let message = help.description().unwrap().to_owned();
+    let bounds = help.bounds().unwrap();
+    let point = egui::pos2(
+        ((bounds.x0 + bounds.x1) * 0.5) as f32,
+        ((bounds.y0 + bounds.y1) * 0.5) as f32,
+    );
+    let width = nodes
+        .iter()
+        .find(|(_, n)| {
+            n.labelled_by().iter().any(|label| {
+                nodes
+                    .iter()
+                    .any(|(id, n)| id == label && n.label().or(n.value()) == Some("Width along U"))
+            })
+        })
+        .unwrap()
+        .0;
+
+    let key = |key, modifiers| {
+        [true, false]
+            .map(|pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            })
+            .to_vec()
+    };
+    let step = |app: &mut Application, events| {
+        let out = frame(&ctx, app, size, events);
+        let focus = out.platform_output.accesskit_update.as_ref().unwrap().focus;
+        let shown = out.shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == message),
+        );
+        out.drop_without_applying_deltas();
+        (focus, shown)
+    };
+    let settle = |app: &mut Application| {
+        step(app, vec![]);
+        step(app, vec![])
+    };
+    let no_modifiers = egui::Modifiers::NONE;
+    let hover = || vec![egui::Event::PointerMoved(point)];
+    let escape = || key(egui::Key::Escape, no_modifiers);
+    let tab = |modifiers| key(egui::Key::Tab, modifiers);
+
+    step(&mut app, hover());
+    assert!(settle(&mut app).1);
+    assert!(!step(&mut app, escape()).1);
+    assert!(app.current().sketch.model_active());
+
+    step(
+        &mut app,
+        vec![
+            egui::Event::PointerGone,
+            egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_node: width,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                data: None,
+            }),
+        ],
+    );
+    step(&mut app, tab(egui::Modifiers::SHIFT));
+    assert_eq!(settle(&mut app), (help_id, true));
+    assert_eq!(app.tab, workbench);
+    assert!(step(&mut app, key(egui::Key::Enter, no_modifiers)).1);
+    assert_eq!(app.current().session.document(), &before);
+
+    step(&mut app, tab(no_modifiers));
+    assert_eq!(settle(&mut app), (width, false));
+    assert_eq!(app.tab, workbench);
+    step(&mut app, tab(egui::Modifiers::SHIFT));
+    assert_eq!(settle(&mut app), (help_id, true));
+    assert!(!step(&mut app, escape()).1);
+    assert!(app.current().sketch.model_active());
+
+    step(&mut app, hover());
+    assert!(settle(&mut app).1);
+    step(
+        &mut app,
+        [egui::Event::PointerMoved(egui::pos2(550., 360.))]
+            .into_iter()
+            .chain(escape())
+            .collect(),
+    );
+    assert!(!app.current().sketch.model_active());
+    assert_eq!(app.current().session.document(), &before);
+}
+
+#[test]
 fn model_enter_and_escape_respect_text_and_open_dropdowns() {
     let size = egui::vec2(1360., 860.);
     let mut app = Application::with_document(

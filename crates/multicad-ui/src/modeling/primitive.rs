@@ -429,55 +429,15 @@ impl PrimitivePanel {
         enabled: bool,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
-        controls::inspector_layout(ui);
-        ui.strong(crate::localization::text(self.label()));
-        ui.small(if self.editing {"Edit this existing producer and rebuild its downstream features. Click a corner to enter dimensions."}else{"Click a corner to enter dimensions or drag it to resize. Use the origin gizmo to move and rotate."});
-        ui.small(snap_hint(self.snap));
-        ui.label(crate::localization::text("Body name"));
-        let mut changed = ui
-            .add_enabled(
-                !self.editing,
-                egui::TextEdit::singleline(&mut self.name)
-                    .id(ui.make_persistent_id("primitive-name"))
-                    .desired_width(ui.available_width()),
-            )
-            .on_hover_text(crate::localization::text(
-                "Editable body name; intentional duplicate names are allowed",
-            ))
-            .changed();
-        ui.separator();
-        ui.label(crate::localization::text("Orientation plane"));
-        let current = self.plane();
-        controls::inspector_combo(ui,"primitive-plane").selected_text(current.map_or("Custom orientation", Datum::label)).show_ui(ui,|ui| {
-            for plane in Datum::ALL {
-                if ui.selectable_label(current == Some(plane), plane.label()).clicked() {
-                    if current != Some(plane) {
-                        self.set_plane(plane);
-                        changed = true;
-                    }
-                    ui.close();
-                }
-            }
-        }).response.on_hover_text(crate::localization::text("Choose a datum orientation or rotate freely in the viewport. The origin stays in world XYZ."));
-        ui.small(match self.plane() {
-            Some(Datum::Xy) => "U = +X · V = +Y · height = +Z",
-            Some(Datum::Xz) => "U = +X · V = +Z · height = −Y",
-            Some(Datum::Yz) => "U = +Y · V = +Z · height = +X",
-            None => "Width, depth and height follow the rotated primitive axes.",
-        });
-        for (field, label) in self
-            .origin
-            .iter_mut()
-            .zip(["Origin X", "Origin Y", "Origin Z"])
-        {
-            changed |= field.show_named(
-                ui,
-                label,
-                label,
-                "World coordinates of the primitive origin. Formulas can reference $parameters.",
-            );
-        }
-        ui.separator();
+        controls::inspector_form(ui, self.label());
+        controls::form_section(
+            ui,
+            "Dimensions",
+            Some(
+                "Click a corner to enter dimensions, or drag it to resize. In a field, enter a value or a formula such as =$width.",
+            ),
+        );
+        let mut changed = false;
         if self.kind == ModelingTool::Box {
             for (field, label) in
                 self.size
@@ -506,6 +466,60 @@ impl PrimitivePanel {
                     "Positive height from the cylinder base center",
                 );
             }
+        }
+        ui.add_space(5.);
+        let label = ui.label(crate::localization::text("Body name"));
+        changed |= ui
+            .add_enabled(
+                !self.editing,
+                egui::TextEdit::singleline(&mut self.name)
+                    .id(ui.make_persistent_id("primitive-name"))
+                    .desired_width(ui.available_width()),
+            )
+            .labelled_by(label.id)
+            .on_hover_text(crate::localization::text(
+                "Editable body name; intentional duplicate names are allowed",
+            ))
+            .changed();
+        let placement_help = format!(
+            "{} {}",
+            crate::localization::text("Use the origin gizmo to move or rotate the body."),
+            snap_hint(self.snap),
+        );
+        controls::form_section(ui, "Placement", Some(&placement_help));
+        ui.label(crate::localization::text("Orientation plane"));
+        let current = self.plane();
+        controls::inspector_combo(ui,"primitive-plane").selected_text(current.map_or("Custom orientation", Datum::label)).show_ui(ui,|ui| {
+            for plane in Datum::ALL {
+                if ui.selectable_label(current == Some(plane), plane.label()).clicked() {
+                    if current != Some(plane) {
+                        self.set_plane(plane);
+                        changed = true;
+                    }
+                    ui.close();
+                }
+            }
+        }).response.on_hover_text(crate::localization::text("Choose a datum orientation or rotate freely in the viewport. The origin stays in world XYZ."));
+        controls::form_instruction(
+            ui,
+            match self.plane() {
+                Some(Datum::Xy) => "U = +X · V = +Y · height = +Z",
+                Some(Datum::Xz) => "U = +X · V = +Z · height = −Y",
+                Some(Datum::Yz) => "U = +Y · V = +Z · height = +X",
+                None => "Width, depth and height follow the rotated primitive axes.",
+            },
+        );
+        for (field, label) in self
+            .origin
+            .iter_mut()
+            .zip(["Origin X", "Origin Y", "Origin Z"])
+        {
+            changed |= field.show_named(
+                ui,
+                label,
+                label,
+                "World coordinates of the primitive origin. Formulas can reference $parameters.",
+            );
         }
         ui.separator();
         form::preview_status(ui, self.stamp, preview);
@@ -571,11 +585,15 @@ impl PrimitivePanel {
 /// Inspector note naming the active drag spacing (CAD-402).
 pub(super) fn snap_hint(snap: super::drag_snap::DragSnap) -> String {
     match snap.grid_mm() {
-        Some(step) => format!(
+        Some(step) => crate::localization::localized_format!(
             "Drags snap to the {} grid shown in the viewport; hold Shift for free sizes. Typed values are kept exactly.",
+            "Beim Ziehen gilt das {}-Raster im Ansichtsfenster. Halte die Umschalttaste für freie Maße. Eingegebene Werte bleiben exakt.",
             crate::preferences::format_mm(step)
         ),
-        None => "Drags move in 0.001 mm steps. Typed values are kept exactly.".into(),
+        None => crate::localization::text(
+            "Drags move in 0.001 mm steps. Typed values are kept exactly.",
+        )
+        .into(),
     }
 }
 

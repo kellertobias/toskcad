@@ -696,12 +696,14 @@ impl TransferController {
         let Some(form) = &mut self.form else {
             return Ok(None);
         };
-        crate::controls::inspector_layout(ui);
-        ui.heading(if form.wood_pilot {
-            form::WOOD_PILOT_TRANSFER_NAME
-        } else {
-            "Transfer features"
-        });
+        crate::controls::inspector_form(
+            ui,
+            if form.wood_pilot {
+                form::WOOD_PILOT_TRANSFER_NAME
+            } else {
+                "Transfer features"
+            },
+        );
         if form.choices.is_empty() {
             ui.small(crate::localization::text("Waiting for current native Part occurrences. Source and receiving references stay editable in this form."));
         }

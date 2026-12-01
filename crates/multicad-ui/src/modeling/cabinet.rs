@@ -630,32 +630,30 @@ impl CabinetPanel {
         enabled: bool,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
-        controls::inspector_layout(ui);
         let mut changed = false;
-        ui.strong(crate::localization::text(self.label()));
-        ui.small(match (self.kind, self.existing.is_some()) {
-            (Kind::Carcass, false) => "Sides, top, bottom, back and shelves from an outside envelope. Each panel is a named Part you can select.",
-            (Kind::Carcass, true) => "Edit the carcass. Panels whose role remains keep their Parts; shelves and backs are added or removed.",
-            (Kind::Panel, _) => "A rectangular panel from panel stock. Drag the blue corners or click one to type Length and Width in the viewport. Thickness comes from the stock; edge banding strips and oversize change the core cut size.",
-        });
-        if self.kind == Kind::Carcass {
-            // What an edit keeps, adds or removes comes first, before the
-            // choices that change it.
-            self.show_role_changes(ui, document, enabled);
-        }
-        ui.label(crate::localization::text("Name"));
-        let typed = ui
-            .add_enabled(
-                self.existing.is_none(),
-                egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
-            )
-            .changed();
-        self.name_generated &= !typed;
-        changed |= typed;
-        if self.name_generated {
-            ui.small(crate::localization::text(
-                "Named from the panel stock; type to choose your own name.",
-            ));
+        match self.kind {
+            Kind::Panel => {
+                controls::inspector_form(ui, self.label());
+                controls::form_section(
+                    ui,
+                    "Stock and size",
+                    Some(
+                        "Drag a blue corner in the viewport to resize. Click a corner to type length and width.",
+                    ),
+                );
+                controls::form_instruction(ui, "Panel stock sets the thickness.");
+            }
+            Kind::Carcass => {
+                controls::inspector_layout(ui);
+                ui.strong(crate::localization::text(self.label()));
+                ui.small(if self.existing.is_some() {
+                    "Edit the carcass. Panels whose role remains keep their Parts; shelves and backs are added or removed."
+                } else {
+                    "Sides, top, bottom, back and shelves from an outside envelope. Each panel is a named Part you can select."
+                });
+                self.show_role_changes(ui, document, enabled);
+                changed |= self.show_name(ui);
+            }
         }
         let stocks = panel_stocks(document);
         ui.label(crate::localization::text(match self.kind {
@@ -676,9 +674,11 @@ impl CabinetPanel {
             self.stock_changed(document);
         }
         changed |= selected;
-        ui.separator();
         match self.kind {
-            Kind::Carcass => changed |= self.show_carcass(ui, document, &stocks),
+            Kind::Carcass => {
+                ui.separator();
+                changed |= self.show_carcass(ui, document, &stocks);
+            }
             Kind::Panel => changed |= self.show_panel(ui, document),
         }
         ui.separator();
@@ -1243,8 +1243,32 @@ impl CabinetPanel {
             }
         }
     }
+    fn show_name(&mut self, ui: &mut egui::Ui) -> bool {
+        let label = ui.label(crate::localization::text("Name"));
+        let typed = ui
+            .add_enabled(
+                self.existing.is_none(),
+                egui::TextEdit::singleline(&mut self.name)
+                    .id(ui.make_persistent_id("wood-part-name"))
+                    .desired_width(ui.available_width()),
+            )
+            .labelled_by(label.id)
+            .changed();
+        self.name_generated &= !typed;
+        if self.name_generated {
+            ui.small(crate::localization::text(
+                "Named from the panel stock; type to choose your own name.",
+            ));
+        }
+        typed
+    }
     fn show_panel(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
-        let mut changed = false;
+        let mut changed = self.show_panel_size(ui);
+        if self.existing.is_none() {
+            ui.add_space(5.);
+            changed |= self.show_name(ui);
+        }
+        controls::form_section(ui, "Placement", None);
         if self.placement.is_some() {
             // An existing panel: plane and origin are shown as where the
             // Part is now, with a face direction and a turn (CAD-430).
@@ -1260,7 +1284,6 @@ impl CabinetPanel {
             let fields = self.placement.as_mut().expect("checked");
             fields.follow(origin, plane);
             changed |= fields.show(ui);
-            changed |= self.show_panel_size(ui);
             self.show_point_placement(ui);
             return changed | self.show_panel_details(ui);
         }
@@ -1282,7 +1305,6 @@ impl CabinetPanel {
                         .changed();
                 }
             });
-        changed |= self.show_panel_size(ui);
         changed |= self.show_origin(ui, "World position of the panel's minimum corner");
         self.show_point_placement(ui);
         changed | self.show_panel_details(ui)
@@ -1302,6 +1324,13 @@ impl CabinetPanel {
     }
     fn show_panel_details(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
+        controls::form_section(
+            ui,
+            "Grain and edge treatment",
+            Some(
+                "Grain is saved on this panel. Edge banding adds strips and reduces the core cut size; oversize adds material for trimming.",
+            ),
+        );
         ui.label(crate::localization::text("Grain direction (this panel)"));
         ui.horizontal_wrapped(|ui| {
             for (axis, label, help) in [
@@ -1327,17 +1356,14 @@ impl CabinetPanel {
                     .changed();
             }
         });
-        ui.small(crate::localization::text(
-            "Saved on this panel; panels sharing a stock keep their own grain.",
-        ));
         changed |= panel_face_diagram(ui, &mut self.edges, self.banded, self.grain);
-        ui.separator();
-        changed |= ui
-            .checkbox(&mut self.banded, EDGE_BANDING)
-            .on_hover_text(EDGE_BANDING_HELP)
-            .changed();
-        ui.small(EDGE_BANDING_HELP);
+        changed |= ui.checkbox(&mut self.banded, EDGE_BANDING).changed();
         if self.banded {
+            controls::form_instruction(
+                ui,
+                "The finished size includes the strips. The core is cut smaller.",
+            );
+
             ui.label(crate::localization::text("Banded edges"));
             ui.horizontal_wrapped(|ui| {
                 for (i, (label, help)) in BAND_EDGES.into_iter().enumerate() {
@@ -1643,7 +1669,10 @@ pub(in crate::modeling) mod tests {
             .collect();
         output.drop_without_applying_deltas();
         let has = |t: &str| texts.iter().any(|(text, ..)| text == t);
-        assert!(has(EDGE_BANDING) && has(EDGE_BANDING_HELP));
+        assert!(
+            has(EDGE_BANDING)
+                && has("The finished size includes the strips. The core is cut smaller.")
+        );
         assert!(
             !texts
                 .iter()

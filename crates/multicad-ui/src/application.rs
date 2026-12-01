@@ -2704,6 +2704,9 @@ impl Application {
             || self.close_project_confirm.is_some()
             || self.parameter_leave.is_some();
         let shell_interaction = shell_interaction || self.current().exchange.drawing_pdf_open();
+        if !shell_interaction {
+            crate::controls::dismiss_inspector_help(ctx);
+        }
         // egui clears keyboard focus for Escape before this application pass.
         // Remember text ownership so that same key cannot also cancel a tool.
         if (shell_interaction
@@ -2819,6 +2822,7 @@ impl Application {
             && !self.text_input_was_focused
             && self.current().sketch.model_active()
             && !self.current().sketch.operation_handles_enter()
+            && !crate::controls::inspector_help_focused(ctx)
             && ctx.input_mut(|input| {
                 if !input.focused
                     || input.pointer.any_pressed()
@@ -2887,6 +2891,12 @@ impl Application {
                         self.current_mut()
                             .sketch
                             .focus_model_outline_inline(action == ShortcutAction::NextWorkspace);
+                        continue;
+                    }
+                    if self.mode == Mode::Model
+                        && self.current().sketch.model_active()
+                        && crate::controls::inspector_form_visible(ctx)
+                    {
                         continue;
                     }
                     // Cycle the ribbon's visible workbenches in their chosen order.
