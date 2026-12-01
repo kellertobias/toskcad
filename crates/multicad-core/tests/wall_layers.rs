@@ -594,6 +594,9 @@ fn layer_placement_and_material_authority_survive_source_history_and_file_roundt
         model::prepare_wall_change(&session, 1, actor(), &[], &WallChange::Create(&request))
             .unwrap();
     session.commit(preview.prepared).unwrap();
+    let ground = model::levels(session.document()).next().unwrap();
+    assert_eq!(ground.name, model::GROUND_FLOOR_NAME);
+    request.wall.level = Some(ground.id);
     assert_eq!(
         model::read_wall(session.document(), request.feature).unwrap(),
         request.wall
@@ -663,6 +666,7 @@ fn layer_placement_and_material_authority_survive_source_history_and_file_roundt
     );
     session.undo(2, actor()).unwrap();
     assert!(model::walls(session.document()).next().is_none());
+    assert!(model::levels(session.document()).next().is_none());
     session.redo(3, actor()).unwrap();
     assert_eq!(
         model::read_wall(session.document(), request.feature).unwrap(),
