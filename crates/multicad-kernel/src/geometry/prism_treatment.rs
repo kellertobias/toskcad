@@ -10,7 +10,9 @@
 //! A selection may cover part of a tangent chain of cap edges: the blend
 //! then ends in a flat face where the selection ends. Profiles may have
 //! holes made of lines and arcs, and any ring may be a full circle such as
-//! a round hole (CAD-458).
+//! a round hole (CAD-458). Besides normal sweeps and boxes, an exact
+//! polygon prism with round holes (a sketched plate extruded from straight
+//! edges and circles) has a prism view.
 mod blend;
 mod profile;
 
@@ -288,13 +290,20 @@ impl Solid {
                 sweep,
             }]);
         }
-        let Some(cells) = self.orthogonal_cells()? else {
-            return Ok(vec![]);
+        let polygon = self.polygon_view(topology);
+        let cells = match self.orthogonal_cells() {
+            Ok(cells) => cells,
+            Err(_) if polygon.is_some() => None,
+            Err(cause) => return Err(cause),
         };
-        let [stock] = cells.as_slice() else {
-            return Ok(vec![]);
+        let stock = match cells.as_deref() {
+            Some([stock]) => Some(stock),
+            _ => None,
         };
-        Ok([2, 0, 1]
+        let Some(stock) = stock else {
+            return Ok(polygon.into_iter().collect());
+        };
+        let mut views: Vec<Prism> = [2, 0, 1]
             .into_iter()
             .map(|along| {
                 let [i, j] = [(along + 1) % 3, (along + 2) % 3];
@@ -356,7 +365,73 @@ impl Solid {
                     sweep: None,
                 }
             })
-            .collect())
+            .collect();
+        // A box view keeps precedence over the polygon view of the same
+        // body when both treat a selection alike.
+        views.extend(polygon);
+        Ok(views)
+    }
+
+    /// The prism view of an exact polygon prism, whose straight rings and
+    /// whole circular holes are extruded along its frame normal, such as a
+    /// sketched plate with round holes. Its faces are numbered like a normal
+    /// sweep's: the caps, then a side for each ring edge in order and for
+    /// each circular hole.
+    fn polygon_view(&self, topology: &TopologySnapshot) -> Option<Prism> {
+        let placed = self.polygon_prism()?;
+        if !placed.pockets.is_empty() || placed.bore_treatments.is_some() {
+            return None;
+        }
+        let point = |p: [multicad_rust_kernel::Rational; 2]| p.map(|x| x.as_f64());
+        let mut rings: Vec<Vec<Seg>> = placed
+            .prism
+            .rings()
+            .iter()
+            .map(|ring| {
+                (0..ring.len())
+                    .map(|i| Seg::Line {
+                        a: point(ring[i]),
+                        b: point(ring[(i + 1) % ring.len()]),
+                    })
+                    .collect()
+            })
+            .collect();
+        // The outer ring runs counterclockwise and holes clockwise.
+        for (index, ring) in rings.iter().enumerate() {
+            let twice: f64 = ring
+                .iter()
+                .map(|seg| profile::cross(seg.start(), seg.end()))
+                .sum();
+            if (twice > 0.) != (index == 0) {
+                return None;
+            }
+        }
+        rings.extend(placed.prism.circular_holes().iter().map(|circle| {
+            let (c, r) = (point(circle.center()), circle.radius().as_f64());
+            let start = [c[0] + r, c[1]];
+            vec![Seg::Arc {
+                c,
+                r,
+                a: start,
+                b: start,
+                cw: true,
+            }]
+        }));
+        let ring = rings.concat();
+        let height = placed.prism.height().as_f64();
+        let reverse = placed.reverse_sweep;
+        let ordinals = if reverse { [1, 0] } else { [0, 1] };
+        Some(Prism {
+            frame: placed.frame,
+            side_names: (0..ring.len())
+                .map(|i| source_name(face(topology, 2 + i as u32)))
+                .collect(),
+            rings,
+            ring,
+            span: if reverse { [-height, 0.] } else { [0., height] },
+            cap_names: ordinals.map(|ordinal| source_name(face(topology, ordinal))),
+            sweep: None,
+        })
     }
 
     /// Fillet or chamfer any selection of edges of a plain prism. `None`

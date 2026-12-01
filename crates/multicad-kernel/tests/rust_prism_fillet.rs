@@ -981,3 +981,66 @@ fn a_profile_with_a_round_hole_fillets_its_cap_edge() {
         oracle(&outer, 10., 2., Kind::Fillet, &mask, &[false; 4]) - PI * 16. * 10.,
     );
 }
+
+/// The holed plate as the exact polygon prism that the Extrude command
+/// builds from straight sketch edges and whole circles, swept up from
+/// z = 0 or down from it.
+fn polygon_plate(reverse: bool) -> (Solid, EntityId) {
+    use multicad_kernel::rust_kernel::{Circle, polygon::PolygonPrism};
+    let exact = |n| Rational::new(n, 1).unwrap();
+    let prism = PolygonPrism::with_circular_holes(
+        vec![
+            [[0, 0], [40, 0], [40, 20], [0, 20]]
+                .map(|p| p.map(exact))
+                .to_vec(),
+        ],
+        vec![
+            Circle::new([exact(10), exact(10)], exact(4)).unwrap(),
+            Circle::new([exact(30), exact(10)], exact(3)).unwrap(),
+        ],
+        exact(10),
+    )
+    .unwrap();
+    let id = EntityId::new();
+    let origins: Vec<_> = (0..6)
+        .map(|i| Origin {
+            source: id,
+            role: format!("edge/{i}"),
+        })
+        .collect();
+    let solid = Solid::from_polygon_prism_sweep(
+        prism,
+        PlaneFrame::default(),
+        reverse,
+        id,
+        &origins,
+        &[false; 6],
+        Default::default(),
+    )
+    .unwrap();
+    (solid, id)
+}
+
+#[test]
+fn polygon_prism_with_round_holes_treats_caps_rims_and_sides() {
+    let outer = rectangle(40., 20.);
+    let none = [false; 4];
+    for reverse in [false, true] {
+        let (solid, owner) = polygon_plate(reverse);
+        let top = if reverse { 0. } else { 10. };
+        let picks: Vec<_> = (0..4).map(|i| Pick::Cap(top, i)).collect();
+        for (kind, treatment) in [(Kind::Fillet, fillet(1.5)), (Kind::Chamfer, chamfer(1.5))] {
+            let result = treat_with_rims(&solid, owner, &outer, &picks, &[(0, top)], treatment)
+                .unwrap_or_else(|e| panic!("reverse {reverse}: {e}"));
+            let holes = hole_volume(4., 10., 1.5, kind, 1) + hole_volume(3., 10., 1.5, kind, 0);
+            check_exact(
+                &result,
+                oracle(&outer, 10., 1.5, kind, &[true; 4], &none) - holes,
+            );
+        }
+        let sides: Vec<_> = (0..4).map(Pick::Side).collect();
+        let result = treat(&solid, owner, &outer, &sides, fillet(3.)).unwrap();
+        let holes: f64 = HOLES.iter().map(|&(_, r)| PI * r * r * 10.).sum();
+        check_exact(&result, (800. - 4. * (1. - PI / 4.) * 9.) * 10. - holes);
+    }
+}
