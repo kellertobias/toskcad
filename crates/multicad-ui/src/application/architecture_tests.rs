@@ -756,6 +756,64 @@ fn library_browser_highlight_does_not_revive_a_cancelled_equipment_preset() {
     assert_eq!(app.current().session.revision(), 0);
 }
 #[test]
+fn the_wall_start_uses_coordinate_entry_before_model_shortcuts() {
+    let mut app = app();
+    *app.current_mut() = Project::new(Document::new("Wall keyboard start").unwrap()).unwrap();
+    app.set_model_backends(std::sync::Arc::new(|| {
+        Box::new(crate::modeling::native_fixture::NativeBackend::new())
+    }));
+    app.tab = app
+        .registry
+        .workspace(Mode::Model)
+        .tabs
+        .iter()
+        .position(|tab| tab.title == "Architecture")
+        .unwrap();
+    app.current_mut()
+        .sketch
+        .restore_architecture_view(crate::architecture_view::Recall {
+            plan: true,
+            level: None,
+        });
+    let ctx = context(1.);
+    let size = egui::vec2(1400., 2400.);
+    paint(&mut app, &ctx, size, vec![]).drop_without_applying_deltas();
+    app.invoke(Command::Modeling(ModelingTool::Wall), &[], Channel::Ui)
+        .unwrap();
+    paint(
+        &mut app,
+        &ctx,
+        size,
+        vec![
+            egui::Event::Text("100;200".into()),
+            egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    )
+    .drop_without_applying_deltas();
+    let out = paint(&mut app, &ctx, size, vec![]);
+    assert!(app.current().sketch.model_active());
+    assert!(control_bounds(&out, "Finish").is_some());
+    let coordinates: Vec<_> = out
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.galley.text()),
+            _ => None,
+        })
+        .collect();
+    assert!(coordinates.contains(&"100.000 mm"), "{coordinates:?}");
+    assert!(coordinates.contains(&"200.000 mm"), "{coordinates:?}");
+    out.drop_without_applying_deltas();
+    assert_eq!(app.current().session.revision(), 0);
+}
+
+#[test]
 fn enter_and_escape_finish_or_cancel_the_wall_path_before_they_apply_or_discard_the_form() {
     let source = Document::new("Wall path keys").unwrap();
     let mut app = app();

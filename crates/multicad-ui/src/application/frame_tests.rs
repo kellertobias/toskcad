@@ -152,6 +152,22 @@ fn a_typed_rectangle_applies_one_transaction_with_exact_mitred_members() {
 }
 
 #[test]
+fn a_coordinate_pair_starts_a_frame_chain_on_its_drawing_plane() {
+    let mut h = Harness::new(document());
+    let revision = h.revision();
+    open_tool(&mut h);
+    h.click_label("Draw in viewport");
+    h.frame(vec![egui::Event::Text("100;200".into())]);
+    h.key(egui::Key::Enter);
+    assert!(h.texts().iter().any(|text| text == "0 members · 1 nodes"));
+
+    let viewport = h.app.current().sketch.viewport_rect.expect("viewport");
+    h.click_at(viewport.center() + egui::vec2(120., 60.));
+    assert!(h.texts().iter().any(|text| text == "1 members · 2 nodes"));
+    assert_eq!(h.revision(), revision);
+}
+
+#[test]
 fn clicks_draw_and_close_a_chain_backspace_and_esc_edit_it_and_discard_keeps_the_source() {
     let mut h = Harness::new(document());
     let source = h.app.current().session.document().clone();

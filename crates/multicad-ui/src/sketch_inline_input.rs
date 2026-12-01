@@ -1,9 +1,9 @@
 //! Creation-time numeric input beside the geometry being drawn (CAD-384).
 //!
-//! While Line, Polyline, Rectangle or Circle is active, editable fields float
-//! in the viewport: the next point's X/Y in sketch coordinates before the
-//! first click, then the size (rectangle width and height, circle diameter,
-//! line length) beside the preview. Entered values fix those quantities while
+//! Editable position fields float in the viewport before the first pick.
+//! Enter X and Y individually or type X;Y to place the first point without
+//! a pointer position. Line, Polyline, Rectangle and Circle then show size
+//! fields beside the preview. Entered values fix those quantities while
 //! the pointer still places the rest, and the same preview is committed by a
 //! click or Enter. Typing a number, or Tab, enters the fields; unfocused fields
 //! never intercept the pointer. Sizes become ordinary driving dimensions in the same single
@@ -42,9 +42,7 @@ impl Field {
 /// The fields offered for a tool at its current drawing stage.
 pub(crate) fn fields(tool: DrawTool, started: bool) -> &'static [Field] {
     match (tool, started) {
-        (DrawTool::Line | DrawTool::Polyline | DrawTool::Rectangle | DrawTool::Circle, false) => {
-            &[Field::X, Field::Y]
-        }
+        (tool, false) if !tool.corner() => &[Field::X, Field::Y],
         (DrawTool::Rectangle, true) => &[Field::Width, Field::Height],
         (DrawTool::Circle, true) => &[Field::Diameter],
         (DrawTool::Line | DrawTool::Polyline, true) => &[Field::Length],
@@ -244,10 +242,44 @@ fn field_id(index: usize) -> egui::Id {
 }
 
 impl SketchEditor {
+    pub(crate) fn waiting_for_draw_point(&self) -> bool {
+        self.editing
+            && self.tool.is_some_and(|tool| {
+                !tool.corner() && (tool != DrawTool::Text || self.text_tool.editing.is_none())
+            })
+            && self.first.is_none()
+            && self.spline_poles.is_empty()
+    }
+
     pub(super) fn inline_stage(&self) -> Option<(DrawTool, bool)> {
         let tool = self.tool.filter(|_| self.editing)?;
-        let started = self.first.is_some();
+        let started = !self.waiting_for_draw_point();
         (!fields(tool, started).is_empty()).then_some((tool, started))
+    }
+
+    pub(super) fn first_pair(&mut self, session: &Session) -> Option<Result<[f64; 2], String>> {
+        let (_, false) = self.inline.stage? else {
+            return None;
+        };
+        let text = &self.inline.texts[0];
+        if !text.contains(';') {
+            return None;
+        }
+        let result = crate::point_entry::parse_pair(text, |text| {
+            parse(session, Field::X, text)?
+                .map(|(value, _)| value)
+                .ok_or_else(|| "Enter both coordinates as X;Y".into())
+        });
+        self.inline.errors.fill(None);
+        self.inline.errors[0] = result.as_ref().err().cloned();
+        Some(result)
+    }
+
+    pub(super) fn discard_first_pair(&mut self) {
+        if matches!(self.inline.stage, Some((_, false))) && self.inline.texts[0].contains(';') {
+            self.inline.texts[0].clear();
+            self.inline.errors[0] = None;
+        }
     }
     /// Starts a frame: a new tool or drawing stage starts with empty fields.
     pub(super) fn sync_inline_input(&mut self) {
@@ -270,6 +302,15 @@ impl SketchEditor {
         let Some((tool, started)) = self.inline.stage else {
             return vec![];
         };
+        if let Some(pair) = self.first_pair(session) {
+            return match pair {
+                Ok(pair) => pair
+                    .into_iter()
+                    .map(|value| Some((value, multicad_core::model::length(value))))
+                    .collect(),
+                Err(_) => vec![None; 2],
+            };
+        }
         let mut values = vec![];
         for (i, field) in fields(tool, started).iter().enumerate() {
             match parse(session, *field, &self.inline.texts[i]) {
@@ -438,33 +479,13 @@ impl SketchEditor {
         // Typing a number while drawing starts entry in the first field, so
         // the fields never need a pointer click (Fusion-style).
         if focused.is_none() && !ctx.text_edit_focused() && self.inline.focus_request.is_none() {
-            let typed = ctx.input_mut(|input| {
-                let mut typed = String::new();
-                input.events.retain(|event| match event {
-                    egui::Event::Text(text)
-                        if typed.is_empty()
-                            && text
-                                .chars()
-                                .next()
-                                .is_some_and(|c| c.is_ascii_digit() || "-.=".contains(c)) =>
-                    {
-                        typed.push_str(text);
-                        false
-                    }
-                    egui::Event::Text(text) if !typed.is_empty() => {
-                        typed.push_str(text);
-                        false
-                    }
-                    _ => true,
-                });
-                typed
-            });
+            let typed = crate::point_entry::take_start_text(&ctx);
             if !typed.is_empty() {
                 self.inline.texts[0] = typed;
                 self.inline.focus_request = Some(0);
             }
         }
-        if let Some(i) = focused {
+        if let Some(i) = focused.or(self.inline.focus_request) {
             let (back, tab, enter) = ctx.input_mut(|input| {
                 (
                     input.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab),
@@ -490,9 +511,13 @@ impl SketchEditor {
         let current = measured(tool, self.first, point);
         let anchors: Vec<Pos2> = match (self.first, tool) {
             (None, _) => {
-                // Position fields follow the pointer; until it has been over
-                // the canvas there is no place for them.
-                let Some(at) = self.inline.last_pointer else {
+                // Position fields follow the pointer or open in the canvas
+                // when entry starts before the first hover.
+                let at = if let Some(at) = self.inline.last_pointer {
+                    at
+                } else if focused.is_some() || self.inline.focus_request.is_some() {
+                    rect.left_top() + Vec2::new(0., 8.)
+                } else {
                     self.inline_fields_ui_hidden();
                     return;
                 };
@@ -562,6 +587,8 @@ impl SketchEditor {
                             had_focus |= response.has_focus() || request;
                             let tip = if field.size() {
                                 "Fix this size; the pointer still places the rest. Numbers are millimeters; =$name expressions bind parameters."
+                            } else if *field == Field::X {
+                                "Enter X;Y to place the first point, or enter X and Tab to Y. Coordinates are in sketch millimeters."
                             } else {
                                 "Fix this sketch coordinate in millimeters; Enter places the point."
                             };

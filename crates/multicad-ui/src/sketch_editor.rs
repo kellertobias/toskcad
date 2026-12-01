@@ -5832,7 +5832,23 @@ impl SketchEditor {
         self.sync_inline_input();
         // Enter in an inline field commits the last shown placement, as if the
         // pointer clicked where it last was (CAD-384).
-        let inline_commit = std::mem::take(&mut self.inline.commit_requested);
+        let mut inline_commit = std::mem::take(&mut self.inline.commit_requested);
+        let typed_first = if inline_commit {
+            match self.first_pair(session) {
+                Some(Ok(point)) => Some(point),
+                Some(Err(error)) => {
+                    self.message = error;
+                    inline_commit = false;
+                    None
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
+        if response.clicked() && typed_first.is_none() {
+            self.discard_first_pair();
+        }
         let hovered = response.hover_pos();
         if let Some(pointer) = hovered {
             self.inline.last_pointer = Some(pointer);
@@ -5853,13 +5869,20 @@ impl SketchEditor {
             && !self.moving
             && let (Some(id), Some(tool)) = (self.selected, self.tool)
             && let Ok((_, frame, _)) = self.read_sketch(session.document(), id, session.revision())
-            && let Some(pointer) = hovered.or(self.inline.last_pointer.filter(|_| inline_commit))
-            && let Some(raw) = self.camera.on_plane(pointer, rect, frame)
+            && let Some(pointer) = typed_first
+                .map(|point| project(frame.point(point), &self.camera))
+                .or(hovered)
+                .or(self.inline.last_pointer.filter(|_| inline_commit))
+            && let Some(raw) = typed_first.or_else(|| self.camera.on_plane(pointer, rect, frame))
         {
             use multicad_core::sketch_draw::{DrawInput, DrawRequest, PointInput};
             let clicked = response.clicked() || inline_commit;
             // Geometry targets and assistive lines win over the optional grid.
-            let (mut p, mut anchor) = self.snap_pointer(ui, session, id, frame, rect, pointer, raw);
+            let (mut p, mut anchor) = if typed_first.is_some() {
+                (raw, None)
+            } else {
+                self.snap_pointer(ui, session, id, frame, rect, pointer, raw)
+            };
             let snapped = p;
             // Closing a chain is an explicit vertex target, independent of the
             // optional grid/near-point snapping preference.
@@ -5896,19 +5919,24 @@ impl SketchEditor {
                     p = std::array::from_fn(|i| center[i] + direction[i] * radius / length);
                 }
             }
-            if !inline_input::fields(tool, self.first.is_some()).is_empty() {
-                let entered = self.inline_constrain(session, tool, p);
-                if entered != p {
-                    anchor = None;
-                    p = entered;
+            if self.inline_stage().is_some() {
+                if typed_first.is_none() {
+                    let entered = self.inline_constrain(session, tool, p);
+                    if entered != p {
+                        anchor = None;
+                        p = entered;
+                    }
                 }
                 self.inline.last_point = Some(p);
             }
             self.snap_assist.settle(p);
             // A face-corner target holds only while nothing moved the point.
-            let support = self
-                .support_snap
-                .filter(|_| anchor.is_none() && p == snapped && support_projection::projects(tool));
+            let support = self.support_snap.filter(|_| {
+                typed_first.is_none()
+                    && anchor.is_none()
+                    && p == snapped
+                    && support_projection::projects(tool)
+            });
             // A click on a face corner or edge records it; the gesture's
             // commit captures it with the drawing (CAD-383).
             if clicked
@@ -5941,7 +5969,7 @@ impl SketchEditor {
                         screen: pointer,
                         point: p,
                         anchor,
-                        clicked: response.clicked(),
+                        clicked,
                     },
                 );
             } else if tool == DrawTool::Spline {
@@ -5954,7 +5982,7 @@ impl SketchEditor {
                         screen: pointer,
                         point: p,
                         anchor,
-                        clicked: response.clicked(),
+                        clicked,
                     },
                 );
             } else {

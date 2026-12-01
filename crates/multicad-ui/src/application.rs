@@ -2711,7 +2711,12 @@ impl Application {
                 }
             });
         }
-        let context = self.shortcut_context(ctx);
+        let mut context = self.shortcut_context(ctx);
+        if (self.current().sketch.model_active() || self.current().sketch.waiting_for_draw_point())
+            && crate::point_entry::starts_typing(ctx)
+        {
+            context.text_input = true;
+        }
         // While a wall, fence or slab path is drawn, Enter finishes the path,
         // Escape cancels only the drawing and Backspace removes the last
         // corner; none of them applies or discards the whole form.

@@ -24,6 +24,7 @@ pub mod modeling;
 pub mod navigation;
 mod numeric_field;
 pub mod parameter_editor;
+mod point_entry;
 pub mod preferences;
 pub mod preview_capture;
 mod quit_shortcut;

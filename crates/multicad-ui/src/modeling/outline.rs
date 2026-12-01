@@ -353,6 +353,7 @@ pub(super) struct OutlineEditor {
     /// keeping its corners (walls, CAD-427); otherwise Escape cancels it.
     pub chain_drawing: bool,
     inline: inline::InlineSegment,
+    first_point_entry: crate::point_entry::PlanPointEntry,
     pub(super) message: Option<String>,
 }
 
@@ -398,6 +399,7 @@ impl OutlineEditor {
             inline_entry: false,
             chain_drawing: false,
             inline: Default::default(),
+            first_point_entry: Default::default(),
             message: None,
         })
     }
@@ -876,10 +878,8 @@ impl OutlineEditor {
             ));
             return false;
         }
-        self.corners.push([mm(0.), mm(0.)]);
+        self.corners.push(snapped.point.map(mm));
         self.ids.push(EntityId::new());
-        let last = self.corners.len() - 1;
-        self.set_corner(last, snapped.point);
         self.drawn += 1;
         self.message = None;
         true
@@ -1360,6 +1360,14 @@ impl OutlineEditor {
         };
         let tolerance = (PICK_PX / view.camera.scale.max(1e-6)) as f64;
         let mut changed = false;
+        let ctx = view.painter.ctx();
+        let waiting_for_first = self.drawing() && points.is_empty();
+        let first = if waiting_for_first {
+            self.first_point_entry.show(ctx, view.rect)
+        } else {
+            self.first_point_entry.reset(ctx);
+            None
+        };
         // Inline fields take Tab and Enter first and keep Backspace for text editing.
         let inline_editing = self.inline_keyboard(view.painter.ctx());
         let (escape, enter, backspace) = view.painter.ctx().input(|i| {
@@ -1399,7 +1407,16 @@ impl OutlineEditor {
             .pending_path(&points)
             .filter(|(path, closed)| path.len() >= if *closed { 3 } else { 2 })
             .and_then(|(path, closed)| check(&path, closed).err());
-        if self.take_inline_commit() {
+        if let Some(point) = first {
+            changed |= self.place_drawn(
+                Snapped {
+                    point,
+                    kind: SnapKind::Free,
+                },
+                &points,
+                check,
+            );
+        } else if self.take_inline_commit() {
             changed |= self.commit_typed(document, &points, check);
         } else if view.clicked
             && let Some(r) = raw
@@ -1415,6 +1432,9 @@ impl OutlineEditor {
                 }
                 _ => self.click_checked(r, &points, targets, tolerance, check),
             };
+            if changed && waiting_for_first {
+                self.first_point_entry.reset(ctx);
+            }
         }
         let points = if changed {
             self.positions(document).unwrap_or(points)

@@ -174,6 +174,7 @@ pub struct FramePanel {
     /// Member names of applied members, for labels.
     names: BTreeMap<EntityId, String>,
     drawing: bool,
+    first_point_entry: crate::point_entry::PlanPointEntry,
     /// The next viewport click picks a planar face as the drawing plane.
     picking_face: bool,
     face_label: Option<String>,
@@ -239,6 +240,7 @@ impl FramePanel {
             new_members: BTreeMap::new(),
             names: BTreeMap::new(),
             drawing: false,
+            first_point_entry: Default::default(),
             chain: vec![],
             hover: None,
             moving: None,
@@ -906,6 +908,14 @@ impl FramePanel {
         }
         let parameters = session.parameters();
         let frame = self.active_frame(parameters);
+        let ctx = view.painter.ctx();
+        let waiting_for_first = self.drawing && self.chain.is_empty() && !self.z_lock;
+        let typed_first = if waiting_for_first {
+            self.first_point_entry.show(ctx, view.rect)
+        } else {
+            self.first_point_entry.reset(ctx);
+            None
+        };
         let base = self.plane_frame(parameters);
         let tolerance = (PICK_PX / view.camera.scale.max(1e-6)) as f64;
         let nodes_world = self
@@ -1046,7 +1056,12 @@ impl FramePanel {
                 consumed = true;
             }
         }
-        if view.clicked && inside.is_some() && !consumed {
+        if let Some(point) = typed_first {
+            match self.draw_click(parameters, frame.point(point), None, None) {
+                Ok(placed) => changed |= placed,
+                Err(error) => self.error = Some(error),
+            }
+        } else if view.clicked && inside.is_some() && !consumed {
             if let Some(node) = self.moving.take() {
                 match raw {
                     Some(to) => {
@@ -1088,7 +1103,12 @@ impl FramePanel {
                 match world {
                     None => self.error = Some(NO_PLANE.into()),
                     Some(world) => match self.draw_click(parameters, world, picked, station) {
-                        Ok(c) => changed |= c,
+                        Ok(c) => {
+                            changed |= c;
+                            if c && waiting_for_first {
+                                self.first_point_entry.reset(ctx);
+                            }
+                        }
                         Err(e) => self.error = Some(e),
                     },
                 }

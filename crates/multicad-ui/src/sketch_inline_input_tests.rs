@@ -119,6 +119,47 @@ fn literal(kind: &ConstraintKind) -> f64 {
 }
 
 #[test]
+fn coordinate_pair_starts_a_line_or_rectangle_without_a_pointer() {
+    for tool in [DrawTool::Line, DrawTool::Rectangle] {
+        let mut h = Harness::new(tool, |_| {});
+        let revision = h.session.revision();
+        for text in ["100", ";", "200"] {
+            h.type_text(text);
+        }
+        h.key(egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(h.editor.pending_first(), Some([100., 200.]), "{tool:?}");
+        assert_eq!(h.session.revision(), revision);
+        assert!(h.source().sketch.curves.is_empty());
+
+        h.click([30., 50.]);
+        assert_eq!(h.session.revision(), revision + 1, "{}", h.editor.message);
+        assert!(points(&h.source()).contains(&[100., 200.]));
+    }
+}
+
+#[test]
+fn an_incomplete_coordinate_pair_can_be_corrected_or_replaced_by_a_click() {
+    for correct in [true, false] {
+        let mut h = Harness::new(DrawTool::Line, |_| {});
+        let before = h.source();
+        h.type_text("100;");
+        h.key(egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(h.editor.pending_first(), None);
+        assert_eq!(h.source(), before);
+        assert!(h.editor.message.contains("both coordinates"));
+        if correct {
+            h.type_text("200");
+            h.key(egui::Key::Enter, egui::Modifiers::NONE);
+            assert_eq!(h.editor.pending_first(), Some([100., 200.]));
+        } else {
+            h.click([30., 50.]);
+            let [x, y] = h.editor.pending_first().unwrap();
+            assert!((x - 30.).abs() < 0.001 && (y - 50.).abs() < 0.001);
+        }
+    }
+}
+
+#[test]
 fn rectangle_width_and_height_fields_fix_the_size_and_commit_one_dimensioned_draw() {
     let mut h = Harness::new(DrawTool::Rectangle, |_| {});
     // The first corner is typed in sketch coordinates and placed with Enter.

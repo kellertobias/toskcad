@@ -2500,6 +2500,65 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_first_wall_point_keeps_exact_coordinates_without_snapping() {
+        let session = Session::new(Document::new("Typed wall start").unwrap()).unwrap();
+        let mut panel = WallPanel::new(session.document(), "Wall".into()).unwrap();
+        panel.sync_source(&session);
+        panel.start_new_path();
+        let ctx = egui::Context::default();
+        let outside = [100_000., 100_000.];
+        assert!(
+            !plan_input(
+                &ctx,
+                &mut panel,
+                &session,
+                outside,
+                false,
+                vec![text("103;"), key(egui::Key::Enter)]
+            )
+            .0
+        );
+        assert!(panel.outline.drawing());
+        assert!(
+            panel
+                .outline
+                .positions(session.document())
+                .unwrap()
+                .is_empty()
+        );
+
+        plan_input(
+            &ctx,
+            &mut panel,
+            &session,
+            outside,
+            false,
+            vec![text("-207")],
+        );
+        assert!(
+            plan_frame(
+                &ctx,
+                &mut panel,
+                &session,
+                outside,
+                false,
+                &[egui::Key::Enter]
+            )
+            .0
+        );
+        assert_eq!(
+            panel.outline.positions(session.document()).unwrap(),
+            [[103., -207.]]
+        );
+        assert!(panel.outline.drawing());
+        plan_frame(&ctx, &mut panel, &session, [700., -210.], true, &[]);
+        assert_eq!(
+            panel.outline.positions(session.document()).unwrap(),
+            [[103., -207.], [703., -207.]]
+        );
+    }
+
+    #[test]
     fn backspace_edits_the_wall_length_without_removing_its_start() {
         let mut session = Session::new(Document::new("Corrected wall length").unwrap()).unwrap();
         let mut panel = WallPanel::new(session.document(), "Wall".into()).unwrap();
