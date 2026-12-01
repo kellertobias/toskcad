@@ -954,6 +954,34 @@ impl WallPanel {
         } else {
             "Draw a wall of a reusable type. Preview builds the mitered solid with cut openings before Apply."
         });
+        if self.outline.drawing()
+            && let Ok(points) = self.outline.positions(document)
+            && !points.is_empty()
+        {
+            let unit = crate::preferences::length_unit();
+            egui::ScrollArea::vertical()
+                .id_salt("wall-corner-table-scroll")
+                .max_height(136.)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    egui::Grid::new("wall-corner-table")
+                        .num_columns(3)
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for heading in ["Corner", "X", "Y"] {
+                                ui.strong(heading);
+                            }
+                            ui.end_row();
+                            for (i, &[x, y]) in points.iter().enumerate() {
+                                ui.label((i + 1).to_string());
+                                ui.label(unit.format_mm(x));
+                                ui.label(unit.format_mm(y));
+                                ui.end_row();
+                            }
+                        });
+                });
+            ui.separator();
+        }
         ui.label("Wall name");
         let mut changed = ui
             .add_enabled(
@@ -1985,6 +2013,68 @@ mod tests {
                     if path.closed && path.points.len() == 4 && path.fill.a() > 0)
             })
             .count()
+    }
+
+    #[test]
+    fn wall_corner_table_tracks_plan_markers_in_the_display_unit() {
+        use crate::preferences::{LengthUnit, length_unit, set_length_unit};
+
+        let session = Session::new(Document::new("Wall corner table").unwrap()).unwrap();
+        let mut panel = WallPanel::new(session.document(), "Wall".into()).unwrap();
+        panel.sync_source(&session);
+        panel.start_new_path();
+        let ctx = egui::Context::default();
+        let inspector = egui::Context::default();
+        let original_unit = length_unit();
+        let corners = [[-2540., 1270.], [0., 1270.], [0., -1270.]];
+        let rows_in = [
+            ["-100.0000 in", "50.0000 in"],
+            ["0.0000 in", "50.0000 in"],
+            ["0.0000 in", "-50.0000 in"],
+        ];
+        let labels = |output: &egui::FullOutput| {
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let show = |panel: &mut WallPanel| {
+            let mut output = inspector.run_ui(egui::RawInput::default(), |ui| {
+                panel.show(ui, session.document(), true, PreviewState::Idle);
+            });
+            output.textures_delta.clear();
+            output
+        };
+        set_length_unit(LengthUnit::Inch);
+        for (i, start) in corners.into_iter().enumerate() {
+            let (changed, view) = plan_frame(&ctx, &mut panel, &session, start, true, &[]);
+            assert!(changed);
+            let view_labels = labels(&view);
+            let inspector_labels = labels(&show(&mut panel));
+            let table = inspector_labels
+                .iter()
+                .position(|label| label == "Corner")
+                .unwrap();
+            let expected = ["Corner".into(), "X".into(), "Y".into()]
+                .into_iter()
+                .chain(rows_in[..=i].iter().enumerate().flat_map(|(j, [x, y])| {
+                    let marker = (j + 1).to_string();
+                    assert!(view_labels.contains(&marker));
+                    [marker, (*x).to_owned(), (*y).to_owned()]
+                }))
+                .collect::<Vec<_>>();
+            assert_eq!(inspector_labels[table..][..expected.len()], expected);
+            assert!(!inspector_labels.contains(&(i + 2).to_string()));
+        }
+        set_length_unit(LengthUnit::Millimeter);
+        let mm = labels(&show(&mut panel));
+        assert!(mm.contains(&"-2540.000 mm".into()));
+        assert!(mm.contains(&"-1270.000 mm".into()));
+        set_length_unit(original_unit);
     }
 
     #[test]
