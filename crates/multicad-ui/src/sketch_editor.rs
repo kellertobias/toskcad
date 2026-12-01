@@ -1673,10 +1673,15 @@ impl SketchEditor {
         }
         let document = session.document();
         let selection = self.tree_selection.iter().copied();
-        let (targets, refused) = if preset == crate::wood_navigation::Preset::Drill {
-            crate::modeling::selected_drill_targets(document, selection)
-        } else {
-            crate::modeling::selected_panels(document, selection)
+        use crate::wood_navigation::Preset;
+        let (targets, refused) = match preset {
+            Preset::Screw => {
+                let selected: std::collections::BTreeSet<_> =
+                    selection.chain(self.solid.selected_ids()).collect();
+                (selected.into_iter().collect(), Vec::new())
+            }
+            Preset::Drill => crate::modeling::selected_drill_targets(document, selection),
+            _ => crate::modeling::selected_panels(document, selection),
         };
         self.finish()?;
         self.model
@@ -1686,10 +1691,12 @@ impl SketchEditor {
             session.document(),
             &targets,
             &refused,
-            if preset == crate::wood_navigation::Preset::Drill {
-                "click a panel or batten face to place a hole, then Apply after the preview is ready"
-            } else {
-                "choose the inputs in the Inspector. Apply after the preview is ready"
+            match preset {
+                Preset::Screw => "choose the receiving part and pick the insertion point",
+                Preset::Drill => {
+                    "click a panel or batten face to place a hole, then Apply after the preview is ready"
+                }
+                _ => "choose the inputs in the Inspector. Apply after the preview is ready",
             },
         );
         Ok(())
@@ -4109,6 +4116,13 @@ impl SketchEditor {
                             if ui.add_enabled(ready,egui::Button::new("Edit screw connection")).on_hover_text("Edit the complete hardware stack and every receiving cut together").clicked()
                                 && let Err(error)=self.begin_feature_edit(session,resources,feed,connection,Channel::Ui) {self.message=error;}
                             if self.model_active() {return;}
+                        } else if let Some(screw) = self.selected_wood_screw(session, feed) {
+                            let ready = self.modeling_available() && self.has_transfer_backend() && !self.measurement.active();
+                            if ui.add_enabled(ready, egui::Button::new("Create or edit pilot holes")).clicked()
+                                && let Err(error) = self.begin_wood_pilot_transfer(session, resources, feed, screw) {
+                                self.message = error;
+                            }
+                            if self.transfer.active() {return;}
                         }
                         if let Some(pair)=self.selected_gear_pair(session.document()) {
                             let ready=self.feature_edit_ready(session,feed,pair);

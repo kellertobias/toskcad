@@ -982,6 +982,9 @@ impl ModelToolController {
         use crate::wood_navigation::Preset;
         match &self.form {
             Some(ModelForm::Machining(panel)) => panel.wood_preset(),
+            Some(ModelForm::ScrewConnection(panel)) if panel.is_direct_wood() => {
+                Some(Preset::Screw)
+            }
             Some(ModelForm::Weldment(panel)) if panel.is_batten() => Some(Preset::Batten),
             Some(ModelForm::MechanicalPart(_)) => Some(Preset::Hardware),
             _ => None,
@@ -1212,6 +1215,15 @@ impl ModelToolController {
         use crate::wood_navigation::Preset;
         let mut names = GeneratedNames::new(session.document());
         let form = match preset {
+            Preset::Screw => {
+                let mut panel = super::screw_connection::ScrewConnectionPanel::wood(
+                    session.document(),
+                    names.numbered("Wood screw connection", ""),
+                    &targets,
+                )?;
+                panel.set_entries(self.connection_entries.clone());
+                ModelForm::ScrewConnection(Box::new(panel))
+            }
             Preset::Hardware => ModelForm::MechanicalPart(Box::new(MechanicalPartPanel::new(
                 model::MechanicalPartRequest::new(
                     names.numbered("Hardware", " feature"),

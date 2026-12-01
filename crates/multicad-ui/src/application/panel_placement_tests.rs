@@ -61,6 +61,318 @@ fn panel_document() -> (Document, EntityId, EntityId) {
     (s.document().clone(), request.feature, request.body)
 }
 
+fn assert_pilot_rim(solid: &multicad_kernel::Solid, feature: EntityId, center: [f64; 3]) {
+    use multicad_core::references::AnalyticGeometry;
+
+    let topology = solid.topology_snapshot(feature, 0).unwrap();
+    assert!(
+        topology.elements.iter().any(|element| {
+            matches!(element.geometry, Some(AnalyticGeometry::CircularArc { frame, radius_mm, .. })
+            if (radius_mm - 2.).abs() < 1e-6
+                && frame.origin_mm.into_iter().zip(center).all(|(a, b)| (a - b).abs() < 1e-6))
+        }),
+        "Expected a radius-2 pilot rim at {center:?}"
+    );
+}
+
+#[test]
+fn wood_screw_placement_applies_and_reopens_a_linked_native_pilot() {
+    use multicad_core::project_file::{self, FileLimits, ProjectFile};
+
+    let (before, _, part) = panel_document();
+    let mut h = Harness::new(before.clone());
+    h.click_label("Wood");
+    h.click_label("Panel 1");
+    h.click_label("Screw / Hardware");
+    h.click_label("Pick insertion point");
+    h.frame(vec![]);
+    let camera = crate::camera::Camera {
+        yaw: crate::camera::Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        target: [300., 200., 18.],
+        scale: 0.7,
+        ..Default::default()
+    };
+    h.app.current_mut().sketch.camera = camera;
+    h.frame(vec![]);
+    let rect = h.app.current().sketch.viewport_rect.unwrap();
+    let [x, y, _] = camera.project([300., 200., 18.], rect);
+    h.click_at(egui::pos2(x, y));
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Pilot hole · Panel 1")
+    );
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label == "Pilot diameter"),
+        "{labels:?}"
+    );
+    assert!(
+        labels.iter().any(|label| label == "Pilot depth"),
+        "{labels:?}"
+    );
+    let can_apply = |app: &Application| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    };
+    h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+    h.until("the checked wood screw and pilot preview", can_apply);
+    assert_eq!(h.app.current().session.document(), &before);
+    h.click_label("Apply");
+    let current_scene = |app: &Application| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    };
+    h.until("the attached screw and cut", current_scene);
+
+    let document = h.app.current().session.document().clone();
+    let connection = document
+        .entities()
+        .find_map(|entity| {
+            model::read_screw_connection(&document, entity.id)
+                .ok()
+                .map(|value| (entity.id, value))
+        })
+        .unwrap();
+    assert_eq!(connection.1.mode, model::ScrewConnectionMode::DirectWood);
+    let [screw] = connection.1.hardware.as_slice() else {
+        panic!("expected one screw")
+    };
+    assert!(document.get(screw.instance).is_some());
+    let [feature] = connection.1.receivers.as_slice() else {
+        panic!("expected one pilot operation")
+    };
+    let receiver = model::read_connection_receiver(&document, *feature).unwrap();
+    assert_eq!(receiver.output.body, part);
+    assert_eq!(receiver.axis, connection.1.axis);
+    assert_eq!(
+        receiver.cut,
+        model::ConnectionReceiverCut::Round {
+            diameter: model::length(4.)
+        }
+    );
+    assert_eq!(
+        receiver.extent,
+        model::ConnectionReceiverExtent::Blind {
+            depth: model::length(14.),
+            floor: model::length(1.)
+        }
+    );
+
+    let pilot_volume = |document: &Document, depth: f64, seat_depth: f64| {
+        let compiled = multicad_model::Compiler::default()
+            .compile(document, 0)
+            .unwrap();
+        let before = compiled
+            .solid(receiver.input.producer)
+            .unwrap()
+            .volume_mm3()
+            .unwrap();
+        let cut = compiled.solid(*feature).unwrap();
+        let after = cut.volume_mm3().unwrap();
+        let expected = std::f64::consts::PI * (4. * depth + (36. - 4.) * seat_depth);
+        assert!((before - after - expected).abs() < 1e-4);
+        assert_pilot_rim(cut, *feature, [300., 200., 18. - seat_depth]);
+        assert_eq!(
+            compiled.snapshot().screw_connection_checks[0].connection,
+            connection.0
+        );
+    };
+    pilot_volume(&document, 14., 0.);
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    h.until("the panel without either linked output", current_scene);
+    assert_eq!(h.app.current().session.document(), &before);
+    h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+    h.until("the restored screw and pilot cut", current_scene);
+    h.click_label("Panel 1");
+    h.click_label("Edit screw connection");
+    h.type_into_field_and_enter("Pilot depth", "15");
+    h.click_label("No head seat");
+    h.click_label("Counterbore");
+    h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+    h.until("the checked pilot depth edit", |app| {
+        assert!(
+            app.current().sketch.model_for_tests().error().is_none(),
+            "{:?}",
+            app.current().sketch.model_for_tests().error()
+        );
+        can_apply(app)
+    });
+    h.click_label("Apply");
+    h.until("the deeper pilot with the same feature ID", current_scene);
+
+    let project = ProjectFile::new(h.app.current().session.document().clone()).unwrap();
+    let limits = FileLimits::default();
+    let mut encoded = vec![];
+    project_file::write(&project, &mut encoded, limits).unwrap();
+    let reopened = project_file::read(
+        &mut encoded.as_slice(),
+        limits,
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let edited = model::read_screw_connection(&reopened, connection.0).unwrap();
+    assert_eq!(edited.receivers, [*feature]);
+    assert_eq!(edited.hardware[0].instance, screw.instance);
+    let seated_cut = model::read_connection_receiver(&reopened, *feature).unwrap();
+    assert_eq!(
+        seated_cut.seat,
+        Some(model::ConnectionReceiverSeat::Counterbore {
+            diameter: model::length(12.),
+            depth: model::length(1.)
+        })
+    );
+    pilot_volume(&reopened, 15., 1.);
+}
+
+#[test]
+fn selected_hex_wood_screw_transfers_one_editable_pilot_to_the_chosen_part() {
+    let (document, _, receiver) = panel_document();
+    let mut session = Session::new(document).unwrap();
+    let mut screw = model::default_wood_screw();
+    let model::MechanicalPartParameters::WoodScrew { parameters } = &mut screw else {
+        unreachable!()
+    };
+    parameters.frame.origin = [200., 150., 18.].map(model::length);
+    parameters.frame.v = [0., -1., 0.];
+    let screw = model::MechanicalPartRequest::new("Placed hex wood screw", screw);
+    let prepared = model::prepare_mechanical_part(&session, 0, ui(), &screw).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let before = session.document().clone();
+    let mut h = Harness::new(before.clone());
+    h.click_label("Placed hex wood screw");
+    h.click_label("Create or edit pilot holes");
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label == "Circular reference 1"),
+        "{labels:?}"
+    );
+    h.click_label("Choose Part occurrence…");
+    let digest =
+        multicad_core::project_file::ContentHash::of(receiver.to_string().as_bytes()).to_string();
+    h.click_label(&format!("Panel 1 · Panel 1 [{}]", &digest[..6]));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !h
+        .texts()
+        .iter()
+        .any(|label| label == "Transfer reference · component-local source view")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the receiving face picker"
+        );
+        h.frame(vec![]);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let camera = crate::camera::Camera {
+        yaw: crate::camera::Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        target: [300., 200., 18.],
+        scale: 0.7,
+        ..Default::default()
+    };
+    h.app.current_mut().sketch.camera = camera;
+    h.frame(vec![]);
+    let rect = h.app.current().sketch.viewport_rect.unwrap();
+    let [x, y, _] = camera.project([200., 150., 18.], rect);
+    h.click_at(egui::pos2(x, y));
+    h.type_into_field_and_enter("Pilot diameter", "4");
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label == "Pilot depth"),
+        "{labels:?}"
+    );
+    h.type_into_field_and_enter("Pilot depth", "10");
+    let validate = |h: &mut Harness| {
+        h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+        h.until("the checked transferred pilot", |app| {
+            let p = app.current();
+            p.sketch.model_can_apply(&p.session, &p.resources)
+        });
+    };
+    validate(&mut h);
+    assert_eq!(h.app.current().session.document(), &before);
+
+    let apply = |h: &mut Harness| {
+        h.click_label("Apply");
+        h.until("the applied transferred pilot", |app| {
+            let p = app.current();
+            !p.sketch.model_active()
+                && p.scene
+                    .is_current(p.session.document().id(), p.session.revision())
+        });
+    };
+    apply(&mut h);
+    let document = h.app.current().session.document().clone();
+    let record = document
+        .entities()
+        .find(|entity| entity.name == "Wood screw pilot holes")
+        .unwrap()
+        .id;
+    let (transfer, _) = model::read_transfer(&document, record).unwrap();
+    assert!(matches!(
+        transfer.source.selection,
+        model::TransferSelection::WoodScrewPilot { .. }
+    ));
+    assert_eq!(transfer.source.component, screw.body);
+    let [target] = transfer.targets.as_slice() else {
+        panic!("expected one pilot receiver")
+    };
+    assert_eq!(target.input.body, receiver);
+    assert_eq!(target.parameters.diameter, Some(model::length(4.)));
+    assert_eq!(
+        target.parameters.depth,
+        model::TransferDepth::Blind {
+            depth: model::length(10.)
+        }
+    );
+    assert_eq!(document.get(screw.feature), before.get(screw.feature));
+    let volume = |document: &Document, depth: f64| {
+        let compiled = multicad_model::Compiler::default()
+            .compile(document, 0)
+            .unwrap();
+        let upstream = compiled
+            .solid(target.input.producer)
+            .unwrap()
+            .volume_mm3()
+            .unwrap();
+        let cut = compiled.solid(target.feature).unwrap();
+        assert!(
+            (upstream - cut.volume_mm3().unwrap() - std::f64::consts::PI * 4. * depth).abs() < 1e-4
+        );
+        assert_pilot_rim(cut, target.feature, [200., 150., 18.]);
+    };
+    volume(&document, 10.);
+    h.click_label("Placed hex wood screw");
+    h.click_label("Create or edit pilot holes");
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label == "Pilot depth"),
+        "{labels:?} {}",
+        h.app.current().sketch.status_message()
+    );
+    h.type_into_field_and_enter("Pilot depth", "12");
+    validate(&mut h);
+    apply(&mut h);
+    let edited = h.app.current().session.document();
+    let (updated, _) = model::read_transfer(edited, record).unwrap();
+    assert_eq!(updated.targets[0].feature, target.feature);
+    assert_eq!(
+        edited
+            .entities()
+            .filter(|entity| entity.name == "Wood screw pilot holes")
+            .count(),
+        1
+    );
+    volume(edited, 12.);
+}
+
 #[test]
 fn repeated_moves_group_without_hiding_editable_placement_dependencies() {
     use crate::{model_tree::NodeKind, modeling::ModelingTool};

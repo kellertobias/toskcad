@@ -18,6 +18,80 @@ pub(super) struct TransferSourceView {
     camera: Camera,
 }
 impl SketchEditor {
+    pub(super) fn selected_wood_screw(
+        &self,
+        session: &Session,
+        feed: &SceneFeed,
+    ) -> Option<OccurrencePath> {
+        use multicad_core::model::{
+            self, CustomConnectionHardwareParameters, MechanicalPartParameters,
+        };
+
+        let document = session.document();
+        if !feed.is_current(document.id(), session.revision()) {
+            return None;
+        }
+        let selected: BTreeSet<_> = self
+            .tree_selection
+            .iter()
+            .copied()
+            .chain(self.solid.selected_ids())
+            .collect();
+        if selected.is_empty() {
+            return None;
+        }
+        let mut screws = feed
+            .visible()?
+            .assembly_evaluation()?
+            .leaves
+            .iter()
+            .filter(|leaf| {
+                if !selected.contains(&leaf.path.root) && !selected.contains(&leaf.component) {
+                    return false;
+                }
+                let Some(EntityData::Part { features, .. }) =
+                    document.get(leaf.component).map(|entity| &entity.data)
+                else {
+                    return false;
+                };
+                features.iter().any(|&feature| {
+                    model::read_mechanical_part(document, feature).is_ok_and(|part| {
+                        match part.parameters {
+                            MechanicalPartParameters::WoodScrew { .. } => true,
+                            MechanicalPartParameters::CustomConnection { parameters } => matches!(
+                                *parameters,
+                                CustomConnectionHardwareParameters::WoodScrew { .. }
+                            ),
+                            _ => false,
+                        }
+                    })
+                })
+            });
+        let screw = screws.next()?;
+        screws.next().is_none().then(|| screw.path.clone())
+    }
+
+    pub(super) fn begin_wood_pilot_transfer(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        feed: &SceneFeed,
+        screw: OccurrencePath,
+    ) -> Result<(), String> {
+        if !self.modeling_available() || self.measurement.active() {
+            return Err("Apply or cancel the active tool before creating a pilot hole".into());
+        }
+        let scene = feed
+            .visible()
+            .ok_or("Wait for the current screw geometry")?;
+        self.finish()?;
+        self.transfer
+            .begin_wood_pilot(session, resources, scene, screw, Channel::Ui)?;
+        self.transfer_source_view = None;
+        self.message =
+            "Pilot hole · choose the receiving face and enter the diameter and depth".into();
+        Ok(())
+    }
     pub fn set_transfer_backend(&mut self, backend: Box<dyn crate::viewport::SceneBackend>) {
         self.transfer.set_backend(backend);
     }
@@ -182,6 +256,12 @@ impl SketchEditor {
                 TransferCaptureKind::PlanarFace => {
                     matches!(element.geometry, Some(AnalyticGeometry::Plane { .. }))
                 }
+                TransferCaptureKind::CircularFeature
+                    if self.transfer.is_wood_pilot()
+                        && multicad_core::model::is_wood_screw_tip(element) =>
+                {
+                    true
+                }
                 TransferCaptureKind::CircularFeature => match element.geometry {
                     Some(AnalyticGeometry::CircularArc { sweep_rad, .. }) => {
                         (sweep_rad.abs() - std::f64::consts::TAU).abs() < 1e-9
@@ -231,6 +311,7 @@ impl SketchEditor {
         }
         let Some(hit) = hit else {
             self.message = match pick.kind {
+                TransferCaptureKind::CircularFeature if self.transfer.is_wood_pilot() => "Choose the circular screw tip or cylindrical shank".into(),
                 TransferCaptureKind::CircularFeature => "Choose a complete circular edge or cylindrical face; Preview checks its exact axis".into(),
                 TransferCaptureKind::PlanarFace => "Choose a planar face on this explicit source producer".into(),
             };

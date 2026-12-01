@@ -70,7 +70,14 @@ impl TransferController {
         self.active()
     }
     pub fn label(&self) -> &'static str {
-        "Transfer features"
+        if self.is_wood_pilot() {
+            form::WOOD_PILOT_TRANSFER_NAME
+        } else {
+            "Transfer features"
+        }
+    }
+    pub(crate) fn is_wood_pilot(&self) -> bool {
+        self.form.as_ref().is_some_and(|form| form.wood_pilot)
     }
     pub fn pending(&self) -> bool {
         self.candidate.as_ref().is_some_and(|c| c.pending)
@@ -107,6 +114,45 @@ impl TransferController {
         let scene = scene.filter(|s| current_scene(session, s));
         let form = Form::from_request(request, session.document(), scene)?;
         self.open(session, resources, form, channel)
+    }
+    pub fn begin_wood_pilot(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: &Arc<Scene>,
+        source: OccurrencePath,
+        channel: Channel,
+    ) -> Result<(), String> {
+        if !current_scene(session, scene) {
+            return Err("Wait for the current model before creating a pilot hole".into());
+        }
+        let document = session.document();
+        let existing: Vec<_> = document
+            .entities()
+            .filter(|entity| {
+                model::transfer_group(document, entity.id).is_ok_and(|group| group == entity.id)
+                    && model::read_transfer(document, entity.id).is_ok_and(|(transfer, _)| {
+                        transfer.source.path == source
+                            && matches!(
+                                transfer.source.selection,
+                                model::TransferSelection::WoodScrewPilot { .. }
+                            )
+                    })
+            })
+            .map(|entity| entity.id)
+            .collect();
+        match existing.as_slice() {
+            [id] => self.begin_existing(session, resources, Some(scene), *id, channel),
+            [] => self.open(
+                session,
+                resources,
+                Form::wood_pilot(document, scene, source)?,
+                channel,
+            ),
+            _ => {
+                Err("Choose one existing pilot operation from the receiving part's history".into())
+            }
+        }
     }
     fn open(
         &mut self,
@@ -243,6 +289,11 @@ impl TransferController {
             TransferCaptureKind::PlanarFace => {
                 matches!(element.geometry, Some(AnalyticGeometry::Plane { .. }))
             }
+            TransferCaptureKind::CircularFeature
+                if self.is_wood_pilot() && model::is_wood_screw_tip(element) =>
+            {
+                true
+            }
             TransferCaptureKind::CircularFeature => match element.geometry {
                 Some(AnalyticGeometry::CircularArc { sweep_rad, .. }) => {
                     (sweep_rad.abs() - std::f64::consts::TAU).abs() <= 1e-9
@@ -267,7 +318,7 @@ impl TransferController {
                         .ok_or("The source reference being repaired no longer exists")?;
                     intent.id = capture;
                     *old = intent;
-                } else if form.mode != SourceMode::Circles {
+                } else if form.wood_pilot || form.mode != SourceMode::Circles {
                     if let Some(previous) = form.captures.first() {
                         intent.id = previous.id;
                     }
@@ -282,7 +333,10 @@ impl TransferController {
                     form.captures.push(intent);
                 }
                 form.replace_capture = None;
-                if form.mode != SourceMode::Circles || pick.replace_capture.is_some() {
+                if form.wood_pilot
+                    || form.mode != SourceMode::Circles
+                    || pick.replace_capture.is_some()
+                {
                     form.pick = None;
                 }
             }
@@ -643,7 +697,11 @@ impl TransferController {
             return Ok(None);
         };
         crate::controls::inspector_layout(ui);
-        ui.heading("Transfer features");
+        ui.heading(if form.wood_pilot {
+            form::WOOD_PILOT_TRANSFER_NAME
+        } else {
+            "Transfer features"
+        });
         if form.choices.is_empty() {
             ui.small("Waiting for current native Part occurrences. Source and receiving references stay editable in this form.");
         }

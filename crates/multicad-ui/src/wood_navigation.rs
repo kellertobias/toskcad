@@ -12,15 +12,23 @@ pub enum Preset {
     Drill,
     Pocket,
     Hardware,
+    Screw,
 }
 impl Preset {
-    pub const ALL: [Self; 4] = [Self::Batten, Self::Drill, Self::Pocket, Self::Hardware];
+    pub const ALL: [Self; 5] = [
+        Self::Batten,
+        Self::Drill,
+        Self::Pocket,
+        Self::Hardware,
+        Self::Screw,
+    ];
     pub fn id(self) -> &'static str {
         match self {
             Self::Batten => "batten",
             Self::Drill => "drill",
             Self::Pocket => "pocket",
             Self::Hardware => "wood-hardware",
+            Self::Screw => "wood-screw-pilot",
         }
     }
     pub fn label(self) -> &'static str {
@@ -29,6 +37,7 @@ impl Preset {
             Self::Drill => "Drill",
             Self::Pocket => "Pocket",
             Self::Hardware => "Screw / Hardware",
+            Self::Screw => "Wood screw with pilot hole",
         }
     }
     pub fn tool(self) -> ModelingTool {
@@ -36,6 +45,7 @@ impl Preset {
             Self::Batten => ModelingTool::Member,
             Self::Drill | Self::Pocket => ModelingTool::Machining,
             Self::Hardware => ModelingTool::MechanicalPart,
+            Self::Screw => ModelingTool::ScrewConnection,
         }
     }
 }
@@ -56,6 +66,7 @@ pub fn tools() -> Vec<Tool> {
                 Preset::Drill => &["drilling", "panel-drill"],
                 Preset::Pocket => &["panel-pocket"],
                 Preset::Hardware => &["wood-hardware", "screw-hardware"],
+                Preset::Screw => &["wood-screw", "pilot-hole"],
             },
         })
         .chain([
@@ -87,6 +98,7 @@ pub fn tab_tools() -> Vec<&'static str> {
     vec![
         "panel",
         "batten",
+        "wood-screw-pilot",
         "wood-hardware",
         "wood-library",
         "screw-connection",
@@ -113,7 +125,12 @@ pub fn groups() -> Vec<Group> {
                 Entry::Menu {
                     label: "Screw / Hardware",
                     icon: Icon::Revolve,
-                    tools: vec!["wood-hardware", "wood-library", "screw-connection"],
+                    tools: vec![
+                        "wood-screw-pilot",
+                        "wood-hardware",
+                        "wood-library",
+                        "screw-connection",
+                    ],
                     unavailable: None,
                     split: true,
                 },

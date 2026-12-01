@@ -1491,6 +1491,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
         capabilities.insert(super::SLAB_HOLE_CAPABILITY.into());
     }
     capabilities.extend(super::machining_capabilities(document));
+    capabilities.extend(super::wood_screw_pilot_capabilities(document));
     if super::carcasses(document)
         .any(|e| super::read_carcass(document, e.id).is_ok_and(|c| c.cabinet.is_some()))
     {

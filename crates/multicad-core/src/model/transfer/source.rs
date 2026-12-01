@@ -2,10 +2,18 @@ use super::*;
 use crate::{
     document::{Definition, Document, DocumentError, EntityData, EntityId, Link},
     model::{AlignmentInput, common::parameter_links, source::invalid},
-    references::TopologyKind,
+    references::{AnalyticGeometry, TopologyElement, TopologyKind},
 };
 use std::collections::BTreeSet;
 pub const TRANSFER_POSE_ROLE: &str = "transfer/pose/";
+pub fn is_wood_screw_tip(element: &TopologyElement) -> bool {
+    element.key.kind == TopologyKind::Face
+        && matches!(element.geometry, Some(AnalyticGeometry::Plane { .. }))
+        && element
+            .origins
+            .iter()
+            .any(|origin| origin.role == "wood.envelope.stock/end")
+}
 fn path_valid(path: &crate::model::OccurrencePath) -> Result<(), DocumentError> {
     if path.root.is_nil()
         || path.members.len() > 32
@@ -42,6 +50,13 @@ impl TransferDefinition {
         for target in &self.targets {
             path_valid(&target.path)?;
             target.parameters.validate()?;
+            if matches!(
+                self.source.selection,
+                TransferSelection::WoodScrewPilot { .. }
+            ) && target.parameters.diameter.is_none()
+            {
+                return Err(invalid("Enter a pilot diameter for each receiving part"));
+            }
             if target.id.is_nil()
                 || target.feature.is_nil()
                 || target.id == target.feature
@@ -113,14 +128,14 @@ impl TransferDefinition {
                     "Source captures must bind the source Part alias, not an occurrence/world recapture",
                 ));
             }
-            if !matches!(self.source.selection, TransferSelection::Circles { .. })
-                && input.intent.kind != TopologyKind::Face
-            {
+            let circular = matches!(
+                self.source.selection,
+                TransferSelection::Circles { .. } | TransferSelection::WoodScrewPilot { .. }
+            );
+            if !circular && input.intent.kind != TopologyKind::Face {
                 return Err(invalid("Face-driven transfer needs a captured source face"));
             }
-            if matches!(self.source.selection, TransferSelection::Circles { .. })
-                && !matches!(input.intent.kind, TopologyKind::Edge | TopologyKind::Face)
-            {
+            if circular && !matches!(input.intent.kind, TopologyKind::Edge | TopologyKind::Face) {
                 return Err(invalid(
                     "Explicit holes need circular rim edges or analytic cylinder faces",
                 ));
@@ -175,6 +190,21 @@ impl TransferDefinition {
         }
         Ok(links)
     }
+}
+
+pub fn wood_screw_pilot_capabilities(document: &Document) -> impl Iterator<Item = String> + '_ {
+    document.entities().filter_map(|entity| {
+        let EntityData::Extension { definition, .. } = &entity.data else {
+            return None;
+        };
+        (definition.type_id == TRANSFER_GROUP_TYPE
+            && definition
+                .data
+                .pointer("/source/selection/kind")
+                .and_then(|kind| kind.as_str())
+                == Some("wood_screw_pilot"))
+        .then(|| WOOD_SCREW_PILOT_CAPABILITY.to_owned())
+    })
 }
 pub fn transfer_group(document: &Document, id: EntityId) -> Result<EntityId, DocumentError> {
     match document.get(id).map(|e| &e.data) {

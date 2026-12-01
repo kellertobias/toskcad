@@ -298,6 +298,30 @@ impl ScrewConnectionPanel {
             .map_err(|error| error.to_string())?;
         Self::from_request(document, request, true)
     }
+    pub fn wood(document: &Document, name: String, selection: &[EntityId]) -> Result<Self, String> {
+        let mut panel = Self::new(document)?;
+        panel.select_mode(ScrewConnectionMode::DirectWood);
+        panel.name = name;
+        panel.section = true;
+        let choices = panel
+            .choices
+            .iter()
+            .enumerate()
+            .filter(|(_, occurrence)| {
+                selection.contains(&occurrence.path.root)
+                    || selection.contains(&occurrence.component)
+            })
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        panel.choice = match choices.as_slice() {
+            [only] => *only,
+            _ => usize::MAX,
+        };
+        Ok(panel)
+    }
+    pub fn is_direct_wood(&self) -> bool {
+        self.mode == ScrewConnectionMode::DirectWood
+    }
     pub(super) fn from_request(
         document: &Document,
         request: ScrewConnectionRequest,
@@ -550,9 +574,14 @@ impl ScrewConnectionPanel {
         }) {
             return;
         }
+        let pilot = self.mode == ScrewConnectionMode::DirectWood && self.receivers.is_empty();
         self.receivers.push(ConnectionReceiverRequest {
             feature: EntityId::new(),
-            name: format!("Connection receiver {}", self.receivers.len() + 1),
+            name: if pilot {
+                "Pilot hole".into()
+            } else {
+                format!("Connection receiver {}", self.receivers.len() + 1)
+            },
             source: ConnectionReceiverDefinition {
                 entry_reference: None,
                 output: BodyOutput { body: input.body },
@@ -560,8 +589,21 @@ impl ScrewConnectionPanel {
                 occurrence,
                 axis: self.axis_id,
                 station: length(0.),
-                cut: default_receiver_cut(self.mode),
-                extent: ConnectionReceiverExtent::Through {},
+                cut: if self.mode == ScrewConnectionMode::DirectWood && !pilot {
+                    ConnectionReceiverCut::Round {
+                        diameter: length(6.5),
+                    }
+                } else {
+                    default_receiver_cut(self.mode)
+                },
+                extent: if pilot {
+                    ConnectionReceiverExtent::Blind {
+                        depth: length(14.),
+                        floor: length(1.),
+                    }
+                } else {
+                    ConnectionReceiverExtent::Through {}
+                },
                 minimum_wall: length(0.5),
                 seat: None,
             },
@@ -595,9 +637,17 @@ impl ScrewConnectionPanel {
         } else {
             self.fields = Default::default();
             self.overrides.clear();
+            if mode == ScrewConnectionMode::DirectWood {
+                self.parameters.grip = length(0.);
+                self.parameters.end_reference = None;
+                self.manual_grip = None;
+            }
             self.hardware.retain(|role| {
                 (role.role == ScrewConnectionHardwareRole::HeadWasher
-                    && mode != ScrewConnectionMode::HangerBolt)
+                    && !matches!(
+                        mode,
+                        ScrewConnectionMode::HangerBolt | ScrewConnectionMode::DirectWood
+                    ))
                     || (role.role == ScrewConnectionHardwareRole::NutWasher
                         && matches!(
                             mode,
@@ -720,6 +770,8 @@ impl ScrewConnectionPanel {
         self.fields.start();
         ui.strong(if self.editing {
             "Edit screw connection"
+        } else if self.is_direct_wood() {
+            "Wood screw and pilot hole"
         } else {
             "Attach screw connection"
         });
@@ -765,9 +817,14 @@ impl ScrewConnectionPanel {
             };
         }
         self.show_axis(ui, document, &mut changed);
-        self.show_grip(ui, document, &mut changed);
-        self.show_hardware(ui, document, &mut changed);
-        self.show_receivers(ui, document, &mut changed);
+        if self.is_direct_wood() {
+            self.show_receivers(ui, document, &mut changed);
+            self.show_hardware(ui, document, &mut changed);
+        } else {
+            self.show_grip(ui, document, &mut changed);
+            self.show_hardware(ui, document, &mut changed);
+            self.show_receivers(ui, document, &mut changed);
+        }
 
         self.fields.dimension(
             ui,

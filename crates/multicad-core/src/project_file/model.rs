@@ -611,6 +611,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::SURFACE_STRUCTURE_CAPABILITY.into(),
         crate::model::TRANSFER_CAPABILITY.into(),
         crate::model::TRANSFER_GROUP_CAPABILITY.into(),
+        crate::model::WOOD_SCREW_PILOT_CAPABILITY.into(),
         crate::model::SCREW_CONNECTION_CAPABILITY.into(),
         crate::model::PROFILE_CONNECTION_CAPABILITY.into(),
         crate::model::PROFILE_CONNECTION_NUT_CAPABILITY.into(),

@@ -21,6 +21,8 @@ impl ScrewConnectionPanel {
                     !self.choices.is_empty(),
                     egui::Button::new(if self.axis.is_some() {
                         "Replace entry face"
+                    } else if self.is_direct_wood() {
+                        "Pick insertion point"
                     } else {
                         "Pick entry face / axis"
                     }),
@@ -46,7 +48,7 @@ impl ScrewConnectionPanel {
         if let Some(pick) = &self.pick {
             ui.label(match pick.kind {
                 ScrewConnectionPickKind::EntryAxis => {
-                    "Click a planar receiving face in the viewer."
+                    "Click the insertion point on a planar receiving face in the viewer."
                 }
                 ScrewConnectionPickKind::ReceiverEntry => {
                     "Click the entry face on the additional receiver."
@@ -56,34 +58,42 @@ impl ScrewConnectionPanel {
                 }
             });
         }
+        let direct_wood = self.is_direct_wood();
         if let Some(axis) = &mut self.axis {
             ui.small(format!(
                 "Entry face selected · {}",
                 part_name(document, axis.source.receiver.body)
             ));
-            for (index, key, label) in [
-                (0, "axis-u", "Axis U offset"),
-                (1, "axis-v", "Axis V offset"),
-                (2, "axis-n", "Axis axial offset"),
-            ] {
+            let mut adjustments = |ui: &mut egui::Ui| {
+                for (index, key, label) in [
+                    (0, "axis-u", "Axis U offset"),
+                    (1, "axis-v", "Axis V offset"),
+                    (2, "axis-n", "Axis axial offset"),
+                ] {
+                    self.fields.dimension(
+                        ui,
+                        document,
+                        self.axis_id,
+                        (key, label, "mm"),
+                        &mut axis.source.offset[index],
+                    );
+                }
                 self.fields.dimension(
                     ui,
                     document,
                     self.axis_id,
-                    (key, label, "mm"),
-                    &mut axis.source.offset[index],
+                    ("axis-roll", "Axis roll", "deg"),
+                    &mut axis.source.roll,
                 );
+                *changed |= ui
+                    .checkbox(&mut axis.source.reverse, "Reverse connection direction")
+                    .changed();
+            };
+            if direct_wood {
+                ui.collapsing("Axis offsets and rotation", adjustments);
+            } else {
+                adjustments(ui);
             }
-            self.fields.dimension(
-                ui,
-                document,
-                self.axis_id,
-                ("axis-roll", "Axis roll", "deg"),
-                &mut axis.source.roll,
-            );
-            *changed |= ui
-                .checkbox(&mut axis.source.reverse, "Reverse connection direction")
-                .changed();
         }
     }
 
@@ -154,8 +164,17 @@ impl ScrewConnectionPanel {
         changed: &mut bool,
     ) {
         ui.separator();
-        ui.strong("Hardware stack");
-        ui.small("Stations follow each role. Up and Down reorder washers within the same role.");
+        let direct_wood = self.is_direct_wood();
+        ui.strong(if direct_wood {
+            "Screw dimensions"
+        } else {
+            "Hardware stack"
+        });
+        if !direct_wood {
+            ui.small(
+                "Stations follow each role. Up and Down reorder washers within the same role.",
+            );
+        }
         let mut action = None;
         let roles = self
             .hardware
@@ -170,45 +189,47 @@ impl ScrewConnectionPanel {
                     if self.focus == Some(ConnectionPanelFocus::Hardware(hardware.role_id)) {
                         ui.small("Selected in preview");
                     }
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button("Choose from Library").clicked() {
-                            self.library.begin(hardware.role_id);
-                            *changed = true;
-                        }
-                        if ui
-                            .add_enabled(
-                                roles[..index].contains(&hardware.role),
-                                egui::Button::new("Up"),
-                            )
-                            .clicked()
-                        {
-                            action = Some((index, 0));
-                        }
-                        if ui
-                            .add_enabled(
-                                roles[index + 1..].contains(&hardware.role),
-                                egui::Button::new("Down"),
-                            )
-                            .clicked()
-                        {
-                            action = Some((index, 1));
-                        }
-                        if ui.button("Remove").clicked() {
-                            action = Some((index, 2));
-                        }
-                        if ui
-                            .add_enabled(
-                                matches!(
-                                    hardware.source,
-                                    ScrewConnectionHardwareSource::Library { .. }
-                                ),
-                                egui::Button::new("Use custom engineering geometry"),
-                            )
-                            .clicked()
-                        {
-                            action = Some((index, 3));
-                        }
-                    });
+                    if !direct_wood {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Choose from Library").clicked() {
+                                self.library.begin(hardware.role_id);
+                                *changed = true;
+                            }
+                            if ui
+                                .add_enabled(
+                                    roles[..index].contains(&hardware.role),
+                                    egui::Button::new("Up"),
+                                )
+                                .clicked()
+                            {
+                                action = Some((index, 0));
+                            }
+                            if ui
+                                .add_enabled(
+                                    roles[index + 1..].contains(&hardware.role),
+                                    egui::Button::new("Down"),
+                                )
+                                .clicked()
+                            {
+                                action = Some((index, 1));
+                            }
+                            if ui.button("Remove").clicked() {
+                                action = Some((index, 2));
+                            }
+                            if ui
+                                .add_enabled(
+                                    matches!(
+                                        hardware.source,
+                                        ScrewConnectionHardwareSource::Library { .. }
+                                    ),
+                                    egui::Button::new("Use custom engineering geometry"),
+                                )
+                                .clicked()
+                            {
+                                action = Some((index, 3));
+                            }
+                        });
+                    }
                     match &mut hardware.source {
                         ScrewConnectionHardwareSource::Generated { part } => {
                             ui.small("Custom parametric hardware; no stock or fit certification");
@@ -301,6 +322,9 @@ impl ScrewConnectionPanel {
                 _ => {}
             }
             *changed = true;
+        }
+        if direct_wood {
+            return;
         }
         ui.horizontal_wrapped(|ui| {
             for role in [
@@ -426,7 +450,10 @@ impl ScrewConnectionPanel {
     ) {
         ui.separator();
         ui.strong("Receiving cuts");
-        if ui
+        let direct_wood = self.is_direct_wood();
+        if direct_wood {
+            ui.small("One blind pilot and an optional counterbore. Clamped clearance cuts require a separate operation.");
+        } else if ui
             .add_enabled(
                 self.axis.is_some() && !self.choices.is_empty() && self.receivers.len() < 16,
                 egui::Button::new("Pick additional receiver face"),
@@ -447,15 +474,24 @@ impl ScrewConnectionPanel {
         let mut remove = None;
         let mut cards = vec![];
         for (index, receiver) in self.receivers.iter_mut().enumerate() {
+            let pilot = direct_wood
+                && matches!(
+                    receiver.source.extent,
+                    ConnectionReceiverExtent::Blind { .. }
+                );
             let card = ui.push_id(receiver.feature, |ui| {
                 ui.group(|ui| {
-                    ui.strong(format!(
-                        "{} · {}",
-                        index + 1,
-                        document
-                            .get(receiver.source.input.body)
-                            .map_or("Receiving Part", |entity| entity.name.as_str())
-                    ));
+                    let name = part_name(document, receiver.source.input.body);
+                    if direct_wood {
+                        let cut = if pilot {
+                            "Pilot hole"
+                        } else {
+                            "Clearance hole"
+                        };
+                        ui.strong(format!("{cut} · {name}"));
+                    } else {
+                        ui.strong(format!("{} · {name}", index + 1));
+                    }
                     if self.focus == Some(ConnectionPanelFocus::Receiver(receiver.feature)) {
                         ui.small("Selected in preview");
                     }
@@ -468,20 +504,29 @@ impl ScrewConnectionPanel {
                         if let Some(station) = self.entry_review.get(&receiver.feature) {
                             ui.label(format!("Native Preview entry: {station:.3} mm along axis"));
                         } else {
-                            ui.small("Preview resolves the entry from the current receiving geometry.");
+                            ui.small(
+                                "Preview resolves the entry from the current receiving geometry.",
+                            );
                         }
                         if ui.button("Use explicit cut station").clicked() {
                             receiver.source.entry_reference = None;
                             *changed = true;
                         }
                     } else {
-                        self.fields.dimension(ui, document, receiver.feature, ("station", "Cut start along axis", "mm"), &mut receiver.source.station);
+                        self.fields.dimension(
+                            ui,
+                            document,
+                            receiver.feature,
+                            ("station", "Cut start along axis", "mm"),
+                            &mut receiver.source.station,
+                        );
                     }
                     let mut tapped =
                         matches!(receiver.source.cut, ConnectionReceiverCut::Tapped { .. });
-                    if ui
-                        .checkbox(&mut tapped, "Modeled tapped receiver")
-                        .changed()
+                    if !direct_wood
+                        && ui
+                            .checkbox(&mut tapped, "Modeled tapped receiver")
+                            .changed()
                     {
                         receiver.source.cut = if tapped {
                             ConnectionReceiverCut::Tapped {
@@ -504,24 +549,39 @@ impl ScrewConnectionPanel {
                         };
                         *changed = true;
                     }
-                    if matches!(receiver.source.cut, ConnectionReceiverCut::Round { .. }) {
-                        ui.small("Engineering diameter presets are separate from stock installation guidance. Choose each clamp clearance or wood/insert pilot independently.");
+                    if !direct_wood
+                        && matches!(receiver.source.cut, ConnectionReceiverCut::Round { .. })
+                    {
+                        ui.small("Choose the diameter for each receiving part.");
                         ui.horizontal_wrapped(|ui| {
-                            for (label, diameter) in [("Metric clearance 3.4", 3.4), ("Wood pilot 4", 4.), ("Insert pilot 8", 8.)] {
+                            for (label, diameter) in [
+                                ("Metric clearance 3.4", 3.4),
+                                ("Wood pilot 4", 4.),
+                                ("Insert pilot 8", 8.),
+                            ] {
                                 if ui.button(label).clicked() {
-                                    receiver.source.cut = ConnectionReceiverCut::Round { diameter: length(diameter) };
+                                    receiver.source.cut = ConnectionReceiverCut::Round {
+                                        diameter: length(diameter),
+                                    };
                                     self.fields.remove_field(receiver.feature, "hole-diameter");
                                     *changed = true;
                                 }
                             }
                         });
                     }
+                    let diameter_label = if pilot {
+                        "Pilot diameter"
+                    } else if direct_wood {
+                        "Clearance diameter"
+                    } else {
+                        "Custom receiving hole diameter"
+                    };
                     match &mut receiver.source.cut {
                         ConnectionReceiverCut::Round { diameter } => self.fields.dimension(
                             ui,
                             document,
                             receiver.feature,
-                            ("hole-diameter", "Custom receiving hole diameter", "mm"),
+                            ("hole-diameter", diameter_label, "mm"),
                             diameter,
                         ),
                         ConnectionReceiverCut::Tapped { thread } => {
@@ -532,7 +592,9 @@ impl ScrewConnectionPanel {
                         receiver.source.extent,
                         ConnectionReceiverExtent::Blind { .. }
                     );
-                    if ui.checkbox(&mut blind, "Blind receiving cut").changed() {
+                    if (!direct_wood || !blind)
+                        && ui.checkbox(&mut blind, "Blind receiving cut").changed()
+                    {
                         receiver.source.extent = if blind {
                             ConnectionReceiverExtent::Blind {
                                 depth: length(4.),
@@ -543,31 +605,46 @@ impl ScrewConnectionPanel {
                         };
                         *changed = true;
                     }
-                    if let ConnectionReceiverExtent::Blind { depth, floor } =
+                    if let ConnectionReceiverExtent::Blind { depth, .. } =
                         &mut receiver.source.extent
                     {
                         self.fields.dimension(
                             ui,
                             document,
                             receiver.feature,
-                            ("depth", "Blind depth", "mm"),
+                            (
+                                "depth",
+                                if pilot { "Pilot depth" } else { "Blind depth" },
+                                "mm",
+                            ),
                             depth,
                         );
+                    }
+                    let mut limits = |ui: &mut egui::Ui| {
+                        if let ConnectionReceiverExtent::Blind { floor, .. } =
+                            &mut receiver.source.extent
+                        {
+                            self.fields.dimension(
+                                ui,
+                                document,
+                                receiver.feature,
+                                ("floor", "Minimum remaining floor", "mm"),
+                                floor,
+                            );
+                        }
                         self.fields.dimension(
                             ui,
                             document,
                             receiver.feature,
-                            ("floor", "Minimum remaining floor", "mm"),
-                            floor,
+                            ("wall", "Minimum receiving wall", "mm"),
+                            &mut receiver.source.minimum_wall,
                         );
+                    };
+                    if direct_wood {
+                        ui.collapsing("Minimum wall and floor", limits);
+                    } else {
+                        limits(ui);
                     }
-                    self.fields.dimension(
-                        ui,
-                        document,
-                        receiver.feature,
-                        ("wall", "Minimum receiving wall", "mm"),
-                        &mut receiver.source.minimum_wall,
-                    );
                     let mut seat = match &receiver.source.seat {
                         None => 0,
                         Some(ConnectionReceiverSeat::Counterbore { .. }) => 1,
@@ -580,6 +657,7 @@ impl ScrewConnectionPanel {
                             for (value, label) in ["No head seat", "Counterbore", "Countersink"]
                                 .into_iter()
                                 .enumerate()
+                                .filter(|(value, _)| !direct_wood || *value != 2)
                             {
                                 ui.selectable_value(&mut seat, value, label);
                             }
@@ -587,8 +665,8 @@ impl ScrewConnectionPanel {
                     if previous != seat {
                         receiver.source.seat = match seat {
                             1 => Some(ConnectionReceiverSeat::Counterbore {
-                                diameter: length(6.),
-                                depth: length(3.4),
+                                diameter: length(if direct_wood { 12. } else { 6. }),
+                                depth: length(if direct_wood { 1. } else { 3.4 }),
                             }),
                             2 => Some(ConnectionReceiverSeat::Countersink {
                                 diameter: length(6.6),

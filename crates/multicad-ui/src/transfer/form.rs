@@ -5,6 +5,7 @@ use crate::{
     viewport::Scene,
 };
 use multicad_core::{
+    constraint_sketch::Dimension,
     document::{Document, EntityData, EntityId},
     materials,
     model::{
@@ -14,6 +15,7 @@ use multicad_core::{
     },
     references::GeometryIntent,
 };
+pub(super) const WOOD_PILOT_TRANSFER_NAME: &str = "Wood screw pilot holes";
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -56,6 +58,7 @@ pub(super) struct Form {
     pub group: EntityId,
     pub name: String,
     pub editing: bool,
+    pub wood_pilot: bool,
     pub version: u64,
     pub source: Option<Choice>,
     pub mode: SourceMode,
@@ -76,6 +79,7 @@ impl Form {
             group: EntityId::new(),
             name: "Transfer features".into(),
             editing: false,
+            wood_pilot: false,
             version: 0,
             source: None,
             mode: SourceMode::Circles,
@@ -128,8 +132,14 @@ impl Form {
                 )
             });
         let ids = request.source.selection.captures();
+        let wood_pilot = matches!(
+            request.source.selection,
+            SourceSelection::WoodScrewPilot { .. }
+        );
         let mode = match request.source.selection {
-            SourceSelection::Circles { .. } => SourceMode::Circles,
+            SourceSelection::Circles { .. } | SourceSelection::WoodScrewPilot { .. } => {
+                SourceMode::Circles
+            }
             SourceSelection::FaceHoles { .. } => SourceMode::FaceHoles,
             SourceSelection::FaceBoundary { .. } => SourceMode::FaceBoundary,
         };
@@ -158,6 +168,7 @@ impl Form {
             .collect::<Result<Vec<_>, String>>()?;
         Ok(Self {
             group: request.group,
+            wood_pilot,
             name: request.name,
             editing: true,
             version: 0,
@@ -171,12 +182,57 @@ impl Form {
             choices: catalogue(document, scene)?,
         })
     }
+    pub fn wood_pilot(
+        document: &Document,
+        scene: &Arc<Scene>,
+        source: OccurrencePath,
+    ) -> Result<Self, String> {
+        let mut form = Self::new(
+            TransferSelection {
+                source: Some(source),
+                ..Default::default()
+            },
+            document,
+            Some(scene),
+        )?;
+        form.wood_pilot = true;
+        form.name = WOOD_PILOT_TRANSFER_NAME.into();
+        form.targets[0].parameters = Self::pilot_parameters();
+        if let Some(source) = &form.source
+            && let Some(topology) = scene.geometry_snapshot(source.producer)
+            && let Some(tip) = topology
+                .elements
+                .iter()
+                .find(|element| model::is_wood_screw_tip(element))
+            && let Ok(intent) = GeometryIntent::capture(&topology, tip.key)
+        {
+            form.captures.push(intent);
+            form.pick = None;
+        }
+        Ok(form)
+    }
+    fn pilot_parameters() -> TransferTargetParameters {
+        TransferTargetParameters {
+            diameter: Some(model::length(0.)),
+            depth: TransferDepth::Blind {
+                depth: model::length(0.),
+            },
+            ..Default::default()
+        }
+    }
     pub fn request(&self) -> Result<TransferRequest, String> {
         if let Some(error) = &self.fields.error {
             return Err(error.clone());
         }
         let source = self.source.as_ref().ok_or("Choose the source occurrence")?;
         let selection = match self.mode {
+            SourceMode::Circles if self.wood_pilot => SourceSelection::WoodScrewPilot {
+                reference: self
+                    .captures
+                    .first()
+                    .ok_or("Select the screw shank or its circular tip")?
+                    .id,
+            },
             SourceMode::Circles => {
                 if self.captures.is_empty() {
                     return Err("Select at least one source circle or cylindrical face".into());
@@ -220,6 +276,15 @@ impl Form {
                     .face
                     .as_ref()
                     .ok_or("Select every receiving planar face")?;
+                if self.wood_pilot {
+                    let at_most_zero = |d: &Dimension| matches!(d, Dimension::Literal { value, .. } if *value <= 0.);
+                    if target.parameters.diameter.as_ref().is_none_or(at_most_zero) {
+                        return Err("Enter a positive pilot diameter".into());
+                    }
+                    if matches!(&target.parameters.depth, TransferDepth::Blind { depth } if at_most_zero(depth)) {
+                        return Err("Enter a positive pilot depth".into());
+                    }
+                }
                 references.push(AlignmentInput {
                     source: input.producer,
                     intent: face.clone(),
@@ -263,7 +328,11 @@ impl Form {
             input: None,
             path: None,
             face: None,
-            parameters: Default::default(),
+            parameters: if self.wood_pilot {
+                Self::pilot_parameters()
+            } else {
+                Default::default()
+            },
         });
         self.changed();
         id
@@ -359,27 +428,38 @@ impl Form {
     pub fn show(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         self.fields.start();
         let mut changed = false;
-        ui.label("Transfer name");
-        changed |= ui.text_edit_singleline(&mut self.name).changed();
-        ui.small("Source geometry remains independent. Receiving features follow the chosen occurrences and their placements.");
+        if self.wood_pilot {
+            ui.small("Choose the receiving wood part and face. Enter the pilot diameter and depth for this screw and stock.");
+        } else {
+            ui.label("Transfer name");
+            changed |= ui.text_edit_singleline(&mut self.name).changed();
+            ui.small("Source geometry remains independent. Receiving features follow the chosen occurrences and their placements.");
+        }
         let mut source = self.source.as_ref().map(|c| c.path.clone());
-        if choose(
-            ui,
-            "transfer-source",
-            "Source occurrence",
-            &mut source,
-            &self.choices.iter().collect::<Vec<_>>(),
-            self.source.as_ref().map(|source| source.label.clone()),
-        ) && let Some(path) = source
+        if !self.wood_pilot
+            && choose(
+                ui,
+                "transfer-source",
+                "Source occurrence",
+                &mut source,
+                &self.choices.iter().collect::<Vec<_>>(),
+                self.source.as_ref().map(|source| source.label.clone()),
+            )
+            && let Some(path) = source
         {
             if let Err(e) = self.set_occurrence(TransferLane::Source, path) {
                 self.fields.error = Some(e);
             }
             changed = true;
         }
-        ui.label("Source geometry");
         let old = self.mode;
-        controls::inspector_combo(ui, "transfer-mode")
+        if self.wood_pilot {
+            if let Some(source) = &self.source {
+                ui.label(format!("Screw · {}", source.label));
+            }
+        } else {
+            ui.label("Source geometry");
+            controls::inspector_combo(ui, "transfer-mode")
             .selected_text(self.mode.label())
             .show_ui(ui, |ui| {
                 for mode in [
@@ -395,6 +475,7 @@ impl Form {
                     }
                 }
             }).response.on_hover_text("Choose individual circular features, all circular holes on a face, or the face's closed outer boundary.");
+        }
         if self.mode != old {
             self.captures.clear();
             self.replace_capture = None;
@@ -417,6 +498,8 @@ impl Form {
                 self.source.is_some(),
                 egui::Button::new(if self.pick == Some(TransferLane::Source) {
                     "Finish source selection"
+                } else if self.wood_pilot {
+                    "Select screw shank"
                 } else {
                     "Select source geometry"
                 }),
@@ -463,7 +546,13 @@ impl Form {
             }
             changed = true;
         }
-        ui.small("Threaded-hole transfer is not supported. Native Preview refuses known thread references before Apply; create the receiving thread explicitly.");
+        if self.wood_pilot {
+            if self.captures.is_empty() {
+                ui.small("Select a circular rim or the cylindrical screw shank to locate the pilot axis.");
+            }
+        } else {
+            ui.small("Threaded-hole transfer is not supported. Native Preview refuses known thread references before Apply; create the receiving thread explicitly.");
+        }
         ui.separator();
         ui.strong("Receiving Parts");
         ui.colored_label(
@@ -553,7 +642,7 @@ impl Form {
                 }
                 if self.mode != SourceMode::FaceBoundary {
                     let mut override_diameter = target.parameters.diameter.is_some();
-                    if ui
+                    if !self.wood_pilot && ui
                         .checkbox(&mut override_diameter, "Override source diameter")
                         .changed()
                     {
@@ -566,14 +655,15 @@ impl Form {
                             ui,
                             document,
                             format!("{}/diameter", target.id),
-                            "Hole diameter",
+                            if self.wood_pilot { "Pilot diameter" } else { "Hole diameter" },
                             diameter,
                         );
                     }
-                    ui.small(
-                        "Final diameter = source or override diameter + 2 × radial clearance.",
-                    );
+                    if !self.wood_pilot {
+                        ui.small("Final diameter = source or override diameter + 2 × radial clearance.");
+                    }
                 }
+                if !self.wood_pilot {
                 self.fields.length(
                     ui,
                     document,
@@ -585,8 +675,9 @@ impl Form {
                     },
                     &mut target.parameters.clearance,
                 );
+                }
                 let mut through = matches!(target.parameters.depth, TransferDepth::Through);
-                if ui
+                if !self.wood_pilot && ui
                     .checkbox(&mut through, "Through receiving body")
                     .changed()
                 {
@@ -605,7 +696,7 @@ impl Form {
                         ui,
                         document,
                         format!("{}/depth", target.id),
-                        "Blind cut depth",
+                        if self.wood_pilot { "Pilot depth" } else { "Blind cut depth" },
                         depth,
                     );
                 }

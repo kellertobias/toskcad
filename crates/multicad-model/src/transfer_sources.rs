@@ -5,7 +5,7 @@ use multicad_core::{
     manufacturing::{PlanarEdge, PlanarLoop},
     model::{
         AlignmentInput, MAX_TRANSFER_SOURCES, ResolvedTransferTarget, RigidPose, TransferSelection,
-        TransferSource, TransferTarget,
+        TransferSource, TransferTarget, is_wood_screw_tip,
     },
     project_file::ContentHash,
     references::{
@@ -200,6 +200,7 @@ impl Inputs<'_> {
             return Err(self.fail("All source inner loops must be full circular holes; noncircular inner loops require a separate explicit cutout transfer"));
         };
         let radius = distance(*a, *center);
+        let orientation = if wire.outer { 1. } else { -1. };
         let mut sweep = 0.;
         for edge in &wire.edges {
             let PlanarEdge::Arc {
@@ -214,7 +215,7 @@ impl Inputs<'_> {
             if distance(*center, *other) > self.policy.linear_tolerance_mm
                 || (distance(*a, *other) - radius).abs() > self.policy.linear_tolerance_mm
                 || (distance(*b, *other) - radius).abs() > self.policy.linear_tolerance_mm
-                || *sweep_rad >= 0.
+                || sweep_rad * orientation <= 0.
             {
                 return Err(self.fail("Source inner loop is not one exact consistently wound circle; repair the boundary"));
             }
@@ -279,6 +280,47 @@ pub(super) fn profiles(input: Inputs<'_>) -> Result<Vec<Cut>, ModelError> {
                 input.parity(axis.axis)?;
                 cuts.push(input.hole(*id, "circle", input.uv(axis.origin_mm), axis.radius_mm)?);
             }
+        }
+        TransferSelection::WoodScrewPilot { reference } => {
+            let capture = capture(
+                input.captures,
+                *reference,
+                input.source.component,
+                input.feature,
+            )?;
+            let (key, _) = resolve(capture, input.topology, input.revision, input.feature)?;
+            let (origin, axis, radius) = if input
+                .topology
+                .elements
+                .iter()
+                .any(|element| element.key == key && is_wood_screw_tip(element))
+            {
+                let (frame, current) = input.face(*reference)?;
+                let [rim] = current.contours.loops.as_slice() else {
+                    return Err(input.fail("Choose the circular end of the screw stock"));
+                };
+                if !rim.outer {
+                    return Err(input.fail("Choose the outer rim of the screw stock"));
+                }
+                let (center, radius) = input.circle_loop(rim)?;
+                (frame.point(center), frame.normal(), radius)
+            } else {
+                let circle = input
+                    .hardware
+                    .transfer_hole_axis(key)
+                    .map_err(|error| input.fail(error))?;
+                (circle.origin_mm, circle.axis, circle.radius_mm)
+            };
+            input
+                .threads
+                .check_axis(origin, axis, input.policy.linear_tolerance_mm)
+                .map_err(|error| input.fail(error))?;
+            input
+                .threads
+                .check_provenance(input.topology, &[key])
+                .map_err(|error| input.fail(error))?;
+            input.parity(axis)?;
+            cuts.push(input.hole(*reference, "wood-screw-pilot", input.uv(origin), radius)?);
         }
         TransferSelection::FaceHoles { face } => {
             let (frame, current) = input.face(*face)?;

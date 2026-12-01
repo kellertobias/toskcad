@@ -35,6 +35,7 @@ impl TransferEvaluationInfo {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TransferSelection {
     Circles { references: Vec<EntityId> },
+    WoodScrewPilot { reference: EntityId },
     FaceHoles { face: EntityId },
     FaceBoundary { face: EntityId },
 }
@@ -42,6 +43,7 @@ impl TransferSelection {
     pub fn captures(&self) -> Vec<EntityId> {
         match self {
             Self::Circles { references } => references.clone(),
+            Self::WoodScrewPilot { reference } => vec![*reference],
             Self::FaceHoles { face } | Self::FaceBoundary { face } => vec![*face],
         }
     }

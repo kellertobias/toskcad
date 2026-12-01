@@ -11,6 +11,62 @@ fn exact_add(a: f64, b: f64) -> Option<f64> {
     let bb = sum - a;
     ((a - (sum - bb)) + (b - bb) == 0.).then_some(sum)
 }
+
+fn binary_coordinate(value: Rational) -> Option<f64> {
+    let (numerator, denominator) = value.ratio();
+    ((denominator as u64).is_power_of_two() && numerator.unsigned_abs() <= (1u64 << 53))
+        .then(|| value.as_f64())
+}
+
+fn rectangular_stock(solid: &Solid) -> Option<(EntityId, PlaneFrame, [Point; 2])> {
+    if let Some((prism, placement)) = solid.rust_prism_frame() {
+        if prism.rounded_end().is_some() || prism.inner_loops().len() != 0 {
+            return None;
+        }
+        let [x, y, z] = prism.dimensions().map(binary_coordinate);
+        return Some((
+            EntityId::from_uuid_bits(prism.feature()),
+            placement,
+            [[0.; 3], [x?, y?, z?]],
+        ));
+    }
+    let placed = solid.polygon_prism()?;
+    let [ring] = placed.prism.rings() else {
+        return None;
+    };
+    let [a, b, c, d] = ring.as_slice() else {
+        return None;
+    };
+    if !placed.prism.circular_holes().is_empty()
+        || !placed.pockets.is_empty()
+        || placed.bore_treatments.is_some()
+        || a[0] == c[0]
+        || a[1] == c[1]
+        || ![(a, b), (b, c), (c, d), (d, a)]
+            .into_iter()
+            .all(|(p, q)| (p[0] == q[0]) != (p[1] == q[1]))
+    {
+        return None;
+    }
+    let [ax, ay] = a.map(binary_coordinate);
+    let [cx, cy] = c.map(binary_coordinate);
+    let (ax, ay, cx, cy) = (ax?, ay?, cx?, cy?);
+    let height = binary_coordinate(placed.prism.height())?;
+    let (bottom, top) = if placed.reverse_sweep {
+        (-height, 0.)
+    } else {
+        (0., height)
+    };
+    Some((
+        placed.feature,
+        placed.frame,
+        [
+            [ax.min(cx), ay.min(cy), bottom],
+            [ax.max(cx), ay.max(cy), top],
+        ],
+    ))
+}
+
 impl Solid {
     /// Cut one two-radius blind recess in an unmachined rectangular prism.
     /// Only exact cardinal source charts and exactly transferable dimensions
@@ -49,27 +105,15 @@ impl Solid {
                 "Receiving cut requires a distinct identity and the stock's exact policy",
             ));
         }
-        let (prism, placement) = self.rust_prism_frame().ok_or_else(unsupported)?;
-        if prism.feature() == feature.uuid_bits() {
+        let (stock, placement, [lo, hi]) = rectangular_stock(self).ok_or_else(unsupported)?;
+        if stock == feature {
             return Err(input("Receiving and stock identities must differ"));
         }
         let axes = [entry.u, entry.v, entry.normal()];
-        if prism.rounded_end().is_some()
-            || prism.inner_loops().len() != 0
-            || !axes
-                .into_iter()
-                .chain([placement.u, placement.v, placement.normal()])
-                .all(cardinal)
-        {
+        let source_axes = [placement.u, placement.v, placement.normal()];
+        if !axes.into_iter().chain(source_axes).all(cardinal) {
             return Err(unsupported());
         }
-        for length in prism.dimensions() {
-            let (n, d) = length.ratio();
-            if !(d as u64).is_power_of_two() || n.unsigned_abs() > (1u64 << 53) {
-                return Err(unsupported());
-            }
-        }
-        let stock = rectangular_operand(self, entry).ok_or_else(unsupported)?;
         // Recheck every coordinate transfer, rather than accepting rounded
         // offsets from the general profile-union recognition helper.
         let delta: Point = std::array::from_fn(|i| placement.origin[i] - entry.origin[i]);
@@ -78,26 +122,20 @@ impl Solid {
                 return Err(unsupported());
             }
         }
-        for (length, axis) in
-            prism
-                .dimensions()
-                .into_iter()
-                .zip([placement.u, placement.v, placement.normal()])
-        {
+        let mut spans = [[0.; 2]; 3];
+        for (i, axis) in source_axes.into_iter().enumerate() {
             let mapped = axes.map(|a| dot(axis, a));
             let coordinate = mapped
                 .iter()
                 .position(|v| v.abs() == 1.)
                 .ok_or_else(unsupported)?;
             let start = dot(delta, axes[coordinate]);
-            if exact_add(start, mapped[coordinate] * length.as_f64()).is_none() {
-                return Err(unsupported());
-            }
+            let a = exact_add(start, mapped[coordinate] * lo[i]).ok_or_else(unsupported)?;
+            let b = exact_add(start, mapped[coordinate] * hi[i]).ok_or_else(unsupported)?;
+            spans[coordinate] = [a.min(b), a.max(b)];
         }
-        let Profile::Rectangle { min, max } = stock.profile else {
-            return Err(unsupported());
-        };
-        if stock.span_mm[0] != 0. {
+        let [[x_min, x_max], [y_min, y_max], [z_min, height]] = spans;
+        if z_min != 0. {
             return Err(unsupported());
         }
         let seat = spec
@@ -105,9 +143,9 @@ impl Solid {
             .ok_or_else(|| input("A counterbore requires its actual seat dimensions"))?;
         let geometry = ProfileStack::blind_counterbore(
             RectangularBlindCounterbore {
-                min_mm: min,
-                max_mm: max,
-                height_mm: stock.span_mm[1],
+                min_mm: [x_min, y_min],
+                max_mm: [x_max, y_max],
+                height_mm: height,
                 bore_radius_mm: spec.radius_mm,
                 bore_depth_mm: spec.depth_mm,
                 seat_radius_mm: seat.radius_mm,
