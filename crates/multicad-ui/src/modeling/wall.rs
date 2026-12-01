@@ -5,7 +5,7 @@ use super::{
     FormStamp, PreviewState, TerminationViewport,
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
-    outline::{OutlineEditor, OutlineKey, OutlineKind, plan_targets},
+    outline::{OutlineEditor, OutlineKey, OutlineKind, WallSnapTargets, plan_targets},
 };
 use crate::{controls, egui};
 use multicad_core::{
@@ -126,7 +126,7 @@ pub(super) struct WallPanel {
     override_size: bool,
     outline: OutlineEditor,
     /// Snap targets from other walls and slabs, cached per document revision.
-    targets: Option<(u64, Vec<[f64; 2]>)>,
+    targets: Option<(u64, WallSnapTargets)>,
     /// The wall's resolved construction (thickness, justification, layers),
     /// cached per document revision and form stamp, used to preview and
     /// check the canonical mitered plan while the path is drawn.
@@ -386,22 +386,26 @@ impl WallPanel {
     ) -> bool {
         if self.targets.as_ref().is_none_or(|(r, _)| *r != revision) {
             let exclude = self.editing.then_some(self.feature);
-            self.targets = Some((revision, plan_targets(document, exclude)));
+            self.targets = Some((revision, plan_targets(document, exclude).into()));
         }
-        let targets = self
-            .targets
-            .as_ref()
-            .map(|(_, t)| t.clone())
-            .unwrap_or_default();
         let z = self.plane_z(document, Some(revision));
         let band = self.band_template(document, revision);
         let check = |points: &[[f64; 2]], closed: bool| match &band {
             Some(template) => wall_plan(template, points, closed).map(|_| ()),
             None => Ok(()),
         };
-        let changed = self
-            .outline
-            .viewport_checked(document, &view, z, &targets, &check);
+        let (_, targets) = self
+            .targets
+            .as_ref()
+            .expect("wall snap targets are populated");
+        let changed = self.outline.viewport_checked(
+            document,
+            &view,
+            z,
+            &targets.corners,
+            Some(targets),
+            &check,
+        );
         if changed {
             self.stamp.changed();
             self.error = None;
@@ -1966,6 +1970,28 @@ mod tests {
         clicked: bool,
         events: Vec<egui::Event>,
     ) -> (bool, egui::FullOutput) {
+        plan_input_with(
+            ctx,
+            panel,
+            session,
+            at,
+            clicked,
+            egui::RawInput {
+                focused: true,
+                events,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn plan_input_with(
+        ctx: &egui::Context,
+        panel: &mut WallPanel,
+        session: &Session,
+        at: [f64; 2],
+        clicked: bool,
+        input: egui::RawInput,
+    ) -> (bool, egui::FullOutput) {
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000., 800.));
         let camera = crate::camera::Camera {
             roll: 0.0,
@@ -1976,31 +2002,24 @@ mod tests {
             perspective: false,
         };
         let mut changed = false;
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                focused: true,
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                let painter = ui.painter().clone();
-                let s = camera.project([at[0] as f32, at[1] as f32, 0.], rect);
-                changed = panel.viewport(
-                    session.document(),
-                    session.revision(),
-                    TerminationViewport {
-                        scene: None,
-                        report: None,
-                        camera,
-                        rect,
-                        pointer: Some(egui::pos2(s[0], s[1])),
-                        clicked,
-                        painter: &painter,
-                        section: None,
-                    },
-                );
-            },
-        );
+        let mut output = ctx.run_ui(input, |ui| {
+            let painter = ui.painter().clone();
+            let s = camera.project([at[0] as f32, at[1] as f32, 0.], rect);
+            changed = panel.viewport(
+                session.document(),
+                session.revision(),
+                TerminationViewport {
+                    scene: None,
+                    report: None,
+                    camera,
+                    rect,
+                    pointer: Some(egui::pos2(s[0], s[1])),
+                    clicked,
+                    painter: &painter,
+                    section: None,
+                },
+            );
+        });
         output.textures_delta.clear();
         (changed, output)
     }
@@ -2013,6 +2032,113 @@ mod tests {
                     if path.closed && path.points.len() == 4 && path.fill.a() > 0)
             })
             .count()
+    }
+
+    #[test]
+    fn wall_drawing_snaps_to_saved_and_current_segment_endpoints_and_midpoints() {
+        let mut session = Session::new(Document::new("Wall snap targets").unwrap()).unwrap();
+        let mut stored = WallPanel::new(session.document(), "Saved wall".into()).unwrap();
+        stored
+            .outline
+            .set_points(&[[2000., -2000.], [5000., -2000.]], false);
+        let command = stored.request(session.document(), true).unwrap();
+        let prepared = command
+            .prepare(&session, Actor::local(Channel::Ui))
+            .unwrap();
+        session.commit(prepared.prepared).unwrap();
+
+        let ctx = egui::Context::default();
+        let mut panel = WallPanel::new(session.document(), "New wall".into()).unwrap();
+        panel.sync_source(&session);
+        panel.start_new_path();
+        let target = |ctx, panel: &mut WallPanel, at: [f64; 2], kind| {
+            let (_, out) = plan_frame(ctx, panel, &session, [at[0] + 11., at[1] + 23.], false, &[]);
+            let points = panel.outline.positions(session.document()).unwrap();
+            let (path, closed) = panel.outline.pending_path(&points).unwrap();
+            assert_eq!(if closed { path.first() } else { path.last() }, Some(&at));
+            assert!(out.shapes.iter().any(|shape| matches!(
+                &shape.shape, egui::Shape::Text(text) if text.galley.text().ends_with(kind)
+            )));
+        };
+        for at in [[2000., -2000.], [5000., -2000.]] {
+            target(&ctx, &mut panel, at, "Endpoint");
+        }
+        target(&ctx, &mut panel, [3500., -2000.], "Midpoint");
+        for at in [[0., 0.], [4000., 0.], [4000., 2000.]] {
+            assert!(plan_frame(&ctx, &mut panel, &session, at, true, &[]).0);
+        }
+        target(&ctx, &mut panel, [0., 0.], "close outline");
+        target(&ctx, &mut panel, [4000., 0.], "Endpoint");
+        target(&ctx, &mut panel, [2000., 0.], "Midpoint");
+    }
+
+    #[test]
+    fn a_dwelled_wall_corner_guides_the_room_top_to_an_exact_intersection() {
+        let mut session = Session::new(Document::new("Wall alignment").unwrap()).unwrap();
+        let mut panel = WallPanel::new(session.document(), "Room".into()).unwrap();
+        panel.sync_source(&session);
+        panel.start_new_path();
+        let ctx = egui::Context::default();
+        for at in [[0., 0.], [4000., 0.], [4000., 2000.]] {
+            assert!(plan_frame(&ctx, &mut panel, &session, at, true, &[]).0);
+        }
+        let sampled = |panel: &mut WallPanel, time, at, clicked| {
+            plan_input_with(
+                &ctx,
+                panel,
+                &session,
+                at,
+                clicked,
+                egui::RawInput {
+                    focused: true,
+                    time: Some(time),
+                    ..Default::default()
+                },
+            )
+        };
+        sampled(&mut panel, 10., [0., 0.], false);
+        sampled(&mut panel, 10.6, [0., 0.], false);
+        let (_, out) = sampled(&mut panel, 10.7, [43., 2024.], false);
+        let dots: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Circle(circle)
+                    if circle.fill == crate::viewport::GUIDE_COLOR.gamma_multiply(0.35) =>
+                {
+                    Some(circle.center)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            dots.iter()
+                .any(|a| dots.iter().any(|b| a.x == b.x && (a.y - b.y).abs() > 15.))
+        );
+        assert!(
+            dots.iter()
+                .any(|a| dots.iter().any(|b| a.y == b.y && (a.x - b.x).abs() > 15.))
+        );
+        let points = panel.outline.positions(session.document()).unwrap();
+        let (preview, _) = panel.outline.pending_path(&points).unwrap();
+        assert_eq!(preview.last(), Some(&[0., 2000.]));
+
+        assert!(sampled(&mut panel, 10.8, [43., 2024.], true).0);
+        plan_frame(
+            &ctx,
+            &mut panel,
+            &session,
+            [43., 2024.],
+            false,
+            &[egui::Key::Enter],
+        );
+        let command = panel.request(session.document(), true).unwrap();
+        let prepared = command
+            .prepare(&session, Actor::local(Channel::Ui))
+            .unwrap();
+        session.commit(prepared.prepared).unwrap();
+        let wall = model::read_wall(session.document(), command.feature).unwrap();
+        assert_eq!(wall.path.last(), Some(&[length(0.), length(2000.)]));
     }
 
     #[test]

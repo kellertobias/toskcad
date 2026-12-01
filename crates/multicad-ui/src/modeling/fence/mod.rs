@@ -295,7 +295,7 @@ impl FencePanel {
             .into_iter()
             .filter_map(|id| document.get(id).map(|e| e.name.clone()))
             .collect();
-        self.targets = plan_targets(document, None);
+        self.targets = plan_targets(document, None).corners;
         for entity in fence_runs(document) {
             if entity.id == self.run {
                 continue;

@@ -3,10 +3,9 @@
 //! midpoint marker, dotted assistive lines and the target label. Nothing here
 //! changes the document; placement commits keep using the shared draw API.
 use super::*;
+use crate::viewport::{GUIDE_COLOR, REFERENCE_COLOR, paint_reference_guides};
 use snap::{Axis, Marker, Query, SnapGeometry, TargetKind};
 
-const REFERENCE_COLOR: Color32 = Color32::from_rgb(255, 170, 60);
-const GUIDE_COLOR: Color32 = Color32::from_rgb(120, 200, 255);
 /// Vertex and corner snaps use a stronger color than other targets.
 const VERTEX_COLOR: Color32 = Color32::from_rgb(255, 220, 90);
 
@@ -128,38 +127,7 @@ impl SketchEditor {
         let project = to_screen(self.camera, frame, rect);
         let screen = |p: [f64; 2]| project(p).map(|s| Pos2::new(s[0], s[1]));
         let references = self.snap_assist.references();
-        // Every guide of a held reference, faint and across the canvas
-        // (CAD-423): X, Y and the extension of each edge meeting it.
-        let reach = rect.width() + rect.height();
-        for r in references {
-            let Some(c) = screen(r.position) else {
-                continue;
-            };
-            for (_, d) in r.guides() {
-                let Some(along) = screen([r.position[0] + d[0], r.position[1] + d[1]]) else {
-                    continue;
-                };
-                let direction = along - c;
-                if direction.length() <= 1e-3 {
-                    continue;
-                }
-                let u = direction.normalized() * reach;
-                painter.extend(egui::Shape::dotted_line(
-                    &[c - u, c + u],
-                    GUIDE_COLOR.gamma_multiply(0.35),
-                    7.,
-                    0.8,
-                ));
-            }
-        }
-        for r in references {
-            if let Some(c) = screen(r.position) {
-                let stroke = Stroke::new(1.5, REFERENCE_COLOR);
-                let d = 5.;
-                painter.line_segment([c - Vec2::splat(d), c + Vec2::splat(d)], stroke);
-                painter.line_segment([c + Vec2::new(-d, d), c + Vec2::new(d, -d)], stroke);
-            }
-        }
+        paint_reference_guides(painter, rect, references, screen);
         if let [a, b] = references
             && let Some(m) = screen([
                 (a.position[0] + b.position[0]) / 2.,

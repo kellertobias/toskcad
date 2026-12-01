@@ -284,6 +284,7 @@ impl Arc {
 pub struct SnapGeometry {
     points: Vec<(EntityId, [f64; 2], bool)>,
     lines: Vec<(EntityId, [f64; 2], [f64; 2])>,
+    plan_midpoints: Vec<(EntityId, [f64; 2])>,
     circles: Vec<(EntityId, [f64; 2], f64)>,
     arcs: Vec<Arc>,
     centers: Vec<(Vec<EntityId>, [f64; 2], ShapeKind)>,
@@ -320,6 +321,28 @@ fn mid(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
 }
 
 impl SnapGeometry {
+    /// Endpoints and segment midpoints of a plan path, with stable source IDs.
+    pub(crate) fn from_plan_points(
+        points: impl IntoIterator<Item = (EntityId, [f64; 2])>,
+        midpoints: impl IntoIterator<Item = (EntityId, [f64; 2])>,
+    ) -> Self {
+        Self {
+            points: points
+                .into_iter()
+                .map(|(id, point)| (id, point, false))
+                .collect(),
+            plan_midpoints: midpoints.into_iter().collect(),
+            ..Default::default()
+        }
+    }
+
+    fn line_midpoints(&self) -> impl Iterator<Item = (EntityId, [f64; 2])> + '_ {
+        self.lines
+            .iter()
+            .map(|&(id, a, b)| (id, mid(a, b)))
+            .chain(self.plan_midpoints.iter().copied())
+    }
+
     /// Builds the snap view from a solved sketch. B-spline curves contribute
     /// their poles as points but no on-curve or center targets.
     pub fn from_sketch(sketch: &Sketch) -> Self {
@@ -553,10 +576,9 @@ impl SnapGeometry {
         match key {
             TargetKey::Point(id) => self.point(*id),
             TargetKey::LineMidpoint(id) => self
-                .lines
-                .iter()
-                .find(|l| l.0 == *id)
-                .map(|l| mid(l.1, l.2)),
+                .line_midpoints()
+                .find(|&(key, _)| key == *id)
+                .map(|(_, p)| p),
             TargetKey::ShapeCenter(ids) => self.centers.iter().find(|c| &c.0 == ids).map(|c| c.1),
             TargetKey::Support(key) => self.support.iter().find(|c| c.0 == *key).map(|c| c.1),
             TargetKey::SupportCenter(key) => self
@@ -755,11 +777,11 @@ fn candidates(geometry: &SnapGeometry, references: &[Reference], q: &Query) -> V
             POINT_SNAP_PX,
         );
     }
-    for &(id, a, b) in &geometry.lines {
+    for (id, midpoint) in geometry.line_midpoints() {
         push(
             TargetKey::LineMidpoint(id),
             TargetKind::LineMidpoint,
-            mid(a, b),
+            midpoint,
             None,
             vec![],
             POINT_SNAP_PX,

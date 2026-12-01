@@ -17,8 +17,11 @@ use multicad_core::{
     sketch::Frame,
 };
 use multicad_precision::PortableMath as _;
+#[path = "outline_guides.rs"]
+mod guides;
 #[path = "outline_inline.rs"]
 mod inline;
+pub(super) use guides::WallSnapTargets;
 #[cfg(test)]
 pub(crate) use inline::SegmentField;
 
@@ -59,6 +62,7 @@ pub(super) enum SnapKind {
     Orthogonal,
     Corner,
     Close,
+    Plan(crate::sketch_snap::TargetKind),
 }
 impl SnapKind {
     fn label(self) -> &'static str {
@@ -68,6 +72,7 @@ impl SnapKind {
             Self::Orthogonal => "orthogonal",
             Self::Corner => "corner",
             Self::Close => "close outline",
+            Self::Plan(kind) => kind.label(),
         }
     }
 }
@@ -282,14 +287,19 @@ pub(super) fn diagnose(points: &[[f64; 2]], closed: bool, kind: OutlineKind) -> 
     issues
 }
 
-/// Corners of existing walls and slabs used as snap targets, excluding the
-/// feature being edited. Wall face corners are included so a floor can snap
-/// to the inside of a room.
-pub(super) fn plan_targets(document: &Document, exclude: Option<EntityId>) -> Vec<[f64; 2]> {
+/// Plan points excluding the feature being edited. Face corners let floor
+/// outlines snap inside rooms. Wall path midpoints are used when drawing walls.
+#[derive(Default)]
+pub(super) struct PlanTargets {
+    pub corners: Vec<[f64; 2]>,
+    wall_midpoints: Vec<[f64; 2]>,
+}
+
+pub(super) fn plan_targets(document: &Document, exclude: Option<EntityId>) -> PlanTargets {
     let Ok(parameters) = multicad_core::parameters::evaluate(document) else {
-        return vec![];
+        return PlanTargets::default();
     };
-    let mut targets = vec![];
+    let mut targets = PlanTargets::default();
     for entity in model::walls(document) {
         if Some(entity.id) == exclude {
             continue;
@@ -298,11 +308,16 @@ pub(super) fn plan_targets(document: &Document, exclude: Option<EntityId>) -> Ve
             .ok()
             .and_then(|w| model::resolve_wall(document, &parameters, &w).ok())
         {
-            targets.extend(resolved.points.iter().copied());
+            targets.corners.extend(resolved.points.iter().copied());
+            let points = &resolved.points;
+            targets.wall_midpoints.extend(
+                (0..segment_count(points.len(), resolved.closed))
+                    .map(|i| guides::midpoint(points[i], points[(i + 1) % points.len()])),
+            );
             if let Ok(plan) = resolved.plan() {
-                targets.extend(plan.outer.points.iter().copied());
+                targets.corners.extend(plan.outer.points.iter().copied());
                 for hole in &plan.holes {
-                    targets.extend(hole.points.iter().copied());
+                    targets.corners.extend(hole.points.iter().copied());
                 }
             }
         }
@@ -315,7 +330,7 @@ pub(super) fn plan_targets(document: &Document, exclude: Option<EntityId>) -> Ve
             .ok()
             .and_then(|s| model::resolve_slab(document, &parameters, &s).ok())
         {
-            targets.extend(resolved.outline.iter().copied());
+            targets.corners.extend(resolved.outline.iter().copied());
         }
     }
     targets
@@ -354,6 +369,7 @@ pub(super) struct OutlineEditor {
     pub chain_drawing: bool,
     inline: inline::InlineSegment,
     first_point_entry: crate::point_entry::PlanPointEntry,
+    snap_assist: crate::sketch_snap::SnapAssist,
     pub(super) message: Option<String>,
 }
 
@@ -400,6 +416,7 @@ impl OutlineEditor {
             chain_drawing: false,
             inline: Default::default(),
             first_point_entry: Default::default(),
+            snap_assist: Default::default(),
             message: None,
         })
     }
@@ -564,6 +581,7 @@ impl OutlineEditor {
         self.start_on_empty_click = false;
         self.message = None;
         self.clear_inline();
+        self.snap_assist.clear();
     }
     /// Keep the current open path and append corners after its last one.
     pub fn continue_drawing(&mut self) {
@@ -578,6 +596,7 @@ impl OutlineEditor {
         self.start_on_empty_click = false;
         self.message = None;
         self.clear_inline();
+        self.snap_assist.clear();
     }
     /// Finish drawing (slabs always close) and keep the drawn corners. An
     /// open path with fewer than two corners cannot exist, so finishing it
@@ -1337,7 +1356,7 @@ impl OutlineEditor {
         z: f64,
         targets: &[[f64; 2]],
     ) -> bool {
-        self.viewport_checked(document, view, z, targets, &|_, _| Ok(()))
+        self.viewport_checked(document, view, z, targets, None, &|_, _| Ok(()))
     }
     /// [`Self::viewport`] with a geometric check that refuses clicks which
     /// would make the path invalid and marks the pending segment.
@@ -1347,6 +1366,7 @@ impl OutlineEditor {
         view: &TerminationViewport<'_>,
         z: f64,
         targets: &[[f64; 2]],
+        wall_targets: Option<&WallSnapTargets>,
         check: PathCheck<'_>,
     ) -> bool {
         let Ok(points) = self.positions(document) else {
@@ -1394,11 +1414,25 @@ impl OutlineEditor {
         } else {
             points
         };
-        let raw = view
-            .pointer
-            .filter(|p| view.rect.contains(*p))
-            .and_then(|p| view.camera.on_plane(p, view.rect, frame));
+        let pointer = view.pointer.filter(|p| view.rect.contains(*p));
+        let raw = pointer.and_then(|p| view.camera.on_plane(p, view.rect, frame));
         self.hover = raw.map(|r| self.snap(r, &points, targets, tolerance));
+        if self.drawing()
+            && self.snap_corners
+            && let Some(wall_targets) = wall_targets
+        {
+            if let Some((pointer, raw)) = pointer.zip(raw) {
+                let assisted =
+                    self.snap_wall_drawing(wall_targets, &points, raw, pointer, frame, view);
+                if self.hover.is_none_or(|snap| snap.kind != SnapKind::Close) {
+                    self.hover = assisted.or(self.hover);
+                }
+            } else {
+                self.snap_assist.pointer_left();
+            }
+        } else {
+            self.snap_assist.clear();
+        }
         let typed = self.typed_hover(document, &points);
         if typed.is_some() {
             self.hover = typed;
@@ -1421,11 +1455,11 @@ impl OutlineEditor {
         } else if view.clicked
             && let Some(r) = raw
         {
-            changed |= match typed {
-                // A click with entered values places the shown corner.
+            changed |= match self.hover {
+                // Place the point already shown by the typed or snapped preview.
                 Some(snapped) if self.mode == Mode::Drawing => {
                     let placed = self.place_drawn(snapped, &points, check);
-                    if placed {
+                    if placed && typed.is_some() {
                         self.clear_inline();
                     }
                     placed
@@ -1441,6 +1475,9 @@ impl OutlineEditor {
         } else {
             points
         };
+        if self.drawing() {
+            self.paint_wall_guides(view, frame);
+        }
         self.paint(view, z, &points);
         match (points.last(), self.hover) {
             (Some(last), Some(hover)) => self.inline_fields_ui(view, z, *last, hover.point),

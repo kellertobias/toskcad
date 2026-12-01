@@ -4,6 +4,7 @@ use crate::{
     icons::{self, Icon},
     navigation::{self, DisplayStyle},
     sketch_plane::{PlaneChoice, PlaneContext, PlanePicker, PlanePreview},
+    sketch_snap as snap,
 };
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use multicad_core::{
@@ -84,8 +85,6 @@ mod sketch_entry_tests;
 mod sketch_tree;
 #[cfg(test)]
 mod sketch_tree_tests;
-#[path = "sketch_snap.rs"]
-mod snap;
 #[path = "sketch_snap_host.rs"]
 mod snap_host;
 #[cfg(test)]

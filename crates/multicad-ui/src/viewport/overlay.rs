@@ -5,6 +5,10 @@
 //! directly after the viewport layer, whatever order the shapes were added in.
 //! Only the 2D annotations move up; their anchors stay the projected 3D points.
 use crate::egui;
+use crate::sketch_snap::Reference;
+
+pub(crate) const GUIDE_COLOR: egui::Color32 = egui::Color32::from_rgb(120, 200, 255);
+pub(crate) const REFERENCE_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 170, 60);
 
 /// A painter clipped to `rect` whose shapes are drawn above the viewport
 /// layer of `ui`, including the scene callback added later this frame.
@@ -17,6 +21,52 @@ pub fn overlay_painter(ui: &egui::Ui, rect: egui::Rect) -> egui::Painter {
         .clone()
         .with_layer_id(layer)
         .with_clip_rect(rect)
+}
+
+pub(crate) fn paint_reference_guides(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    references: &[Reference],
+    screen: impl Fn([f64; 2]) -> Option<egui::Pos2>,
+) {
+    let reach = rect.width() + rect.height();
+    for reference in references {
+        let Some(center) = screen(reference.position) else {
+            continue;
+        };
+        for (_, direction) in reference.guides() {
+            let Some(along) = screen([
+                reference.position[0] + direction[0],
+                reference.position[1] + direction[1],
+            ]) else {
+                continue;
+            };
+            let projected = along - center;
+            if projected.length() > 1e-3 {
+                let offset = projected.normalized() * reach;
+                painter.extend(egui::Shape::dotted_line(
+                    &[center - offset, center + offset],
+                    GUIDE_COLOR.gamma_multiply(0.35),
+                    7.,
+                    0.8,
+                ));
+            }
+        }
+    }
+    for reference in references {
+        if let Some(center) = screen(reference.position) {
+            let stroke = egui::Stroke::new(1.5, REFERENCE_COLOR);
+            let d = 5.;
+            painter.line_segment(
+                [center - egui::Vec2::splat(d), center + egui::Vec2::splat(d)],
+                stroke,
+            );
+            painter.line_segment(
+                [center + egui::vec2(-d, d), center + egui::vec2(d, -d)],
+                stroke,
+            );
+        }
+    }
 }
 
 #[cfg(test)]

@@ -37,6 +37,7 @@ mod response_trace;
 pub mod ribbon_ui;
 pub mod schedules;
 mod selection_input;
+mod sketch_snap;
 pub mod storage;
 mod surface_height_map;
 pub mod svg_icon;

@@ -552,7 +552,7 @@ impl ArchitecturePanel {
             return false;
         }
         if self.targets.as_ref().is_none_or(|(r, _)| *r != revision) {
-            self.targets = Some((revision, plan_targets(document, self.feature)));
+            self.targets = Some((revision, plan_targets(document, self.feature).corners));
         }
         let targets = self
             .targets

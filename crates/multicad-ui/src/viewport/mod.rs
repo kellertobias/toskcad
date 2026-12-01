@@ -18,6 +18,7 @@ mod grid;
 mod overlay;
 pub use grid::{floor_grid, grid_step};
 pub use overlay::overlay_painter;
+pub(crate) use overlay::{GUIDE_COLOR, REFERENCE_COLOR, paint_reference_guides};
 mod quality;
 pub use quality::{DisplayQuality, Refinement};
 mod section;
