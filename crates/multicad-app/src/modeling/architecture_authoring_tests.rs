@@ -107,7 +107,7 @@ fn plan_click(
             section: None,
         };
         assert!(if opening {
-            controller.opening_viewport(session, view)
+            controller.opening_viewport(session, view, true)
         } else {
             controller.outline_viewport(session, view)
         });
