@@ -73,6 +73,11 @@ pub(super) enum Corner {
 }
 
 impl Seg {
+    /// A full circle: an arc that ends where it starts. It is a ring of its
+    /// own, with no corner.
+    pub(super) fn full(self) -> bool {
+        matches!(self, Self::Arc { a, b, .. } if a == b)
+    }
     pub(super) fn start(self) -> P2 {
         match self {
             Self::Line { a, .. } | Self::Arc { a, .. } => a,
@@ -188,6 +193,28 @@ impl Seg {
         match self {
             Self::Line { .. } => Self::Line { a, b },
             Self::Arc { c, r, cw, .. } => Self::Arc { c, r, a, b, cw },
+        }
+    }
+    /// The distance from `p` to the nearest point of the edge.
+    pub(super) fn distance(self, p: P2) -> f64 {
+        match self {
+            Self::Line { a, b } => {
+                let d = sub(b, a);
+                let t = (dot(sub(p, a), d) / dot(d, d)).clamp(0., 1.);
+                norm(sub(p, add(a, scale(d, t))))
+            }
+            Self::Arc { c, r, a, b, .. } => {
+                let from_center = norm(sub(p, c));
+                if from_center == 0. {
+                    return r;
+                }
+                let turn = self.position(self.foot(p));
+                if self.full() || (0. ..=self.sweep()).contains(&turn) {
+                    (from_center - r).abs()
+                } else {
+                    norm(sub(p, a)).min(norm(sub(p, b)))
+                }
+            }
         }
     }
     /// The midpoint direction of an arc from its center.
@@ -357,6 +384,9 @@ pub(super) fn twice_area(
                         };
                         let turn = if radius == 0. {
                             0.
+                        } else if next[k] == k {
+                            // A full circle is a ring of its own.
+                            if cw { -TAU } else { TAU }
                         } else {
                             let (from, to) = (sub(p, c), sub(q, c));
                             let angle = cross(from, to).portable_atan2(dot(from, to));
@@ -398,6 +428,14 @@ pub(super) fn cut_corners(
     minimum: f64,
 ) -> Result<Vec<(Seg, Source)>, &'static str> {
     let n = ring.len();
+    if !selected.contains(&true) {
+        // A ring without selected corners, such as a round hole, is kept.
+        return Ok(ring
+            .iter()
+            .enumerate()
+            .map(|(i, &seg)| (seg, Source::Edge(i)))
+            .collect());
+    }
     let mut inserted = vec![None; n];
     for k in (0..n).filter(|&k| selected[k]) {
         let (a, b) = (ring[(k + n - 1) % n], ring[k]);

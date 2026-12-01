@@ -256,6 +256,12 @@ pub(super) fn build(
             "The edge treatment is too large for the height of the body",
         ));
     }
+    // A full circle is a ring of its own: one closed edge with no corner,
+    // whose side and blend faces are bounded by two closed edges each.
+    let full: Vec<bool> = (0..n).map(|k| plan.seg(k).full()).collect();
+    if (0..n).any(|k| full[k] != (plan.next[k] == k)) {
+        return Err(refused("A full circle must be a profile loop of its own"));
+    }
     let corners: Vec<Corner> = (0..n)
         .map(|k| {
             profile::corner(plan.previous(k), plan.seg(k))
@@ -297,6 +303,25 @@ pub(super) fn build(
             }
         }
     }
+    // A round hole widens toward a treated rim and the other rings close in
+    // where their edges are treated; at the cap the hole must stay clear of
+    // every other ring.
+    for level in 0..2 {
+        for k in (0..n).filter(|&k| full[k]) {
+            let Seg::Arc { c, r, cw: true, .. } = plan.seg(k) else {
+                continue;
+            };
+            let reach = r + plan.inset_of(level, k);
+            let clear = (0..n)
+                .filter(|&j| j != k)
+                .all(|j| plan.seg(j).distance(c) - plan.inset_of(level, j) >= reach + minimum);
+            if !clear {
+                return Err(refused(
+                    "The edge treatment brings a round hole too close to another edge; reduce the edge treatment",
+                ));
+            }
+        }
+    }
     // Section corners at the cap of each level: where the edge before each
     // vertex ends and where the edge after it begins.
     let mut caps = [vec![[[0.; 2]; 2]; n], vec![[[0.; 2]; 2]; n]];
@@ -307,6 +332,11 @@ pub(super) fn build(
                 .ok_or_else(|| refused("The edge treatment is too large for the faces it joins"))?;
         }
         for k in 0..n {
+            if full[k] && plan.collapsed(level, k) {
+                return Err(refused(
+                    "The edge treatment is too large for the radius of the curved edge",
+                ));
+            }
             if plan.collapsed(level, k) {
                 let Seg::Arc { c, .. } = plan.seg(k) else {
                     unreachable!("collapsed arc")
@@ -322,7 +352,7 @@ pub(super) fn build(
         }
         // Each cap curve keeps a positive length in its own direction.
         for k in 0..n {
-            if plan.collapsed(level, k) {
+            if plan.collapsed(level, k) || full[k] {
                 continue;
             }
             let seg = plan.seg(k);
@@ -415,10 +445,12 @@ pub(super) fn build(
         }
     };
 
-    let vertical: Vec<usize> = (0..n)
+    let vertical: Vec<Option<usize>> = (0..n)
         .map(|k| {
             let ends = [joints[0][k].low, joints[1][k].low];
-            add(line(low_point(0, k), low_point(1, k)), ends, &vertices)
+            (!full[k])
+                .then(|| add(line(low_point(0, k), low_point(1, k)), ends, &vertices))
+                .transpose()
         })
         .collect::<Result<_, _>>()?;
     let mut ends = [vec![None; n], vec![None; n]];
@@ -432,7 +464,7 @@ pub(super) fn build(
         let (z, inward) = plan.level(level);
         for k in 0..n {
             let joint = joints[level][k];
-            if plan.touched(level, k) {
+            if plan.touched(level, k) && !full[k] {
                 let side = blend_side(level, k);
                 let curve = end_curve(
                     plan,
@@ -526,6 +558,37 @@ pub(super) fn build(
     }
     // Sides.
     for k in 0..n {
+        let surface = match plan.seg(k) {
+            Seg::Line { a, b } => {
+                let t = flat(profile::unit(profile::sub(b, a)));
+                plane([a[0], a[1], plan.span[0]], t, [0., 0., 1.])
+            }
+            Seg::Arc { c, r, .. } => Surface::Cylinder {
+                frame: chart.frame([c[0], c[1], plan.span[0]], [1., 0., 0.], [0., 1., 0.]),
+                radius: r,
+            },
+        };
+        let same_sense = !matches!(plan.seg(k), Seg::Arc { cw: true, .. });
+        if full[k] {
+            let [bottom, top] =
+                [0, 1].map(|level| tangents[level][k].or(rims[level][k]).expect("full rim"));
+            faces.push(Face {
+                surface,
+                same_sense,
+                loops: vec![
+                    Loop {
+                        uses: vec![(bottom, true)],
+                        vertex: None,
+                    },
+                    Loop {
+                        uses: vec![(top, false)],
+                        vertex: None,
+                    },
+                ],
+            });
+            names.push(plan.side_names[k].clone());
+            continue;
+        }
         let next = plan.next[k];
         let previous = plan.prev[k];
         let mut uses = Vec::new();
@@ -540,7 +603,7 @@ pub(super) fn build(
                 uses.push((side_end(0, next), false));
             }
         }
-        uses.push((vertical[next], true));
+        uses.push((vertical[next].expect("vertical side edge"), true));
         if let Some(edge) = tangents[1][k] {
             uses.push((edge, false));
         } else {
@@ -552,18 +615,7 @@ pub(super) fn build(
                 uses.push((side_end(1, k), false));
             }
         }
-        uses.push((vertical[k], false));
-        let surface = match plan.seg(k) {
-            Seg::Line { a, b } => {
-                let t = flat(profile::unit(profile::sub(b, a)));
-                plane([a[0], a[1], plan.span[0]], t, [0., 0., 1.])
-            }
-            Seg::Arc { c, r, .. } => Surface::Cylinder {
-                frame: chart.frame([c[0], c[1], plan.span[0]], [1., 0., 0.], [0., 1., 0.]),
-                radius: r,
-            },
-        };
-        let same_sense = !matches!(plan.seg(k), Seg::Arc { cw: true, .. });
+        uses.push((vertical[k].expect("vertical side edge"), false));
         faces.push(Face {
             surface,
             same_sense,
@@ -618,7 +670,21 @@ pub(super) fn build(
             let next = plan.next[k];
             let tangent = level_tangents[k].expect("blend tangent");
             let mut uses = Vec::with_capacity(4);
-            if level == 1 {
+            let mut inner = None;
+            if full[k] {
+                // The cap rim and the side tangent bound the blend.
+                let rim = rims[level][k].expect("full rim");
+                let (outer, other) = if level == 1 {
+                    ((tangent, true), (rim, false))
+                } else {
+                    ((rim, true), (tangent, false))
+                };
+                uses.push(outer);
+                inner = Some(Loop {
+                    uses: vec![other],
+                    vertex: None,
+                });
+            } else if level == 1 {
                 uses.push((tangent, true));
                 uses.push((ends[1][next].expect("end"), true));
                 if let Some(rim) = rims[1][k] {
@@ -718,7 +784,9 @@ pub(super) fn build(
             faces.push(Face {
                 surface,
                 same_sense,
-                loops: vec![Loop { uses, vertex: None }],
+                loops: std::iter::once(Loop { uses, vertex: None })
+                    .chain(inner)
+                    .collect(),
             });
             names.push(FaceName {
                 origins: origins.clone(),

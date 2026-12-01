@@ -712,10 +712,245 @@ fn concave_arc_cap_edge_blends_outside_its_circle() {
     }
 }
 
-/// CAD-455: a refusal names what is supported and why this body is not,
-/// instead of the box-only message.
+/// CAD-458: a plate with round holes. The holes are full circles, each a
+/// profile loop of its own.
+const HOLES: [([f64; 2], f64); 2] = [([10., 10.], 4.), ([30., 10.], 3.)];
+
+fn holed_plate(height: f64) -> (Solid, EntityId, Vec<Seg>) {
+    let outer = rectangle(40., 20.);
+    let id = EntityId::new();
+    let origins: Vec<_> = (0..outer.len() + HOLES.len())
+        .map(|i| Origin {
+            source: id,
+            role: format!("edge/{i}"),
+        })
+        .collect();
+    let solid = Solid::rust_extrude_normal_profile_named(
+        &CurvedProfile {
+            frame: PlaneFrame::default(),
+            outer: outer.iter().map(|s| s.curved()).collect(),
+            holes: HOLES
+                .iter()
+                .map(|&(center, radius_mm)| vec![CurvedEdge2d::Circle { center, radius_mm }])
+                .collect(),
+        },
+        height,
+        id,
+        &origins,
+        Default::default(),
+    )
+    .unwrap();
+    (solid, id, outer)
+}
+
+/// The volume of a round hole of radius `r` through height `height` whose
+/// rim is treated at `rims` caps. The removed rim material is a ring swept
+/// about the hole axis; by Pappus it is the section area times the path of
+/// its centroid. The fillet section is a square of side `size` less a
+/// quarter disc, whose centroid lies `size (10 - 3 pi) / (12 - 3 pi)` from
+/// the hole wall; the chamfer section is a right triangle with its centroid
+/// a third of the way out.
+fn hole_volume(r: f64, height: f64, size: f64, kind: Kind, rims: usize) -> f64 {
+    let (area, centroid) = match kind {
+        Kind::Fillet => (
+            size * size * (1. - PI / 4.),
+            size * (10. - 3. * PI) / (12. - 3. * PI),
+        ),
+        Kind::Chamfer => (size * size / 2., size / 3.),
+    };
+    PI * r * r * height + rims as f64 * area * 2. * PI * (r + centroid)
+}
+
+/// Every closed circular edge of the topology about `center` at height `z`.
+fn rim(solid: &Solid, owner: EntityId, center: [f64; 2], radius: f64, z: f64) -> TopologyKey {
+    let snapshot = solid.topology_snapshot(owner, 0).unwrap();
+    snapshot
+        .elements
+        .iter()
+        .find(|e| {
+            e.key.kind == TopologyKind::Edge
+                && matches!(e.geometry, Some(AnalyticGeometry::CircularArc { frame, radius_mm, sweep_rad, .. })
+                    if (frame.origin_mm[0] - center[0]).abs() < 1e-9
+                        && (frame.origin_mm[1] - center[1]).abs() < 1e-9
+                        && (frame.origin_mm[2] - z).abs() < 1e-9
+                        && (radius_mm - radius).abs() < 1e-9
+                        && (sweep_rad.abs() - 2. * PI).abs() < 1e-9)
+        })
+        .expect("hole rim")
+        .key
+}
+
+/// Hole rims as `(hole, z)`.
+type Rims<'a> = &'a [(usize, f64)];
+
+/// Treat outer profile picks and hole rims together.
+fn treat_with_rims(
+    solid: &Solid,
+    owner: EntityId,
+    profile: &[Seg],
+    picks: &[Pick],
+    rims: Rims,
+    treatment: EdgeTreatment,
+) -> Result<Solid, GeometryError> {
+    let (mut edges, feature) = select(solid, owner, profile, picks);
+    for (n, &(hole, z)) in rims.iter().enumerate() {
+        let (center, radius) = HOLES[hole];
+        edges.push(TreatmentEdge {
+            key: rim(solid, owner, center, radius, z),
+            origin: Origin {
+                source: feature,
+                role: format!("rim/{n}"),
+            },
+        });
+    }
+    solid.treat_edges_named(&edges, treatment, feature, Default::default())
+}
+
+fn check_exact(result: &Solid, expected: f64) -> String {
+    assert_eq!(result.solid_count().unwrap(), 1);
+    near(result.volume_mm3().unwrap(), expected);
+    closed_mesh(result);
+    let (text, imported) = step_text(result);
+    assert_eq!(imported.solid_count().unwrap(), 1);
+    near(imported.volume_mm3().unwrap(), expected);
+    text
+}
+
 #[test]
-fn a_profile_with_a_round_hole_refuses_with_a_specific_reason() {
+fn plate_with_round_holes_outer_cap_edges_fillet_and_chamfer() {
+    let (solid, owner, outer) = holed_plate(10.);
+    let top: Vec<_> = (0..4).map(|i| Pick::Cap(10., i)).collect();
+    let both: Vec<_> = (0..4)
+        .flat_map(|i| [Pick::Cap(10., i), Pick::Cap(0., i)])
+        .collect();
+    for (picks, bottom) in [(&top, [false; 4]), (&both, [true; 4])] {
+        for (kind, treatment) in [(Kind::Fillet, fillet(2.)), (Kind::Chamfer, chamfer(2.))] {
+            let result = treat(&solid, owner, &outer, picks, treatment).unwrap();
+            let holes: f64 = HOLES
+                .iter()
+                .map(|&(_, r)| hole_volume(r, 10., 2., kind, 0))
+                .sum();
+            let expected = oracle(&outer, 10., 2., kind, &[true; 4], &bottom) - holes;
+            let text = check_exact(&result, expected);
+            if kind == Kind::Fillet && !bottom[0] {
+                // Four line blends and the two untouched hole walls.
+                assert_eq!(text.matches("CYLINDRICAL_SURFACE").count(), 6, "{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn round_hole_rims_fillet_as_tori_and_chamfer_as_cones() {
+    let (solid, owner, outer) = holed_plate(10.);
+    let none = [false; 4];
+    let cases: [(Rims, [usize; 2]); 3] = [
+        (&[(0, 10.)], [1, 0]),
+        (&[(0, 10.), (0, 0.)], [2, 0]),
+        (&[(0, 10.), (1, 10.), (1, 0.)], [1, 2]),
+    ];
+    for (rims, counts) in cases {
+        for (kind, treatment, surface) in [
+            (Kind::Fillet, fillet(1.5), "TOROIDAL_SURFACE"),
+            (Kind::Chamfer, chamfer(1.5), "CONICAL_SURFACE"),
+        ] {
+            let result = treat_with_rims(&solid, owner, &outer, &[], rims, treatment)
+                .unwrap_or_else(|e| panic!("{rims:?}: {e}"));
+            let holes: f64 = HOLES
+                .iter()
+                .zip(counts)
+                .map(|(&(_, r), count)| hole_volume(r, 10., 1.5, kind, count))
+                .sum();
+            let expected = oracle(&outer, 10., 1.5, kind, &none, &none) - holes;
+            let text = check_exact(&result, expected);
+            assert_eq!(text.matches(surface).count(), rims.len(), "{rims:?}");
+        }
+    }
+}
+
+#[test]
+fn round_hole_rim_and_outer_cap_edges_together() {
+    let (solid, owner, outer) = holed_plate(10.);
+    let top: Vec<_> = (0..4).map(|i| Pick::Cap(10., i)).collect();
+    for (kind, treatment) in [(Kind::Fillet, fillet(1.)), (Kind::Chamfer, chamfer(1.))] {
+        let result = treat_with_rims(
+            &solid,
+            owner,
+            &outer,
+            &top,
+            &[(0, 10.), (1, 10.)],
+            treatment,
+        )
+        .unwrap();
+        let holes: f64 = HOLES
+            .iter()
+            .map(|&(_, r)| hole_volume(r, 10., 1., kind, 1))
+            .sum();
+        check_exact(
+            &result,
+            oracle(&outer, 10., 1., kind, &[true; 4], &[false; 4]) - holes,
+        );
+    }
+}
+
+#[test]
+fn plate_with_round_holes_vertical_outer_edges_round_and_bevel() {
+    let (solid, owner, outer) = holed_plate(10.);
+    let sides: Vec<_> = (0..4).map(Pick::Side).collect();
+    let holes: f64 = HOLES.iter().map(|&(_, r)| PI * r * r * 10.).sum();
+    let result = treat(&solid, owner, &outer, &sides, fillet(3.)).unwrap();
+    let text = check_exact(&result, (800. - 4. * (1. - PI / 4.) * 9.) * 10. - holes);
+    // Four rounded corners and the two untouched hole walls.
+    assert_eq!(text.matches("CYLINDRICAL_SURFACE").count(), 6, "{text}");
+    let result = treat(&solid, owner, &outer, &sides[..2], chamfer(2.)).unwrap();
+    check_exact(&result, (800. - 2. * 2.) * 10. - holes);
+    // Rounded corners with filleted top edges and a filleted hole rim.
+    let mut picks = sides;
+    picks.extend((0..4).map(|i| Pick::Cap(10., i)));
+    let result = treat_with_rims(&solid, owner, &outer, &picks, &[(0, 10.)], fillet(2.)).unwrap();
+    assert_eq!(result.solid_count().unwrap(), 1);
+    closed_mesh(&result);
+    let (text, imported) = step_text(&result);
+    assert!(text.contains("SPHERICAL_SURFACE") && text.contains("TOROIDAL_SURFACE"));
+    near(imported.volume_mm3().unwrap(), result.volume_mm3().unwrap());
+}
+
+#[test]
+fn round_hole_treatments_that_do_not_fit_refuse_in_plain_language() {
+    let (solid, owner, outer) = holed_plate(10.);
+    // The 4 mm hole is 6 mm from the plate's front, back and left sides.
+    for treatment in [fillet(6.5), chamfer(6.5)] {
+        let error = treat_with_rims(&solid, owner, &outer, &[], &[(0, 10.)], treatment)
+            .err()
+            .expect("the rim treatment reaches the plate sides");
+        assert_eq!(error.kind, GeometryErrorKind::Unsupported);
+        assert!(error.message.contains("round hole too close"), "{error}");
+        assert!(!error.message.contains("Rust"), "{error}");
+    }
+    // The outer blends close in on an untreated hole from the other side.
+    let top: Vec<_> = (0..4).map(|i| Pick::Cap(10., i)).collect();
+    let error = treat(&solid, owner, &outer, &top, fillet(6.5))
+        .err()
+        .unwrap();
+    assert!(error.message.contains("round hole too close"), "{error}");
+    // Taller than the plate.
+    let error = treat_with_rims(
+        &solid,
+        owner,
+        &outer,
+        &[],
+        &[(1, 10.), (1, 0.)],
+        fillet(5.5),
+    )
+    .err()
+    .unwrap();
+    assert!(error.message.contains("too large"), "{error}");
+}
+
+/// CAD-455 refused this body because its profile has a round hole; CAD-458
+/// treats it, and the hole stays untouched.
+#[test]
+fn a_profile_with_a_round_hole_fillets_its_cap_edge() {
     let outer = rectangle(40., 20.);
     let id = EntityId::new();
     let origins: Vec<_> = (0..outer.len() + 1)
@@ -739,14 +974,10 @@ fn a_profile_with_a_round_hole_refuses_with_a_specific_reason() {
         Default::default(),
     )
     .unwrap();
-    let Err(error) = treat(&solid, id, &outer, &[Pick::Cap(10., 0)], fillet(2.)) else {
-        panic!("a profile with a round hole is not supported yet");
-    };
-    assert_eq!(error.kind, GeometryErrorKind::Unsupported);
-    assert!(error.message.contains("full circle"), "{}", error.message);
-    assert!(
-        !error.message.contains("rectangular box"),
-        "{}",
-        error.message
+    let result = treat(&solid, id, &outer, &[Pick::Cap(10., 0)], fillet(2.)).unwrap();
+    let mask = [true, false, false, false];
+    check_exact(
+        &result,
+        oracle(&outer, 10., 2., Kind::Fillet, &mask, &[false; 4]) - PI * 16. * 10.,
     );
 }

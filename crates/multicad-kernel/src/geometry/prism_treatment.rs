@@ -9,7 +9,8 @@
 //! the rounded corner, and at equal sizes the corner blend is a sphere.
 //! A selection may cover part of a tangent chain of cap edges: the blend
 //! then ends in a flat face where the selection ends. Profiles may have
-//! holes made of lines and arcs.
+//! holes made of lines and arcs, and any ring may be a full circle such as
+//! a round hole (CAD-458).
 mod blend;
 mod profile;
 
@@ -69,12 +70,29 @@ fn seg(edge: SweepEdge) -> Option<Seg> {
             b,
             cw: clockwise,
         }),
-        SweepEdge::Circle { .. } => None,
+        SweepEdge::Circle {
+            center,
+            radius_mm,
+            clockwise,
+        } => {
+            let start = edge.start();
+            Some(Seg::Arc {
+                c: center,
+                r: radius_mm,
+                a: start,
+                b: start,
+                cw: clockwise,
+            })
+        }
     }
 }
 
 fn curved(seg: Seg) -> CurvedEdge2d {
     match seg {
+        Seg::Arc { c, r, .. } if seg.full() => CurvedEdge2d::Circle {
+            center: c,
+            radius_mm: r,
+        },
         Seg::Line { a, b } => CurvedEdge2d::Line { a, b },
         Seg::Arc { c, a, b, cw, .. } => CurvedEdge2d::Arc {
             center: c,
@@ -203,11 +221,16 @@ impl Prism {
                     return None;
                 }
                 let level = self.level(center[2], tolerance)?;
+                let full = (sweep_rad.abs() - std::f64::consts::TAU).abs() <= 1e-9;
                 let i = self.ring.iter().position(|&seg| {
                     matches!(seg, Seg::Arc { c, r, .. }
                         if same(c, [center[0], center[1]])
                             && (r - radius_mm).abs() <= tolerance)
-                        && ends(seg, [p[0], p[1]], [q[0], q[1]])
+                        && if seg.full() {
+                            full
+                        } else {
+                            !full && ends(seg, [p[0], p[1]], [q[0], q[1]])
+                        }
                 })?;
                 Some(Pick::Cap(level, i))
             }
@@ -358,7 +381,7 @@ impl Solid {
             "edge treatment",
             GeometryErrorKind::Unsupported,
             format!(
-                "{name} is not supported here yet: the Rust kernel treats boxes, cylinder rims and single extruded profiles of lines and arcs, but {reason}"
+                "{name} is not supported here yet: the Rust kernel treats boxes, cylinder rims and single extruded profiles of lines, arcs and circles, but {reason}"
             ),
         )
     }
