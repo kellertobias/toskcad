@@ -2258,12 +2258,15 @@ impl Application {
                         ui.separator();
                         self.current_mut().sketch.panel_controls(ui);
                     });
-                    let user=icons::compact_button(ui,Icon::User,"Local user · session and controls");
-                    egui::Popup::menu(&user).show(|ui| {
-                        ui.strong("Local session");
-                        ui.label("Actor: local-user");
-                        ui.small("Document transactions record their actor and control channel.");
-                    });
+                    // The user menu returns with server functionality (signed-in
+                    // users, shared projects). Until then every transaction is the
+                    // local user, so the title bar shows no user button.
+                    // let user=icons::compact_button(ui,Icon::User,"Local user · session and controls");
+                    // egui::Popup::menu(&user).show(|ui| {
+                    //     ui.strong("Local session");
+                    //     ui.label("Actor: local-user");
+                    //     ui.small("Document transactions record their actor and control channel.");
+                    // });
                     for mode in Mode::ALL.into_iter().rev() {
                         let color = mode.color().gamma_multiply(1.6);
                         let mut tab = controls::tab(
