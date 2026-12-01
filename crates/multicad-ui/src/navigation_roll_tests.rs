@@ -133,13 +133,21 @@ fn roll_arrows_are_labelled_and_explained() {
     }
     let (ccw, _) = widget.button(Roll::CounterClockwise);
     let (cw, _) = widget.button(Roll::Clockwise);
-    assert!(
-        ccw.right() <= cw.left() + 0.5,
-        "counter-clockwise sits left"
-    );
-    // Both sit in the top-right corner of the 104 px widget (500 - 104 .. 500).
+    // Arcs on the ring either side of the line to the top right:
+    // counter-clockwise above and left of it, clockwise below and right.
+    assert!(ccw.center().x < cw.center().x && ccw.center().y < cw.center().y);
+    assert!(!ccw.intersects(cw), "{ccw:?} {cw:?}");
+    // Both sit in the top-right quadrant of the 104 px widget, whose right
+    // edge is at x 500 and top at y 10 (centre 448, 62).
     for rect in [ccw, cw] {
-        assert!(rect.top() <= 12.0 && rect.right() <= 500.5 && rect.left() >= 500.0 - 52.0);
+        assert!(
+            rect.right() <= 500.5 && rect.left() >= 448.0 - 5.0,
+            "{rect:?}"
+        );
+        assert!(
+            rect.top() >= 10.0 - 1.0 && rect.bottom() <= 62.0 + 5.0,
+            "{rect:?}"
+        );
     }
 }
 

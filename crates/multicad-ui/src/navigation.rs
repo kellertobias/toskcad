@@ -206,37 +206,45 @@ fn start_roll(
     ui.data_mut(|d| d.insert_temp(id, animation));
     ui.ctx().request_repaint();
 }
-fn paint_roll(ui: &egui::Ui, rect: Rect, roll: Roll, color: Color32) {
-    let center = rect.center();
-    let radius = rect.width() * 0.32;
-    let stroke = Stroke::new(1.4, color);
-    // A three-quarter circle opening at the top, arrowhead on the side the
-    // view turns toward.
-    let points: Vec<Pos2> = (0..=18)
+/// Angles (degrees, counter-clockwise from screen right) of a roll arc on the
+/// compass ring: it starts 10° beside the line to the top right and runs 30°
+/// away from it, ending in the arrowhead (CAD-455).
+fn roll_arc(roll: Roll) -> [f32; 2] {
+    match roll {
+        Roll::CounterClockwise => [55.0, 85.0],
+        Roll::Clockwise => [35.0, 5.0],
+    }
+}
+/// Screen points along a roll arc on the circle of `radius` about `center`.
+fn roll_points(center: Pos2, radius: f32, roll: Roll) -> Vec<Pos2> {
+    let [from, to] = roll_arc(roll);
+    (0..=12)
         .map(|k| {
-            let a =
-                -std::f32::consts::FRAC_PI_4 * 3.0 + k as f32 * (std::f32::consts::PI * 1.5) / 18.0;
-            let (s, c) = (a + std::f32::consts::FRAC_PI_2).portable_sin_cos();
-            center + Vec2::new(c, s) * radius
+            let a = (from + (to - from) * k as f32 / 12.0).to_radians();
+            let (s, c) = a.portable_sin_cos();
+            // Screen y points down.
+            center + Vec2::new(c, -s) * radius
         })
-        .collect();
-    ui.painter().add(egui::Shape::line(points.clone(), stroke));
-    let (tip, previous) = match roll {
-        // Screen y points down, so the points run clockwise.
-        Roll::Clockwise => (points[18], points[17]),
-        Roll::CounterClockwise => (points[0], points[1]),
-    };
-    let back = (previous - tip).normalized() * 3.6;
-    let side = back.rot90() * 0.8;
+        .collect()
+}
+fn paint_roll(ui: &egui::Ui, points: &[Pos2], color: Color32, width: f32) {
+    ui.painter().add(egui::Shape::line(
+        points.to_vec(),
+        Stroke::new(width, color),
+    ));
+    let tip = points[points.len() - 1];
+    let previous = points[points.len() - 2];
+    let back = (previous - tip).normalized() * 6.0;
+    let side = back.rot90() * 0.75;
     ui.painter().add(egui::Shape::convex_polygon(
-        vec![tip, tip + back + side, tip + back - side],
+        vec![tip - back * 0.35, tip + back + side, tip + back - side],
         color,
         Stroke::NONE,
     ));
 }
 /// A real projected axis cross. Six independently accessible hit targets follow
 /// the camera orientation. Pointer drag rotates the same camera as the scene.
-/// Two arrows at the top right roll the view 90° (CAD-419).
+/// Two arcs on the ring at the top right roll the view 90° (CAD-419, CAD-455).
 pub fn orientation(ui: &mut egui::Ui, camera: &mut Camera) -> egui::Response {
     orientation_about(ui, camera, None)
 }
@@ -251,22 +259,20 @@ pub fn orientation_about(
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(104.0), Sense::drag());
     let roll_id = response.id.with("roll");
     drive_roll(ui, roll_id, camera);
-    for (index, roll) in Roll::ALL.into_iter().enumerate() {
-        let button = Rect::from_min_size(
-            rect.right_top() + Vec2::new(-34.0 + 17.0 * index as f32, 0.0),
-            Vec2::splat(16.0),
-        );
+    // The roll arrows are arcs on the compass ring beside the line from the
+    // centre to the top right: counter-clockwise above it, clockwise below.
+    let ring = rect.width() * 0.5 - 5.0;
+    for roll in Roll::ALL {
+        let points = roll_points(rect.center(), ring, roll);
+        let button = Rect::from_points(&points).expand(5.0);
         let r = ui.interact(button, ui.id().with(roll.label()), Sense::click());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, roll.label()));
-        if r.hovered() {
-            ui.painter()
-                .rect_filled(button, 3, Color32::from_white_alpha(28));
-        }
+        let hovered = r.hovered();
         paint_roll(
             ui,
-            button,
-            roll,
-            Color32::from_gray(if r.hovered() { 245 } else { 190 }),
+            &points,
+            Color32::from_gray(if hovered { 245 } else { 175 }),
+            if hovered { 2.6 } else { 1.8 },
         );
         let clicked = r.clicked();
         r.on_hover_text(match roll {
