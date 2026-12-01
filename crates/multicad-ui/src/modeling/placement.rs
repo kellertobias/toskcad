@@ -261,7 +261,11 @@ impl PlacementPanel {
         self.stamp
     }
     pub fn label(&self) -> &'static str {
-        "Move / Copy"
+        if self.copy_requested() {
+            "Copy"
+        } else {
+            "Move"
+        }
     }
     pub fn selected(&self) -> &BTreeSet<EntityId> {
         &self.selected
@@ -348,9 +352,11 @@ impl PlacementPanel {
         });
         Ok(())
     }
+    fn copy_requested(&self) -> bool {
+        self.create_copy || self.copy_modifier
+    }
     fn active_command(&self) -> &PlacementCommand {
-        let copy = self.create_copy || self.copy_modifier;
-        if copy != self.command.is_copy() {
+        if self.copy_requested() != self.command.is_copy() {
             self.alternate.as_ref().unwrap_or(&self.command)
         } else {
             &self.command
@@ -379,9 +385,7 @@ impl PlacementPanel {
                 "Select one or more Parts, Instances or surface bodies; Shift-click adds or removes targets".into(),
             );
         }
-        if (self.create_copy || self.copy_modifier)
-            && self.selected.iter().any(|id| is_surface(document, *id))
-        {
+        if self.copy_requested() && self.selected.iter().any(|id| is_surface(document, *id)) {
             return Err(SURFACE_COPY.into());
         }
         if !self.active_command().is_copy() && self.selected.iter().any(|id| matches!(document.get(*id).map(|e| &e.data), Some(EntityData::Instance { component, .. }) if self.selected.contains(component))) {
@@ -459,9 +463,29 @@ impl PlacementPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(self.label());
+        ui.strong("Move / Copy");
+        let mut changed = false;
+        if self.alternate.is_some() {
+            changed |= ui.checkbox(&mut self.create_copy, "Create copy")
+                .on_hover_text("Place a new Instance of the selected Part. Hold Option on macOS or Alt on Windows or Linux to copy while dragging.")
+                .changed();
+        }
+        if self.copy_requested() {
+            ui.strong(if self.targets.len() > 1 {
+                "Apply creates linked copies"
+            } else {
+                "Apply creates a linked copy"
+            });
+        } else {
+            ui.strong("Apply moves the selection")
+                .on_hover_text("Moving a Part definition affects its linked Instances. Select an Instance to move only that occurrence.");
+        }
+        if self.copy_modifier {
+            ui.small("Copying this drag with Option / Alt");
+        }
+        ui.separator();
         ui.small("Release the handle to stage. Press Enter to apply or Escape to cancel.");
-        ui.small("Dragging steps by the grid spacing and 45°; hold Shift while dragging for free placement.");
+        ui.small("Dragging steps by the grid spacing and 45°. Hold Shift for free placement.");
         ui.small(format!("{} selected object(s)", self.targets.len()));
         egui::ScrollArea::vertical()
             .id_salt("placement-targets")
@@ -471,7 +495,6 @@ impl PlacementPanel {
                     ui.label(target).on_hover_text(target);
                 }
             });
-        let mut changed = false;
         if self.alternate.is_some() {
             ui.separator();
             ui.strong("Point to point");
@@ -509,14 +532,7 @@ impl PlacementPanel {
                     }
                 }
             }
-            changed |= ui.checkbox(&mut self.create_copy, "Create copy")
-                .on_hover_text("Create independent linked Instances. Hold Option on macOS or Alt on Windows/Linux while dragging to copy temporarily; Shift changes selection")
-                .changed();
-            if self.copy_modifier {
-                ui.small("Option / Alt: copying this gesture");
-            }
         }
-        ui.small(if self.active_command().is_copy(){"Create independent Instances sharing the original Part geometry. Existing geometry and poses stay unchanged."}else{"Part definition edits propagate to its linked Instances. An Instance selection changes only that occurrence's pose."});
         ui.separator();
         ui.strong("World translation");
         for (field, label) in self.translation.iter_mut().zip(["X", "Y", "Z"]) {

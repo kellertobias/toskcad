@@ -75,14 +75,7 @@ fn open_tool(h: &mut Harness) {
     h.frame(vec![]);
 }
 
-#[test]
-fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
-    use crate::{camera::Camera, wood_navigation::Preset};
-    use multicad_core::sketch::dot;
-    let add = |a: [f64; 3], b: [f64; 3]| std::array::from_fn(|i| a[i] + b[i]);
-    let sub = |a: [f64; 3], b: [f64; 3]| std::array::from_fn(|i| a[i] - b[i]);
-    let mul = |a: [f64; 3], b: f64| a.map(|v| v * b);
-
+fn project_with_flat_stock() -> (Session, EntityId) {
     let mut source = Session::new(document()).unwrap();
     let material = source
         .document()
@@ -113,6 +106,17 @@ fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
     let actor = Actor::local(Channel::Ui);
     let prepared = prepare_library(&source, source.revision(), actor, &[flat]).unwrap();
     source.commit(prepared).unwrap();
+    (source, flat_id)
+}
+
+#[test]
+fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
+    use crate::{camera::Camera, wood_navigation::Preset};
+    use multicad_core::sketch::dot;
+    let add = |a: [f64; 3], b: [f64; 3]| std::array::from_fn(|i| a[i] + b[i]);
+    let sub = |a: [f64; 3], b: [f64; 3]| std::array::from_fn(|i| a[i] - b[i]);
+    let mul = |a: [f64; 3], b: f64| a.map(|v| v * b);
+    let (source, flat_id) = project_with_flat_stock();
 
     for (command, frame) in [
         (Command::WoodPreset(Preset::Batten), false),
@@ -249,6 +253,127 @@ fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
         assert!((record.measured_section_mm[1] - 50.).abs() < 1e-6);
         assert!((record.volume_mm3 - 30. * 50. * 650.).abs() < 1e-3);
     }
+}
+
+#[test]
+fn move_presents_create_copy_first_and_keeps_the_batten_at_its_original_pose() {
+    let (mut session, stock) = project_with_flat_stock();
+    let request = model::MemberRequest::new(
+        "Copy source batten",
+        model::MemberDefinition {
+            output: model::BodyOutput {
+                body: EntityId::new(),
+            },
+            stock,
+            path: model::MemberPath::Points {
+                start: [0.; 3].map(model::length),
+                end: [1000., 0., 0.].map(model::length),
+            },
+            anchor: [model::AxisAnchor::Center; 2],
+            rotation: None,
+            extend_start: None,
+            extend_end: None,
+        },
+    );
+    let prepared = model::prepare_members(
+        &session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        &[request],
+        None,
+    )
+    .unwrap();
+    let source = prepared.outputs[0].body;
+    session.commit(prepared.prepared).unwrap();
+    let before = session.document().clone();
+    let mut h = Harness::new(before.clone());
+    h.frame(vec![]);
+    let original_bounds = h
+        .app
+        .current()
+        .scene
+        .visible()
+        .unwrap()
+        .native_instance_bounds(source)
+        .unwrap();
+
+    h.click_label("Copy source batten");
+    h.app
+        .invoke(Command::Modeling(ModelingTool::Move), &[], Channel::Ui)
+        .unwrap();
+    h.until("the Move inspector", |app| {
+        app.current().sketch.model_active()
+    });
+    assert_eq!(h.app.current().sketch.model_label(), "Move");
+    let controls = h.texts();
+    let copy = controls
+        .iter()
+        .position(|label| label == "Create copy")
+        .unwrap();
+    let points = controls
+        .iter()
+        .position(|label| label == "Point to point")
+        .unwrap();
+    assert!(copy < points);
+    assert!(
+        controls
+            .iter()
+            .any(|label| label == "Apply moves the selection")
+    );
+    h.click_label("Create copy");
+    assert_eq!(h.app.current().sketch.model_label(), "Copy");
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Apply creates a linked copy")
+    );
+
+    h.type_into_field_and_enter("X", "250");
+    if !h
+        .app
+        .current()
+        .sketch
+        .model_can_apply(&h.app.current().session, &h.app.current().resources)
+    {
+        h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+    }
+    h.until("the native copy preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    });
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Copy preview · not applied")
+    );
+    assert_eq!(h.app.current().session.document(), &before);
+
+    h.app.invoke(Command::Apply, &[], Channel::Ui).unwrap();
+    h.until("the copied batten's native scene", |app| {
+        let project = app.current();
+        project
+            .scene
+            .is_current(project.session.document().id(), project.session.revision())
+    });
+    let project = h.app.current();
+    let document = project.session.document();
+    assert_eq!(document.get(source), before.get(source));
+    let copies: Vec<_> = document.entities().filter(|entity| matches!(entity.data, EntityData::Instance { component, .. } if component == source)).collect();
+    let [copy] = copies.as_slice() else {
+        panic!("expected one new batten occurrence")
+    };
+    let scene = project.scene.visible().unwrap();
+    assert_eq!(
+        scene.native_instance_bounds(source).unwrap(),
+        original_bounds
+    );
+    let copied_bounds = scene.native_instance_bounds(copy.id).unwrap();
+    assert_eq!(
+        copied_bounds,
+        original_bounds.map(|[x, y, z]| [x + 250., y, z])
+    );
 }
 fn apply(h: &mut Harness) {
     h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();

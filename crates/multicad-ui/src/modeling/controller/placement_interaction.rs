@@ -111,16 +111,18 @@ impl ModelToolController {
             PointPick::Source => {
                 panel.pick_source(point.canonical, point.label);
                 Ok(Some(format!(
-                    "Move source: {} · now click a target point",
+                    "{} source · {} · click a target point",
+                    panel.label(),
                     point.label.to_lowercase()
                 )))
             }
             PointPick::Target { .. } => {
                 panel.pick_target(session.document(), evaluated, point.canonical, point.label)?;
+                let operation = panel.label();
                 self.invalidate();
                 self.preview(session, resources, Channel::Ui)?;
                 Ok(Some(format!(
-                    "Move staged to {} · Enter applies, Escape cancels",
+                    "{operation} staged to {} · Enter applies, Escape cancels",
                     point.label.to_lowercase()
                 )))
             }
