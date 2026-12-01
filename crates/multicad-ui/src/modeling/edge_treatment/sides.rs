@@ -58,17 +58,46 @@ impl EdgeTreatmentPanel {
             });
         }
         let mut remove = None;
+        if !self.edges.is_empty() {
+            ui.strong(format!("Selected edges ({})", self.edges.len()));
+        }
         for (index, edge) in self.edges.iter().enumerate() {
-            ui.push_id(edge.id,|ui|{
-                ui.label(format!("Edge capture {}",index+1)).on_hover_text(format!("Persistent capture {} · upstream producer {}",edge.id,self.input.producer));
-                ui.horizontal_wrapped(|ui|{
-                    if sided{
-                        let bound=self.sides.iter().any(|s|s.edge==edge.id);
-                        let label=if self.face_for==Some(edge.id){format!("Choosing face for edge {}…",index+1)}else if bound{format!("Change side face for edge {}",index+1)}else{format!("Choose side face for edge {}",index+1)};
-                        if ui.add_enabled(self.picking_available,egui::Button::new(label)).on_hover_text("Explicitly pick this edge's adjacent native face on the frozen upstream Part").clicked(){self.face_for=Some(edge.id);}
-                    }
-                    if ui.small_button("Remove").on_hover_text("Remove this edge and its local side-face binding").clicked(){remove=Some(index);}
+            ui.push_id(edge.id, |ui| {
+                // One compact row per edge: its name, and ⊖ to deselect it.
+                ui.horizontal(|ui| {
+                    let name = format!("Edge {}", index + 1);
+                    let deselect = format!("Deselect edge {}", index + 1);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::icons::compact_button(ui, crate::icons::Icon::Deselect, &deselect)
+                            .clicked()
+                        {
+                            remove = Some(index);
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.label(name).on_hover_text(format!(
+                                "Persistent capture {} · upstream producer {}",
+                                edge.id, self.input.producer
+                            ));
+                        });
+                    });
                 });
+                if sided {
+                    let bound = self.sides.iter().any(|s| s.edge == edge.id);
+                    let label = if self.face_for == Some(edge.id) {
+                        format!("Choosing face for edge {}…", index + 1)
+                    } else if bound {
+                        format!("Change side face for edge {}", index + 1)
+                    } else {
+                        format!("Choose side face for edge {}", index + 1)
+                    };
+                    if ui
+                        .add_enabled(self.picking_available, egui::Button::new(label))
+                        .on_hover_text("Explicitly pick this edge's adjacent native face on the frozen upstream Part")
+                        .clicked()
+                    {
+                        self.face_for = Some(edge.id);
+                    }
+                }
             });
         }
         if let Some(index) = remove {

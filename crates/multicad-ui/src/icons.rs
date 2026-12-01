@@ -23,6 +23,8 @@ pub enum Icon {
     ArrowUp,
     ArrowDown,
     Trash,
+    /// A minus in a circle: take one item out of a selection list.
+    Deselect,
     Save,
     Undo,
     Redo,
@@ -818,6 +820,10 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
         }
         Icon::ArrowUp => path(&[[5., 15.], [12., 8.], [19., 15.]]),
         Icon::ArrowDown => path(&[[5., 9.], [12., 16.], [19., 9.]]),
+        Icon::Deselect => {
+            circle(12., 12., 9.);
+            line([7.5, 12.], [16.5, 12.]);
+        }
         Icon::Trash => {
             line([4., 6.], [20., 6.]);
             rect(6., 6., 12., 15.);

@@ -839,3 +839,44 @@ fn chamfer_hint_is_neutral_and_names_the_chamfer() {
         BTreeSet::from([stock.body, segment.body])
     );
 }
+
+#[test]
+fn selected_edges_are_a_compact_list_with_a_deselect_button_per_row() {
+    let mut h = Host::new();
+    h.editor
+        .activate_model_tool(
+            &h.session,
+            &Default::default(),
+            &h.feed,
+            ModelingTool::EdgeTreatment,
+            Channel::Ui,
+        )
+        .unwrap();
+    let rect = h.editor.viewport_rect.unwrap();
+    let point = h.editor.camera.project([15., 10., 10.], rect);
+    h.click(Pos2::new(point[0], point[1]), false);
+    let edges = h.edges();
+    h.click(edges[0].0, false);
+    h.click(edges[1].0, true);
+    assert_eq!(h.editor.model.edge_treatment_edges().unwrap().len(), 2);
+    let second = h.editor.model.edge_treatment_edges().unwrap()[1].clone();
+    h.frame(vec![]);
+    let out = h.render(vec![]);
+    let texts: Vec<String> = out
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect();
+    out.drop_without_applying_deltas();
+    for shown in ["Selected edges (2)", "Edge 1", "Edge 2"] {
+        assert!(texts.iter().any(|t| t == shown), "{shown}: {texts:?}");
+    }
+    assert!(!texts.iter().any(|t| t == "Remove"), "{texts:?}");
+    h.click_label("Deselect edge 1");
+    let left = h.editor.model.edge_treatment_edges().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0], second);
+}
