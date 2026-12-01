@@ -114,6 +114,7 @@ mod planting_exports;
 mod primitive_box_admission;
 mod print_packages;
 mod prism_fillet;
+mod prism_hole_fillet;
 mod profile_connections;
 mod project_references;
 mod rack_gears;
