@@ -4985,6 +4985,7 @@ impl SketchEditor {
                     painter: &overlay,
                     section: self.modeling_section(),
                 },
+                self.architecture.planar(),
             )
         {
             self.message = "Wall location picked · check the fit in the Inspector".into();

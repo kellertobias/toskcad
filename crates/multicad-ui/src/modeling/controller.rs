@@ -1034,10 +1034,11 @@ impl ModelToolController {
         &mut self,
         session: &Session,
         view: super::TerminationViewport<'_>,
+        planar: bool,
     ) -> bool {
         let changed = match self.form.as_mut() {
             Some(ModelForm::Opening(panel)) => {
-                panel.viewport(session.document(), session.revision(), view)
+                panel.viewport(session.document(), session.revision(), view, planar)
             }
             _ => false,
         };

@@ -627,6 +627,59 @@ pub struct WallPlan {
     pub outer: Loop,
     pub holes: Vec<Loop>,
 }
+impl WallPlan {
+    /// Door graphics in world X/Y millimeters, shared by plan drawings and placement.
+    pub fn door_symbol(
+        &self,
+        segment: usize,
+        offset_mm: f64,
+        width_mm: f64,
+        hinge: Hinge,
+        swing: Swing,
+    ) -> DoorPlanSymbol {
+        let seg = self.segments[segment];
+        let (face, direction) = match swing {
+            Swing::Left => (self.left_mm, 1.),
+            Swing::Right => (self.right_mm, -1.),
+        };
+        let end_mm = offset_mm + width_mm;
+        let (hinge_mm, tip_mm) = match hinge {
+            Hinge::Start => (offset_mm, end_mm),
+            Hinge::End => (end_mm, offset_mm),
+        };
+        let at = |along: f64, across: f64| {
+            add(
+                add(seg.start, scale(seg.direction, along)),
+                scale(seg.normal, across),
+            )
+        };
+        let pivot = at(hinge_mm, face);
+        let open_tip = at(hinge_mm, face + direction * width_mm);
+        let closed_tip = at(tip_mm, face);
+        let angle = |p: [f64; 2]| (p[1] - pivot[1]).portable_atan2(p[0] - pivot[0]);
+        let (start, mut end) = (angle(closed_tip), angle(open_tip));
+        // Keep the quarter turn between the closed and open positions.
+        while end - start > std::f64::consts::PI {
+            end -= std::f64::consts::TAU;
+        }
+        while start - end > std::f64::consts::PI {
+            end += std::f64::consts::TAU;
+        }
+        DoorPlanSymbol {
+            leaf: [pivot, open_tip],
+            closed_tip,
+            swing_angles: [start.min(end), start.max(end)],
+        }
+    }
+}
+
+pub struct DoorPlanSymbol {
+    pub leaf: [[f64; 2]; 2],
+    pub closed_tip: [f64; 2],
+    /// Counterclockwise limits of the swing arc, in radians.
+    pub swing_angles: [f64; 2],
+}
+
 fn signed_area(points: &[[f64; 2]]) -> f64 {
     (0..points.len())
         .map(|i| cross(points[i], points[(i + 1) % points.len()]))
@@ -1088,33 +1141,10 @@ impl ResolvedWall {
             }
             match &o.kind {
                 OpeningKind::Door { hinge, swing } => {
-                    let face = match swing {
-                        Swing::Left => plan.left_mm,
-                        Swing::Right => plan.right_mm,
-                    };
-                    let sign = if matches!(swing, Swing::Left) {
-                        1.
-                    } else {
-                        -1.
-                    };
-                    let (pivot_along, free_along) = match hinge {
-                        Hinge::Start => (a, b),
-                        Hinge::End => (b, a),
-                    };
-                    let pivot = at(pivot_along, face);
-                    let open = at(pivot_along, face + sign * o.width_mm);
-                    let closed = at(free_along, face);
-                    out.lines.push([pivot, open]);
-                    let angle = |p: [f64; 2]| (p[1] - pivot[1]).portable_atan2(p[0] - pivot[0]);
-                    let (s, mut e) = (angle(closed), angle(open));
-                    // The swing is the quarter turn between closed and open.
-                    while e - s > std::f64::consts::PI {
-                        e -= std::f64::consts::TAU;
-                    }
-                    while s - e > std::f64::consts::PI {
-                        e += std::f64::consts::TAU;
-                    }
-                    out.arcs.push((pivot, o.width_mm, s.min(e), s.max(e)));
+                    let symbol = plan.door_symbol(o.segment, a, o.width_mm, *hinge, *swing);
+                    let [start, end] = symbol.swing_angles;
+                    out.lines.push(symbol.leaf);
+                    out.arcs.push((symbol.leaf[0], o.width_mm, start, end));
                 }
                 OpeningKind::Window => {
                     let mid = (plan.left_mm + plan.right_mm) / 2.;

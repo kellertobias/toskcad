@@ -27,7 +27,9 @@ use multicad_core::{
         OpeningKind, OpeningTypeDefinition, PlanRectangle, Swing, VerticalCutout, WallFace,
         WallOpeningChange, length,
     },
+    parameters::{EvaluatedParameters, Unit},
 };
+use multicad_precision::PortableMath as _;
 
 /// Which Room tool the panel serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -386,10 +388,14 @@ impl OpeningPanel {
             return Ok(());
         }
         if let Some(to) = to {
-            let offset = model::centered_on_first_segment(document, to, self.width_mm(document))
-                .map_err(|e| e.to_string())?;
+            let parameters =
+                multicad_core::parameters::evaluate(document).map_err(|e| e.to_string())?;
+            let width = self.width_mm(document, &parameters).unwrap_or(0.);
+            let offset =
+                model::centered_on_first_segment(document, to, width).map_err(|e| e.to_string())?;
             self.segment = 1;
-            self.offset.set_literal((offset / 10.).round() * 10., "mm");
+            self.offset
+                .set_exact_literal((offset / 10.).round() * 10., "mm");
         } else if let (Some(wall), Some(id)) = (self.wall, self.editing)
             && let Ok(original) = Self::existing(document, wall, id)
         {
@@ -412,20 +418,18 @@ impl OpeningPanel {
         self.error = None;
         self.diagnostic = None;
     }
-    /// Width used to center a click: the literal override or type width.
-    fn width_mm(&self, document: &Document) -> f64 {
-        let type_width = || {
-            self.opening_type
-                .and_then(|t| model::read_opening_type(document, t).ok())
-                .and_then(|t| literal(&t.width))
+    /// Resolve the width in the same units as the wall plan and placed opening.
+    fn width_mm(&self, document: &Document, parameters: &EvaluatedParameters) -> Option<f64> {
+        let width = match self.opening_type {
+            Some(id) if self.kind != RoomOpening::Cutout && !self.sized => {
+                model::read_opening_type(document, id).ok()?.width
+            }
+            _ => self.width.resolve(document).ok()?,
         };
-        let own = || self.width.resolve(document).ok().and_then(|d| literal(&d));
-        let value = match self.kind {
-            RoomOpening::Cutout => own(),
-            _ if self.opening_type.is_some() && !self.sized => type_width(),
-            _ => own(),
-        };
-        value.unwrap_or(0.)
+        width
+            .value_in(Unit::Millimeter, Some(parameters))
+            .ok()
+            .filter(|value| *value > 0. && *value <= 1e9)
     }
     /// Whether this cutout goes through the shared wall-and-slab operation:
     /// it cuts slabs, cuts no wall, or is an existing cutout that cut slabs.
@@ -718,7 +722,7 @@ impl OpeningPanel {
         let resolved = model::resolve_wall(document, &parameters, &source).ok()?;
         let plan = resolved.plan().ok()?;
         let at = model::locate_on_wall(&plan, [point[0], point[1]], 50.)?;
-        let width = self.width_mm(document);
+        let width = self.width_mm(document, &parameters).unwrap_or(0.);
         let length = plan.segments[at.segment].length_mm;
         let centered = (at.along_mm - width / 2.).clamp(0., (length - width).max(0.));
         Some(Hover {
@@ -777,7 +781,7 @@ impl OpeningPanel {
             self.wall = Some(hover.wall);
         }
         self.segment = hover.segment + 1;
-        self.offset.set_literal(hover.offset_mm, "mm");
+        self.offset.set_exact_literal(hover.offset_mm, "mm");
         self.changed();
         true
     }
@@ -786,6 +790,7 @@ impl OpeningPanel {
         document: &Document,
         revision: u64,
         view: TerminationViewport<'_>,
+        planar: bool,
     ) -> bool {
         if !self.picking() {
             return false;
@@ -825,7 +830,7 @@ impl OpeningPanel {
         }
         self.hover = hit.and_then(|(part, point)| self.locate(document, part, point));
         if let Some(hover) = self.hover {
-            self.paint_hover(document, hover, &view);
+            self.paint_hover(document, hover, &view, planar);
         }
         match hit {
             Some((part, point)) if view.clicked => self.pick(document, part, point),
@@ -867,9 +872,14 @@ impl OpeningPanel {
                 .line_segment([points[i], points[(i + 1) % 4]], stroke);
         }
     }
-    /// Live outline of the footprint at the hovered location, drawn on the
-    /// wall's left face (cutouts: their full-height plan rectangle).
-    fn paint_hover(&self, document: &Document, hover: Hover, view: &TerminationViewport<'_>) {
+    /// Live door symbol in plan, or the outline on the wall face for other views.
+    fn paint_hover(
+        &self,
+        document: &Document,
+        hover: Hover,
+        view: &TerminationViewport<'_>,
+        planar: bool,
+    ) {
         let Ok(parameters) = multicad_core::parameters::evaluate(document) else {
             return;
         };
@@ -880,8 +890,51 @@ impl OpeningPanel {
         else {
             return;
         };
+        let width = self.width_mm(document, &parameters);
+        let stroke = egui::Stroke::new(2., egui::Color32::from_rgb(255, 176, 64));
+        if planar && self.kind == RoomOpening::Door {
+            let kind = match self.opening_type {
+                Some(id) => model::read_opening_type(document, id)
+                    .ok()
+                    .map(|ty| ty.kind),
+                None => Some(OpeningKind::Door {
+                    hinge: self.hinge,
+                    swing: self.swing,
+                }),
+            };
+            let (Some(OpeningKind::Door { hinge, swing }), Some(width)) = (kind, width) else {
+                return;
+            };
+            let symbol = plan.door_symbol(hover.segment, hover.offset_mm, width, hinge, swing);
+            let project = |p: [f64; 2]| {
+                let [x, y, _] = view
+                    .camera
+                    .project([p[0] as f32, p[1] as f32, view.camera.target[2]], view.rect);
+                egui::pos2(x, y)
+            };
+            let leaf = symbol.leaf.map(project);
+            let [x, y] = symbol.leaf[0];
+            let [start, end] = symbol.swing_angles;
+            let arc = (0..=24)
+                .map(|step| {
+                    let angle = start + (end - start) * f64::from(step) / 24.;
+                    let (sin, cos) = angle.portable_sin_cos();
+                    project([x + width * cos, y + width * sin])
+                })
+                .collect();
+            view.painter.extend(egui::Shape::dashed_line(
+                &[leaf[0], project(symbol.closed_tip)],
+                stroke,
+                5.,
+                3.,
+            ));
+            view.painter.add(egui::Shape::line(arc, stroke));
+            view.painter.line_segment(leaf, stroke);
+            view.painter.circle_filled(leaf[0], 3., stroke.color);
+            return;
+        }
         let seg = plan.segments[hover.segment];
-        let width = self.width_mm(document).max(10.);
+        let width = width.unwrap_or(0.).max(10.);
         let (a, b) = (hover.offset_mm, hover.offset_mm + width);
         let base = resolved.base_z_mm;
         let at = |along: f64, across: f64, z: f64| -> [f32; 3] {
@@ -914,7 +967,6 @@ impl OpeningPanel {
             at(b, face, z1),
             at(a, face, z1),
         ];
-        let stroke = egui::Stroke::new(2., egui::Color32::from_rgb(255, 176, 64));
         let points: Vec<egui::Pos2> = corners
             .iter()
             .map(|p| {
@@ -1458,6 +1510,106 @@ mod tests {
             .snapshot()
             .shapes[&feature]
             .volume_mm3
+    }
+
+    #[test]
+    fn plan_door_hover_draws_the_hinge_leaf_and_swing_where_the_door_is_placed() {
+        let (mut session, wall, _) = wall_session();
+        let mut panel = OpeningPanel::new(session.document(), RoomOpening::Door, None).unwrap();
+        panel.width.text = "0.9 m".into();
+        panel.hinge = Hinge::End;
+        panel.swing = Swing::Right;
+        let model = Compiler::default()
+            .compile(session.document(), session.revision())
+            .unwrap();
+        let scene =
+            super::super::native_fixture::scene(session.document(), model.snapshot(), 0).unwrap();
+        let camera = crate::camera::Camera {
+            pitch: std::f32::consts::FRAC_PI_2,
+            yaw: 0.,
+            roll: 0.,
+            scale: 0.1,
+            target: [3000., 0., 0.],
+            perspective: false,
+        };
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000., 800.));
+        let project = |x, y| {
+            let [x, y, _] = camera.project([x, y, 0.], rect);
+            egui::pos2(x, y)
+        };
+        let ctx = egui::Context::default();
+        let frame = |panel: &mut OpeningPanel, x, clicked| {
+            let mut changed = false;
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                changed = panel.viewport(
+                    session.document(),
+                    session.revision(),
+                    TerminationViewport {
+                        scene: Some(&scene),
+                        report: None,
+                        camera,
+                        rect,
+                        pointer: Some(project(x, 0.)),
+                        clicked,
+                        painter: ui.painter(),
+                        section: None,
+                    },
+                    true,
+                );
+            });
+            output.textures_delta.clear();
+            (changed, output.shapes)
+        };
+        for x in [2000., 4000.] {
+            let (changed, shapes) = frame(&mut panel, x, false);
+            assert!(!changed);
+            let pivot = project(x + 450., -100.);
+            let open_tip = project(x + 450., -1000.);
+            let closed_tip = project(x - 450., -100.);
+            assert!(shapes.iter().any(|shape| matches!(
+                &shape.shape, egui::Shape::Circle(circle) if circle.center == pivot
+            )));
+            assert!(shapes.iter().any(|shape| matches!(
+                &shape.shape, egui::Shape::LineSegment { points, .. } if *points == [pivot, open_tip]
+            )));
+            let arc = shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Path(path) if path.points.len() == 25 => Some(&path.points),
+                    _ => None,
+                })
+                .expect("painted swing arc");
+            assert!(arc[0].distance(closed_tip) < 0.01);
+            assert!(arc[24].distance(open_tip) < 0.01);
+        }
+        assert!(
+            model::read_wall(session.document(), wall)
+                .unwrap()
+                .openings
+                .is_empty()
+        );
+        assert!(frame(&mut panel, 4000., true).0);
+        let command = panel.request(session.document(), true).unwrap();
+        let prepared = command
+            .prepare(&session, Actor::local(Channel::Ui))
+            .unwrap();
+        session.commit(prepared.prepared).unwrap();
+        let source = model::read_wall(session.document(), wall).unwrap();
+        let resolved =
+            model::resolve_wall(session.document(), session.parameters(), &source).unwrap();
+        let opening = &resolved.openings[0];
+        assert_eq!((opening.offset_mm, opening.width_mm), (3550., 900.));
+        assert_eq!(
+            opening.kind,
+            OpeningKind::Door {
+                hinge: Hinge::End,
+                swing: Swing::Right
+            }
+        );
+        let symbols = resolved.plan_symbols(&resolved.plan().unwrap());
+        assert_eq!(symbols.lines, [[[4450., -100.], [4450., -1000.]]]);
+        assert_eq!(symbols.arcs[0].0, [4450., -100.]);
+        assert_eq!(symbols.arcs[0].1, 900.);
     }
 
     #[test]
