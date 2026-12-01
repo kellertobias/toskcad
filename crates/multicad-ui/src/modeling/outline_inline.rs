@@ -212,10 +212,11 @@ impl OutlineEditor {
     }
     /// Keyboard handling before the path keys: a typed digit enters Length,
     /// and Tab, Shift+Tab and Enter in a focused field are consumed here so
-    /// they never finish the path or switch workbenches.
-    pub(super) fn inline_keyboard(&mut self, ctx: &egui::Context) {
+    /// they never finish the path or switch workbenches. Returns whether
+    /// an inline field owns or has requested keyboard focus.
+    pub(super) fn inline_keyboard(&mut self, ctx: &egui::Context) -> bool {
         if !self.inline_stage() {
-            return;
+            return false;
         }
         let focused = (0..2).find(|i| ctx.memory(|m| m.has_focus(field_id(*i))));
         if focused.is_none() && !ctx.text_edit_focused() && self.inline.focus_request.is_none() {
@@ -261,6 +262,7 @@ impl OutlineEditor {
                 ctx.request_repaint();
             }
         }
+        focused.is_some() || self.inline.focus_request.is_some()
     }
     /// Paint the floating fields beside the pending segment `last → point`.
     pub(super) fn inline_fields_ui(

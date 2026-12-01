@@ -1360,14 +1360,13 @@ impl OutlineEditor {
         };
         let tolerance = (PICK_PX / view.camera.scale.max(1e-6)) as f64;
         let mut changed = false;
-        // Inline fields take Tab and Enter first, so Enter in a field places
-        // the typed corner instead of finishing the path.
-        self.inline_keyboard(view.painter.ctx());
+        // Inline fields take Tab and Enter first and keep Backspace for text editing.
+        let inline_editing = self.inline_keyboard(view.painter.ctx());
         let (escape, enter, backspace) = view.painter.ctx().input(|i| {
             (
                 i.key_pressed(egui::Key::Escape),
                 i.key_pressed(egui::Key::Enter),
-                i.key_pressed(egui::Key::Backspace),
+                !inline_editing && i.key_pressed(egui::Key::Backspace),
             )
         });
         // A right-click in the plan ends a chained drawing like Enter.

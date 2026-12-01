@@ -2410,6 +2410,79 @@ mod tests {
     }
 
     #[test]
+    fn backspace_edits_the_wall_length_without_removing_its_start() {
+        let mut session = Session::new(Document::new("Corrected wall length").unwrap()).unwrap();
+        let mut panel = WallPanel::new(session.document(), "Wall".into()).unwrap();
+        panel.sync_source(&session);
+        panel.start_new_path();
+        let ctx = egui::Context::default();
+        let start = [-2000., 2000.];
+        let toward = [-1500., 2100.];
+        plan_frame(&ctx, &mut panel, &session, start, true, &[]);
+        plan_input(&ctx, &mut panel, &session, toward, false, vec![text("5 m")]);
+
+        let (changed, output) = plan_frame(
+            &ctx,
+            &mut panel,
+            &session,
+            toward,
+            false,
+            &[egui::Key::Backspace],
+        );
+        assert!(!changed);
+        assert_eq!(panel.outline.inline_text(SegmentField::Length), "5 ");
+        assert!(panel.outline.drawing());
+        assert_eq!(
+            panel.outline.positions(session.document()).unwrap(),
+            [start]
+        );
+        assert_eq!(filled_quads(&output), 1);
+
+        plan_input(
+            &ctx,
+            &mut panel,
+            &session,
+            toward,
+            false,
+            vec![key(egui::Key::Backspace), text(".5 m")],
+        );
+        assert_eq!(panel.outline.inline_text(SegmentField::Length), "5.5 m");
+        plan_frame(
+            &ctx,
+            &mut panel,
+            &session,
+            toward,
+            false,
+            &[egui::Key::Enter],
+        );
+        plan_frame(
+            &ctx,
+            &mut panel,
+            &session,
+            toward,
+            false,
+            &[egui::Key::Enter],
+        );
+        let command = panel.request(session.document(), true).unwrap();
+        session
+            .commit(
+                command
+                    .prepare(&session, Actor::local(Channel::Ui))
+                    .unwrap()
+                    .prepared,
+            )
+            .unwrap();
+        let wall = model::read_wall(session.document(), command.feature).unwrap();
+        assert_eq!(
+            wall.path,
+            [
+                [length(-2000.), length(2000.)],
+                [length(3500.), length(2000.)]
+            ]
+        );
+    }
+
+    #[test]
     fn a_four_by_three_metre_room_is_typed_as_four_lengths_and_closes_exactly() {
         let session = Session::new(Document::new("Typed room").unwrap()).unwrap();
         let mut panel = WallPanel::new(session.document(), "Room".into()).unwrap();
