@@ -561,7 +561,25 @@ pub fn machining_panel_box(
     parameters: &EvaluatedParameters,
     part: EntityId,
 ) -> Result<PanelBox, DocumentError> {
-    super::joint::unplaced_panel_box(document, parameters, part)
+    machining_panel_box_before(document, parameters, part, None)
+}
+
+fn machining_panel_box_before(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    part: EntityId,
+    before: Option<EntityId>,
+) -> Result<PanelBox, DocumentError> {
+    let panel = super::joint::unplaced_panel_box(document, parameters, part)?;
+    let feature = panel_feature(document, part).expect("resolved panel");
+    let pose =
+        super::joint::rigid_pose_after(document, parameters, part, feature, before, "machining")?;
+    Ok(PanelBox {
+        origin: pose.point(panel.origin),
+        u: pose.vector(panel.u),
+        v: pose.vector(panel.v),
+        ..panel
+    })
 }
 
 /// The rectangular face coordinates accepted by Drill on panels and battens.
@@ -580,7 +598,7 @@ fn drill_target_box_before(
     before: Option<EntityId>,
 ) -> Result<PanelBox, DocumentError> {
     if panel_feature(document, part).is_some() {
-        return machining_panel_box(document, parameters, part);
+        return machining_panel_box_before(document, parameters, part, before);
     }
     let feature = model::member_feature(document, part)
         .ok_or_else(|| invalid("Choose a rectangular panel or a solid rectangular batten"))?;
@@ -915,7 +933,7 @@ pub fn resolve_machining_before(
             ));
         }
         derived.suppressed = machining.suppressed;
-        return resolve_machining(document, parameters, &derived, target);
+        return resolve_machining_before(document, parameters, &derived, target, before);
     }
     let mm = |d: &Dimension| number(d, Unit::Millimeter, parameters);
     let name = document
@@ -926,7 +944,7 @@ pub fn resolve_machining_before(
     {
         drill_target_box_before(document, parameters, target, before)?
     } else {
-        machining_panel_box(document, parameters, target)?
+        machining_panel_box_before(document, parameters, target, before)?
     };
     let which = resolve_machining_face(document, parameters, machining, target)?;
     let f = face(&b, which);

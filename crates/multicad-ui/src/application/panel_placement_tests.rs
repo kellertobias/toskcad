@@ -374,6 +374,171 @@ fn selected_hex_wood_screw_transfers_one_editable_pilot_to_the_chosen_part() {
 }
 
 #[test]
+fn stock_panel_groove_publishes_the_native_recess_before_and_after_a_move() {
+    use crate::viewport::{Ray, Scene};
+    use multicad_core::{
+        project_file::{self, FileLimits, ProjectFile},
+        references::AnalyticGeometry,
+    };
+
+    for moved in [false, true] {
+        let (document, producer, part) = panel_document();
+        let mut session = Session::new(document).unwrap();
+        let origin = if moved { [900., 650., 12.] } else { [0.; 3] };
+        let (u, v) = if moved {
+            ([0., 1., 0.], [-1., 0., 0.])
+        } else {
+            ([1., 0., 0.], [0., 1., 0.])
+        };
+        let input = if moved {
+            let request = model::TransformRequest::new(
+                model::BodyInput {
+                    body: part,
+                    producer,
+                },
+                model::NumericTransform {
+                    translation: origin.map(model::length),
+                    angle: model::angle(90.),
+                    ..Default::default()
+                },
+            );
+            let prepared = model::prepare_transform(&session, 0, ui(), &request).unwrap();
+            session.commit(prepared.prepared).unwrap();
+            request.feature
+        } else {
+            producer
+        };
+        let expect_view = |scene: &Scene, origin: [f64; 3]| {
+            for along in [0., 0.25] {
+                let direction = [along * u[0], along * u[1], -1.];
+                for (offset, elevation) in [
+                    (19.5, 18.),
+                    (20.5, 10.),
+                    (23., 10.),
+                    (25.5, 10.),
+                    (26.5, 18.),
+                ] {
+                    let start: [f64; 3] = std::array::from_fn(|i| {
+                        origin[i] + u[i] * (300. - along * (70. - elevation)) + v[i] * offset
+                    });
+                    let ray = Ray::new([start[0], start[1], origin[2] + 70.], direction).unwrap();
+                    let hit = scene
+                        .pick_face(ray)
+                        .expect("the panel surface along the view ray");
+                    assert_eq!(hit.instance, part);
+                    assert!(
+                        (hit.point_mm[2] - origin[2] - elevation).abs() < 1e-5,
+                        "offset {offset}, hit {:?}",
+                        hit.point_mm
+                    );
+                }
+            }
+        };
+
+        let mut h = Harness::new(session.document().clone());
+        h.click_label("Wood");
+        h.click_label("Panel 1");
+        h.click_label("Pocket");
+        h.click_label("Groove");
+        h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+        h.until("the checked top-face groove preview", |app| {
+            let p = app.current();
+            assert!(
+                p.sketch.model_for_tests().error().is_none(),
+                "{:?}",
+                p.sketch.model_for_tests().error()
+            );
+            p.sketch.model_can_apply(&p.session, &p.resources)
+        });
+        let p = h.app.current();
+        let preview = p
+            .sketch
+            .model_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .unwrap();
+        expect_view(&preview, origin);
+
+        h.click_label("Apply");
+        h.until("the committed groove scene", |app| {
+            let p = app.current();
+            !p.sketch.model_active()
+                && p.scene
+                    .is_current(p.session.document().id(), p.session.revision())
+        });
+        expect_view(h.app.current().scene.visible().unwrap(), origin);
+        let committed = h.app.current().session.document().clone();
+        let feature = model::machining_cuts(&committed).next().unwrap().id;
+        let cut = model::read_machining_cut(&committed, feature).unwrap();
+        assert_eq!(cut.input.producer, input);
+        let solid = multicad_model::Compiler::default()
+            .compile(&committed, 0)
+            .unwrap();
+        let stock_volume = solid.solid(input).unwrap().volume_mm3().unwrap();
+        let cut_solid = solid.solid(feature).unwrap();
+        assert!((stock_volume - cut_solid.volume_mm3().unwrap() - 600. * 6. * 8.).abs() < 1e-4);
+        let topology = cut_solid.topology_snapshot(feature, 0).unwrap();
+        let local = |point: [f64; 3], axis: [f64; 3]| {
+            point
+                .into_iter()
+                .zip(origin)
+                .zip(axis)
+                .map(|((q, o), a)| (q - o) * a)
+                .sum::<f64>()
+        };
+        let at_plane = |axis: [f64; 3], coordinate: f64| {
+            topology.elements.iter().any(|element| {
+            matches!(element.geometry, Some(AnalyticGeometry::Plane { frame })
+                if (frame.normal().into_iter().zip(axis).map(|(a, b)| a * b).sum::<f64>().abs() - 1.).abs() < 1e-8
+                && (local(frame.origin_mm, axis) - coordinate).abs() < 1e-8)
+        })
+        };
+        assert!(
+            at_plane(v, 20.) && at_plane(v, 26.),
+            "the native groove is 6 mm wide at a 20 mm offset"
+        );
+        assert!(
+            at_plane([0., 0., 1.], 10.),
+            "the native groove floor is 8 mm below the top"
+        );
+
+        let mut reopened_origin = origin;
+        let mut saved = Session::new(committed).unwrap();
+        if moved {
+            let delta = [50., 70., 30.];
+            let request = model::TransformRequest::new(
+                model::BodyInput {
+                    body: part,
+                    producer: feature,
+                },
+                model::NumericTransform {
+                    translation: delta.map(model::length),
+                    ..Default::default()
+                },
+            );
+            let prepared = model::prepare_transform(&saved, 0, ui(), &request).unwrap();
+            saved.commit(prepared.prepared).unwrap();
+            reopened_origin = std::array::from_fn(|i| origin[i] + delta[i]);
+        }
+        let mut bytes = vec![];
+        let project = ProjectFile::new(saved.document().clone()).unwrap();
+        project_file::write(&project, &mut bytes, FileLimits::default()).unwrap();
+        let reopened = project_file::read(
+            &mut bytes.as_slice(),
+            FileLimits::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        let reopened = Harness::new(reopened);
+        expect_view(
+            reopened.app.current().scene.visible().unwrap(),
+            reopened_origin,
+        );
+    }
+}
+
+#[test]
 fn repeated_moves_group_without_hiding_editable_placement_dependencies() {
     use crate::{model_tree::NodeKind, modeling::ModelingTool};
     use multicad_core::{
