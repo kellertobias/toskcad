@@ -245,6 +245,7 @@ pub struct Application {
     preference_worker: Option<crate::preferences::PreferenceWorker>,
     preference_error: Option<String>,
     settings_open: bool,
+    settings_centering: bool,
     library_management_open: bool,
 }
 impl Application {
@@ -326,6 +327,7 @@ impl Application {
             preference_worker: None,
             preference_error: None,
             settings_open: false,
+            settings_centering: false,
             library_management_open: false,
         };
         crate::preferences::set_length_unit(app.preferences.length_unit);
@@ -1408,6 +1410,7 @@ impl Application {
             ) => self.request_mechanical_import(id)?,
             Command::Extension("print-plate") => self.begin_print_plate()?,
             Command::Extension("settings") => {
+                self.settings_centering |= !self.settings_open;
                 self.settings_open = true;
                 self.message = "Settings opened".into();
             }

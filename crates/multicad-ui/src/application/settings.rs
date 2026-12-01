@@ -115,15 +115,20 @@ impl Application {
         let mut draft = self.preferences.clone();
         let mut error = None;
         let max_height = (ctx.content_rect().height() - 24.).max(0.);
-        egui::Window::new(text("Settings"))
+        let window = egui::Window::new(text("Settings"))
             .id(egui::Id::new("application-settings"))
             .open(&mut open)
             .resizable(true)
             .default_width(420.)
             .default_height(700_f32.min(max_height))
             .max_height(max_height)
-            .vscroll(true)
-            .show(ctx, |ui| {
+            .vscroll(true);
+        let window = if self.settings_centering {
+            window.anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        } else {
+            window
+        };
+        let shown = window.show(ctx, |ui| {
                 crate::controls::inspector_layout(ui);
                 ui.small(crate::localization::text("Application preferences for this user. They never change project data and apply to every open document."));
                 if let Some(problem) = &self.preference_error {
@@ -216,6 +221,22 @@ impl Application {
                     draft = Preferences::defaults(&self.registry);
                 }
             });
+        if self.settings_centering {
+            self.settings_centering = open
+                && shown.is_some_and(|shown| {
+                    shown
+                        .response
+                        .rect
+                        .center()
+                        .distance(ctx.content_rect().center())
+                        > 1.
+                });
+            if self.settings_centering {
+                // The first pass can still use the size cached before the host was resized.
+                ctx.request_discard("Center Settings using its measured size");
+                ctx.request_repaint();
+            }
+        }
         if let Some(error) = error {
             self.message = error;
             self.message_error = true;
@@ -498,13 +519,18 @@ mod tests {
         ctx: &egui::Context,
         events: Vec<egui::Event>,
     ) -> Vec<(String, egui::Pos2, bool, egui::accesskit::Role)> {
+        frame_at_size(app, ctx, egui::vec2(1360., 860.), events)
+    }
+    fn frame_at_size(
+        app: &mut Application,
+        ctx: &egui::Context,
+        size: egui::Vec2,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Pos2, bool, egui::accesskit::Role)> {
         let output = ctx.run_ui(
             egui::RawInput {
                 focused: true,
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1360., 860.),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 events,
                 ..Default::default()
             },
@@ -541,10 +567,14 @@ mod tests {
         nodes
     }
     fn click(app: &mut Application, ctx: &egui::Context, at: egui::Pos2) {
+        click_at_size(app, ctx, egui::vec2(1360., 860.), at);
+    }
+    fn click_at_size(app: &mut Application, ctx: &egui::Context, size: egui::Vec2, at: egui::Pos2) {
         for pressed in [true, false] {
-            frame(
+            frame_at_size(
                 app,
                 ctx,
+                size,
                 vec![
                     egui::Event::PointerMoved(at),
                     egui::Event::PointerButton {
@@ -567,6 +597,76 @@ mod tests {
             .max_by_key(|(_, _, _, role)| *role == egui::accesskit::Role::CheckBox)
             .map(|(_, at, disabled, _)| (*at, *disabled))
             .unwrap_or_else(|| panic!("{label} not rendered"))
+    }
+    #[test]
+    fn toolbar_settings_recenters_when_reopened_after_resize() {
+        let store = Memory::default();
+        let mut app = app(&store);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let window_rect = || {
+            ctx.memory(|memory| memory.area_rect(egui::Id::new("application-settings")))
+                .unwrap()
+        };
+
+        for size in [egui::vec2(1360., 860.), egui::vec2(1024., 600.)] {
+            frame_at_size(&mut app, &ctx, size, vec![]);
+            let nodes = frame_at_size(&mut app, &ctx, size, vec![]);
+            click_at_size(&mut app, &ctx, size, find(&nodes, "Settings").0);
+            frame_at_size(&mut app, &ctx, size, vec![]);
+            let menu = frame_at_size(&mut app, &ctx, size, vec![]);
+            click_at_size(&mut app, &ctx, size, find(&menu, "Preferences…").0);
+            let nodes = frame_at_size(&mut app, &ctx, size, vec![]);
+            assert!(app.settings_open);
+            let window = window_rect();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            assert!(
+                window.center().distance(screen.center()) <= 1.,
+                "{window:?} in {screen:?}"
+            );
+            assert!(screen.contains_rect(window));
+            assert!(window.contains(find(&nodes, "English").0));
+
+            if size.x > 1024. {
+                let title = egui::pos2(window.center().x, window.top() + 15.);
+                let button = |pos, pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame_at_size(
+                    &mut app,
+                    &ctx,
+                    size,
+                    vec![egui::Event::PointerMoved(title), button(title, true)],
+                );
+                for distance in [45., 100.] {
+                    frame_at_size(
+                        &mut app,
+                        &ctx,
+                        size,
+                        vec![egui::Event::PointerMoved(title - egui::vec2(distance, 0.))],
+                    );
+                }
+                let end = title - egui::vec2(100., 0.);
+                frame_at_size(&mut app, &ctx, size, vec![button(end, false)]);
+                assert!(window_rect().center().x < screen.center().x - 30.);
+            }
+            frame_at_size(
+                &mut app,
+                &ctx,
+                size,
+                vec![egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            assert!(!app.settings_open);
+        }
     }
     #[test]
     fn rendered_settings_offer_labeled_unit_and_workbench_controls() {
