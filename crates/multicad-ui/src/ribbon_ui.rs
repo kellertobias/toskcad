@@ -1276,7 +1276,7 @@ mod tests {
             ("Common", "Boolean", "boolean-join"),
             ("Common", "Move / Copy", "move"),
             ("Common", "Pattern", "model-linear-pattern"),
-            ("Wood", "Screw / Hardware", "wood-hardware"),
+            ("Wood", "Screw / Hardware", "wood-screw-pilot"),
         ] {
             let tab = model
                 .tabs
@@ -1805,6 +1805,10 @@ mod tests {
             .find(|tab| tab.title == "Wood")
             .unwrap();
         for (label, expected) in [
+            (
+                "Wood screw with pilot hole",
+                Command::WoodPreset(crate::wood_navigation::Preset::Screw),
+            ),
             (
                 "Configure screw / hardware",
                 Command::WoodPreset(crate::wood_navigation::Preset::Hardware),
