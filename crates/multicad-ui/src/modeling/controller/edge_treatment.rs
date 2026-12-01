@@ -492,4 +492,91 @@ mod tests {
             ([12., 6.], [18., 6.]),
         );
     }
+
+    /// CAD-458: a 30 × `depth` plate with a round hole of radius 4 at its
+    /// center, extruded 5 mm; the four straight top edges and the top hole
+    /// rim, last.
+    fn round_hole_plate(depth: f64) -> (Session, model::BodyInput, Vec<GeometryIntent>) {
+        use multicad_core::references::AnalyticGeometry;
+        let (session, body) = native_fixture::extruded_loops_with_circles_session(
+            "Round hole",
+            &[(
+                vec![[0., 0.], [30., 0.], [30., depth], [0., depth]],
+                vec![None; 4],
+            )],
+            &[([15., depth / 2.], 4.)],
+            5.,
+        );
+        let compiled = Compiler::default()
+            .compile(session.document(), session.revision())
+            .unwrap();
+        let scene = native_fixture::scene(session.document(), compiled.snapshot(), 0).unwrap();
+        let topology = scene.geometry_snapshot(body.producer).unwrap();
+        let top = |e: &&multicad_core::references::TopologyElement| {
+            e.key.kind == TopologyKind::Edge
+                && matches!(e.geometry, Some(AnalyticGeometry::Line { a_mm, b_mm })
+                    if (a_mm[2] - 5.).abs() < 1e-9 && (b_mm[2] - 5.).abs() < 1e-9)
+        };
+        let rim = |e: &&multicad_core::references::TopologyElement| {
+            e.key.kind == TopologyKind::Edge
+                && matches!(e.geometry, Some(AnalyticGeometry::CircularArc { frame, .. })
+                    if (frame.origin_mm[2] - 5.).abs() < 1e-9)
+        };
+        let edges: Vec<_> = topology
+            .elements
+            .iter()
+            .filter(top)
+            .chain(topology.elements.iter().filter(rim))
+            .map(|e| GeometryIntent::capture(&topology, e.key).unwrap())
+            .collect();
+        assert_eq!(edges.len(), 5, "four straight top edges and the hole rim");
+        (session, body, edges)
+    }
+
+    #[test]
+    fn round_hole_plate_top_edges_and_rim_fillet_previews_and_applies_as_one_undo_step() {
+        let (mut session, body, edges) = round_hole_plate(20.);
+        let resources = ProjectResources::default();
+        let sharp = body_volume(&session, &body);
+        // The Inspector's default 2 mm fillet.
+        let mut controller = previewed(&session, &body, &edges);
+        assert_eq!(controller.error(), None);
+        assert!(controller.can_apply(&session, &resources));
+        let before = session.revision();
+        controller.apply(&mut session, &resources).unwrap();
+        assert_eq!(session.revision(), before + 1, "one Undo step");
+        let compiled = Compiler::default()
+            .compile(session.document(), session.revision())
+            .unwrap();
+        let treated: Vec<f64> = compiled
+            .snapshot()
+            .shapes
+            .values()
+            .map(|shape| shape.volume_mm3)
+            .filter(|&volume| volume > 0. && volume < sharp)
+            .collect();
+        assert_eq!(treated.len(), 1, "the filleted plate compiles");
+        session
+            .undo(session.revision(), Actor::local(Channel::Ui))
+            .unwrap();
+        assert_eq!(body_volume(&session, &body), sharp);
+    }
+
+    #[test]
+    fn round_hole_rim_fillet_reaching_the_side_refuses_and_keeps_the_edges() {
+        // In an 11 mm deep plate the 4 mm hole is 1.5 mm from the long
+        // sides, so the default 2 mm rim fillet would open it into them.
+        let (session, body, edges) = round_hole_plate(11.);
+        let rim = edges[4..].to_vec();
+        let resources = ProjectResources::default();
+        let controller = previewed(&session, &body, &rim);
+        let error = controller
+            .error()
+            .expect("the rim fillet must refuse")
+            .to_owned();
+        assert!(error.contains("round hole too close"), "{error}");
+        assert!(!controller.can_apply(&session, &resources));
+        assert!(controller.edge_treatment_active());
+        assert_eq!(controller.edge_treatment_edges(), Some(rim.as_slice()));
+    }
 }

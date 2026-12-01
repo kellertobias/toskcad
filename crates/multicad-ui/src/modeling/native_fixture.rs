@@ -415,6 +415,20 @@ pub(crate) fn extruded_loops_session(
     multicad_core::commands::Session,
     multicad_core::model::BodyInput,
 ) {
+    extruded_loops_with_circles_session(name, loops, &[], height)
+}
+
+/// CAD-458: like [`extruded_loops_session`], with whole circles `(center,
+/// radius)` as further holes, such as round holes in a plate.
+pub(crate) fn extruded_loops_with_circles_session(
+    name: &str,
+    loops: &[SketchLoop],
+    circles: &[([f64; 2], f64)],
+    height: f64,
+) -> (
+    multicad_core::commands::Session,
+    multicad_core::model::BodyInput,
+) {
     use multicad_core::{
         commands::{Actor, Channel, Session},
         constraint_sketch::{Curve, CurveKind, source::Source},
@@ -450,10 +464,18 @@ pub(crate) fn extruded_loops_session(
             }
         }
     }
+    for &(center, radius_mm) in circles {
+        let center = profile.add_point(center);
+        profile.sketch.curves.push(Curve {
+            id: EntityId::new(),
+            construction: false,
+            kind: CurveKind::Circle { center, radius_mm },
+        });
+    }
     let region = sketch_regions::extract(&profile)
         .regions
         .into_iter()
-        .find(|r| r.holes.len() == loops.len() - 1)
+        .find(|r| r.holes.len() == loops.len() - 1 + circles.len())
         .unwrap()
         .intent();
     let document = document
