@@ -536,40 +536,47 @@ impl WeldmentPanel {
                 egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
             )
             .changed();
-        if self.batten {
+        let stocks = profile_stock_specs(document, self.batten);
+        if self.batten && !stocks.is_empty() {
             ui.small(crate::localization::text(
                 "Choose solid rectangular profile stock linked to your timber material.",
             ));
         }
-        let stocks = profile_stocks(document, self.batten);
         let kind = if self.batten {
             crate::materials::ToolStock::Batten
         } else {
             crate::materials::ToolStock::Profile
         };
         ui.label(crate::localization::text("Profile stock"));
-        let selected = self
-            .stock
-            .and_then(|id| stocks.iter().find(|(stock, _)| *stock == id))
-            .map_or("Choose profile stock", |(_, name)| name);
-        let create = controls::inspector_combo(ui, "weld-stock")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                ui.set_min_width(260.);
-                for (id, spec, name) in profile_stock_specs(document, self.batten) {
-                    let selected = self.stock == Some(id);
-                    if crate::materials::profile_picker::stock_row(ui, selected, &spec, &name)
-                        .clicked()
-                        && !selected
-                    {
-                        self.stock = Some(id);
-                        changed = true;
+        let create = if stocks.is_empty() {
+            kind.show_empty_state(ui)
+        } else {
+            let selected = self
+                .stock
+                .and_then(|id| stocks.iter().find(|(stock, ..)| *stock == id))
+                .map_or(
+                    crate::localization::text("Choose profile stock"),
+                    |(_, _, name)| name,
+                );
+            controls::inspector_combo(ui, "weld-stock")
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    ui.set_min_width(260.);
+                    for (id, spec, name) in stocks {
+                        let selected = self.stock == Some(id);
+                        if crate::materials::profile_picker::stock_row(ui, selected, &spec, &name)
+                            .clicked()
+                            && !selected
+                        {
+                            self.stock = Some(id);
+                            changed = true;
+                        }
                     }
-                }
-                ui.button(kind.label()).clicked()
-            })
-            .inner
-            .unwrap_or(false);
+                    ui.button(kind.label()).clicked()
+                })
+                .inner
+                .unwrap_or(false)
+        };
         if create {
             return Some(ModelEvent::CreateStock(kind));
         }

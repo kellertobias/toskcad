@@ -102,6 +102,11 @@ impl WoodBoxPanel {
     pub fn label(&self) -> &'static str {
         "Wood Box"
     }
+    pub(super) fn select_stock(&mut self, stock: EntityId) {
+        self.stock = Some(stock);
+        self.stamp.changed();
+        self.diagnostic = None;
+    }
     pub fn sync_source(&mut self, session: &Session) {
         if self.revision != Some(session.revision()) {
             self.revision = Some(session.revision());
@@ -112,7 +117,7 @@ impl WoodBoxPanel {
         let mut request = self.source.clone();
         request.definition.stock = self
             .stock
-            .ok_or("Define panel stock in Project → Materials, then choose it here")?;
+            .ok_or("Create or choose panel stock for this box")?;
         request.definition.width = self.size[0].resolve(document)?;
         request.definition.depth = self.size[1].resolve(document)?;
         request.definition.height = self.size[2].resolve(document)?;
@@ -181,19 +186,33 @@ impl WoodBoxPanel {
             "Panel stock / thickness / material",
         ));
         let choices = stocks(document);
-        let selected = choices
-            .iter()
-            .find(|c| Some(c.0) == self.stock)
-            .map_or("Choose panel stock", |c| c.1.as_str());
-        controls::inspector_combo(ui, "wood_box_stock")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for (id, label) in &choices {
-                    changed |= ui
-                        .selectable_value(&mut self.stock, Some(*id), label)
-                        .changed();
-                }
-            });
+        let stock_kind = crate::materials::ToolStock::Panel;
+        let create = if choices.is_empty() {
+            stock_kind.show_empty_state(ui)
+        } else {
+            let selected = choices
+                .iter()
+                .find(|c| Some(c.0) == self.stock)
+                .map_or(crate::localization::text("Choose panel stock"), |c| {
+                    c.1.as_str()
+                });
+            controls::inspector_combo(ui, "wood_box_stock")
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    for (id, label) in &choices {
+                        changed |= ui
+                            .selectable_value(&mut self.stock, Some(*id), label)
+                            .changed();
+                    }
+                    ui.button(stock_kind.label()).clicked()
+                })
+                .inner
+                .unwrap_or(false)
+        };
+        if create {
+            self.link = link;
+            return Some(ModelEvent::CreateStock(stock_kind));
+        }
         ui.small(crate::localization::text(
             "Shared stock is defined in Project → Materials.",
         ));

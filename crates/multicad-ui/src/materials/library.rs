@@ -107,12 +107,41 @@ pub(crate) enum ToolStock {
 }
 impl ToolStock {
     pub(crate) fn label(self) -> &'static str {
-        match self {
+        crate::localization::text(match self {
             Self::Panel => "Create panel stock…",
             Self::Sheet => "Create metal sheet stock…",
             Self::Profile => "Create tube or profile stock…",
             Self::Batten => "Create solid rectangular stock…",
-        }
+        })
+    }
+
+    /// Primary action used in place of a stock picker with no compatible entries.
+    pub(crate) fn show_empty_state(self, ui: &mut egui::Ui) -> bool {
+        let (explanation, action) = match self {
+            Self::Panel => (
+                "No panel stock is available in this project.",
+                "Create your first panel stock",
+            ),
+            Self::Sheet => (
+                "No sheet metal stock is available in this project.",
+                "Create sheet metal stock",
+            ),
+            Self::Profile => (
+                "No profile stock is available in this project.",
+                "Create profile stock",
+            ),
+            Self::Batten => (
+                "Battens need solid rectangular stock. This project has no compatible profile.",
+                "Create batten stock",
+            ),
+        };
+        ui.small(crate::localization::text(explanation));
+        ui.add_sized(
+            [crate::controls::inspector_width(ui), 30.],
+            egui::Button::new(crate::localization::text(action))
+                .fill(ui.visuals().selection.bg_fill),
+        )
+        .clicked()
     }
 }
 #[derive(Clone, PartialEq)]

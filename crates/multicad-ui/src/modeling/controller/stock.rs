@@ -36,7 +36,7 @@ impl ModelToolController {
             .ok_or("Open the stock editor first")?;
         let form = self.form.as_mut().ok_or("Start a modeling tool first")?;
         let compatible = match (&*form, kind) {
-            (ModelForm::Cabinet(_), ToolStock::Panel) => true,
+            (ModelForm::Cabinet(_) | ModelForm::WoodBox(_), ToolStock::Panel) => true,
             (ModelForm::Sheet(_), ToolStock::Sheet) => true,
             (ModelForm::Weldment(panel), ToolStock::Profile | ToolStock::Batten) => {
                 panel.is_batten() == (*kind == ToolStock::Batten)
@@ -54,6 +54,7 @@ impl ModelToolController {
             .map_err(|error| error.to_string())?;
         match form {
             ModelForm::Cabinet(panel) => panel.select_stock(stock, session.document()),
+            ModelForm::WoodBox(panel) => panel.select_stock(stock),
             ModelForm::Sheet(panel) => panel.select_stock(stock),
             ModelForm::Weldment(panel) => panel.select_stock(stock),
             ModelForm::Frame(panel) => panel.select_stock(stock),
@@ -114,6 +115,57 @@ mod tests {
         project_file::{self, FileLimits, ProjectFile},
     };
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn first_panel_stock_satisfies_cabinet_shelves_and_wood_box() {
+        for cabinet in [true, false] {
+            let mut session =
+                Session::new(Document::new("First shared panel stock").unwrap()).unwrap();
+            let resources = ProjectResources::default();
+            let mut model = ModelToolController::default();
+            model.set_backend(Box::new(
+                crate::modeling::native_fixture::NativeBackend::new(),
+            ));
+            if cabinet {
+                model
+                    .begin_cabinet(&session, &resources, Channel::Ui)
+                    .unwrap();
+            } else {
+                model
+                    .begin_wood_box(&session, &resources, Channel::Ui)
+                    .unwrap();
+            }
+            model
+                .begin_stock_editor(&session, &resources, ToolStock::Panel)
+                .unwrap();
+            let stock = model.save_stock(&mut session, &resources).unwrap();
+            model.preview(&session, &resources, Channel::Ui).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while model.pending() {
+                model.poll(&session, &resources);
+                assert!(
+                    Instant::now() < deadline,
+                    "Native panel stock preview timed out"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(model.can_apply(&session, &resources), "{:?}", model.error());
+            model.apply(&mut session, &resources).unwrap();
+            let document = session.document();
+            if cabinet {
+                let feature = model::carcasses(document).next().unwrap().id;
+                let definition = model::read_carcass(document, feature).unwrap();
+                assert_eq!(definition.stock, stock);
+                assert_eq!(definition.cabinet.unwrap().shelf_stock, stock);
+            } else {
+                let feature = model::wood_boxes(document).next().unwrap().id;
+                assert_eq!(
+                    model::read_wood_box(document, feature).unwrap().stock,
+                    stock
+                );
+            }
+        }
+    }
 
     #[test]
     fn inline_stock_keeps_the_form_and_persists_native_assignments() {

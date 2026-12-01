@@ -620,19 +620,22 @@ impl SheetPanel {
                     || crate::localization::text("Choose metal sheet stock").into(),
                     describe,
                 );
-            let create = controls::inspector_combo(ui, "sheet-stock")
-                .selected_text(selected)
-                .show_ui(ui, |ui| {
-                    for s in &stocks {
-                        changed |= ui
-                            .selectable_value(&mut self.stock, Some(s.0), describe(s))
-                            .changed();
-                    }
-                    ui.button(crate::localization::text(ToolStock::Sheet.label()))
-                        .clicked()
-                })
-                .inner
-                .unwrap_or(false);
+            let create = if stocks.is_empty() {
+                ToolStock::Sheet.show_empty_state(ui)
+            } else {
+                controls::inspector_combo(ui, "sheet-stock")
+                    .selected_text(selected)
+                    .show_ui(ui, |ui| {
+                        for s in &stocks {
+                            changed |= ui
+                                .selectable_value(&mut self.stock, Some(s.0), describe(s))
+                                .changed();
+                        }
+                        ui.button(ToolStock::Sheet.label()).clicked()
+                    })
+                    .inner
+                    .unwrap_or(false)
+            };
             if create {
                 return Some(ModelEvent::CreateStock(ToolStock::Sheet));
             }

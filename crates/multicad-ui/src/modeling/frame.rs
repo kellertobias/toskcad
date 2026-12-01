@@ -2446,34 +2446,41 @@ impl FramePanel {
         // Profile stock with pictures and plain names.
         ui.label(crate::localization::text("Profile stock"));
         let stocks = super::weldment::profile_stock_specs(document, false);
+        let stock_kind = crate::materials::ToolStock::Profile;
         let selected = self
             .stock
             .and_then(|id| stocks.iter().find(|(s, ..)| *s == id))
-            .map_or("Choose profile stock".to_owned(), |(_, spec, name)| {
-                crate::materials::profile_picker::description(spec).unwrap_or_else(|| name.clone())
-            });
-        let create = controls::inspector_combo(ui, "frame-stock")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                ui.set_min_width(260.);
-                for (id, spec, name) in &stocks {
-                    let is = self.stock == Some(*id);
-                    if crate::materials::profile_picker::stock_row(ui, is, spec, name).clicked()
-                        && !is
-                    {
-                        self.select_stock(*id);
-                        changed = true;
+            .map_or_else(
+                || crate::localization::text("Choose profile stock").to_owned(),
+                |(_, spec, name)| {
+                    crate::materials::profile_picker::description(spec)
+                        .unwrap_or_else(|| name.clone())
+                },
+            );
+        let create = if stocks.is_empty() {
+            stock_kind.show_empty_state(ui)
+        } else {
+            controls::inspector_combo(ui, "frame-stock")
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    ui.set_min_width(260.);
+                    for (id, spec, name) in &stocks {
+                        let is = self.stock == Some(*id);
+                        if crate::materials::profile_picker::stock_row(ui, is, spec, name).clicked()
+                            && !is
+                        {
+                            self.select_stock(*id);
+                            changed = true;
+                        }
                     }
-                }
-                ui.button(crate::localization::text("New profile stock…"))
-                    .clicked()
-            })
-            .inner
-            .unwrap_or(false);
+                    ui.button(crate::localization::text("New profile stock…"))
+                        .clicked()
+                })
+                .inner
+                .unwrap_or(false)
+        };
         if create {
-            return Some(ModelEvent::CreateStock(
-                crate::materials::ToolStock::Profile,
-            ));
+            return Some(ModelEvent::CreateStock(stock_kind));
         }
         if let Some(member) = self.direct_member {
             ui.strong(self.member_name(member));

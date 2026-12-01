@@ -193,9 +193,10 @@ fn stock_combo(
 ) -> (bool, bool) {
     let selected = value
         .and_then(|v| stocks.iter().find(|(s, ..)| *s == v))
-        .map_or("Choose panel stock".into(), |(_, n, t)| {
-            format!("{n} · {t} mm")
-        });
+        .map_or_else(
+            || crate::localization::text("Choose panel stock").into(),
+            |(_, n, t)| format!("{n} · {t} mm"),
+        );
     let mut changed = false;
     let create = controls::inspector_combo(ui, id)
         .selected_text(selected)
@@ -361,6 +362,11 @@ impl CabinetPanel {
     }
     /// A generated name follows the newly chosen stock; a typed name stays.
     fn stock_changed(&mut self, document: &Document) {
+        if let Some(fields) = &mut self.options
+            && fields.stock.is_none()
+        {
+            fields.stock = self.stock;
+        }
         if self.name_generated && self.kind == Kind::Panel && self.existing.is_none() {
             self.name = generated_panel_name(document, self.stock);
         }
@@ -652,20 +658,19 @@ impl CabinetPanel {
             ));
         }
         let stocks = panel_stocks(document);
-        if stocks.is_empty() {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                "No panel stock yet. Create it from the stock selector below.",
-            );
-        }
-        ui.label(match self.kind {
+        ui.label(crate::localization::text(match self.kind {
             Kind::Carcass if self.options.is_some() => "Main body material / stock",
             Kind::Carcass => "Carcass stock",
             Kind::Panel => "Panel stock",
-        });
-        let (selected, create) = stock_combo(ui, "cabinet-stock", &stocks, &mut self.stock, true);
+        }));
+        let stock_kind = crate::materials::ToolStock::Panel;
+        let (selected, create) = if stocks.is_empty() {
+            (false, stock_kind.show_empty_state(ui))
+        } else {
+            stock_combo(ui, "cabinet-stock", &stocks, &mut self.stock, true)
+        };
         if create {
-            return Some(ModelEvent::CreateStock(crate::materials::ToolStock::Panel));
+            return Some(ModelEvent::CreateStock(stock_kind));
         }
         if selected {
             self.stock_changed(document);

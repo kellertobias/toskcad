@@ -5,13 +5,144 @@
 use super::ui_harness::Harness;
 use super::*;
 use multicad_core::{
-    materials::{Grain, LibraryDefinition, Stock, StockKind, prepare_library},
+    materials::{self, Grain, LibraryDefinition, ProfileShape, Stock, StockKind, prepare_library},
     model::{self, PanelFacing},
 };
 use std::time::{Duration, Instant};
 
 fn ui() -> Actor {
     Actor::local(Channel::Ui)
+}
+
+fn stock_definitions(document: &Document) -> Vec<(EntityId, StockKind)> {
+    document
+        .entities()
+        .filter_map(|entity| match materials::read(entity).unwrap() {
+            Some(LibraryDefinition::Stock(stock)) => Some((entity.id, stock.specification)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn apply_resumed_stock_tool(h: &mut Harness) {
+    h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+    h.until("the checked Model preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    });
+    h.app.invoke(Command::Apply, &[], Channel::Ui).unwrap();
+}
+
+#[test]
+fn first_panel_stock_action_resumes_the_same_draft() {
+    let mut h = Harness::new(Document::new("First panel stock").unwrap());
+    h.click_label("Wood");
+    h.click_label("Panel");
+    h.type_into_field_and_enter("Length (u)", "725");
+    let revision = h.app.current().session.revision();
+
+    h.click_label("Create your first panel stock");
+    h.click_label("Cancel");
+    assert_eq!(h.app.current().session.revision(), revision);
+    assert!(stock_definitions(h.app.current().session.document()).is_empty());
+    h.click_label("Create your first panel stock");
+    h.click_label("Apply");
+    assert_eq!(h.app.current().session.revision(), revision + 1);
+    let stocks = stock_definitions(h.app.current().session.document());
+    let [(stock, StockKind::Panel { .. })] = stocks.as_slice() else {
+        panic!("the first shared definition must be panel stock");
+    };
+    let stock = *stock;
+    assert!(
+        !h.texts()
+            .iter()
+            .any(|label| label == "Create your first panel stock")
+    );
+
+    apply_resumed_stock_tool(&mut h);
+    let document = h.app.current().session.document();
+    let panel = model::panels(document).next().unwrap();
+    let panel = model::read_panel(document, panel.id).unwrap();
+    assert!(
+        matches!(panel.source, model::PanelSource::Rectangle { stock: chosen, length, .. }
+        if chosen == stock && length == model::length(725.))
+    );
+}
+
+#[test]
+fn first_batten_stock_action_ignores_an_incompatible_profile() {
+    let mut session = Session::new(Document::new("First batten stock").unwrap()).unwrap();
+    let material = Entity::new(
+        "Steel",
+        EntityData::Material {
+            density_kg_m3: None,
+            color_rgba: [175, 175, 180, 255],
+            section_hatch: None,
+        },
+    );
+    let incompatible = LibraryDefinition::Stock(Stock {
+        material: material.id,
+        specification: StockKind::Profile {
+            designation: "Round bar".into(),
+            length_mm: 1000.,
+            width_mm: 40.,
+            height_mm: 40.,
+            wall_mm: None,
+            shape: ProfileShape::Round,
+            section: None,
+            corner_radius_mm: None,
+            web_mm: None,
+            standard_size: None,
+            saw_kerf_mm: None,
+        },
+    })
+    .entity(EntityId::new(), "Incompatible round bar")
+    .unwrap();
+    let incompatible_id = incompatible.id;
+    session
+        .commit(prepare_library(&session, 0, ui(), &[material, incompatible]).unwrap())
+        .unwrap();
+
+    let mut h = Harness::new(session.document().clone());
+    h.click_label("Wood");
+    h.click_label("Batten");
+    h.type_into_field_and_enter("Name", "My drafted batten");
+    let revision = h.app.current().session.revision();
+    h.click_label("Create batten stock");
+    h.click_label("Apply");
+    assert_eq!(h.app.current().session.revision(), revision + 1);
+    let stock = stock_definitions(h.app.current().session.document())
+        .into_iter()
+        .find_map(|(id, kind)| {
+            (id != incompatible_id
+                && matches!(
+                    kind,
+                    StockKind::Profile {
+                        shape: ProfileShape::Rectangular,
+                        wall_mm: None,
+                        ..
+                    }
+                ))
+            .then_some(id)
+        })
+        .expect("solid rectangular batten stock");
+    let labels = h.texts();
+    assert!(labels.iter().any(|label| label == "My drafted batten"));
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label == "Create batten stock" || label == "Incompatible round bar")
+    );
+
+    apply_resumed_stock_tool(&mut h);
+    let document = h.app.current().session.document();
+    let member = model::members(document).next().unwrap();
+    assert_eq!(
+        model::read_member(document, member.id).unwrap().stock,
+        stock
+    );
 }
 /// One 600 × 400 panel of 18 mm stock on XY at the origin.
 fn panel_document() -> (Document, EntityId, EntityId) {
