@@ -10,6 +10,8 @@ use super::{
     diagram::DiagramLink,
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
+    gizmo::PlacementViewport,
+    member_placement::{MemberPlacement, Pose},
 };
 use crate::{controls, egui};
 use multicad_core::{
@@ -220,6 +222,7 @@ pub(super) struct WeldmentPanel {
     group: bool,
     error: Option<String>,
     batten: bool,
+    placement: MemberPlacement,
     /// Callout ↔ field linking of the section and member schematic.
     link: DiagramLink,
 }
@@ -248,6 +251,7 @@ impl WeldmentPanel {
             group: true,
             error: None,
             batten: false,
+            placement: MemberPlacement::default(),
             link: DiagramLink::default(),
         }
     }
@@ -305,6 +309,7 @@ impl WeldmentPanel {
     pub fn batten(document: &Document, name: String) -> Self {
         let mut form = Self::new(document, name);
         form.batten = true;
+        form.path_kind = PathKind::Points;
         form.stock = profile_stocks(document, true).first().map(|s| s.0);
         form
     }
@@ -321,6 +326,129 @@ impl WeldmentPanel {
     fn optional(field: &DimensionField, document: &Document) -> Result<Option<Dimension>, String> {
         let d = field.resolve(document)?;
         Ok((!matches!(d, Dimension::Literal { value, .. } if value == 0.)).then_some(d))
+    }
+    fn points_path(&self, document: &Document) -> Result<MemberPath, String> {
+        let point = |fields: &[DimensionField; 3]| -> Result<[Dimension; 3], String> {
+            Ok([
+                fields[0].resolve(document)?,
+                fields[1].resolve(document)?,
+                fields[2].resolve(document)?,
+            ])
+        };
+        Ok(MemberPath::Points {
+            start: point(&self.start)?,
+            end: point(&self.end)?,
+        })
+    }
+    fn member(
+        &self,
+        document: &Document,
+        stock: EntityId,
+        path: MemberPath,
+    ) -> Result<MemberDefinition, String> {
+        Ok(MemberDefinition {
+            output: BodyOutput { body: self.body },
+            stock,
+            path,
+            anchor: self.anchor,
+            rotation: Self::optional(&self.rotation, document)?,
+            extend_start: Self::optional(&self.extend_start, document)?,
+            extend_end: Self::optional(&self.extend_end, document)?,
+        })
+    }
+    fn placement_pose(
+        &self,
+        document: &Document,
+        parameters: &multicad_core::parameters::EvaluatedParameters,
+    ) -> Result<Pose, String> {
+        let path = self.points_path(document)?;
+        let segment = model::point_path(&path, parameters)
+            .map_err(|error| error.to_string())?
+            .expect("point-pair path");
+        let roll_deg = self
+            .rotation
+            .resolve(document)?
+            .value_in(multicad_core::parameters::Unit::Degree, Some(parameters))?;
+        Ok(Pose {
+            points: [segment.start, segment.end],
+            roll_deg,
+            reference: None,
+        })
+    }
+    fn apply_placement(&mut self, before: Pose, after: Pose) {
+        for (fields, (from, to)) in [&mut self.start, &mut self.end]
+            .into_iter()
+            .zip(before.points.into_iter().zip(after.points))
+        {
+            for (field, (before, after)) in fields.iter_mut().zip(from.into_iter().zip(to)) {
+                if (before - after).abs() > 1e-8 {
+                    field.set_exact_literal(after, "mm");
+                }
+            }
+        }
+        if before.roll_deg != after.roll_deg {
+            self.rotation.set_exact_literal(after.roll_deg, "deg");
+        }
+    }
+    pub(super) fn placement_dragging(&self) -> bool {
+        self.path_kind == PathKind::Points && self.placement.dragging()
+    }
+    pub(super) fn placement_fit(
+        &mut self,
+        session: &Session,
+        camera: crate::camera::Camera,
+        rect: egui::Rect,
+    ) -> Option<[[f64; 3]; 2]> {
+        if self.path_kind != PathKind::Points || self.stock.is_none() {
+            return None;
+        }
+        let pose = self
+            .placement_pose(session.document(), session.parameters())
+            .ok()?;
+        self.placement.take_fit(pose, camera, rect)
+    }
+    pub(super) fn placement_viewport(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        input: &PlacementViewport<'_>,
+    ) -> (bool, bool) {
+        let Some(stock) = self.stock.filter(|_| self.path_kind == PathKind::Points) else {
+            return (false, false);
+        };
+        let document = session.document();
+        let parameters = session.parameters();
+        let Ok(pose) = self.placement_pose(document, parameters) else {
+            return (false, false);
+        };
+        if let Ok(path) = self.points_path(document)
+            && let Ok(member) = self.member(document, stock, path)
+            && let Ok(Some(segment)) = model::point_path(&member.path, parameters)
+            && let Ok(resolved) = model::resolve_member(document, parameters, &member, segment)
+        {
+            let start = resolved.start_offset_mm();
+            super::member_placement::paint_section(
+                ui,
+                input,
+                resolved.outline_world(start),
+                resolved.outline_world(start + resolved.length_mm()),
+            );
+        }
+        match self.placement.viewport(ui, input, parameters, pose) {
+            Ok(edit) => {
+                if let Some(after) = edit.pose {
+                    self.apply_placement(pose, after);
+                    self.stamp.changed();
+                    self.error = None;
+                    return (true, edit.owned);
+                }
+                (false, edit.owned)
+            }
+            Err(error) => {
+                self.error = Some(error);
+                (false, true)
+            }
+        }
     }
     pub fn request(&self, document: &Document, enabled: bool) -> Result<WeldmentCommand, String> {
         if !enabled {
@@ -341,37 +469,18 @@ impl WeldmentPanel {
         {
             return Err("Batten requires solid rectangular profile stock; choose or repair its shared stock definition".into());
         }
-        let points = || -> Result<MemberPath, String> {
-            let p = |f: &[DimensionField; 3]| -> Result<[Dimension; 3], String> {
-                Ok([
-                    f[0].resolve(document)?,
-                    f[1].resolve(document)?,
-                    f[2].resolve(document)?,
-                ])
-            };
-            Ok(MemberPath::Points {
-                start: p(&self.start)?,
-                end: p(&self.end)?,
-            })
-        };
-        let rotation = self.rotation.resolve(document)?;
-        let zero = matches!(rotation, Dimension::Literal { value, .. } if value == 0.);
-        let template = MemberDefinition {
-            output: BodyOutput { body: self.body },
+        let template = self.member(
+            document,
             stock,
-            path: MemberPath::Points {
+            MemberPath::Points {
                 start: [0.; 3].map(length),
                 end: [1., 0., 0.].map(length),
             },
-            anchor: self.anchor,
-            rotation: (!zero).then_some(rotation),
-            extend_start: Self::optional(&self.extend_start, document)?,
-            extend_end: Self::optional(&self.extend_end, document)?,
-        };
+        )?;
         if let Some(feature) = self.existing {
             let path = match (&self.path, self.path_kind) {
                 (Some(path), PathKind::Sketch) => path.clone(),
-                _ => points()?,
+                _ => self.points_path(document)?,
             };
             return Ok(WeldmentCommand::EditMember {
                 feature,
@@ -389,7 +498,7 @@ impl WeldmentPanel {
             PathKind::Points => vec![MemberRequest::new(
                 self.name.clone(),
                 MemberDefinition {
-                    path: points()?,
+                    path: self.points_path(document)?,
                     ..template
                 },
             )],
@@ -462,6 +571,14 @@ impl WeldmentPanel {
         if create {
             return Some(ModelEvent::CreateStock(kind));
         }
+        if let Ok(parameters) = multicad_core::parameters::evaluate(document)
+            && self.path_kind == PathKind::Points
+            && let Ok(pose) = self.placement_pose(document, &parameters)
+            && let Some(after) = self.placement.show(ui, pose, false)
+        {
+            self.apply_placement(pose, after);
+            changed = true;
+        }
         self.paint_diagram(ui, document);
         ui.separator();
         let sketch_path = self.existing.is_some() && self.path.is_some();
@@ -502,7 +619,9 @@ impl WeldmentPanel {
                     .changed();
             }
             PathKind::Points => {
-                changed |= self.show_points(ui);
+                if self.placement.use_point_fields() {
+                    changed |= self.show_points(ui);
+                }
             }
         }
         ui.separator();

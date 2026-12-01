@@ -1124,6 +1124,42 @@ impl ModelToolController {
         }
         changed
     }
+    pub(crate) fn member_placement_fit(
+        &mut self,
+        session: &Session,
+        camera: crate::camera::Camera,
+        rect: egui::Rect,
+    ) -> Option<[[f64; 3]; 2]> {
+        match self.form.as_mut()? {
+            ModelForm::Weldment(panel) => panel.placement_fit(session, camera, rect),
+            ModelForm::Frame(panel) => panel.placement_fit(session, camera, rect),
+            _ => None,
+        }
+    }
+    pub(crate) fn member_placement_viewport(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        input: super::PlacementViewport<'_>,
+    ) -> bool {
+        let (changed, owned) = match &mut self.form {
+            Some(ModelForm::Weldment(panel)) => panel.placement_viewport(ui, session, &input),
+            Some(ModelForm::Frame(panel)) => panel.placement_viewport(ui, session, &input),
+            _ => (false, false),
+        };
+        if changed {
+            self.invalidate();
+            ui.ctx().request_repaint();
+        }
+        owned
+    }
+    fn member_placement_dragging(&self) -> bool {
+        match &self.form {
+            Some(ModelForm::Weldment(panel)) => panel.placement_dragging(),
+            Some(ModelForm::Frame(panel)) => panel.placement_dragging(),
+            _ => false,
+        }
+    }
     pub fn begin_sheet(
         &mut self,
         session: &Session,
@@ -2490,6 +2526,9 @@ impl ModelToolController {
         resources: &ProjectResources,
     ) -> Result<Vec<CreatedBody>, String> {
         let result: Result<Vec<CreatedBody>, String> = (|| {
+            if self.member_placement_dragging() {
+                return Err("Release the member handle before applying".into());
+            }
             if self.transform_dragging() {
                 return Err(
                     "Release the viewport handle before applying its native preview".into(),

@@ -994,16 +994,19 @@ fn member_segment(
         .ok_or_else(|| invalid("This member was removed from its frame"))?;
     let (start, end) = (frame.nodes[&m.start], frame.nodes[&m.end]);
     let axis = unit(sub(end, start)).ok_or_else(|| invalid("Zero-length frame member"))?;
-    let reference = if norm(cross(axis, frame.n)) < 1e-6 {
-        frame.u
-    } else {
-        frame.n
-    };
     Ok(PathSegment {
         start,
         end,
-        reference: Some(reference),
+        reference: Some(frame_section_reference(axis, frame.u, frame.n)),
     })
+}
+/// A member whose axis follows the plane normal takes its height reference from the plane's U direction.
+pub fn frame_section_reference(axis: [f64; 3], u: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
+    if norm(cross(axis, normal)) < 1e-6 {
+        u
+    } else {
+        normal
+    }
 }
 /// The section anchor of a frame member with a side rule: for each section
 /// axis that leans toward the chosen side, the section's face on the line

@@ -26,6 +26,7 @@ pub(crate) use fence::fence_target;
 pub(crate) use outline::OutlineKey;
 mod form;
 mod frame;
+mod member_placement;
 #[cfg(test)]
 pub(crate) use frame::plane_choices as frame_plane_choices;
 mod gear;

@@ -4857,6 +4857,13 @@ impl SketchEditor {
                 self.fit_requested = false;
             }
         }
+        if !developed_view
+            && !self.architecture.planar()
+            && !self.measurement.active()
+            && let Some(bounds) = self.model.member_placement_fit(session, self.camera, rect)
+        {
+            self.camera = crate::initial_fit::home(self.camera, Some(bounds), rect);
+        }
         crate::camera_gestures::navigate_with_plane(
             ui,
             &response,
@@ -5512,6 +5519,19 @@ impl SketchEditor {
                             .is_current(session.document().id(), session.revision())
                     })
                     .map(|scene| scene.as_ref()),
+            );
+            owned |= self.model.member_placement_viewport(
+                ui,
+                session,
+                crate::modeling::PlacementViewport {
+                    scene: None,
+                    camera: self.camera,
+                    rect,
+                    basis: Default::default(),
+                    start_allowed: response.hovered()
+                        || response.dragged_by(egui::PointerButton::Primary),
+                    snap: crate::modeling::TransformSnap::grid(self.spacing),
+                },
             );
             owned |= self.model.primitive_viewport(
                 ui,

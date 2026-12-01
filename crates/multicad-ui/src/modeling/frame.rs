@@ -14,6 +14,8 @@ use super::{
     FormStamp, OutlineKey, PreviewState, TerminationViewport,
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
+    gizmo::PlacementViewport,
+    member_placement::{MemberPlacement, Pose},
     value_entry::format_number,
 };
 use crate::{controls, egui};
@@ -203,6 +205,8 @@ pub struct FramePanel {
     drag_from: Option<[f64; 2]>,
     error: Option<String>,
     counter: usize,
+    direct_member: Option<EntityId>,
+    placement: MemberPlacement,
 }
 
 impl FramePanel {
@@ -260,6 +264,8 @@ impl FramePanel {
             drag_from: None,
             error: None,
             counter: 0,
+            direct_member: None,
+            placement: MemberPlacement::default(),
             picking_face: false,
             face_label: None,
         })
@@ -296,6 +302,12 @@ impl FramePanel {
     }
     pub(super) fn select_stock(&mut self, stock: EntityId) {
         self.stock = Some(stock);
+        if let Some(request) = self
+            .direct_member
+            .and_then(|id| self.new_members.get_mut(&id))
+        {
+            request.stock = stock;
+        }
         self.changed();
     }
     fn changed(&mut self) {
@@ -308,6 +320,156 @@ impl FramePanel {
             .map(|r| r.name.clone())
             .or_else(|| self.names.get(&member).cloned())
             .unwrap_or_else(|| "Member".into())
+    }
+    fn begin_direct_member(&mut self, existing: Option<EntityId>) -> Result<(), String> {
+        let member = if let Some(member) = existing {
+            member
+        } else {
+            if self.stock.is_none() {
+                return Err("Choose profile stock before placing a member".into());
+            }
+            let start = self.definition.add_node(NodePosition::Absolute {
+                u: length(0.),
+                v: length(0.),
+                w: None,
+            });
+            let end = self.definition.add_node(NodePosition::Absolute {
+                u: length(1000.),
+                v: length(0.),
+                w: None,
+            });
+            let id = self.definition.add_member(start, end);
+            self.definition.members.last_mut().expect("new member").side = Some(FrameSide::Center);
+            self.register(id)?;
+            self.changed();
+            id
+        };
+        self.direct_member = Some(member);
+        self.placement = MemberPlacement::default();
+        self.selected_member = Some(member);
+        self.selected_node = None;
+        self.drawing = false;
+        self.moving = None;
+        self.chain.clear();
+        self.dismiss_corner_menu();
+        Ok(())
+    }
+    fn placement_pose(
+        &self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+    ) -> Result<Pose, String> {
+        let member = self
+            .direct_member
+            .and_then(|id| self.definition.member(id))
+            .ok_or("Choose a frame member")?;
+        let evaluated = self
+            .definition
+            .evaluate(parameters)
+            .map_err(|error| error.to_string())?;
+        let rotation = model::frame_member_feature(document, self.frame, member.id)
+            .and_then(|feature| model::read_member(document, feature).ok())
+            .and_then(|source| source.rotation);
+        let mut roll_deg = 0.;
+        for dimension in member.roll.iter().chain(rotation.iter()) {
+            roll_deg += dimension.value_in(Unit::Degree, Some(parameters))?;
+        }
+        Ok(Pose {
+            points: [evaluated.nodes[&member.start], evaluated.nodes[&member.end]],
+            roll_deg,
+            reference: Some([self.definition.plane.u, self.definition.plane.normal]),
+        })
+    }
+    fn apply_placement(
+        &mut self,
+        before: Pose,
+        after: Pose,
+        parameters: &EvaluatedParameters,
+    ) -> Result<(), String> {
+        let id = self.direct_member.ok_or("Choose a frame member")?;
+        let member = self.definition.member(id).ok_or("Choose a frame member")?;
+        let evaluated = self
+            .definition
+            .evaluate(parameters)
+            .map_err(|error| error.to_string())?;
+        let mut next = self.definition.clone();
+        for (i, node) in [member.start, member.end].into_iter().enumerate() {
+            if distance3(before.points[i], after.points[i]) > 1e-8 {
+                let [u, v, w] = self
+                    .definition
+                    .plane_coordinates(&evaluated, after.points[i]);
+                next.set_node(
+                    node,
+                    NodePosition::Absolute {
+                        u: length(u),
+                        v: length(v),
+                        w: (w != 0.).then(|| length(w)),
+                    },
+                )
+                .map_err(|error| error.to_string())?;
+            }
+        }
+        let delta = after.roll_deg - before.roll_deg;
+        if delta != 0. {
+            let previous = member
+                .roll
+                .as_ref()
+                .map(|value| value.value_in(Unit::Degree, Some(parameters)))
+                .transpose()?
+                .unwrap_or(0.);
+            next.members
+                .iter_mut()
+                .find(|member| member.id == id)
+                .expect("member retained")
+                .roll = Some(angle(previous + delta));
+        }
+        next.evaluate(parameters)
+            .map_err(|error| error.to_string())?;
+        self.definition = next;
+        self.changed();
+        Ok(())
+    }
+    pub(super) fn placement_dragging(&self) -> bool {
+        self.direct_member.is_some() && self.placement.dragging()
+    }
+    pub(super) fn placement_fit(
+        &mut self,
+        session: &Session,
+        camera: crate::camera::Camera,
+        rect: egui::Rect,
+    ) -> Option<[[f64; 3]; 2]> {
+        let pose = self
+            .placement_pose(session.document(), session.parameters())
+            .ok()?;
+        self.placement.take_fit(pose, camera, rect)
+    }
+    pub(super) fn placement_viewport(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        input: &PlacementViewport<'_>,
+    ) -> (bool, bool) {
+        let Ok(pose) = self.placement_pose(session.document(), session.parameters()) else {
+            return (false, false);
+        };
+        match self
+            .placement
+            .viewport(ui, input, session.parameters(), pose)
+        {
+            Ok(edit) => {
+                if let Some(after) = edit.pose {
+                    match self.apply_placement(pose, after, session.parameters()) {
+                        Ok(()) => return (true, edit.owned),
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                (false, edit.owned)
+            }
+            Err(error) => {
+                self.error = Some(error);
+                (false, true)
+            }
+        }
     }
 
     pub fn request(&self, document: &Document, enabled: bool) -> Result<FrameCommand, String> {
@@ -891,6 +1053,14 @@ impl FramePanel {
     /// frame plane or the temporary plane; the Z lock draws along the frame
     /// plane's normal.
     pub fn viewport(&mut self, session: &Session, view: TerminationViewport<'_>) -> bool {
+        if self.direct_member.is_some() {
+            let nodes = self
+                .positions(&self.definition, session.parameters())
+                .unwrap_or_default();
+            self.refresh_report(session, None);
+            self.paint(&view, &nodes, None);
+            return false;
+        }
         if self.picking_face {
             if view.clicked && view.pointer.is_some_and(|p| view.rect.contains(p)) {
                 self.picking_face = false;
@@ -1700,13 +1870,17 @@ impl FramePanel {
         };
         controls::inspector_layout(ui);
         ui.strong(if self.editing { "Edit frame" } else { "Frame" });
-        ui.small("Draw profile members as lines. Joints are made at every node: equal sections mitre, different sections butt with the larger through, round tubes cope.");
+        if self.direct_member.is_none() {
+            ui.small("Draw profile members as lines. Joints are made at every node: equal sections mitre, different sections butt with the larger through, round tubes cope.");
+        }
         let mut changed = false;
         // The last refusal shows first, where it stays in view.
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        if let Some((_, label)) = &self.temp_plane {
+        if self.direct_member.is_none()
+            && let Some((_, label)) = &self.temp_plane
+        {
             ui.label(label.clone());
             if ui.button("Back to the frame plane").clicked() {
                 self.temp_plane = None;
@@ -1714,11 +1888,17 @@ impl FramePanel {
             }
         }
         // Selected member.
-        if let Some(member) = self.selected_member
+        if self.direct_member.is_none()
+            && let Some(member) = self.selected_member
             && self.definition.member(member).is_some()
         {
             ui.separator();
             ui.strong(self.member_name(member));
+            if ui.button("Adjust member in 3D").clicked()
+                && let Err(error) = self.begin_direct_member(Some(member))
+            {
+                self.error = Some(error);
+            }
             let own = self.definition.member(member).and_then(|m| m.side);
             controls::inspector_combo(ui, "frame-member-side")
                 .selected_text(own.map_or("Frame placement", side_label))
@@ -1754,6 +1934,7 @@ impl FramePanel {
                         Ok(()) => {
                             self.new_members.remove(&member);
                             self.selected_member = None;
+                            self.direct_member = None;
                             changed = true;
                         }
                         Err(e) => self.error = Some(e.to_string()),
@@ -1763,7 +1944,8 @@ impl FramePanel {
             changed |= self.placement_diagram(ui, document, parameters, member);
         }
         // Joint editor for the selected node.
-        if let Some(node) = self.selected_node
+        if self.direct_member.is_none()
+            && let Some(node) = self.selected_node
             && self.definition.node(node).is_some()
         {
             ui.separator();
@@ -2181,47 +2363,49 @@ impl FramePanel {
             )
             .changed();
         // Plane: chosen before the first node.
-        ui.label("Drawing plane");
-        let choices = plane_choices(document);
-        let current = choices
-            .iter()
-            .find(|(_, p)| *p == self.definition.plane)
-            .map(|(label, _)| label.clone());
-        let empty = self.definition.nodes.is_empty();
-        ui.add_enabled_ui(empty, |ui| {
-            controls::inspector_combo(ui, "frame-plane")
-                .selected_text(
-                    current
-                        .clone()
-                        .or_else(|| self.face_label.clone())
-                        .unwrap_or_else(|| "Custom plane".into()),
-                )
-                .show_ui(ui, |ui| {
-                    for (label, plane) in &choices {
-                        if ui
-                            .selectable_label(current.as_ref() == Some(label), label)
-                            .clicked()
-                        {
-                            self.definition.plane = plane.clone();
-                            self.face_label = None;
-                            changed = true;
+        if self.direct_member.is_none() {
+            ui.label("Drawing plane");
+            let choices = plane_choices(document);
+            let current = choices
+                .iter()
+                .find(|(_, p)| *p == self.definition.plane)
+                .map(|(label, _)| label.clone());
+            let empty = self.definition.nodes.is_empty();
+            ui.add_enabled_ui(empty, |ui| {
+                controls::inspector_combo(ui, "frame-plane")
+                    .selected_text(
+                        current
+                            .clone()
+                            .or_else(|| self.face_label.clone())
+                            .unwrap_or_else(|| "Custom plane".into()),
+                    )
+                    .show_ui(ui, |ui| {
+                        for (label, plane) in &choices {
+                            if ui
+                                .selectable_label(current.as_ref() == Some(label), label)
+                                .clicked()
+                            {
+                                self.definition.plane = plane.clone();
+                                self.face_label = None;
+                                changed = true;
+                            }
                         }
-                    }
-                });
-            let label = if self.picking_face {
-                "Click a planar face…"
-            } else {
-                "Pick a planar face"
-            };
-            if ui
-                .button(label)
-                .on_hover_text("Then click a flat face of a model body to draw on it")
-                .clicked()
-            {
-                self.picking_face = !self.picking_face;
-                self.drawing = false;
-            }
-        });
+                    });
+                let label = if self.picking_face {
+                    "Click a planar face…"
+                } else {
+                    "Pick a planar face"
+                };
+                if ui
+                    .button(label)
+                    .on_hover_text("Then click a flat face of a model body to draw on it")
+                    .clicked()
+                {
+                    self.picking_face = !self.picking_face;
+                    self.drawing = false;
+                }
+            });
+        }
         // Profile stock with pictures and plain names.
         ui.label("Profile stock");
         let stocks = super::weldment::profile_stock_specs(document, false);
@@ -2240,7 +2424,7 @@ impl FramePanel {
                     if crate::materials::profile_picker::stock_row(ui, is, spec, name).clicked()
                         && !is
                     {
-                        self.stock = Some(*id);
+                        self.select_stock(*id);
                         changed = true;
                     }
                 }
@@ -2253,111 +2437,140 @@ impl FramePanel {
                 crate::materials::ToolStock::Profile,
             ));
         }
-        ui.label("Section placement");
-        controls::inspector_combo(ui, "frame-side")
-            .selected_text(side_label(self.definition.side))
-            .show_ui(ui, |ui| {
-                for (side, label) in SIDES {
-                    if ui
-                        .selectable_label(self.definition.side == side, label)
-                        .clicked()
-                    {
-                        self.definition.side = side;
-                        changed = true;
-                    }
+        if let Some(member) = self.direct_member {
+            ui.strong(self.member_name(member));
+            if let Ok(pose) = self.placement_pose(document, parameters)
+                && let Some(after) = self.placement.show(ui, pose, true)
+            {
+                match self.apply_placement(pose, after, parameters) {
+                    Ok(()) => changed = true,
+                    Err(error) => self.error = Some(error),
                 }
-            });
-        ui.separator();
-        if self.moving.is_some() {
-            ui.small("Click the new position on the plane; Esc keeps the node where it is.");
-        }
-        ui.separator();
-        // Drawing.
-        let draw_label = if self.drawing {
-            "Stop drawing"
-        } else {
-            "Draw in viewport"
-        };
-        ui.horizontal(|ui| {
-            if ui.button(draw_label).clicked() {
-                self.drawing = !self.drawing;
-                self.chain.clear();
-                self.dismiss_corner_menu();
             }
-            ui.small(format!(
-                "{} members · {} nodes",
-                self.definition.members.len(),
-                self.definition.nodes.len()
-            ));
-        });
-        if ui
-            .checkbox(&mut self.z_lock, "Z lock (draw along the plane normal)")
-            .changed()
+            if ui.button("Finish member placement").clicked() {
+                self.direct_member = None;
+            }
+        } else if ui
+            .add_enabled(
+                self.stock.is_some(),
+                egui::Button::new("Place member in 3D"),
+            )
+            .clicked()
         {
-            self.chain.clear();
+            match self.begin_direct_member(None) {
+                Ok(()) => changed = true,
+                Err(error) => self.error = Some(error),
+            }
         }
-        if self.drawing {
-            ui.small(if self.z_lock {
+        if self.direct_member.is_none() {
+            ui.label("Section placement");
+            controls::inspector_combo(ui, "frame-side")
+                .selected_text(side_label(self.definition.side))
+                .show_ui(ui, |ui| {
+                    for (side, label) in SIDES {
+                        if ui
+                            .selectable_label(self.definition.side == side, label)
+                            .clicked()
+                        {
+                            self.definition.side = side;
+                            changed = true;
+                        }
+                    }
+                });
+            ui.separator();
+            if self.moving.is_some() {
+                ui.small("Click the new position on the plane; Esc keeps the node where it is.");
+            }
+            ui.separator();
+            // Drawing.
+            let draw_label = if self.drawing {
+                "Stop drawing"
+            } else {
+                "Draw in viewport"
+            };
+            ui.horizontal(|ui| {
+                if ui.button(draw_label).clicked() {
+                    self.direct_member = None;
+                    self.drawing = !self.drawing;
+                    self.chain.clear();
+                    self.dismiss_corner_menu();
+                }
+                ui.small(format!(
+                    "{} members · {} nodes",
+                    self.definition.members.len(),
+                    self.definition.nodes.len()
+                ));
+            });
+            if ui
+                .checkbox(&mut self.z_lock, "Z lock (draw along the plane normal)")
+                .changed()
+            {
+                self.chain.clear();
+            }
+            if self.drawing {
+                ui.small(if self.z_lock {
                 "Click the node a member rises from, then click along the normal or type the rise. Each rise ends its member."
             } else {
                 "Click nodes on the plane, or on a member for a T; click the first node to close the loop. Backspace removes the last node, Esc cancels the pending segment, Enter ends the chain."
             });
-        }
-        if self.chain.is_empty() && !self.z_lock && self.temp_plane.is_none() {
+            }
+            if self.chain.is_empty() && !self.z_lock && self.temp_plane.is_none() {
+                ui.horizontal(|ui| {
+                    changed |= self.start[0].show_compact(
+                        ui,
+                        "frame-start-u",
+                        "Start u",
+                        "First node, along the plane's u axis",
+                    );
+                    changed |= self.start[1].show_compact(
+                        ui,
+                        "frame-start-v",
+                        "Start v",
+                        "First node, along the plane's v axis",
+                    );
+                });
+            }
+            ui.label(if self.z_lock {
+                format!(
+                    "Rise along the plane normal ({}, negative goes down)",
+                    self.segment_length.unit()
+                )
+            } else {
+                format!("Segment length ({})", self.segment_length.unit())
+            });
+            let length_response = ui.add(
+                egui::TextEdit::singleline(&mut self.segment_length.text)
+                    .id_salt("frame-segment-length")
+                    .hint_text("1000, 1 m, 39 in or =$width"),
+            );
+            ui.label("Turn from the previous member (deg, counterclockwise)");
+            let angle_response = ui.add(
+                egui::TextEdit::singleline(&mut self.segment_angle.text)
+                    .id_salt("frame-segment-angle")
+                    .hint_text("90"),
+            );
+            // Enter in the length field adds the segment; the turn is set first.
+            let entered =
+                length_response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let _ = angle_response;
             ui.horizontal(|ui| {
-                changed |= self.start[0].show_compact(
-                    ui,
-                    "frame-start-u",
-                    "Start u",
-                    "First node, along the plane's u axis",
-                );
-                changed |= self.start[1].show_compact(
-                    ui,
-                    "frame-start-v",
-                    "Start v",
-                    "First node, along the plane's v axis",
-                );
+                if ui.button("Add segment").clicked() || entered {
+                    match self.add_segment(document, parameters) {
+                        Ok(()) => changed = true,
+                        Err(e) => self.error = Some(e),
+                    }
+                }
+                if ui
+                    .add_enabled(self.chain.len() >= 3, egui::Button::new("Close loop"))
+                    .clicked()
+                {
+                    match self.close_loop() {
+                        Ok(()) => changed = true,
+                        Err(e) => self.error = Some(e),
+                    }
+                }
             });
         }
-        ui.label(if self.z_lock {
-            format!(
-                "Rise along the plane normal ({}, negative goes down)",
-                self.segment_length.unit()
-            )
-        } else {
-            format!("Segment length ({})", self.segment_length.unit())
-        });
-        let length_response = ui.add(
-            egui::TextEdit::singleline(&mut self.segment_length.text)
-                .id_salt("frame-segment-length")
-                .hint_text("1000, 1 m, 39 in or =$width"),
-        );
-        ui.label("Turn from the previous member (deg, counterclockwise)");
-        let angle_response = ui.add(
-            egui::TextEdit::singleline(&mut self.segment_angle.text)
-                .id_salt("frame-segment-angle")
-                .hint_text("90"),
-        );
-        // Enter in the length field adds the segment; the turn is set first.
-        let entered = length_response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let _ = angle_response;
-        ui.horizontal(|ui| {
-            if ui.button("Add segment").clicked() || entered {
-                match self.add_segment(document, parameters) {
-                    Ok(()) => changed = true,
-                    Err(e) => self.error = Some(e),
-                }
-            }
-            if ui
-                .add_enabled(self.chain.len() >= 3, egui::Button::new("Close loop"))
-                .clicked()
-            {
-                match self.close_loop() {
-                    Ok(()) => changed = true,
-                    Err(e) => self.error = Some(e),
-                }
-            }
-        });
         ui.separator();
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
