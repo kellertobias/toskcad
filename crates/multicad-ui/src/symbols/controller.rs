@@ -502,8 +502,20 @@ impl SymbolController {
         if self.library_placement_intent().is_none() {
             return Err("Open Library before placing a listed component".into());
         }
-        if self.library.len() == 1 {
-            let content = &self.library[0];
+        let hardware_only = self.library_browser.hardware_only();
+        let mut candidates = self
+            .library
+            .iter()
+            .zip(&self.library_search)
+            .filter(|(_, search)| !hardware_only || search.has_hardware());
+        let Some((content, _)) = candidates.next() else {
+            return if hardware_only {
+                Err("This project contains no reusable hardware definitions".into())
+            } else {
+                Ok(())
+            };
+        };
+        if candidates.next().is_none() {
             self.form
                 .as_mut()
                 .expect("open Library")

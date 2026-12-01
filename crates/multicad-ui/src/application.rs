@@ -720,6 +720,9 @@ impl Application {
         if command == Command::CloseProject {
             return self.request_close_project();
         }
+        if command == Command::Extension("place-hardware") && self.current().pending_edits() {
+            return Err("Apply or discard the active edits before placing hardware".into());
+        }
         if self.mode == Mode::Parameters
             && self.tab == 0
             && matches!(

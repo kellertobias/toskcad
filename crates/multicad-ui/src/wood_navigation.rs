@@ -62,7 +62,7 @@ pub fn tools() -> Vec<Tool> {
                 Preset::Drill => &["drilling", "panel-drill"],
                 Preset::Pocket => &["panel-pocket"],
                 Preset::Hardware => &["screw-hardware", "configure screw / hardware"],
-                Preset::Screw => &["wood-screw", "pilot-hole"],
+                Preset::Screw => &["wood-screw", "pilot-hole", "wood screw with pilot hole"],
             },
         })
         .chain([
@@ -186,6 +186,14 @@ mod tests {
             registry.resolve("drill").unwrap().action,
             Command::WoodPreset(Preset::Drill)
         );
+        for query in ["wood screw", "pilot hole"] {
+            assert!(
+                registry
+                    .search(query)
+                    .iter()
+                    .any(|tool| { tool.action == Command::WoodPreset(Preset::Screw) })
+            );
+        }
         assert_eq!(
             registry.resolve("groove").unwrap().action,
             Command::Modeling(ModelingTool::Machining)

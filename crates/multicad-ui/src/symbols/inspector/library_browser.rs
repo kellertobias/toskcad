@@ -57,6 +57,10 @@ impl LibraryBrowser {
         }
     }
 
+    pub(in crate::symbols) fn hardware_only(&self) -> bool {
+        self.category == Category::Hardware
+    }
+
     pub(in crate::symbols) fn reset_catalogue(&mut self) {
         self.selected = None;
         self.facets = None;

@@ -178,6 +178,39 @@ fn catalog_search_fixture(
     source.commit(p.prepared).unwrap();
     symbols::read_definition(source.document(), author.definition).unwrap()
 }
+
+#[test]
+fn hardware_library_only_starts_placement_for_a_reusable_hardware_definition() {
+    let (mut session, part, width) = fixture();
+    let ordinary_id = embed(&mut session, part.body, width);
+    let ordinary = symbols::read_definition(session.document(), ordinary_id).unwrap();
+    let hardware = catalog_search_fixture("Reusable ring", Some(4.), 4.2, "Steel");
+    let before = session.document().clone();
+    let mut c = controller();
+    begin(
+        &mut c,
+        &session,
+        SymbolTool::HardwareLibrary,
+        Default::default(),
+    );
+    c.set_library_snapshot(vec![ordinary.clone()]).unwrap();
+    assert!(
+        c.place_loaded_library(&session, &Default::default())
+            .is_err()
+    );
+    assert!(c.library_active());
+
+    c.set_library_snapshot(vec![ordinary, hardware.clone()])
+        .unwrap();
+    c.place_loaded_library(&session, &Default::default())
+        .unwrap();
+    assert!(matches!(
+        &c.form.as_ref().unwrap().operation,
+        Operation::Place { library: Some(definition), .. } if definition.symbol == hardware.symbol
+    ));
+    assert_eq!(session.document(), &before);
+}
+
 fn painted_text_count(output: &egui::FullOutput, text: &str) -> usize {
     fn count(shape: &egui::Shape, text: &str) -> usize {
         match shape {

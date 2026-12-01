@@ -278,6 +278,14 @@ fn drawing_annotate_and_drafting_tools_keep_their_workbench() {
             drawings.placement_click([90., 60.], false).unwrap();
         }
         assert!(app.current().drawings.dirty(), "{id} placed");
+        let place_hardware = action(&app, "place-hardware");
+        assert!(
+            app.invoke(place_hardware, &[], Channel::CommandLine)
+                .is_err()
+        );
+        assert_eq!((app.mode, app.tab), (Mode::Drawings, tab));
+        assert!(app.current().drawings.dirty());
+        assert!(!app.current().sketch.symbol_active());
         app.invoke(Command::Apply, &[], Channel::Ui).unwrap();
         assert_eq!(
             (app.mode, app.tab),
