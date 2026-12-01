@@ -156,6 +156,130 @@ fn canonical_scene(session: &Session) -> Arc<viewport::Scene> {
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+
+#[test]
+fn native_stair_workflow_continues_after_creating_a_missing_base_and_uses_the_selected_rise() {
+    use model::{StairForm, Turn};
+
+    let actor = Actor::local(Channel::Ui);
+    let resources = ProjectResources::default();
+    for (legacy, turn, label, expected_rise) in [
+        (false, Turn::Left, "Half turn left", 3150.),
+        (true, Turn::Right, "Half turn right", 2750.),
+    ] {
+        let mut session = Session::new(Document::new("Stair workflow").unwrap()).unwrap();
+        let mut controller = ModelToolController::default();
+        controller.set_backend(Box::new(Backend::new()));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        multicad_ui::theme::configure(&ctx);
+
+        controller
+            .begin_wall(&session, &resources, Channel::Ui)
+            .unwrap();
+        for point in [[0., 0., 0.], [6000., 0., 0.]] {
+            plan_click(&ctx, &mut controller, &session, None, point, false);
+        }
+        click_control(&ctx, &mut controller, &mut session, "Finish");
+        preview(&mut controller, &session);
+        let wall = controller.apply(&mut session, &resources).unwrap()[0].feature;
+        let original_level = model::levels(session.document()).next().unwrap().id;
+        let active = if legacy {
+            let mut wall_def = model::read_wall(session.document(), wall).unwrap();
+            wall_def.level = None;
+            let unhosted = model::prepare_wall_edit(
+                &session,
+                session.revision(),
+                actor.clone(),
+                wall,
+                &wall_def,
+            )
+            .unwrap();
+            let mut old_source = unhosted.prepared.document().clone();
+            old_source.remove(original_level).unwrap();
+            session = Session::new(old_source).unwrap();
+            None
+        } else {
+            let (_, upper) = model::prepare_level(
+                &session,
+                session.revision(),
+                actor.clone(),
+                "Upper",
+                &LevelDefinition {
+                    elevation: length(3150.),
+                    height: length(2900.),
+                    slab_thickness: length(200.),
+                },
+            )
+            .unwrap();
+            session.commit(upper).unwrap();
+            Some(original_level)
+        };
+
+        controller.set_architecture_level(active);
+        controller
+            .begin_stairs(&session, &resources, Channel::Ui)
+            .unwrap();
+        if legacy {
+            assert!(model::levels(session.document()).next().is_none());
+            click_control(&ctx, &mut controller, &mut session, "Create Ground floor");
+            let before = session.document().clone();
+            preview(&mut controller, &session);
+            assert_eq!(session.document(), &before);
+            assert!(
+                controller
+                    .apply(&mut session, &resources)
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(
+                controller.active(),
+                "Ground floor Apply returns to the same Stair tool"
+            );
+            assert_eq!(
+                model::read_wall(session.document(), wall).unwrap().level,
+                None
+            );
+        } else {
+            click_control(
+                &ctx,
+                &mut controller,
+                &mut session,
+                "Floor-to-floor height of the base level",
+            );
+            click_control(&ctx, &mut controller, &mut session, "Upper");
+        }
+        let base = model::levels(session.document())
+            .find(|level| level.name == model::GROUND_FLOOR_NAME)
+            .unwrap()
+            .id;
+        click_control(&ctx, &mut controller, &mut session, label);
+        let before = session.document().clone();
+        for point in [[2000., 1000., 0.], [2000., 2000., 0.]] {
+            plan_click(&ctx, &mut controller, &session, None, point, false);
+        }
+        let candidate = preview(&mut controller, &session);
+        assert_eq!(session.document(), &before);
+        let stair = controller.apply(&mut session, &resources).unwrap()[0].clone();
+        assert!(
+            candidate
+                .instances()
+                .iter()
+                .any(|instance| instance.id == stair.body)
+        );
+        let source = model::read_stair(session.document(), stair.feature).unwrap();
+        assert_eq!(source.level, base);
+        assert_eq!(source.to_level.is_some(), !legacy);
+        assert_eq!(source.start, [length(2000.), length(1000.)]);
+        assert!((source.direction_deg - 90.).abs() < 1e-9);
+        assert_eq!(source.form, StairForm::HalfTurn { turn });
+        let resolved =
+            model::resolve_stair(session.document(), session.parameters(), &source).unwrap();
+        assert_eq!(resolved.check.rise_mm, expected_rise);
+        session.undo(session.revision(), actor.clone()).unwrap();
+        assert_eq!(session.document(), &before);
+    }
+}
 #[test]
 fn graphical_upper_level_wall_and_openings_use_real_native_preview_cancel_apply_and_history() {
     let mut session =

@@ -1064,6 +1064,9 @@ impl ModelToolController {
     pub(crate) fn level_elevation_picking(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.picking_level_elevation())
     }
+    pub(crate) fn stair_keeps_world_context(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.stair_keeps_world_context())
+    }
     /// Whether the active path ends as a chain that keeps its corners.
     pub(crate) fn outline_chains(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Wall(_)))
@@ -2529,7 +2532,9 @@ impl ModelToolController {
                 .map_err(|error| error.to_string())?;
             let mut repeat = self.form.take();
             let keep = match &mut repeat {
-                Some(ModelForm::Architecture(panel)) => panel.repeat_equipment(session.document()),
+                Some(ModelForm::Architecture(panel)) => {
+                    panel.continue_after_apply(session.document())
+                }
                 _ => false,
             };
             if !keep {
@@ -2537,8 +2542,7 @@ impl ModelToolController {
             }
             self.cancel();
             if let Some(form) = repeat {
-                // This is the user's retained placement form, not a new tool:
-                // keep its chosen floor and wall instead of reseeding them.
+                // Keep the retained form's resolved level and placement choices.
                 self.begin_form_with_level_seed(session, resources, channel, form, false)?;
             }
             // Keep the checked geometry visible until the canonical lane accepts it.

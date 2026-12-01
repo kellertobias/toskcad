@@ -258,6 +258,7 @@ pub(super) struct ArchitecturePanel {
     form: StairForm,
     start: [f64; 2],
     direction_deg: f64,
+    stair_base_mode: StairBaseMode,
     stair_placing: bool,
     stair_anchor: Option<[f64; 2]>,
     stair_snap: bool,
@@ -271,6 +272,12 @@ pub(super) struct ArchitecturePanel {
     error: Option<String>,
     /// Callout ↔ field linking of the slab, pedestal and stair schematics.
     link: DiagramLink,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StairBaseMode {
+    Select,
+    Create,
+    Created,
 }
 fn mm(value: f64) -> Result<DimensionField, String> {
     DimensionField::from_dimension(&length(value), "mm")
@@ -333,7 +340,11 @@ impl ArchitecturePanel {
         if self.feature.is_some() || self.existing.is_some() {
             return;
         }
-        self.level = level;
+        self.level = if self.kind == ArchitectureKind::Stair {
+            level.or(self.level)
+        } else {
+            level
+        };
         self.equipment.seed_new_level(document, level);
     }
     pub fn new(document: &Document, name: String, kind: ArchitectureKind) -> Result<Self, String> {
@@ -367,6 +378,7 @@ impl ArchitecturePanel {
             form: StairForm::Straight,
             start: [0., 0.],
             direction_deg: 0.,
+            stair_base_mode: StairBaseMode::Select,
             stair_placing: false,
             stair_anchor: None,
             stair_snap: true,
@@ -444,9 +456,16 @@ impl ArchitecturePanel {
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
-    pub fn repeat_equipment(&mut self, document: &Document) -> bool {
-        if self.kind != ArchitectureKind::Equipment || !self.equipment.repeat_after_apply(document)
-        {
+    pub fn continue_after_apply(&mut self, document: &Document) -> bool {
+        let keep = if self.stair_base_draft() {
+            self.level = model::levels(document).next().map(|level| level.id);
+            self.stair_base_mode = StairBaseMode::Created;
+            self.stair_placing = true;
+            self.level.is_some()
+        } else {
+            self.kind == ArchitectureKind::Equipment && self.equipment.repeat_after_apply(document)
+        };
+        if !keep {
             return false;
         }
         self.stamp.changed();
@@ -454,7 +473,17 @@ impl ArchitecturePanel {
         true
     }
     pub fn label(&self) -> &'static str {
-        self.kind.label()
+        if self.stair_base_draft() {
+            model::GROUND_FLOOR_NAME
+        } else {
+            self.kind.label()
+        }
+    }
+    fn stair_base_draft(&self) -> bool {
+        self.stair_base_mode == StairBaseMode::Create
+    }
+    pub(super) fn stair_keeps_world_context(&self) -> bool {
+        self.stair_base_mode == StairBaseMode::Created
     }
     fn load_level(&mut self, document: &Document) -> Result<(), String> {
         if let Some(id) = self.existing {
@@ -636,6 +665,32 @@ impl ArchitecturePanel {
             going: self.going.resolve(document)?,
         })
     }
+    fn level_definition(&self, document: &Document) -> Result<LevelDefinition, String> {
+        Ok(LevelDefinition {
+            elevation: if let Some(placement) = &self.level_placement {
+                placement.elevation(document)?
+            } else {
+                self.elevation.resolve(document)?
+            },
+            height: self.height.resolve(document)?,
+            slab_thickness: self.slab_thickness.resolve(document)?,
+        })
+    }
+    fn show_level_dimensions(&mut self, ui: &mut egui::Ui, show_elevation: bool) -> bool {
+        let mut changed = show_elevation
+            && self
+                .elevation
+                .show(ui, "Elevation", "Finished floor height above Z = 0");
+        changed |= self
+            .height
+            .show(ui, "Floor-to-floor height", "Up to the next level");
+        changed |= self.slab_thickness.show(
+            ui,
+            "Slab thickness",
+            "Default thickness of floor slabs on this level, below the floor",
+        );
+        changed
+    }
     pub fn request(
         &self,
         document: &Document,
@@ -644,9 +699,34 @@ impl ArchitecturePanel {
         if !enabled {
             return Err("The native modeling preview provider is unavailable".into());
         }
+        if self.stair_base_draft() {
+            if model::levels(document).next().is_some() {
+                return Err(
+                    "A base level is now available. Return to the stair and choose its level"
+                        .into(),
+                );
+            }
+            let value = self.level_definition(document)?;
+            let parameters =
+                multicad_core::parameters::evaluate(document).map_err(|error| error.to_string())?;
+            for dimension in [&value.height, &value.slab_thickness] {
+                if dimension.value_in(
+                    multicad_core::parameters::Unit::Millimeter,
+                    Some(&parameters),
+                )? <= 1e-3
+                {
+                    return Err("Floor-to-floor height and slab thickness must be positive".into());
+                }
+            }
+            return Ok(ArchitectureCommand::Level {
+                existing: None,
+                name: model::GROUND_FLOOR_NAME.into(),
+                value,
+            });
+        }
         if self.kind == ArchitectureKind::Stair && self.stair_placing {
-            self.level.ok_or("Choose the stair's base level")?;
-            return Err("Click the first riser and walking direction, or turn off Place in view to use the current position".into());
+            self.level.ok_or("Choose a base level for the stair")?;
+            return Err(self.stair_step().into());
         }
         if self.kind == ArchitectureKind::Plant {
             return self.plant.request(document).map(ArchitectureCommand::Plant);
@@ -672,15 +752,7 @@ impl ArchitecturePanel {
             ArchitectureKind::Level => ArchitectureCommand::Level {
                 existing: self.existing,
                 name,
-                value: LevelDefinition {
-                    elevation: if let Some(placement) = &self.level_placement {
-                        placement.elevation(document)?
-                    } else {
-                        self.elevation.resolve(document)?
-                    },
-                    height: self.height.resolve(document)?,
-                    slab_thickness: self.slab_thickness.resolve(document)?,
-                },
+                value: self.level_definition(document)?,
             },
             ArchitectureKind::Guide => ArchitectureCommand::Guide {
                 existing: self.existing,
@@ -770,7 +842,7 @@ impl ArchitecturePanel {
         ui.strong(
             self.level_placement
                 .as_ref()
-                .map_or_else(|| self.kind.label(), |level| level.direction().action()),
+                .map_or_else(|| self.label(), |level| level.direction().action()),
         );
         let mut changed = false;
         let levels: Vec<_> = model::levels(document)
@@ -825,7 +897,7 @@ impl ArchitecturePanel {
             }
             _ => self.feature.is_none(),
         };
-        if naming {
+        if naming && !self.stair_base_draft() {
             ui.label("Name");
             changed |= ui
                 .add(egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()))
@@ -834,26 +906,13 @@ impl ArchitecturePanel {
         ui.separator();
         match self.kind {
             ArchitectureKind::Level => {
+                let relative = self.level_placement.is_some();
                 if let Some(placement) = &mut self.level_placement {
                     changed |= placement.show(ui, document);
-                } else {
-                    if self.existing.is_some() {
-                        ui.small(
-                            "Editing a level rebuilds every slab, stair and wall placed on it.",
-                        );
-                    }
-                    changed |=
-                        self.elevation
-                            .show(ui, "Elevation", "Finished floor height above Z = 0");
+                } else if self.existing.is_some() {
+                    ui.small("Editing a level rebuilds every slab, stair and wall placed on it.");
                 }
-                changed |= self
-                    .height
-                    .show(ui, "Floor-to-floor height", "Up to the next level");
-                changed |= self.slab_thickness.show(
-                    ui,
-                    "Slab thickness",
-                    "Default thickness of floor slabs on this level, below the floor",
-                );
+                changed |= self.show_level_dimensions(ui, !relative);
             }
             ArchitectureKind::Slab | ArchitectureKind::Pedestal => {
                 changed |= self.show_slab(ui, document, &levels);
@@ -898,7 +957,7 @@ impl ArchitecturePanel {
         if let Err(error) = &validation {
             if self.picking_level_elevation() {
                 ui.label(error);
-            } else {
+            } else if !(enabled && self.awaiting_stair_placement()) {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
             }
         } else if self.level_placement.is_some()
@@ -1014,14 +1073,22 @@ mod tests {
                 );
             });
             output.textures_delta.clear();
-            changed
+            (changed, output.shapes)
         };
-        assert!(click(&mut panel, [1003., 504.]));
+        let (changed, shapes) = click(&mut panel, [1003., 504.]);
+        assert!(changed);
+        for label in [
+            "Upper · Click to set the walking direction",
+            "Walking direction",
+            "First riser",
+        ] {
+            assert!(shapes.iter().any(|entry| matches!(&entry.shape, egui::Shape::Text(text) if text.galley.text() == label)));
+        }
         assert_eq!(panel.start, [1000., 500.]);
-        assert!(!click(&mut panel, [1003., 504.]));
+        assert!(!click(&mut panel, [1003., 504.]).0);
         assert!(panel.error.as_ref().unwrap().contains("direction away"));
         assert!(panel.request(session.document(), true).is_err());
-        assert!(click(&mut panel, [1003., 1504.]));
+        assert!(click(&mut panel, [1003., 1504.]).0);
         assert!(!panel.stair_placing);
         assert!((panel.direction_deg - 90.).abs() < 1e-9);
         assert_eq!(session.document(), &before);

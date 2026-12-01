@@ -4,33 +4,35 @@ use multicad_core::parameters::EvaluatedParameters;
 use multicad_precision::PortableMath as _;
 
 impl ArchitecturePanel {
+    pub(super) fn awaiting_stair_placement(&self) -> bool {
+        self.kind == ArchitectureKind::Stair
+            && !self.stair_base_draft()
+            && (self.stair_placing || self.level.is_none())
+    }
+
+    pub(super) fn stair_step(&self) -> &'static str {
+        if !self.stair_placing {
+            "Preview and Apply the stair"
+        } else if self.stair_anchor.is_some() {
+            "Click to set the walking direction"
+        } else {
+            "Click to place the first riser"
+        }
+    }
+
     pub(super) fn stair_viewport(
         &mut self,
         document: &Document,
         parameters: &EvaluatedParameters,
         view: TerminationViewport<'_>,
     ) -> bool {
-        let elevation = self
-            .level
-            .ok_or_else(|| "Choose the stair's base level".to_owned())
-            .and_then(|level| {
-                model::resolve_level(document, parameters, level)
-                    .map(|level| level.elevation_mm)
-                    .map_err(|e| e.to_string())
-            });
-        let elevation = match elevation {
-            Ok(value) => value,
-            Err(error) => {
-                view.painter.text(
-                    view.rect.left_top() + egui::vec2(12., 12.),
-                    egui::Align2::LEFT_TOP,
-                    error,
-                    egui::FontId::proportional(12.),
-                    egui::Color32::LIGHT_RED,
-                );
-                return false;
-            }
+        let Some(level) = self.level.filter(|_| !self.stair_base_draft()) else {
+            return false;
         };
+        let Ok(resolved_level) = model::resolve_level(document, parameters, level) else {
+            return false;
+        };
+        let elevation = resolved_level.elevation_mm;
         let frame = multicad_core::sketch::Frame {
             origin: [0., 0., elevation],
             u: [1., 0., 0.],
@@ -72,6 +74,18 @@ impl ArchitecturePanel {
         if changed {
             self.stamp.changed();
             self.error = None;
+        }
+        if self.stair_placing {
+            let level = document
+                .get(level)
+                .map_or("Base level", |level| level.name.as_str());
+            view.painter.text(
+                view.rect.left_top() + egui::vec2(12., 12.),
+                egui::Align2::LEFT_TOP,
+                format!("{level} · {}", self.stair_step()),
+                egui::FontId::proportional(12.),
+                egui::Color32::from_rgb(230, 190, 95),
+            );
         }
         let mut definition = match self.stair(document) {
             Ok(value) => value,
@@ -131,6 +145,21 @@ impl ArchitecturePanel {
                 let start = project(segment[0]);
                 let end = project(segment[1]);
                 view.painter.arrow(start, end - start, stroke);
+            }
+            if self.stair_anchor.is_some()
+                && let Some(segment) = resolved.walking_line.get(..2)
+            {
+                let at = project([
+                    (segment[0][0] + segment[1][0]) * 0.5,
+                    (segment[0][1] + segment[1][1]) * 0.5,
+                ]);
+                view.painter.text(
+                    at + egui::vec2(6., -8.),
+                    egui::Align2::LEFT_BOTTOM,
+                    "Walking direction",
+                    egui::FontId::proportional(11.),
+                    stroke.color,
+                );
             }
             if let Some(start) = resolved.walking_line.first() {
                 let point = project(*start);

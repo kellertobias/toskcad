@@ -320,6 +320,7 @@ impl Levels {
         &self,
         scene: &Arc<Scene>,
         level: Option<EntityId>,
+        include_world: bool,
     ) -> Result<Arc<Scene>, String> {
         if self.stamp != (scene.stamp().document, scene.stamp().revision) {
             return Err("Wait for a current native model before viewing this level".into());
@@ -330,7 +331,7 @@ impl Levels {
             .iter()
             .filter(|instance| {
                 self.level_for(instance.id)
-                    .is_none_or(|owner| owner == level)
+                    .is_none_or(|owner| owner == level || include_world && owner.is_none())
             })
             .map(|instance| instance.id)
             .collect();
@@ -352,6 +353,7 @@ pub struct Context {
     plan_camera: Option<Camera>,
     filtered: Option<(Arc<Scene>, Option<EntityId>, Arc<Scene>)>,
     preview_filtered: Option<(Arc<Scene>, Option<EntityId>, Arc<Scene>)>,
+    include_world: bool,
     rendered: Option<(Arc<Scene>, Arc<Scene>)>,
     plan_fit_pending: bool,
 }
@@ -488,12 +490,19 @@ impl Context {
             .levels
             .as_ref()
             .ok_or("Architecture levels are not ready")?
-            .plan_scene(scene, self.recall.level)?;
+            .plan_scene(scene, self.recall.level, self.include_world)?;
         self.filtered = Some((scene.clone(), self.recall.level, view.clone()));
         Ok(view)
     }
     pub fn take_plan_fit(&mut self) -> bool {
         std::mem::take(&mut self.plan_fit_pending)
+    }
+    pub(crate) fn set_world_context(&mut self, include_world: bool) {
+        if self.include_world != include_world {
+            self.include_world = include_world;
+            self.filtered = None;
+            self.preview_filtered = None;
+        }
     }
     pub(crate) fn preview_scene(
         &mut self,
@@ -518,7 +527,7 @@ impl Context {
         {
             return Ok(view.clone());
         }
-        let view = levels.plan_scene(scene, level)?;
+        let view = levels.plan_scene(scene, level, self.include_world)?;
         self.preview_filtered = Some((scene.clone(), level, view.clone()));
         Ok(view)
     }
@@ -793,9 +802,31 @@ pub(crate) mod tests {
         assert_eq!(session.document(), &before);
         assert!(
             Levels::new(session.document(), session.revision() + 1)
-                .plan_scene(&scene, Some(levels[0]))
+                .plan_scene(&scene, Some(levels[0]), false)
                 .is_err()
         );
+    }
+    #[test]
+    fn a_retained_plan_tool_can_show_unassigned_context_without_changing_level_membership() {
+        let (session, _, bodies, features) = building();
+        let scene = scene(&session, bodies, features);
+        let mut context = Context::default();
+        let mut camera = Camera::default();
+        context.sync(session.document(), session.revision());
+        context.set_enabled(true, &mut camera);
+        context.set_plan(true, &mut camera);
+        let levels = context.levels.as_mut().unwrap();
+        levels.membership.insert(bodies[1], None);
+
+        assert_eq!(context.scene(&scene).unwrap().instances().len(), 1);
+        context.set_world_context(true);
+        assert_eq!(context.scene(&scene).unwrap().instances().len(), 2);
+        assert_eq!(
+            context.levels.as_ref().unwrap().level_for(bodies[1]),
+            Some(None)
+        );
+        context.set_world_context(false);
+        assert_eq!(context.scene(&scene).unwrap().instances().len(), 1);
     }
     #[test]
     fn repeated_view_and_workspace_switches_restore_both_cameras_without_source_edits() {

@@ -2084,10 +2084,11 @@ impl SketchEditor {
             return Err("Apply or cancel pending edits before placing stairs".into());
         }
         self.finish()?;
-        self.prepare_architecture_level(session)?;
+        if self.prepare_architecture_level(session).is_err() {
+            self.model.set_architecture_level(None);
+        }
         self.model.begin_stairs(session, resources, channel)?;
-        self.message =
-            "Stairs · choose a level, click the first riser and walking direction".into();
+        self.message = "Stair · follow the placement steps in the Inspector".into();
         Ok(())
     }
     pub fn begin_equipment_preset(
@@ -3741,6 +3742,8 @@ impl SketchEditor {
         feed: &mut crate::viewport::SceneFeed,
         resources: &multicad_core::project_file::ProjectResources,
     ) {
+        self.architecture
+            .set_world_context(self.model.stair_keeps_world_context());
         if self.architecture.enabled {
             self.architecture
                 .sync(session.document(), session.revision());

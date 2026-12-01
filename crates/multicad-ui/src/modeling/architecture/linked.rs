@@ -1,7 +1,7 @@
 //! Linked slab, pedestal and stair Inspector sections (CAD-395): each shows
 //! its schematic first, whose callouts focus the same staged fields listed
 //! below it; secondary inputs sit in named sections that validation opens.
-use super::{ArchitectureKind, ArchitecturePanel, RoomBoundary, rooms, visual};
+use super::{ArchitectureKind, ArchitecturePanel, RoomBoundary, StairBaseMode, rooms, visual};
 use crate::{
     egui,
     modeling::diagram::{self, Choice, Key},
@@ -203,7 +203,59 @@ impl ArchitecturePanel {
         document: &Document,
         levels: &[(EntityId, String)],
     ) -> bool {
+        if self.stair_base_draft() {
+            ui.label("Preview and Apply Ground floor to continue placing the stair.");
+            if ui.button("Back to stair").clicked() {
+                self.stair_base_mode = StairBaseMode::Select;
+                self.level = levels.first().map(|(level, _)| *level);
+                return true;
+            }
+            return self.show_level_dimensions(ui, true);
+        }
+        ui.label("From level");
+        if levels.is_empty() {
+            ui.label("This model has no named levels.");
+            if ui.button("Create Ground floor").clicked() {
+                self.stair_base_mode = StairBaseMode::Create;
+                return true;
+            }
+            return false;
+        }
+
         let mut changed = false;
+        let base_changed = Self::level_combo(ui, "stair-level", levels, &mut self.level, None);
+        if base_changed {
+            self.stair_anchor = None;
+            changed = true;
+        }
+        let evaluated = parameters::evaluate(document).ok();
+        let upper_levels = evaluated.as_ref().and_then(|parameters| {
+            let base = model::resolve_level(document, parameters, self.level?).ok()?;
+            Some(
+                levels
+                    .iter()
+                    .filter(|(id, _)| {
+                        model::resolve_level(document, parameters, *id)
+                            .is_ok_and(|upper| upper.elevation_mm > base.elevation_mm)
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            )
+        });
+        let upper_levels = upper_levels.as_deref().unwrap_or(levels);
+        if base_changed {
+            self.to_level = self
+                .to_level
+                .filter(|id| upper_levels.iter().any(|(upper, _)| upper == id));
+        }
+        ui.label("To level");
+        changed |= Self::level_combo(
+            ui,
+            "stair-to-level",
+            upper_levels,
+            &mut self.to_level,
+            Some("Floor-to-floor height of the base level"),
+        );
         if ui
             .selectable_label(self.stair_placing, "Place in view")
             .clicked()
@@ -212,26 +264,8 @@ impl ArchitecturePanel {
             self.stair_anchor = None;
             changed = true;
         }
-        ui.small(if self.stair_placing {
-            if self.stair_anchor.is_some() {
-                "Click the walking direction from the first riser."
-            } else {
-                "Click the first riser on the base level, then the walking direction."
-            }
-        } else {
-            "Use Place in view to reposition the stair graphically."
-        });
+        ui.strong(self.stair_step());
         self.paint_diagram(ui, document);
-        ui.label("From level");
-        changed |= Self::level_combo(ui, "stair-level", levels, &mut self.level, None);
-        ui.label("To level");
-        changed |= Self::level_combo(
-            ui,
-            "stair-to-level",
-            levels,
-            &mut self.to_level,
-            Some("Floor-to-floor height of the base level"),
-        );
         ui.label("Form");
         let choices: Vec<Choice<'_, model::StairForm>> = visual::FORMS
             .iter()
@@ -296,7 +330,7 @@ impl ArchitecturePanel {
         });
         self.link = link;
         if let Ok(stair) = self.stair(document)
-            && let Ok(parameters) = parameters::evaluate(document)
+            && let Some(parameters) = evaluated
             && let Ok(resolved) = model::resolve_stair(document, &parameters, &stair)
         {
             let c = resolved.check;
