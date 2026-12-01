@@ -87,7 +87,9 @@ fn room() -> Room {
                 wall_type: wall_type.id,
                 path: vec![[length(0.), length(y)], [length(6000.), length(y)]],
                 closed: false,
-                level: None,
+                level: model::levels(session.document())
+                    .next()
+                    .map(|level| level.id),
                 base_z: length(0.),
                 thickness: None,
                 height: None,

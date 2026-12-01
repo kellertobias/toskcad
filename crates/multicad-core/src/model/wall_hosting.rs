@@ -315,7 +315,9 @@ mod tests {
                     wall_type: ty.id,
                     path: vec![[length(0.), length(y)], [length(6000.), length(y)]],
                     closed: false,
-                    level: None,
+                    level: super::super::levels(session.document())
+                        .next()
+                        .map(|level| level.id),
                     base_z: length(0.),
                     thickness: None,
                     height: None,
@@ -516,7 +518,6 @@ mod tests {
         assert!(refused(north, north, &door).contains("different wall"));
         assert!(refused(south, north, &door).contains("no door or window"));
         let as_opening = Opening {
-            door_orientation: None,
             id: cutout.id,
             ..door.clone()
         };
