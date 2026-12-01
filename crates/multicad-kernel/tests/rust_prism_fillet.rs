@@ -711,3 +711,42 @@ fn concave_arc_cap_edge_blends_outside_its_circle() {
         }
     }
 }
+
+/// CAD-455: a refusal names what is supported and why this body is not,
+/// instead of the box-only message.
+#[test]
+fn a_profile_with_a_round_hole_refuses_with_a_specific_reason() {
+    let outer = rectangle(40., 20.);
+    let id = EntityId::new();
+    let origins: Vec<_> = (0..outer.len() + 1)
+        .map(|i| Origin {
+            source: id,
+            role: format!("edge/{i}"),
+        })
+        .collect();
+    let solid = Solid::rust_extrude_normal_profile_named(
+        &CurvedProfile {
+            frame: PlaneFrame::default(),
+            outer: outer.iter().map(|s| s.curved()).collect(),
+            holes: vec![vec![CurvedEdge2d::Circle {
+                center: [20., 10.],
+                radius_mm: 4.,
+            }]],
+        },
+        10.,
+        id,
+        &origins,
+        Default::default(),
+    )
+    .unwrap();
+    let Err(error) = treat(&solid, id, &outer, &[Pick::Cap(10., 0)], fillet(2.)) else {
+        panic!("a profile with a round hole is not supported yet");
+    };
+    assert_eq!(error.kind, GeometryErrorKind::Unsupported);
+    assert!(error.message.contains("full circle"), "{}", error.message);
+    assert!(
+        !error.message.contains("rectangular box"),
+        "{}",
+        error.message
+    );
+}

@@ -339,6 +339,29 @@ impl Solid {
     /// Fillet or chamfer any selection of edges of a plain prism. `None`
     /// when this body is not a plain prism or an edge is not one of its
     /// prism edges, so that the caller reports its own refusal.
+    /// The refusal for an edge treatment no Rust construction supports: what
+    /// is supported, and why this body or selection is not (CAD-455).
+    pub(crate) fn edge_treatment_refusal(&self, treatment: EdgeTreatment) -> GeometryError {
+        let name = match treatment {
+            EdgeTreatment::Fillet { .. } => "Fillet",
+            EdgeTreatment::Chamfer { .. } => "Chamfer",
+        };
+        let reason = match self.normal_sweep_body() {
+            None => {
+                "this body is not one extruded profile; it was combined, cut, revolved, swept or lofted"
+            }
+            Some((body, _)) => body.untreatable_reason().unwrap_or(
+                "a selected edge is not an edge of the extruded profile's top, bottom or sides",
+            ),
+        };
+        error(
+            "edge treatment",
+            GeometryErrorKind::Unsupported,
+            format!(
+                "{name} is not supported here yet: the Rust kernel treats boxes, cylinder rims and single extruded profiles of lines and arcs, but {reason}"
+            ),
+        )
+    }
     pub(crate) fn rust_treat_prism_edges(
         &self,
         edges: &[TreatmentEdge],

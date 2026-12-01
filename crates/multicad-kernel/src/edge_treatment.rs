@@ -244,7 +244,15 @@ impl Solid {
             return match existing {
                 Err(cause) if cause.kind == GeometryErrorKind::Unsupported => self
                     .rust_treat_prism_edges(edges, treatment, feature, policy, &topology)
-                    .unwrap_or(Err(cause)),
+                    .unwrap_or_else(|| {
+                        // The box paths' own refusal only names boxes; say
+                        // what is supported and why this body is not.
+                        Err(if cause.message.contains("rectangular box") {
+                            self.edge_treatment_refusal(treatment)
+                        } else {
+                            cause
+                        })
+                    }),
                 other => other,
             };
         }

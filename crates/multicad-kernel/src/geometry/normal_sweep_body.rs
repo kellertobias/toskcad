@@ -331,6 +331,25 @@ impl NormalSweepBody {
 
     /// The line-and-arc rings of an unpierced sweep without stock history,
     /// for edge treatments that rebuild the prism.
+    /// Why `treatable_prism` refuses this body, in words a user can act on.
+    pub(super) fn untreatable_reason(&self) -> Option<&'static str> {
+        let rings = self.sweep.rings();
+        if self.openings.is_some() {
+            Some("this extruded body has holes or cut-outs from later features")
+        } else if self.stock_history.is_some() {
+            Some("this body keeps an earlier edge treatment that cannot be treated again yet")
+        } else if rings
+            .iter()
+            .flatten()
+            .any(|edge| matches!(edge, Edge::Circle { .. }))
+        {
+            Some("its profile contains a full circle, such as a round hole")
+        } else if self.sides.len() != rings.iter().map(Vec::len).sum::<usize>() {
+            Some("its side faces do not match its profile")
+        } else {
+            None
+        }
+    }
     pub(super) fn treatable_prism(&self) -> Option<TreatablePrism<'_>> {
         let rings = self.sweep.rings();
         (self.openings.is_none()
