@@ -157,6 +157,19 @@ fn trim_click_commits_once_and_the_undo_shortcut_restores_the_line() {
         project.sketch.quick_trim_ready(&project.session)
     };
     h.until("quick trim", ready);
+    // The active tool owns the Inspector: only its settings are shown.
+    let texts = h.texts();
+    assert!(texts.iter().any(|t| t == "Done"), "{texts:?}");
+    for unrelated in ["External references", "Delete selected element"] {
+        assert!(
+            !texts.iter().any(|t| t == unrelated),
+            "{unrelated}: {texts:?}"
+        );
+    }
+    assert!(
+        !texts.iter().any(|t| t.starts_with("Profiles ·")),
+        "{texts:?}"
+    );
     let before = h.app.current().session.document().clone();
     let revision = h.revision();
     let rect = h.app.current().sketch.viewport_rect.unwrap();

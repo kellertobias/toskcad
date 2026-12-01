@@ -3207,6 +3207,83 @@ impl SketchEditor {
         );
         Ok(())
     }
+    /// Inspector of an active sketch edit operation (CAD-455): its own
+    /// settings only, like a draw tool.
+    fn operation_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session, id: EntityId) {
+        if self.quick_trim_active(session) {
+            ui.strong("Trim");
+            ui.label("Click a curve to remove the red span between its crossings, or drag across curves to erase them. A curve that nothing crosses is removed completely.");
+            ui.small("Each removal is one Undo step (⌘Z / Ctrl+Z). Esc ends Trim.");
+            if ui.button("Done").on_hover_text("End Trim").clicked() {
+                self.cancel_operation();
+            }
+        } else if let Ok((canonical, _, _)) =
+            self.read_source(session.document(), id, session.revision())
+        {
+            let enabled = self.operation_ready() && self.sketch_evaluation.current(id).is_some();
+            if let Some(request) =
+                self.operations
+                    .show(ui, &canonical, self.constraints.selection(), enabled)
+                && let Err(error) = self.prepare_operation(session, request)
+            {
+                self.operation_error = Some(error.clone());
+                self.message = error;
+            }
+        }
+        if let Some(error) = &self.operation_error {
+            ui.colored_label(Color32::LIGHT_RED, error);
+        }
+        self.show_operation_report(ui);
+        if let Some(failure) = self.sketch_evaluation.errors().get(&id) {
+            ui.colored_label(Color32::LIGHT_RED, &failure.message);
+        }
+    }
+    /// Inspector of Move sketch: only the move offsets and Apply/Cancel.
+    fn move_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
+        ui.strong("Move sketch");
+        if matches!(self.coordinates, Coordinates::Custom(_))
+            && crate::numeric_field::NumericField::new("Custom axis angle", "deg")
+                .id(ui.make_persistent_id("sketch-move-axis-angle"))
+                .value(ui, &mut self.custom_angle_deg, -360.0..=360.0)
+                .input
+                .changed()
+        {
+            self.cancel_move();
+        }
+        ui.label(format!("{} coordinates · mm", self.coordinates.label()));
+        let mut changed = false;
+        for (i, label) in ["X / U", "Y / V", "Z / N"].into_iter().enumerate() {
+            changed |= crate::numeric_field::NumericField::new(label, "mm")
+                .id(ui.make_persistent_id(("sketch-move-delta", i)))
+                .value(ui, &mut self.delta[i], f64::NEG_INFINITY..=f64::INFINITY)
+                .input
+                .changed();
+        }
+        if changed && let Err(e) = self.prepare_move(session) {
+            self.preview = None;
+            self.message = e;
+        }
+        use crate::inspector_actions::{self, Button, Owner};
+        let clicked = inspector_actions::row(
+            ui,
+            Owner::Move,
+            None,
+            Button::new(
+                "Apply move",
+                self.preview.is_some(),
+                "Commit the prepared sketch move in one Undo step",
+            ),
+            Button::new("Cancel move", true, "Discard the uncommitted move"),
+        );
+        if clicked.apply
+            && let Err(e) = self.apply_move(session)
+        {
+            self.message = e;
+        }
+        if clicked.cancel {
+            self.cancel_move();
+        }
+    }
     fn prepare_operation(
         &mut self,
         session: &Session,
@@ -3953,6 +4030,17 @@ impl SketchEditor {
                             if self.model.pending() {ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));}
                             return;
                         }
+                        // CAD-455: an edit operation or Move sketch owns the
+                        // Inspector the same way: only its settings are shown.
+                        if self.moving && self.selected.is_some() {
+                            self.move_inspector(ui, session);
+                            return;
+                        }
+                        if self.editing && !self.repair.has_pending() && self.operations.tool().is_some() && let Some(id)=self.selected {
+                            self.operation_inspector(ui, session, id);
+                            self.constraints.follow_element(session, id, self.element);
+                            return;
+                        }
                         // CAD-399: an active draw tool owns the Inspector. Its own
                         // settings come first and nothing unrelated is shown.
                         if self.editing && let Some(tool)=self.tool {
@@ -4166,60 +4254,9 @@ impl SketchEditor {
                                         self.message = e;
                                     }
                                     if self.editing && !self.moving {
-                                        if self.quick_trim_active(session) {
-                                            ui.strong("Trim");
-                                            ui.label("Click a curve to remove the red span between its crossings, or drag across curves to erase them. A curve that nothing crosses is removed completely.");
-                                            ui.small("Each removal is one Undo step (⌘Z / Ctrl+Z). Esc ends Trim.");
-                                            if ui.button("Done").on_hover_text("End Trim").clicked() {
-                                                self.cancel_operation();
-                                            }
-                                        } else if self.operations.tool().is_some() && let Ok((canonical,_,_))=self.read_source(session.document(),id,session.revision()) {
-                                            let enabled=self.operation_ready() && self.sketch_evaluation.current(id).is_some();
-                                            if let Some(request)=self.operations.show(ui,&canonical,self.constraints.selection(),enabled) && let Err(error)=self.prepare_operation(session,request) {self.operation_error=Some(error.clone());self.message=error;}
-                                            if let Some(error)=&self.operation_error {ui.colored_label(Color32::LIGHT_RED,error);}
-                                            self.show_operation_report(ui);
-                                        }
                                         // Constraints live in the sidebar's Constraints tab;
                                         // the selection still follows the canvas here.
                                         self.constraints.follow_element(session, id, self.element);
-                                    }
-                                    if self.moving {
-                                        ui.separator();
-                                        ui.strong("Move sketch");
-                                        if matches!(self.coordinates, Coordinates::Custom(_))
-                                            && crate::numeric_field::NumericField::new("Custom axis angle", "deg")
-                                                .id(ui.make_persistent_id("sketch-move-axis-angle"))
-                                                .value(ui, &mut self.custom_angle_deg, -360.0..=360.0)
-                                                .input
-                                                .changed()
-                                        {
-                                            self.cancel_move();
-                                        }
-                                        ui.label(format!(
-                                            "{} coordinates · mm",
-                                            self.coordinates.label()
-                                        ));
-                                        let mut changed = false;
-                                        for (i, label) in
-                                            ["X / U", "Y / V", "Z / N"].into_iter().enumerate()
-                                        {
-                                            changed |= crate::numeric_field::NumericField::new(label, "mm")
-                                                .id(ui.make_persistent_id(("sketch-move-delta", i)))
-                                                .value(ui, &mut self.delta[i], f64::NEG_INFINITY..=f64::INFINITY)
-                                                .input
-                                                .changed();
-                                        }
-                                        if changed && let Err(e) = self.prepare_move(session) {
-                                            self.preview = None;
-                                            self.message = e;
-                                        }
-                                        use crate::inspector_actions::{self,Button,Owner};
-                                        let clicked=inspector_actions::row(ui,Owner::Move,None,
-                                            Button::new("Apply move",self.preview.is_some(),"Commit the prepared sketch move in one Undo step"),
-                                            Button::new("Cancel move",true,"Discard the uncommitted move"));
-                                        if clicked.apply && let Err(e)=self.apply_move(session){self.message=e;}
-                                        if clicked.cancel{self.cancel_move();}
-
                                     }
                                 }
                                 Err(e) => {
