@@ -437,8 +437,8 @@ impl SketchEditor {
         if tool == ModelingTool::Stair {
             return self.begin_stairs(session, resources, channel);
         }
-        if tool == ModelingTool::Level {
-            return self.begin_architecture(session, resources, channel);
+        if let Some(kind) = tool.architecture_form() {
+            return self.begin_architecture(session, resources, kind, channel);
         }
         if let Some(
             kind @ (crate::modeling::AdvancedKind::Sweep | crate::modeling::AdvancedKind::Loft),

@@ -10,7 +10,7 @@ use multicad_core::{commands::Channel, model::Turn};
 /// A document with one level (2750 mm floor-to-floor, 200 mm slab).
 fn leveled() -> Session {
     let mut session = Session::new(Document::new("Architecture diagrams").unwrap()).unwrap();
-    let panel = ArchitecturePanel::new(session.document(), "Ground".into()).unwrap();
+    let panel = ArchitecturePanel::level(session.document(), "Ground".into(), None).unwrap();
     let prepared = panel
         .request(session.document(), true)
         .unwrap()
@@ -21,9 +21,7 @@ fn leveled() -> Session {
 }
 
 fn panel(session: &Session, kind: ArchitectureKind) -> ArchitecturePanel {
-    let mut panel = ArchitecturePanel::new(session.document(), kind.label().into()).unwrap();
-    panel.kind = kind;
-    panel
+    ArchitecturePanel::new(session.document(), kind.label().into(), kind).unwrap()
 }
 
 fn show<'a>(

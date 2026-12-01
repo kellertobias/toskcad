@@ -3,6 +3,7 @@
 mod advanced;
 mod alignment_panel;
 mod architecture;
+pub(crate) use architecture::ArchitectureKind;
 mod body_choices;
 mod boolean;
 mod boolean_edit;
@@ -119,7 +120,11 @@ pub enum ModelingTool {
     Window,
     Cutout,
     Level,
+    Slab,
+    Pedestal,
     Stair,
+    ServiceEnvelope,
+    DrawingGuide,
     Plant,
     Equipment,
     Cabinet,
@@ -140,6 +145,33 @@ pub enum ModelingTool {
     Advanced(AdvancedKind),
 }
 impl ModelingTool {
+    pub(crate) fn is_architecture(self) -> bool {
+        self.architecture_form().is_some()
+            || matches!(
+                self,
+                Self::Wall
+                    | Self::Fence
+                    | Self::Door
+                    | Self::Window
+                    | Self::Cutout
+                    | Self::Stair
+                    | Self::Plant
+                    | Self::Equipment
+            )
+    }
+
+    /// Operations that open one of the Architecture forms directly.
+    pub(crate) fn architecture_form(self) -> Option<ArchitectureKind> {
+        match self {
+            Self::Level => Some(ArchitectureKind::Level),
+            Self::Slab => Some(ArchitectureKind::Slab),
+            Self::Pedestal => Some(ArchitectureKind::Pedestal),
+            Self::ServiceEnvelope => Some(ArchitectureKind::Envelope),
+            Self::DrawingGuide => Some(ArchitectureKind::Guide),
+            _ => None,
+        }
+    }
+
     pub fn fdm_kind(self) -> Option<multicad_core::model::AidKind> {
         use multicad_core::model::AidKind;
         match self {
@@ -149,7 +181,7 @@ impl ModelingTool {
             _ => None,
         }
     }
-    pub const ALL: [Self; 49] = [
+    pub const ALL: [Self; 53] = [
         Self::Box,
         Self::Cylinder,
         Self::Sphere,
@@ -165,7 +197,11 @@ impl ModelingTool {
         Self::Window,
         Self::Cutout,
         Self::Level,
+        Self::Slab,
+        Self::Pedestal,
         Self::Stair,
+        Self::ServiceEnvelope,
+        Self::DrawingGuide,
         Self::Plant,
         Self::Equipment,
         Self::Cabinet,
@@ -232,7 +268,11 @@ impl ModelingTool {
             Self::Window => "window-tool",
             Self::Cutout => "vertical-cutout",
             Self::Level => "level",
+            Self::Slab => "floor-slab",
+            Self::Pedestal => "pedestal",
             Self::Stair => "stairs",
+            Self::ServiceEnvelope => "service-envelope",
+            Self::DrawingGuide => "drawing-guide",
             Self::Plant => "plant",
             Self::Equipment => "equipment",
             Self::WoodBox => "wood-box",
@@ -287,7 +327,11 @@ impl ModelingTool {
             Self::Window => "Window",
             Self::Cutout => "Cutout",
             Self::Level => "Levels",
+            Self::Slab => "Floor slab",
+            Self::Pedestal => "Pedestal",
             Self::Stair => "Stairs",
+            Self::ServiceEnvelope => "Service envelope",
+            Self::DrawingGuide => "Drawing guide",
             Self::Plant => "Planting",
             Self::Equipment => "Equipment",
             Self::WoodBox => "Box",
@@ -341,7 +385,11 @@ impl ModelingTool {
             Self::Door | Self::Window => crate::icons::Icon::Box,
             Self::Cutout => crate::icons::Icon::Cut,
             Self::Level => crate::icons::Icon::Edge,
+            Self::Slab => crate::icons::Icon::Thickness,
+            Self::Pedestal => crate::icons::Icon::Box,
             Self::Stair => crate::icons::Icon::Stairs,
+            Self::ServiceEnvelope => crate::icons::Icon::Interference,
+            Self::DrawingGuide => crate::icons::Icon::Page,
             Self::Plant => crate::icons::Icon::Plant,
             Self::Equipment => crate::icons::Icon::Box,
             Self::Panel => crate::icons::Icon::Box,
@@ -398,8 +446,12 @@ impl ModelingTool {
             Self::Door => &["place-door", "wall-door"],
             Self::Window => &["place-window", "wall-window"],
             Self::Cutout => &["wall-cutout", "chase", "wall-chase"],
-            Self::Level => &["levels", "slab", "pedestal", "service-envelope"],
+            Self::Level => &["levels"],
+            Self::Slab => &["slab", "floor slab"],
+            Self::Pedestal => &[],
             Self::Stair => &["stair", "staircase"],
+            Self::ServiceEnvelope => &["envelope", "service envelope"],
+            Self::DrawingGuide => &["drawing guide"],
             Self::Plant => &["tree", "shrub", "landscape", "garden"],
             Self::Equipment => &["sanitary", "appliance"],
             Self::WoodBox => &["wood box", "drawer box", "six-face box"],
@@ -469,7 +521,17 @@ impl ModelingTool {
                 "Usage: stairs (choose a level, rise, run, width and risers; Preview and Apply)"
             }
             Self::Level => {
-                "Usage: level (define a level, then place floor slabs, pedestals, stairs or service envelopes in the Inspector; Preview and Apply)"
+                "Usage: level (create or edit a level and its elevation, height and slab thickness)"
+            }
+            Self::Slab => "Usage: floor-slab (choose a level and draw or reuse a room outline)",
+            Self::Pedestal => {
+                "Usage: pedestal (choose a level, draw the outline and set the height)"
+            }
+            Self::ServiceEnvelope => {
+                "Usage: service-envelope (choose a Part or Instance and set its clearances)"
+            }
+            Self::DrawingGuide => {
+                "Usage: drawing-guide (choose a floor plan, section or elevation and its view settings)"
             }
             Self::Machining => {
                 "Usage: machining (choose a groove, rabbet, pocket, drilling or hardware pattern, click target panel faces in the viewport or tick them in the Inspector, then Preview and Apply)"
@@ -591,8 +653,17 @@ impl ModelingTool {
             Self::Plant => {
                 "Requires native modeling and no pending edits. Place a generic tree or shrub graphically, using one retained source for 3D context and authored plan footprints."
             }
-            Self::Level | Self::Stair => {
-                "Requires native modeling and no pending edits. Slabs and stairs are placed on an existing level; editing a level rebuilds everything on it. Stair figures are geometric notes, not code approval."
+            Self::Level => {
+                "Requires native modeling and no pending edits. Editing a level rebuilds its hosted geometry."
+            }
+            Self::Slab | Self::Pedestal | Self::Stair => {
+                "Requires native modeling, an existing level and no pending edits."
+            }
+            Self::ServiceEnvelope => {
+                "Requires an existing Part or Instance, native modeling and no pending edits."
+            }
+            Self::DrawingGuide => {
+                "Requires native modeling and no pending edits. A floor plan guide needs at least one level."
             }
             Self::Machining => {
                 "Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths."

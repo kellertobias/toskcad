@@ -2122,22 +2122,27 @@ impl SketchEditor {
         self.message = "Equipment · choose a family and host, click in the apartment view".into();
         Ok(())
     }
-    pub fn begin_architecture(
+    pub(crate) fn begin_architecture(
         &mut self,
         session: &Session,
         resources: &multicad_core::project_file::ProjectResources,
+        kind: crate::modeling::ArchitectureKind,
         channel: Channel,
     ) -> Result<(), String> {
         if !self.primitive_ready() {
             return Err(
-                "Install native modeling and apply or cancel pending edits before placing levels"
+                "Install native modeling and apply or cancel pending edits before starting the tool"
                     .into(),
             );
         }
         self.finish()?;
         self.prepare_architecture_level(session)?;
-        self.model.begin_architecture(session, resources, channel)?;
-        self.message = "Levels & stairs · define a level or place a slab, stair or envelope".into();
+        self.model
+            .begin_architecture(session, resources, kind, channel)?;
+        self.message = format!(
+            "{} · configure the operation in the Inspector",
+            self.model.label()
+        );
         Ok(())
     }
     pub fn display_style(&self) -> DisplayStyle {

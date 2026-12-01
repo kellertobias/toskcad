@@ -39,17 +39,7 @@ pub enum ArchitectureKind {
     Equipment,
 }
 impl ArchitectureKind {
-    const ALL: [Self; 8] = [
-        Self::Level,
-        Self::Slab,
-        Self::Pedestal,
-        Self::Stair,
-        Self::Envelope,
-        Self::Guide,
-        Self::Plant,
-        Self::Equipment,
-    ];
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Level => "Level",
             Self::Slab => "Floor slab",
@@ -306,8 +296,7 @@ impl ArchitecturePanel {
         name: String,
         existing: Option<EntityId>,
     ) -> Result<Self, String> {
-        let mut panel = Self::new(document, name)?;
-        panel.kind = ArchitectureKind::Level;
+        let mut panel = Self::new(document, name, ArchitectureKind::Level)?;
         panel.existing = existing;
         panel.load_level(document)?;
         Ok(panel)
@@ -327,17 +316,13 @@ impl ArchitecturePanel {
         self.level = level;
         self.equipment.seed_new_level(document, level);
     }
-    pub fn new(document: &Document, name: String) -> Result<Self, String> {
+    pub fn new(document: &Document, name: String, kind: ArchitectureKind) -> Result<Self, String> {
         let level = model::levels(document).next().map(|e| e.id);
         Ok(Self {
             stamp: FormStamp::new(),
             plant: super::plant::PlantPanel::new(document)?,
             equipment: super::equipment::EquipmentPanel::new(document),
-            kind: if level.is_some() {
-                ArchitectureKind::Slab
-            } else {
-                ArchitectureKind::Level
-            },
+            kind,
             feature: None,
             body: EntityId::new(),
             name,
@@ -377,13 +362,13 @@ impl ArchitecturePanel {
     }
     /// Reopen an applied slab, pedestal or stair feature for editing.
     pub fn existing(document: &Document, feature: EntityId, name: String) -> Result<Self, String> {
-        let mut panel = Self::new(document, name)?;
-        panel.feature = Some(feature);
         if let Ok(slab) = model::read_slab(document, feature) {
-            panel.kind = match slab.kind {
+            let kind = match slab.kind {
                 SlabKind::Slab => ArchitectureKind::Slab,
                 SlabKind::Pedestal => ArchitectureKind::Pedestal,
             };
+            let mut panel = Self::new(document, name, kind)?;
+            panel.feature = Some(feature);
             panel.body = slab.output.body;
             panel.level = Some(slab.level);
             panel.outline = OutlineEditor::new(OutlineKind::SlabOutline, &slab.outline, true)?;
@@ -395,7 +380,8 @@ impl ArchitecturePanel {
             return Ok(panel);
         }
         let stair = model::read_stair(document, feature).map_err(|e| e.to_string())?;
-        panel.kind = ArchitectureKind::Stair;
+        let mut panel = Self::new(document, name, ArchitectureKind::Stair)?;
+        panel.feature = Some(feature);
         panel.body = stair.output.body;
         panel.level = Some(stair.level);
         panel.to_level = stair.to_level;
@@ -408,9 +394,7 @@ impl ArchitecturePanel {
         Ok(panel)
     }
     pub fn planting(document: &Document) -> Result<Self, String> {
-        let mut panel = Self::new(document, "Plant".into())?;
-        panel.kind = ArchitectureKind::Plant;
-        Ok(panel)
+        Self::new(document, "Plant".into(), ArchitectureKind::Plant)
     }
     pub fn planting_existing(document: &Document, record: EntityId) -> Result<Self, String> {
         let mut panel = Self::planting(document)?;
@@ -418,8 +402,7 @@ impl ArchitecturePanel {
         Ok(panel)
     }
     pub fn stairs(document: &Document, name: String) -> Result<Self, String> {
-        let mut panel = Self::new(document, name)?;
-        panel.kind = ArchitectureKind::Stair;
+        let mut panel = Self::new(document, name, ArchitectureKind::Stair)?;
         panel.stair_placing = true;
         Ok(panel)
     }
@@ -432,9 +415,7 @@ impl ArchitecturePanel {
         Ok(panel)
     }
     pub fn equipment(document: &Document) -> Result<Self, String> {
-        let mut panel = Self::new(document, "Equipment".into())?;
-        panel.kind = ArchitectureKind::Equipment;
-        Ok(panel)
+        Self::new(document, "Equipment".into(), ArchitectureKind::Equipment)
     }
     pub fn stamp(&self) -> FormStamp {
         self.stamp
@@ -745,21 +726,6 @@ impl ArchitecturePanel {
         controls::inspector_layout(ui);
         ui.strong(self.kind.label());
         let mut changed = false;
-        if self.feature.is_none() {
-            ui.horizontal_wrapped(|ui| {
-                for kind in ArchitectureKind::ALL {
-                    if ui
-                        .selectable_value(&mut self.kind, kind, kind.label())
-                        .changed()
-                    {
-                        self.existing = None;
-                        self.stair_placing = kind == ArchitectureKind::Stair;
-                        self.stair_anchor = None;
-                        changed = true;
-                    }
-                }
-            });
-        }
         let levels: Vec<_> = model::levels(document)
             .map(|e| (e.id, e.name.clone()))
             .collect();
@@ -1074,27 +1040,34 @@ mod tests {
     #[test]
     fn panel_creates_a_level_slab_stair_and_envelope_and_reopens_the_stair() {
         let mut session = Session::new(Document::new("Levels panel").unwrap()).unwrap();
-        let mut panel = ArchitecturePanel::new(session.document(), "Ground".into()).unwrap();
-        assert_eq!(panel.kind, ArchitectureKind::Level, "no level exists yet");
+        let panel = ArchitecturePanel::level(session.document(), "Ground".into(), None).unwrap();
+        assert_eq!(panel.kind, ArchitectureKind::Level);
         let prepared = apply(&mut session, &panel);
         session.commit(prepared.prepared).unwrap();
         let level = model::levels(session.document()).next().unwrap().id;
 
-        panel = ArchitecturePanel::new(session.document(), "Floor".into()).unwrap();
+        let panel =
+            ArchitecturePanel::new(session.document(), "Floor".into(), ArchitectureKind::Slab)
+                .unwrap();
         assert_eq!(panel.kind, ArchitectureKind::Slab);
         assert_eq!(panel.level, Some(level));
         let prepared = apply(&mut session, &panel);
         let slab = prepared.outputs[0].body;
         session.commit(prepared.prepared).unwrap();
 
-        panel = ArchitecturePanel::new(session.document(), "Stair".into()).unwrap();
-        panel.kind = ArchitectureKind::Stair;
+        let panel =
+            ArchitecturePanel::new(session.document(), "Stair".into(), ArchitectureKind::Stair)
+                .unwrap();
         let prepared = apply(&mut session, &panel);
         let stair = prepared.outputs[0].feature;
         session.commit(prepared.prepared).unwrap();
 
-        panel = ArchitecturePanel::new(session.document(), "Access".into()).unwrap();
-        panel.kind = ArchitectureKind::Envelope;
+        let mut panel = ArchitecturePanel::new(
+            session.document(),
+            "Access".into(),
+            ArchitectureKind::Envelope,
+        )
+        .unwrap();
         assert!(
             panel.request(session.document(), true).is_err(),
             "needs a target"
@@ -1117,10 +1090,8 @@ mod tests {
         assert_eq!(prepared.outputs[0].feature, stair);
 
         // Editing the level is an ordinary source transaction.
-        let mut level_edit = ArchitecturePanel::new(session.document(), String::new()).unwrap();
-        level_edit.kind = ArchitectureKind::Level;
-        level_edit.existing = Some(level);
-        level_edit.load_level(session.document()).unwrap();
+        let mut level_edit =
+            ArchitecturePanel::level(session.document(), String::new(), Some(level)).unwrap();
         level_edit.elevation = mm(300.).unwrap();
         let command = level_edit.request(session.document(), true).unwrap();
         assert_eq!(command.edit_id(), None);
@@ -1137,8 +1108,9 @@ mod tests {
 
         // A floor plan guide on the level generates one linked view; a
         // rerun from the reopened guide updates it instead of adding one.
-        let mut guide = ArchitecturePanel::new(session.document(), "Plans".into()).unwrap();
-        guide.kind = ArchitectureKind::Guide;
+        let guide =
+            ArchitecturePanel::new(session.document(), "Plans".into(), ArchitectureKind::Guide)
+                .unwrap();
         assert_eq!(guide.guide.levels.len(), 1);
         let prepared = apply(&mut session, &guide);
         session.commit(prepared.prepared).unwrap();
@@ -1156,8 +1128,9 @@ mod tests {
                 .sum::<usize>()
         };
         assert_eq!(count(&session), 1);
-        let mut rerun = ArchitecturePanel::new(session.document(), String::new()).unwrap();
-        rerun.kind = ArchitectureKind::Guide;
+        let mut rerun =
+            ArchitecturePanel::new(session.document(), String::new(), ArchitectureKind::Guide)
+                .unwrap();
         rerun.existing = Some(guide_id);
         rerun.guide.load(session.document(), guide_id).unwrap();
         rerun.guide.cut_height = mm(1100.).unwrap();
@@ -1172,7 +1145,9 @@ mod tests {
                 .contains("at least one level")
         );
 
-        panel.kind = ArchitectureKind::Slab;
+        let mut panel =
+            ArchitecturePanel::new(session.document(), "Floor".into(), ArchitectureKind::Slab)
+                .unwrap();
         panel.outline.set_text(1, 0, "four");
         assert!(
             panel
@@ -1242,7 +1217,12 @@ mod tests {
         let (mut session, levels, _, _) = crate::architecture_view::tests::building();
         let [first, second] = two_rooms(&mut session, levels[0]);
         let before = session.document().clone();
-        let mut floor = ArchitecturePanel::new(session.document(), "Upper floor".into()).unwrap();
+        let mut floor = ArchitecturePanel::new(
+            session.document(),
+            "Upper floor".into(),
+            ArchitectureKind::Slab,
+        )
+        .unwrap();
         floor.seed_new_level(session.document(), Some(levels[1]));
         floor.room = Some(second);
         floor.use_room(session.document()).unwrap();
@@ -1292,14 +1272,16 @@ mod tests {
     #[test]
     fn a_floor_reuses_one_explicit_room_boundary_and_previews_only_that_room() {
         let mut session = Session::new(Document::new("Room floor").unwrap()).unwrap();
-        let panel = ArchitecturePanel::new(session.document(), "Ground".into()).unwrap();
+        let panel = ArchitecturePanel::level(session.document(), "Ground".into(), None).unwrap();
         let prepared = apply(&mut session, &panel);
         session.commit(prepared.prepared).unwrap();
         let level = model::levels(session.document()).next().unwrap().id;
         let [first, second] = two_rooms(&mut session, level);
         assert_eq!(rooms(session.document()).len(), 2);
 
-        let mut floor = ArchitecturePanel::new(session.document(), "Floor".into()).unwrap();
+        let mut floor =
+            ArchitecturePanel::new(session.document(), "Floor".into(), ArchitectureKind::Slab)
+                .unwrap();
         assert!(floor.outlines());
         assert!(
             floor.use_room(session.document()).is_err(),

@@ -178,18 +178,8 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
         ) => Some((Mode::Model, "Wood")),
         Command::EquipmentPreset(_)
         | Command::ArchitectureCategory(_)
-        | Command::ArchitectureParent
-        | Command::Modeling(
-            ModelingTool::Wall
-            | ModelingTool::Fence
-            | ModelingTool::Door
-            | ModelingTool::Window
-            | ModelingTool::Cutout
-            | ModelingTool::Level
-            | ModelingTool::Stair
-            | ModelingTool::Plant
-            | ModelingTool::Equipment,
-        ) => Some((Mode::Model, "Architecture")),
+        | Command::ArchitectureParent => Some((Mode::Model, "Architecture")),
+        Command::Modeling(tool) if tool.is_architecture() => Some((Mode::Model, "Architecture")),
         _ => None,
     }
 }
@@ -675,41 +665,33 @@ impl Default for Registry {
                                 ModelingTool::ALL
                                     .into_iter()
                                     .filter(|tool| {
-                                        !matches!(
-                                            tool,
-                                            ModelingTool::Copy
-                                                | ModelingTool::Thread
-                                                | ModelingTool::Gear
-                                                | ModelingTool::MechanicalPart
-                                                | ModelingTool::ScrewConnection
-                                                | ModelingTool::ProfileConnection
-                                                | ModelingTool::Boolean
-                                                | ModelingTool::Wall
-                                                | ModelingTool::Fence
-                                                | ModelingTool::Door
-                                                | ModelingTool::Window
-                                                | ModelingTool::Cutout
-                                                | ModelingTool::Level
-                                                | ModelingTool::Stair
-                                                | ModelingTool::Plant
-                                                | ModelingTool::Equipment
-                                                | ModelingTool::Panel
-                                                | ModelingTool::Cabinet
-                                                | ModelingTool::WoodBox
-                                                | ModelingTool::Joint
-                                                | ModelingTool::Machining
-                                                | ModelingTool::ShelfPins
-                                                | ModelingTool::LooseTenon
-                                                | ModelingTool::FdmAid
-                                                | ModelingTool::FdmBridge
-                                                | ModelingTool::FdmSupport
-                                                | ModelingTool::SurfaceStructure
-                                                | ModelingTool::Member
-                                                | ModelingTool::Frame
-                                                | ModelingTool::Connection
-                                                | ModelingTool::Weld
-                                                | ModelingTool::Sheet
-                                        )
+                                        !tool.is_architecture()
+                                            && !matches!(
+                                                tool,
+                                                ModelingTool::Copy
+                                                    | ModelingTool::Thread
+                                                    | ModelingTool::Gear
+                                                    | ModelingTool::MechanicalPart
+                                                    | ModelingTool::ScrewConnection
+                                                    | ModelingTool::ProfileConnection
+                                                    | ModelingTool::Boolean
+                                                    | ModelingTool::Panel
+                                                    | ModelingTool::Cabinet
+                                                    | ModelingTool::WoodBox
+                                                    | ModelingTool::Joint
+                                                    | ModelingTool::Machining
+                                                    | ModelingTool::ShelfPins
+                                                    | ModelingTool::LooseTenon
+                                                    | ModelingTool::FdmAid
+                                                    | ModelingTool::FdmBridge
+                                                    | ModelingTool::FdmSupport
+                                                    | ModelingTool::SurfaceStructure
+                                                    | ModelingTool::Member
+                                                    | ModelingTool::Frame
+                                                    | ModelingTool::Connection
+                                                    | ModelingTool::Weld
+                                                    | ModelingTool::Sheet
+                                            )
                                     })
                                     .map(ModelingTool::id),
                             )
@@ -1361,41 +1343,33 @@ mod tests {
                 registry.workspace(Mode::Model).tabs[0]
                     .tools
                     .contains(&tool.id()),
-                !matches!(
-                    tool,
-                    ModelingTool::Copy
-                        | ModelingTool::Thread
-                        | ModelingTool::Gear
-                        | ModelingTool::MechanicalPart
-                        | ModelingTool::ScrewConnection
-                        | ModelingTool::ProfileConnection
-                        | ModelingTool::Boolean
-                        | ModelingTool::Wall
-                        | ModelingTool::Fence
-                        | ModelingTool::Door
-                        | ModelingTool::Window
-                        | ModelingTool::Cutout
-                        | ModelingTool::Level
-                        | ModelingTool::Stair
-                        | ModelingTool::Plant
-                        | ModelingTool::Equipment
-                        | ModelingTool::Panel
-                        | ModelingTool::Cabinet
-                        | ModelingTool::WoodBox
-                        | ModelingTool::Joint
-                        | ModelingTool::Machining
-                        | ModelingTool::ShelfPins
-                        | ModelingTool::LooseTenon
-                        | ModelingTool::FdmAid
-                        | ModelingTool::FdmBridge
-                        | ModelingTool::FdmSupport
-                        | ModelingTool::SurfaceStructure
-                        | ModelingTool::Member
-                        | ModelingTool::Frame
-                        | ModelingTool::Connection
-                        | ModelingTool::Weld
-                        | ModelingTool::Sheet
-                ),
+                !tool.is_architecture()
+                    && !matches!(
+                        tool,
+                        ModelingTool::Copy
+                            | ModelingTool::Thread
+                            | ModelingTool::Gear
+                            | ModelingTool::MechanicalPart
+                            | ModelingTool::ScrewConnection
+                            | ModelingTool::ProfileConnection
+                            | ModelingTool::Boolean
+                            | ModelingTool::Panel
+                            | ModelingTool::Cabinet
+                            | ModelingTool::WoodBox
+                            | ModelingTool::Joint
+                            | ModelingTool::Machining
+                            | ModelingTool::ShelfPins
+                            | ModelingTool::LooseTenon
+                            | ModelingTool::FdmAid
+                            | ModelingTool::FdmBridge
+                            | ModelingTool::FdmSupport
+                            | ModelingTool::SurfaceStructure
+                            | ModelingTool::Member
+                            | ModelingTool::Frame
+                            | ModelingTool::Connection
+                            | ModelingTool::Weld
+                            | ModelingTool::Sheet
+                    ),
                 "Copy shares the Move / Copy ribbon entry; Boolean is offered as Join / Subtract / Intersect; workbench tools live on their Architecture, Wood, Metal and Other tabs"
             );
             if matches!(
@@ -1409,18 +1383,7 @@ mod tests {
                     .find(|t| t.title == METAL_TITLE);
                 assert!(metal.unwrap().tools.contains(&tool.id()));
             }
-            if matches!(
-                tool,
-                ModelingTool::Wall
-                    | ModelingTool::Fence
-                    | ModelingTool::Door
-                    | ModelingTool::Window
-                    | ModelingTool::Cutout
-                    | ModelingTool::Level
-                    | ModelingTool::Stair
-                    | ModelingTool::Plant
-                    | ModelingTool::Equipment
-            ) {
+            if tool.is_architecture() {
                 let architecture = registry
                     .workspace(Mode::Model)
                     .tabs

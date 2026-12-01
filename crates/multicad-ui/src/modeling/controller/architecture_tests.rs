@@ -266,7 +266,12 @@ fn active_level_seeds_new_wall_stair_slab_and_equipment_but_never_reassigns_save
     assert_eq!(stair.level, levels[1]);
     controller.cancel();
     controller
-        .begin_architecture(&session, &resources, Channel::Ui)
+        .begin_architecture(
+            &session,
+            &resources,
+            crate::modeling::ArchitectureKind::Slab,
+            Channel::Ui,
+        )
         .unwrap();
     controller
         .preview(&session, &resources, Channel::Ui)

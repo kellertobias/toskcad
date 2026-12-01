@@ -1478,7 +1478,14 @@ impl ModelToolController {
         existing: Option<EntityId>,
         channel: Channel,
     ) -> Result<(), String> {
-        let name = GeneratedNames::new(session.document()).numbered("Level", "");
+        let name = if multicad_core::model::levels(session.document())
+            .next()
+            .is_none()
+        {
+            "Ground floor".to_owned()
+        } else {
+            GeneratedNames::new(session.document()).numbered("Level", "")
+        };
         self.begin_form(
             session,
             resources,
@@ -1540,20 +1547,17 @@ impl ModelToolController {
             )?)),
         )
     }
-    pub fn begin_architecture(
+    pub(crate) fn begin_architecture(
         &mut self,
         session: &Session,
         resources: &ProjectResources,
+        kind: super::ArchitectureKind,
         channel: Channel,
     ) -> Result<(), String> {
-        let name = if multicad_core::model::levels(session.document())
-            .next()
-            .is_none()
-        {
-            "Ground floor".to_owned()
-        } else {
-            GeneratedNames::new(session.document()).numbered("Slab", " feature")
-        };
+        if kind == super::ArchitectureKind::Level {
+            return self.begin_level(session, resources, None, channel);
+        }
+        let name = GeneratedNames::new(session.document()).numbered(kind.label(), "");
         self.begin_form(
             session,
             resources,
@@ -1561,6 +1565,7 @@ impl ModelToolController {
             ModelForm::Architecture(Box::new(super::architecture::ArchitecturePanel::new(
                 session.document(),
                 name,
+                kind,
             )?)),
         )
     }

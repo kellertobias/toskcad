@@ -463,6 +463,85 @@ fn category_tabs_replace_the_peer_row_and_keep_the_model_viewport_in_place() {
 }
 
 #[test]
+fn architecture_ribbon_opens_only_the_chosen_inspector() {
+    let (session, _, _, _) = crate::architecture_view::tests::building();
+    let source = session.document().clone();
+    for (width, density) in [(1024., 1.), (1360., 2.)] {
+        let mut app = app();
+        *app.current_mut() = Project::new(source.clone()).unwrap();
+        app.set_model_backends(std::sync::Arc::new(|| {
+            Box::new(crate::modeling::native_fixture::NativeBackend::new())
+        }));
+        let ctx = context(density);
+        let size = egui::vec2(width, 1520.);
+        let out = paint(&mut app, &ctx, size, vec![]);
+        click(&mut app, &ctx, size, bounds(&out, "Architecture").center())
+            .drop_without_applying_deltas();
+
+        for (tool, group, field) in [
+            (ModelingTool::Level, None, "Floor-to-floor height"),
+            (ModelingTool::Stair, None, "From level"),
+            (ModelingTool::Slab, Some("Floors"), "Slab outline"),
+            (ModelingTool::Pedestal, Some("Floors"), "Pedestal height"),
+            (
+                ModelingTool::DrawingGuide,
+                Some("Guides & clearances"),
+                "Cut height",
+            ),
+            (
+                ModelingTool::ServiceEnvelope,
+                Some("Guides & clearances"),
+                "Target Part or Instance",
+            ),
+            (ModelingTool::Equipment, None, "Floor datum"),
+            (ModelingTool::Plant, Some("Landscaping"), "Canopy / spread"),
+        ] {
+            let mut out = paint(&mut app, &ctx, size, vec![]);
+            if let Some(group) = group {
+                out = click(&mut app, &ctx, size, bounds(&out, group).center());
+            }
+            let action = bounds(&out, tool.label()).center();
+            out = click(&mut app, &ctx, size, action);
+            assert!(app.tool_active(Command::Modeling(tool)), "{tool:?}");
+            let viewport = app.current().sketch.viewport_rect.unwrap();
+            let inspector_labels: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.pos.x >= viewport.right() => {
+                        Some(text.galley.text())
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                inspector_labels.contains(&field),
+                "{tool:?}: {inspector_labels:?}"
+            );
+            for other in [
+                ModelingTool::Slab,
+                ModelingTool::Pedestal,
+                ModelingTool::DrawingGuide,
+                ModelingTool::ServiceEnvelope,
+                ModelingTool::Plant,
+                ModelingTool::Equipment,
+            ] {
+                if other != tool {
+                    assert!(
+                        !inspector_labels.contains(&other.label()),
+                        "{tool:?}: {other:?}"
+                    );
+                }
+            }
+            out.drop_without_applying_deltas();
+            app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+        }
+        assert_eq!(app.current().session.document(), &source);
+        assert_eq!(app.current().session.revision(), 0);
+    }
+}
+
+#[test]
 fn tab_cycles_architecture_categories_and_shift_tab_from_water_returns_to_root() {
     let mut app = app();
     let source = app.current().session.document().clone();

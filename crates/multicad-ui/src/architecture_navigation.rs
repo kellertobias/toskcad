@@ -236,21 +236,40 @@ fn group(label: &'static str, ids: &[&'static str]) -> Group {
 }
 pub fn groups(category: Option<Category>) -> Vec<Group> {
     let Some(category) = category else {
+        let menu = |label, icon, tools| Entry::Menu {
+            label,
+            icon,
+            tools,
+            unavailable: None,
+            split: false,
+        };
         return vec![
             group(
-                "Create",
+                "Building",
                 &[
+                    "level",
                     "wall",
+                    "stairs",
                     "door",
                     "window-tool",
                     "vertical-cutout",
-                    "level",
-                    "stairs",
                 ],
             ),
+            Group {
+                label: "Layout",
+                entries: vec![
+                    menu("Floors", Icon::Thickness, vec!["floor-slab", "pedestal"]),
+                    menu(
+                        "Guides & clearances",
+                        Icon::Page,
+                        vec!["drawing-guide", "service-envelope"],
+                    ),
+                ],
+            },
             group(
                 "Place",
                 &[
+                    "equipment",
                     "architecture-water",
                     "architecture-electrical",
                     "architecture-heating",
@@ -331,15 +350,19 @@ pub fn tab_tools() -> Vec<&'static str> {
     for category in std::iter::once(None).chain(Category::ALL.into_iter().map(Some)) {
         for group in groups(category) {
             for entry in group.entries {
-                if let Entry::Tool(id) = entry
-                    && !ids.contains(&id)
-                {
-                    ids.push(id);
+                let tools = match &entry {
+                    Entry::Tool(id) => std::slice::from_ref(id),
+                    Entry::Menu { tools, .. } => tools,
+                };
+                for &id in tools {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
                 }
             }
         }
     }
-    ids.extend(["architecture-back", "equipment"]);
+    ids.push("architecture-back");
     ids
 }
 
@@ -362,25 +385,28 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "level",
                 "wall",
+                "stairs",
                 "door",
                 "window-tool",
-                "vertical-cutout",
-                "level",
-                "stairs"
+                "vertical-cutout"
             ]
         );
-        assert_eq!(
-            root[1]
-                .entries
-                .iter()
-                .map(|entry| match entry {
-                    Entry::Tool(id) => *id,
-                    _ => panic!("explicit category launcher"),
-                })
-                .collect::<Vec<_>>(),
-            Category::ALL.map(Category::id)
-        );
+        assert!(matches!(&root[1].entries[..],
+            [Entry::Menu { tools: floors, .. }, Entry::Menu { tools: planning, .. }]
+            if floors == &["floor-slab", "pedestal"] && planning == &["drawing-guide", "service-envelope"]
+        ));
+        let placement: Vec<_> = root[2]
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                Entry::Tool(id) => *id,
+                _ => panic!("explicit placement or category launcher"),
+            })
+            .collect();
+        assert_eq!(placement[0], "equipment");
+        assert_eq!(placement[1..], Category::ALL.map(Category::id));
         let mut offered = std::collections::BTreeSet::new();
         for category in Category::ALL {
             for group in groups(Some(category)) {
@@ -436,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn finder_aliases_choose_specific_families_and_keep_generic_and_legacy_level_commands() {
+    fn finder_aliases_choose_specific_families_and_architecture_forms() {
         let registry = Registry::default();
         for (name, kind) in [
             ("switch", Kind::Switch),
@@ -463,10 +489,19 @@ mod tests {
             registry.parse_line("stairs").unwrap().0,
             Command::Modeling(ModelingTool::Stair)
         );
-        assert_eq!(
-            registry.parse_line("slab").unwrap().0,
-            Command::Modeling(ModelingTool::Level)
-        );
+        for (alias, tool) in [
+            ("levels", ModelingTool::Level),
+            ("slab", ModelingTool::Slab),
+            ("pedestal", ModelingTool::Pedestal),
+            ("envelope", ModelingTool::ServiceEnvelope),
+            ("drawing-guide", ModelingTool::DrawingGuide),
+        ] {
+            assert_eq!(
+                registry.parse_line(alias).unwrap().0,
+                Command::Modeling(tool)
+            );
+            assert!(tab_tools().contains(&tool.id()));
+        }
         assert_eq!(
             registry.parse_line("electrical").unwrap().0,
             Command::ArchitectureCategory(Category::Electrical)

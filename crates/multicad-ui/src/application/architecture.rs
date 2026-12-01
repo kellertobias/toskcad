@@ -87,14 +87,8 @@ impl Application {
                     }
                     Some(Category::Furniture)
                 }
-                ModelingTool::Equipment => Some(Category::Electrical),
                 ModelingTool::Plant | ModelingTool::Fence => Some(Category::Landscaping),
-                ModelingTool::Wall
-                | ModelingTool::Door
-                | ModelingTool::Window
-                | ModelingTool::Cutout
-                | ModelingTool::Level
-                | ModelingTool::Stair => None,
+                tool if tool.is_architecture() => None,
                 _ => return,
             }
         };
