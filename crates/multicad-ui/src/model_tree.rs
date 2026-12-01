@@ -49,6 +49,8 @@ pub enum NodeKind {
     Instance,
     Plane,
     Feature,
+    /// Expandable summary; its first Move feature provides a stable anchor.
+    PlacementHistory,
     /// A door, window or vertical cutout hosted by the wall row above it
     /// (CAD-428). The row's identity is the opening's own source identity.
     Opening,
@@ -66,6 +68,7 @@ impl NodeKind {
             Self::Instance => "Instance",
             Self::Plane => "Plane",
             Self::Feature => "Feature",
+            Self::PlacementHistory => "Placement history",
             Self::Opening => "Opening",
             Self::Joint => "Joint",
         }
@@ -80,6 +83,7 @@ impl NodeKind {
             Self::Instance => Icon::Link,
             Self::Plane => Icon::Grid,
             Self::Feature => Icon::Cut,
+            Self::PlacementHistory => Icon::Transform,
             Self::Opening => Icon::Door,
             Self::Joint => Icon::Joint,
         }
@@ -169,6 +173,7 @@ impl TreeView {
     fn build(
         session: &Session,
         expansion: &BTreeMap<EntityId, bool>,
+        expanded_placements: &BTreeSet<(EntityId, EntityId)>,
         salt: egui::Id,
         show_sources: bool,
         raw_feature: Option<EntityId>,
@@ -352,45 +357,87 @@ impl TreeView {
                 key,
             });
             if expanded {
-                for (position, feature) in history.iter().copied().enumerate() {
-                    let entity = document.get(feature);
-                    let available = entity
-                        .is_some_and(|entity| matches!(entity.data, EntityData::Feature { .. }));
-                    let name = match entity {
-                        Some(_) if available => {
-                            let operation = feature_operation(document, feature);
-                            if position == 0 {
-                                format!("Created by {operation}")
-                            } else {
-                                format!("{position}. {operation}")
-                            }
+                let mut position = 0;
+                let is_move = |id| {
+                    matches!(document.get(id).map(|e| &e.data), Some(EntityData::Feature { definition, .. })
+                        if definition.type_id == multicad_core::model::TRANSFORM_TYPE)
+                };
+                for run in history.chunk_by(|&a, &b| is_move(a) && is_move(b)) {
+                    let start = position;
+                    position += run.len();
+                    let grouped = start != 0 && run.len() > 1;
+                    if grouped {
+                        let first = run[0];
+                        let key = salt.with(("placement-history", id, first));
+                        let expanded = expanded_placements.contains(&(id, first));
+                        rows.push(TreeRow {
+                            id: first,
+                            depth: depth + 1,
+                            name: format!("Moves and rotations ({})", run.len()),
+                            kind: NodeKind::PlacementHistory,
+                            presentation: Presentation {
+                                label: NodeKind::PlacementHistory.label(),
+                                icon: NodeKind::PlacementHistory.icon(),
+                                linked: false,
+                                part: None,
+                            },
+                            owner: String::new(),
+                            local_visible: true,
+                            effective_visible,
+                            active: false,
+                            expandable: true,
+                            expanded,
+                            movable: false,
+                            destination: false,
+                            history_of: history_part,
+                            available: false,
+                            key,
+                        });
+                        if !expanded {
+                            continue;
                         }
-                        Some(entity) => format!("{} · invalid feature reference", entity.name),
-                        None => "Missing feature".into(),
-                    };
-                    let owner = index
-                        .owning_component(feature)
-                        .ok()
-                        .map(|owner| container_path(document, &index, owner))
-                        .unwrap_or_else(|| "Unavailable source ownership".into());
-                    rows.push(TreeRow {
-                        id: feature,
-                        depth: depth + 1,
-                        name,
-                        kind: NodeKind::Feature,
-                        presentation: catalog.row(document, feature, NodeKind::Feature),
-                        owner,
-                        local_visible: true,
-                        effective_visible,
-                        active: false,
-                        expandable: false,
-                        expanded: false,
-                        movable: false,
-                        destination: false,
-                        history_of: history_part,
-                        available,
-                        key: key.with(("feature-history", position, feature)),
-                    });
+                    }
+                    for (position, feature) in (start..).zip(run.iter().copied()) {
+                        let entity = document.get(feature);
+                        let available = entity.is_some_and(|entity| {
+                            matches!(entity.data, EntityData::Feature { .. })
+                        });
+                        let name = match entity {
+                            Some(_) if available => {
+                                let operation = feature_operation(document, feature);
+                                if position == 0 {
+                                    format!("Created by {operation}")
+                                } else {
+                                    format!("{position}. {operation}")
+                                }
+                            }
+                            Some(entity) => format!("{} · invalid feature reference", entity.name),
+                            None => "Missing feature".into(),
+                        };
+                        let owner = index
+                            .owning_component(feature)
+                            .ok()
+                            .map(|owner| container_path(document, &index, owner))
+                            .unwrap_or_else(|| "Unavailable source ownership".into());
+                        rows.push(TreeRow {
+                            id: feature,
+                            depth: depth + if grouped { 2 } else { 1 },
+                            name,
+                            kind: NodeKind::Feature,
+                            presentation: catalog.row(document, feature, NodeKind::Feature),
+                            owner,
+                            local_visible: true,
+                            effective_visible,
+                            active: false,
+                            expandable: false,
+                            expanded: false,
+                            movable: false,
+                            destination: false,
+                            history_of: history_part,
+                            available,
+                            key: key.with(("feature-history", position, feature)),
+                        });
+                    }
                 }
                 for opening in &openings {
                     rows.push(TreeRow {
@@ -483,6 +530,7 @@ impl Tool {
 pub struct ModelTree {
     salt: egui::Id,
     expansion: BTreeMap<EntityId, bool>,
+    expanded_placements: BTreeSet<(EntityId, EntityId)>,
     view: Option<TreeView>,
     anchor: Option<egui::Id>,
     tool: Option<Tool>,
@@ -561,6 +609,7 @@ impl Default for ModelTree {
         Self {
             salt: egui::Id::new(EntityId::new()),
             expansion: BTreeMap::new(),
+            expanded_placements: BTreeSet::new(),
             view: None,
             anchor: None,
             tool: None,
@@ -678,6 +727,7 @@ impl ModelTree {
             self.view = Some(TreeView::build(
                 session,
                 &self.expansion,
+                &self.expanded_placements,
                 self.salt,
                 self.show_sources,
                 self.raw_feature,
@@ -916,6 +966,7 @@ impl ModelTree {
         });
         let mut drop = None;
         let mut toggle = None;
+        let mut toggle_placements = None;
         ui.horizontal(|ui| {
             ui.strong("Model");
             if ui
@@ -986,6 +1037,16 @@ impl ModelTree {
                     row_ui.push_id(row.key, |ui| {
                         ui.horizontal(|ui| {
                             ui.add_space((row.depth as f32 * 10.).min(80.).min((row_rect.width() - 100.).max(0.)));
+                            if row.kind == NodeKind::PlacementHistory {
+                                let chevron = disclosure(ui, row);
+                                let icon = icons::model_tree_icon(ui, row.icon(), "Toggle placement history", false);
+                                let color = if row.effective_visible { ui.visuals().text_color() } else { Color32::GRAY };
+                                let label = flat_row_label(ui, ui.available_width(), &row.name, true, false, color, false);
+                                if chevron.clicked() || icon.clicked() || label.clicked() {
+                                    toggle_placements = row.history_of.map(|part| ((part, row.id), !row.expanded));
+                                }
+                                return;
+                            }
                             if row.expandable {
                                 if disclosure(ui, row).clicked() {
                                     toggle = Some((row.id, !row.expanded));
@@ -1162,6 +1223,14 @@ impl ModelTree {
         if let Some((id, expanded)) = toggle {
             self.set_expanded(id, expanded);
         }
+        if let Some((key, expanded)) = toggle_placements {
+            if expanded {
+                self.expanded_placements.insert(key);
+            } else {
+                self.expanded_placements.remove(&key);
+            }
+            self.view = None;
+        }
         if let Some((kind, parent)) = create {
             self.begin_create(session, kind, parent);
         }
@@ -1335,7 +1404,11 @@ impl ModelTree {
         let (role, linked) = self
             .view
             .as_ref()
-            .and_then(|view| view.rows.iter().find(|row| row.id == id))
+            .and_then(|view| {
+                view.rows
+                    .iter()
+                    .find(|row| row.id == id && row.kind != NodeKind::PlacementHistory)
+            })
             .map_or((node_kind.label(), false), |row| {
                 (row.presentation.label, row.presentation.linked)
             });
@@ -1790,6 +1863,7 @@ mod tests {
         let build = |show_sources| {
             TreeView::build(
                 &session,
+                &Default::default(),
                 &Default::default(),
                 egui::Id::new("symbol tree"),
                 show_sources,

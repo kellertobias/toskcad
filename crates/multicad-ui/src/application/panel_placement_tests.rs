@@ -60,6 +60,163 @@ fn panel_document() -> (Document, EntityId, EntityId) {
     s.commit(p.prepared).unwrap();
     (s.document().clone(), request.feature, request.body)
 }
+
+#[test]
+fn repeated_moves_group_without_hiding_editable_placement_dependencies() {
+    use crate::{model_tree::NodeKind, modeling::ModelingTool};
+    use multicad_core::{
+        constraint_sketch::Dimension, document::Mutation, parameters::BoundExpression,
+    };
+
+    let (document, producer, part) = panel_document();
+    let mut session = Session::new(document).unwrap();
+    let step = Entity::new(
+        "step",
+        EntityData::Parameter {
+            expression: "25".into(),
+            unit: "mm".into(),
+            exposed: true,
+            inputs: vec![],
+        },
+    );
+    let step_id = step.id;
+    let prepared = session
+        .prepare(multicad_core::commands::Request {
+            expected_revision: session.revision(),
+            actor: ui(),
+            label: "Add placement step".into(),
+            edits: vec![Mutation::Insert(step)],
+        })
+        .unwrap();
+    session.commit(prepared).unwrap();
+    let mut first_move = model::NumericTransform::default();
+    first_move.translation[0] = Dimension::Expression {
+        expression: BoundExpression::bind(session.document(), "=$step", "mm", None).unwrap(),
+    };
+    let rotation = model::NumericTransform {
+        angle: model::angle(90.),
+        ..Default::default()
+    };
+    let mut tip = producer;
+    let [first, second] = [first_move, rotation].map(|parameters| {
+        let request = model::TransformRequest::new(
+            model::BodyInput {
+                body: part,
+                producer: tip,
+            },
+            parameters,
+        );
+        let prepared =
+            model::prepare_transform(&session, session.revision(), ui(), &request).unwrap();
+        session.commit(prepared.prepared).unwrap();
+        tip = request.feature;
+        tip
+    });
+    let before = session.document().clone();
+    let mut h = Harness::new(before.clone());
+    let history = |h: &mut Harness| {
+        let p = h.app.current_mut();
+        p.sketch
+            .tree_rows_for_tests(&p.session)
+            .into_iter()
+            .filter(|row| row.history_of == Some(part))
+            .collect::<Vec<_>>()
+    };
+    let bounds = |h: &Harness| {
+        h.app
+            .current()
+            .scene
+            .visible()
+            .unwrap()
+            .native_instance_bounds(part)
+            .unwrap()
+    };
+    let check_bounds = |actual: [[f64; 3]; 2], expected: [[f64; 3]; 2]| {
+        assert!(
+            actual
+                .into_iter()
+                .flatten()
+                .zip(expected.into_iter().flatten())
+                .all(|(a, b)| (a - b).abs() < 1e-6),
+            "{actual:?}"
+        );
+    };
+
+    h.click_label("Expand feature history for Panel 1");
+    let collapsed = history(&mut h);
+    assert_eq!(collapsed.len(), 2);
+    assert_eq!(collapsed[1].kind, NodeKind::PlacementHistory);
+    assert_eq!(collapsed[1].name, "Moves and rotations (2)");
+    assert!(!collapsed[1].expanded);
+    check_bounds(bounds(&h), [[-400., 25., 0.], [0., 625., 18.]]);
+
+    h.click_label("Moves and rotations (2)");
+    let expanded = history(&mut h);
+    assert!(expanded[1].expanded);
+    assert_eq!([expanded[2].id, expanded[3].id], [first, second]);
+    assert!(
+        expanded[2..]
+            .iter()
+            .all(|row| row.depth == expanded[1].depth + 1)
+    );
+    h.click_label("1. Move / rotate Part");
+    assert_eq!(
+        h.app.current().sketch.tree_selection_for_tests(),
+        &[first].into()
+    );
+    h.click_label("Edit Move / rotate Part");
+    assert!(h.texts().iter().any(|label| label == "=$step"));
+    h.app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+    assert_eq!(h.app.current().session.document(), &before);
+
+    h.click_label("Panel 1");
+    h.app
+        .invoke(Command::Modeling(ModelingTool::Move), &[], Channel::Ui)
+        .unwrap();
+    h.type_into_field_and_enter("X", "40");
+    h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+    h.until("the checked third move", |app| {
+        let p = app.current();
+        p.sketch.model_can_apply(&p.session, &p.resources)
+    });
+    h.click_label("Apply");
+    let scene_current = |app: &Application| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    };
+    h.until("the part after the third move", scene_current);
+    let after = h.app.current().session.document().clone();
+    assert_eq!(
+        model::read_transform(&after, first)
+            .unwrap()
+            .parameters
+            .translation[0]
+            .expression()
+            .unwrap()
+            .bindings[0]
+            .target,
+        step_id
+    );
+    assert_eq!(after.get(second), before.get(second));
+    let rows = history(&mut h);
+    assert!(rows[1].expanded);
+    assert_eq!(rows[1].name, "Moves and rotations (3)");
+    h.click_label("Collapse Moves and rotations (3)");
+    assert_eq!(history(&mut h).len(), 2);
+    let moved_bounds = [[-360., 25., 0.], [40., 625., 18.]];
+    check_bounds(bounds(&h), moved_bounds);
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    h.until("the part before the third move", scene_current);
+    assert_eq!(history(&mut h)[1].name, "Moves and rotations (2)");
+    check_bounds(bounds(&h), [[-400., 25., 0.], [0., 625., 18.]]);
+    h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+    h.until("the restored third move", scene_current);
+    assert_eq!(history(&mut h)[1].name, "Moves and rotations (3)");
+    assert_eq!(h.app.current().session.document(), &after);
+    check_bounds(bounds(&h), moved_bounds);
+}
+
 fn open(h: &mut Harness, feature: EntityId) {
     h.until("the current model", |app| {
         let p = app.current();
