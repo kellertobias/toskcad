@@ -6,7 +6,9 @@
 use super::{
     CreatedBody, ModelPrepared,
     common::{error, number, parameter_links, revision},
-    source::{BodyOutput, check_dimension, invalid},
+    source::{BodyOutput, check_dimension, invalid, length},
+    wall::WallDefinition,
+    wall_construction::{WallTypeConstruction, read_wall_construction},
 };
 use crate::{
     commands::{Actor, CommandError, Prepared, Request, Session},
@@ -20,6 +22,8 @@ use std::collections::BTreeSet;
 
 pub const LEVEL_KIND: &str = "architecture.level";
 pub const LEVEL_CAPABILITY: &str = "architecture.level.1";
+pub const GROUND_FLOOR_NAME: &str = "Ground floor";
+pub const DEFAULT_LEVEL_SLAB_THICKNESS_MM: f64 = 200.;
 pub const SLAB_TYPE: &str = "architecture.slab";
 pub const SLAB_CAPABILITY: &str = "architecture.slab.1";
 /// Required by documents whose slabs carry vertical-cutout holes, so a build
@@ -164,6 +168,73 @@ impl LevelDefinition {
     fn inputs(&self) -> Vec<Link> {
         parameter_links(vec![&self.elevation, &self.height, &self.slab_thickness])
     }
+}
+
+/// Stage the first wall's level in the same transaction, including when a
+/// Library construction contributes its own private parameters and wall type.
+pub(crate) fn seed_wall_ground_level(
+    document: &Document,
+    edits: &mut Vec<Mutation>,
+    feature: EntityId,
+) -> Result<Option<EntityId>, CommandError> {
+    if levels(document).next().is_some() {
+        return Ok(None);
+    }
+    let Some((index, wall_source)) =
+        edits
+            .iter()
+            .enumerate()
+            .find_map(|(index, edit)| match edit {
+                Mutation::Insert(Entity {
+                    id,
+                    data: EntityData::Feature { definition, .. },
+                    ..
+                }) if *id == feature => Some((index, definition)),
+                _ => None,
+            })
+    else {
+        return Err(error("The new wall source is missing"));
+    };
+    let mut wall = WallDefinition::from_definition(wall_source)?;
+    if wall.level.is_some() {
+        return Ok(None);
+    }
+    let candidate = document.edited(edits)?;
+    let parameters = crate::parameters::evaluate(&candidate)?;
+    let construction = read_wall_construction(&candidate, wall.wall_type)?;
+    let type_height = match &construction {
+        WallTypeConstruction::Uniform(value) => &value.height,
+        WallTypeConstruction::Layered(value) => &value.height,
+    };
+    let height = number(
+        wall.height.as_ref().unwrap_or(type_height),
+        Unit::Millimeter,
+        &parameters,
+    )?;
+    let level = LevelDefinition {
+        elevation: std::mem::replace(&mut wall.base_z, length(0.)),
+        height: length(height),
+        slab_thickness: length(DEFAULT_LEVEL_SLAB_THICKNESS_MM),
+    };
+    let entity = Entity::new(
+        GROUND_FLOOR_NAME,
+        EntityData::Extension {
+            definition: definition(LEVEL_KIND, &level)?,
+            inputs: level.inputs(),
+        },
+    );
+    let id = entity.id;
+    wall.level = Some(id);
+    let Mutation::Insert(source) = &mut edits[index] else {
+        unreachable!("located the inserted wall source")
+    };
+    source.data = EntityData::Feature {
+        definition: wall.definition()?,
+        inputs: wall.inputs(),
+        suppressed: false,
+    };
+    edits.push(Mutation::Insert(entity));
+    Ok(Some(id))
 }
 impl SlabDefinition {
     pub fn validate(&self) -> Result<(), DocumentError> {

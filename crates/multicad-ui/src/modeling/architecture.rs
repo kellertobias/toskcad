@@ -329,7 +329,7 @@ impl ArchitecturePanel {
             existing: None,
             elevation: mm(0.)?,
             height: mm(2750.)?,
-            slab_thickness: mm(200.)?,
+            slab_thickness: mm(model::DEFAULT_LEVEL_SLAB_THICKNESS_MM)?,
             level,
             outline: OutlineEditor::from_mm(
                 OutlineKind::SlabOutline,

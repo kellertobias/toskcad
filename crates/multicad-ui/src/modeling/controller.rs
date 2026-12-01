@@ -1482,7 +1482,7 @@ impl ModelToolController {
             .next()
             .is_none()
         {
-            "Ground floor".to_owned()
+            multicad_core::model::GROUND_FLOOR_NAME.to_owned()
         } else {
             GeneratedNames::new(session.document()).numbered("Level", "")
         };

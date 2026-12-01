@@ -132,7 +132,8 @@ pub struct WallArgs {
     /// Hosting level; the base offset is then measured from its elevation.
     #[serde(default)]
     pub level: Option<String>,
-    /// Elevation of the wall base in millimeters above its level or Z = 0 (default 0).
+    /// Base offset in millimeters (default 0). The first wall in a model without
+    /// levels uses this value as the new Ground floor's world elevation.
     #[serde(default)]
     pub base_z_mm: f64,
     /// Instance overrides of the type values.

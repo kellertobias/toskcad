@@ -225,7 +225,10 @@ pub fn prepare_architecture_place(
         .entry(hierarchy.active_component.unwrap_or(document.id()))
         .or_default();
     match request.output {
-        ArchitectureOutput::Wall { feature, body } => children.extend([body, feature]),
+        ArchitectureOutput::Wall { feature, body } => {
+            children.extend([body, feature]);
+            seed_wall_ground_level(document, &mut edits, feature)?;
+        }
         ArchitectureOutput::Fence { group, .. } => {
             children.push(group);
             hierarchy.members.insert(group, Vec::new());

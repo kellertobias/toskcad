@@ -2069,6 +2069,107 @@ mod tests {
     }
 
     #[test]
+    fn first_wall_creates_an_active_editable_ground_floor_in_the_same_undo_step() {
+        use crate::{
+            architecture_view::Context,
+            modeling::{
+                ArchitectureKind,
+                architecture::{ArchitectureCommand, ArchitecturePanel},
+            },
+        };
+
+        for (elevation, height) in [(0., 2500.), (475., 3200.)] {
+            let actor = Actor::local(Channel::Ui);
+            let mut session = Session::new(Document::new("First wall").unwrap()).unwrap();
+            let mut view = Context::default();
+            view.sync(session.document(), session.revision());
+            let mut panel = WallPanel::new(session.document(), "First wall".into()).unwrap();
+            panel.base_z = DimensionField::from_dimension(&length(elevation), "mm").unwrap();
+            panel.height = DimensionField::from_dimension(&length(height), "mm").unwrap();
+            let command = panel.request(session.document(), true).unwrap();
+            let draft = command.prepare(&session, actor.clone()).unwrap();
+            assert!(model::levels(draft.prepared.document()).next().is_some());
+            drop(draft);
+            assert!(model::levels(session.document()).next().is_none());
+            assert_eq!(view.recall.level, None);
+
+            let wall = apply_wall_panel(&panel, &mut session);
+            view.sync(session.document(), session.revision());
+            assert_eq!(session.revision(), 1);
+            let ground = view.recall.level.unwrap();
+            let row = &view.levels.as_ref().unwrap().rows[0];
+            assert_eq!(row.name, "Ground floor");
+            assert_eq!(row.elevation_mm, Ok(elevation));
+            assert_eq!(row.members[0].name, "First wall");
+            let source = model::read_wall(session.document(), wall).unwrap();
+            assert_eq!(source.level, Some(ground));
+            assert_eq!(source.base_z, length(0.));
+            let resolved =
+                model::resolve_wall(session.document(), session.parameters(), &source).unwrap();
+            assert_eq!(
+                (resolved.base_z_mm, resolved.height_mm),
+                (elevation, height)
+            );
+            Compiler::default()
+                .compile(session.document(), session.revision())
+                .unwrap();
+
+            session.undo(session.revision(), actor.clone()).unwrap();
+            view.sync(session.document(), session.revision());
+            assert!(model::levels(session.document()).next().is_none());
+            assert!(model::walls(session.document()).next().is_none());
+            assert_eq!(view.recall.level, None);
+            session.redo(session.revision(), actor.clone()).unwrap();
+            view.sync(session.document(), session.revision());
+            assert_eq!(view.recall.level, Some(ground));
+
+            let mut second = WallPanel::new(session.document(), "Next wall".into()).unwrap();
+            second
+                .outline
+                .set_points(&[[0., 2000.], [4000., 2000.]], false);
+            second.seed_new_level(view.recall.level);
+            let second = apply_wall_panel(&second, &mut session);
+            assert_eq!(
+                model::read_wall(session.document(), second).unwrap().level,
+                Some(ground)
+            );
+            assert_eq!(model::levels(session.document()).count(), 1);
+
+            let mut stair =
+                ArchitecturePanel::new(session.document(), "Stair".into(), ArchitectureKind::Stair)
+                    .unwrap();
+            stair.seed_new_level(session.document(), view.recall.level);
+            let ArchitectureCommand::Stair { stair, .. } =
+                stair.request(session.document(), true).unwrap()
+            else {
+                panic!("expected a Stair request")
+            };
+            assert_eq!(stair.level, ground);
+
+            let mut definition = model::read_level(session.document(), ground).unwrap();
+            assert_eq!(definition.height, length(height));
+            definition.height = length(3600.);
+            let prepared =
+                model::prepare_level_edit(&session, session.revision(), actor, ground, &definition)
+                    .unwrap();
+            session.commit(prepared).unwrap();
+            assert_eq!(
+                model::read_level(session.document(), ground)
+                    .unwrap()
+                    .height,
+                length(3600.)
+            );
+            let wall = model::read_wall(session.document(), wall).unwrap();
+            assert_eq!(
+                model::resolve_wall(session.document(), session.parameters(), &wall)
+                    .unwrap()
+                    .height_mm,
+                height
+            );
+        }
+    }
+
+    #[test]
     fn closing_a_wall_on_a_level_creates_one_native_floor_and_rebuilds_it_in_place() {
         let (mut session, level) = floor_test_level();
         let mut panel = WallPanel::new(session.document(), "Workshop".into()).unwrap();

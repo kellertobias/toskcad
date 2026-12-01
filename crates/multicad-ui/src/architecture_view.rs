@@ -194,6 +194,15 @@ impl Levels {
     pub fn level_for(&self, entity: EntityId) -> Option<Option<EntityId>> {
         self.membership.get(&entity).copied()
     }
+    fn first_named(&self) -> Option<EntityId> {
+        self.rows
+            .iter()
+            .find(|level| level.id.is_some() && level.elevation_mm.is_ok())
+            .and_then(|level| level.id)
+    }
+    fn only_world(&self) -> bool {
+        self.rows.iter().all(|level| level.id.is_none())
+    }
     pub fn elevation(&self, level: Option<EntityId>) -> Result<f64, String> {
         self.rows
             .iter()
@@ -253,18 +262,21 @@ impl Context {
             .as_ref()
             .is_none_or(|levels| levels.stamp != (document.id(), revision))
         {
-            self.levels = Some(Levels::new(document, revision));
+            let levels = Levels::new(document, revision);
+            if !self.initialized {
+                self.recall.level = levels.first_named();
+                self.initialized = true;
+            } else if let Some(previous) = &self.levels
+                && previous.stamp.0 == document.id()
+            {
+                if levels.only_world() {
+                    self.recall.level = None;
+                } else if self.recall.level.is_none() && previous.only_world() {
+                    self.recall.level = levels.first_named();
+                }
+            }
+            self.levels = Some(levels);
             self.filtered = None;
-        }
-        if !self.initialized {
-            self.recall.level = self.levels.as_ref().and_then(|levels| {
-                levels
-                    .rows
-                    .iter()
-                    .find(|level| level.id.is_some() && level.elevation_mm.is_ok())
-                    .and_then(|level| level.id)
-            });
-            self.initialized = true;
         }
     }
     pub fn restore(&mut self, recall: Recall, camera: &mut Camera) {
@@ -391,14 +403,20 @@ impl Context {
         if let Some(Err(error)) = scene.architecture_plan() {
             return Err(format!("Native plan unavailable: {error}"));
         }
-        if let Some((source, level, view)) = &self.preview_filtered
+        let level = self.recall.level.or_else(|| {
+            self.levels
+                .as_ref()
+                .filter(|levels| levels.only_world())
+                .and_then(|_| levels.first_named())
+        });
+        if let Some((source, cached_level, view)) = &self.preview_filtered
             && Arc::ptr_eq(source, scene)
-            && *level == self.recall.level
+            && *cached_level == level
         {
             return Ok(view.clone());
         }
-        let view = levels.plan_scene(scene, self.recall.level)?;
-        self.preview_filtered = Some((scene.clone(), self.recall.level, view.clone()));
+        let view = levels.plan_scene(scene, level)?;
+        self.preview_filtered = Some((scene.clone(), level, view.clone()));
         Ok(view)
     }
     pub fn render_scene(&mut self, scene: &Arc<Scene>) -> Result<Arc<Scene>, String> {
@@ -435,7 +453,11 @@ pub(crate) mod tests {
         Actor::local(Channel::Ui)
     }
     pub(crate) fn building() -> (Session, [EntityId; 2], [EntityId; 2], [EntityId; 2]) {
-        let mut session = Session::new(Document::new("Two levels").unwrap()).unwrap();
+        build_levels(Session::new(Document::new("Two levels").unwrap()).unwrap())
+    }
+    fn build_levels(
+        mut session: Session,
+    ) -> (Session, [EntityId; 2], [EntityId; 2], [EntityId; 2]) {
         let mut levels = [EntityId::nil(); 2];
         let mut bodies = [EntityId::nil(); 2];
         let mut features = [EntityId::nil(); 2];
@@ -571,6 +593,31 @@ pub(crate) mod tests {
         context.sync(session.document(), session.revision());
         assert_eq!(context.elevation(), Ok(3500.));
         assert_eq!(context.recall.level, Some(levels[1]));
+    }
+    #[test]
+    fn plan_preview_of_a_first_level_is_visible_without_changing_the_live_selection() {
+        let document = Document::new("First plan level").unwrap();
+        let mut context = Context::default();
+        let mut camera = Camera::default();
+        context.sync(&document, 0);
+        context.set_enabled(true, &mut camera);
+        context.set_plan(true, &mut camera);
+
+        let (candidate, _, bodies, features) = build_levels(Session::new(document).unwrap());
+        let scene = scene(&candidate, bodies, features);
+        let levels = Levels::new(candidate.document(), candidate.revision());
+        let preview = context.preview_scene(&scene, &levels).unwrap();
+        assert_eq!(preview.instances().len(), 1);
+        assert_eq!(preview.instances()[0].id, bodies[0]);
+        assert_eq!(context.recall.level, None);
+
+        context.sync(candidate.document(), candidate.revision());
+        context.recall.level = None;
+        let preview = context.preview_scene(&scene, &levels).unwrap();
+        assert!(
+            preview.instances().is_empty(),
+            "honor an explicit World selection"
+        );
     }
     #[test]
     fn plan_filters_draw_and_pick_preserves_hidden_state_native_sources_and_geometry() {

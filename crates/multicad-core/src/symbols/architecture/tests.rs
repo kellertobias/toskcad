@@ -1036,6 +1036,22 @@ fn real_layered_wall_context_can_change_while_private_construction_stays_protect
         };
         let wall = read_wall(host.document(), feature).unwrap();
         assert_eq!(wall.output.body, body);
+        if requests.is_empty() {
+            let ground = wall
+                .level
+                .expect("first Library wall hosts on Ground floor");
+            assert_eq!(
+                host.document().get(ground).unwrap().name,
+                model::GROUND_FLOOR_NAME
+            );
+            assert_eq!(
+                model::read_level(host.document(), ground).unwrap().height,
+                length(high)
+            );
+        } else {
+            assert_eq!(wall.level, None, "explicit World on a project with levels");
+        }
+        assert_eq!(model::levels(host.document()).count(), 1);
         let construction = read_wall_construction(host.document(), wall.wall_type).unwrap();
         let WallTypeConstruction::Layered(construction) = construction else {
             unreachable!()

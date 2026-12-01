@@ -1609,7 +1609,17 @@ fn prepare_wall_construction_change_inner(
             )
         }
     };
+    let ground = match change {
+        WallChange::Create(_) => {
+            super::level::seed_wall_ground_level(session.document(), &mut edits, output.feature)?
+        }
+        WallChange::Edit { .. } => None,
+    };
     let candidate = session.document().edited(&edits)?;
+    let hosted = ground
+        .map(|_| read_wall(&candidate, output.feature))
+        .transpose()?;
+    let wall = hosted.as_ref().unwrap_or(wall);
     let parameters = crate::parameters::evaluate(&candidate)?;
     for ty in new_types {
         if let NewTypeKind::LayeredWall(value) = &ty.kind {
