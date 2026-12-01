@@ -4,6 +4,7 @@ mod advanced;
 mod alignment_panel;
 mod architecture;
 pub(crate) use architecture::ArchitectureKind;
+pub(crate) use architecture::LevelDirection;
 mod body_choices;
 mod boolean;
 mod boolean_edit;

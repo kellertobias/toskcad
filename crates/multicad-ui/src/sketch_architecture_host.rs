@@ -1,6 +1,10 @@
 //! Architecture's local view/level controls and canonical modeling entry points.
 use super::*;
-use crate::{architecture_view, model_tree::TreeEvents};
+use crate::{
+    architecture_view::{self, elevation_label},
+    model_tree::TreeEvents,
+    modeling::LevelDirection,
+};
 use multicad_core::project_file::ProjectResources;
 use std::collections::BTreeSet;
 
@@ -70,19 +74,8 @@ impl SketchEditor {
         if !self.architecture.enabled {
             return;
         }
-        ui.heading("Architecture");
-        if self.model.active() {
-            ui.label(format!("Object · {}", self.model.label()));
-        } else if let Some(member) = self.architecture.levels.as_ref().and_then(|levels| {
-            levels
-                .rows
-                .iter()
-                .flat_map(|level| &level.members)
-                .find(|member| self.tree_selection.contains(&member.id))
-        }) {
-            ui.label(format!("Object · {}", member.kind));
-        }
         let can_change = !self.has_pending_edits() && !self.measurement.active();
+        let can_author = can_change && self.model.has_backend();
         let can_view =
             (!self.has_pending_edits() || self.model.active()) && !self.measurement.active();
         let mut active = self.architecture.recall.level;
@@ -90,23 +83,37 @@ impl SketchEditor {
         let mut edit = false;
         let mut new_level = false;
         let mut edit_level = false;
-        ui.horizontal(|ui| {
+        let mut relative = None;
+        ui.horizontal_wrapped(|ui| {
             ui.strong("Levels");
             new_level = ui
-                .add_enabled(
-                    can_change && self.model.has_backend(),
-                    egui::Button::new("New level"),
-                )
+                .add_enabled(can_author, egui::Button::new("New level"))
                 .clicked();
             edit_level = ui
                 .add_enabled(
-                    can_change && self.model.has_backend() && active.is_some(),
+                    can_author && active.is_some(),
                     egui::Button::new("Edit level"),
                 )
                 .clicked();
         });
-        if let Err(error) = self.architecture.elevation() {
+        let elevation = self.architecture.elevation();
+        if let Err(error) = &elevation {
             ui.colored_label(Color32::LIGHT_RED, error);
+        }
+        if let Some(reference) = active {
+            ui.horizontal_wrapped(|ui| {
+                for direction in [LevelDirection::Above, LevelDirection::Below] {
+                    if ui
+                        .add_enabled(
+                            can_author && elevation.is_ok(),
+                            egui::Button::new(direction.action()),
+                        )
+                        .clicked()
+                    {
+                        relative = Some((reference, direction));
+                    }
+                }
+            });
         }
         egui::ScrollArea::vertical()
             .id_salt("architecture-level-groups")
@@ -116,14 +123,17 @@ impl SketchEditor {
                     for level in &levels.rows {
                         let elevation = level.elevation_mm.as_ref().map_or_else(
                             |_| "needs repair".into(),
-                            |value| format!("{value:.0} mm"),
+                            |&value| elevation_label(value),
                         );
+                        let label = egui::RichText::new(format!("{} · {elevation}", level.name));
+                        let label = if active == level.id {
+                            label.strong()
+                        } else {
+                            label
+                        };
                         let response = ui.add_enabled(
                             can_view,
-                            egui::Button::selectable(
-                                active == level.id,
-                                format!("{} · {elevation}", level.name),
-                            ),
+                            egui::Button::selectable(active == level.id, label),
                         );
                         if response.clicked() {
                             active = level.id;
@@ -193,6 +203,18 @@ impl SketchEditor {
                 self.message = error;
             }
         }
+        if let Some((reference, direction)) = relative {
+            match self.model.begin_level_relative(
+                session,
+                resources,
+                reference,
+                direction,
+                Channel::Ui,
+            ) {
+                Ok(()) => self.message = direction.action().into(),
+                Err(error) => self.message = error,
+            }
+        }
         if new_level || edit_level {
             let existing = edit_level.then_some(active).flatten();
             match self
@@ -205,6 +227,17 @@ impl SketchEditor {
                 }
                 Err(error) => self.message = error,
             }
+        }
+        if self.model.active() {
+            ui.label(format!("Object · {}", self.model.label()));
+        } else if let Some(member) = self.architecture.levels.as_ref().and_then(|levels| {
+            levels
+                .rows
+                .iter()
+                .flat_map(|level| &level.members)
+                .find(|member| self.tree_selection.contains(&member.id))
+        }) {
+            ui.label(format!("Object · {}", member.kind));
         }
         ui.separator();
     }

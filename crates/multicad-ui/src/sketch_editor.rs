@@ -5248,8 +5248,9 @@ impl SketchEditor {
         {
             self.message = message;
         }
+        let level_picking = self.model.level_elevation_picking();
         if !self.measurement.active()
-            && self.model.outline_active()
+            && (self.model.outline_active() || level_picking)
             && self.model.outline_viewport(
                 session,
                 crate::modeling::TerminationViewport {
@@ -5264,7 +5265,26 @@ impl SketchEditor {
                 },
             )
         {
-            self.message = "Outline changed · check the dimensions in the Inspector".into();
+            self.message = if level_picking {
+                "Wall elevation picked · Preview and Apply the new level".into()
+            } else {
+                "Outline changed · check the dimensions in the Inspector".into()
+            };
+        }
+        if !sketch_mode && self.architecture.enabled && !self.architecture.planar() {
+            let levels = scene
+                .as_ref()
+                .and_then(|scene| self.model.architecture_preview_levels(session, scene))
+                .or(self.architecture.levels.as_ref());
+            if let Some(levels) = levels {
+                levels.paint_guides(
+                    &overlay,
+                    self.camera,
+                    rect,
+                    scene.as_ref().and_then(|scene| scene.world_bounds()),
+                    self.architecture.recall.level,
+                );
+            }
         }
         if let Some(scene) = &scene {
             if self.envelopes {

@@ -79,6 +79,9 @@ fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_
         app.set_scene_backends(std::sync::Arc::new(|| {
             Box::new(crate::modeling::native_fixture::NativeBackend::new())
         }));
+        app.set_model_backends(std::sync::Arc::new(|| {
+            Box::new(crate::modeling::native_fixture::NativeBackend::new())
+        }));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !app.current().scene.is_current(
             app.current().session.document().id(),
@@ -122,6 +125,25 @@ fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_
                 Some(levels[1])
             );
             assert_eq!(app.current().sketch.selected_solid(), Some(bodies[1]));
+        }
+        for label in ["Create level above", "Create level below"] {
+            let action = bounds(&out, label);
+            assert!(
+                action.center().x < 225.,
+                "{label} is in the left level list"
+            );
+            out = click(&mut app, &ctx, size, action.center());
+            for label in ["Pick wall top", "Pick wall base"] {
+                assert!(bounds(&out, label).is_positive());
+            }
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|entry| matches!(&entry.shape, egui::Shape::Text(text)
+                if text.galley.text() == "Reference level · Upper"))
+            );
+            let cancel = bounds(&out, "Cancel").center();
+            out = click(&mut app, &ctx, size, cancel);
         }
         assert_eq!(app.current().session.document(), &before);
         assert_eq!(app.current().session.revision(), 0);

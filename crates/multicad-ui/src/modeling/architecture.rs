@@ -10,11 +10,14 @@ use super::{
     outline::{OutlineEditor, OutlineKind, plan_targets},
 };
 use crate::{controls, egui};
+mod level_placement;
 mod linked;
 mod stair_placement;
 mod visual;
 #[cfg(test)]
 mod visual_tests;
+pub(crate) use level_placement::LevelDirection;
+use level_placement::LevelPlacement;
 use multicad_core::{
     commands::{Actor, Session},
     constraint_sketch::Dimension,
@@ -237,6 +240,7 @@ pub(super) struct ArchitecturePanel {
     /// Existing level or envelope to edit, or None for a new one.
     existing: Option<EntityId>,
     elevation: DimensionField,
+    level_placement: Option<LevelPlacement>,
     height: DimensionField,
     slab_thickness: DimensionField,
     level: Option<EntityId>,
@@ -301,6 +305,22 @@ impl ArchitecturePanel {
         panel.load_level(document)?;
         Ok(panel)
     }
+    pub(super) fn level_relative(
+        document: &Document,
+        name: String,
+        reference: EntityId,
+        direction: LevelDirection,
+    ) -> Result<Self, String> {
+        let mut panel = Self::level(document, name, None)?;
+        panel.level_placement = Some(LevelPlacement::new(document, reference, direction)?);
+        Ok(panel)
+    }
+
+    pub(super) fn picking_level_elevation(&self) -> bool {
+        self.level_placement
+            .as_ref()
+            .is_some_and(LevelPlacement::picking)
+    }
     pub(super) fn equipment_existing(
         document: &Document,
         record: EntityId,
@@ -328,6 +348,7 @@ impl ArchitecturePanel {
             name,
             existing: None,
             elevation: mm(0.)?,
+            level_placement: None,
             height: mm(2750.)?,
             slab_thickness: mm(model::DEFAULT_LEVEL_SLAB_THICKNESS_MM)?,
             level,
@@ -513,6 +534,20 @@ impl ArchitecturePanel {
         parameters: &multicad_core::parameters::EvaluatedParameters,
         view: TerminationViewport<'_>,
     ) -> bool {
+        if let Some(placement) = &mut self.level_placement {
+            return match placement.viewport(document, revision, parameters, view) {
+                Ok(true) => {
+                    self.stamp.changed();
+                    self.error = None;
+                    true
+                }
+                Ok(false) => false,
+                Err(error) => {
+                    self.error = Some(error);
+                    false
+                }
+            };
+        }
         if self.kind == ArchitectureKind::Stair {
             return self.stair_viewport(document, parameters, view);
         }
@@ -638,7 +673,11 @@ impl ArchitecturePanel {
                 existing: self.existing,
                 name,
                 value: LevelDefinition {
-                    elevation: self.elevation.resolve(document)?,
+                    elevation: if let Some(placement) = &self.level_placement {
+                        placement.elevation(document)?
+                    } else {
+                        self.elevation.resolve(document)?
+                    },
                     height: self.height.resolve(document)?,
                     slab_thickness: self.slab_thickness.resolve(document)?,
                 },
@@ -728,13 +767,19 @@ impl ArchitecturePanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(self.kind.label());
+        ui.strong(
+            self.level_placement
+                .as_ref()
+                .map_or_else(|| self.kind.label(), |level| level.direction().action()),
+        );
         let mut changed = false;
         let levels: Vec<_> = model::levels(document)
             .map(|e| (e.id, e.name.clone()))
             .collect();
         match self.kind {
-            ArchitectureKind::Level | ArchitectureKind::Envelope | ArchitectureKind::Guide => {
+            ArchitectureKind::Level | ArchitectureKind::Envelope | ArchitectureKind::Guide
+                if self.level_placement.is_none() =>
+            {
                 let level = self.kind == ArchitectureKind::Level;
                 let existing: Vec<_> = match self.kind {
                     ArchitectureKind::Level => levels.clone(),
@@ -789,10 +834,18 @@ impl ArchitecturePanel {
         ui.separator();
         match self.kind {
             ArchitectureKind::Level => {
-                ui.small("Editing a level rebuilds every slab, stair and wall placed on it.");
-                changed |=
-                    self.elevation
-                        .show(ui, "Elevation", "Finished floor height above Z = 0");
+                if let Some(placement) = &mut self.level_placement {
+                    changed |= placement.show(ui, document);
+                } else {
+                    if self.existing.is_some() {
+                        ui.small(
+                            "Editing a level rebuilds every slab, stair and wall placed on it.",
+                        );
+                    }
+                    changed |=
+                        self.elevation
+                            .show(ui, "Elevation", "Finished floor height above Z = 0");
+                }
                 changed |= self
                     .height
                     .show(ui, "Floor-to-floor height", "Up to the next level");
@@ -843,7 +896,25 @@ impl ArchitecturePanel {
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
-            ui.colored_label(egui::Color32::LIGHT_RED, error);
+            if self.picking_level_elevation() {
+                ui.label(error);
+            } else {
+                ui.colored_label(egui::Color32::LIGHT_RED, error);
+            }
+        } else if self.level_placement.is_some()
+            && let Ok(ArchitectureCommand::Level {
+                value:
+                    LevelDefinition {
+                        elevation: Dimension::Literal { value, .. },
+                        ..
+                    },
+                ..
+            }) = &validation
+        {
+            ui.strong(format!(
+                "New elevation · {}",
+                crate::architecture_view::elevation_label(*value)
+            ));
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {
