@@ -66,6 +66,7 @@ struct OpeningRow {
     id: EntityId,
     /// An existing opening type, or a new one defined here.
     existing: Option<EntityId>,
+    door_orientation: Option<model::DoorOrientation>,
     window: bool,
     hinge: Hinge,
     swing: Swing,
@@ -88,6 +89,7 @@ impl OpeningRow {
         Ok(Self {
             id: EntityId::new(),
             existing: None,
+            door_orientation: None,
             window,
             hinge: Hinge::Start,
             swing: Swing::Left,
@@ -336,6 +338,7 @@ impl WallPanel {
             let mut row = OpeningRow::new(matches!(t.kind, OpeningKind::Window))?;
             row.id = o.id;
             row.existing = Some(o.opening_type);
+            row.door_orientation = o.door_orientation;
             row.segment = o.segment + 1;
             row.offset = DimensionField::from_dimension(&o.offset, "mm")?;
             row.sized = o.width.is_some() || o.height.is_some() || o.sill.is_some();
@@ -663,6 +666,7 @@ impl WallPanel {
             openings.push(Opening {
                 id: row.id,
                 opening_type,
+                door_orientation: row.door_orientation,
                 segment: row
                     .segment
                     .checked_sub(1)
@@ -1098,6 +1102,7 @@ impl WallPanel {
                                 "New door type".into()
                             }
                         });
+                    let previous_type = row.existing;
                     controls::inspector_combo(ui, "opening-type")
                         .selected_text(label)
                         .show_ui(ui, |ui| {
@@ -1110,6 +1115,9 @@ impl WallPanel {
                                 .selectable_value(&mut row.existing, None, "New type…")
                                 .changed();
                         });
+                    if row.existing != previous_type {
+                        row.door_orientation = None;
+                    }
                     if ui.small_button("Remove").clicked() {
                         remove = Some(k);
                     }

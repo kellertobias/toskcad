@@ -456,6 +456,7 @@ fn host_voids_and_branch_end_openings_require_explicit_junction_repair() {
     );
     let mut opened = host.wall.clone();
     opened.openings.push(model::Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type: door.id,
         segment: 0,
@@ -530,6 +531,7 @@ fn host_voids_and_branch_end_openings_require_explicit_junction_repair() {
     session.commit(p.prepared).unwrap();
     let mut opening_at_end = branch.wall.clone();
     opening_at_end.openings.push(model::Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type: door.id,
         segment: 0,

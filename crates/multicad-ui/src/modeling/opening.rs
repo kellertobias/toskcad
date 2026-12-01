@@ -23,9 +23,9 @@ use multicad_core::{
     constraint_sketch::Dimension,
     document::{Document, EntityData, EntityId},
     model::{
-        self, CutoutChange, CutoutPlacement, Hinge, ModelPrepared, NewType, NewTypeKind, Opening,
-        OpeningKind, OpeningTypeDefinition, PlanRectangle, Swing, VerticalCutout, WallFace,
-        WallOpeningChange, length,
+        self, CutoutChange, CutoutPlacement, DoorOrientation, Hinge, ModelPrepared, NewType,
+        NewTypeKind, Opening, OpeningKind, OpeningTypeDefinition, PlanRectangle, Swing,
+        VerticalCutout, WallFace, WallOpeningChange, length,
     },
     parameters::{EvaluatedParameters, Unit},
 };
@@ -167,8 +167,7 @@ pub(super) struct OpeningPanel {
     offset: DimensionField,
     opening_type: Option<EntityId>,
     new_type: EntityId,
-    hinge: Hinge,
-    swing: Swing,
+    door_orientation: Option<DoorOrientation>,
     sized: bool,
     width: DimensionField,
     height: DimensionField,
@@ -245,8 +244,7 @@ impl OpeningPanel {
             offset: DimensionField::from_dimension(&length(500.), "mm")?,
             opening_type,
             new_type: EntityId::new(),
-            hinge: Hinge::Start,
-            swing: Swing::Left,
+            door_orientation: None,
             sized: false,
             width: DimensionField::from_dimension(&length(w), "mm")?,
             height: DimensionField::from_dimension(&length(h), "mm")?,
@@ -344,6 +342,7 @@ impl OpeningPanel {
         self.segment = o.segment + 1;
         self.offset = DimensionField::from_dimension(&o.offset, "mm")?;
         self.opening_type = Some(o.opening_type);
+        self.door_orientation = o.door_orientation;
         self.sized = o.width.is_some() || o.height.is_some() || o.sill.is_some();
         self.width = DimensionField::from_dimension(o.width.as_ref().unwrap_or(&t.width), "mm")?;
         self.height = DimensionField::from_dimension(o.height.as_ref().unwrap_or(&t.height), "mm")?;
@@ -417,6 +416,15 @@ impl OpeningPanel {
         self.stamp.changed();
         self.error = None;
         self.diagnostic = None;
+    }
+    fn door_orientation(&self, document: &Document) -> DoorOrientation {
+        self.door_orientation
+            .or_else(|| {
+                self.opening_type
+                    .and_then(|id| model::read_opening_type(document, id).ok())
+                    .and_then(|ty| ty.kind.door_orientation())
+            })
+            .unwrap_or_default()
     }
     /// Resolve the width in the same units as the wall plan and placed opening.
     fn width_mm(&self, document: &Document, parameters: &EvaluatedParameters) -> Option<f64> {
@@ -599,10 +607,7 @@ impl OpeningPanel {
                                 kind: if self.kind == RoomOpening::Window {
                                     OpeningKind::Window
                                 } else {
-                                    OpeningKind::Door {
-                                        hinge: self.hinge,
-                                        swing: self.swing,
-                                    }
+                                    self.door_orientation(document).into()
                                 },
                                 width,
                                 height: self.height.resolve(document)?,
@@ -616,6 +621,13 @@ impl OpeningPanel {
                 let opening = Opening {
                     id,
                     opening_type,
+                    door_orientation: if self.kind == RoomOpening::Door
+                        && self.opening_type.is_some()
+                    {
+                        self.door_orientation
+                    } else {
+                        None
+                    },
                     segment,
                     offset,
                     width: sized.then(|| self.width.resolve(document)).transpose()?,
@@ -792,7 +804,8 @@ impl OpeningPanel {
         view: TerminationViewport<'_>,
         planar: bool,
     ) -> bool {
-        if !self.picking() {
+        let plan_door = planar && self.kind == RoomOpening::Door && self.editing.is_none();
+        if !(self.picking() || plan_door && self.hover.is_some()) {
             return false;
         }
         let Some(scene) = view.scene else {
@@ -801,21 +814,28 @@ impl OpeningPanel {
         if scene.stamp().document != document.id() || scene.stamp().revision != revision {
             return false;
         }
-        let Some(pointer) = view.pointer.filter(|p| view.rect.contains(*p)) else {
-            self.hover = None;
+        if !self.picking() {
+            if let Some(hover) = self.entered_location(document) {
+                self.paint_hover(document, hover, &view, planar);
+            }
             return false;
-        };
-        let hit = scene.pick_screen_with(
-            view.camera,
-            view.rect,
-            pointer,
-            PickOptions {
-                filter: PickFilter::Faces,
-                include_hidden: false,
-                section: view.section,
-            },
-        );
-        let hit = hit.map(|hit| (hit.instance, hit.point_mm));
+        }
+        let hit = view
+            .pointer
+            .filter(|p| view.rect.contains(*p))
+            .and_then(|pointer| {
+                scene.pick_screen_with(
+                    view.camera,
+                    view.rect,
+                    pointer,
+                    PickOptions {
+                        filter: PickFilter::Faces,
+                        include_hidden: false,
+                        section: view.section,
+                    },
+                )
+            })
+            .map(|hit| (hit.instance, hit.point_mm));
         if self.kind == RoomOpening::Cutout && !self.cut_wall {
             self.slab_hover = hit
                 .filter(|(part, _)| Self::slab_of_part(document, *part).is_some())
@@ -828,14 +848,36 @@ impl OpeningPanel {
                 _ => false,
             };
         }
-        self.hover = hit.and_then(|(part, point)| self.locate(document, part, point));
+        let hovered = hit.and_then(|(part, point)| self.locate(document, part, point));
+        if hovered.is_some() || !plan_door {
+            self.hover = hovered;
+        }
         if let Some(hover) = self.hover {
             self.paint_hover(document, hover, &view, planar);
         }
         match hit {
-            Some((part, point)) if view.clicked => self.pick(document, part, point),
+            Some((part, point)) if view.clicked => {
+                let picked = self.pick(document, part, point);
+                if picked && plan_door {
+                    self.picking = false;
+                }
+                picked
+            }
             _ => false,
         }
+    }
+    fn entered_location(&self, document: &Document) -> Option<Hover> {
+        let parameters = multicad_core::parameters::evaluate(document).ok()?;
+        Some(Hover {
+            wall: self.placement_wall()?,
+            segment: self.segment.checked_sub(1)?,
+            offset_mm: self
+                .offset
+                .resolve(document)
+                .ok()?
+                .value_in(Unit::Millimeter, Some(&parameters))
+                .ok()?,
+        })
     }
     /// Live outline of a slab-only cutout's rectangle at the hovered point.
     fn paint_slab_hover(
@@ -890,21 +932,16 @@ impl OpeningPanel {
         else {
             return;
         };
+        let Some(seg) = plan.segments.get(hover.segment) else {
+            return;
+        };
         let width = self.width_mm(document, &parameters);
         let stroke = egui::Stroke::new(2., egui::Color32::from_rgb(255, 176, 64));
         if planar && self.kind == RoomOpening::Door {
-            let kind = match self.opening_type {
-                Some(id) => model::read_opening_type(document, id)
-                    .ok()
-                    .map(|ty| ty.kind),
-                None => Some(OpeningKind::Door {
-                    hinge: self.hinge,
-                    swing: self.swing,
-                }),
-            };
-            let (Some(OpeningKind::Door { hinge, swing }), Some(width)) = (kind, width) else {
+            let Some(width) = width else {
                 return;
             };
+            let DoorOrientation { hinge, swing } = self.door_orientation(document);
             let symbol = plan.door_symbol(hover.segment, hover.offset_mm, width, hinge, swing);
             let project = |p: [f64; 2]| {
                 let [x, y, _] = view
@@ -933,7 +970,6 @@ impl OpeningPanel {
             view.painter.circle_filled(leaf[0], 3., stroke.color);
             return;
         }
-        let seg = plan.segments[hover.segment];
         let width = width.unwrap_or(0.).max(10.);
         let (a, b) = (hover.offset_mm, hover.offset_mm + width);
         let base = resolved.base_z_mm;
@@ -1031,6 +1067,7 @@ impl OpeningPanel {
                         self.editing = None;
                         self.rehost = None;
                         self.remove = false;
+                        self.hover = None;
                         changed = true;
                     }
                 }
@@ -1173,6 +1210,7 @@ impl OpeningPanel {
             };
             if ui.selectable_label(self.picking, label).clicked() {
                 self.picking = !self.picking;
+                self.hover = None;
             }
         }
         if self.editing.is_some() {
@@ -1389,6 +1427,7 @@ impl OpeningPanel {
             .opening_type
             .and_then(|id| types.iter().find(|(t, _)| *t == id).map(|(_, n)| n.clone()))
             .unwrap_or_else(|| "New type…".into());
+        let previous_type = self.opening_type;
         controls::inspector_combo(ui, "opening-type")
             .selected_text(selected)
             .show_ui(ui, |ui| {
@@ -1401,23 +1440,27 @@ impl OpeningPanel {
                     .selectable_value(&mut self.opening_type, None, "New type…")
                     .changed();
             });
-        if self.opening_type.is_none() && kind == RoomOpening::Door {
+        if self.opening_type != previous_type {
+            self.door_orientation = None;
+        }
+        if kind == RoomOpening::Door {
+            let current = self.door_orientation(document);
+            let mut orientation = current;
             ui.horizontal(|ui| {
-                changed |= ui
-                    .radio_value(&mut self.hinge, Hinge::Start, "Hinge at start")
-                    .changed();
-                changed |= ui
-                    .radio_value(&mut self.hinge, Hinge::End, "Hinge at end")
-                    .changed();
+                ui.label("Hinge");
+                ui.radio_value(&mut orientation.hinge, Hinge::Start, "Start jamb");
+                ui.radio_value(&mut orientation.hinge, Hinge::End, "End jamb");
             });
             ui.horizontal(|ui| {
-                changed |= ui
-                    .radio_value(&mut self.swing, Swing::Left, "Opens left")
-                    .changed();
-                changed |= ui
-                    .radio_value(&mut self.swing, Swing::Right, "Opens right")
-                    .changed();
+                ui.label("Swing")
+                    .on_hover_text("Viewed along the wall from start to end");
+                ui.radio_value(&mut orientation.swing, Swing::Left, "Left side");
+                ui.radio_value(&mut orientation.swing, Swing::Right, "Right side");
             });
+            if orientation != current {
+                self.door_orientation = Some(orientation);
+                changed = true;
+            }
         }
         if let Some(t) = self
             .opening_type
@@ -1514,12 +1557,30 @@ mod tests {
     }
 
     #[test]
-    fn plan_door_hover_draws_the_hinge_leaf_and_swing_where_the_door_is_placed() {
+    fn plan_door_controls_flip_a_configured_door_without_moving_its_preview() {
+        use multicad_core::project_file::{self, ProjectFile};
+
         let (mut session, wall, _) = wall_session();
+        let defaults = OpeningTypeDefinition {
+            kind: DoorOrientation::default().into(),
+            width: Dimension::Literal {
+                value: 0.9,
+                unit: "m".into(),
+            },
+            height: length(2100.),
+            sill: length(0.),
+        };
+        let (door_type, prepared) = model::prepare_opening_type(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            "Configured door",
+            &defaults,
+        )
+        .unwrap();
+        session.commit(prepared).unwrap();
         let mut panel = OpeningPanel::new(session.document(), RoomOpening::Door, None).unwrap();
-        panel.width.text = "0.9 m".into();
-        panel.hinge = Hinge::End;
-        panel.swing = Swing::Right;
+        assert_eq!(panel.opening_type, Some(door_type));
         let model = Compiler::default()
             .compile(session.document(), session.revision())
             .unwrap();
@@ -1539,7 +1600,7 @@ mod tests {
             egui::pos2(x, y)
         };
         let ctx = egui::Context::default();
-        let frame = |panel: &mut OpeningPanel, x, clicked| {
+        let frame = |panel: &mut OpeningPanel, x: Option<f32>, clicked| {
             let mut changed = false;
             let mut output = ctx.run_ui(Default::default(), |ui| {
                 changed = panel.viewport(
@@ -1550,7 +1611,7 @@ mod tests {
                         report: None,
                         camera,
                         rect,
-                        pointer: Some(project(x, 0.)),
+                        pointer: x.map(|x| project(x, 0.)),
                         clicked,
                         painter: ui.painter(),
                         section: None,
@@ -1561,12 +1622,12 @@ mod tests {
             output.textures_delta.clear();
             (changed, output.shapes)
         };
-        for x in [2000., 4000.] {
-            let (changed, shapes) = frame(&mut panel, x, false);
-            assert!(!changed);
-            let pivot = project(x + 450., -100.);
-            let open_tip = project(x + 450., -1000.);
-            let closed_tip = project(x - 450., -100.);
+        let check_symbol = |shapes: &[egui::epaint::ClippedShape], x, hinge, swing| {
+            let dx = if hinge == Hinge::End { 450. } else { -450. };
+            let side = if swing == Swing::Left { 1. } else { -1. };
+            let pivot = project(x + dx, 100. * side);
+            let open_tip = project(x + dx, 1000. * side);
+            let closed_tip = project(x - dx, 100. * side);
             assert!(shapes.iter().any(|shape| matches!(
                 &shape.shape, egui::Shape::Circle(circle) if circle.center == pivot
             )));
@@ -1580,8 +1641,82 @@ mod tests {
                     _ => None,
                 })
                 .expect("painted swing arc");
-            assert!(arc[0].distance(closed_tip) < 0.01);
-            assert!(arc[24].distance(open_tip) < 0.01);
+            assert!(
+                arc[0]
+                    .distance(closed_tip)
+                    .min(arc[24].distance(closed_tip))
+                    < 0.01
+            );
+            assert!(arc[0].distance(open_tip).min(arc[24].distance(open_tip)) < 0.01);
+        };
+        for x in [2000., 4000.] {
+            let (changed, shapes) = frame(&mut panel, Some(x), false);
+            assert!(!changed);
+            check_symbol(&shapes, x, Hinge::Start, Swing::Left);
+        }
+
+        let inspector = egui::Context::default();
+        inspector.enable_accesskit();
+        let inspector_frame = |panel: &mut OpeningPanel, events| {
+            let mut output = inspector.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(350., 650.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    panel.show(ui, session.document(), true, PreviewState::Idle);
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let click = |panel: &mut OpeningPanel, label: &str| {
+            let output = inspector_frame(panel, vec![]);
+            let bounds = output
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .find_map(|(_, node)| {
+                    (node.label() == Some(label))
+                        .then(|| node.bounds())
+                        .flatten()
+                })
+                .unwrap_or_else(|| panic!("orientation control {label} is visible"));
+            let pos = egui::pos2(
+                ((bounds.x0 + bounds.x1) / 2.) as f32,
+                ((bounds.y0 + bounds.y1) / 2.) as f32,
+            );
+            for pressed in [true, false] {
+                inspector_frame(
+                    panel,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+        };
+        for (label, hinge, swing) in [
+            ("End jamb", Hinge::End, Swing::Left),
+            ("Right side", Hinge::End, Swing::Right),
+            ("Start jamb", Hinge::Start, Swing::Right),
+        ] {
+            click(&mut panel, label);
+            let (changed, shapes) = frame(&mut panel, None, false);
+            assert!(!changed);
+            check_symbol(&shapes, 4000., hinge, swing);
         }
         assert!(
             model::read_wall(session.document(), wall)
@@ -1589,13 +1724,23 @@ mod tests {
                 .openings
                 .is_empty()
         );
-        assert!(frame(&mut panel, 4000., true).0);
+        assert!(frame(&mut panel, Some(4000.), true).0);
+        assert!(!panel.picking());
+        click(&mut panel, "End jamb");
+        let (_, shapes) = frame(&mut panel, Some(2000.), false);
+        check_symbol(&shapes, 4000., Hinge::End, Swing::Right);
         let command = panel.request(session.document(), true).unwrap();
+        assert!(command.new_types.is_empty());
         let prepared = command
             .prepare(&session, Actor::local(Channel::Ui))
             .unwrap();
         session.commit(prepared.prepared).unwrap();
         let source = model::read_wall(session.document(), wall).unwrap();
+        assert_eq!(source.openings[0].opening_type, door_type);
+        assert_eq!(
+            model::read_opening_type(session.document(), door_type).unwrap(),
+            defaults
+        );
         let resolved =
             model::resolve_wall(session.document(), session.parameters(), &source).unwrap();
         let opening = &resolved.openings[0];
@@ -1611,6 +1756,42 @@ mod tests {
         assert_eq!(symbols.lines, [[[4450., -100.], [4450., -1000.]]]);
         assert_eq!(symbols.arcs[0].0, [4450., -100.]);
         assert_eq!(symbols.arcs[0].1, 900.);
+        assert!(
+            model::required_capabilities(session.document())
+                .contains(model::DOOR_ORIENTATION_CAPABILITY)
+        );
+
+        let mut project = Vec::new();
+        project_file::write(
+            &ProjectFile::new(session.document().clone()).unwrap(),
+            &mut project,
+            Default::default(),
+        )
+        .unwrap();
+        let reopened = project_file::read(
+            &mut project.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        let editor = OpeningPanel::existing(&reopened, wall, opening.id).unwrap();
+        assert_eq!(
+            editor.door_orientation(&reopened),
+            DoorOrientation {
+                hinge: Hinge::End,
+                swing: Swing::Right
+            }
+        );
+        assert_eq!(editor.offset.resolve(&reopened).unwrap(), length(3550.));
+        let wall_editor =
+            super::super::wall::WallPanel::existing(&reopened, wall, "Wall 1".into()).unwrap();
+        let wall_edit = wall_editor.request(&reopened, true).unwrap();
+        assert_eq!(
+            wall_edit.wall.openings[0].door_orientation,
+            source.openings[0].door_orientation
+        );
     }
 
     #[test]

@@ -4976,7 +4976,6 @@ impl SketchEditor {
                 .highlight_reference(self.model.alignment_highlight());
         }
         if !self.measurement.active()
-            && self.model.opening_picking()
             && self.model.opening_viewport(
                 session,
                 crate::modeling::TerminationViewport {

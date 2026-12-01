@@ -345,6 +345,7 @@ mod tests {
     }
     fn opening(ty: EntityId, offset: f64) -> Opening {
         Opening {
+            door_orientation: None,
             id: EntityId::new(),
             opening_type: ty,
             segment: 0,
@@ -515,6 +516,7 @@ mod tests {
         assert!(refused(north, north, &door).contains("different wall"));
         assert!(refused(south, north, &door).contains("no door or window"));
         let as_opening = Opening {
+            door_orientation: None,
             id: cutout.id,
             ..door.clone()
         };

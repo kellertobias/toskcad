@@ -29,6 +29,7 @@ pub const OPENING_TYPE_CAPABILITY: &str = "architecture.opening_type.1";
 /// Required by documents whose walls carry vertical cutouts, so a build that
 /// does not know them refuses the file instead of misreading the wall.
 pub const WALL_CUTOUT_CAPABILITY: &str = "architecture.wall_cutout.1";
+pub const DOOR_ORIENTATION_CAPABILITY: &str = "architecture.door_orientation.1";
 pub const MAX_WALL_POINTS: usize = 256;
 pub const MAX_WALL_OPENINGS: usize = 256;
 /// A miter longer than this many wall thicknesses is reported, not built.
@@ -73,6 +74,33 @@ pub enum OpeningKind {
     Door { hinge: Hinge, swing: Swing },
     Window,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoorOrientation {
+    pub hinge: Hinge,
+    pub swing: Swing,
+}
+impl Default for DoorOrientation {
+    fn default() -> Self {
+        Self {
+            hinge: Hinge::Start,
+            swing: Swing::Left,
+        }
+    }
+}
+impl From<DoorOrientation> for OpeningKind {
+    fn from(DoorOrientation { hinge, swing }: DoorOrientation) -> Self {
+        Self::Door { hinge, swing }
+    }
+}
+impl OpeningKind {
+    pub fn door_orientation(&self) -> Option<DoorOrientation> {
+        match *self {
+            Self::Door { hinge, swing } => Some(DoorOrientation { hinge, swing }),
+            Self::Window => None,
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpeningTypeDefinition {
@@ -88,6 +116,9 @@ pub struct OpeningTypeDefinition {
 pub struct Opening {
     pub id: EntityId,
     pub opening_type: EntityId,
+    /// Orientation for this door. Unset doors follow their type's orientation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub door_orientation: Option<DoorOrientation>,
     pub segment: usize,
     pub offset: Dimension,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -543,9 +574,16 @@ pub(super) fn resolve_wall_at_depth(
     let mut openings = vec![];
     for o in &wall.openings {
         let t = read_opening_type(document, o.opening_type)?;
+        let kind = match (t.kind, o.door_orientation) {
+            (OpeningKind::Window, Some(_)) => {
+                return Err(invalid("Only doors have a hinge and swing direction"));
+            }
+            (_, Some(orientation)) => orientation.into(),
+            (kind, None) => kind,
+        };
         openings.push(ResolvedOpening {
             id: o.id,
-            kind: t.kind,
+            kind,
             segment: o.segment,
             offset_mm: mm(&o.offset)?,
             width_mm: mm(o.width.as_ref().unwrap_or(&t.width))?,
@@ -1839,6 +1877,7 @@ mod tests {
             height: None,
             justification: None,
             openings: vec![Opening {
+                door_orientation: None,
                 id: EntityId::new(),
                 opening_type: door.id,
                 segment: 0,

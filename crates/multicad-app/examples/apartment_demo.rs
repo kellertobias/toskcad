@@ -157,6 +157,7 @@ fn point(x: f64, y: f64) -> [multicad_core::constraint_sketch::Dimension; 2] {
 }
 fn opening(opening_type: EntityId, segment: usize, offset: f64) -> Opening {
     Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type,
         segment,

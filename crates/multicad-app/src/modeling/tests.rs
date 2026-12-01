@@ -1027,6 +1027,7 @@ fn native_architecture_plan_exposes_real_opening_gaps_symbols_and_source_bound_p
             cutouts: vec![],
             openings: vec![
                 Opening {
+                    door_orientation: None,
                     id: EntityId::new(),
                     opening_type: door.id,
                     segment: 0,
@@ -1036,6 +1037,7 @@ fn native_architecture_plan_exposes_real_opening_gaps_symbols_and_source_bound_p
                     sill: None,
                 },
                 Opening {
+                    door_orientation: None,
                     id: EntityId::new(),
                     opening_type: window.id,
                     segment: 0,

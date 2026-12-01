@@ -486,6 +486,7 @@ fn pinned_wall_openings_survive_path_base_and_flip_context_edits() {
     host.commit(prepared).unwrap();
     let mut wall = read_wall(host.document(), feature).unwrap();
     wall.openings.push(Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type,
         segment: 0,
@@ -748,6 +749,7 @@ fn drawing_a_pinned_wall_with_a_new_window_preflights_and_undoes_the_complete_na
     };
     *details = Some(ArchitectureWallDetails {
         openings: Some(vec![Opening {
+            door_orientation: None,
             id: EntityId::new(),
             opening_type,
             segment: 0,

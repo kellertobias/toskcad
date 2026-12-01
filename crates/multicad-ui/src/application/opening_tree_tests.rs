@@ -59,6 +59,7 @@ fn room() -> Room {
         }),
     );
     let opening = |ty: EntityId, offset: f64| Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type: ty,
         segment: 0,
@@ -223,6 +224,7 @@ fn hosted_doors_and_windows_list_under_their_wall_select_everywhere_and_follow_e
 
     // Adding an opening to the south wall lists it there.
     let added = Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type: r.window_type,
         segment: 0,

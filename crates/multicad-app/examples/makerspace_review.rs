@@ -402,6 +402,7 @@ pub fn build() -> Result<Scenario, Error> {
 
     // The room: one closed wall loop on the parameter-driven centerline.
     let opening = |opening_type: EntityId, segment: usize, offset: f64| Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type,
         segment,

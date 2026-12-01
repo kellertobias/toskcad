@@ -1353,6 +1353,7 @@ fn a_pinned_wall_and_new_receiving_opening_type_are_created_in_one_transaction()
     let before = host.document().clone();
     let opening_type = EntityId::new();
     let opening = Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type,
         segment: 0,

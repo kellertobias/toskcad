@@ -8,9 +8,10 @@ use crate::{
 use multicad_core::{
     document::EntityId,
     model::{
-        self, BodyOutput, CutoutPlacement, Hinge, Justification, NewType, NewTypeKind, Opening,
-        OpeningKind, OpeningTypeDefinition, PlanRectangle, Swing, VerticalCutout, WallDefinition,
-        WallFace, WallOpeningChange, WallRequest, WallTypeDefinition, length,
+        self, BodyOutput, CutoutPlacement, DoorOrientation, Hinge, Justification, NewType,
+        NewTypeKind, Opening, OpeningKind, OpeningTypeDefinition, PlanRectangle, Swing,
+        VerticalCutout, WallDefinition, WallFace, WallOpeningChange, WallRequest,
+        WallTypeDefinition, length,
     },
 };
 use schemars::JsonSchema;
@@ -77,6 +78,28 @@ pub enum SwingArg {
     Left,
     Right,
 }
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DoorOrientationArg {
+    /// The hinge jamb along the wall segment.
+    pub hinge: HingeArg,
+    /// The side of the directed wall segment the leaf opens to.
+    pub swing: SwingArg,
+}
+impl From<DoorOrientationArg> for DoorOrientation {
+    fn from(value: DoorOrientationArg) -> Self {
+        Self {
+            hinge: match value.hinge {
+                HingeArg::Start => Hinge::Start,
+                HingeArg::End => Hinge::End,
+            },
+            swing: match value.swing {
+                SwingArg::Left => Swing::Left,
+                SwingArg::Right => Swing::Right,
+            },
+        }
+    }
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpeningTypeArgs {
@@ -97,6 +120,9 @@ pub struct OpeningTypeArgs {
 #[serde(deny_unknown_fields)]
 pub struct OpeningArg {
     pub opening_type: String,
+    /// Door orientation for this opening. Omit to use the type or retain the existing override.
+    #[serde(default)]
+    pub door_orientation: Option<DoorOrientationArg>,
     /// Zero-based wall segment index.
     pub segment: usize,
     /// Distance along the segment from its start point to the opening's start jamb.
@@ -194,13 +220,16 @@ fn wall_value(
     let mut openings = vec![];
     for (k, o) in args.openings.iter().enumerate() {
         // An edit keeps the identity of the opening at the same position.
-        let id_ = previous
-            .and_then(|p| p.openings.get(k))
-            .map(|p| p.id)
-            .unwrap_or_default();
+        let prior = previous.and_then(|p| p.openings.get(k));
+        let opening_type = id(&o.opening_type)?;
         openings.push(Opening {
-            id: id_,
-            opening_type: id(&o.opening_type)?,
+            id: prior.map(|p| p.id).unwrap_or_default(),
+            opening_type,
+            door_orientation: o.door_orientation.map(Into::into).or_else(|| {
+                prior
+                    .filter(|p| p.opening_type == opening_type)
+                    .and_then(|p| p.door_orientation)
+            }),
             segment: o.segment,
             offset: q(&o.offset)?,
             width: opt(&o.width)?,
@@ -522,6 +551,9 @@ pub struct WallOpeningArgs {
     /// A new reusable type committed together with the placement.
     #[serde(default)]
     pub new_type: Option<NewOpeningTypeArg>,
+    /// Door orientation for this opening. Omit to use the type or retain the existing override.
+    #[serde(default)]
+    pub door_orientation: Option<DoorOrientationArg>,
     /// Zero-based wall segment index (see inspect_wall).
     pub segment: usize,
     /// Distance along the segment from its start point to the start jamb.
@@ -731,6 +763,12 @@ pub(super) fn set_wall_opening(
     let opening = Opening {
         id: previous.as_ref().map(|p| p.id).unwrap_or_default(),
         opening_type,
+        door_orientation: args.door_orientation.map(Into::into).or_else(|| {
+            previous
+                .as_ref()
+                .filter(|p| p.opening_type == opening_type)
+                .and_then(|p| p.door_orientation)
+        }),
         segment: args.segment,
         offset: q(&args.offset)?,
         width: opt(&args.width)?,
@@ -1026,6 +1064,7 @@ pub(super) fn inspect_wall(host: &dyn Host, _: &Request, args: InspectWallArgs) 
             json!({
                 "opening": o.id, "opening_type": s.opening_type,
                 "kind": match o.kind { OpeningKind::Door { .. } => "door", OpeningKind::Window => "window" },
+                "door_orientation": o.kind.door_orientation(),
                 "segment": o.segment, "offset_mm": o.offset_mm, "width_mm": o.width_mm,
                 "height_mm": o.height_mm, "sill_mm": o.sill_mm,
             })

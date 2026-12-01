@@ -319,6 +319,7 @@ mod tests {
     }
     fn opening(ty: EntityId, segment: usize, offset: f64) -> Opening {
         Opening {
+            door_orientation: None,
             id: EntityId::new(),
             opening_type: ty,
             segment,

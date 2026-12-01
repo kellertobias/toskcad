@@ -284,6 +284,7 @@ fn real_material_layers_and_openings_have_true_thickness_and_independent_step_re
     let mut wall = request(ty.id, &[[0., 0.], [4000., 0.]], false);
     for (opening_type, offset) in [(door.id, 500.), (window.id, 2000.)] {
         wall.wall.openings.push(Opening {
+            door_orientation: None,
             id: EntityId::new(),
             opening_type,
             segment: 0,
@@ -1226,6 +1227,7 @@ fn t_junction_with_door_and_window_exports_a_true_contact_boundary_at_three_scal
     );
     let mut host = request(ty.id, &[[0., 0.], [4000., 0.]], false);
     host.wall.openings.push(Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type: door.id,
         segment: 0,
@@ -1259,6 +1261,7 @@ fn t_junction_with_door_and_window_exports_a_true_contact_boundary_at_three_scal
             style: WallJunctionStyle::FlushButt,
         });
     branch.wall.openings.push(Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type: window.id,
         segment: 0,

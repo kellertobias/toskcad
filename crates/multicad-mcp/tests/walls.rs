@@ -143,6 +143,7 @@ fn mcp_places_edits_and_removes_single_openings_and_vertical_cutouts() {
     let placed = run(
         "set_wall_opening",
         json!({ "expected_revision": 2, "wall": wall, "segment": 0, "offset": mm(1000.),
+        "door_orientation": { "hinge": "start", "swing": "left" },
         "new_type": { "name": "Door 900", "kind": "door", "hinge": "end", "swing": "right",
             "width": mm(900.), "height": mm(2100.), "sill": mm(0.) } }),
     )
@@ -160,7 +161,19 @@ fn mcp_places_edits_and_removes_single_openings_and_vertical_cutouts() {
         .unwrap()
         .to_owned();
     assert_eq!(inspected["segments"][0]["length_mm"], 6000.);
+    let orientation = json!({ "hinge": "start", "swing": "left" });
+    assert_eq!(inspected["openings"][0]["door_orientation"], orientation);
     let before = host.document();
+    let window_orientation = run(
+        "set_wall_opening",
+        json!({ "expected_revision": 3, "wall": wall, "segment": 0, "offset": mm(3000.),
+        "door_orientation": orientation,
+        "new_type": { "name": "Window 900", "kind": "window", "width": mm(900.),
+            "height": mm(900.), "sill": mm(800.) } }),
+    )
+    .unwrap_err();
+    assert!(window_orientation.message.contains("Only doors"));
+    assert_eq!(host.document(), before);
     for (offset, reason) in [(1500., "overlaps"), (5500., "does not fit")] {
         let refused = run(
             "set_wall_opening",
@@ -191,6 +204,7 @@ fn mcp_places_edits_and_removes_single_openings_and_vertical_cutouts() {
     let inspected = run("inspect_wall", json!({ "wall": wall })).unwrap();
     assert_eq!(inspected["openings"][0]["offset_mm"], 3000.);
     assert_eq!(inspected["openings"][0]["opening"], door);
+    assert_eq!(inspected["openings"][0]["door_orientation"], orientation);
 
     // A chase and a through gap at the wall start; an interior gap is refused.
     let chase = run(

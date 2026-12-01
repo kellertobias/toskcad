@@ -934,6 +934,7 @@ fn layered_equipment_anchors_in_voids_require_repair_but_lintels_and_the_opposit
     );
     let mut request = wall_request(ty.id);
     request.wall.openings.push(model::Opening {
+        door_orientation: None,
         id: EntityId::new(),
         opening_type: door.id,
         segment: 0,

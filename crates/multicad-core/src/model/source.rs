@@ -1476,6 +1476,13 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
     }) {
         capabilities.insert(super::WALL_CUTOUT_CAPABILITY.into());
     }
+    if super::walls(document).any(|entity| {
+        matches!(&entity.data, EntityData::Feature { definition, .. }
+            if definition.data.get("openings").and_then(serde_json::Value::as_array).is_some_and(|openings|
+                openings.iter().any(|opening| opening.get("door_orientation").is_some_and(|v| !v.is_null()))))
+    }) {
+        capabilities.insert(super::DOOR_ORIENTATION_CAPABILITY.into());
+    }
     if document.entities().any(|entity| {
         matches!(&entity.data, EntityData::Feature { definition, .. }
             if definition.type_id == super::SLAB_TYPE
