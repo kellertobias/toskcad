@@ -10,7 +10,7 @@ use multicad_precision::PortableMath as _;
 const SAMPLE_BG: Color32 = Color32::from_rgb(19, 24, 33);
 
 pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: Option<&Draft>) {
-    ui.strong("Preview");
+    crate::controls::panel_heading(ui, "Preview");
     ui.add_space(8.);
     let Some(draft) = draft else {
         ui.weak("Select a definition to see its sample.");

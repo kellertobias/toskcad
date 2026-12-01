@@ -4,6 +4,10 @@ pub const GUTTER: i8 = 8;
 /// Width of every Project and Export sidebar, so switching between Project
 /// details, Materials and Export never moves a sidebar edge.
 pub const SIDEBAR_WIDTH: f32 = 336.;
+/// Inner margin of every Project and Export sidebar.
+pub const SIDEBAR_MARGIN: i8 = 12;
+/// Inner margin of the content between Project and Export sidebars.
+pub const CONTENT_MARGIN: eframe::egui::Margin = eframe::egui::Margin::symmetric(18, 16);
 pub const PANEL: Color32 = Color32::from_rgb(29, 35, 45);
 pub const SURFACE: Color32 = Color32::from_rgb(33, 40, 51);
 pub const BORDER: Color32 = Color32::from_rgb(60, 75, 94);

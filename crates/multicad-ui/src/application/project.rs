@@ -184,32 +184,19 @@ impl Application {
             return;
         }
         if self.tab == PARAMETERS_TAB {
-            self.project_parameter_ribbon(ui);
+            self.project_ribbon(ui, PARAMETERS_TAB, "project-parameter-ribbon");
             return;
         }
         if self.tab == MATERIALS_TAB {
-            let project = self.current_mut();
-            let editable = !project.editor.dirty();
-            egui::Panel::top("project-material-ribbon")
-                .exact_size(project_ribbon_height())
-                .frame(
-                    egui::Frame::new()
-                        .fill(Color32::BLACK)
-                        .inner_margin(egui::Margin::symmetric(8, 4)),
-                )
-                .show(ui, |ui| {
-                    project.sketch.material_library_mut().show_ribbon(
-                        ui,
-                        &project.session,
-                        editable,
-                    );
-                });
+            self.project_ribbon(ui, MATERIALS_TAB, "project-material-ribbon");
         }
     }
 
-    fn project_parameter_ribbon(&mut self, ui: &mut egui::Ui) {
-        let tab = &self.registry.workspace(Mode::Parameters).tabs[PARAMETERS_TAB];
-        let command = egui::Panel::top("project-parameter-ribbon")
+    /// Parameters and Materials draw their ribbon like Export: the same tiles,
+    /// margins and height on every Project tab.
+    fn project_ribbon(&mut self, ui: &mut egui::Ui, index: usize, id: &'static str) {
+        let tab = &self.registry.workspace(Mode::Parameters).tabs[index];
+        let command = egui::Panel::top(id)
             .exact_size(project_ribbon_height())
             .frame(
                 egui::Frame::new()
@@ -247,7 +234,7 @@ impl Application {
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::PANEL)
-                    .inner_margin(16),
+                    .inner_margin(crate::theme::SIDEBAR_MARGIN),
             )
             .show(ui, |ui| {
                 let details_height = (ui.available_height() - 48.).max(0.);
@@ -271,11 +258,11 @@ impl Application {
                     action = Some(command);
                 }
             });
-        egui::Frame::new().inner_margin(18).show(ui, |ui| {
+        egui::Frame::new().inner_margin(crate::theme::CONTENT_MARGIN).show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("project-contents")
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new("Project Contents").heading().strong());
+                    crate::controls::panel_heading(ui, "Project Contents");
                     let doc = self.current().session.document();
                     let (mut parts, mut assemblies, mut instances, mut sketches) = (0, 0, 0, 0);
                     for entity in doc.entities() {

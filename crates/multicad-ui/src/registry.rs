@@ -592,6 +592,15 @@ impl Default for Registry {
                 },
             });
         }
+        for (id, label, icon) in crate::materials::NEW_DEFINITIONS {
+            registry.tools.push(Tool {
+                id,
+                label,
+                icon,
+                action: Command::Extension(id),
+                aliases: &[],
+            });
+        }
         let tab = |title, tools: &[&'static str]| RibbonTab {
             title,
             tools: tools.to_vec(),
@@ -607,7 +616,10 @@ impl Default for Registry {
                 tabs: vec![
                     tab("General", &[]),
                     tab("Parameters", &PROJECT_ACTIONS),
-                    tab("Materials", &["materials"]),
+                    tab(
+                        "Materials",
+                        &crate::materials::NEW_DEFINITIONS.map(|(id, ..)| id),
+                    ),
                     tab("Export", &[]),
                 ],
             },

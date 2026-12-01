@@ -593,3 +593,80 @@ fn project_and_export_sidebars_share_one_width() {
         }
     }
 }
+#[test]
+fn project_tabs_share_ribbon_geometry_and_headline_typography() {
+    let size = egui::vec2(1360., 860.);
+    let (mut app, _) = app();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::theme::configure(&ctx);
+    let heading = |out: &egui::FullOutput, label: &str| {
+        out.shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some((
+                    text.galley.job.sections[0].format.font_id.clone(),
+                    text.fallback_color,
+                )),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("Missing headline {label}"))
+    };
+    let mut headings = vec![];
+    let mut ribbons = vec![];
+    for (tab, ribbon, label, tile) in [
+        ("General", None, "Project Details", None),
+        (
+            "Parameters",
+            Some("project-parameter-ribbon"),
+            "Project Details",
+            None,
+        ),
+        (
+            "Materials",
+            Some("project-material-ribbon"),
+            "Materials and stock",
+            Some("New material"),
+        ),
+        (
+            "Export",
+            Some("project-export-ribbon"),
+            "Exports",
+            Some("Add export"),
+        ),
+    ] {
+        click(&ctx, &mut app, size, tab);
+        let out = frame(&ctx, &mut app, size, vec![]);
+        if tab != "Parameters" {
+            headings.push((tab, heading(&out, label)));
+        }
+        if let Some(id) = ribbon {
+            let rect = egui::PanelState::load(&ctx, egui::Id::new(id))
+                .unwrap()
+                .outer_rect;
+            let tile = tile.map(|label| button(&out, label).0);
+            ribbons.push((tab, rect, tile));
+        }
+        out.drop_without_applying_deltas();
+    }
+    let (_, first) = &headings[0];
+    for (tab, style) in &headings {
+        assert_eq!(style, first, "{tab} headline typography");
+    }
+    let (_, rect, _) = ribbons[0];
+    for (tab, other, _) in &ribbons {
+        assert_eq!(*other, rect, "{tab} ribbon geometry");
+    }
+    let tiles: Vec<_> = ribbons
+        .iter()
+        .filter_map(|(tab, _, t)| t.map(|t| (tab, t)))
+        .collect();
+    for (tab, tile) in &tiles {
+        assert!(
+            (tile.height() - tiles[0].1.height()).abs() < 0.5
+                && (tile.top() - tiles[0].1.top()).abs() < 0.5,
+            "{tab} ribbon tile {tile:?} vs {:?}",
+            tiles[0].1
+        );
+    }
+}

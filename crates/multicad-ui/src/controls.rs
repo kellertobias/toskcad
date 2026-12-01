@@ -22,6 +22,10 @@ pub(crate) fn inspector_width(ui: &egui::Ui) -> f32 {
     .unwrap_or(ui.spacing().text_edit_width);
     width.max(0.)
 }
+/// The headline of a Project or Export panel: one typography for every tab.
+pub(crate) fn panel_heading(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.heading(text)
+}
 /// A fixed Project or Export sidebar at the shared [`crate::theme::SIDEBAR_WIDTH`].
 /// Narrow windows cap each sidebar at 30% of the window, measured on the whole
 /// window so a left and a right sidebar still match and leave room between them.

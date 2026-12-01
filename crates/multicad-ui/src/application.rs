@@ -1375,6 +1375,16 @@ impl Application {
                 self.settings_open = true;
                 self.message = "Settings opened".into();
             }
+            Command::Extension(id) if crate::materials::is_new_definition(id) => {
+                if !self.enabled(command) {
+                    return Err("Open Project Materials and finish the current edit first".into());
+                }
+                let project = self.current_mut();
+                project
+                    .sketch
+                    .material_library_mut()
+                    .create_definition(&project.session, id)?;
+            }
             Command::Extension(id) => {
                 return Err(format!("The '{id}' module is not installed yet"));
             }
@@ -1921,6 +1931,12 @@ impl Application {
                         .duplicate_ready(&project.session, &project.scene)
             }
             Command::Extension("materials") => !pending(),
+            Command::Extension(id) if crate::materials::is_new_definition(id) => {
+                self.mode == Mode::Parameters
+                    && self.tab == project::MATERIALS_TAB
+                    && !self.current().editor.dirty()
+                    && !self.current().sketch.material_library().dirty()
+            }
             Command::Extension("drawing-pdf") => {
                 !self.file_busy()
                     && !self.current().editor.dirty()

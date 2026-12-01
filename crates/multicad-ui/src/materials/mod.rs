@@ -6,6 +6,11 @@ mod section_editor;
 mod tag_input;
 use eframe::egui;
 pub use library::LibraryEditor;
+pub(crate) use library::NEW_DEFINITIONS;
+/// Whether `id` is one of the Materials ribbon's New … commands.
+pub(crate) fn is_new_definition(id: &str) -> bool {
+    NEW_DEFINITIONS.iter().any(|(tool, ..)| *tool == id)
+}
 pub(crate) use library::ToolStock;
 use multicad_core::{commands::Session, document::EntityId};
 pub use part::PartEditor;

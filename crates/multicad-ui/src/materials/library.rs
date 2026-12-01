@@ -8,6 +8,37 @@ use std::collections::BTreeMap;
 mod preview;
 mod sample;
 
+/// Materials ribbon commands: tool id, label and icon, in ribbon order.
+pub(crate) const NEW_DEFINITIONS: [(&str, &str, crate::icons::Icon); 7] = [
+    ("new-material", "New material", crate::icons::Icon::Filled),
+    (
+        "new-panel-stock",
+        "New panel stock",
+        crate::icons::Icon::Rectangle,
+    ),
+    (
+        "new-sheet-stock",
+        "New metal sheet stock",
+        crate::icons::Icon::Page,
+    ),
+    (
+        "new-profile-stock",
+        "New profile stock",
+        crate::icons::Icon::Extrude,
+    ),
+    (
+        "new-print-stock",
+        "New print stock",
+        crate::icons::Icon::PrintPlate,
+    ),
+    (
+        "new-appearance",
+        "New appearance",
+        crate::icons::Icon::VisibleEdges,
+    ),
+    ("new-hatch", "New hatch", crate::icons::Icon::Grid),
+];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Category {
     Materials,
@@ -460,35 +491,19 @@ impl LibraryEditor {
             })
         ) || (!draft.entity.name.trim().is_empty() && value.validate().is_ok())
     }
-    pub(crate) fn show_ribbon(&mut self, ui: &mut egui::Ui, s: &Session, editable: bool) {
-        use crate::icons::{Icon, tool_with_hint};
-
-        ui.horizontal_wrapped(|ui| {
-            for (label, icon, kind) in [
-                ("New material", Icon::Filled, 0),
-                ("New panel stock", Icon::Rectangle, 1),
-                ("New metal sheet stock", Icon::Page, 2),
-                ("New profile stock", Icon::Extrude, 3),
-                ("New print stock", Icon::PrintPlate, 4),
-                ("New appearance", Icon::VisibleEdges, 5),
-                ("New hatch", Icon::Grid, 6),
-            ] {
-                if ui
-                    .add_enabled_ui(editable && !self.dirty(), |ui| {
-                        tool_with_hint(ui, icon, label, "Create a shared Project definition")
-                    })
-                    .inner
-                    .clicked()
-                {
-                    match kind {
-                        1..=4 => self.create_stock(s, kind - 1),
-                        5 => self.create(s, 2),
-                        6 => self.create(s, 3),
-                        _ => self.create(s, 0),
-                    }
-                }
-            }
-        });
+    /// Start a new shared definition from a Materials ribbon command.
+    pub(crate) fn create_definition(&mut self, s: &Session, id: &str) -> Result<(), String> {
+        let kind = NEW_DEFINITIONS
+            .iter()
+            .position(|(tool, ..)| *tool == id)
+            .ok_or_else(|| format!("Unknown definition command {id}"))?;
+        match kind {
+            1..=4 => self.create_stock(s, kind - 1),
+            5 => self.create(s, 2),
+            6 => self.create(s, 3),
+            _ => self.create(s, 0),
+        }
+        Ok(())
     }
 
     pub fn show_inline(
@@ -545,39 +560,45 @@ impl LibraryEditor {
                         pending,
                     );
                 }
-                egui::Frame::new().inner_margin(16).show(ui, |ui| {
-                    ui.strong("Configuration");
-                    ui.add_space(8.);
-                    if !editable {
-                        ui.colored_label(
-                            Color32::LIGHT_YELLOW,
-                            "Finish the pending parameter edits before editing definitions.",
-                        );
-                    }
-                    if let Some(error) = &self.error {
-                        ui.colored_label(Color32::LIGHT_RED, error);
-                    }
-                    if self.pending() {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spinner();
-                            ui.small("Checking affected geometry…");
-                        });
-                        ui.ctx()
-                            .request_repaint_after(std::time::Duration::from_millis(16));
-                    }
-                    if self
-                        .guard
-                        .as_ref()
-                        .is_none_or(|g| s.validate_stamp(g).is_err())
-                    {
-                        ui.colored_label(
+                egui::Frame::new()
+                    .inner_margin(crate::theme::CONTENT_MARGIN)
+                    .show(ui, |ui| {
+                        crate::controls::panel_heading(ui, "Configuration");
+                        ui.add_space(8.);
+                        if !editable {
+                            ui.colored_label(
+                                Color32::LIGHT_YELLOW,
+                                "Finish the pending parameter edits before editing definitions.",
+                            );
+                        }
+                        if let Some(error) = &self.error {
+                            ui.colored_label(Color32::LIGHT_RED, error);
+                        }
+                        if self.pending() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spinner();
+                                ui.small("Checking affected geometry…");
+                            });
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_millis(16));
+                        }
+                        if self
+                            .guard
+                            .as_ref()
+                            .is_none_or(|g| s.validate_stamp(g).is_err())
+                        {
+                            ui.colored_label(
                             Color32::LIGHT_YELLOW,
                             "The project changed. Discard this draft and reopen the definition.",
                         );
-                    }
-                    self.show_definition_editor(ui, s, editable && self.confirm_on_ready.is_none());
-                    self.show_diagnostics(ui, s);
-                });
+                        }
+                        self.show_definition_editor(
+                            ui,
+                            s,
+                            editable && self.confirm_on_ready.is_none(),
+                        );
+                        self.show_diagnostics(ui, s);
+                    });
             },
         );
         if clicks.cancel {
@@ -635,7 +656,7 @@ impl LibraryEditor {
         let can_select = editable && !self.dirty();
         let reveal = self.reveal_category.take();
         let mut selection = None;
-        ui.strong("Materials and stock");
+        crate::controls::panel_heading(ui, "Materials and stock");
         ui.small("Shared Project definitions. Stock rows name the material they use.");
         ui.add_space(8.);
         let stock_materials = &self.stock_materials;

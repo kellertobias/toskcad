@@ -69,7 +69,7 @@ pub fn show(
 ) -> Option<SidebarAction> {
     let mut action = None;
     editor.sync_clean_session(session);
-    ui.label(egui::RichText::new("Project Details").heading().strong());
+    crate::controls::panel_heading(ui, "Project Details");
     ui.add_space(12.);
     let locked = editor.info_locked.clone();
     if let Some(reason) = &locked {

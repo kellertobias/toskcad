@@ -320,7 +320,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
     sections
 }
 fn implemented(command: Command) -> bool {
-    !matches!(command,Command::Extension(id) if !matches!(id,"duplicate"|"library"|"materials"|"drawing-pdf"|"print-plate"|"appearance"|"render-view"|"import-step"|"import-kicad"|"import-update"))
+    !matches!(command,Command::Extension(id) if !matches!(id,"duplicate"|"library"|"materials"|"drawing-pdf"|"print-plate"|"appearance"|"render-view"|"import-step"|"import-kicad"|"import-update") && !crate::materials::is_new_definition(id))
 }
 /// Session actions pinned at the right end of the ribbon while a sketch is
 /// open, on every Sketch tab and outside the horizontal scroll.
