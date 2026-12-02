@@ -404,6 +404,7 @@ impl FdmAidPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
+        controls::mark_inspector_form_visible(ui);
         let mut changed = false;
         let mut kind = self.kind;
         let choices: Vec<Choice<'_, AidKind>> = [
@@ -422,9 +423,9 @@ impl FdmAidPanel {
         .into_iter()
         .map(|(value, label, hint)| Choice {
             value,
-            label,
-            hint,
-            art: visual::diagram(value, &visual::Values::default()),
+            label: crate::localization::text(label),
+            hint: crate::localization::text(hint),
+            art: visual::thumbnail(value),
         })
         .collect();
         if diagram::choice_grid(
@@ -437,11 +438,11 @@ impl FdmAidPanel {
             changed |= self.choose_kind(kind).unwrap_or(false);
         }
         ui.strong(crate::localization::text(self.label()));
-        ui.small(match self.kind {
+        ui.small(crate::localization::text(match self.kind {
             AidKind::Tab => "Horizontal pad at a base edge. Overlap attaches it to the finished Part; break it away after printing.",
             AidKind::Bridge => "Thin bar between two surface anchors on one or two Parts. Cut the connecting bar away after printing.",
             AidKind::Support => "Vertical block from the plate to the underside. Height follows the Part; the top gap allows removal.",
-        });
+        }));
         ui.small(crate::localization::text(
             "+Z build direction · each aid stays a separate editable Part.",
         ));

@@ -40,6 +40,153 @@ fn select_part(h: &mut Harness, body: EntityId) {
         .sketch
         .set_tree_selection_for_tests(BTreeSet::from([body]));
 }
+
+#[test]
+fn breakaway_selector_keeps_all_three_variants_in_sync_by_keyboard_and_pointer() {
+    use model::AidKind;
+
+    let document = Document::new("Breakaway selector").unwrap();
+    let labels = ["Tab", "Bridge", "Support"];
+    let kinds = [AidKind::Tab, AidKind::Bridge, AidKind::Support];
+    for (size, width) in [
+        (egui::vec2(1360., 860.), 250.),
+        (egui::vec2(1024., 600.), 180.),
+    ] {
+        let mut h = Harness::with_size(document.clone(), size);
+        h.ctx.data_mut(|data| {
+            data.insert_persisted(
+                egui::Id::new("source-inspector"),
+                egui::PanelState {
+                    outer_rect: egui::Rect::from_min_max(
+                        egui::pos2(size.x - width, 0.),
+                        size.to_pos2(),
+                    ),
+                },
+            )
+        });
+        h.app
+            .invoke(Command::Modeling(ModelingTool::FdmAid), &[], Channel::Ui)
+            .unwrap();
+        let read_tiles = |h: &mut Harness, expected: usize| {
+            assert_eq!(h.app.mode, Mode::Model);
+            assert_eq!(h.app.current().sketch.fdm_aid_kind(), Some(kinds[expected]));
+            let mut out = h.render(vec![]);
+            out.textures_delta.clear();
+            let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+            let tiles = labels.map(|label| {
+                let (_, node) = nodes
+                    .iter()
+                    .find(|(_, node)| {
+                        node.label() == Some(label) && node.role() == egui::accesskit::Role::Button
+                    })
+                    .unwrap();
+                let bounds = node.bounds().unwrap();
+                assert!(node.description().is_some());
+                let expected_state = if label == labels[expected] {
+                    egui::accesskit::Toggled::True
+                } else {
+                    egui::accesskit::Toggled::False
+                };
+                assert_eq!(node.toggled(), Some(expected_state));
+                let tile = egui::Rect::from_min_max(
+                    egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                    egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                );
+                assert!(tile.left() >= size.x - width && tile.right() <= size.x);
+                let captions = out
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| {
+                        let egui::Shape::Text(text) = &shape.shape else {
+                            return None;
+                        };
+                        let rect = text.visual_bounding_rect();
+                        (tile.contains(rect.center()) && shape.clip_rect.contains(rect.center()))
+                            .then(|| (text.galley.text(), rect))
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(captions.len(), 1, "{label} at {size:?}: {captions:?}");
+                assert_eq!(captions[0].0, label);
+                assert!(tile.contains_rect(captions[0].1));
+                tile
+            });
+            for (index, tile) in tiles.iter().enumerate() {
+                assert!(tiles[..index].iter().all(|other| !tile.intersects(*other)));
+            }
+            out.drop_without_applying_deltas();
+            tiles
+        };
+
+        let tiles = read_tiles(&mut h, 0);
+        for variant in [1, 2, 0] {
+            h.click_at(tiles[variant].center());
+            read_tiles(&mut h, variant);
+        }
+        h.key(egui::Key::Tab);
+        read_tiles(&mut h, 0);
+        h.key(egui::Key::Enter);
+        read_tiles(&mut h, 1);
+        for key in [egui::Key::ArrowRight, egui::Key::Enter] {
+            h.frame(vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        read_tiles(&mut h, 2);
+        h.key(egui::Key::ArrowLeft);
+        h.key(egui::Key::ArrowLeft);
+        read_tiles(&mut h, 0);
+
+        let scroll = |h: &mut Harness, direction| {
+            h.frame(vec![
+                egui::Event::PointerMoved(egui::pos2(size.x - 45., size.y * 0.69)),
+                egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0., direction),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+        };
+        for (variant, dimension) in ["Reach 8 mm", "End 20, 0, 0 mm", "Top gap 0.2 mm"]
+            .into_iter()
+            .enumerate()
+        {
+            for _ in 0..10 {
+                scroll(&mut h, 300.);
+            }
+            h.click_at(tiles[variant].center());
+            read_tiles(&mut h, variant);
+            let mut visible = false;
+            for _ in 0..8 {
+                let out = h.render(vec![]);
+                visible = out.shapes.iter().any(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => {
+                        text.galley.text() == dimension
+                            && shape
+                                .clip_rect
+                                .contains(text.visual_bounding_rect().center())
+                    }
+                    _ => false,
+                });
+                out.drop_without_applying_deltas();
+                if visible {
+                    break;
+                }
+                scroll(&mut h, -110.);
+            }
+            assert!(visible, "{dimension} schematic callout at {size:?}");
+        }
+
+        assert_eq!(h.app.current().session.document(), &document);
+        assert_eq!(h.revision(), 0);
+        assert!(!h.app.current().session.can_undo());
+    }
+}
+
 fn open_fillet(h: &mut Harness, body: EntityId) {
     select_part(h, body);
     h.app

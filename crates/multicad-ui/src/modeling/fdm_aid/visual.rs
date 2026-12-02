@@ -44,6 +44,24 @@ pub(in crate::modeling) fn label(kind: AidKind) -> &'static str {
     }
 }
 
+/// A side elevation for the selector. The active aid's linked schematic carries measurements.
+pub(in crate::modeling) fn thumbnail(kind: AidKind) -> Diagram {
+    match kind {
+        AidKind::Tab => Diagram::new()
+            .line([-15., 0.], [15., 0.], Line::Center)
+            .outline_rect(-12., 0., 0., 11., Line::Hidden)
+            .rect(-2., 0., 11., 2.7),
+        AidKind::Bridge => Diagram::new()
+            .outline_rect(-14., -4., -7., 8., Line::Hidden)
+            .outline_rect(7., -4., 14., 8., Line::Hidden)
+            .rect(-7., 0.5, 7., 3.2),
+        AidKind::Support => Diagram::new()
+            .line([-15., 0.], [15., 0.], Line::Center)
+            .outline_rect(-13., 11., 13., 15., Line::Hidden)
+            .rect(-4., 0., 4., 8.5),
+    }
+}
+
 pub(in crate::modeling) fn diagram(kind: AidKind, v: &Values) -> Diagram {
     match kind {
         AidKind::Tab => tab(v),

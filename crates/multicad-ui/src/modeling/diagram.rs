@@ -718,6 +718,13 @@ pub(crate) struct Choice<'a, T> {
     pub art: Diagram,
 }
 
+const FOCUSED_CHOICE_TILE: &str = "focused-diagram-choice";
+
+pub(crate) fn choice_grid_focused(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<egui::Id>(egui::Id::new(FOCUSED_CHOICE_TILE)))
+        .is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)))
+}
+
 /// Illustrated single-choice selector. Tiles reflow into as many columns as
 /// fit; Tab focuses tiles, Space/Enter selects, arrows move the selection.
 pub(crate) fn choice_grid<T: Copy + PartialEq>(
@@ -788,6 +795,8 @@ pub(crate) fn choice_grid<T: Copy + PartialEq>(
                     choice.label,
                 )
             });
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_description(choice.hint));
             if enabled && response.clicked() {
                 // Keep keyboard focus on the chosen tile so arrows continue.
                 response.request_focus();
@@ -797,12 +806,21 @@ pub(crate) fn choice_grid<T: Copy + PartialEq>(
                 }
             }
             if enabled && response.has_focus() {
+                ui.data_mut(|data| {
+                    data.insert_temp(egui::Id::new(FOCUSED_CHOICE_TILE), response.id)
+                });
+                if response.gained_focus() && !ui.clip_rect().contains_rect(tile) {
+                    response.scroll_to_me(None);
+                }
                 let (prev, next) = ui.input(|i| {
                     (
                         i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowUp),
                         i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowDown),
                     )
                 });
+                if prev || next {
+                    ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+                }
                 if prev && index > 0 {
                     move_to = Some(index - 1);
                 } else if next && index + 1 < choices.len() {
@@ -821,13 +839,16 @@ pub(crate) fn choice_grid<T: Copy + PartialEq>(
                 } else {
                     (v.faint_bg_color, v.widgets.inactive.bg_stroke)
                 };
-                let stroke = if response.has_focus() {
-                    Stroke::new(2., v.selection.stroke.color)
-                } else {
-                    stroke
-                };
                 let painter = ui.painter();
                 painter.rect(tile, 4., fill, stroke, egui::StrokeKind::Inside);
+                if enabled && response.has_focus() {
+                    painter.rect_stroke(
+                        tile.shrink(2.5),
+                        3.,
+                        Stroke::new(1.25, v.text_color()),
+                        egui::StrokeKind::Inside,
+                    );
+                }
                 let art = Rect::from_min_size(
                     tile.min + Vec2::new(3., 3.),
                     Vec2::new(tile_w - 6., art_h),
@@ -848,7 +869,18 @@ pub(crate) fn choice_grid<T: Copy + PartialEq>(
     if let Some(index) = move_to {
         *selected = choices[index].value;
         changed = true;
-        ui.memory_mut(|m| m.request_focus(id.with(index)));
+        let target = id.with(index);
+        ui.data_mut(|data| data.insert_temp(egui::Id::new(FOCUSED_CHOICE_TILE), target));
+        ui.memory_mut(|memory| memory.request_focus(target));
+        let row = index / columns;
+        let top = rect.top() + rows[..row].iter().sum::<f32>() + gap * row as f32;
+        let tile = Rect::from_min_size(
+            Pos2::new(rect.left() + (index % columns) as f32 * (tile_w + gap), top),
+            Vec2::new(tile_w, rows[row]),
+        );
+        if !ui.clip_rect().contains_rect(tile) {
+            ui.scroll_to_rect(tile, None);
+        }
     }
     changed
 }

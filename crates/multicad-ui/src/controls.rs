@@ -19,10 +19,14 @@ pub(crate) fn inspector_form(ui: &mut egui::Ui, title: &str) {
 
 pub(crate) fn inspector_form_layout(ui: &mut egui::Ui) {
     inspector_layout(ui);
-    let frame = ui.ctx().cumulative_frame_nr();
-    ui.data_mut(|data| data.insert_temp(egui::Id::new("inspector-form-frame"), frame));
+    mark_inspector_form_visible(ui);
     ui.spacing_mut().item_spacing.y = 5.;
     ui.spacing_mut().interact_size.y = 24.;
+}
+
+pub(crate) fn mark_inspector_form_visible(ui: &egui::Ui) {
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.data_mut(|data| data.insert_temp(egui::Id::new("inspector-form-frame"), frame));
 }
 
 pub(crate) fn form_section(ui: &mut egui::Ui, title: &str, help: Option<&str>) {

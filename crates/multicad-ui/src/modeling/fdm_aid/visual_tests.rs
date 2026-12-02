@@ -3,7 +3,7 @@
 //! demand or on validation.
 use super::*;
 use crate::modeling::diagram::{
-    Key,
+    Key, Mark,
     harness::{self, WIDTHS},
 };
 use multicad_core::{
@@ -44,6 +44,27 @@ fn show<'a>(p: &'a mut FdmAidPanel, d: &'a Document) -> impl FnMut(&mut egui::Ui
 
 fn shape(p: &FdmAidPanel, d: &Document) -> AidShape {
     p.draft_request(d, true).unwrap().request.aid.shape
+}
+
+#[test]
+fn aid_thumbnails_use_distinct_geometry_without_schematic_text() {
+    let thumbnails = [AidKind::Tab, AidKind::Bridge, AidKind::Support].map(visual::thumbnail);
+    for (index, thumbnail) in thumbnails.iter().enumerate() {
+        assert!(thumbnail.callouts.is_empty());
+        assert!(
+            !thumbnail
+                .marks
+                .iter()
+                .any(|mark| matches!(mark, Mark::Note { .. }))
+        );
+        assert!(
+            thumbnail
+                .marks
+                .iter()
+                .any(|mark| matches!(mark, Mark::Path { fill: true, .. }))
+        );
+        assert!(!thumbnails[..index].contains(thumbnail));
+    }
 }
 
 #[test]

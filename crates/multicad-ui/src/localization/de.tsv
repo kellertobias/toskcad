@@ -4413,3 +4413,11 @@ No Library items are available.	Keine Bibliothekseinträge verfügbar.
 Loading Library catalogue…	Bibliothekskatalog wird geladen…
 Library catalogue could not load	Bibliothekskatalog konnte nicht geladen werden
 Retry catalogue load	Katalog erneut laden
+Tab	Lasche
+Bridge	Brücke
+Horizontal pad at a base edge	Waagerechte Lasche an einer Unterkante
+Thin bar between two surface anchors	Dünner Steg zwischen zwei Oberflächenpunkten
+Vertical block under an overhang	Senkrechter Block unter einem Überhang
+Horizontal pad at a base edge. Overlap attaches it to the finished Part; break it away after printing.	Eine waagerechte Lasche an der Unterkante überlappt das Fertigteil. Nach dem Druck lässt sie sich abbrechen.
+Thin bar between two surface anchors on one or two Parts. Cut the connecting bar away after printing.	Ein dünner Steg verbindet zwei Oberflächenpunkte an einem oder zwei Bauteilen. Nach dem Druck lässt er sich abtrennen.
+Vertical block from the plate to the underside. Height follows the Part; the top gap allows removal.	Ein senkrechter Block reicht von der Druckplatte bis knapp unter das Bauteil. Der obere Spalt erleichtert das Entfernen.
