@@ -849,7 +849,7 @@ impl Application {
         ) {
             self.current_mut().sketch.close_symbol_browser();
         }
-        if self.export_blocks(command) {
+        if command != Command::Extension("drawing-pdf") && self.export_blocks(command) {
             return Err("Save or discard export-set edits first".into());
         }
         if self.drawing_blocks(command) {
@@ -2007,11 +2007,7 @@ impl Application {
                     && !self.current().editor.dirty()
                     && !self.current().sketch.material_library().dirty()
             }
-            Command::Extension("drawing-pdf") => {
-                !self.file_busy()
-                    && !self.current().editor.dirty()
-                    && !self.current().sketch.has_pending_edits()
-            }
+            Command::Extension("drawing-pdf") => self.drawing_pdf_entry().is_ok(),
             Command::Extension(id @ ("appearance" | "render-view" | "blender")) => {
                 self.render_command_enabled(id)
             }
@@ -2246,13 +2242,19 @@ impl Application {
                                     // search, what it writes (CAD-157).
                                     let place = self.registry.location(tool.action).map(|(mode, tab)| format!("{} › {}", mode.display_title(), crate::localization::text(tab))).unwrap_or_default();
                                     let note = crate::tool_search::note(&self.find, tool.id).map(|note| format!("\n{}", crate::localization::text(&note))).unwrap_or_default();
+                                    let help = self.command_help(tool.action, tool.display_label(), ui.ctx());
+                                    let blocked_pdf = !enabled && tool.action == Command::Extension("drawing-pdf");
+                                    let disabled_help = if blocked_pdf { help.as_str() } else { crate::localization::text("Unavailable in this context") };
                                     let response = ui
                                         .add_enabled(
                                             enabled,
                                             egui::Button::new(tool.display_label()).shortcut_text(place.as_str()).selected(selected),
                                         )
-                                        .on_disabled_hover_text(format!("{}{note}", crate::localization::text("Unavailable in this context")))
-                                        .on_hover_text(format!("{}{note}", self.command_help(tool.action,tool.display_label(),ui.ctx())));
+                                        .on_disabled_hover_text(format!("{disabled_help}{note}"))
+                                        .on_hover_text(format!("{help}{note}"));
+                                    if blocked_pdf {
+                                        ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(help.as_str()));
+                                    }
                                     if selected && find_step != 0 {response.scroll_to_me(Some(egui::Align::Center));}
                                     if response.clicked() {
                                         action = Some(tool.action);
@@ -2694,6 +2696,11 @@ impl Application {
         }
     }
     fn command_help(&self, command: Command, label: &str, ctx: &egui::Context) -> String {
+        if command == Command::Extension("drawing-pdf")
+            && let Err(reason) = self.drawing_pdf_entry()
+        {
+            return crate::localization::feedback(&reason);
+        }
         if matches!(
             command,
             Command::SheetFlange | Command::SheetFasteners | Command::SheetView
@@ -3327,9 +3334,10 @@ impl Application {
                 } else if self.mode == Mode::Export {
                     self.show_export_workspace(ui);
                 } else if self.mode == Mode::Drawings {
+                    let pdf = self.drawing_pdf_entry();
                     let p = self.current_mut();
                     let before = p.session.revision();
-                    p.drawings.show(ui, &mut p.session);
+                    p.drawings.show_with_pdf_entry(ui, &mut p.session, &pdf);
                     if p.session.revision() != before {
                         self.message = "Drawing source updated · one undoable edit".into();
                         self.message_error = false;

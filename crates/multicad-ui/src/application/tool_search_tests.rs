@@ -96,6 +96,38 @@ fn search(ctx: &egui::Context, app: &mut Application, query: &str) -> Vec<String
     texts
 }
 #[test]
+fn missing_drawing_pdf_explains_the_disabled_result() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut app = app();
+    let shown = search(&ctx, &mut app, "Export as PDF");
+    assert!(shown.iter().any(|text| text == "Export as PDF"));
+    let output = frame(&ctx, &mut app, vec![]);
+    let pdf_results = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| {
+            let label = node.label()?;
+            label
+                .contains("Export as PDF")
+                .then(|| (label, node.is_disabled(), node.description()))
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        pdf_results
+            .iter()
+            .any(|(_, disabled, description)| *disabled
+                && *description == Some("Create a drawing before exporting PDF.")),
+        "{pdf_results:?}"
+    );
+    output.drop_without_applying_deltas();
+}
+
+#[test]
 fn stl_and_3mf_find_print_packaging_and_enter_opens_quick_3mf() {
     for query in ["STL", "3mf"] {
         let ctx = egui::Context::default();

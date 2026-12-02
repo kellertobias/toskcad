@@ -552,14 +552,21 @@ fn tool_button(
             )
         })
         .inner;
+    let disabled_reason = match tool.action {
+        Command::Modeling(tool) => crate::localization::text(tool.requirements()).to_string(),
+        Command::SheetFlange
+        | Command::SheetFasteners
+        | Command::SheetView
+        | Command::Extension("drawing-pdf") => hint(tool.action, label),
+        _ => "Unavailable in the current context".into(),
+    };
+    if tool.action == Command::Extension("drawing-pdf") && !response.enabled() {
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_description(disabled_reason.as_str())
+        });
+    }
     response
-        .on_disabled_hover_text(match tool.action {
-            Command::Modeling(tool) => crate::localization::text(tool.requirements()).to_string(),
-            Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
-                hint(tool.action, label)
-            }
-            _ => "Unavailable in the current context".into(),
-        })
+        .on_disabled_hover_text(disabled_reason)
         .clicked()
         .then_some(tool.action)
 }

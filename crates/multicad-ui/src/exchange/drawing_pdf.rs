@@ -79,9 +79,14 @@ impl State {
     }
 }
 impl ExportWorkspace {
+    pub(crate) fn drawing_pdf_open_blocker(&self) -> Option<&'static str> {
+        self.drawing_pdf
+            .pending()
+            .then_some("Wait for the current PDF export to finish or cancel")
+    }
     pub fn open_drawing_pdf(&mut self, s: &Session, selected: PageRef) -> Result<(), String> {
-        if self.drawing_pdf.pending() {
-            return Err("Wait for the current PDF export to finish or cancel".into());
+        if let Some(reason) = self.drawing_pdf_open_blocker() {
+            return Err(reason.into());
         }
         let book = drawings::read(s.document(), selected.book).map_err(|e| e.to_string())?;
         if !book.pages.iter().any(|p| p.id == selected.page) {

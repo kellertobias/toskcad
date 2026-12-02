@@ -216,7 +216,7 @@ impl DrawingTool {
 #[derive(Default)]
 pub struct DrawingEditor {
     sidebar: sidebar::State,
-    pdf_requested: bool,
+    pdf_requested: Option<multicad_core::exchange::PageRef>,
     book: Option<EntityId>,
     selected: Option<EntityId>,
     draft: Option<Page>,
@@ -557,11 +557,20 @@ impl DrawingEditor {
         )
     }
     pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session) {
+        let pdf = self.pdf_entry(session);
+        self.show_with_pdf_entry(ui, session, &pdf);
+    }
+    pub(crate) fn show_with_pdf_entry(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &mut Session,
+        pdf: &Result<multicad_core::exchange::PageRef, String>,
+    ) {
         self.sync(session).ok();
         if self.dirty() {
             self.notice = None;
         }
-        if let Some(action) = self.sidebar(ui, session) {
+        if let Some(action) = self.sidebar(ui, session, pdf) {
             let result = match action {
                 sidebar::Action::Select { book, page } => self.select_sheet(session, book, page),
                 sidebar::Action::New => self.invoke(session, DrawingTool::NewDocument, Channel::Ui),
@@ -739,20 +748,23 @@ impl DrawingEditor {
             egui::Rect::from_center_size(rect.center(), egui::vec2(rect.width().min(420.), 150.));
         ui.scope_builder(egui::UiBuilder::new().max_rect(block), |ui| {
             ui.vertical_centered(|ui| {
-                ui.heading(heading);
+                ui.heading(crate::localization::text(heading));
                 ui.add_space(4.);
-                ui.label(text);
+                ui.label(crate::localization::text(text));
                 ui.add_space(14.);
-                let button =
-                    egui::Button::new(egui::RichText::new(tool.label()).size(17.).strong())
-                        .fill(egui::Color32::from_rgb(30, 110, 180))
-                        .min_size(egui::vec2(220., 46.));
+                let button = egui::Button::new(
+                    egui::RichText::new(crate::localization::text(tool.label()))
+                        .size(17.)
+                        .strong(),
+                )
+                .fill(egui::Color32::from_rgb(30, 110, 180))
+                .min_size(egui::vec2(220., 46.));
                 if ui
                     .add_enabled(self.navigation_ready(), button)
-                    .on_hover_text(match tool {
+                    .on_hover_text(crate::localization::text(match tool {
                         DrawingTool::NewDocument => "Create a drawing with its first sheet",
                         _ => "Add a sheet to this drawing",
-                    })
+                    }))
                     .clicked()
                 {
                     chosen = Some(tool);

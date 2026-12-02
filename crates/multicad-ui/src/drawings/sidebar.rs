@@ -92,10 +92,72 @@ impl DrawingEditor {
     pub fn pdf_source_ready(&self) -> bool {
         self.navigation_ready() && self.selected_page().is_some()
     }
+    /// Resolve the same saved sheet that `sync` will display without changing the selection.
+    pub(crate) fn pdf_entry(
+        &self,
+        session: &Session,
+    ) -> Result<multicad_core::exchange::PageRef, String> {
+        use multicad_core::exchange::PageRef;
+
+        let document = session.document();
+        let saved_book = self.book.filter(|id| document.get(*id).is_some());
+        if self.dirty() && self.book.is_some() && saved_book.is_none() {
+            return Err(
+                "The drawing source was removed. Discard the retained page draft to continue"
+                    .into(),
+            );
+        }
+        let book = saved_book
+            .or_else(|| drawings::books(document).next())
+            .ok_or("Create a drawing before exporting PDF.")?;
+        let selection = saved_book.and(self.selected);
+        fn resolve(
+            book: EntityId,
+            selection: Option<EntityId>,
+            dirty: bool,
+            mut pages: impl Iterator<Item = EntityId>,
+        ) -> Result<PageRef, String> {
+            const STALE_SHEET: &str = "The selected drawing sheet was removed. Discard the retained page draft to continue.";
+            let first = pages.next().ok_or(if dirty && selection.is_some() {
+                STALE_SHEET
+            } else {
+                "Add a sheet before exporting PDF."
+            })?;
+            let page = match selection {
+                Some(selected) if first == selected || pages.any(|page| page == selected) => {
+                    selected
+                }
+                Some(_) if dirty => {
+                    return Err(STALE_SHEET.into());
+                }
+                _ => first,
+            };
+            Ok(PageRef { book, page })
+        }
+        if let Some((stamp, entries)) = &self.sidebar.catalog
+            && session.validate_stamp(stamp).is_ok()
+            && let Some(entry) = entries.iter().find(|entry| entry.id == book)
+        {
+            if let Some(error) = &entry.error {
+                return Err(error.clone());
+            }
+            return resolve(
+                book,
+                selection,
+                self.dirty(),
+                entry.pages.iter().map(|page| page.id),
+            );
+        }
+        let source = drawings::read(document, book).map_err(|error| error.to_string())?;
+        resolve(
+            book,
+            selection,
+            self.dirty(),
+            source.pages.iter().map(|page| page.id),
+        )
+    }
     pub fn take_pdf_request(&mut self) -> Option<multicad_core::exchange::PageRef> {
-        std::mem::take(&mut self.pdf_requested)
-            .then(|| self.selected_page())
-            .flatten()
+        self.pdf_requested.take()
     }
     pub(super) fn select_sheet(
         &mut self,
@@ -131,7 +193,12 @@ impl DrawingEditor {
         self.sync(session)?;
         Ok(())
     }
-    pub(super) fn sidebar(&mut self, ui: &mut egui::Ui, session: &Session) -> Option<Action> {
+    pub(super) fn sidebar(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        pdf: &Result<multicad_core::exchange::PageRef, String>,
+    ) -> Option<Action> {
         if self
             .sidebar
             .catalog
@@ -170,8 +237,7 @@ impl DrawingEditor {
         }
         let mut action = None;
         let ready = self.navigation_ready();
-        let has_selection = self.selected_page().is_some();
-        let mut pdf_requested = false;
+        let mut pdf_requested = None;
         let books = &self.sidebar.catalog.as_ref().expect("current catalog").1;
         let document = session.document();
         egui::Panel::left("drawing-sidebar")
@@ -183,10 +249,18 @@ impl DrawingEditor {
                 ui.strong(crate::localization::text("Drawings"));
                 ui.small(crate::localization::localized_format!("{} drawings · {} sheets", "{} Zeichnungen · {} Blätter", books.len(), books.iter().map(|b| b.pages.len()).sum::<usize>()));
                 ui.add_space(6.);
-                if ui.add_enabled_ui(has_selection, |ui| crate::icons::labeled_button_sized(
+                let pdf_button = ui.add_enabled_ui(pdf.is_ok(), |ui| crate::icons::labeled_button_sized(
                     ui, Icon::Export, crate::localization::text("Export as PDF"), egui::vec2(ui.available_width(), 34.)
-                )).inner.on_disabled_hover_text(crate::localization::text("Add or select a drawing sheet first")).clicked() {
-                    pdf_requested = true;
+                )).inner;
+                match pdf {
+                    Ok(page) if pdf_button.clicked() => pdf_requested = Some(page.clone()),
+                    Err(reason) => {
+                        let reason = crate::localization::feedback(reason);
+                        ui.ctx().accesskit_node_builder(pdf_button.id, |node| node.set_description(reason.clone()));
+                        pdf_button.on_disabled_hover_text(&reason);
+                        ui.label(reason);
+                    }
+                    Ok(_) => {}
                 }
                 // With no drawing yet, the sheet area's New drawing is the one entry.
                 if !books.is_empty() && ui.add_enabled_ui(ready, |ui| crate::icons::labeled_button_sized(
@@ -197,7 +271,7 @@ impl DrawingEditor {
                 ui.separator();
                 if !ready { ui.small(crate::localization::text("Apply/discard edits or finish/cancel the active placement before switching sheets.")); }
                 egui::ScrollArea::vertical().id_salt("drawing-sheet-list").auto_shrink([false, false]).show(ui, |ui| {
-                    if books.is_empty() { ui.label(crate::localization::text("No drawings yet.")); ui.small(crate::localization::text("Create a drawing to add its first sheet.")); }
+                    if books.is_empty() { ui.label(crate::localization::text("No drawings yet.")); }
                     for book in books {
                         let current_book = self.book == Some(book.id);
                         if row(ui, 0, Icon::Page, current_book && self.selected.is_none(), ready || current_book, &book.name).clicked() && book.error.is_none() {
@@ -241,7 +315,9 @@ impl DrawingEditor {
                     }
                 });
             });
-        self.pdf_requested |= pdf_requested;
+        if pdf_requested.is_some() {
+            self.pdf_requested = pdf_requested;
+        }
         action
     }
 }

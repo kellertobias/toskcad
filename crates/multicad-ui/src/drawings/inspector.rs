@@ -9,11 +9,9 @@ impl DrawingEditor {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         controls::inspector_layout(ui);
         ui.heading(crate::localization::text("Drawing Inspector"));
-        ui.label(
-            self.book
-                .and_then(|id| session.document().get(id))
-                .map_or("No drawing", |entity| entity.name.as_str()),
-        );
+        if let Some(book) = self.book.and_then(|id| session.document().get(id)) {
+            ui.label(&book.name);
+        }
         // Async errors and progress must not move fields or change their IDs
         // while the user types. Reserve two compact lines and scroll longer diagnostics.
         let (status_rect, _) =
@@ -79,9 +77,6 @@ impl DrawingEditor {
             });
         }
         let Some(page) = &mut self.draft else {
-            ui.label(crate::localization::text(
-                "Select a page or add a new page.",
-            ));
             self.fixture_inspector(ui, session);
             return;
         };

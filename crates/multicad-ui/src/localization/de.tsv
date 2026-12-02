@@ -4446,3 +4446,13 @@ Select a saved output from the Exports list to see its preview and settings.	Ein
 No saved outputs yet	Noch keine Ausgaben gespeichert
 Set up a reusable export with the formats and objects you want to include.	Einen wiederverwendbaren Export mit den gewünschten Formaten und Objekten einrichten.
 Create your first export	Ersten Export erstellen
+Create a drawing before exporting PDF.	Für den PDF-Export zuerst eine Zeichnung erstellen.
+Add a sheet before exporting PDF.	Für den PDF-Export zuerst ein Blatt hinzufügen.
+The selected drawing sheet changed. Open PDF export again.	Das ausgewählte Zeichnungsblatt hat sich geändert. PDF-Export erneut öffnen.
+The selected drawing sheet was removed. Discard the retained page draft to continue.	Das ausgewählte Zeichnungsblatt wurde entfernt. Den beibehaltenen Blattentwurf verwerfen, um fortzufahren.
+No drawing pages	Keine Zeichnungsblätter
+This drawing has no pages	Diese Zeichnung hat keine Blätter
+Add a page, then add a model view.	Ein Blatt hinzufügen und danach eine Modellansicht einfügen.
+Start a drawing, then add a front view of your model with Add view.	Eine Zeichnung erstellen und mit „Ansicht hinzufügen“ eine Vorderansicht des Modells einfügen.
+Create a drawing with its first sheet	Eine Zeichnung mit dem ersten Blatt erstellen
+Add a sheet to this drawing	Ein Blatt zu dieser Zeichnung hinzufügen
