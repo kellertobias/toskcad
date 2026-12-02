@@ -405,6 +405,19 @@ fn parts_are_chosen_in_print_without_a_model_selection_and_changes_invalidate_th
 }
 
 #[test]
+fn clearing_the_last_part_cancels_the_preview_without_scheduling_an_empty_job() {
+    let (session, mut workspace, state, _) = fixture();
+    workspace.request_preview(&session, Channel::Ui).unwrap();
+    let id = state.borrow().previews[0].0;
+    workspace.choose(vec![]);
+    workspace.refresh(&session, 2., true, false);
+    assert_eq!(state.borrow().cancelled, [id]);
+    assert!(workspace.scheduled.is_none());
+    assert_eq!(state.borrow().previews.len(), 1);
+    assert!(!workspace.enabled(PrintTool::Write, &session));
+}
+
+#[test]
 fn compact_print_wraps_long_receipts_and_scrolls_to_source_settings() {
     let (mut s, mut w, state, _) = fixture();
     for i in 0..28 {

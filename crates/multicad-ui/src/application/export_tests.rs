@@ -172,6 +172,197 @@ fn ready(app: &mut Application) {
     let p = app.current_mut();
     p.exchange.poll(&p.session);
 }
+
+#[test]
+fn export_recipe_forms_keep_step_and_saved_drawing_options_at_both_widths() {
+    use super::ui_harness::Harness;
+    use multicad_core::project_file;
+
+    let bytes = include_bytes!("../../../../examples/front-panel.tcd");
+    let fixture = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    for size in [egui::vec2(1360., 860.), egui::vec2(1024., 600.)] {
+        let mut h = Harness::with_size(fixture.document.clone(), size);
+        h.app.current_mut().resources = fixture.resources.clone();
+        h.app
+            .invoke(Command::Mode(Mode::Export), &[], Channel::Ui)
+            .unwrap();
+        h.click_label("Add export");
+        let source = h.app.current().session.document().clone();
+        let save = recipe_control(&mut h, "Save set", false).1;
+        let discard = recipe_control(&mut h, "Discard edits", false).1;
+        let name = recipe_control(&mut h, "Recipe name", true).1;
+        for label in ["Output format", "Units", "Part-file layout"] {
+            let (_, rect, value) = recipe_control(&mut h, label, true);
+            assert_eq!(rect.x_range(), name.x_range());
+            assert_eq!(
+                value.as_deref(),
+                Some(match label {
+                    "Output format" => "STEP",
+                    "Units" => "Millimeter",
+                    _ => "Separate part files",
+                })
+            );
+        }
+        let layout = recipe_control(&mut h, "Part-file layout", true).1;
+        h.click_at(layout.center());
+        h.click_label("Preserve assembly");
+        assert_eq!(recipe_control(&mut h, "Save set", false).1, save);
+        assert_eq!(recipe_control(&mut h, "Discard edits", false).1, discard);
+        h.click_at(save.center());
+        let document = h.app.current().session.document();
+        let new = sets(document).find(|id| source.get(*id).is_none()).unwrap();
+        let step = read(document, new).unwrap();
+        assert!(matches!(
+            step.recipes.as_slice(),
+            [Recipe {
+                output: RecipeOutput::Step {
+                    hierarchy: HierarchyMode::PreserveAssembly,
+                    ..
+                },
+                ..
+            }]
+        ));
+        assert!(source.entities().all(|e| document.get(e.id) == Some(e)));
+
+        let drawing_set = sets(document)
+            .find(|id| document.get(*id).unwrap().name == "Front panel drawings")
+            .unwrap();
+        let mut expected = read(document, drawing_set).unwrap();
+        assert_eq!(expected.recipes.len(), 2);
+        let titles: Vec<_> = expected
+            .recipes
+            .iter()
+            .map(crate::exchange::recipe_title)
+            .collect();
+        h.click_label("Front panel drawings");
+        for title in &titles {
+            recipe_control(&mut h, title, false);
+        }
+        let out = h.render(vec![]);
+        for title in &titles {
+            assert!(out.shapes.iter().any(|clip| matches!(&clip.shape, egui::Shape::Text(text) if text.galley.text() == title && !text.galley.elided && clip.clip_rect.expand(1.).contains_rect(text.visual_bounding_rect()))), "visible {title} at {size:?}");
+        }
+        out.drop_without_applying_deltas();
+        let dxf = expected
+            .recipes
+            .iter()
+            .position(|recipe| matches!(recipe.output, RecipeOutput::DrawingDxf { .. }))
+            .unwrap();
+        let dxf_title = &titles[dxf];
+        let (_, dxf_header, _) = recipe_control(&mut h, dxf_title, false);
+        h.click_at(dxf_header.center());
+        recipe_control(&mut h, "Recipe name", true);
+        h.type_into_field("Recipe name", "Workshop sheets");
+        let (_, _, format) = recipe_control(&mut h, "Output format", true);
+        assert_eq!(format.as_deref(), Some("Drawing DXF"));
+        let (_, _, units) = recipe_control(&mut h, "Units", true);
+        assert_eq!(units.as_deref(), Some("Millimeter"));
+        assert!(!h.texts().iter().any(|text| text == "Cut layer"));
+        let save = recipe_control(&mut h, "Save set", false).1;
+        let revision = h.revision();
+        h.click_at(save.center());
+        assert_eq!(h.revision(), revision + 1);
+        expected.recipes[dxf].name = "Workshop sheets".into();
+        assert_eq!(
+            read(h.app.current().session.document(), drawing_set).unwrap(),
+            expected
+        );
+
+        let title = crate::exchange::recipe_title(&expected.recipes[dxf]);
+        let remove = format!("Remove recipe · {title}");
+        let (_, rect, _) = recipe_control(&mut h, &remove, false);
+        h.click_at(rect.center());
+        assert!(h.app.current().exchange.dirty());
+        let discard = recipe_control(&mut h, "Discard edits", false).1;
+        h.click_at(discard.center());
+        assert_eq!(h.revision(), revision + 1);
+        assert_eq!(
+            read(h.app.current().session.document(), drawing_set).unwrap(),
+            expected
+        );
+        let (_, add, _) = recipe_control(&mut h, "Add recipe", false);
+        h.click_at(add.center());
+        for _ in 0..15 {
+            h.frame(vec![]);
+        }
+        let out = h.render(vec![]);
+        assert!(out.shapes.iter().any(|clip| matches!(&clip.shape, egui::Shape::Text(text) if text.galley.text() == "STEP (.step)" && !text.galley.elided && clip.clip_rect.expand(1.).contains_rect(text.visual_bounding_rect()))), "the added recipe is visible without more scrolling at {size:?}: {:?}", out.shapes.iter().filter_map(|clip| match &clip.shape { egui::Shape::Text(text) => Some((text.galley.text(), text.visual_bounding_rect(), clip.clip_rect)), _=>None }).filter(|(text,_,_)| text.contains("STEP") || text.contains("recipe")).collect::<Vec<_>>());
+        out.drop_without_applying_deltas();
+        let (_, discard, _) = recipe_control(&mut h, "Discard edits", false);
+        h.click_at(discard.center());
+        assert_eq!(
+            read(h.app.current().session.document(), drawing_set).unwrap(),
+            expected
+        );
+    }
+}
+
+fn recipe_control(
+    h: &mut super::ui_harness::Harness,
+    name: &str,
+    field: bool,
+) -> (egui::accesskit::NodeId, egui::Rect, Option<String>) {
+    use egui::accesskit::Role;
+    for _ in 0..14 {
+        let out = h.render(vec![]);
+        let inspector = egui::PanelState::load(&h.ctx, egui::Id::new("export-set-inspector"))
+            .unwrap()
+            .outer_rect;
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        let label = nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::Label && n.value() == Some(name))
+            .map(|(id, _)| id);
+        let widget = nodes.iter().find_map(|(id, n)| {
+            let b = n.bounds()?;
+            let rect = egui::Rect::from_min_max(
+                egui::pos2(b.x0 as f32, b.y0 as f32),
+                egui::pos2(b.x1 as f32, b.y1 as f32),
+            );
+            (rect.center().x > inspector.left()
+                && if field {
+                    label.is_some_and(|id| n.labelled_by().contains(id))
+                } else {
+                    n.label() == Some(name)
+                })
+            .then(|| (*id, rect, n.value().map(str::to_owned)))
+        });
+        out.drop_without_applying_deltas();
+        let mut body = inspector.shrink(2.);
+        if h.app.current().exchange.dirty() && !matches!(name, "Save set" | "Discard edits") {
+            body.max.y -= 90.;
+        }
+        if let Some(widget) = widget.as_ref()
+            && body.contains_rect(widget.1)
+        {
+            return widget.clone();
+        }
+        let amount = if widget.is_some_and(|(_, rect, _)| rect.top() < body.top()) {
+            140.
+        } else {
+            -140.
+        };
+        h.frame(vec![
+            egui::Event::PointerMoved(body.center()),
+            egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0., amount),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+        for _ in 0..5 {
+            h.frame(vec![]);
+        }
+    }
+    panic!("{name} never became reachable in the export inspector")
+}
 #[test]
 fn front_panel_drawings_check_outputs_and_require_the_same_folder_for_both_run_actions() {
     use crate::file_picker::{self, FilePicker};

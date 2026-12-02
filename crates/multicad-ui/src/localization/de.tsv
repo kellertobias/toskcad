@@ -4348,3 +4348,29 @@ This field supports up to 4096 bytes	Dieses Feld unterstützt bis zu 4096 Byte.
 Enter a nonnegative printable margin	Einen nicht negativen Druckrand eingeben.
 The source changed. Discard this stale page draft before editing again.	Die Quelle hat sich geändert. Den veralteten Blattentwurf vor dem Weiterbearbeiten verwerfen.
 Unapplied page edits. Apply is one undoable edit.	Übernehmen speichert das Blatt. Rückgängig in einem Schritt.
+Recipe name	Rezeptname
+Output format	Ausgabeformat
+Units	Einheiten
+Part-file layout	Dateiaufteilung
+Separate part files	Separate Bauteildateien
+Preserve assembly	Baugruppe beibehalten
+Planar DXF	Ebenen-DXF
+Drawing DXF	Zeichnungs-DXF
+Multi-page PDF	Mehrseitiges PDF
+Drawing DXF uses fixed layers such as VIEW_VISIBLE and DIMENSIONS.	Zeichnungs-DXF verwendet feste Ebenen wie VIEW_VISIBLE und DIMENSIONS.
+Chord deviation	Sehnenabweichung
+Angular deviation	Winkelabweichung
+Outer cut layer	Ebene für äußere Schnittkonturen
+Circular-hole center layer	Ebene für Bohrungsmittelpunkte
+Annotation layer	Beschriftungsebene
+Mesh settings	Netzeinstellungen
+Chord tolerance	Sehnentoleranz
+No printable Parts are available in this project.	In diesem Projekt sind keine druckbaren Bauteile verfügbar.
+Choose Parts to include in the package.	Bauteile für das Paket auswählen.
+Go to Model	Zum Modell wechseln
+Print tag	Druck-Tag
+placed copy	platzierte Kopie
+placed Assembly	platzierte Baugruppe
+Resolving print package…	Druckpaket wird geprüft…
+Writing print package…	Druckpaket wird geschrieben…
+Previous preview · display only. The source or settings changed.	Frühere Vorschau. Die Quelle oder Einstellungen haben sich geändert.

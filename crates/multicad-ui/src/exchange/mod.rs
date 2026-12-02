@@ -919,6 +919,7 @@ impl ExportWorkspace {
                             ui.separator();
                         }
                         if let Some(draft) = &mut self.draft {
+                            crate::controls::inspector_form_layout(ui);
                             load_planar = draft.show(
                                 ui,
                                 s,
@@ -1390,7 +1391,7 @@ fn source_name(s: &Session, document: EntityId) -> String {
 pub(super) fn recipe_title(recipe: &Recipe) -> String {
     let format = format!(
         "{} (.{})",
-        recipe.output.format_label(),
+        crate::localization::text(recipe.output.format_label()),
         recipe.output.extension()
     );
     if recipe.output.is_generated_name(&recipe.name) {

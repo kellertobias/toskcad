@@ -338,15 +338,35 @@ pub(crate) fn inspector_collapsing<R>(
     title: &str,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::collapsing_header::CollapsingResponse<R> {
+    inspector_disclosure(ui, id, title, false, egui::TextWrapMode::Truncate, body)
+}
+
+pub(crate) fn inspector_collapsing_open<R>(
+    ui: &mut egui::Ui,
+    id: impl egui::AsIdSalt,
+    title: &str,
+    default_open: bool,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::collapsing_header::CollapsingResponse<R> {
+    inspector_disclosure(ui, id, title, default_open, egui::TextWrapMode::Wrap, body)
+}
+
+fn inspector_disclosure<R>(
+    ui: &mut egui::Ui,
+    id: impl egui::AsIdSalt,
+    title: &str,
+    default_open: bool,
+    wrap: egui::TextWrapMode,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::collapsing_header::CollapsingResponse<R> {
     let width =
         (ui.available_width() - ui.spacing().indent - 2. * ui.spacing().button_padding.x).max(0.);
-    let text = egui::WidgetText::from(title).into_galley(
-        ui,
-        Some(egui::TextWrapMode::Truncate),
-        width,
-        egui::TextStyle::Button,
-    );
-    let mut response = egui::CollapsingHeader::new(text).id_salt(id).show(ui, body);
+    let text =
+        egui::WidgetText::from(title).into_galley(ui, Some(wrap), width, egui::TextStyle::Button);
+    let mut response = egui::CollapsingHeader::new(text)
+        .id_salt(id)
+        .default_open(default_open)
+        .show(ui, body);
     response.header_response = response.header_response.on_hover_text(title);
     response
 }

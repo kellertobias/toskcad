@@ -113,9 +113,14 @@ impl Application {
         let allow_io = self.export_io_allowed() && self.file_action.is_none();
         let p = self.current_mut();
         p.print.show(ui, &p.session, allow_io);
+        let open_model = p.print.take_model_request();
         if let Some((message, error)) = p.print.take_notice() {
             self.message = message;
             self.message_error = error;
+        }
+        if open_model {
+            self.execute(Command::Mode(Mode::Model), &[], Channel::Ui);
+            ui.ctx().request_repaint();
         }
         if self.current_mut().print.take_write_request()
             && let Err(error) = self.invoke(Command::Print(PrintTool::Write), &[], Channel::Ui)
@@ -256,6 +261,156 @@ mod tests {
         };
         jobs.lock().unwrap().replies.push_back(reply);
         app.poll_print(&egui::Context::default());
+    }
+
+    #[test]
+    fn quick_3mf_distinguishes_no_parts_from_no_selection_at_both_widths() {
+        use super::super::ui_harness::Harness;
+        for size in [egui::vec2(1360., 860.), egui::vec2(1024., 600.)] {
+            let mut empty = Harness::with_size(Document::new("Empty print fixture").unwrap(), size);
+            let empty_jobs = Arc::new(Mutex::new(Jobs::default()));
+            let shared = empty_jobs.clone();
+            empty
+                .app
+                .set_print_backends(Arc::new(move || Box::new(Backend(shared.clone()))))
+                .unwrap();
+            empty
+                .app
+                .invoke(Command::Mode(Mode::Export), &[], Channel::Ui)
+                .unwrap();
+            empty.click_label("Quick 3MF package");
+            for _ in 0..21 {
+                empty.frame(vec![]);
+            }
+            let texts = empty.texts();
+            assert!(
+                texts
+                    .iter()
+                    .any(|text| text == "No printable Parts are available in this project.")
+            );
+            assert!(texts.iter().any(|text| text == "Go to Model"));
+            for absent in ["All", "None", "0 of 0 chosen", "Model selection"] {
+                assert!(
+                    !texts.iter().any(|text| text == absent),
+                    "{absent} at {size:?}"
+                );
+            }
+            assert!(!empty.app.enabled(Command::Print(PrintTool::Write)));
+            assert!(empty_jobs.lock().unwrap().previews.is_empty());
+            empty.click_label("Go to Model");
+            assert_eq!(empty.app.mode, Mode::Model);
+            assert_eq!(empty.revision(), 0);
+
+            let (document, parts, _) =
+                crate::drawings::guided_tests::boxed_document(&[[70., 40., 20.]]);
+            let part = parts[0];
+            let label = format!("{} · Part", document.get(part).unwrap().name);
+            let mut h = Harness::with_size(document.clone(), size);
+            let jobs = Arc::new(Mutex::new(Jobs::default()));
+            let shared = jobs.clone();
+            h.app
+                .set_print_backends(Arc::new(move || Box::new(Backend(shared.clone()))))
+                .unwrap();
+            h.app
+                .invoke(Command::Mode(Mode::Export), &[], Channel::Ui)
+                .unwrap();
+            h.click_label("Quick 3MF package");
+            let texts = h.texts();
+            for visible in [
+                "Printable Parts",
+                "Choose Parts to include in the package.",
+                "0 of 1 chosen",
+                "Mesh settings",
+                "Chord tolerance",
+            ] {
+                assert!(
+                    texts.iter().any(|text| text == visible),
+                    "{visible} at {size:?}"
+                );
+            }
+            assert!(!texts.iter().any(|text| text == "Go to Model"));
+            let out = h.render(vec![]);
+            let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+            let tag = nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some("Tag"))
+                .unwrap()
+                .0;
+            let help = nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some("Mesh settings help"))
+                .unwrap()
+                .0;
+            let chord = nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == egui::accesskit::Role::Label && n.value() == Some("Chord tolerance")
+                })
+                .unwrap()
+                .0;
+            let slider = nodes
+                .iter()
+                .find(|(_, n)| n.labelled_by().contains(&chord))
+                .and_then(|(_, n)| n.bounds())
+                .unwrap();
+            let readout = |matches: &dyn Fn(&str) -> bool| {
+                out.shapes.iter().find_map(|paint| {
+                    let egui::Shape::Text(text) = &paint.shape else {
+                        return None;
+                    };
+                    let ink = text.visual_bounding_rect();
+                    (matches(text.galley.text()) && paint.clip_rect.expand(1.).contains_rect(ink))
+                        .then_some(ink)
+                })
+            };
+            let value = readout(&|text| text.parse::<f64>().ok() == Some(0.1))
+                .expect("visible chord value");
+            let unit = readout(&|text| text.trim() == "mm").expect("visible chord unit");
+            assert!(
+                unit.left() >= value.right() && (unit.center().y - value.center().y).abs() < 4.
+            );
+
+            out.drop_without_applying_deltas();
+            h.frame(vec![egui::Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Focus,
+                    target_node: tag,
+                    target_tree: egui::accesskit::TreeId::ROOT,
+                    data: None,
+                },
+            )]);
+            h.key(egui::Key::Tab);
+            let out = h.render(vec![]);
+            assert_eq!(
+                out.platform_output.accesskit_update.as_ref().unwrap().focus,
+                help
+            );
+            out.drop_without_applying_deltas();
+            assert!(
+                h.texts()
+                    .iter()
+                    .any(|text| text == "Tessellation chord deviation from the exact solid")
+            );
+            h.key(egui::Key::Escape);
+            h.click_at(egui::pos2(
+                (slider.x0 * 0.8 + slider.x1 * 0.2) as f32,
+                ((slider.y0 + slider.y1) * 0.5) as f32,
+            ));
+            let chord = h.app.current().print.request().quality.chord_deviation_mm;
+            assert!((0.01..=1.).contains(&chord) && chord != 0.1);
+            h.click_label(&label);
+            assert!(h.texts().iter().any(|text| text == "1 of 1 chosen"));
+            h.until("the selected Part preview request", |_| {
+                jobs.lock().unwrap().previews.last().is_some_and(|job| {
+                    job.2.source == PrintSource::Parts { parts: vec![part] }
+                        && job.2.quality.chord_deviation_mm == chord
+                })
+            });
+            answer_preview(&mut h.app, &jobs, None);
+            assert!(h.app.current().print.current(&h.app.current().session));
+            assert!(h.app.enabled(Command::Print(PrintTool::Write)));
+            assert_eq!(h.app.current().session.document(), &document);
+        }
     }
     #[test]
     fn print_commands_open_the_print_tab_and_write_through_the_native_save_dialog() {

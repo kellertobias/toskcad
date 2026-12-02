@@ -1,4 +1,4 @@
-use crate::egui;
+use crate::{controls, egui, localization::text, numeric_field::NumericField};
 use multicad_core::{
     commands::Session,
     document::{EntityData, EntityId, Link},
@@ -330,8 +330,21 @@ impl Draft {
                 );
             }
         });
-        ui.separator();
-        ui.strong(crate::localization::text("Output recipes"));
+        controls::form_section(ui, "Output recipes", None);
+        let added = if ui
+            .add_enabled(
+                self.source.recipes.len() < 16,
+                egui::Button::new(text("Add recipe")),
+            )
+            .clicked()
+        {
+            let recipe = Recipe::step("STEP");
+            let id = recipe.id;
+            self.source.recipes.push(recipe);
+            Some(id)
+        } else {
+            None
+        };
         if self
             .source
             .recipes
@@ -348,31 +361,68 @@ impl Draft {
         let bindings = &mut self.source.planar_faces;
         let geometry = &mut self.geometry;
         let mut remove = None;
+        let headings: Vec<_> = self
+            .source
+            .recipes
+            .iter()
+            .map(|recipe| {
+                if recipe.name.trim().is_empty() {
+                    text(recipe.output.format_label()).into()
+                } else {
+                    super::recipe_title(recipe)
+                }
+            })
+            .collect();
+        let single = headings.len() == 1;
         for (index, recipe) in self.source.recipes.iter_mut().enumerate() {
+            let heading = &headings[index];
+            let title = if headings.iter().filter(|other| *other == heading).count() > 1 {
+                format!("{} · {heading}", index + 1)
+            } else {
+                heading.clone()
+            };
             ui.push_id(recipe.id, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut recipe.name).desired_width(150.));
-                    if ui
-                        .small_button(crate::localization::text("Remove recipe"))
-                        .on_hover_text(crate::localization::text(
-                            "Remove this recipe from the saved set",
-                        ))
-                        .clicked()
-                    {
+                let id = recipe.id;
+                let mut edit = |ui: &mut egui::Ui| {
+                    recipe_text(ui, "Recipe name", &mut recipe.name);
+                    let remove_text = crate::localization::localized_format!(
+                        "Remove recipe · {title}",
+                        "Rezept entfernen · {title}"
+                    );
+                    if ui.small_button(remove_text).clicked() {
                         remove = Some(index);
                     }
-                });
-                output_controls(ui, &mut recipe.name, &mut recipe.output);
-                if matches!(recipe.output, RecipeOutput::PlanarDxf { .. }) {
-                    planar_controls(ui, recipe.id, bindings, geometry, fresh_planar);
+                    output_controls(ui, &mut recipe.name, &mut recipe.output);
+                    if matches!(recipe.output, RecipeOutput::PlanarDxf { .. }) {
+                        planar_controls(ui, id, bindings, geometry, fresh_planar);
+                    }
+                };
+                if single {
+                    let header = ui.strong(&title);
+                    if added == Some(id) {
+                        header.scroll_to_me_animation(
+                            Some(egui::Align::Center),
+                            egui::style::ScrollAnimation::none(),
+                        );
+                    }
+                    edit(ui);
+                } else {
+                    let added = added == Some(id);
+                    let disclosure =
+                        controls::inspector_collapsing_open(ui, "recipe", &title, added, edit);
+                    if added {
+                        disclosure.header_response.scroll_to_me_animation(
+                            Some(egui::Align::Center),
+                            egui::style::ScrollAnimation::none(),
+                        );
+                    }
                 }
-                ui.separator();
             });
         }
         if let Some(i) = remove {
             self.source.recipes.remove(i);
         }
-        if ui.add_enabled(self.source.recipes.len()<16,egui::Button::new(crate::localization::text("Add recipe"))).on_hover_text(crate::localization::text("Add a recipe with a stable identity; unsupported providers remain explicit in Preview")).clicked(){self.source.recipes.push(Recipe::step("STEP"));}
+        ui.separator();
         ui.collapsing("File naming and revision", |ui| {
             ui.label(crate::localization::text("Filename template"));
             ui.add(
@@ -425,11 +475,22 @@ impl Draft {
         request_planar
     }
 }
-fn number(ui: &mut egui::Ui, label: &str, v: &mut f64, suffix: &str) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(label);
-        ui.add(egui::DragValue::new(v).speed(0.1).suffix(suffix));
-    });
+fn recipe_text(ui: &mut egui::Ui, label: &str, value: &mut String) {
+    let id = ui.make_persistent_id(label);
+    let caption = ui.label(text(label));
+    ui.add(
+        egui::TextEdit::singleline(value)
+            .id(id)
+            .desired_width(controls::inspector_width(ui))
+            .min_size(egui::vec2(0., ui.spacing().interact_size.y)),
+    )
+    .labelled_by(caption.id);
+}
+
+fn number(ui: &mut egui::Ui, label: &str, v: &mut f64, unit: &str) {
+    NumericField::new(text(label), unit)
+        .id(ui.make_persistent_id(label))
+        .value(ui, v, f64::MIN..=f64::MAX);
 }
 fn planar_controls(
     ui: &mut egui::Ui,
@@ -553,6 +614,17 @@ fn planar_controls(
     }
 }
 fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutput) {
+    let formats = [
+        "STEP",
+        "OBJ",
+        "STL",
+        "3MF",
+        "GLB",
+        "Planar DXF",
+        "Drawing DXF",
+        "Multi-page PDF",
+        "Schedule CSV",
+    ];
     let mut kind = match output {
         RecipeOutput::Step { .. } => 0,
         RecipeOutput::Mesh { format, .. } => match format {
@@ -567,38 +639,16 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
         RecipeOutput::ScheduleCsv { .. } => 8,
     };
     let old = kind;
-    egui::ComboBox::from_id_salt("recipe-format")
-        .selected_text(
-            [
-                "STEP",
-                "OBJ",
-                "STL",
-                "3MF",
-                "GLB",
-                "Planar DXF",
-                "Drawing DXF",
-                "Multi-page PDF",
-                "Schedule CSV",
-            ][kind],
-        )
+    let caption = ui.label(text("Output format"));
+    controls::inspector_combo(ui, "recipe-format")
+        .selected_text(text(formats[kind]))
         .show_ui(ui, |ui| {
-            for (i, label) in [
-                "STEP",
-                "OBJ",
-                "STL",
-                "3MF",
-                "GLB",
-                "Planar DXF",
-                "Drawing DXF",
-                "Multi-page PDF",
-                "Schedule CSV",
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                ui.selectable_value(&mut kind, i, label);
+            for (i, label) in formats.into_iter().enumerate() {
+                ui.selectable_value(&mut kind, i, text(label));
             }
-        });
+        })
+        .response
+        .labelled_by(caption.id);
     if kind != old {
         let previous = output.clone();
         *output = match kind {
@@ -648,8 +698,11 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
         ui.small(crate::localization::text("GLB is a meter-scale scene with names, assembly groups, shared instance meshes and part colors; choose meters."));
     }
     if kind == 6 {
-        ui.small(crate::localization::text("Drawing DXF writes fixed role layers (VIEW_VISIBLE, DIMENSIONS, …); the layer names below apply to planar DXF only."));
+        ui.small(text(
+            "Drawing DXF uses fixed layers such as VIEW_VISIBLE and DIMENSIONS.",
+        ));
     }
+    let step = matches!(output, RecipeOutput::Step { .. });
     match output {
         RecipeOutput::Step {
             units,
@@ -664,33 +717,36 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
             aids,
             ..
         } => {
-            units_control(ui, units);
-            egui::ComboBox::from_id_salt("export-hierarchy")
-                .selected_text(match hierarchy {
+            units_control(ui, units, step);
+            let caption = ui.label(text("Part-file layout"));
+            controls::inspector_combo(ui, "export-hierarchy")
+                .selected_text(text(match hierarchy {
                     HierarchyMode::SeparateParts => "Separate part files",
                     HierarchyMode::PreserveAssembly => "Preserve assembly",
-                })
+                }))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         hierarchy,
                         HierarchyMode::SeparateParts,
-                        "Separate part files",
+                        text("Separate part files"),
                     );
                     ui.selectable_value(
                         hierarchy,
                         HierarchyMode::PreserveAssembly,
-                        "Preserve assembly",
+                        text("Preserve assembly"),
                     );
-                });
+                })
+                .response
+                .labelled_by(caption.id);
             let mut product = *names == NameHandling::ProductNames;
             if ui.checkbox(&mut product,crate::localization::text("Write product-name attributes")).on_hover_text(crate::localization::text("File naming is always separate. STEP product-name attributes are not yet supported")).changed(){*names=if product{NameHandling::ProductNames}else{NameHandling::FileNamesOnly};}
             aids_control(ui, aids);
         }
         RecipeOutput::PlanarDxf { units, aids, .. } => {
-            units_control(ui, units);
+            units_control(ui, units, false);
             aids_control(ui, aids);
         }
-        RecipeOutput::DrawingDxf { units, .. } => units_control(ui, units),
+        RecipeOutput::DrawingDxf { units, .. } => units_control(ui, units, false),
         RecipeOutput::Pdf => {}
         RecipeOutput::ScheduleCsv { schedule } => {
             crate::schedules::spec_controls(ui, "recipe-schedule", schedule);
@@ -698,55 +754,28 @@ fn output_controls(ui: &mut egui::Ui, name: &mut String, output: &mut RecipeOutp
         }
     }
     if let RecipeOutput::Mesh { quality, .. } = output {
-        number(
-            ui,
-            "Chord deviation",
-            &mut quality.chord_deviation_mm,
-            " mm",
-        );
+        number(ui, "Chord deviation", &mut quality.chord_deviation_mm, "mm");
         number(
             ui,
             "Angular deviation",
             &mut quality.angular_deviation_deg,
-            "°",
+            "deg",
         );
     }
-    let planar = matches!(output, RecipeOutput::PlanarDxf { .. });
-    if let RecipeOutput::PlanarDxf { layers, .. } | RecipeOutput::DrawingDxf { layers, .. } = output
-    {
+    if let RecipeOutput::PlanarDxf { layers, .. } = output {
         for (label, value) in [
-            (
-                if planar {
-                    "Outer cut layer"
-                } else {
-                    "Cut layer"
-                },
-                &mut layers.cut,
-            ),
-            ("Bend layer", &mut layers.bend),
-            (
-                if planar {
-                    "Circular-hole center layer"
-                } else {
-                    "Construction layer"
-                },
-                &mut layers.construction,
-            ),
+            ("Outer cut layer", &mut layers.cut),
+            ("Circular-hole center layer", &mut layers.construction),
             ("Annotation layer", &mut layers.annotation),
         ] {
-            if planar && label == "Bend layer" {
-                continue;
-            }
-            ui.label(label);
-            ui.text_edit_singleline(value);
+            recipe_text(ui, label, value);
         }
-        if planar {
-            ui.small(crate::localization::localized_format!("Internal cut loops use {}_INNER. No bend records or machining depths are inferred.", "Innere Schnittkonturen verwenden {}_INNER. Biegedaten und Bearbeitungstiefen werden daraus nicht abgeleitet.",layers.cut));
-        }
+        ui.small(crate::localization::localized_format!("Internal cut loops use {}_INNER. No bend records or machining depths are inferred.", "Innere Schnittkonturen verwenden {}_INNER. Biegedaten und Bearbeitungstiefen werden daraus nicht abgeleitet.", layers.cut));
     }
 }
-fn units_control(ui: &mut egui::Ui, units: &mut LengthUnit) {
-    egui::ComboBox::from_id_salt("export-units")
+fn units_control(ui: &mut egui::Ui, units: &mut LengthUnit, step: bool) {
+    let caption = ui.label(text("Units"));
+    let response = controls::inspector_combo(ui, "export-units")
         .selected_text(crate::localization::feedback(format!("{units:?}")))
         .show_ui(ui, |ui| {
             for u in [
@@ -759,9 +788,12 @@ fn units_control(ui: &mut egui::Ui, units: &mut LengthUnit) {
             }
         })
         .response
-        .on_hover_text(crate::localization::text(
+        .labelled_by(caption.id);
+    if step {
+        response.on_hover_text(crate::localization::text(
             "STEP currently supports millimeters; other units are explicitly rejected in Preview",
         ));
+    }
 }
 fn aids_control(ui: &mut egui::Ui, aids: &mut AidPolicy) {
     let mut exclude = *aids == AidPolicy::ExcludeRemovable;
