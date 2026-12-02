@@ -1069,7 +1069,7 @@ impl ModelTree {
                                     toggle = Some((row.id, !row.expanded));
                                 }
                             } else {
-                                ui.add_space(16.);
+                                ui.allocate_space(DISCLOSURE_SIZE);
                             }
                             let icon = ui.add_enabled_ui(options.enabled && row.available, |ui| {
                                 let link = if row.presentation.linked { "Library-linked " } else { "" };
@@ -1632,6 +1632,8 @@ impl DropPosition {
     }
 }
 
+const DISCLOSURE_SIZE: egui::Vec2 = egui::vec2(16., 24.);
+
 fn disclosure(ui: &mut egui::Ui, row: &TreeRow) -> egui::Response {
     let verb = if row.expanded { "Collapse" } else { "Expand" };
     let label = if row.presentation.part.is_some() {
@@ -1647,7 +1649,7 @@ pub(crate) fn disclosure_button(ui: &mut egui::Ui, expanded: bool, name: &str) -
     disclosure_chevron(ui, expanded, format!("{verb} {name}"))
 }
 fn disclosure_chevron(ui: &mut egui::Ui, expanded: bool, label: String) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(16., 24.), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(DISCLOSURE_SIZE, egui::Sense::click());
     let visuals = ui.style().interact(&response);
     if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(rect, 3., visuals.weak_bg_fill);

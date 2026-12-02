@@ -56,11 +56,16 @@ struct Harness {
     tree: ModelTree,
     session: Session,
     selected: BTreeSet<EntityId>,
+    width: f32,
     time: f64,
     last: TreeEvents,
 }
 impl Harness {
     fn new(session: Session) -> Self {
+        Self::with_width(session, 360.)
+    }
+
+    fn with_width(session: Session, width: f32) -> Self {
         let context = egui::Context::default();
         context.enable_accesskit();
         let mut harness = Self {
@@ -68,6 +73,7 @@ impl Harness {
             tree: ModelTree::default(),
             session,
             selected: BTreeSet::new(),
+            width,
             time: 0.,
             last: TreeEvents::default(),
         };
@@ -85,7 +91,7 @@ impl Harness {
                 time: Some(self.time),
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(360., 480.),
+                    egui::vec2(self.width, 480.),
                 )),
                 events,
                 ..Default::default()
@@ -315,4 +321,108 @@ fn single_click_selection_and_caret_expansion_still_work() {
     assert_eq!(h.tree.inline_renaming(), None);
     assert!(h.selected.contains(&body) && !h.selected.contains(&component));
     assert_eq!(h.session.revision(), 0);
+}
+
+#[test]
+fn feature_history_and_nested_tree_reserve_the_same_disclosure_column_as_leaves() {
+    use multicad_core::model;
+    let actor = Actor::local(Channel::Ui);
+    let mut seed = Session::new(Document::new("Workshop").unwrap()).unwrap();
+    let stock = model::PrimitiveRequest::new(
+        "Stock",
+        model::PrimitiveParameters::Box {
+            size: [model::length(30.), model::length(20.), model::length(10.)],
+            frame: Default::default(),
+        },
+    );
+    seed.commit(
+        model::prepare_primitive(&seed, 0, actor, &stock)
+            .unwrap()
+            .prepared,
+    )
+    .unwrap();
+    let placed = Entity::new(
+        "Placed copy",
+        EntityData::Instance {
+            component: stock.body,
+            placement: Placement {
+                translation_mm: [50., 0., 0.],
+                ..Default::default()
+            },
+            placement_source: None,
+        },
+    );
+    let cabinet = Entity::new(
+        "Cabinet",
+        EntityData::Assembly {
+            instances: vec![placed.id],
+        },
+    );
+    let nested = Entity::new("Nested", EntityData::Assembly { instances: vec![] });
+    let inner = Entity::new("Inner group", EntityData::Group {});
+    let document = seed
+        .document()
+        .edited(&[
+            Mutation::Insert(placed.clone()),
+            Mutation::Insert(cabinet.clone()),
+            Mutation::Insert(nested.clone()),
+            Mutation::Insert(inner.clone()),
+            Mutation::SetHierarchy(Hierarchy {
+                members: BTreeMap::from([
+                    (cabinet.id, vec![stock.body, placed.id, nested.id]),
+                    (nested.id, vec![inner.id]),
+                ]),
+                ..Default::default()
+            }),
+        ])
+        .unwrap();
+
+    for width in [360., 180.] {
+        let mut h = Harness::with_width(Session::new(document.clone()).unwrap(), width);
+        let stock_label = h.bounds("Stock").left();
+        let stock_icon = h.bounds("Select Part Stock").left();
+        let copy_icon = h.bounds("Select Placed part Placed copy");
+        assert_eq!(
+            h.bounds("Placed copy").left(),
+            stock_label,
+            "label at {width} pt"
+        );
+        assert_eq!(copy_icon.left(), stock_icon, "icon at {width} pt");
+        assert_eq!(h.bounds("Nested").left(), stock_label);
+        assert_eq!(h.bounds("Inner group").left(), stock_label + 10.);
+        assert!(h.bounds("Placed copy").right() <= width);
+        h.click(copy_icon.center());
+        assert_eq!(h.selected, BTreeSet::from([placed.id]));
+
+        let expand = h.bounds("Expand feature history for Stock");
+        assert!((expand.width() - DISCLOSURE_SIZE.x).abs() <= 1.);
+        h.click(expand.center());
+        let feature_label = format!("Created by {}", feature_operation(&document, stock.feature));
+        assert_eq!(h.bounds(&feature_label).left(), stock_label + 10.);
+        assert_eq!(h.bounds("Stock").left(), stock_label);
+        assert_eq!(h.bounds("Select Part Stock").left(), stock_icon);
+        let collapse = h.bounds("Collapse feature history for Stock");
+        assert_eq!(expand, collapse);
+        h.click(collapse.center());
+        assert!(
+            !h.tree
+                .rows(&h.session)
+                .unwrap()
+                .iter()
+                .any(|row| row.history_of == Some(stock.body))
+        );
+
+        let collapse_nested = h.bounds("Collapse Nested");
+        h.click(collapse_nested.center());
+        assert!(
+            !h.tree
+                .rows(&h.session)
+                .unwrap()
+                .iter()
+                .any(|row| row.id == inner.id)
+        );
+        assert_eq!(h.bounds("Nested").left(), stock_label);
+        assert_eq!(h.selected, BTreeSet::from([placed.id]));
+        assert_eq!(h.session.revision(), 0);
+    }
 }
