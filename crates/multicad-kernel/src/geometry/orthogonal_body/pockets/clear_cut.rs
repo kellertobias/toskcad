@@ -1,13 +1,10 @@
-//! Rectilinear cuts that stay clear of existing circular cuts.
+//! Rectilinear edits that stay clear of existing circular cuts.
 //!
-//! When every tool is separated from the closed bounds of each blind pocket
-//! and through bore by more than the linear tolerance, removing the tools and
-//! removing the round cuts commute exactly:
-//! `(stock - round) - tools = (stock - tools) - round`. The plain stock is cut
-//! by the exact grid Boolean and every round cut is identified again on the
-//! cut stock with its original source identity. The restored mouths, depths
-//! and ends must agree with the originals, so a tool that changes a mouth
-//! plane can never move a pocket.
+//! When the tools stay outside the closed bounds of each blind pocket and
+//! through bore, adding or removing their material commutes with removing the
+//! round cuts. The exact grid Boolean edits the plain stock. The round cuts
+//! are identified again on that result with their original source identities.
+//! Their mouths, depths and ends must agree with the originals.
 use super::*;
 
 fn separated(a: Box3, b: Bounds, tolerance: f64) -> bool {
@@ -154,12 +151,17 @@ impl Solid {
 
     /// `None` leaves bodies without round cuts, with slots or authored
     /// overrides, and tools that reach a round cut to the other providers.
-    pub(in crate::geometry) fn subtract_clear_of_round_cuts(
+    pub(in crate::geometry) fn orthogonal_boolean_clear_of_round_cuts(
         &self,
         tools: &[Self],
+        operation: BooleanOperation,
         policy: GeometryPolicy,
     ) -> Option<Result<Option<Self>, GeometryError>> {
         if tools.is_empty()
+            || !matches!(
+                operation,
+                BooleanOperation::Union | BooleanOperation::Subtract
+            )
             || self.has_authored_metadata_override()
             || policy != self.policy
             || policy.boolean_fuzzy_mm != 0.
@@ -182,8 +184,7 @@ impl Solid {
             }
         }
         Some((|| {
-            let Some(result) =
-                uncut.orthogonal_boolean_with_tools(tools, BooleanOperation::Subtract, policy)?
+            let Some(result) = uncut.orthogonal_boolean_with_tools(tools, operation, policy)?
             else {
                 return Ok(None);
             };
@@ -211,7 +212,7 @@ impl Solid {
                         .any(|(&actual, expected)| moved(actual, expected, tolerance))
                     {
                         return Err(unsupported(
-                            "Rectilinear cut changes the ends of an existing bore",
+                            "Rectilinear edit changes the ends of an existing bore",
                         ));
                     }
                     bores.push(restored);
@@ -223,7 +224,7 @@ impl Solid {
                         || (restored.depth_mm - length).abs() > tolerance
                     {
                         return Err(unsupported(
-                            "Rectilinear cut changes the mouth of an existing pocket",
+                            "Rectilinear edit changes the mouth of an existing pocket",
                         ));
                     }
                     pockets.push(restored);

@@ -1845,6 +1845,14 @@ impl Solid {
             return match self.orthogonal_boolean(other, operation, policy) {
                 Err(error) if error.kind == GeometryErrorKind::Unsupported => self
                     .separated_boolean(other, operation, policy)
+                    .or_else(|| {
+                        self.orthogonal_boolean_clear_of_round_cuts(
+                            std::slice::from_ref(other),
+                            operation,
+                            policy,
+                        )
+                        .filter(|result| !matches!(result, Err(error) if error.kind == GeometryErrorKind::Unsupported))
+                    })
                     .or_else(|| self.through_bore_clearance(other, operation, policy))
                     .or_else(|| self.drilled_box_intersection(other, operation, policy))
                     .or_else(|| self.cellwise_separated_boolean(other, operation, policy))
