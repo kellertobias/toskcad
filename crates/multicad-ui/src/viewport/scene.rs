@@ -1,5 +1,6 @@
 use multicad_core::{
     document::{EntityId, Placement},
+    materials::{StockFrame, StockPattern},
     references::*,
 };
 use std::{
@@ -189,6 +190,20 @@ struct PickingIndex {
     nodes: Vec<Node>,
     order: Vec<usize>,
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StockSurface {
+    pub pattern: StockPattern,
+    pub frame: StockFrame,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum StockSurfaces {
+    #[default]
+    None,
+    Whole(StockSurface),
+    Faces(BTreeMap<u32, StockSurface>),
+}
+
 /// Owned immutable mesh plus one shared triangle acceleration structure.
 pub struct Geometry {
     id: EntityId,
@@ -196,6 +211,7 @@ pub struct Geometry {
     indices: Vec<u32>,
     triangle_faces: Vec<u32>,
     face_colors: BTreeMap<u32, [u8; 4]>,
+    stock_surfaces: StockSurfaces,
     topology: TopologyElements,
     picking: OnceLock<PickingIndex>,
     mesh_bounds: OnceLock<Bounds>,
@@ -276,6 +292,7 @@ impl Geometry {
             indices,
             triangle_faces,
             face_colors: BTreeMap::new(),
+            stock_surfaces: StockSurfaces::None,
             topology,
             picking: OnceLock::new(),
             mesh_bounds: OnceLock::new(),
@@ -321,6 +338,20 @@ impl Geometry {
     }
     pub fn face_color(&self, face: u32) -> Option<[u8; 4]> {
         self.face_colors.get(&face).copied()
+    }
+    pub fn with_stock_surfaces(mut self, surfaces: StockSurfaces) -> Self {
+        self.stock_surfaces = surfaces;
+        self
+    }
+    pub fn stock_surface(&self, face: u32) -> Option<StockSurface> {
+        match &self.stock_surfaces {
+            StockSurfaces::None => None,
+            StockSurfaces::Whole(surface) => Some(*surface),
+            StockSurfaces::Faces(surfaces) => surfaces.get(&face).copied(),
+        }
+    }
+    pub(crate) fn has_stock_surfaces(&self) -> bool {
+        !matches!(self.stock_surfaces, StockSurfaces::None)
     }
     pub fn with_topology_display(
         mut self,

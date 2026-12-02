@@ -806,6 +806,68 @@ fn click_label(
 }
 
 #[test]
+fn shared_stock_pattern_persists_without_changing_stock_or_native_cut_list() {
+    use multicad_core::project_file::{self, ProjectFile};
+    let mut fixture = shared_fixture::fixture().unwrap();
+    let s = &mut fixture.session;
+    let panel_stock = fixture.stocks[0];
+    let panel = fixture.parts[0];
+    let original_stock = s.document().get(panel_stock).unwrap().clone();
+    let before = s.document().clone();
+    let before_model = multicad_model::Compiler::default()
+        .compile(&before, 0)
+        .unwrap();
+    let initial_cut_list = before_model.cut_list(&before).unwrap();
+
+    let mut editor = editor(s);
+    editor.select(s, original_stock.clone());
+    set_stock_pattern(editor.draft.as_mut().unwrap(), s, StockPattern::Esb);
+    preview(&mut editor, s).unwrap();
+    assert_eq!(s.document(), &before);
+    editor.apply(s, &Default::default(), Channel::Ui).unwrap();
+    assert_eq!(s.document().get(panel_stock), Some(&original_stock));
+    let properties = resolve(s.document(), panel).unwrap();
+    assert_eq!(
+        Resolver::new(s.document())
+            .unwrap()
+            .stock_pattern(panel_stock),
+        StockPattern::Esb
+    );
+    assert_eq!(properties.diagnostics, []);
+    let after_model = multicad_model::Compiler::default()
+        .compile(s.document(), s.revision())
+        .unwrap();
+    assert_eq!(
+        after_model.cut_list(s.document()).unwrap(),
+        initial_cut_list
+    );
+    let before_shape = &before_model.snapshot().shapes[&before_model.snapshot().bodies[&panel]];
+    let after_shape = &after_model.snapshot().shapes[&after_model.snapshot().bodies[&panel]];
+    assert_eq!(after_shape.bounds, before_shape.bounds);
+    assert_eq!(after_shape.volume_mm3, before_shape.volume_mm3);
+
+    let file = ProjectFile::new(s.document().clone()).unwrap();
+    assert!(file.capabilities().contains(STOCK_APPEARANCE_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let opened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(
+        Resolver::new(&opened.document)
+            .unwrap()
+            .stock_pattern(panel_stock),
+        StockPattern::Esb
+    );
+    s.undo(s.revision(), Actor::local(Channel::Ui)).unwrap();
+    assert_eq!(s.document(), &before);
+}
+
+#[test]
 fn stock_routes_to_its_material_color_which_drives_preview_swatch_and_model_and_round_trips() {
     use multicad_core::project_file::{self, ProjectFile};
     let mut fixture = shared_fixture::fixture().unwrap();

@@ -98,6 +98,15 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: &Draft) {
             if let Some(material) = material {
                 ui.weak(&material.name);
             }
+            if let Some((_, appearance)) = draft.stock_appearance
+                && appearance.pattern != StockPattern::MaterialColor
+            {
+                let pattern = crate::localization::text(appearance.pattern.label());
+                ui.weak(crate::localization::localized_format!(
+                    "3D appearance: {pattern}",
+                    "3D-Darstellung: {pattern}"
+                ));
+            }
         }
         _ => {
             ui.weak(crate::localization::text(

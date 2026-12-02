@@ -168,8 +168,12 @@ pub use reference_repair::{
     CandidateArgs, ElementArg, ElementKind, PreviewArgs, RepairArgs, StepArg,
 };
 use reference_repair::{apply_reference_repairs, preview_reference_repairs, reference_candidates};
-pub use render::{AssignAppearanceArgs, CreateAppearanceArgs, HandoffArgs, RenderSceneArgs};
-use render::{assign_appearance, blender_handoff, create_appearance, set_render_scene};
+pub use render::{
+    AssignAppearanceArgs, CreateAppearanceArgs, HandoffArgs, RenderSceneArgs, StockAppearanceArgs,
+};
+use render::{
+    assign_appearance, blender_handoff, create_appearance, set_render_scene, set_stock_appearance,
+};
 use schedules::schedule;
 pub use schedules::{ScheduleArgs, ScheduleKindArg};
 pub use sheet_metal::{
@@ -681,6 +685,9 @@ tools! {
     "assign_appearance" => AssignAppearanceArgs, "Assign appearance", false,
         "Give one Part an appearance, or clear it, keeping the Part's Material, stock and hatch.",
         assign_appearance;
+    "set_stock_appearance" => StockAppearanceArgs, "Set stock appearance", false,
+        "Set the display pattern of shared panel, profile, or sheet stock. The native viewport shows the pattern on Parts using that stock. Manufacturing dimensions, geometry, material, and cut lists stay the same.",
+        set_stock_appearance;
     "blender_handoff" => HandoffArgs, "Blender handoff", true,
         "Write a render scene's Parts as NAME.glb (glTF 2.0 in meters, assembly groups, shared instance meshes, appearances, the scene camera and KHR_lights_punctual lights) and NAME.render.json (scope, units, revision, lights in Blender units, excluded aids, notes) into the export folder, built from the current native model. MultiCAD does not render; Blender does.",
         blender_handoff;

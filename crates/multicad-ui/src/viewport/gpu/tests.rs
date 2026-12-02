@@ -31,8 +31,7 @@ fn wait<T>(future: impl Future<Output = T>) -> T {
 }
 #[test]
 fn solid_shader_validates_without_a_gpu() {
-    let module =
-        naga::front::wgsl::parse_str(include_str!("../solid.wgsl")).expect("WGSL must parse in CI");
+    let module = naga::front::wgsl::parse_str(SOLID_SHADER).expect("WGSL must parse in CI");
     naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
         naga::valid::Capabilities::empty(),

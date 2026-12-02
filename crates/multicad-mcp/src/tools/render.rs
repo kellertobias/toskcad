@@ -8,7 +8,9 @@ use crate::{
 };
 use multicad_core::{
     document::EntityId,
-    materials::{self, Appearance, Assignment, LibraryDefinition},
+    materials::{
+        self, Appearance, Assignment, LibraryDefinition, StockAppearance, StockKind, StockPattern,
+    },
     model::{self, Projection, RenderCamera, RenderDisplay, RenderLight, RenderScene},
 };
 use multicad_model::export::Exporter;
@@ -233,6 +235,56 @@ pub(super) fn assign_appearance(
         )?;
         let revision = commit(target, &call, prepared)?;
         Ok(json!({ "revision": revision, "part": part, "appearance": appearance }))
+    })?
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StockAppearanceArgs {
+    pub expected_revision: u64,
+    pub stock: String,
+    /// material_color, solid_wood, osb, esb, mdf, plywood, metal_mesh, or diamond_plate.
+    #[schemars(with = "String")]
+    pub pattern: StockPattern,
+}
+
+pub(super) fn set_stock_appearance(
+    host: &dyn Host,
+    call: &Request,
+    args: StockAppearanceArgs,
+) -> ToolResult {
+    let stock = id(&args.stock)?;
+    let call = call.clone();
+    with(host, move |target| {
+        revision_guard(target, args.expected_revision)?;
+        let session = target.session();
+        let document = session.document();
+        let entity = document
+            .get(stock)
+            .ok_or_else(|| ToolError::invalid("Choose existing stock"))?;
+        let Some(LibraryDefinition::Stock(spec)) = materials::read(entity)? else {
+            return Err(ToolError::invalid("Choose existing stock"));
+        };
+        if matches!(spec.specification, StockKind::Print { .. }) {
+            return Err(ToolError::invalid("Choose panel, profile, or sheet stock"));
+        }
+        let appearance =
+            materials::stock_appearance(document, stock)?.map_or_else(EntityId::new, |(id, _)| id);
+        let entity = LibraryDefinition::StockAppearance(StockAppearance {
+            stock,
+            pattern: args.pattern,
+        })
+        .entity(appearance, "Stock appearance")?;
+        let prepared = materials::prepare_library(
+            session,
+            args.expected_revision,
+            call.actor.clone(),
+            &[entity],
+        )?;
+        let revision = commit(target, &call, prepared)?;
+        Ok(
+            json!({ "revision": revision, "stock": stock, "appearance": appearance, "pattern": args.pattern }),
+        )
     })?
 }
 

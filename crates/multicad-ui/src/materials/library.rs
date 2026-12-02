@@ -151,6 +151,7 @@ impl ToolStock {
 struct Draft {
     entity: Entity,
     style: Option<(EntityId, MaterialStyle)>,
+    stock_appearance: Option<(EntityId, StockAppearance)>,
     /// A new manufacturing material created together with a stock draft when
     /// the document has none yet (CAD-160). Committed in the same transaction.
     companion: Option<Entity>,
@@ -235,9 +236,12 @@ impl LibraryEditor {
         } else {
             None
         };
+        let stock_appearance = stock_material(&entity)
+            .and_then(|_| stock_appearance(s.document(), entity.id).ok().flatten());
         self.draft = Some(Draft {
             entity,
             style,
+            stock_appearance,
             companion: None,
             malformed_numbers: BTreeMap::new(),
         });
@@ -287,6 +291,7 @@ impl LibraryEditor {
         self.draft = Some(Draft {
             entity,
             style: None,
+            stock_appearance: None,
             companion,
             malformed_numbers: BTreeMap::new(),
         });
@@ -325,6 +330,13 @@ impl LibraryEditor {
             entities.push(
                 LibraryDefinition::MaterialStyle(style.clone())
                     .entity(*id, "Material defaults")
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        if let Some((id, appearance)) = d.stock_appearance {
+            entities.push(
+                LibraryDefinition::StockAppearance(appearance)
+                    .entity(id, "Stock appearance")
                     .map_err(|e| e.to_string())?,
             );
         }
@@ -1270,6 +1282,35 @@ fn edit_draft(
                         stock.specification = stock_default(kind);
                         stock.paneling = None;
                         d.malformed_numbers.clear();
+                        if kind == 3 {
+                            set_stock_pattern(d, s, StockPattern::MaterialColor);
+                        }
+                    }
+                }
+                if !matches!(stock.specification, StockKind::Print { .. }) {
+                    let current = d
+                        .stock_appearance
+                        .map_or_else(StockPattern::default, |(_, a)| a.pattern);
+                    let mut pattern = current;
+                    let label = ui.label(crate::localization::text("Stock appearance"));
+                    controls::inspector_combo(ui, "stock-appearance")
+                        .selected_text(crate::localization::text(current.label()))
+                        .show_ui(ui, |ui| {
+                            for choice in StockPattern::ALL {
+                                ui.selectable_value(
+                                    &mut pattern,
+                                    choice,
+                                    crate::localization::text(choice.label()),
+                                );
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id)
+                        .on_hover_text(crate::localization::text(
+                            "Surface and cut-edge appearance in the 3D view.",
+                        ));
+                    if pattern != current {
+                        set_stock_pattern(d, s, pattern);
                     }
                 }
                 ui.push_id(stock_index(&stock.specification), |ui| {
@@ -1296,6 +1337,21 @@ fn edit_draft(
         }
     }
     open
+}
+
+fn set_stock_pattern(draft: &mut Draft, session: &Session, pattern: StockPattern) {
+    let id = draft
+        .stock_appearance
+        .map_or_else(EntityId::new, |(id, _)| id);
+    draft.stock_appearance = (pattern != StockPattern::MaterialColor
+        || session.document().get(id).is_some())
+    .then_some((
+        id,
+        StockAppearance {
+            stock: draft.entity.id,
+            pattern,
+        },
+    ));
 }
 
 /// "Used by …" text explaining that a material color is shared.

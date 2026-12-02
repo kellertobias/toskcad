@@ -82,6 +82,7 @@ fn check_prerequisites(
 ) -> Result<(), DocumentError> {
     let kind = match definition {
         LibraryDefinition::Stock(_) => "Stock",
+        LibraryDefinition::StockAppearance(_) => "Stock appearance",
         LibraryDefinition::MaterialStyle(_) => "Material defaults",
         LibraryDefinition::PartProperties(_) => "Part properties",
         LibraryDefinition::Appearance(_) => "Appearance",

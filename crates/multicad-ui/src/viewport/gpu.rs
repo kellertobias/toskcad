@@ -6,7 +6,7 @@ use eframe::{
     egui_wgpu::{self, CallbackResources, CallbackTrait},
     wgpu::{self, util::DeviceExt},
 };
-use multicad_core::{document::EntityId, response_trace as trace};
+use multicad_core::{document::EntityId, materials::StockPattern, response_trace as trace};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -59,6 +59,9 @@ struct Mesh {
     edges: Option<wgpu::Buffer>,
     edge_count: u32,
 }
+const DISPLAY_VERTEX_BYTES: usize = 32;
+const STOCK_VERTEX_BYTES: usize = 48;
+const SOLID_SHADER: &str = concat!(include_str!("solid.wgsl"), include_str!("stock.wgsl"));
 struct Draw {
     geometry: EntityId,
     instances: wgpu::Buffer,
@@ -72,6 +75,7 @@ pub(crate) const ORIGIN_AXES: [([f64; 3], [u8; 3]); 3] = [
 
 struct Renderer {
     pipelines: [wgpu::RenderPipeline; 3],
+    stock_pipeline: wgpu::RenderPipeline,
     axes_pipeline: wgpu::RenderPipeline,
     axes_vertices: wgpu::Buffer,
     origin_axes: bool,
@@ -92,11 +96,33 @@ fn words(bytes: &mut Vec<u8>, values: impl IntoIterator<Item = u32>) {
         bytes.extend_from_slice(&value.to_ne_bytes());
     }
 }
+
+fn stock_vertices(surface: Option<super::StockSurface>, points: [[f64; 3]; 3]) -> [[f32; 4]; 3] {
+    let Some(surface) = surface else {
+        return [[0.; 4]; 3];
+    };
+    let code = match surface.pattern {
+        StockPattern::MaterialColor => 0,
+        StockPattern::SolidWood => 1,
+        StockPattern::Osb => 2,
+        StockPattern::Esb => 3,
+        StockPattern::Mdf => 4,
+        StockPattern::Plywood => 5,
+        StockPattern::MetalMesh => 6,
+        StockPattern::DiamondPlate => 7,
+    };
+    let local = points.map(|point| surface.frame.local_mm(point));
+    let skin = [0., surface.frame.thickness_mm]
+        .iter()
+        .any(|height| local.iter().all(|point| (point[2] - height).abs() <= 1e-4));
+    let encoded = (code | if skin { 8 } else { 0 }) as f32;
+    local.map(|[x, y, z]| [x as f32, y as f32, z as f32, encoded])
+}
 impl Renderer {
     fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ToskCAD solids"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("solid.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(SOLID_SHADER.into()),
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("CAD camera"),
@@ -130,11 +156,24 @@ impl Renderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = |topology, entry, compare, write, bias| {
+        let pipeline = |topology, entry, compare, write, bias, stock| {
+            let mesh_layout = if stock {
+                wgpu::VertexBufferLayout {
+                    array_stride: STOCK_VERTEX_BYTES as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Uint32,7=>Float32x4,8=>Float32x4],
+                }
+            } else {
+                wgpu::VertexBufferLayout {
+                    array_stride: DISPLAY_VERTEX_BYTES as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Uint32,7=>Float32x4],
+                }
+            };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label:Some("CAD instanced geometry"),layout:Some(&pipeline_layout),
-            vertex:wgpu::VertexState {module:&shader,entry_point:Some("vertex"),compilation_options:Default::default(),buffers:&[
-                Some(wgpu::VertexBufferLayout {array_stride:32,step_mode:wgpu::VertexStepMode::Vertex,attributes:&wgpu::vertex_attr_array![0=>Float32x3,1=>Uint32,7=>Float32x4]}),
+            vertex:wgpu::VertexState {module:&shader,entry_point:Some(if stock { "stock_vertex" } else { "vertex" }),compilation_options:Default::default(),buffers:&[
+                Some(mesh_layout),
                 Some(wgpu::VertexBufferLayout {array_stride:80,step_mode:wgpu::VertexStepMode::Instance,attributes:&wgpu::vertex_attr_array![2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Uint32x4]})]},
             primitive:wgpu::PrimitiveState {topology,..Default::default()},depth_stencil:Some(wgpu::DepthStencilState {format:wgpu::TextureFormat::Depth32Float,depth_write_enabled:Some(write),depth_compare:Some(compare),stencil:Default::default(),bias}),
             multisample:Default::default(),fragment:Some(wgpu::FragmentState {module:&shader,entry_point:Some(entry),compilation_options:Default::default(),targets:&[Some(wgpu::ColorTargetState {format,blend:None,write_mask:wgpu::ColorWrites::ALL})]}),multiview_mask:None,cache:None,
@@ -147,6 +186,7 @@ impl Renderer {
                 wgpu::CompareFunction::LessEqual,
                 true,
                 Default::default(),
+                false,
             ),
             pipeline(
                 wgpu::PrimitiveTopology::LineList,
@@ -154,6 +194,7 @@ impl Renderer {
                 wgpu::CompareFunction::LessEqual,
                 false,
                 Default::default(),
+                false,
             ),
             pipeline(
                 wgpu::PrimitiveTopology::LineList,
@@ -161,8 +202,17 @@ impl Renderer {
                 wgpu::CompareFunction::Always,
                 false,
                 Default::default(),
+                false,
             ),
         ];
+        let stock_pipeline = pipeline(
+            wgpu::PrimitiveTopology::TriangleList,
+            "fragment",
+            wgpu::CompareFunction::LessEqual,
+            true,
+            Default::default(),
+            true,
+        );
         let axes_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("CAD world origin axes"),
             layout: Some(&pipeline_layout),
@@ -215,6 +265,7 @@ impl Renderer {
         });
         Self {
             pipelines,
+            stock_pipeline,
             axes_pipeline,
             axes_vertices,
             origin_axes: false,
@@ -286,7 +337,13 @@ impl Renderer {
                 let Some(geometry) = source(id) else {
                     continue;
                 };
-                let mut bytes = Vec::with_capacity(geometry.indices().len() * 32);
+                let patterned = geometry.has_stock_surfaces();
+                let stride = if patterned {
+                    STOCK_VERTEX_BYTES
+                } else {
+                    DISPLAY_VERTEX_BYTES
+                };
+                let mut bytes = Vec::with_capacity(geometry.indices().len() * stride);
                 for (triangle, face) in geometry
                     .indices()
                     .as_chunks::<3>()
@@ -294,11 +351,11 @@ impl Renderer {
                     .iter()
                     .zip(geometry.triangle_faces())
                 {
-                    for index in triangle {
-                        floats(
-                            &mut bytes,
-                            geometry.vertices()[*index as usize].map(|v| v as f32),
-                        );
+                    let points = triangle.map(|index| geometry.vertices()[index as usize]);
+                    let stock =
+                        patterned.then(|| stock_vertices(geometry.stock_surface(*face), points));
+                    for (i, point) in points.into_iter().enumerate() {
+                        floats(&mut bytes, point.map(|v| v as f32));
                         words(&mut bytes, [*face]);
                         floats(
                             &mut bytes,
@@ -306,6 +363,9 @@ impl Renderer {
                                 .face_color(*face)
                                 .map_or([0., 0., 0., -1.], |c| c.map(|v| v as f32 / 255.)),
                         );
+                        if let Some(stock) = stock {
+                            floats(&mut bytes, stock[i]);
+                        }
                     }
                 }
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -323,7 +383,7 @@ impl Renderer {
                         }
                     }
                 }
-                let edge_count = (edge_bytes.len() / 32) as u32;
+                let edge_count = (edge_bytes.len() / DISPLAY_VERTEX_BYTES) as u32;
                 let edges = (!edge_bytes.is_empty()).then(|| {
                     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("Cached B-rep edges"),
@@ -495,10 +555,19 @@ impl Renderer {
     }
     fn paint(&self, pass: &mut wgpu::RenderPass<'_>, style: DisplayStyle) {
         pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_pipeline(&self.pipelines[0]);
+        let mut patterned = None;
         for draw in &self.draws {
             let mesh = &self.meshes[&draw.geometry];
             if style != DisplayStyle::Wire || mesh.source.mesh_reference() {
+                let stock = mesh.source.has_stock_surfaces();
+                if patterned != Some(stock) {
+                    pass.set_pipeline(if stock {
+                        &self.stock_pipeline
+                    } else {
+                        &self.pipelines[0]
+                    });
+                    patterned = Some(stock);
+                }
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_vertex_buffer(1, draw.instances.slice(..));
                 pass.draw(0..mesh.count, 0..draw.count);

@@ -1824,6 +1824,15 @@ Matching tools are unavailable in this context	Passende Werkzeuge sind hier nich
 Material appearance needs repair; native preview will report the broken assignment.	Die Materialdarstellung muss korrigiert werden. Die native Vorschau meldet die fehlerhafte Zuordnung.
 Material appearance refers to an unknown native face	Die Materialdarstellung verweist auf eine unbekannte native Fläche.
 Material color	Materialfarbe
+Stock appearance	Halbzeugoptik
+Surface and cut-edge appearance in the 3D view.	Oberflächen und Schnittkanten in der 3D-Ansicht.
+Solid wood	Massivholz
+OSB	OSB
+ESB	ESB
+MDF	MDF
+Plywood	Sperrholz
+Metal mesh	Metallgitter
+Diamond plate	Riffelblech
 Material edits require source-bound native evaluation metadata	Materialänderungen erfordern native Auswertungsmetadaten mit Quellbezug.
 Material on the other side	Material auf der Gegenseite
 Material preview generation limit reached	Die Höchstzahl der Materialvorschauen wurde erreicht.

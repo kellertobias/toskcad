@@ -62,6 +62,19 @@ pub fn material_style(
     }
     Ok(None)
 }
+pub fn stock_appearance(
+    document: &Document,
+    stock: EntityId,
+) -> Result<Option<(EntityId, StockAppearance)>, DocumentError> {
+    for entity in document.entities() {
+        if let Some(LibraryDefinition::StockAppearance(appearance)) = read(entity)?
+            && appearance.stock == stock
+        {
+            return Ok(Some((entity.id, appearance)));
+        }
+    }
+    Ok(None)
+}
 fn matches_role(document: &Document, id: EntityId, role: &str) -> bool {
     let Some(e) = document.get(id) else {
         return false;
@@ -222,12 +235,14 @@ pub struct Resolver<'a> {
     document: &'a Document,
     parts: BTreeMap<EntityId, (EntityId, PartProperties)>,
     styles: BTreeMap<EntityId, (EntityId, MaterialStyle)>,
+    stock_patterns: BTreeMap<EntityId, StockPattern>,
     diagnostics: BTreeMap<EntityId, Vec<Diagnostic>>,
 }
 impl<'a> Resolver<'a> {
     pub fn new(document: &'a Document) -> Result<Self, DocumentError> {
         let mut parts = BTreeMap::new();
         let mut styles = BTreeMap::new();
+        let mut stock_patterns = BTreeMap::new();
         for entity in document.entities() {
             match read(entity)? {
                 Some(LibraryDefinition::PartProperties(p)) => {
@@ -235,6 +250,9 @@ impl<'a> Resolver<'a> {
                 }
                 Some(LibraryDefinition::MaterialStyle(p)) => {
                     styles.insert(p.material, (entity.id, p));
+                }
+                Some(LibraryDefinition::StockAppearance(p)) => {
+                    stock_patterns.insert(p.stock, p.pattern);
                 }
                 _ => {}
             }
@@ -250,6 +268,7 @@ impl<'a> Resolver<'a> {
             document,
             parts,
             styles,
+            stock_patterns,
             diagnostics: by_owner,
         })
     }
@@ -260,6 +279,15 @@ impl<'a> Resolver<'a> {
             return Err(DocumentError::Invalid(format!("{part} is not a Part")));
         };
         self.resolve_assignment(Some(part), *material, self.parts.get(&part).cloned())
+    }
+    pub fn stock_pattern(&self, stock: EntityId) -> StockPattern {
+        self.stock_patterns.get(&stock).copied().unwrap_or_default()
+    }
+
+    pub fn has_stock_patterns(&self) -> bool {
+        self.stock_patterns
+            .values()
+            .any(|pattern| *pattern != StockPattern::MaterialColor)
     }
     /// Resolve a material carried by an exact component, without inventing a
     /// temporary Part or inheriting unrelated Part stock/appearance overrides.

@@ -1,8 +1,8 @@
 //! Production composition: exact native evaluation to immutable UI scenes.
 use multicad_core::{
     document::{Document, EntityData, EntityId},
-    materials::Resolver,
-    model::{EvaluationOptions, ModelEvaluationInfo},
+    materials::{Resolver, StockPattern},
+    model::{EvaluationOptions, ModelEvaluationInfo, OccurrencePath, RigidPose},
     project_file::ProjectResources,
     references::{TopologyElement, TopologyKind},
 };
@@ -11,7 +11,7 @@ use multicad_model::{
 };
 use multicad_ui::viewport::{self, SceneBackend, SceneReply, SceneStamp};
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     collections::BTreeMap,
     sync::{Arc, Weak},
 };
@@ -237,10 +237,11 @@ fn assembly_face_part(
     document: &Document,
     mut component: EntityId,
     face: &TopologyElement,
-) -> Option<EntityId> {
+) -> Option<(EntityId, Vec<EntityId>)> {
+    let mut path = vec![];
     for _ in 0..=32 {
         let instances = match &document.get(component)?.data {
-            EntityData::Part { .. } => return Some(component),
+            EntityData::Part { .. } => return Some((component, path)),
             EntityData::Assembly { instances } => instances,
             _ => return None,
         };
@@ -259,6 +260,7 @@ fn assembly_face_part(
         else {
             return None;
         };
+        path.push(member);
         component = next;
     }
     None
@@ -275,7 +277,14 @@ struct CachedDisplay {
     edges: Weak<Vec<multicad_kernel::DisplayEdge>>,
     points: Weak<Vec<multicad_kernel::DisplayVertex>>,
     colors: BTreeMap<u32, [u8; 4]>,
+    stock: viewport::StockSurfaces,
     geometry: Weak<viewport::Geometry>,
+}
+
+#[derive(Clone, Copy)]
+struct PartLook {
+    color: [u8; 4],
+    stock: Option<viewport::StockSurface>,
 }
 
 impl DisplayCache {
@@ -295,6 +304,7 @@ impl DisplayCache {
         id: EntityId,
         shape: &ShapeSnapshot,
         face_colors: BTreeMap<u32, [u8; 4]>,
+        stock: viewport::StockSurfaces,
     ) -> Result<Arc<viewport::Geometry>, String> {
         // The compiler shares these buffers only when re-stamping the same
         // producer result. Its topology elements stay unchanged.
@@ -306,6 +316,7 @@ impl DisplayCache {
             && entry.edges.ptr_eq(&edges)
             && entry.points.ptr_eq(&points)
             && entry.colors == face_colors
+            && entry.stock == stock
             && let Some(geometry) = entry.geometry.upgrade()
         {
             return Ok(geometry);
@@ -319,6 +330,7 @@ impl DisplayCache {
                 shape.topology.elements.clone(),
             )?
             .with_face_colors(face_colors.clone())?
+            .with_stock_surfaces(stock.clone())
             .with_topology_display(
                 shape
                     .edges
@@ -348,6 +360,7 @@ impl DisplayCache {
                     edges,
                     points,
                     colors: face_colors,
+                    stock,
                     geometry: Arc::downgrade(&geometry),
                 },
             );
@@ -406,19 +419,40 @@ fn scene_with_display_cache(
         message,
     };
     let materials = Resolver::new(document).map_err(|e| invalid(e.to_string()))?;
-    let mut part_colors = BTreeMap::new();
-    let mut part_color = |part| -> Result<[u8; 4], String> {
-        if let std::collections::btree_map::Entry::Vacant(entry) = part_colors.entry(part) {
-            entry.insert(
-                materials
-                    .resolve(part)
-                    .map_err(|e| e.to_string())?
-                    .appearance
-                    .color_rgba,
-            );
+    let has_stock_patterns = materials.has_stock_patterns();
+    let parameters = OnceCell::new();
+    let mut parts = BTreeMap::new();
+    let mut part_look = |part| -> Result<PartLook, String> {
+        if let std::collections::btree_map::Entry::Vacant(entry) = parts.entry(part) {
+            let properties = materials.resolve(part).map_err(|e| e.to_string())?;
+            let mut stock = None;
+            if has_stock_patterns
+                && let Some(parameters) =
+                    parameters.get_or_init(|| multicad_core::parameters::evaluate(document).ok())
+                && let Some((source_stock, frame)) =
+                    multicad_model::stock_frame(document, parameters, model, part)
+                && let pattern = materials.stock_pattern(source_stock)
+                && pattern != StockPattern::MaterialColor
+            {
+                stock = Some(viewport::StockSurface { pattern, frame });
+            }
+            entry.insert(PartLook {
+                color: properties.appearance.color_rgba,
+                stock,
+            });
         }
-        Ok(part_colors[&part])
+        Ok(parts[&part])
     };
+    let part_by_producer: BTreeMap<_, _> = model
+        .body_sources
+        .iter()
+        .map(|(&part, &producer)| (producer, part))
+        .collect();
+    let placement_by_producer: BTreeMap<_, _> = model
+        .occurrences
+        .values()
+        .map(|occurrence| (occurrence.producer, occurrence))
+        .collect();
     let mut geometries = model
         .shapes
         .iter()
@@ -428,6 +462,7 @@ fn scene_with_display_cache(
                     .map_err(|e| e.to_string())?;
             let mut palette = std::collections::BTreeMap::new();
             let mut face_colors = std::collections::BTreeMap::new();
+            let mut stock = viewport::StockSurfaces::None;
             for (face, assignment) in face_materials {
                 let material = assignment.material;
                 if let std::collections::btree_map::Entry::Vacant(entry) = palette.entry(material) {
@@ -445,6 +480,12 @@ fn scene_with_display_cache(
                 document.get(*id).map(|e| &e.data),
                 Some(EntityData::Assembly { .. })
             ) {
+                let mut member_stock = BTreeMap::new();
+                let placement = placement_by_producer.get(id);
+                let root = placement.map_or(*id, |placement| placement.instance);
+                let into_geometry = placement.map_or(Some(RigidPose::default()), |placement| {
+                    placement.pose.inverse().ok()
+                });
                 for face in shape
                     .topology
                     .elements
@@ -453,13 +494,36 @@ fn scene_with_display_cache(
                 {
                     if let std::collections::btree_map::Entry::Vacant(entry) =
                         face_colors.entry(face.key.ordinal)
-                        && let Some(part) = assembly_face_part(document, *id, face)
+                        && let Some((part, members)) = assembly_face_part(document, *id, face)
                     {
-                        entry.insert(part_color(part)?);
+                        let look = part_look(part)?;
+                        entry.insert(look.color);
+                        if let Some(surface) = look.stock
+                            && let Some(into_geometry) = into_geometry
+                            && let Some(leaf) = model
+                                .leaf_occurrences
+                                .get(&OccurrencePath { root, members })
+                            && let Ok(pose) = leaf.pose.then(into_geometry)
+                        {
+                            member_stock.insert(
+                                face.key.ordinal,
+                                viewport::StockSurface {
+                                    frame: surface.frame.placed(pose),
+                                    ..surface
+                                },
+                            );
+                        }
                     }
                 }
+                if !member_stock.is_empty() {
+                    stock = viewport::StockSurfaces::Faces(member_stock);
+                }
+            } else if let Some(&part) = part_by_producer.get(id)
+                && let Some(surface) = part_look(part)?.stock
+            {
+                stock = viewport::StockSurfaces::Whole(surface);
             }
-            display.geometry(*id, shape, face_colors)
+            display.geometry(*id, shape, face_colors, stock)
         })
         .collect::<Result<Vec<_>, String>>()
         .map_err(invalid)?;
@@ -467,7 +531,7 @@ fn scene_with_display_cache(
         .bodies
         .iter()
         .map(|(body, producer)| {
-            let color = part_color(*body).map_err(invalid)?;
+            let color = part_look(*body).map_err(invalid)?.color;
             Ok(viewport::Instance {
                 id: *body,
                 geometry: *producer,
@@ -487,7 +551,7 @@ fn scene_with_display_cache(
         ) {
             multicad_core::materials::Appearance::default().color_rgba
         } else {
-            part_color(occurrence.component).map_err(invalid)?
+            part_look(occurrence.component).map_err(invalid)?.color
         };
         instances.push(viewport::Instance {
             id: occurrence.instance,

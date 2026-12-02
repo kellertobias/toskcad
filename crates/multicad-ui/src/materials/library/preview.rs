@@ -183,6 +183,10 @@ impl LibraryEditor {
                         .references()
                         .iter()
                         .any(|link| link.target == draft.entity.id)
+                        && !matches!(
+                            read(entity),
+                            Ok(Some(LibraryDefinition::StockAppearance(_)))
+                        )
                 })
         });
         if needs_native {

@@ -2822,28 +2822,232 @@ fn cached_viewport_geometry_respects_face_colors_and_document() {
     let mut cache = DisplayCache::default();
     cache.prepare(session.document().id());
     let before = cache
-        .geometry(request.feature, shape, [(face, red)].into())
+        .geometry(
+            request.feature,
+            shape,
+            [(face, red)].into(),
+            Default::default(),
+        )
         .unwrap();
     let after = cache
-        .geometry(request.feature, shape, [(face, blue)].into())
+        .geometry(
+            request.feature,
+            shape,
+            [(face, blue)].into(),
+            Default::default(),
+        )
         .unwrap();
     let same = cache
-        .geometry(request.feature, shape, [(face, blue)].into())
+        .geometry(
+            request.feature,
+            shape,
+            [(face, blue)].into(),
+            Default::default(),
+        )
         .unwrap();
     assert!(!Arc::ptr_eq(&before, &after));
     assert!(Arc::ptr_eq(&after, &same));
     assert_eq!(before.face_color(face), Some(red));
     assert_eq!(after.face_color(face), Some(blue));
 
+    let surface = viewport::StockSurface {
+        pattern: StockPattern::MetalMesh,
+        frame: multicad_core::materials::StockFrame {
+            origin_mm: [0.; 3],
+            axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            thickness_mm: 30.,
+        },
+    };
+    let textured = cache
+        .geometry(
+            request.feature,
+            shape,
+            [(face, blue)].into(),
+            viewport::StockSurfaces::Whole(surface),
+        )
+        .unwrap();
+    assert!(!Arc::ptr_eq(&after, &textured));
+    assert_eq!(textured.stock_surface(face), Some(surface));
+    assert_eq!(textured.vertices(), after.vertices());
+    assert_eq!(textured.indices(), after.indices());
+
     let next_document = EntityId::new();
     cache.prepare(next_document);
     let next = cache
-        .geometry(request.feature, shape, [(face, blue)].into())
+        .geometry(
+            request.feature,
+            shape,
+            [(face, blue)].into(),
+            Default::default(),
+        )
         .unwrap();
     assert!(!Arc::ptr_eq(&next, &after));
     drop(next);
     cache.prepare(next_document);
     assert!(cache.entries.is_empty());
+}
+
+#[test]
+fn stock_frame_follows_native_rotation_scaled_copies_and_assembly_leaves() {
+    use multicad_core::{
+        document::Entity,
+        materials::{Grain, LibraryDefinition, Stock, StockAppearance, StockKind, prepare_library},
+    };
+    let actor = || Actor::local(Channel::Ui);
+    let mut session = Session::new(Document::new("Stock-frame test").unwrap()).unwrap();
+    let material = Entity::new(
+        "Pine",
+        EntityData::Material {
+            density_kg_m3: None,
+            color_rgba: [210, 170, 116, 255],
+            section_hatch: None,
+        },
+    );
+    let stock = LibraryDefinition::Stock(Stock {
+        material: material.id,
+        paneling: None,
+        specification: StockKind::Panel {
+            thickness_mm: 18.,
+            length_mm: 1000.,
+            width_mm: 1000.,
+            grain: Grain::AlongLength,
+        },
+    })
+    .entity(EntityId::new(), "Shared solid wood")
+    .unwrap();
+    let stock_id = stock.id;
+    let look = LibraryDefinition::StockAppearance(StockAppearance {
+        stock: stock_id,
+        pattern: StockPattern::SolidWood,
+    })
+    .entity(EntityId::new(), "Stock appearance")
+    .unwrap();
+    let prepared = prepare_library(&session, 0, actor(), &[material, stock, look]).unwrap();
+    session.commit(prepared).unwrap();
+    let panel = model::PanelRequest::new(
+        "Panel",
+        model::PanelDefinition {
+            output: model::BodyOutput {
+                body: EntityId::new(),
+            },
+            source: model::PanelSource::Rectangle {
+                stock: stock_id,
+                plane: model::PanelPlane::Xy,
+                origin: [10., 20., 0.].map(length),
+                length: length(100.),
+                width: length(60.),
+            },
+            grain: model::GrainAxis::U,
+            edges: model::PanelEdges::default(),
+            oversize: None,
+        },
+    );
+    let prepared = model::prepare_panel(&session, session.revision(), actor(), &panel).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let moved = model::TransformRequest::new(
+        model::BodyInput {
+            body: panel.body,
+            producer: panel.feature,
+        },
+        model::NumericTransform {
+            translation: [40., 0., 0.].map(length),
+            pivot: [10., 20., 0.].map(length),
+            angle: model::angle(90.),
+            ..Default::default()
+        },
+    );
+    let prepared = model::prepare_transform(&session, session.revision(), actor(), &moved).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let scale = model::ScaleBatchRequest::new(
+        session.document(),
+        vec![model::ScaleTarget::Part {
+            input: model::BodyInput {
+                body: panel.body,
+                producer: moved.feature,
+            },
+        }],
+        model::ScaleParameters {
+            factors: [2.; 3].map(model::ratio),
+            pivot: [50., 20., 0.].map(length),
+            ..Default::default()
+        },
+        true,
+    )
+    .unwrap();
+    let prepared =
+        model::prepare_scale_batch(&session, session.revision(), actor(), &scale).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let view = |session: &Session| {
+        let compiled = Compiler::default()
+            .compile(session.document(), session.revision())
+            .unwrap();
+        let snapshot = compiled.snapshot();
+        scene(session.document(), snapshot, 1).unwrap()
+    };
+    let frame = |scene: &viewport::Scene, geometry| {
+        let mesh = &scene.geometries()[&geometry];
+        let surface = mesh.stock_surface(mesh.triangle_faces()[0]).unwrap();
+        assert_eq!(surface.pattern, StockPattern::SolidWood);
+        surface.frame
+    };
+    let close = |a: [f64; 3], b: [f64; 3]| {
+        assert!(
+            a.into_iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-8),
+            "{a:?} != {b:?}"
+        );
+    };
+    let scaled_producer = scale.instances()[0];
+    let rendered = view(&session);
+    let moved_frame = frame(&rendered, moved.feature);
+    close(moved_frame.axes[0], [0., 1., 0.]);
+    close(moved_frame.local_mm([50., 30., 0.]), [10., 0., 0.]);
+    let scaled = rendered
+        .instances()
+        .iter()
+        .find(|instance| instance.id == scaled_producer)
+        .unwrap();
+    let scaled_frame = frame(&rendered, scaled.geometry);
+    close(scaled_frame.local_mm([50., 30., 0.]), [10., 0., 0.]);
+    assert_eq!(scaled_frame.thickness_mm, 36.);
+
+    let inner = model::ComponentPlacementRequest::new(
+        panel.body,
+        model::NumericTransform {
+            translation: [100., 0., 0.].map(length),
+            ..Default::default()
+        },
+    );
+    let prepared =
+        model::prepare_place_component(&session, session.revision(), actor(), &inner).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let assembly =
+        model::AssemblyRequest::new("Wood assembly", vec![inner.instance], vec![panel.body]);
+    let prepared =
+        model::prepare_assembly(&session, session.revision(), actor(), &assembly).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let outer = model::ComponentPlacementRequest::new(
+        assembly.assembly,
+        model::NumericTransform {
+            translation: [200., 100., 0.].map(length),
+            angle: model::angle(90.),
+            ..Default::default()
+        },
+    );
+    let prepared =
+        model::prepare_place_component(&session, session.revision(), actor(), &outer).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let rendered = view(&session);
+    let placed = rendered
+        .instances()
+        .iter()
+        .find(|instance| instance.id == outer.instance)
+        .unwrap();
+    let assembly_frame = frame(&rendered, placed.geometry);
+    close(assembly_frame.origin_mm, [150., 20., 0.]);
+    close(
+        placed.transform.vector(assembly_frame.axes[0]),
+        [-1., 0., 0.],
+    );
 }
 
 #[test]

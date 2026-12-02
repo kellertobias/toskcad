@@ -13,6 +13,7 @@ struct Fragment {
     @builtin(position) position: vec4<f32>, @location(0) world: vec3<f32>,
     @location(1) color: vec4<f32>,
     @location(2) @interpolate(flat) emphasis: u32,
+    @location(3) stock_mm: vec3<f32>, @location(4) @interpolate(flat) stock_code: u32,
 }
 fn project(world: vec3<f32>, bias_edge: bool) -> vec4<f32> {
     let relative = world - camera.focus.xyz;
@@ -33,7 +34,7 @@ fn project(world: vec3<f32>, bias_edge: bool) -> vec4<f32> {
     }
     return vec4(x, y, depth, w);
 }
-@vertex fn vertex(v: Vertex) -> Fragment {
+fn solid_vertex(v: Vertex, stock: vec4<f32>) -> Fragment {
     let local = vec4(v.position, 1.0);
     let world = vec3(dot(v.row0, local), dot(v.row1, local), dot(v.row2, local));
     var out: Fragment;
@@ -41,12 +42,20 @@ fn project(world: vec3<f32>, bias_edge: bool) -> vec4<f32> {
     out.world = world;
     out.color = select(v.color, v.material, v.material.a >= 0.0);
     out.emphasis = 0u;
+    out.stock_mm = stock.xyz;
+    out.stock_code = u32(stock.w);
     // CAD-409: an instance alpha below one marks a faded context body.
     if v.color.a < 0.99 {out.color = vec4(mix(out.color.rgb, vec3(0.86,0.88,0.9), 0.62), 1.0);out.emphasis=4u;}
     if v.selection.y == 1u || v.selection.x == v.face {out.color = vec4(0.95,0.65,0.18,1.0);out.emphasis=1u;}
     if v.selection.z == v.face {out.color=vec4(0.2,0.6,0.95,1.0);out.emphasis=2u;}
     if v.selection.w == 1u && v.selection.x != v.face {out.emphasis=3u;}
     return out;
+}
+@vertex fn vertex(v: Vertex) -> Fragment {
+    return solid_vertex(v, vec4(0.0));
+}
+@vertex fn stock_vertex(v: Vertex, @location(8) stock: vec4<f32>) -> Fragment {
+    return solid_vertex(v, stock);
 }
 struct AxisFragment {
     @builtin(position) position: vec4<f32>,
@@ -69,8 +78,14 @@ struct AxisFragment {
 }
 @fragment fn fragment(v: Fragment) -> @location(0) vec4<f32> {
     let normal = normalize(cross(dpdx(v.world),dpdy(v.world)));
+    let stock_dx = dpdx(v.stock_mm);
+    let stock_dy = dpdy(v.stock_mm);
     if dot(camera.section.xyz, v.world) < camera.section.w { discard; }
     if v.emphasis==3u { discard; }
     let light = 0.28 + 0.72 * abs(dot(normal,normalize(vec3(0.4,0.6,1.0))));
-    return vec4(v.color.rgb * light,1.0);
+    var color = v.color.rgb;
+    if v.emphasis == 0u && (v.stock_code & 7u) != 0u {
+        color = stock_color(v.stock_code, v.stock_mm, stock_dx, stock_dy, color);
+    }
+    return vec4(color * light,1.0);
 }

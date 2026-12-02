@@ -58,6 +58,8 @@ pub mod sheet_metal;
 mod sheet_unfold;
 mod sketch_support;
 mod split;
+mod stock_display;
+pub use stock_display::stock_frame;
 mod surface_structure;
 mod symbol_plans;
 mod symbols;

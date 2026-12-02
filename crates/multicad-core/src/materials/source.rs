@@ -437,6 +437,82 @@ pub struct Stock {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paneling: Option<PanelStockLayout>,
 }
+
+pub const STOCK_APPEARANCE_CAPABILITY: &str = "materials.stock_appearance.1";
+const STOCK_APPEARANCE_TYPE: &str = "materials.stock_appearance";
+
+/// Viewport appearance of stock. This is separate from manufacturing
+/// stock so a display edit never changes the assigned stock fingerprint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StockPattern {
+    #[default]
+    MaterialColor,
+    SolidWood,
+    Osb,
+    Esb,
+    Mdf,
+    Plywood,
+    MetalMesh,
+    DiamondPlate,
+}
+impl StockPattern {
+    pub const ALL: [Self; 8] = [
+        Self::MaterialColor,
+        Self::SolidWood,
+        Self::Osb,
+        Self::Esb,
+        Self::Mdf,
+        Self::Plywood,
+        Self::MetalMesh,
+        Self::DiamondPlate,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::MaterialColor => "Material color",
+            Self::SolidWood => "Solid wood",
+            Self::Osb => "OSB",
+            Self::Esb => "ESB",
+            Self::Mdf => "MDF",
+            Self::Plywood => "Plywood",
+            Self::MetalMesh => "Metal mesh",
+            Self::DiamondPlate => "Diamond plate",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StockAppearance {
+    pub stock: EntityId,
+    pub pattern: StockPattern,
+}
+
+/// Derived viewport coordinates in millimeters, with grain along X and
+/// the original stock faces at Z = 0 and Z = thickness.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StockFrame {
+    pub origin_mm: [f64; 3],
+    pub axes: [[f64; 3]; 3],
+    pub thickness_mm: f64,
+}
+impl StockFrame {
+    pub fn local_mm(self, point: [f64; 3]) -> [f64; 3] {
+        let relative: [f64; 3] = std::array::from_fn(|i| point[i] - self.origin_mm[i]);
+        self.axes
+            .map(|axis| axis.into_iter().zip(relative).map(|(a, b)| a * b).sum())
+    }
+
+    pub fn placed(self, pose: crate::model::RigidPose) -> Self {
+        Self {
+            origin_mm: pose.point(self.origin_mm),
+            axes: self.axes.map(|axis| pose.vector(axis)),
+            ..self
+        }
+    }
+}
+
 /// Acknowledged source content, not a frozen copy. Changed definitions remain
 /// live and produce a diagnostic until the user explicitly reassigns them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -487,6 +563,7 @@ pub enum LibraryDefinition {
     Appearance(Appearance),
     Hatch(HatchStyle),
     Stock(Stock),
+    StockAppearance(StockAppearance),
     MaterialStyle(MaterialStyle),
     PartProperties(PartProperties),
 }
@@ -496,6 +573,7 @@ impl LibraryDefinition {
             Self::Appearance(_) => "materials.appearance",
             Self::Hatch(_) => "materials.hatch",
             Self::Stock(_) => "materials.stock",
+            Self::StockAppearance(_) => STOCK_APPEARANCE_TYPE,
             Self::MaterialStyle(_) => "materials.material_style",
             Self::PartProperties(_) => "materials.part_properties",
         }
@@ -505,6 +583,7 @@ impl LibraryDefinition {
         let mut add = |id, role| links.push(Link::new(id, role));
         match self {
             Self::Stock(s) => add(s.material, "material"),
+            Self::StockAppearance(s) => add(s.stock, "stock"),
             Self::MaterialStyle(s) => {
                 add(s.material, "material");
                 for (r, role) in [(&s.appearance, "appearance"), (&s.hatch, "hatch")] {
@@ -660,6 +739,7 @@ impl LibraryDefinition {
                     }
             }
             Self::MaterialStyle(s) => !s.material.is_nil(),
+            Self::StockAppearance(s) => !s.stock.is_nil(),
             Self::PartProperties(s) => !s.part.is_nil(),
         };
         if let Self::Stock(Stock {
@@ -833,6 +913,7 @@ fn is_type(id: &str) -> bool {
         "materials.appearance"
             | "materials.hatch"
             | "materials.stock"
+            | STOCK_APPEARANCE_TYPE
             | "materials.material_style"
             | "materials.part_properties"
     )
@@ -842,6 +923,10 @@ pub fn required_capability(document: &Document) -> bool {
         |e| matches!(&e.data,EntityData::Extension{definition,..} if is_type(&definition.type_id))
             || matches!(&e.data,EntityData::Material{section_hatch:Some(h),..} if h.type_id=="materials.hatch.inline"),
     )
+}
+
+pub fn requires_stock_appearance(document: &Document) -> bool {
+    any_library_data(document, STOCK_APPEARANCE_TYPE, |_| true)
 }
 
 /// Whether any profile stock, including stock inside a library symbol, has
@@ -874,8 +959,16 @@ pub fn requires_standard_section_profile(document: &Document) -> bool {
 /// Whether the stored data of any stock definition, direct or in a symbol
 /// template, matches.
 fn any_stock_data(document: &Document, matches: impl Fn(&serde_json::Value) -> bool) -> bool {
+    any_library_data(document, "materials.stock", matches)
+}
+
+fn any_library_data(
+    document: &Document,
+    kind: &str,
+    matches: impl Fn(&serde_json::Value) -> bool,
+) -> bool {
     document.entities().any(|entity| match &entity.data {
-        EntityData::Extension { definition, .. } if definition.type_id == "materials.stock" => {
+        EntityData::Extension { definition, .. } if definition.type_id == kind => {
             matches(&definition.data)
         }
         EntityData::Extension { definition, .. }
@@ -890,7 +983,7 @@ fn any_stock_data(document: &Document, matches: impl Fn(&serde_json::Value) -> b
                         entity
                             .pointer("/data/definition/type_id")
                             .and_then(serde_json::Value::as_str)
-                            == Some("materials.stock")
+                            == Some(kind)
                             && entity
                                 .pointer("/data/definition/data")
                                 .is_some_and(&matches)
@@ -954,6 +1047,7 @@ pub fn validate(document: &Document) -> Result<(), DocumentError> {
         let owner = match read(entity)? {
             Some(LibraryDefinition::MaterialStyle(s)) => Some((0, s.material)),
             Some(LibraryDefinition::PartProperties(s)) => Some((1, s.part)),
+            Some(LibraryDefinition::StockAppearance(s)) => Some((2, s.stock)),
             _ => None,
         };
         if let Some(owner) = owner
