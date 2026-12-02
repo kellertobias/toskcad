@@ -1783,6 +1783,22 @@ impl ModelToolController {
             ModelForm::Placement(Box::new(panel)),
         )
     }
+    pub fn begin_mesh_placement(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        name: String,
+        reference: multicad_core::model::imports::MeshReference,
+    ) -> Result<(), String> {
+        let panel = PlacementPanel::from_mesh(name, reference)?;
+        self.begin_form(
+            session,
+            resources,
+            Channel::Ui,
+            ModelForm::Placement(Box::new(panel)),
+        )?;
+        self.preview(session, resources, Channel::Ui).map(|_| ())
+    }
     pub fn begin_alignment(
         &mut self,
         session: &Session,
@@ -2108,14 +2124,17 @@ impl ModelToolController {
             _ => self.scope.as_ref().expect("current scope").execution,
         };
         if matches!(execution, Execution::Create)
-            && matches!(
+            && (matches!(
                 request,
                 ModelRequest::Thread(_)
                     | ModelRequest::Gear(_)
                     | ModelRequest::ScrewConnection(_)
                     | ModelRequest::ProfileConnection(_)
                     | ModelRequest::SheetFasteners(_)
-            )
+            ) || matches!(
+                request,
+                ModelRequest::Placement(command) if matches!(command.as_ref(), super::placement::PlacementCommand::Mesh { .. })
+            ))
         {
             self.generation = self
                 .generation
@@ -2828,6 +2847,11 @@ impl ModelToolController {
         resources: &ProjectResources,
         flush: bool,
     ) {
+        if self.placement_interaction.active()
+            && matches!(&self.form, Some(ModelForm::Placement(panel)) if panel.imported_mesh_bounds().is_some())
+        {
+            return;
+        }
         // CAD-408: an incomplete Boolean shows its one hint; a preview of it
         // could only repeat that message as a failure.
         let incomplete_boolean =

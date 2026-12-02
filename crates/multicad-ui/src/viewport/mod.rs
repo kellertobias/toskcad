@@ -1,4 +1,6 @@
 //! Immutable display scenes. Native geometry ownership stays with the evaluator.
+mod reference_mesh;
+pub use reference_mesh::append_mesh_references;
 mod scene;
 pub use scene::*;
 mod architecture_plan;

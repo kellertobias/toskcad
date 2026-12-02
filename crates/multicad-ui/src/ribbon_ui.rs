@@ -352,6 +352,7 @@ fn implemented(command: Command) -> bool {
         "duplicate"
             | "library"
             | "place-hardware"
+            | "place-from-file"
             | "materials"
             | "drawing-pdf"
             | "print-plate"

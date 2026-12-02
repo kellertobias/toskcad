@@ -20,6 +20,7 @@ mod files;
 mod global_actions;
 mod library;
 mod mechanical_imports;
+mod mesh_files;
 mod native_picker;
 mod parameter_leave;
 mod print;
@@ -151,6 +152,7 @@ enum FileAction {
     SymbolOpen,
     SymbolSave(EntityId),
     Artwork,
+    PlaceMesh,
     PreviewImage,
     SurfaceHeightMap(crate::modeling::FormStamp),
     Mechanical(crate::mechanical_import::SourceKind, Option<EntityId>),
@@ -665,7 +667,7 @@ impl Application {
                     | Command::AbortSketch
                     | Command::FinishCurve
                     | Command::Delete
-                    | Command::Extension("materials")
+                    | Command::Extension("materials" | "place-from-file")
             )
     }
     pub fn set_drawing_backends(&mut self, factory: crate::drawings::DrawingBackendFactory) {
@@ -1330,6 +1332,7 @@ impl Application {
                 self.replacement = None;
                 self.message = "Choose a DXF or SVG file".into();
             }
+            Command::Extension("place-from-file") => self.open_mesh_picker()?,
             Command::Open | Command::ImportSource => {
                 self.picker_started = false;
                 self.file_document = None;
@@ -1949,6 +1952,12 @@ impl Application {
                     && (self.current().sketch.editing || self.current().sketch.picking)
             }
             Command::ImportArtwork => !pending() && !self.file_busy(),
+            Command::Extension("place-from-file") => {
+                !pending()
+                    && !self.file_busy()
+                    && self.file_action.is_none()
+                    && self.current().sketch.mesh_placement_ready()
+            }
             Command::FinishCurve => {
                 let sketch = &self.current().sketch;
                 self.mode == Mode::Sketch

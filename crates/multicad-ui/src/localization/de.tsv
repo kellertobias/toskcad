@@ -292,6 +292,7 @@ Apply or discard the pending sketch controls before aborting	Vor dem Abbrechen d
 Apply or discard the window's own edit before accepting	Vor dem Annehmen die Änderungen in diesem Fenster übernehmen oder verwerfen.
 Apply or discard this stock edit first	Zuerst die Halbzeugänderung übernehmen oder verwerfen
 Apply page	Blatt übernehmen
+Apply places the mesh reference	Übernehmen platziert die Netzreferenz
 Apply saved pose	Gespeicherte Stellung anwenden
 Apply text	Text übernehmen
 Apply them as one undoable step, discard them, or stay in Parameters.	Die Änderungen als einen rückgängig machbaren Schritt übernehmen, sie verwerfen oder in der Parametertabelle bleiben.
@@ -471,6 +472,7 @@ Center u	Mitte u
 Center v	Mitte v
 Centered local X length = cells × π × module. Pitch line Y = 0; teeth point toward +Y; face width follows +Z. Zero helix, bore, center gap and profile shift.	Zentrierte lokale X-Länge = cells × π × module. Teilungslinie Y = 0. Die Zähne zeigen nach +Y, die Zahnbreite folgt +Z. Schrägungswinkel, Bohrung, Mittelspalt und Profilverschiebung sind null.
 Centimeter	Zentimeter
+Centimeters (cm)	Zentimeter (cm)
 Chamfer	Anfasen
 Chamfer angle	Fasenwinkel
 Chamfer captures require the complete current canonical model	Für die Erfassung einer Fase ist das vollständige aktuelle kanonische Modell erforderlich.
@@ -498,6 +500,7 @@ Choose A and B	A und B auswählen
 Choose Image…	Bild auswählen …
 Choose Join, Cut or Intersect for an extrusion body operation	Für eine Extrusion am Körper Vereinen, Ausschneiden oder Schnittmenge wählen.
 Choose Join, Subtract or Intersect; Split outputs are not implemented	Vereinen, Abziehen oder Schnittmenge wählen. Ergebnisse des Teilens werden noch nicht unterstützt.
+Choose Parts or Instances for Copy. Use Move for mesh references.	Wähle Bauteile oder Instanzen zum Kopieren. Verwende Verschieben für Netzreferenzen.
 Choose Parts used only as reusable definitions, so they do not also appear as standalone solids.	Bauteile auswählen, die nur als wiederverwendbare Definitionen dienen. Sie werden dann nicht zusätzlich als eigenständige Volumenkörper angezeigt.
 Choose Points in the Inspector first	Zuerst im Inspektor Punkte auswählen.
 Choose Sketch, or open a sketch from the document.	Wählen Sie „Skizze“ oder öffnen Sie eine Skizze aus dem Dokument.
@@ -612,6 +615,7 @@ Choose a wall that is closed into a room	Eine Wand wählen, die Teil eines gesch
 Choose an 8-bit grayscale PNG height map	8-Bit-PNG-Höhenkarte in Graustufen auswählen
 Choose an 8-bit grayscale PNG with no alpha channel	Eine 8-Bit-Graustufen-PNG-Datei ohne Alphakanal wählen
 Choose an 8-bit grayscale PNG with up to 12 pixels on each axis	Eine 8-Bit-Graustufen-PNG mit höchstens 12 Pixeln pro Achse auswählen.
+Choose an STL or 3MF file	Wähle eine STL- oder 3MF-Datei
 Choose an authored layered wall or fence construction	Eine definierte mehrschichtige Wand- oder Zaunkonstruktion wählen
 Choose an embedded definition or use Place on a Library card.	Eine eingebettete Definition auswählen oder eine Karte in der Bibliothek über Platzieren verwenden.
 Choose an embedded symbol to place, or import a definition	Ein eingebettetes Symbol zum Platzieren wählen oder eine Definition importieren
@@ -1068,6 +1072,7 @@ Drafting	Zeichnen
 Drag a blue corner in the viewport to resize. Click a corner to type length and width.	Ziehe eine blaue Ecke im Ansichtsfenster zum Ändern der Größe. Klicke auf eine Ecke, um Länge und Breite einzugeben.
 Drag an axis to move the member or a ring to rotate it about its center.	Zum Verschieben des Profils eine Achse ziehen oder zum Drehen um seinen Mittelpunkt einen Ring ziehen.
 Drag the center for all axes, a square for one axis, or a planar handle for two axes. Hold Shift to step by the Scale setting.	In der Mitte ziehen, um alle Achsen zu skalieren, am Quadrat für eine Achse oder am Flächengriff für zwei Achsen. Mit der Umschalttaste gilt die eingestellte Skalierungsschrittweite.
+Drag the handles to place the mesh reference, then choose Apply	Platziere die Netzreferenz mit den Griffen und wähle anschließend Übernehmen
 Drag to adjust; the Inspector fields update	Zum Anpassen ziehen. Die Felder im Inspektor werden aktualisiert.
 Drag to move · drag the round handle to rotate · scroll to zoom	Ziehen zum Verschieben · runden Griff zum Drehen ziehen · scrollen zum Zoomen
 Drag to orbit · middle-drag to pan · scroll to zoom	Ziehen zum Drehen · mittlere Maustaste zum Verschieben · scrollen zum Zoomen
@@ -1356,6 +1361,7 @@ Feature	Formelement
 Feature edit changed its producer identity	Beim Bearbeiten des Features hat sich die ID des erzeugenden Features geändert.
 Feature history refers to the operation that produced this body.	Der Feature-Verlauf bezieht sich auf den Vorgang, der diesen Körper erzeugt hat.
 Feature used by part	Vom Bauteil verwendetes Feature
+Feet (ft)	Fuß (ft)
 Fence	Zaun
 Fence inputs are unavailable	Zauneingaben sind nicht verfügbar
 Fence interface is missing	Die Schnittstelle der Zaunkonstruktion fehlt.
@@ -1415,6 +1421,7 @@ Finish the active Model tool first	Zuerst das aktive Modellierungswerkzeug absch
 Finish the active file or export operation before closing the project	Vor dem Schließen des Projekts den laufenden Datei- oder Exportvorgang abschließen.
 Finish the active operation before quitting.	Den laufenden Vorgang vor dem Beenden abschließen.
 Finish the active tool before opening a Sheet Metal tool	Vor dem Öffnen eines Blechwerkzeugs das aktive Werkzeug abschließen.
+Finish the active tool before placing a mesh reference	Beende das aktive Werkzeug, bevor du eine Netzreferenz platzierst
 Finish the active viewport pick first	Zuerst die laufende Auswahl im 3D-Fenster abschließen.
 Finish the current edits before adding a print plate	Vor dem Hinzufügen einer Druckplatte die aktuellen Änderungen abschließen.
 Finish the current edits before opening Project Export	Vor dem Öffnen des Projektexports die aktuellen Änderungen abschließen.
@@ -1833,14 +1840,17 @@ Member count	Anzahl der Profile
 Member edit changed its producer identity	Beim Bearbeiten des Profils hat sich die ID des erzeugenden Features geändert.
 Member order (the first runs through; each later one is cut against the earlier ones)	Profilreihenfolge (das erste Profil läuft durch, jedes weitere wird an den vorherigen abgeschnitten)
 Members (local placements)	Bauteile (lokale Platzierungen)
+Mesh reference	Netzreferenz
 Metal	Metall
 Metal sheet stock	Blechhalbzeug
 Meter	Meter
+Meters (m)	Meter (m)
 Metric fit engagement	Eingriffslänge für metrische Gewindepassung
 Metric fit uses an explicitly assumed normal engagement group; actual mating engagement is checked separately.	Die metrische Gewindepassung setzt ausdrücklich die normale Eingriffslängengruppe voraus. Die tatsächliche Eingriffslänge wird separat geprüft.
 Metric nominal diameter with reciprocal-inch pitch. True 30° circular crest/root profiles; external and internal threads use different radii.	Metrischer Nenndurchmesser mit Steigung als Kehrwert der Gänge pro Zoll. Echte kreisförmige 30°-Kopf- und Grundprofile. Außen- und Innengewinde verwenden unterschiedliche Radien.
 Metric nut end	Ende für metrische Mutter
 Metric thread	Metrisches Gewinde
+Micrometers (µm)	Mikrometer (µm)
 Millimeter	Millimeter
 Millimeters (mm)	Millimeter (mm)
 Minimize	Minimieren
@@ -2445,6 +2455,7 @@ Place by point	An Punkt platzieren
 Place component	Komponente platzieren
 Place features in face coordinates (u along the length, v along the width).	Bearbeitungen in Flächenkoordinaten positionieren (u in Längsrichtung, v in Querrichtung).
 Place fixture plan	Aufspannplan platzieren
+Place from file	Aus Datei platzieren
 Place hardware	Normteil platzieren
 Place in view	In Ansicht platzieren
 Place member in 3D	Profil in 3D platzieren
@@ -2510,6 +2521,7 @@ Polyline	Linienzug
 Portrait	Hochformat
 Pose name	Posenname
 Position	Position
+Position an STL or 3MF mesh reference in the current model.	Platziere eine STL- oder 3MF-Netzreferenz im aktuellen Modell.
 Position u	Position u
 Position v	Position v
 Position x/y mm	Position x/y mm
@@ -2655,6 +2667,7 @@ Re-evaluate the current canonical source and references	Aktuelle maßgebliche Qu
 Reading artwork…	Grafik wird eingelesen…
 Reading grayscale PNG…	Graustufen-PNG wird eingelesen…
 Reading hardware definition…	Befestigungsteil wird eingelesen …
+Reading mesh reference…	Netzreferenz wird gelesen…
 Reading pinned symbol library…	Fixierte Symbolbibliothek wird eingelesen…
 Reading preview image…	Vorschaubild wird eingelesen…
 Reading the board again…	Platine wird erneut gelesen …
@@ -2927,6 +2940,7 @@ Run the path the other way and swap Left and Right, so the wall stays in place	D
 STEP and KiCad import is unavailable in this host	STEP- und KiCad-Import sind in dieser Anwendung nicht verfügbar.
 STEP currently supports millimeters; other units are explicitly rejected in Preview	STEP unterstützt derzeit Millimeter. Andere Einheiten werden in der Vorschau ausdrücklich abgelehnt.
 STEP file	STEP-Datei
+STL or 3MF mesh	STL- oder 3MF-Netz
 STL stores no unit: coordinates use the chosen unit, which is named in the file header.	STL speichert keine Einheit. Die Koordinaten verwenden die gewählte Einheit, die im Dateikopf angegeben wird.
 SVG / DXF artwork	SVG-/DXF-Grafik
 SVG attribute values must be quoted	SVG-Attributwerte müssen in Anführungszeichen stehen.
@@ -3314,6 +3328,7 @@ Source scene requires 1..128 unique non-nil roots	Die Quellszene benötigt 1..12
 Source session changed; cancel and reopen the transfer	Die Quellsitzung hat sich geändert. Die Übertragung abbrechen und erneut öffnen.
 Source snapshot	Quelldaten
 Source snapshot imported · Save As creates a native project	Quell-Schnappschuss importiert · „Speichern unter“ erstellt ein natives Projekt
+Source unit	Quelleinheit
 Source units	Quelleinheiten
 Spacing · mm	Abstand · mm
 Sphere	Kugel
@@ -3521,6 +3536,7 @@ The destination or active document changed. Start Save As again.	Speicherziel od
 The dimension conflicts with existing constraints	Das Maß steht im Widerspruch zu vorhandenen Zwangsbedingungen.
 The displayed body producer differs from its current history; refresh the native model	Das erzeugende Formelement des angezeigten Körpers weicht von der aktuellen Historie ab. Das native Modell aktualisieren.
 The document changed while projecting; nothing was placed	Das Dokument hat sich während der Projektion geändert. Es wurde nichts platziert.
+The document changed while reading the mesh. Choose the file again.	Das Dokument wurde beim Lesen des Netzes geändert. Wähle die Datei erneut.
 The document changed while the file dialog was open. Start the file action again.	Das Dokument hat sich bei geöffnetem Dateidialog geändert. Den Dateivorgang erneut starten.
 The document changed while this construction was being edited; reopen the editor before applying	Das Dokument hat sich während der Bearbeitung des Aufbaus geändert. Vor dem Übernehmen den Editor erneut öffnen.
 The document changed. Cancel and reopen this tool to review the current state.	Das Dokument wurde geändert. Brechen Sie ab und öffnen Sie das Werkzeug erneut, um den aktuellen Stand zu prüfen.
@@ -3566,6 +3582,7 @@ The macOS Quit guard must run on the main thread	Der macOS-Schutz für „Beende
 The macOS Quit guard requires an AppKit window	Der macOS-Schutz für „Beenden“ benötigt ein AppKit-Fenster.
 The member keeps its Part up to this node; a new member continues	Das Profil behält sein Bauteil bis zu diesem Knoten. Danach setzt ein neues Profil den Verlauf fort.
 The member no longer has two unambiguous parallel end faces	Das Profil hat nicht mehr zwei eindeutige parallele Endflächen.
+The mesh is stored in the project for visual reference.	Das Projekt speichert das Netz als visuelle Referenz.
 The minimum extent includes the unspecified point and thread-start transition. It is a lower bound, not the actual thread length or start. The flat distal plane encloses the unknown point. Changing length convention retains the authored value.	Die Mindestlänge umfasst die nicht näher bestimmte Spitze und den Übergang am Gewindeanfang. Sie ist eine Untergrenze und gibt weder tatsächliche Gewindelänge noch Gewindebeginn an. Die äußere Stirnebene begrenzt die unbekannte Spitze. Beim Wechsel der Längenkonvention bleibt der eingegebene Wert erhalten.
 The model changed before the result arrived; try again	Das Modell hat sich vor Eingang des Ergebnisses geändert. Erneut versuchen.
 The model changed during the drag. Drag the entries again.	Das Modell hat sich beim Ziehen geändert. Die Einträge erneut ziehen.

@@ -17,11 +17,15 @@ use crate::{controls, egui, viewport::Scene};
 pub use command::PlacementCommand;
 use multicad_core::{
     document::{Document, EntityData, EntityId},
+    model::imports::{
+        MeshReference, MeshReferenceMove,
+        mesh_file::{MeshFormat, MeshUnit},
+    },
     model::{self, BodyInput, NumericTransform, PlacementBatchRequest},
     project_file::ContentHash,
 };
 use points::{PointAlignment, PointPick};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlacementMode {
     Move,
@@ -41,6 +45,13 @@ pub(super) struct PlacementPanel {
     targets: Vec<String>,
     point_pick: Option<PointPick>,
     alignment: Option<PointAlignment>,
+    mesh_layout: Option<MeshDraftLayout>,
+}
+struct MeshDraftLayout {
+    unit: MeshUnit,
+    bounds: [[f64; 3]; 2],
+    authored_pivot: [bool; 3],
+    fit: bool,
 }
 fn fields(
     values: &[multicad_core::constraint_sketch::Dimension; 3],
@@ -68,15 +79,54 @@ pub(super) fn available(
                 && (matches!(
                     document.get(*id).map(|e| &e.data),
                     Some(EntityData::Part { .. } | EntityData::Instance { .. })
-                ) || is_surface(document, *id))
+                ) || is_surface(document, *id)
+                    || is_mesh(document, *id))
         })
 }
 const SURFACE_COPY: &str = "Surface bodies can be moved, not copied; deselect them to place copies";
+const MESH_COPY: &str = "Choose Parts or Instances for Copy. Use Move for mesh references.";
 /// A surface body (CAD-454) moves rigidly like a Part definition.
 fn is_surface(document: &Document, id: EntityId) -> bool {
     model::imports::read_step_surface(document, id).is_ok()
 }
+fn is_mesh(document: &Document, id: EntityId) -> bool {
+    document
+        .get(id)
+        .is_some_and(model::imports::is_mesh_reference)
+}
 impl PlacementPanel {
+    pub fn from_mesh(name: String, reference: MeshReference) -> Result<Self, String> {
+        let id = EntityId::new();
+        let source_name = reference.source_name.clone();
+        let unit = reference.source_unit;
+        let geometry = reference.geometry_mm().map_err(|error| error.to_string())?;
+        let bounds = geometry.bounds().expect("validated mesh bounds");
+        let pivot = std::array::from_fn(|axis| (bounds[0][axis] + bounds[1][axis]) * 0.5);
+        let parameters = NumericTransform {
+            pivot: pivot.map(model::length),
+            ..Default::default()
+        };
+        let mut panel = Self::from_command(
+            PlacementCommand::Mesh {
+                id,
+                name,
+                reference: Arc::new(reference),
+                unit,
+                parameters: parameters.clone(),
+            },
+            parameters,
+            vec![source_name],
+        )?;
+        panel.selected.insert(id);
+        panel.mesh_layout = Some(MeshDraftLayout {
+            unit,
+            bounds,
+            authored_pivot: [false; 3],
+            fit: true,
+        });
+        Ok(panel)
+    }
+
     pub fn new(
         document: &Document,
         revision: u64,
@@ -91,6 +141,9 @@ impl PlacementPanel {
         }
         if mode == PlacementMode::Copy && selected.iter().any(|id| is_surface(document, *id)) {
             return Err(SURFACE_COPY.into());
+        }
+        if mode == PlacementMode::Copy && selected.iter().any(|id| is_mesh(document, *id)) {
+            return Err(MESH_COPY.into());
         }
         if scene
             .model_evaluation()
@@ -137,6 +190,18 @@ impl PlacementPanel {
         let mut targets = vec![];
         for id in selected {
             let entity = document.get(*id).ok_or("Selected object is missing")?;
+            if is_mesh(document, *id) {
+                batch.meshes.push(MeshReferenceMove {
+                    reference: *id,
+                    parameters: parameters.clone(),
+                });
+                targets.push(crate::localization::localized_format!(
+                    "{} · Mesh reference",
+                    "{} · Netzreferenz",
+                    entity.name
+                ));
+                continue;
+            }
             if is_surface(document, *id) {
                 // Copies are separate actions and a surface has none: the
                 // batch refuses a Copy that includes one, with the reason.
@@ -255,13 +320,16 @@ impl PlacementPanel {
             targets,
             point_pick: None,
             alignment: None,
+            mesh_layout: None,
         })
     }
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
     pub fn label(&self) -> &'static str {
-        if self.copy_requested() {
+        if matches!(self.command, PlacementCommand::Mesh { .. }) {
+            "Place from file"
+        } else if self.copy_requested() {
             "Copy"
         } else {
             "Move"
@@ -269,6 +337,37 @@ impl PlacementPanel {
     }
     pub fn selected(&self) -> &BTreeSet<EntityId> {
         &self.selected
+    }
+    pub(super) fn mesh_placement(&self) -> bool {
+        match &self.command {
+            PlacementCommand::Mesh { .. } => true,
+            PlacementCommand::Batch(batch) => !batch.meshes.is_empty(),
+            _ => false,
+        }
+    }
+    pub(super) fn imported_mesh_bounds(&self) -> Option<[[f64; 3]; 2]> {
+        let layout = self.mesh_layout.as_ref()?;
+        let PlacementCommand::Mesh { unit, .. } = &self.command else {
+            return None;
+        };
+        let factor = unit.to_mm() / layout.unit.to_mm();
+        Some(
+            layout
+                .bounds
+                .map(|point| point.map(|coordinate| coordinate * factor)),
+        )
+    }
+    pub(super) fn take_mesh_fit(&mut self, scene: &Scene) -> Option<[[f64; 3]; 2]> {
+        let layout = self.mesh_layout.as_mut()?;
+        if !layout.fit {
+            return None;
+        }
+        let PlacementCommand::Mesh { id, .. } = &self.command else {
+            return None;
+        };
+        let bounds = scene.native_instance_bounds(*id)?;
+        layout.fit = false;
+        Some(bounds)
     }
     pub fn retarget(
         &mut self,
@@ -310,7 +409,9 @@ impl PlacementPanel {
     /// Point-to-point applies to new Move / Copy batches, whose staged
     /// translation composes after the current pose of every target.
     pub(super) fn points_available(&self) -> bool {
-        self.alternate.is_some() && !self.selected.is_empty()
+        self.alternate.is_some()
+            && !self.selected.is_empty()
+            && !matches!(&self.command, PlacementCommand::Batch(batch) if batch.meshes.len() == self.selected.len())
     }
     pub(super) fn point_pick(&self) -> Option<PointPick> {
         self.point_pick
@@ -388,6 +489,9 @@ impl PlacementPanel {
         if self.copy_requested() && self.selected.iter().any(|id| is_surface(document, *id)) {
             return Err(SURFACE_COPY.into());
         }
+        if self.copy_requested() && self.selected.iter().any(|id| is_mesh(document, *id)) {
+            return Err(MESH_COPY.into());
+        }
         if !self.active_command().is_copy() && self.selected.iter().any(|id| matches!(document.get(*id).map(|e| &e.data), Some(EntityData::Instance { component, .. }) if self.selected.contains(component))) {
             return Err("Choose a Part definition or its linked Instance for moving; Create copy can copy both independently".into());
         }
@@ -433,7 +537,9 @@ impl PlacementPanel {
                 .map(|target| &target.parameters)
                 .or_else(|| batch.instances.first().map(|target| &target.parameters))
                 .or_else(|| batch.copies.first().map(|target| &target.parameters))
-                .or_else(|| batch.surfaces.first().map(|target| &target.parameters)),
+                .or_else(|| batch.surfaces.first().map(|target| &target.parameters))
+                .or_else(|| batch.meshes.first().map(|target| &target.parameters)),
+            PlacementCommand::Mesh { parameters, .. } => Some(parameters),
             PlacementCommand::EditPart { parameters, .. }
             | PlacementCommand::EditInstance { parameters, .. } => Some(parameters),
         };
@@ -463,14 +569,60 @@ impl PlacementPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Move / Copy"));
+        let place_mesh = matches!(self.command, PlacementCommand::Mesh { .. });
+        let title = if place_mesh {
+            "Place from file"
+        } else {
+            "Move / Copy"
+        };
+        ui.strong(crate::localization::text(title));
         let mut changed = false;
+        if let PlacementCommand::Mesh {
+            reference, unit, ..
+        } = &mut self.command
+        {
+            ui.label(crate::localization::text("Source unit"));
+            let before = *unit;
+            if reference.format == MeshFormat::Stl {
+                controls::inspector_combo(ui, "mesh-source-unit")
+                    .selected_text(crate::localization::text(before.label()))
+                    .show_ui(ui, |ui| {
+                        for choice in MeshUnit::STL_CHOICES {
+                            ui.selectable_value(
+                                unit,
+                                choice,
+                                crate::localization::text(choice.label()),
+                            );
+                        }
+                    });
+            } else {
+                ui.label(crate::localization::text(before.label()));
+            }
+            if before != *unit
+                && let Some(layout) = &self.mesh_layout
+            {
+                let factor = unit.to_mm() / layout.unit.to_mm();
+                for (axis, field) in self.pivot.iter_mut().enumerate() {
+                    if !layout.authored_pivot[axis] {
+                        let center = (layout.bounds[0][axis] + layout.bounds[1][axis]) * 0.5;
+                        field.set_literal(center * factor, "mm");
+                    }
+                }
+                changed = true;
+            }
+            controls::form_instruction(
+                ui,
+                "The mesh is stored in the project for visual reference.",
+            );
+        }
         if self.alternate.is_some() {
             changed |= ui.checkbox(&mut self.create_copy, crate::localization::text("Create copy"))
                 .on_hover_text(crate::localization::text("Place a new Instance of the selected Part. Hold Option on macOS or Alt on Windows or Linux to copy while dragging."))
                 .changed();
         }
-        if self.copy_requested() {
+        if place_mesh {
+            ui.strong(crate::localization::text("Apply places the mesh reference"));
+        } else if self.copy_requested() {
             ui.strong(if self.targets.len() > 1 {
                 "Apply creates linked copies"
             } else {
@@ -558,12 +710,21 @@ impl PlacementPanel {
         ui.strong(crate::localization::text(
             "Rotation pivot · world coordinates",
         ));
-        for (field, label) in self.pivot.iter_mut().zip(["Pivot X", "Pivot Y", "Pivot Z"]) {
-            changed |= field.show(
+        for (axis, (field, label)) in self
+            .pivot
+            .iter_mut()
+            .zip(["Pivot X", "Pivot Y", "Pivot Z"])
+            .enumerate()
+        {
+            let edited = field.show(
                 ui,
                 label,
                 "Explicit shared world pivot used by every selected object",
             );
+            if edited && let Some(layout) = &mut self.mesh_layout {
+                layout.authored_pivot[axis] = true;
+            }
+            changed |= edited;
         }
         ui.label(crate::localization::text("World rotation axis"));
         ui.horizontal_wrapped(|ui| {

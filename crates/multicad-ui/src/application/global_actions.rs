@@ -71,6 +71,12 @@ impl Application {
                 ui.add_space(8.);
                 for (label, command, available, explanation) in [
                     (
+                        "Place from file",
+                        Command::Extension("place-from-file"),
+                        self.current().sketch.mesh_placement_ready(),
+                        "Position an STL or 3MF mesh reference in the current model.",
+                    ),
+                    (
                         "STEP (.step, .stp)",
                         Command::Extension(mechanical_imports::IMPORT_STEP),
                         self.mechanical_imports.is_some(),

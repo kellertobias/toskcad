@@ -1,12 +1,21 @@
 use multicad_core::{
     commands::{Actor, Session},
     document::{Document, EntityId},
+    model::imports::{MeshReference, mesh_file::MeshUnit},
     model::{self, ModelPrepared, NumericTransform, PlacementBatchRequest},
 };
+use std::sync::Arc;
 /// Local form intent. Canonical source is authored through the shared core API.
 #[derive(Clone, Debug)]
 pub enum PlacementCommand {
     Batch(PlacementBatchRequest),
+    Mesh {
+        id: EntityId,
+        name: String,
+        reference: Arc<MeshReference>,
+        unit: MeshUnit,
+        parameters: NumericTransform,
+    },
     EditPart {
         feature: EntityId,
         parameters: NumericTransform,
@@ -45,7 +54,13 @@ impl PlacementCommand {
                 for target in &mut batch.surfaces {
                     target.parameters = parameters.clone();
                 }
+                for target in &mut batch.meshes {
+                    target.parameters = parameters.clone();
+                }
             }
+            Self::Mesh {
+                parameters: target, ..
+            } => *target = parameters,
             Self::EditPart {
                 parameters: target, ..
             }
@@ -65,6 +80,25 @@ impl PlacementCommand {
                         outputs: result.outputs,
                     }
                 })
+            }
+            Self::Mesh {
+                id,
+                name,
+                reference,
+                unit,
+                parameters,
+            } => {
+                let mut reference = reference.as_ref().clone();
+                reference.source_unit = *unit;
+                reference.placement = vec![parameters.clone()];
+                model::imports::prepare_mesh_reference(
+                    session,
+                    revision,
+                    actor,
+                    *id,
+                    name.clone(),
+                    &reference,
+                )
             }
             Self::EditPart {
                 feature,
@@ -99,7 +133,9 @@ impl PlacementCommand {
                 .map(|r| r.instance)
                 .chain(batch.instance_alignments.iter().map(|r| r.instance))
                 .chain(batch.copies.iter().map(|r| r.instance))
+                .chain(batch.meshes.iter().map(|r| r.reference))
                 .collect(),
+            Self::Mesh { id, .. } => vec![*id],
             Self::EditInstance { instance, .. } => vec![*instance],
             _ => vec![],
         }

@@ -28,6 +28,13 @@ impl Acquisition {
         match document.get(id).map(|e| &e.data) {
             Some(EntityData::Sketch { .. }) => self.profiles(),
             Some(EntityData::Plane { .. }) => self.tool == ModelingTool::Split,
+            Some(EntityData::Extension { .. })
+                if document
+                    .get(id)
+                    .is_some_and(multicad_core::model::imports::is_mesh_reference) =>
+            {
+                self.tool == ModelingTool::Move
+            }
             // Surface bodies cut (CAD-366) and move rigidly (CAD-454).
             Some(EntityData::Extension { .. })
                 if multicad_core::model::imports::read_step_surface(document, id).is_ok() =>
@@ -1062,6 +1069,7 @@ impl SketchEditor {
         session: &Session,
     ) -> Result<crate::modeling::GizmoBasis, String> {
         let frame = match self.coordinates {
+            Coordinates::Object if self.model.mesh_placement_active() => Datum::Xy.frame(),
             Coordinates::World => Datum::Xy.frame(),
             Coordinates::Custom(_) => self.basis(session.document(), session.revision())?,
             Coordinates::Object => {

@@ -10,6 +10,17 @@ pub struct PlacementViewportResult {
 }
 
 impl ModelToolController {
+    pub(crate) fn mesh_placement_active(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Placement(panel)) if panel.mesh_placement())
+    }
+
+    pub(crate) fn take_mesh_fit(&mut self) -> Option<[[f64; 3]; 2]> {
+        let scene = self.candidate.as_ref()?.scene.as_ref()?;
+        let Some(ModelForm::Placement(panel)) = &mut self.form else {
+            return None;
+        };
+        panel.take_mesh_fit(scene)
+    }
     pub fn placement_active(&self) -> bool {
         matches!(self.form, Some(ModelForm::Placement(_)))
     }
@@ -207,6 +218,7 @@ impl ModelToolController {
         if panel.selected().is_empty() {
             return Ok(PlacementViewportResult::default());
         }
+        let imported_mesh = panel.imported_mesh_bounds().is_some();
         let parameters = panel.parameters(session.document())?;
         let evaluated = session.parameters();
         let gesture = self
@@ -225,9 +237,14 @@ impl ModelToolController {
         }
         if controls_changed || modifier_changed {
             self.invalidate();
+            if !imported_mesh {
+                self.preview(session, resources, Channel::Ui)?;
+            }
+        }
+        if imported_mesh && gesture.released && gesture.moved {
             self.preview(session, resources, Channel::Ui)?;
         }
-        if (gesture.moved || self.pending())
+        if (gesture.moved || self.pending() || imported_mesh && self.placement_interaction.active())
             && !self.preview_visible(session, resources)
             && let Some(ModelForm::Placement(panel)) = &self.form
         {
@@ -235,14 +252,18 @@ impl ModelToolController {
                 .parameters(session.document())?
                 .resolve(evaluated)
                 .map_err(|error| error.to_string())?;
-            paint_placement_guide(
-                ui,
-                scene,
-                input.camera,
-                input.rect,
-                panel.selected(),
-                |point| pose.point(point),
-            );
+            if let Some(bounds) = panel.imported_mesh_bounds() {
+                paint_mesh_placement_guide(ui, input.camera, input.rect, bounds, pose);
+            } else {
+                paint_placement_guide(
+                    ui,
+                    scene,
+                    input.camera,
+                    input.rect,
+                    panel.selected(),
+                    |point| pose.point(point),
+                );
+            }
         }
         if let Some(ModelForm::Placement(panel)) = &self.form
             && let Some(alignment) = panel.alignment()
@@ -266,6 +287,29 @@ impl ModelToolController {
             input_owned: gesture.input_owned,
             ..Default::default()
         })
+    }
+}
+
+fn paint_mesh_placement_guide(
+    ui: &egui::Ui,
+    camera: crate::camera::Camera,
+    rect: egui::Rect,
+    bounds: [[f64; 3]; 2],
+    pose: multicad_core::model::RigidPose,
+) {
+    let painter = ui.painter_at(rect);
+    let stroke = egui::Stroke::new(1.5, egui::Color32::from_rgb(104, 200, 249));
+    let corners: [egui::Pos2; 8] = std::array::from_fn(|index| {
+        let point = std::array::from_fn(|axis| bounds[(index >> axis) & 1][axis]);
+        let [x, y, _] = camera.project(pose.point(point).map(|value| value as f32), rect);
+        egui::pos2(x, y)
+    });
+    for (index, &corner) in corners.iter().enumerate() {
+        for axis in [1, 2, 4] {
+            if index & axis == 0 {
+                painter.line_segment([corner, corners[index | axis]], stroke);
+            }
+        }
     }
 }
 

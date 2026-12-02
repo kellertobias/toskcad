@@ -270,6 +270,7 @@ pub fn groups(category: Option<Category>) -> Vec<Group> {
                 "Place",
                 &[
                     "equipment",
+                    "place-from-file",
                     "architecture-water",
                     "architecture-electrical",
                     "architecture-heating",

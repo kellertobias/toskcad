@@ -138,6 +138,7 @@ pub enum FileRequest {
     Open(PathBuf),
     Import(PathBuf),
     ReadHeightMap(PathBuf),
+    ReadMesh(PathBuf),
     Snapshot {
         project: ProjectFile,
         revision: u64,
@@ -149,6 +150,7 @@ pub enum FileRequest {
 }
 pub enum FileResult {
     HeightMap(Result<multicad_core::model::SurfaceStructurePattern, String>),
+    Mesh(Result<multicad_core::model::imports::MeshReference, String>),
     Saved(Result<SavedProject, StorageError>),
     Loaded(Result<Box<LoadedProject>, StorageError>),
     Snapshot(Result<RecoveryEntry, StorageError>),
@@ -183,6 +185,20 @@ impl FileWorker {
                         FileRequest::ReadHeightMap(path) => {
                             FileResult::HeightMap(crate::surface_height_map::read(&path))
                         }
+                        FileRequest::ReadMesh(path) => FileResult::Mesh((|| {
+                            use multicad_core::model::imports::{
+                                MeshReference, mesh_file::read_mesh_file,
+                            };
+                            let name = path
+                                .file_name()
+                                .ok_or("The mesh needs a file name")?
+                                .to_string_lossy()
+                                .into_owned();
+                            let mesh = read_mesh_file(&path)?;
+                            MeshReference::from_import(name, &mesh)
+                                .map_err(|error| error.to_string())
+                        })(
+                        )),
                         FileRequest::Import(path) => {
                             FileResult::Loaded(storage.import_source(&path).map(Box::new))
                         }

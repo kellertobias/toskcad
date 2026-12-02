@@ -142,6 +142,7 @@ fn parameters(command: &PlacementCommand) -> &NumericTransform {
             .unwrap(),
         PlacementCommand::EditPart { parameters, .. }
         | PlacementCommand::EditInstance { parameters, .. } => parameters,
+        PlacementCommand::Mesh { parameters, .. } => parameters,
     }
 }
 #[test]

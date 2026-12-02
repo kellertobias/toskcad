@@ -6,7 +6,10 @@ use crate::{
         self, AlignmentRequest, CreatedBody, InstanceAlignmentRequest, InstanceCopyRequest,
         InstanceMoveRequest, MAX_TRANSFORM_TARGETS, TransformRequest,
         common::{error, revision},
-        imports::{SurfaceMoveRequest, surface_moves, surface_reset},
+        imports::{
+            MeshReferenceMove, SurfaceMoveRequest, move_mesh_references, surface_moves,
+            surface_reset,
+        },
     },
 };
 use serde::{Deserialize, Serialize};
@@ -28,6 +31,8 @@ pub struct PlacementBatchRequest {
     /// Rigid moves of surface bodies (CAD-454), appended to their placement.
     #[serde(default)]
     pub surfaces: Vec<SurfaceMoveRequest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meshes: Vec<MeshReferenceMove>,
 }
 pub struct PlacementBatchPrepared {
     pub prepared: Prepared,
@@ -41,7 +46,8 @@ impl PlacementBatchRequest {
             + self.instances.len()
             + self.instance_alignments.len()
             + self.copies.len()
-            + self.surfaces.len();
+            + self.surfaces.len()
+            + self.meshes.len();
         if !(1..=MAX_TRANSFORM_TARGETS).contains(&count) {
             return Err(error("Choose 1–128 explicit placement targets"));
         }
@@ -152,6 +158,14 @@ pub fn prepare_placement_batch(
     }
     if !request.surfaces.is_empty() {
         let moved = surface_moves(&candidate, session.parameters(), &request.surfaces)?;
+        let edits: Vec<_> = moved
+            .into_iter()
+            .map(crate::document::Mutation::Replace)
+            .collect();
+        candidate = candidate.edited(&edits)?;
+    }
+    if !request.meshes.is_empty() {
+        let moved = move_mesh_references(&candidate, session.parameters(), &request.meshes)?;
         let edits: Vec<_> = moved
             .into_iter()
             .map(crate::document::Mutation::Replace)

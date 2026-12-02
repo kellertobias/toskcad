@@ -54,6 +54,7 @@ impl Application {
                 FileAction::Save | FileAction::SymbolSave(_) => Kind::SaveProject,
                 FileAction::Import => Kind::ImportSource,
                 FileAction::Artwork => Kind::ImportArtwork,
+                FileAction::PlaceMesh => Kind::PlaceMesh,
                 FileAction::Mechanical(crate::mechanical_import::SourceKind::Step, _) => {
                     Kind::ImportStep
                 }
@@ -148,6 +149,7 @@ impl Application {
                     FileAction::SymbolOpen => self.load_symbol_library(path),
                     FileAction::SymbolSave(id) => self.save_symbol_library(path, id),
                     FileAction::Artwork => self.begin_artwork_import(path),
+                    FileAction::PlaceMesh => self.begin_mesh_import(path),
                     FileAction::Mechanical(kind, target) => {
                         self.begin_mechanical_import(kind, target, path)
                     }

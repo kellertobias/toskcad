@@ -8,7 +8,14 @@
 //! Parts of everything that still matches.
 pub mod compact;
 pub mod kicad;
+pub mod mesh_file;
+mod mesh_reference;
 mod surfaces;
+pub use mesh_reference::{
+    MESH_REFERENCE_CAPABILITY, MESH_REFERENCE_KIND, MeshReference, MeshReferenceMove,
+    is_mesh_reference, mesh_references, move_mesh_references, prepare_mesh_reference,
+    read_mesh_reference,
+};
 pub use surfaces::{
     ImportedSurface, RUST_STEP_SURFACE_SOURCE_CAPABILITY, STEP_SURFACE_CAPABILITY,
     STEP_SURFACE_KIND, STEP_SURFACE_PLACED_SCHEMA, STEP_SURFACE_PLACEMENT_CAPABILITY,
@@ -391,6 +398,9 @@ pub fn read_component(
     Ok(value)
 }
 pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError> {
+    for entity in mesh_references(document) {
+        read_mesh_reference(document, entity.id)?;
+    }
     for e in step_sources(document) {
         read_step_source(document, e.id)?;
     }

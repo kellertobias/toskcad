@@ -355,6 +355,13 @@ impl Default for Registry {
                 aliases: &["import-artwork", "dxf", "svg"],
             },
             Tool {
+                id: "place-from-file",
+                label: "Place from file",
+                icon: Icon::Page,
+                action: Command::Extension("place-from-file"),
+                aliases: &["place stl", "place 3mf", "mesh reference"],
+            },
+            Tool {
                 id: "sketch-select",
                 label: "Select",
                 icon: Icon::Select,

@@ -1183,6 +1183,27 @@ impl SketchEditor {
             "Placement · choose a pivot and enter a move or rotation, then press Enter".into();
         Ok(())
     }
+    pub fn mesh_placement_ready(&self) -> bool {
+        self.primitive_ready() && !self.editing && !self.measurement.active()
+    }
+    pub fn begin_mesh_placement(
+        &mut self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+        name: String,
+        reference: multicad_core::model::imports::MeshReference,
+    ) -> Result<(), String> {
+        if !self.mesh_placement_ready() {
+            return Err("Finish the active tool before placing a mesh reference".into());
+        }
+        self.finish()?;
+        self.model
+            .begin_mesh_placement(session, resources, name, reference)?;
+        self.architecture.set_plan(false, &mut self.camera);
+        self.show_inspector = true;
+        self.message = "Drag the handles to place the mesh reference, then choose Apply".into();
+        Ok(())
+    }
     pub fn alignment_ready(&self, session: &Session, feed: &crate::viewport::SceneFeed) -> bool {
         self.tree_selection.len() == 1 && self.placement_ready(session, feed)
     }
@@ -4946,7 +4967,10 @@ impl SketchEditor {
         if !developed_view
             && !self.architecture.planar()
             && !self.measurement.active()
-            && let Some(bounds) = self.model.member_placement_fit(session, self.camera, rect)
+            && let Some(bounds) = self
+                .model
+                .take_mesh_fit()
+                .or_else(|| self.model.member_placement_fit(session, self.camera, rect))
         {
             self.camera = crate::initial_fit::home(self.camera, Some(bounds), rect);
         }

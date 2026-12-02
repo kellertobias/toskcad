@@ -508,6 +508,12 @@ fn scene_with_display_cache(
             color: SURFACE_COLOR,
         });
     }
+    let mesh_bounds = if matches!(model.scope, multicad_model::EvaluationScope::Full) {
+        viewport::append_mesh_references(document, &mut geometries, &mut instances)
+            .map_err(invalid)?
+    } else {
+        Default::default()
+    };
     if let multicad_model::EvaluationScope::Sources(roots) = &model.scope {
         for root in roots {
             if model.shapes.contains_key(root)
@@ -535,6 +541,7 @@ fn scene_with_display_cache(
     for (id, surface) in &model.surface_shapes {
         native_bounds.insert(*id, [surface.bounds.min, surface.bounds.max]);
     }
+    native_bounds.extend(mesh_bounds);
     for (body, producer) in &model.body_sources {
         let bounds = model
             .shapes

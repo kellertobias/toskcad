@@ -202,6 +202,7 @@ pub struct Geometry {
     edges: Vec<DisplayEdge>,
     points: Vec<DisplayPoint>,
     display_error_mm: f64,
+    mesh_reference: bool,
 }
 #[derive(Clone, Debug)]
 pub struct DisplayEdge {
@@ -281,7 +282,15 @@ impl Geometry {
             edges: vec![],
             points: vec![],
             display_error_mm: 0.1,
+            mesh_reference: false,
         })
+    }
+    pub(crate) fn with_mesh_reference(mut self) -> Self {
+        self.mesh_reference = true;
+        self
+    }
+    pub(crate) fn mesh_reference(&self) -> bool {
+        self.mesh_reference
     }
     pub fn id(&self) -> EntityId {
         self.id

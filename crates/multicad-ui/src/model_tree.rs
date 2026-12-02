@@ -56,6 +56,7 @@ pub enum NodeKind {
     Opening,
     /// A panel joint placed in the component of its panels (CAD-432).
     Joint,
+    MeshReference,
 }
 impl NodeKind {
     fn label(self) -> &'static str {
@@ -71,6 +72,7 @@ impl NodeKind {
             Self::PlacementHistory => "Placement history",
             Self::Opening => "Opening",
             Self::Joint => "Joint",
+            Self::MeshReference => "Mesh reference",
         }
     }
     fn icon(self) -> Icon {
@@ -86,6 +88,7 @@ impl NodeKind {
             Self::PlacementHistory => Icon::Transform,
             Self::Opening => Icon::Door,
             Self::Joint => Icon::Joint,
+            Self::MeshReference => Icon::Box,
         }
     }
     fn container(self) -> bool {
@@ -102,6 +105,11 @@ fn kind(data: &EntityData) -> Option<NodeKind> {
         EntityData::Plane { .. } => Some(NodeKind::Plane),
         EntityData::Feature { .. } => Some(NodeKind::Feature),
         data if hierarchy::is_joint_entry(data) => Some(NodeKind::Joint),
+        EntityData::Extension { definition, .. }
+            if definition.type_id == multicad_core::model::imports::MESH_REFERENCE_KIND =>
+        {
+            Some(NodeKind::MeshReference)
+        }
         _ => None,
     }
 }

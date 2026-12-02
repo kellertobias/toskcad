@@ -7,6 +7,7 @@ pub enum Kind {
     SaveProject,
     ImportSource,
     ImportArtwork,
+    PlaceMesh,
     ImportStep,
     ImportKicad,
     PreviewImage,

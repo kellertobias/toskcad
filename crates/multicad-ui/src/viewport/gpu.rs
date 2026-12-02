@@ -495,10 +495,10 @@ impl Renderer {
     }
     fn paint(&self, pass: &mut wgpu::RenderPass<'_>, style: DisplayStyle) {
         pass.set_bind_group(0, &self.bind_group, &[]);
-        if style != DisplayStyle::Wire {
-            pass.set_pipeline(&self.pipelines[0]);
-            for draw in &self.draws {
-                let mesh = &self.meshes[&draw.geometry];
+        pass.set_pipeline(&self.pipelines[0]);
+        for draw in &self.draws {
+            let mesh = &self.meshes[&draw.geometry];
+            if style != DisplayStyle::Wire || mesh.source.mesh_reference() {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_vertex_buffer(1, draw.instances.slice(..));
                 pass.draw(0..mesh.count, 0..draw.count);

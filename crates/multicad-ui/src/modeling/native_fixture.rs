@@ -35,7 +35,7 @@ fn aid_reviews(
         .collect())
 }
 pub(crate) fn scene(
-    _document: &Document,
+    document: &Document,
     model: &ModelSnapshot,
     generation: u64,
 ) -> Result<Arc<Scene>, ModelError> {
@@ -145,6 +145,13 @@ pub(crate) fn scene(
                 occurrence.instance,
                 [occurrence.bounds.min, occurrence.bounds.max],
             );
+        }
+        if matches!(model.scope, multicad_model::EvaluationScope::Full) {
+            native_bounds.extend(viewport::append_mesh_references(
+                document,
+                &mut geometries,
+                &mut instances,
+            )?);
         }
         let scene = Scene::new(
             SceneStamp {

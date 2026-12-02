@@ -355,24 +355,60 @@ pub(super) fn placements(document: &Document, revision: u64, scene: &Scene) -> R
         if instance.geometry != producer || !nonempty(scene, producer) {
             return Err("Native preview returned the wrong placed component producer".into());
         }
-        let actual = instance.transform;
-        if actual
-            .point([0.; 3])
-            .iter()
-            .zip(pose.translation_mm)
-            .any(|(a, b)| (a - b).abs() > 1e-8)
-            || [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
-                .into_iter()
-                .any(|axis| {
-                    actual
-                        .vector(axis)
-                        .iter()
-                        .zip(pose.vector(axis))
-                        .any(|(a, b)| (a - b).abs() > 1e-9)
-                })
-        {
+        if !same_pose(instance.transform, pose) {
             return Err("Native preview returned an incorrect Instance pose".into());
         }
     }
+    for entity in multicad_core::model::imports::mesh_references(document) {
+        let reference = multicad_core::model::imports::read_mesh_reference(document, entity.id)
+            .map_err(|error| error.to_string())?;
+        let instance = scene
+            .reference_instances()
+            .iter()
+            .find(|instance| instance.id == entity.id)
+            .ok_or("Native preview omitted a mesh reference")?;
+        let shown = scene
+            .geometries()
+            .get(&entity.id)
+            .ok_or("Native preview omitted the reference mesh geometry")?;
+        let expected = reference.geometry_mm().map_err(|error| error.to_string())?;
+        if instance.geometry != entity.id
+            || !shown.mesh_reference()
+            || shown.vertices() != expected.vertices
+            || !shown
+                .indices()
+                .iter()
+                .copied()
+                .eq(expected.triangles.into_iter().flatten())
+            || scene
+                .geometry_snapshot(entity.id)
+                .is_none_or(|snapshot| !snapshot.elements.is_empty())
+        {
+            return Err("Native preview returned different reference geometry".into());
+        }
+        let pose = reference
+            .pose(&parameters)
+            .map_err(|error| error.to_string())?;
+        if !same_pose(instance.transform, pose) {
+            return Err("Native preview returned an incorrect mesh-reference pose".into());
+        }
+    }
     Ok(())
+}
+
+fn same_pose(actual: crate::viewport::Transform, pose: multicad_core::model::RigidPose) -> bool {
+    actual
+        .point([0.; 3])
+        .iter()
+        .zip(pose.translation_mm)
+        .all(|(a, b)| (a - b).abs() <= 1e-8)
+        && [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+            .into_iter()
+            .all(|axis| {
+                actual
+                    .vector(axis)
+                    .iter()
+                    .zip(pose.vector(axis))
+                    .all(|(a, b)| (a - b).abs() <= 1e-9)
+            })
 }

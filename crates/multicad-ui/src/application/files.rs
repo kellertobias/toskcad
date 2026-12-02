@@ -8,6 +8,10 @@ use multicad_core::project_file::RecoveryInfo;
 mod symbol_tests;
 
 pub(super) enum PendingFile {
+    Mesh {
+        local: EntityId,
+        session: multicad_core::commands::SessionStamp,
+    },
     SurfaceHeightMap {
         local: EntityId,
         session: multicad_core::commands::SessionStamp,
@@ -209,6 +213,7 @@ impl Application {
             FileAction::SymbolOpen => self.load_symbol_library(path),
             FileAction::SymbolSave(id) => self.save_symbol_library(path, id),
             FileAction::Artwork => self.begin_artwork_import(path),
+            FileAction::PlaceMesh => self.begin_mesh_import(path),
             FileAction::Mechanical(kind, target) => {
                 self.begin_mechanical_import(kind, target, path)
             }
@@ -252,6 +257,9 @@ impl Application {
     }
     fn accept_file_reply(&mut self, pending: PendingFile, reply: FileResult) -> Result<(), String> {
         match (pending, reply) {
+            (PendingFile::Mesh { local, session }, FileResult::Mesh(result)) => {
+                self.finish_mesh_import(local, session, result)?;
+            }
             (
                 PendingFile::SurfaceHeightMap {
                     local,
