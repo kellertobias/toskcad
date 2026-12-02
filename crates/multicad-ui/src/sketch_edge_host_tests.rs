@@ -523,6 +523,108 @@ fn actual_inspector_native_fillet_then_saved_chamfer_apply_and_cancel_use_the_fr
     assert_eq!(h.session.document(), &applied);
 }
 #[test]
+fn native_inspector_g2_survives_apply_save_rebuild_and_feature_edit() {
+    use multicad_core::project_file::{self, ProjectFile};
+
+    let mut h = Host::new();
+    let original = h.session.document().clone();
+    let revision = h.session.revision();
+    h.editor.tree_selection = BTreeSet::from([h.body]);
+    h.editor
+        .activate_model_tool(
+            &h.session,
+            &Default::default(),
+            &h.feed,
+            ModelingTool::EdgeTreatment,
+            Channel::Ui,
+        )
+        .unwrap();
+    h.frame(vec![]);
+    h.click(h.edges()[0].0, false);
+    h.ready();
+    h.click_label("G2 curvature");
+    h.ready();
+    assert_eq!(h.session.document(), &original);
+    h.click_label("Apply");
+    assert_eq!(h.session.revision(), revision + 1);
+    let feature = match &h.session.document().get(h.body).unwrap().data {
+        EntityData::Part { features, .. } => *features.last().unwrap(),
+        _ => panic!("the feature belongs to the selected Part"),
+    };
+
+    let project = ProjectFile::new(h.session.document().clone()).unwrap();
+    assert!(
+        project
+            .capabilities()
+            .contains(model::EDGE_TREATMENT_V3_CAPABILITY)
+    );
+    let mut bytes = vec![];
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let mut previous_capabilities = project_file::supported_capabilities();
+    previous_capabilities.remove(model::EDGE_TREATMENT_V3_CAPABILITY);
+    assert!(
+        project_file::read(
+            &mut std::io::Cursor::new(&bytes),
+            Default::default(),
+            &previous_capabilities,
+        )
+        .is_err()
+    );
+    let opened = project_file::read(
+        &mut std::io::Cursor::new(bytes),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let (definition, captures) = model::read_edge_treatment(&opened, feature).unwrap();
+    assert_eq!(
+        definition.parameters.profile,
+        model::EdgeTreatmentProfile::G2Fillet
+    );
+    assert_eq!(definition.input.producer, h.producer);
+    let compiler = multicad_model::Compiler::default();
+    let native = compiler.compile(&opened, 0).unwrap();
+    assert!((native.solid(h.body).unwrap().volume_mm3().unwrap() - 5998.).abs() < 1e-5);
+
+    let mut h = Host::with_session(
+        Session::new(opened).unwrap(),
+        h.body,
+        h.producer,
+        [15., 10., 5.],
+    );
+    h.editor
+        .begin_feature_edit(
+            &h.session,
+            &Default::default(),
+            &h.feed,
+            feature,
+            Channel::Ui,
+        )
+        .unwrap();
+    h.frame(vec![]);
+    let out = h.render(vec![]);
+    assert!(
+        out.shapes
+            .iter()
+            .any(|shape| matches!(&shape.shape, egui::Shape::Text(node)
+        if node.galley.text() == "Blend distance"))
+    );
+    out.drop_without_applying_deltas();
+    h.click_label("G1 tangent");
+    h.ready();
+    h.click_label("Apply");
+    let (edited, kept) = model::read_edge_treatment(h.session.document(), feature).unwrap();
+    assert_eq!(
+        edited.parameters.profile,
+        model::EdgeTreatmentProfile::Fillet
+    );
+    assert_eq!(kept, captures);
+    assert_eq!(h.session.revision(), 1);
+}
+
+#[test]
 fn native_tool_first_part_edges_shift_toggle_and_cancel_preserve_canonical_source() {
     let mut h = Host::new();
     let original = h.session.document().clone();

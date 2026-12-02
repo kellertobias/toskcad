@@ -303,6 +303,35 @@ fn edge_cross_section_tracks_native_treatments_in_both_inspector_sizes() {
             "expected the corner and several arc facets"
         );
 
+        let out = h.render(vec![]);
+        let g2 = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(id, node)| {
+                (node.label() == Some("G2 curvature") && !node.is_disabled()).then_some(*id)
+            })
+            .expect("the G2 choice is available");
+        out.drop_without_applying_deltas();
+        h.frame(vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_node: g2,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                data: None,
+            },
+        )]);
+        h.key(egui::Key::Enter);
+        assert!(fillet_active(&h));
+        assert_eq!(h.revision(), 0);
+        wait(&mut h);
+        assert_ne!(cutaway_paths(&mut h, size), rounded);
+        h.click_label("G1 tangent");
+        wait(&mut h);
+
         h.type_into_field("Radius", "3");
         wait(&mut h);
         let larger = cutaway_paths(&mut h, size);

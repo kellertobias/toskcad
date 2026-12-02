@@ -22,19 +22,22 @@ pub const EDGE_TREATMENT_SCHEMA: u32 = 1;
 pub const EDGE_TREATMENT_CAPABILITY: &str = "model.edge_treatment.1";
 pub const EDGE_TREATMENT_V2_SCHEMA: u32 = 2;
 pub const EDGE_TREATMENT_V2_CAPABILITY: &str = "model.edge_treatment.2";
+pub const EDGE_TREATMENT_V3_SCHEMA: u32 = 3;
+pub const EDGE_TREATMENT_V3_CAPABILITY: &str = "model.edge_treatment.3";
 pub const MAX_TREATMENT_EDGES: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeTreatmentProfile {
     Fillet,
+    G2Fillet,
     Chamfer,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EdgeTreatmentParameters {
     pub profile: EdgeTreatmentProfile,
-    /// Fillet radius or symmetric chamfer distance, in millimeters.
+    /// Circular fillet radius, G2 face setback, or chamfer distance in millimeters.
     pub size: Dimension,
 }
 impl Default for EdgeTreatmentParameters {
@@ -72,6 +75,16 @@ pub struct EdgeTreatmentDefinition {
     pub chamfer: Option<ChamferSettings>,
 }
 impl EdgeTreatmentDefinition {
+    fn schema(&self) -> u32 {
+        if self.parameters.profile == EdgeTreatmentProfile::G2Fillet {
+            EDGE_TREATMENT_V3_SCHEMA
+        } else if self.chamfer.is_some() {
+            EDGE_TREATMENT_V2_SCHEMA
+        } else {
+            EDGE_TREATMENT_SCHEMA
+        }
+    }
+
     pub fn validate(&self) -> Result<(), DocumentError> {
         if self.input.body.is_nil()
             || self.input.producer.is_nil()
@@ -101,27 +114,25 @@ impl EdgeTreatmentDefinition {
         self.validate()?;
         Ok(Definition {
             type_id: EDGE_TREATMENT_TYPE.into(),
-            schema_version: if self.chamfer.is_some() {
-                EDGE_TREATMENT_V2_SCHEMA
-            } else {
-                EDGE_TREATMENT_SCHEMA
-            },
+            schema_version: self.schema(),
             data: serde_json::to_value(self).map_err(|e| invalid(e.to_string()))?,
         })
     }
     pub fn from_definition(definition: &Definition) -> Result<Self, DocumentError> {
         if definition.type_id != EDGE_TREATMENT_TYPE
-            || ![EDGE_TREATMENT_SCHEMA, EDGE_TREATMENT_V2_SCHEMA]
-                .contains(&definition.schema_version)
+            || !matches!(
+                definition.schema_version,
+                EDGE_TREATMENT_SCHEMA | EDGE_TREATMENT_V2_SCHEMA | EDGE_TREATMENT_V3_SCHEMA
+            )
         {
             return Err(invalid("Unsupported edge-treatment provider or schema"));
         }
         let source: Self =
             serde_json::from_value(definition.data.clone()).map_err(|e| invalid(e.to_string()))?;
         source.validate()?;
-        if source.chamfer.is_some() != (definition.schema_version == EDGE_TREATMENT_V2_SCHEMA) {
+        if source.schema() != definition.schema_version {
             return Err(invalid(
-                "Sided chamfer settings require schema 2; symmetric source retains schema 1",
+                "Edge treatment profile and settings do not match the saved schema",
             ));
         }
         Ok(source)

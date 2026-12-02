@@ -16,6 +16,7 @@ pub(crate) mod diagram;
 pub(crate) mod dimension;
 pub(crate) mod drag_snap;
 mod edge_treatment;
+pub(crate) use edge_treatment::continuity_focused;
 mod equipment;
 mod extrude;
 mod extrude_operation;

@@ -18,6 +18,7 @@ mod polygon_stock;
 mod profile_depth;
 mod stepped_pocket;
 mod through_hole;
+pub(super) use fillet::StockHistory;
 pub use piercing::SweepOpening;
 
 #[derive(Clone)]

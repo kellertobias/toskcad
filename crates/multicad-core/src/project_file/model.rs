@@ -615,6 +615,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::HELICAL_TUBE_CUT_CAPABILITY.into(),
         crate::model::EDGE_TREATMENT_CAPABILITY.into(),
         crate::model::EDGE_TREATMENT_V2_CAPABILITY.into(),
+        crate::model::EDGE_TREATMENT_V3_CAPABILITY.into(),
         crate::model::ADVANCED_CAPABILITY.into(),
         crate::model::SURFACE_STRUCTURE_CAPABILITY.into(),
         crate::model::TRANSFER_CAPABILITY.into(),

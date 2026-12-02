@@ -118,7 +118,11 @@ fn rust_placed_edge_features_preserve_saved_references_edits_and_history() {
             )
             .unwrap()
     };
-    for profile in [EdgeTreatmentProfile::Fillet, EdgeTreatmentProfile::Chamfer] {
+    for profile in [
+        EdgeTreatmentProfile::Fillet,
+        EdgeTreatmentProfile::G2Fillet,
+        EdgeTreatmentProfile::Chamfer,
+    ] {
         let (mut session, mut input, _) = fixture();
         let moved = model::TransformRequest::new(
             input.clone(),
@@ -217,6 +221,7 @@ fn rust_placed_edge_features_preserve_saved_references_edits_and_history() {
                     EdgeTreatmentProfile::Fillet => {
                         (1. - std::f64::consts::FRAC_PI_4) * radius * radius * 10.
                     }
+                    EdgeTreatmentProfile::G2Fillet => radius * radius / 2.,
                     EdgeTreatmentProfile::Chamfer => radius * radius * 5.,
                 };
             near(
@@ -276,6 +281,7 @@ fn rust_placed_edge_features_preserve_saved_references_edits_and_history() {
             6000.
                 - match profile {
                     EdgeTreatmentProfile::Fillet => (4. - std::f64::consts::PI) * 10.,
+                    EdgeTreatmentProfile::G2Fillet => 2.,
                     EdgeTreatmentProfile::Chamfer => 20.,
                 },
         );

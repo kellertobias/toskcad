@@ -123,7 +123,7 @@ struct AuthoredEdge {
     fragment: bool,
     source: Option<Rc<SourceSpan>>,
 }
-fn aliases(feature: EntityId, origin: &Origin) -> Vec<Origin> {
+pub(super) fn aliases(feature: EntityId, origin: &Origin) -> Vec<Origin> {
     vec![
         Origin {
             source: feature,

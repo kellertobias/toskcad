@@ -442,6 +442,7 @@ impl Solid {
     pub(crate) fn edge_treatment_refusal(&self, treatment: EdgeTreatment) -> GeometryError {
         let name = match treatment {
             EdgeTreatment::Fillet { .. } => "Fillet",
+            EdgeTreatment::G2Fillet { .. } => return refused(crate::edge_treatment::G2_BOX_EDGES),
             EdgeTreatment::Chamfer { .. } => "Chamfer",
         };
         let reason = match self.normal_sweep_body() {
@@ -524,6 +525,7 @@ fn treat_prism(
 ) -> Result<Solid, GeometryError> {
     let (kind, size) = match treatment {
         EdgeTreatment::Fillet { radius_mm } => (Kind::Fillet, radius_mm),
+        EdgeTreatment::G2Fillet { .. } => return Err(refused(crate::edge_treatment::G2_BOX_EDGES)),
         EdgeTreatment::Chamfer { distance_mm } => (Kind::Chamfer, distance_mm),
     };
     let n = prism.ring.len();

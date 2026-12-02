@@ -4458,6 +4458,19 @@ Wireframe	Drahtmodell
 Filled + all edges	Schattiert + alle Kanten
 Filled + visible edges	Schattiert + sichtbare Kanten
 Filled	Schattiert
+Continuity	Stetigkeit
+G1 tangent	G1 tangential
+G2 curvature	G2 krümmungsstetig
+Blend distance	Übergangsabstand
+Distance from the original edge along both faces, or =$parameter	Abstand von der ursprünglichen Kante entlang beider Flächen oder =$parameter
+G2 fillets require full-length, parallel straight edges of a rectangular box	G2-Abrundungen erfordern gerade, parallele Kanten über die volle Länge eines Quaders.
+G2 fillets require the Rust geometry backend	G2-Abrundungen erfordern den Rust-Geometriekern.
+The G2 blend distance leaves a straight box face below the minimum feature size	Der G2-Übergangsabstand würde die verbleibende Quaderfläche unter die zulässige Mindestgröße verkleinern.
+Enter a positive length or =$parameter	Eine positive Länge oder =$parameter eingeben.
+Pick edges to fillet	Kanten zum Abrunden auswählen
+Pick edges to chamfer	Kanten zum Anfasen auswählen
+Click an edge to preview. Shift adds or removes edges.	Für die Vorschau eine Kante anklicken. Mit der Umschalttaste Kanten hinzufügen oder entfernen.
+Choose one adjacent face for the indicated edge.	Für die markierte Kante eine angrenzende Fläche auswählen.
 Capture to save this camera and display style.	Kamera und Darstellungsstil als Renderansicht speichern.
 Capture stores this preview's camera position, target, projection and display style in the project. Show saved view restores them.	„Renderansicht speichern“ übernimmt Kameraposition, Zielpunkt, Projektion und Darstellungsstil ins Projekt. „Gespeicherte Ansicht anzeigen“ stellt diese Einstellungen wieder her.
 An external automation client connected over MCP can write the saved scene to its permitted export folder. The handoff contains a GLB with the model, camera and lights, plus a .render.json manifest. In Blender choose File, Import, then glTF 2.0 to open the GLB.	Ein über MCP verbundener Automatisierungsclient kann die gespeicherte Szene in seinem freigegebenen Exportordner ablegen. Die Übergabe enthält eine GLB-Datei mit Modell, Kamera und Lichtquellen sowie ein .render.json-Manifest. Die GLB-Datei in Blender über Datei, Importieren und glTF 2.0 öffnen.

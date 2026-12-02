@@ -1,4 +1,5 @@
 //! Exact source curves for a verified imported normal sweep.
+use super::normal_sweep_body::StockHistory;
 use super::{
     GeometryError, GeometryErrorKind, Mesh, PlaneFrame, Solid, SolidBody, normal_sweep_body,
 };
@@ -33,6 +34,7 @@ pub(crate) struct SplineSweepBody {
     /// references use it, so manufacturing patches never become sketch
     /// geometry. Empty for imported or unauthored sweeps.
     wall_sources: Vec<Option<std::rc::Rc<SourceSpan>>>,
+    stock_history: Option<StockHistory>,
 }
 
 /// One exact authored Bézier span in the sweep frame, with its source
@@ -105,7 +107,7 @@ impl SplineSweepBody {
                 }
                 let [_, upper] = edge.length_bounds_mm(tolerance).map_err(|cause| {
                     super::error(
-                        "STEP import",
+                        "spline sweep",
                         match cause {
                             multicad_rust_kernel::spline_sweep::Error::Invalid => {
                                 GeometryErrorKind::InvalidResult
@@ -114,7 +116,7 @@ impl SplineSweepBody {
                                 GeometryErrorKind::Limit
                             }
                         },
-                        "Cannot bound the imported spline wall area",
+                        "Cannot bound the spline wall area",
                     )
                 })?;
                 if let Some(checkpoint) = checkpoint {
@@ -143,7 +145,29 @@ impl SplineSweepBody {
             authored: None,
             opaque_caps,
             wall_sources: Vec::new(),
+            stock_history: None,
         })
+    }
+
+    pub(super) fn name_box_blends(
+        &mut self,
+        frame: PlaneFrame,
+        origins: Vec<Origin>,
+        stock: &TopologySnapshot,
+        tolerance: f64,
+    ) -> Result<(), GeometryError> {
+        self.opaque_caps = None;
+        self.wall_origins = origins
+            .iter()
+            .map(|origin| authored::aliases(self.feature, origin))
+            .collect();
+        self.stock_history = Some(StockHistory::capture(
+            stock,
+            &self.topology(frame, self.feature, 0),
+            frame,
+            tolerance,
+        )?);
+        Ok(())
     }
 
     pub(super) fn source_enclosure(&self) -> (f64, f64) {
@@ -269,7 +293,7 @@ impl SplineSweepBody {
         revision: u64,
     ) -> TopologySnapshot {
         let wall_count = self.wall_areas.len();
-        let origins = ["cap.start", "cap.end"]
+        let mut origins: Vec<_> = ["cap.start", "cap.end"]
             .into_iter()
             .enumerate()
             .map(|(index, role)| {
@@ -283,6 +307,9 @@ impl SplineSweepBody {
             })
             .chain(self.wall_origins.iter().cloned())
             .collect();
+        if let Some(history) = &self.stock_history {
+            history.add_face_origins(&mut origins);
+        }
         let mut build = Builder::new(origins);
         for top in [false, true] {
             let cap_index = usize::from(top);
@@ -390,10 +417,14 @@ impl SplineSweepBody {
             }
             offset += ring.len();
         }
+        let mut elements = build.into_elements();
+        if let Some(history) = &self.stock_history {
+            history.restore(frame, &mut elements);
+        }
         TopologySnapshot {
             owner,
             revision,
-            elements: build.into_elements().into(),
+            elements: elements.into(),
         }
     }
 

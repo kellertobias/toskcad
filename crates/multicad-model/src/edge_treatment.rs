@@ -116,6 +116,7 @@ pub(crate) fn build(
     }
     let treatment = match source.parameters.profile {
         EdgeTreatmentProfile::Fillet => EdgeTreatment::Fillet { radius_mm: size },
+        EdgeTreatmentProfile::G2Fillet => EdgeTreatment::G2Fillet { setback_mm: size },
         EdgeTreatmentProfile::Chamfer => EdgeTreatment::Chamfer { distance_mm: size },
     };
     solid

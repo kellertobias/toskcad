@@ -2860,6 +2860,7 @@ impl Application {
             && self.current().sketch.model_active()
             && !self.current().sketch.operation_handles_enter()
             && !crate::controls::inspector_help_focused(ctx)
+            && !crate::modeling::continuity_focused(ctx)
             && !(self.current().sketch.fdm_aid_kind().is_some()
                 && crate::modeling::diagram::choice_grid_focused(ctx))
             && ctx.input_mut(|input| {

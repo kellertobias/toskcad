@@ -72,7 +72,9 @@ pub(crate) fn validate_document(
                     | (model::MECHANICAL_PART_TYPE, model::MECHANICAL_PART_SCHEMA)
                     | (
                         model::EDGE_TREATMENT_TYPE,
-                        model::EDGE_TREATMENT_SCHEMA | model::EDGE_TREATMENT_V2_SCHEMA,
+                        model::EDGE_TREATMENT_SCHEMA
+                            | model::EDGE_TREATMENT_V2_SCHEMA
+                            | model::EDGE_TREATMENT_V3_SCHEMA,
                     )
                     | (
                         model::PANEL_TYPE,

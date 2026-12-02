@@ -140,7 +140,7 @@ pub fn prepare_edge_treatment_edit(
     let mut request = EdgeTreatmentRequest::existing(session.document(), feature)?;
     request.parameters = parameters.clone();
     request.edges = edges.to_vec();
-    if parameters.profile == EdgeTreatmentProfile::Fillet {
+    if parameters.profile != EdgeTreatmentProfile::Chamfer {
         request.chamfer = None;
     }
     prepare_edge_treatment_edit_request(session, expected_revision, actor, &request)

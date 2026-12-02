@@ -689,6 +689,181 @@ fn invalid_sizes_kinds_keys_duplicates_origins_and_disconnected_inputs_are_rejec
 }
 
 #[test]
+fn g2_box_fillets_match_planar_curvature_and_round_trip_as_splines() {
+    use multicad_kernel::rust_kernel::{Rational, spline_sweep::Edge};
+
+    let owner = EntityId::new();
+    let feature = EntityId::new();
+    let stock = Solid::rust_box(
+        owner.uuid_bits(),
+        [30, 20, 10].map(|size| Rational::new(size, 1).unwrap()),
+        PlaneFrame::default(),
+        policy(),
+    )
+    .unwrap();
+    let original = stock.topology_snapshot(owner, 0).unwrap();
+    let parallel: Vec<_> = original
+        .elements
+        .iter()
+        .filter(|edge| {
+            edge.key.kind == TopologyKind::Edge
+                && matches!(edge.geometry,
+            Some(AnalyticGeometry::Line { a_mm, b_mm }) if a_mm[2] != b_mm[2])
+        })
+        .map(|edge| selected(edge.key, feature))
+        .collect();
+    assert_eq!(parallel.len(), 4);
+    let treatment = EdgeTreatment::G2Fillet { setback_mm: 2. };
+    let first = &parallel[..1];
+    let result = stock
+        .treat_edges_named(first, treatment, feature, policy())
+        .unwrap();
+    near(result.volume_mm3().unwrap(), 6000. - 10. * 4. / 20.);
+    assert_eq!(result.solid_count().unwrap(), 1);
+    let mesh = result
+        .manufacturing_mesh_with_receipt(MeshOptions {
+            linear_deflection_mm: 0.01,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(!mesh.mesh.indices.is_empty());
+    assert_eq!(mesh.edge_pairs as usize * 2, mesh.mesh.indices.len());
+    let (sweep, _) = result.rust_spline_sweep_data().unwrap();
+    let ring = sweep.edges().collect::<Vec<_>>();
+    let (index, blend) = ring
+        .iter()
+        .enumerate()
+        .find_map(|(index, edge)| match edge {
+            Edge::Cubic(curve) => Some((index, curve)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(ring.len(), 5);
+    let [a, b, c, d] = blend.bezier_spans().next().unwrap();
+    let difference = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
+    let cross = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+    let dot = |a: [f64; 2], b: [f64; 2]| a[0] * b[0] + a[1] * b[1];
+    for (before, after, stock) in [
+        (
+            difference(b, a),
+            difference(c, b),
+            ring[(index + ring.len() - 1) % ring.len()],
+        ),
+        (
+            difference(d, c),
+            difference(c, b),
+            ring[(index + 1) % ring.len()],
+        ),
+    ] {
+        let line = difference(stock.point(1.), stock.point(0.));
+        assert!(dot(before, line) > 0.);
+        near(cross(before, line), 0.);
+        // The second derivative is six times the difference of these
+        // control-polygon legs (up to sign). Its normal component is zero.
+        near(cross(before, difference(after, before)), 0.);
+    }
+    assert!(cross(difference(b, a), difference(d, c)) > 0.);
+    let topology = result.topology_snapshot(feature, 0).unwrap();
+    topology.validate().unwrap();
+    let circular = stock
+        .treat_edges_named(
+            first,
+            EdgeTreatment::Fillet { radius_mm: 2. },
+            feature,
+            policy(),
+        )
+        .unwrap()
+        .topology_snapshot(feature, 0)
+        .unwrap();
+    let reference = circular.elements.iter().find(|face| {
+        face.key.kind == TopologyKind::Face && matches!(face.geometry, Some(AnalyticGeometry::Plane { frame }) if frame.normal()[2] == 0.)
+    }).unwrap();
+    let capture = GeometryIntent::capture(&circular, reference.key).unwrap();
+    let Resolution::Resolved { key, .. } =
+        multicad_core::references::resolve(&capture, &topology, 0)
+    else {
+        panic!("a planar attachment on a circular fillet must survive changing to G2");
+    };
+    let resolved = topology
+        .elements
+        .iter()
+        .find(|face| face.key == key)
+        .unwrap();
+    assert!(
+        reference
+            .frames
+            .iter()
+            .all(|anchored| resolved.frames.contains(anchored))
+    );
+    assert!(
+        topology
+            .elements
+            .iter()
+            .any(|e| e.key.kind == TopologyKind::Face
+                && e.geometry.is_none()
+                && e.origins.contains(&first[0].origin))
+    );
+    for face in original
+        .elements
+        .iter()
+        .filter(|e| e.key.kind == TopologyKind::Face)
+    {
+        assert!(
+            topology
+                .elements
+                .iter()
+                .any(|result| result.key.kind == TopologyKind::Face
+                    && face.origins.is_subset(&result.origins))
+        );
+    }
+
+    let path = tempfile::tempdir().unwrap();
+    let step = path.path().join("blend.step");
+    result.write_step(&step).unwrap();
+    let exchange = std::fs::read_to_string(step).unwrap();
+    assert!(exchange.contains("B_SPLINE_CURVE_WITH_KNOTS"));
+    assert!(exchange.contains("SURFACE_OF_LINEAR_EXTRUSION"));
+    let reopened = Solid::import_rust_step(&exchange, EntityId::new(), policy()).unwrap();
+    near(reopened.volume_mm3().unwrap(), result.volume_mm3().unwrap());
+
+    let placement = RigidTransform {
+        rotation: [[0.8, -0.6, 0.], [0.6, 0.8, 0.], [0., 0., 1.]],
+        translation_mm: [15., -7., 8.],
+    };
+    let placed = stock
+        .transformed(placement)
+        .unwrap()
+        .treat_edges_named(&parallel, treatment, feature, policy())
+        .unwrap();
+    near(placed.volume_mm3().unwrap(), 6000. - 4. * 10. * 4. / 20.);
+    let cross_edge = original.elements.iter().find(|edge| edge.key.kind == TopologyKind::Edge
+        && matches!(edge.geometry, Some(AnalyticGeometry::Line { a_mm, b_mm }) if a_mm[2] == b_mm[2])).unwrap();
+    let mixed = [first[0].clone(), selected(cross_edge.key, feature)];
+    assert!(
+        stock
+            .treat_edges_named(&mixed, treatment, feature, policy())
+            .err()
+            .unwrap()
+            .message
+            .contains("parallel")
+    );
+    assert!(
+        stock
+            .treat_edges_named(
+                &parallel,
+                EdgeTreatment::G2Fillet { setback_mm: 10. },
+                feature,
+                policy()
+            )
+            .err()
+            .unwrap()
+            .message
+            .contains("minimum feature size")
+    );
+    near(stock.volume_mm3().unwrap(), 6000.);
+}
+
+#[test]
 fn all_box_edge_fillet_is_the_exact_minkowski_rounded_box_and_round_trips_step() {
     let r: f64 = 2.;
     let inner = [56., 36., 26.];

@@ -10,9 +10,13 @@ use multicad_core::{
 use multicad_precision::PortableMath as _;
 use std::collections::BTreeSet;
 
+pub(crate) const G2_BOX_EDGES: &str =
+    "G2 fillets require full-length, parallel straight edges of a rectangular box";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EdgeTreatment {
     Fillet { radius_mm: f64 },
+    G2Fillet { setback_mm: f64 },
     Chamfer { distance_mm: f64 },
 }
 
@@ -143,8 +147,7 @@ impl Solid {
         result.inherit_treatment_provenance(self, &selections, feature)?;
         Ok(result)
     }
-    /// Constant-radius fillets and symmetric-distance chamfers only. Invalid
-    /// treatment results never replace or mutate the input B-rep.
+    /// Invalid treatment results never replace or mutate the input B-rep.
     pub fn treat_edges_named(
         &self,
         edges: &[TreatmentEdge],
@@ -171,9 +174,17 @@ impl Solid {
             ));
         }
         policy.validate()?;
+        if let EdgeTreatment::G2Fillet { setback_mm } = treatment {
+            policy.length(setback_mm)?;
+            let (_, topology) = self.validate_treatment_edges(edges, feature)?;
+            return self.rust_g2_fillet_box_edges(
+                edges, setback_mm, feature, policy, &topology, interrupt,
+            );
+        }
         let (mode, size) = match treatment {
             EdgeTreatment::Fillet { radius_mm } => (0, radius_mm),
             EdgeTreatment::Chamfer { distance_mm } => (1, distance_mm),
+            EdgeTreatment::G2Fillet { .. } => unreachable!("handled by exact spline blend"),
         };
         policy.length(size)?;
         let (indices, topology) = self.validate_treatment_edges(edges, feature)?;
@@ -238,6 +249,7 @@ impl Solid {
                 EdgeTreatment::Fillet { radius_mm } => {
                     self.rust_fillet_box_edges(edges, radius_mm, feature, policy, &topology)
                 }
+                EdgeTreatment::G2Fillet { .. } => unreachable!("handled by exact spline blend"),
             };
             // The box constructions keep their established results; any other
             // selection on a plain prism is treated edge by edge.

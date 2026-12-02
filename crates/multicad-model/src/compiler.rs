@@ -1653,7 +1653,9 @@ impl Compiler {
                 }
                 (
                     model::EDGE_TREATMENT_TYPE,
-                    model::EDGE_TREATMENT_SCHEMA | model::EDGE_TREATMENT_V2_SCHEMA,
+                    model::EDGE_TREATMENT_SCHEMA
+                    | model::EDGE_TREATMENT_V2_SCHEMA
+                    | model::EDGE_TREATMENT_V3_SCHEMA,
                 ) => {
                     let (source, captures) =
                         model::read_edge_treatment(document, id).map_err(|e| error(Some(id), e))?;

@@ -1,7 +1,10 @@
-//! Full-length parallel box-edge blends as one exact circular normal sweep.
+//! Full-length parallel box-edge blends as circular or spline sweeps.
 use super::*;
-use crate::TreatmentEdge;
+use crate::{TreatmentEdge, edge_treatment::G2_BOX_EDGES};
 use multicad_core::references::{TopologyElement, TopologyKey, TopologyKind};
+use multicad_rust_kernel::spline_sweep::{
+    ConstructionError, Cubic, Edge as SplineEdge, Sweep as SplineSweep,
+};
 
 fn unsupported() -> GeometryError {
     error(
@@ -9,6 +12,21 @@ fn unsupported() -> GeometryError {
         GeometryErrorKind::Unsupported,
         "Rust fillet requires complete parallel straight edges of a rectangular box",
     )
+}
+
+#[derive(Clone, Copy)]
+enum BoxFillet {
+    Circular(f64),
+    G2(f64),
+}
+
+impl BoxFillet {
+    fn unsupported(self) -> GeometryError {
+        match self {
+            Self::Circular(_) => unsupported(),
+            Self::G2(_) => error("fillet", GeometryErrorKind::Unsupported, G2_BOX_EDGES),
+        }
+    }
 }
 
 impl Solid {
@@ -77,22 +95,66 @@ impl Solid {
         policy: GeometryPolicy,
         topology: &TopologySnapshot,
     ) -> Result<Self, GeometryError> {
+        self.box_fillet_edges(
+            edges,
+            BoxFillet::Circular(radius),
+            feature,
+            policy,
+            topology,
+            None,
+        )
+    }
+
+    pub(crate) fn rust_g2_fillet_box_edges(
+        &self,
+        edges: &[TreatmentEdge],
+        setback: f64,
+        feature: EntityId,
+        policy: GeometryPolicy,
+        topology: &TopologySnapshot,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<Self, GeometryError> {
+        let blend = BoxFillet::G2(setback);
+        if !self.uses_rust_geometry() {
+            return Err(error(
+                "fillet",
+                GeometryErrorKind::Unsupported,
+                "G2 fillets require the Rust geometry backend",
+            ));
+        }
+        self.box_fillet_edges(edges, blend, feature, policy, topology, interrupt)
+    }
+
+    fn box_fillet_edges(
+        &self,
+        edges: &[TreatmentEdge],
+        blend: BoxFillet,
+        feature: EntityId,
+        policy: GeometryPolicy,
+        topology: &TopologySnapshot,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<Self, GeometryError> {
+        let unsupported = || blend.unsupported();
+        let setback = match blend {
+            BoxFillet::Circular(size) | BoxFillet::G2(size) => size,
+        };
         // Four parallel edges sweep one rounded section; all twelve edges
         // also need the spherical blends at the eight vertices.
         if self.policy != policy
             || policy.boolean_fuzzy_mm != 0.
-            || (edges.len() > 4 && edges.len() != 12)
+            || (edges.len() > 4 && !(edges.len() == 12 && matches!(blend, BoxFillet::Circular(_))))
         {
             return Err(unsupported());
         }
         if let Some((source, placement)) = self.local_box_treatment_source()? {
             let local = source.topology_snapshot(topology.owner, topology.revision)?;
             return source
-                .rust_fillet_box_edges(edges, radius, feature, policy, &local)?
+                .box_fillet_edges(edges, blend, feature, policy, &local, interrupt)?
                 .transformed(placement);
         }
-        if let Some(result) =
-            self.rust_fillet_all_box_edges(edges, radius, feature, policy, topology)
+        if let BoxFillet::Circular(radius) = blend
+            && let Some(result) =
+                self.rust_fillet_all_box_edges(edges, radius, feature, policy, topology)
         {
             return result;
         }
@@ -180,7 +242,7 @@ impl Solid {
         }
         let corners = [[0., 0.], [width, 0.], [width, depth], [0., depth]];
         let directions = [[1., 0.], [0., 1.], [-1., 0.], [0., -1.]];
-        let clip = rounds.map(|round| if round.is_some() { radius } else { 0. });
+        let clip = rounds.map(|round| if round.is_some() { setback } else { 0. });
         let shift = |point: [f64; 2], direction: [f64; 2], distance| {
             std::array::from_fn(|i| point[i] + direction[i] * distance)
         };
@@ -197,7 +259,10 @@ impl Solid {
                     error(
                         "fillet",
                         cause.kind,
-                        "Edge treatment failed: the fillet radius leaves a straight box face below the minimum feature size",
+                        match blend {
+                            BoxFillet::Circular(_) => "Edge treatment failed: the fillet radius leaves a straight box face below the minimum feature size",
+                            BoxFillet::G2(_) => "The G2 blend distance leaves a straight box face below the minimum feature size",
+                        },
                     )
                 })?;
             let a = shift(corners[i], directions[i], clip[i]);
@@ -208,11 +273,26 @@ impl Solid {
                 role: format!("fillet.side.{i}"),
             });
             if let Some(origin) = rounds[next] {
-                outer.push(CurvedEdge2d::Arc {
-                    center: shift(b, directions[next], radius),
-                    a: b,
-                    b: shift(corners[next], directions[next], radius),
-                    clockwise: false,
+                let end = shift(corners[next], directions[next], setback);
+                outer.push(match blend {
+                    BoxFillet::Circular(_) => CurvedEdge2d::Arc {
+                        center: shift(b, directions[next], setback),
+                        a: b,
+                        b: end,
+                        clockwise: false,
+                    },
+                    BoxFillet::G2(_) => {
+                        // Each endpoint and its nearest two poles lie on its
+                        // stock face. The tangent is nonzero and the normal
+                        // component of the second derivative vanishes there.
+                        CurvedEdge2d::BSpline(crate::BSpline2d {
+                            degree: 3,
+                            poles: vec![b, corners[next], corners[next], end],
+                            knots: vec![0., 1.],
+                            multiplicities: vec![4, 4],
+                            weights: None,
+                        })
+                    }
                 });
                 origins.push(origin.clone());
             }
@@ -222,6 +302,11 @@ impl Solid {
             outer,
             holes: Vec::new(),
         };
+        if matches!(blend, BoxFillet::G2(_)) {
+            return Self::sweep_g2_box(
+                profile, height, feature, origins, policy, topology, interrupt,
+            );
+        }
         let mut result =
             Self::rust_extrude_normal_profile_named(&profile, height, feature, &origins, policy)?;
         let SolidBody::NormalSweep(body, _) = &mut result.body else {
@@ -241,14 +326,93 @@ impl Solid {
             .map_err(|message| error("fillet", GeometryErrorKind::InvalidResult, message))?;
         Ok(result)
     }
+
+    fn sweep_g2_box(
+        profile: CurvedProfile,
+        height: f64,
+        feature: EntityId,
+        origins: Vec<Origin>,
+        policy: GeometryPolicy,
+        stock: &TopologySnapshot,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<Self, GeometryError> {
+        let section = profile
+            .outer
+            .into_iter()
+            .map(|edge| match edge {
+                CurvedEdge2d::Line { a, b } => Ok(SplineEdge::Analytic(Edge::Line { a, b })),
+                CurvedEdge2d::BSpline(spline) => {
+                    Cubic::new(spline.poles, spline.knots, false).map(SplineEdge::Cubic)
+                }
+                _ => unreachable!("box G2 section contains lines and cubic spans"),
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| {
+                error(
+                    "fillet",
+                    GeometryErrorKind::Input,
+                    "Invalid G2 blend section",
+                )
+            })?;
+        let sweep = SplineSweep::new_rings_with_interrupt(
+            section,
+            vec![],
+            height,
+            policy.linear_tolerance_mm,
+            interrupt,
+        )
+        .map_err(|cause| {
+            error(
+                "fillet",
+                match cause {
+                    ConstructionError::Invalid => GeometryErrorKind::Input,
+                    ConstructionError::Unresolved => GeometryErrorKind::Unsupported,
+                    ConstructionError::Limit => GeometryErrorKind::Limit,
+                    ConstructionError::Cancelled => GeometryErrorKind::Cancelled,
+                },
+                format!("G2 blend section could not be constructed: {cause:?}"),
+            )
+        })?;
+        let frame = profile.frame;
+        let checkpoint = || {
+            if interrupt.is_some_and(|check| check()) {
+                Err(error(
+                    "fillet",
+                    GeometryErrorKind::Cancelled,
+                    "Edge treatment superseded",
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        let mut body = crate::geometry::spline_sweep_body::SplineSweepBody::new_controlled(
+            feature,
+            sweep,
+            frame,
+            policy.linear_tolerance_mm,
+            Some(&checkpoint),
+        )?;
+        body.name_box_blends(frame, origins, stock, policy.linear_tolerance_mm)?;
+        body.topology(frame, feature, 0)
+            .validate()
+            .map_err(|message| error("fillet", GeometryErrorKind::InvalidResult, message))?;
+        checkpoint()?;
+        Ok(Self {
+            body: SolidBody::SplineSweep(Rc::new(body), frame),
+            policy,
+            provenance: vec![],
+            rust_origins: vec![],
+            retained_placement: None,
+        })
+    }
 }
 
-pub(super) struct StockHistory {
+pub(in crate::geometry) struct StockHistory {
     matches: Vec<(TopologyKey, BTreeSet<Origin>, Vec<AnchoredFrame>)>,
 }
 
 impl StockHistory {
-    fn capture(
+    pub(in crate::geometry) fn capture(
         stock: &TopologySnapshot,
         result: &TopologySnapshot,
         placement: PlaneFrame,
@@ -288,7 +452,7 @@ impl StockHistory {
         Ok(Self { matches })
     }
 
-    pub(super) fn add_face_origins(&self, faces: &mut [Vec<Origin>]) {
+    pub(in crate::geometry) fn add_face_origins(&self, faces: &mut [Vec<Origin>]) {
         for (key, origins, _) in &self.matches {
             if key.kind == TopologyKind::Face {
                 faces[key.ordinal as usize].extend(origins.iter().cloned());
@@ -296,7 +460,11 @@ impl StockHistory {
         }
     }
 
-    pub(super) fn restore(&self, placement: PlaneFrame, elements: &mut [TopologyElement]) {
+    pub(in crate::geometry) fn restore(
+        &self,
+        placement: PlaneFrame,
+        elements: &mut [TopologyElement],
+    ) {
         for (key, origins, frames) in &self.matches {
             let element = elements
                 .iter_mut()

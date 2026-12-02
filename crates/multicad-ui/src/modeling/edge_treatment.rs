@@ -22,6 +22,15 @@ use multicad_core::{
     references::{self, GeometryIntent, Resolution, TopologyKind},
 };
 use std::collections::BTreeSet;
+
+fn continuity_focus() -> egui::Id {
+    egui::Id::new("edge-treatment-continuity-focus")
+}
+
+pub(crate) fn continuity_focused(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<egui::Id>(continuity_focus()))
+        .is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)))
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ChamferMode {
     Symmetric,
@@ -435,12 +444,63 @@ impl EdgeTreatmentPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
+        controls::mark_inspector_form_visible(ui);
         ui.strong(crate::localization::text(self.label()));
         ui.label(&self.name);
         ui.small(crate::localization::text("Part definition · changes propagate to linked Instances. Instance-only edge treatment is unavailable."));
         let mut changed = false;
-        ui.horizontal_wrapped(|ui|{for(profile,label)in[(EdgeTreatmentProfile::Fillet,"Fillet"),(EdgeTreatmentProfile::Chamfer,"Chamfer")]{changed|=ui.selectable_value(&mut self.profile,profile,crate::localization::text(label)).on_hover_text(crate::localization::text("Switch profile while retaining the Part, selected edges and first bound dimension")).changed();}});
-        if self.profile == EdgeTreatmentProfile::Chamfer {
+        let text = crate::localization::text;
+        ui.horizontal_wrapped(|ui| {
+            let chamfer = self.profile == EdgeTreatmentProfile::Chamfer;
+            let help = text(
+                "Switch profile while retaining the Part, selected edges and first bound dimension",
+            );
+            if ui
+                .selectable_label(!chamfer, text("Fillet"))
+                .on_hover_text(help)
+                .clicked()
+                && chamfer
+            {
+                self.profile = EdgeTreatmentProfile::Fillet;
+                changed = true;
+            }
+            if ui
+                .selectable_label(chamfer, text("Chamfer"))
+                .on_hover_text(help)
+                .clicked()
+                && !chamfer
+            {
+                self.profile = EdgeTreatmentProfile::Chamfer;
+                changed = true;
+            }
+        });
+        if self.profile != EdgeTreatmentProfile::Chamfer {
+            let g2_help = text(
+                "G2 fillets require full-length, parallel straight edges of a rectangular box",
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(text("Continuity"));
+                for (profile, short, name) in [
+                    (EdgeTreatmentProfile::Fillet, "G1", "G1 tangent"),
+                    (EdgeTreatmentProfile::G2Fillet, "G2", "G2 curvature"),
+                ] {
+                    let response = ui
+                        .radio_value(&mut self.profile, profile, short)
+                        .on_hover_text(text(name));
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_label(text(name));
+                        if profile == EdgeTreatmentProfile::G2Fillet {
+                            node.set_description(g2_help);
+                        }
+                    });
+                    if response.has_focus() {
+                        ui.data_mut(|data| data.insert_temp(continuity_focus(), response.id));
+                    }
+                    changed |= response.changed();
+                }
+                controls::inspector_help(ui, "fillet-continuity", text("Continuity"), g2_help);
+            });
+        } else {
             controls::inspector_combo(ui, "chamfer-mode")
                 .selected_text(self.mode.label())
                 .show_ui(ui, |ui| {
@@ -457,27 +517,27 @@ impl EdgeTreatmentPanel {
                     }
                 });
         }
-        if self.profile == EdgeTreatmentProfile::Fillet || self.mode == ChamferMode::Symmetric {
+        if self.profile != EdgeTreatmentProfile::Chamfer || self.mode == ChamferMode::Symmetric {
             self.sides.clear();
             self.side_faces.clear();
             self.face_for = None;
         }
-        let label = if self.profile == EdgeTreatmentProfile::Fillet {
-            "Radius"
-        } else if self.mode == ChamferMode::Symmetric {
-            "Symmetric distance"
-        } else {
-            "First distance"
+        let (label, help) = match self.profile {
+            EdgeTreatmentProfile::Fillet => ("Radius", "Enter a positive length or =$parameter"),
+            EdgeTreatmentProfile::G2Fillet => (
+                "Blend distance",
+                "Distance from the original edge along both faces, or =$parameter",
+            ),
+            EdgeTreatmentProfile::Chamfer if self.mode == ChamferMode::Symmetric => (
+                "Symmetric distance",
+                "Positive millimeters or =$parameter; symmetric Chamfer uses the same distance on both adjacent faces",
+            ),
+            EdgeTreatmentProfile::Chamfer => (
+                "First distance",
+                "Positive millimeters from the original edge along your chosen side face; or =$parameter",
+            ),
         };
-        changed |= self.size.show(
-            ui,
-            label,
-            if self.profile==EdgeTreatmentProfile::Chamfer && self.mode!=ChamferMode::Symmetric {
-                "Positive millimeters from the original edge along your chosen side face; or =$parameter"
-            } else {
-                "Positive millimeters or =$parameter; symmetric Chamfer uses the same distance on both adjacent faces"
-            },
-        );
+        changed |= self.size.show(ui, text(label), help);
         if self.profile == EdgeTreatmentProfile::Chamfer {
             match self.mode{
                 ChamferMode::TwoDistances=>changed|=self.second.show(ui,crate::localization::text("Second distance"),crate::localization::text("Positive millimeters measured from the original edge along the other adjacent face")),
@@ -491,24 +551,36 @@ impl EdgeTreatmentPanel {
             self.edges.len()
         ));
         if self.picking() {
-            ui.small(if self.face_for.is_some() {
+            ui.small(text(if self.face_for.is_some() {
                 "Choose one adjacent face for the indicated edge."
             } else {
                 "Click an edge to preview. Shift adds or removes edges."
-            });
+            }));
         }
         changed |= self.show_edge_sides(ui);
         let validation = self.request(document, enabled);
         if enabled && self.edges.is_empty() {
             // CAD-409: nothing picked yet is the starting state, not an error.
-            ui.label(self.pick_hint());
+            ui.label(text(self.pick_hint()));
         } else if let Err(error) = &validation {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
                 crate::localization::feedback(error),
             );
         }
-        form::preview_status(ui, self.stamp, preview);
+        let status = match preview {
+            PreviewState::Failed { stamp, message }
+                if self.profile == EdgeTreatmentProfile::G2Fillet =>
+            {
+                let message = message
+                    .strip_prefix("fillet: ")
+                    .or_else(|| message.split_once(": fillet: ").map(|(_, reason)| reason))
+                    .unwrap_or(message);
+                PreviewState::Failed { stamp, message }
+            }
+            _ => preview,
+        };
+        form::preview_status(ui, self.stamp, status);
         self.show_cutaway(
             ui,
             if validation.is_ok() {
