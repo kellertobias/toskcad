@@ -8,7 +8,10 @@ use multicad_core::{
     materials::{self, Grain, LibraryDefinition, ProfileShape, Stock, StockKind, prepare_library},
     model::{self, PanelFacing},
 };
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 fn ui() -> Actor {
     Actor::local(Channel::Ui)
@@ -33,6 +36,61 @@ fn apply_resumed_stock_tool(h: &mut Harness) {
             .model_can_apply(&project.session, &project.resources)
     });
     h.app.invoke(Command::Apply, &[], Channel::Ui).unwrap();
+}
+
+#[test]
+fn project_and_wood_share_numbered_panel_stock_defaults_and_keep_typed_names() {
+    let mut h = Harness::new(Document::new("Numbered panel stock").unwrap());
+    h.click_label("Project");
+    h.click_label("Materials");
+    h.click_label("New panel stock");
+    h.click_label("Apply");
+    let names = |h: &Harness| {
+        let document = h.app.current().session.document();
+        stock_definitions(document)
+            .into_iter()
+            .filter(|(_, kind)| matches!(kind, StockKind::Panel { .. }))
+            .map(|(id, _)| document.get(id).unwrap().name.clone())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(names(&h), BTreeSet::from(["Panel stock 1".into()]));
+
+    h.click_label("Model");
+    h.click_label("Wood");
+    h.click_label("Panel");
+    h.click_label("Panel stock 1 · 18 mm");
+    h.click_label("Create panel stock…");
+    h.click_label("Apply");
+    assert_eq!(
+        names(&h),
+        BTreeSet::from(["Panel stock 1".into(), "Panel stock 2".into()])
+    );
+
+    h.click_label("Panel stock 2 · 18 mm");
+    let options = h.texts();
+    for label in [
+        "Panel stock 1 · 18 mm",
+        "Panel stock 2 · 18 mm",
+        "Create panel stock…",
+    ] {
+        assert!(options.iter().any(|option| option == label), "{label}");
+    }
+    h.click_label("Create panel stock…");
+    h.type_into_field("Name", "Birch ply 18");
+    h.click_label("Apply");
+    assert_eq!(
+        names(&h),
+        BTreeSet::from([
+            "Birch ply 18".into(),
+            "Panel stock 1".into(),
+            "Panel stock 2".into()
+        ])
+    );
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Birch ply 18 · 18 mm")
+    );
 }
 
 #[test]
@@ -65,6 +123,7 @@ fn first_panel_stock_action_resumes_the_same_draft() {
     let document = h.app.current().session.document();
     let panel = model::panels(document).next().unwrap();
     let panel = model::read_panel(document, panel.id).unwrap();
+    assert_eq!(document.get(panel.output.body).unwrap().name, "Wood - 1");
     assert!(
         matches!(panel.source, model::PanelSource::Rectangle { stock: chosen, length, .. }
         if chosen == stock && length == model::length(725.))

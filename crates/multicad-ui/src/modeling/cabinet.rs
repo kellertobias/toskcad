@@ -136,20 +136,13 @@ fn field(value: f64, unit: &'static str) -> DimensionField {
 fn of(d: &Dimension, unit: &'static str) -> Result<DimensionField, String> {
     DimensionField::from_dimension(d, unit)
 }
-/// Default names the stock editor gives new stock; they do not identify it.
-const PLACEHOLDER_STOCK_NAMES: [&str; 1] = ["New panel stock"];
-
 /// The generated name prefix for a panel cut from `stock`: the stock's own
 /// display name, its material name when the stock still has the editor's
 /// placeholder name, or `Panel` without stock.
 fn panel_name_prefix(document: &Document, stock: Option<EntityId>) -> Option<String> {
     let entity = document.get(stock?)?;
     let name = entity.name.trim();
-    if !name.is_empty()
-        && !PLACEHOLDER_STOCK_NAMES
-            .iter()
-            .any(|placeholder| placeholder.eq_ignore_ascii_case(name))
-    {
+    if !name.is_empty() && !crate::materials::is_default_panel_stock_name(name) {
         return Some(name.to_owned());
     }
     match materials::read(entity).ok().flatten() {

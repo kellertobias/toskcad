@@ -14,6 +14,20 @@ pub(crate) fn is_new_definition(id: &str) -> bool {
 pub(crate) use library::ToolStock;
 use multicad_core::{commands::Session, document::EntityId};
 pub use part::PartEditor;
+
+pub(crate) const PANEL_STOCK_NAME: &str = "Panel stock";
+
+pub(crate) fn is_default_panel_stock_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("New panel stock")
+        || name
+            .strip_prefix(PANEL_STOCK_NAME)
+            .and_then(|suffix| suffix.strip_prefix(' '))
+            .is_some_and(|number| {
+                matches!(number.as_bytes().first(), Some(b'1'..=b'9'))
+                    && number.bytes().all(|digit| digit.is_ascii_digit())
+            })
+}
+
 #[derive(Default)]
 pub struct MaterialsEditor {
     pub library: LibraryEditor,

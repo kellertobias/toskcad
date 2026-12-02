@@ -1,3 +1,5 @@
+use super::PANEL_STOCK_NAME;
+use crate::modeling::names::GeneratedNames;
 use eframe::egui::{self, Color32};
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Session, SessionStamp},
@@ -322,16 +324,17 @@ impl LibraryEditor {
             .map_err(|e| e.to_string())
     }
     fn create_stock(&mut self, s: &Session, kind: usize) {
-        self.create_stock_from(
-            s,
+        let name = if kind == 0 {
+            GeneratedNames::new(s.document()).numbered(PANEL_STOCK_NAME, "")
+        } else {
             [
-                "New panel stock",
                 "New metal sheet stock",
                 "New profile stock",
                 "New print stock",
-            ][kind],
-            stock_default(kind),
-        );
+            ][kind - 1]
+                .to_owned()
+        };
+        self.create_stock_from(s, &name, stock_default(kind));
     }
     fn create_stock_from(&mut self, s: &Session, name: &str, specification: StockKind) {
         let wood = matches!(specification, StockKind::Panel { .. });

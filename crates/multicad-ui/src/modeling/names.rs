@@ -1,7 +1,7 @@
 use multicad_core::document::Document;
 use std::collections::BTreeSet;
 
-pub(super) struct GeneratedNames(BTreeSet<String>);
+pub(crate) struct GeneratedNames(BTreeSet<String>);
 impl GeneratedNames {
     pub fn new(document: &Document) -> Self {
         Self(

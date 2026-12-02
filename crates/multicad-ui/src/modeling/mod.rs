@@ -39,7 +39,7 @@ mod joinery_fields;
 mod joint;
 mod machining;
 mod mechanical_part;
-mod names;
+pub(crate) mod names;
 #[cfg(test)]
 pub(crate) mod native_fixture;
 mod object_basis;
