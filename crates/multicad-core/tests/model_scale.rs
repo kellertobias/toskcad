@@ -360,6 +360,7 @@ fn owned_components_preserve_linked_material_overrides_with_stable_independent_a
     .unwrap();
     let stock = LibraryDefinition::Stock(Stock {
         material: material.id,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: 30.,
             length_mm: 2440.,

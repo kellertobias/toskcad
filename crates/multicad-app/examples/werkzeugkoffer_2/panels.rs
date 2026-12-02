@@ -93,6 +93,7 @@ fn plywood_stock(case: &mut CaseBuilder) -> Result<EntityId, Error> {
     );
     let mut stock = LibraryDefinition::Stock(Stock {
         material: material.id,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: PLYWOOD_THICKNESS,
             length_mm: 1_250.,

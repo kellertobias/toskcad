@@ -71,6 +71,7 @@ fn material(name: &str) -> Entity {
 fn stock(material: EntityId, name: &str) -> Entity {
     LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: 18.,
             length_mm: 2500.,

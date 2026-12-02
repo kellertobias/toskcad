@@ -14,6 +14,7 @@ fn tube(
 ) -> LibraryDefinition {
     LibraryDefinition::Stock(Stock {
         material: EntityId::new(),
+        paneling: None,
         specification: StockKind::Profile {
             designation: "RHS".into(),
             length_mm: 6000.,

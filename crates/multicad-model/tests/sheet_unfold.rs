@@ -72,6 +72,7 @@ fn unfolding_links_bends_and_drills_and_reports_scoped_diagnostics() {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: steel.id,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 2.,
             length_mm: 2000.,

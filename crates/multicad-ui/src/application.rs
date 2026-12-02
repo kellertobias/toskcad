@@ -22,6 +22,7 @@ mod library;
 mod mechanical_imports;
 mod mesh_files;
 mod native_picker;
+mod panel_cut_list;
 mod parameter_leave;
 mod print;
 mod print_plate;
@@ -1423,6 +1424,7 @@ impl Application {
                 | mechanical_imports::IMPORT_UPDATE),
             ) => self.request_mechanical_import(id)?,
             Command::Extension("print-plate") => self.begin_print_plate()?,
+            Command::Extension("cut-list") => self.open_panel_cut_list(args, channel)?,
             Command::Extension("settings") => {
                 self.settings_centering |= !self.settings_open;
                 self.settings_open = true;
@@ -2008,6 +2010,7 @@ impl Application {
                     && !self.current().sketch.material_library().dirty()
             }
             Command::Extension("drawing-pdf") => self.drawing_pdf_entry().is_ok(),
+            Command::Extension("cut-list") => self.panel_cut_list_entry().is_ok(),
             Command::Extension(id @ ("appearance" | "render-view" | "blender")) => {
                 self.render_command_enabled(id)
             }
@@ -2692,6 +2695,7 @@ impl Application {
                 || self.current().sketch.symbol_library_active()
                 || self.shortcut_help
                 || self.current().exchange.drawing_pdf_open()
+                || self.current().exchange.panel_cut_list_open()
                 || egui::Popup::is_any_open(ctx),
         }
     }
@@ -2700,6 +2704,11 @@ impl Application {
             && let Err(reason) = self.drawing_pdf_entry()
         {
             return crate::localization::feedback(&reason);
+        }
+        if command == Command::Extension("cut-list")
+            && let Err(reason) = self.panel_cut_list_entry()
+        {
+            return crate::localization::feedback(reason);
         }
         if matches!(
             command,
@@ -2736,7 +2745,9 @@ impl Application {
             || self.close_confirm
             || self.close_project_confirm.is_some()
             || self.parameter_leave.is_some();
-        let shell_interaction = shell_interaction || self.current().exchange.drawing_pdf_open();
+        let shell_interaction = shell_interaction
+            || self.current().exchange.drawing_pdf_open()
+            || self.current().exchange.panel_cut_list_open();
         if !shell_interaction || self.settings_open {
             crate::controls::dismiss_inspector_help(
                 ctx,
@@ -2768,6 +2779,8 @@ impl Application {
                 }
             } else if self.current().exchange.drawing_pdf_open() {
                 self.current_mut().exchange.cancel_drawing_pdf();
+            } else if self.current().exchange.panel_cut_list_open() {
+                self.current_mut().exchange.close_panel_cut_list();
             } else if self.find_open {
                 self.find_open = false;
             } else if self.shortcut_help {
@@ -3148,7 +3161,9 @@ impl Application {
                 || self.render_preview.is_some()
                 || self.file_action.is_some()
                 || self.replacement.is_some()
-                || (!self.welcome && self.current().sketch.symbol_library_active()),
+                || (!self.welcome
+                    && (self.current().exchange.panel_cut_list_open()
+                        || self.current().sketch.symbol_library_active())),
         );
         if self.welcome {
             self.show_welcome(ui);
@@ -3477,6 +3492,7 @@ impl Application {
         }
         self.poll_symbol_actions();
         self.drawing_pdf_dialog(&ctx);
+        self.panel_cut_list_dialog(&ctx);
         self.file_windows(&ctx);
         if self.history_open {
             let mut open = self.history_open;
@@ -5647,6 +5663,8 @@ mod numeric_field_tests;
 #[path = "application/panel_placement_tests.rs"]
 mod panel_placement_tests;
 
+#[cfg(test)]
+mod paneling_tests;
 #[cfg(test)]
 mod prerequisite_tests;
 #[cfg(test)]

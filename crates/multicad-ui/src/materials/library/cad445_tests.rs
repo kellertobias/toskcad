@@ -26,7 +26,14 @@ fn beam(w: f64, h: f64, flange: f64, web: f64) -> StockKind {
 fn stock_form<'a>(spec: &'a mut StockKind) -> impl FnMut(&mut egui::Ui) + 'a {
     move |ui| {
         let mut request = None;
-        stock_controls(ui, spec, false, &mut request, &mut BTreeMap::new());
+        stock_controls(
+            ui,
+            spec,
+            &mut None,
+            false,
+            &mut request,
+            &mut BTreeMap::new(),
+        );
     }
 }
 /// Click the painted text `label` in the form, frame by frame.
@@ -73,6 +80,7 @@ fn picking_a_size_fills_every_dimension_and_radius_from_the_table() {
     assert_eq!(spec, table_size("IPE 100").unwrap().specification(12000.));
     LibraryDefinition::Stock(Stock {
         material: EntityId::new(),
+        paneling: None,
         specification: spec.clone(),
     })
     .validate()

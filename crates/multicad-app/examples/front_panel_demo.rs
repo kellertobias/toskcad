@@ -826,6 +826,7 @@ pub fn build() -> Result<Scenario, Error> {
     let display_material = material("Display module (illustrative)", 1850., [30, 110, 70, 255]);
     let stock = LibraryDefinition::Stock(Stock {
         material: aluminium.id,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 1.5,
             length_mm: 1000.,

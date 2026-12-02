@@ -334,6 +334,7 @@ fn welded_corner() -> Corner {
     );
     let shs = LibraryDefinition::Stock(Stock {
         material: steel.id,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "SHS 40×40×2".into(),
             length_mm: 6000.,

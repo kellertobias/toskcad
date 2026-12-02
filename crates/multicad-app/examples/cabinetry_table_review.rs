@@ -127,6 +127,7 @@ fn panel_stock(
 ) -> Result<Entity, Error> {
     Ok(LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: thickness,
             length_mm: sheet[0],
@@ -901,6 +902,7 @@ pub fn build() -> Result<Scenario, Error> {
     let beech = material("Beech multiplex", 720., [222, 184, 135, 255]);
     let shs = LibraryDefinition::Stock(Stock {
         material: steel.id,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "SHS 40×40×2".into(),
             length_mm: 6000.,

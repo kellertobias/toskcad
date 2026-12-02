@@ -147,6 +147,7 @@ fn profile(
 ) -> Result<Entity, Error> {
     Ok(LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Profile {
             designation: designation.into(),
             length_mm: 6000.,
@@ -1195,6 +1196,7 @@ pub fn build() -> Result<Scenario, Error> {
     let plate = profile(steel.id, "Flat bar 80×8", [80., 8.], None)?;
     let top_stock = LibraryDefinition::Stock(Stock {
         material: beech.id,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: TOP_MM,
             length_mm: 3000.,

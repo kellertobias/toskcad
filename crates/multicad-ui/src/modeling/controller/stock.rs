@@ -36,7 +36,10 @@ impl ModelToolController {
             .ok_or("Open the stock editor first")?;
         let form = self.form.as_mut().ok_or("Start a modeling tool first")?;
         let compatible = match (&*form, kind) {
-            (ModelForm::Cabinet(_) | ModelForm::WoodBox(_), ToolStock::Panel) => true,
+            (
+                ModelForm::Cabinet(_) | ModelForm::WoodBox(_) | ModelForm::Paneling(_),
+                ToolStock::Panel,
+            ) => true,
             (ModelForm::Sheet(_), ToolStock::Sheet) => true,
             (ModelForm::Weldment(panel), ToolStock::Profile | ToolStock::Batten) => {
                 panel.is_batten() == (*kind == ToolStock::Batten)
@@ -55,6 +58,7 @@ impl ModelToolController {
         match form {
             ModelForm::Cabinet(panel) => panel.select_stock(stock, session.document()),
             ModelForm::WoodBox(panel) => panel.select_stock(stock),
+            ModelForm::Paneling(panel) => panel.select_stock(stock),
             ModelForm::Sheet(panel) => panel.select_stock(stock),
             ModelForm::Weldment(panel) => panel.select_stock(stock),
             ModelForm::Frame(panel) => panel.select_stock(stock),

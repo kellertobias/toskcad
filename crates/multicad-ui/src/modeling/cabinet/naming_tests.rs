@@ -27,6 +27,7 @@ fn session() -> (Session, [EntityId; 3]) {
     let stock = |t: f64, name: &str| {
         LibraryDefinition::Stock(Stock {
             material: birch.id,
+            paneling: None,
             specification: StockKind::Panel {
                 thickness_mm: t,
                 length_mm: 2500.,

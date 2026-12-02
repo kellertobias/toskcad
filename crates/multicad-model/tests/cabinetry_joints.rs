@@ -86,6 +86,7 @@ fn fixture() -> Box3 {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: birch.id,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: 18.,
             length_mm: 2500.,

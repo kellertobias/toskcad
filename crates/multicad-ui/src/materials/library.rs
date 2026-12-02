@@ -7,6 +7,7 @@ use multicad_core::{
     materials::*,
 };
 use std::collections::BTreeMap;
+mod paneling;
 mod preview;
 mod sample;
 
@@ -269,6 +270,7 @@ impl LibraryEditor {
                     });
                 LibraryDefinition::Stock(Stock {
                     material,
+                    paneling: None,
                     specification: stock_default(0),
                 })
                 .entity(id, "New stock")
@@ -350,6 +352,7 @@ impl LibraryEditor {
         if let EntityData::Extension { definition, inputs } = &mut draft.entity.data {
             let stock = LibraryDefinition::Stock(Stock {
                 material,
+                paneling: None,
                 specification,
             });
             definition.data = serde_json::to_value(&stock).expect("stock draft");
@@ -1265,6 +1268,7 @@ fn edit_draft(
                         .labelled_by(label.id);
                     if old != kind {
                         stock.specification = stock_default(kind);
+                        stock.paneling = None;
                         d.malformed_numbers.clear();
                     }
                 }
@@ -1272,6 +1276,7 @@ fn edit_draft(
                     stock_controls(
                         ui,
                         &mut stock.specification,
+                        &mut stock.paneling,
                         model_stock == Some(ToolStock::Batten),
                         section_request,
                         &mut d.malformed_numbers,
@@ -1569,6 +1574,7 @@ fn stock_default(i: usize) -> StockKind {
 fn stock_controls(
     ui: &mut egui::Ui,
     s: &mut StockKind,
+    paneling: &mut Option<PanelStockLayout>,
     solid_rectangular: bool,
     section_request: &mut Option<SectionRequest>,
     malformed: &mut BTreeMap<&'static str, String>,
@@ -1580,10 +1586,11 @@ fn stock_controls(
             width_mm,
             grain,
         } => {
+            let previous_dimensions = [*length_mm, *width_mm];
             for (label, value) in [
                 ("Thickness", thickness_mm),
-                ("Length", length_mm),
-                ("Width", width_mm),
+                ("Length", &mut *length_mm),
+                ("Width", &mut *width_mm),
             ] {
                 number(ui, label, value, "mm", positive, malformed);
             }
@@ -1602,6 +1609,13 @@ fn stock_controls(
                 })
                 .response
                 .labelled_by(caption.id);
+            paneling::show(
+                ui,
+                paneling,
+                previous_dimensions,
+                [*length_mm, *width_mm],
+                malformed,
+            );
         }
         StockKind::Sheet {
             thickness_mm,

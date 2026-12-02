@@ -192,6 +192,7 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
             ModelingTool::Panel
             | ModelingTool::Cabinet
             | ModelingTool::WoodBox
+            | ModelingTool::Paneling
             | ModelingTool::Machining
             | ModelingTool::Joint
             | ModelingTool::LooseTenon
@@ -713,6 +714,7 @@ impl Default for Registry {
                                                     | ModelingTool::Panel
                                                     | ModelingTool::Cabinet
                                                     | ModelingTool::WoodBox
+                                                    | ModelingTool::Paneling
                                                     | ModelingTool::Joint
                                                     | ModelingTool::Machining
                                                     | ModelingTool::ShelfPins
@@ -1403,6 +1405,7 @@ mod tests {
                             | ModelingTool::Panel
                             | ModelingTool::Cabinet
                             | ModelingTool::WoodBox
+                            | ModelingTool::Paneling
                             | ModelingTool::Joint
                             | ModelingTool::Machining
                             | ModelingTool::ShelfPins
@@ -1460,6 +1463,7 @@ mod tests {
                 ModelingTool::Panel
                     | ModelingTool::Cabinet
                     | ModelingTool::WoodBox
+                    | ModelingTool::Paneling
                     | ModelingTool::Joint
                     | ModelingTool::Machining
                     | ModelingTool::ShelfPins

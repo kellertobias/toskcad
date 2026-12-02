@@ -32,6 +32,7 @@ fn fixture() -> (Session, [EntityId; 2]) {
         );
         let stock = LibraryDefinition::Stock(Stock {
             material: material.id,
+            paneling: None,
             specification: StockKind::Panel {
                 thickness_mm: thickness,
                 length_mm: 2500.,

@@ -37,6 +37,7 @@ fn prepare_members(paths: [([f64; 3], [f64; 3]); 2]) -> (Session, [MemberRequest
     let stock = EntityId::new();
     let definition = LibraryDefinition::Stock(Stock {
         material: material.id,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "item 0.0.026.03".into(),
             length_mm: 6000.0,

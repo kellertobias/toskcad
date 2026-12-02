@@ -503,6 +503,7 @@ pub(super) fn create_profile_stock(
         };
         let stock = LibraryDefinition::Stock(Stock {
             material,
+            paneling: None,
             specification,
         })
         .entity(EntityId::new(), args.name.clone())
@@ -1189,6 +1190,7 @@ pub(super) fn edit_profile_stock_section(
         let edited = LibraryDefinition::Stock(Stock {
             material: stock.material,
             // The section edit keeps the stock's saw kerf.
+            paneling: None,
             specification: sketch_spec(designation.clone(), *length_mm, *saw_kerf_mm, solved),
         });
         let mut replacement = entity.clone();

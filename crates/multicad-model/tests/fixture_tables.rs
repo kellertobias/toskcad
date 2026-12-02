@@ -44,6 +44,7 @@ pub(crate) fn bench() -> Bench {
     );
     let shs = LibraryDefinition::Stock(Stock {
         material: steel.id,
+        paneling: None,
         specification: StockKind::Profile {
             saw_kerf_mm: None,
             standard_size: None,

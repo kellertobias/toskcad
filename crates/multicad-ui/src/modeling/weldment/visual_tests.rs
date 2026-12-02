@@ -13,6 +13,7 @@ use multicad_core::{
 fn profile(name: &str, w: f64, h: f64, wall: Option<f64>, shape: ProfileShape) -> Entity {
     LibraryDefinition::Stock(Stock {
         material: EntityId::new(),
+        paneling: None,
         specification: StockKind::Profile {
             designation: name.into(),
             length_mm: 6000.,

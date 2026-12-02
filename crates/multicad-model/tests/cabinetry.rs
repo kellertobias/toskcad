@@ -96,6 +96,7 @@ fn material(name: &str, color: [u8; 4]) -> Entity {
 fn stock(material: EntityId, thickness: f64, grain: Grain, name: &str) -> Entity {
     LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: thickness,
             length_mm: 2500.,

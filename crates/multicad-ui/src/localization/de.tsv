@@ -4486,3 +4486,85 @@ Add a page, then add a model view.	Ein Blatt hinzufügen und danach eine Modella
 Start a drawing, then add a front view of your model with Add view.	Eine Zeichnung erstellen und mit „Ansicht hinzufügen“ eine Vorderansicht des Modells einfügen.
 Create a drawing with its first sheet	Eine Zeichnung mit dem ersten Blatt erstellen
 Add a sheet to this drawing	Ein Blatt zu dieser Zeichnung hinzufügen
+Paneling	Verlegeplan
+Paneling assistant	Verlegeassistent
+Choose your stock, enter the wall size, then check where the pieces meet.	Wählen Sie das Plattenhalbzeug, geben Sie die Wandmaße ein und prüfen Sie die Fugen.
+For tongue and groove, scroll to Paneling stock details when you create stock.	Für Nut und Feder scrollen Sie beim Anlegen des Halbzeugs zum Abschnitt „Nut, Feder und Deckmaß“.
+Area to cover	Zu verkleidende Fläche
+Wall width	Wandbreite
+Origin X	Ursprung X
+Origin Y	Ursprung Y
+Origin Z	Ursprung Z
+Seam arrangement	Fugenanordnung
+Split every second row	Jede zweite Reihe teilen
+Start with a whole row where possible. In the next row, join two pieces at the center when two pieces can cover the width.	Legen Sie die erste Reihe möglichst aus einem Stück. Besteht die nächste Reihe aus zwei Teilen, treffen sie sich in der Mitte.
+Wall layout	Verlegeplan
+Choose a piece in the drawing to compare its cut size with the area it covers.	Wählen Sie ein Teil in der Zeichnung, um Zuschnitt und Deckmaß zu vergleichen.
+Place the layout on	Verlegeplan ausrichten
+Vertical wall (XZ)	Senkrechte Wand (XZ)
+Vertical wall (YZ)	Senkrechte Wand (YZ)
+Flat surface (XY)	Waagerechte Fläche (XY)
+After applying, open Cut list on the Wood tab for piece sizes and edges.	Nach dem Übernehmen finden Sie Maße und Kanten in der Zuschnittliste auf dem Reiter Holz.
+Choose the panel stock for this wall.	Wählen Sie das Plattenhalbzeug für diese Wand.
+Enter a number in each highlighted field.	Geben Sie in jedem markierten Feld eine Zahl ein.
+Enter positive paneling dimensions and an origin within model bounds	Geben Sie positive Wandmaße und einen Ursprung innerhalb der Modellgrenzen ein.
+Paneling stock dimensions and cover must be within model bounds	Plattenmaße und Deckmaß müssen innerhalb der Modellgrenzen liegen.
+Paneling extends outside model bounds	Der Verlegeplan überschreitet die Modellgrenzen.
+Paneling exceeds the 512-piece layout limit	Der Verlegeplan überschreitet die Grenze von 512 Teilen.
+Paneling leaves a piece below the minimum feature size	Der Verlegeplan enthält ein Teil unterhalb der Mindestgröße.
+Left edge	Linke Kante
+Right edge	Rechte Kante
+Bottom edge	Untere Kante
+Top edge	Obere Kante
+Factory square	Gerade Werkskante
+Cut square	Gerade Schnittkante
+Paneling stock details	Nut, Feder und Deckmaß
+Specify cover and edges	Deckmaß und Kanten
+Plain panels use their full physical size as cover.	Bei geraden Kanten entspricht das Deckmaß der Plattengröße.
+Top view. Length runs left to right.	Draufsicht. Die Länge verläuft von links nach rechts.
+Left factory edge	Werkskante links
+Right factory edge	Werkskante rechts
+Bottom factory edge	Werkskante unten
+Top factory edge	Werkskante oben
+Enter the installed cover from the supplier. It is the size visible when panels are joined.	Geben Sie das Deckmaß laut Hersteller an. Es entspricht dem sichtbaren Maß nach dem Zusammenfügen.
+Installed cover length	Decklänge
+Installed cover width	Deckbreite
+Square edge	Gerade Kante
+Tongue	Feder
+Enter a physical stock dimension greater than zero	Geben Sie ein Plattenmaß größer als null ein.
+Enter an installed cover greater than zero	Geben Sie ein Deckmaß größer als null ein.
+Installed cover cannot exceed the physical stock dimension	Das Deckmaß darf das Plattenmaß nicht überschreiten.
+Use the physical dimension when this axis has no tongue	Ohne Feder in dieser Richtung gilt das Plattenmaß.
+Installed cover must be at least as large as the tongue allowance	Das Deckmaß muss mindestens so groß wie der Federüberstand sein.
+Paneling settings require panel stock	Verkleidungseinstellungen sind nur für Plattenhalbzeug verfügbar.
+Open Model to view the panel cut list	Öffnen Sie „Modell“, um die Zuschnittliste anzuzeigen.
+Apply or discard the current edits before opening the cut list	Übernehmen oder verwerfen Sie die aktuellen Änderungen, bevor Sie die Zuschnittliste öffnen.
+Cut list does not accept arguments	Die Zuschnittliste erwartet keine Argumente.
+The cut list is empty. Create a Panel or Paneling layout in Wood.	Die Zuschnittliste ist leer. Erstellen Sie unter „Holz“ eine Platte oder einen Verlegeplan.
+Dimensions in mm	Maße in mm
+Dimensions in mm. Edges are shown as seen in the layout preview.	Maße in mm. Die Kanten entsprechen der Ansicht im Verlegeplan.
+Cut size	Zuschnittmaß
+Installed cover	Deckmaß
+U start	U-Anfang
+U end	U-Ende
+V start	V-Anfang
+V end	V-Ende
+Cut U × V	Zuschnitt U × V
+Cover U × V	Deckmaß U × V
+Factory tongue	Feder ab Werk
+Factory groove	Nut ab Werk
+Finished L	Fertigmaß L
+Finished W	Fertigmaß B
+Core L	Kernmaß L
+Core W	Kernmaß B
+Fits sheet	Passt ins Halbzeug
+Bands	Kantenbänder
+Stock	Halbzeug
+Grain	Faserrichtung
+Role	Funktion
+Issues	Hinweise
+Stack	Plattenstapel
+fixed	Festgelegt
+free	Frei
+yes	Ja
+no	Nein

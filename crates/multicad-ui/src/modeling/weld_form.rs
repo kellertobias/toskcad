@@ -402,6 +402,7 @@ mod tests {
         );
         let shs = LibraryDefinition::Stock(Stock {
             material: steel.id,
+            paneling: None,
             specification: StockKind::Profile {
                 designation: "SHS 30".into(),
                 length_mm: 6000.,

@@ -61,6 +61,7 @@ struct Stocks {
 fn stock(material: EntityId, name: &str, shape: ProfileShape, w: f64, h: f64, wall: f64) -> Entity {
     LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Profile {
             designation: name.into(),
             length_mm: 6000.,

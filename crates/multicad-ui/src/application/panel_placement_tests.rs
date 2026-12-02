@@ -143,6 +143,7 @@ fn first_batten_stock_action_ignores_an_incompatible_profile() {
     );
     let incompatible = LibraryDefinition::Stock(Stock {
         material: material.id,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "Round bar".into(),
             length_mm: 1000.,
@@ -216,6 +217,7 @@ fn panel_document() -> (Document, EntityId, EntityId) {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: birch.id,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: 18.,
             length_mm: 2500.,

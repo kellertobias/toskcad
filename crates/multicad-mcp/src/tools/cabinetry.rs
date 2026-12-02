@@ -10,7 +10,7 @@ use multicad_core::{
     commands::Prepared,
     constraint_sketch::Dimension,
     document::{Document, Entity, EntityData, EntityId},
-    materials::{self, Grain, LibraryDefinition, Stock, StockKind},
+    materials::{self, Grain, LibraryDefinition, PanelEdgeProfile, Stock, StockKind},
     model::{
         self, Back, Band, BodyOutput, CarcassDefinition, CarcassRequest, Construction, GrainAxis,
         HardwareHole, HardwarePatternDefinition, MachiningDefinition, MachiningFace, MachiningKind,
@@ -257,6 +257,7 @@ pub(super) fn create_panel_stock(
         };
         let stock = LibraryDefinition::Stock(Stock {
             material,
+            paneling: None,
             specification: StockKind::Panel {
                 thickness_mm: args.thickness_mm,
                 length_mm: args.sheet_length_mm,
@@ -1153,20 +1154,37 @@ pub(super) fn cut_list(host: &dyn Host, call: &Request, _: super::NoArgs) -> Too
     Ok(json!({
         "revision": revision,
         "scope": "Sizes measured from the evaluated panel solids. Core = finished − band thickness + band allowance per banded edge, + oversize. Not a nesting, yield or machining plan.",
-        "panels": records.iter().map(|r| json!({
-            "part": r.part, "name": r.name, "carcass": r.carcass,
-            "role": r.role.map(|role| role.label()), "stack": r.stack, "joints": r.joints,
-            "operations": r.operations,
-            "material": r.material, "stock": r.stock, "stock_name": r.stock_name,
-            "thickness_mm": r.cut.thickness_mm,
-            "finished_mm": r.cut.finished_mm, "core_mm": r.cut.core_mm,
-            "grain_fixed": r.cut.grain_fixed,
-            "bands": r.bands.iter().map(|(edge, b)| json!({
-                "edge": edge, "thickness_mm": b.thickness_mm, "allowance_mm": b.allowance_mm,
-            })).collect::<Vec<_>>(),
-            "oversize_mm": r.oversize_mm, "volume_mm3": r.volume_mm3,
-            "fits_stock": r.fits_stock, "issues": r.issues,
-        })).collect::<Vec<_>>(),
+        "panels": records.iter().map(|r| {
+            let mut panel = json!({
+                "part": r.part, "name": r.name, "carcass": r.carcass,
+                "role": r.role.map(|role| role.label()), "stack": r.stack, "joints": r.joints,
+                "operations": r.operations,
+                "material": r.material, "stock": r.stock, "stock_name": r.stock_name,
+                "thickness_mm": r.cut.thickness_mm,
+                "finished_mm": r.cut.finished_mm, "core_mm": r.cut.core_mm,
+                "grain_fixed": r.cut.grain_fixed,
+                "bands": r.bands.iter().map(|(edge, b)| json!({
+                    "edge": edge, "thickness_mm": b.thickness_mm, "allowance_mm": b.allowance_mm,
+                })).collect::<Vec<_>>(),
+                "oversize_mm": r.oversize_mm, "volume_mm3": r.volume_mm3,
+                "fits_stock": r.fits_stock, "issues": r.issues,
+            });
+            if let Some(piece) = &r.paneling {
+                let [u_start, u_end, v_start, v_end] = piece.factory_edges.map(|edge| {
+                    json!({
+                        "source": if edge.is_some() { "factory" } else { "cut" },
+                        "profile": edge.unwrap_or(PanelEdgeProfile::Square),
+                    })
+                });
+                panel["paneling"] = json!({
+                    "course": piece.course, "position": piece.position,
+                    "physical_cut_uv_mm": [piece.cut_length_mm, piece.cut_width_mm],
+                    "installed_cover_uv_mm": [piece.cover_length_mm, piece.cover_width_mm],
+                    "edges": { "u_start": u_start, "u_end": u_end, "v_start": v_start, "v_end": v_end },
+                });
+            }
+            panel
+        }).collect::<Vec<_>>(),
         "machining": machining.iter().map(|m| json!({
             "part": m.part, "operation": m.operation, "name": m.name, "kind": m.kind,
             "face": m.face, "tenon": m.tenon,

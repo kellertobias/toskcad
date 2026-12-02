@@ -83,6 +83,7 @@ impl Size {
     fn stock(&self, material: EntityId, name: &str) -> Entity {
         LibraryDefinition::Stock(Stock {
             material,
+            paneling: None,
             specification: StockKind::Profile {
                 designation: name.into(),
                 length_mm: 6000.,

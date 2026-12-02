@@ -42,12 +42,15 @@ pub(crate) fn with_inspector_heading<R>(
     result
 }
 
-fn inspector_heading_is(ui: &egui::Ui, title: &str) -> bool {
+pub(crate) fn active_inspector_heading(ui: &egui::Ui) -> Option<&'static str> {
     ui.data(|data| {
         data.get_temp::<Option<&'static str>>(egui::Id::new(INSPECTOR_HEADING))
             .flatten()
-            .is_some_and(|heading| heading == crate::localization::text(title))
     })
+}
+
+fn inspector_heading_is(ui: &egui::Ui, title: &str) -> bool {
+    active_inspector_heading(ui) == Some(crate::localization::text(title))
 }
 
 pub(crate) fn inspector_tool_label(ui: &mut egui::Ui, title: &str) {

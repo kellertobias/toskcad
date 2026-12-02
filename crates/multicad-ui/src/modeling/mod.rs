@@ -50,6 +50,7 @@ mod outline;
 mod panel_face;
 #[cfg(test)]
 pub(crate) mod panel_fixture;
+mod paneling;
 mod placement;
 mod plant;
 mod primitive;
@@ -135,6 +136,7 @@ pub enum ModelingTool {
     Equipment,
     Cabinet,
     WoodBox,
+    Paneling,
     Panel,
     Joint,
     Machining,
@@ -187,7 +189,7 @@ impl ModelingTool {
             _ => None,
         }
     }
-    pub const ALL: [Self; 53] = [
+    pub const ALL: [Self; 54] = [
         Self::Box,
         Self::Cylinder,
         Self::Sphere,
@@ -212,6 +214,7 @@ impl ModelingTool {
         Self::Equipment,
         Self::Cabinet,
         Self::WoodBox,
+        Self::Paneling,
         Self::Panel,
         Self::Joint,
         Self::Machining,
@@ -282,6 +285,7 @@ impl ModelingTool {
             Self::Plant => "plant",
             Self::Equipment => "equipment",
             Self::WoodBox => "wood-box",
+            Self::Paneling => "paneling",
             Self::Cabinet => "cabinet",
             Self::Panel => "panel",
             Self::Joint => "joint",
@@ -341,6 +345,7 @@ impl ModelingTool {
             Self::Plant => "Planting",
             Self::Equipment => "Equipment",
             Self::WoodBox => "Box",
+            Self::Paneling => "Paneling",
             Self::Cabinet => "Add Cabinet",
             Self::Panel => "Panel",
             Self::Joint => "Panel joint",
@@ -401,6 +406,7 @@ impl ModelingTool {
             Self::Panel => crate::icons::Icon::Box,
             Self::Cabinet => crate::icons::Icon::Cabinet,
             Self::WoodBox => crate::icons::Icon::OpenBox,
+            Self::Paneling => crate::icons::Icon::Assistance,
             Self::Joint | Self::LooseTenon => crate::icons::Icon::Link,
             Self::Machining => crate::icons::Icon::Cut,
             Self::ShelfPins => crate::icons::Icon::ShelfPins,
@@ -461,6 +467,11 @@ impl ModelingTool {
             Self::Plant => &["tree", "shrub", "landscape", "garden"],
             Self::Equipment => &["sanitary", "appliance"],
             Self::WoodBox => &["wood box", "drawer box", "six-face box"],
+            Self::Paneling => &[
+                "paneling assistant",
+                "wall panel layout",
+                "tongue and groove",
+            ],
             Self::Cabinet => &["carcass", "shelf", "add cabinet", "cabinet generator"],
             Self::Panel => &["board", "edge-banding"],
             Self::Joint => &["finger-joint", "box-joint", "miter-joint", "butt-joint"],
@@ -577,6 +588,9 @@ impl ModelingTool {
             }
             Self::WoodBox => {
                 "Usage: wood-box (choose panel stock, outside dimensions and individual faces; Preview and Apply)"
+            }
+            Self::Paneling => {
+                "Usage: paneling (choose panel stock, enter the wall size, preview and apply)"
             }
             Self::Cabinet => {
                 "Usage: cabinet (set outside width, floor-to-top height, depth and toe clearance, then add individual shelves and choose fixed joinery or System 32 support; Preview and Apply)"
@@ -700,6 +714,9 @@ impl ModelingTool {
             }
             Self::Panel | Self::Cabinet | Self::WoodBox => {
                 "Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass."
+            }
+            Self::Paneling => {
+                "Choose panel stock and enter the area to cover. Preview checks where panels meet before Apply."
             }
             Self::Sheet => {
                 "Requires native modeling, sheet stock defined in Project → Materials and no pending edits. Sketch-region bases and solid conversion are available through MCP."

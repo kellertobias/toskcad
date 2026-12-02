@@ -165,7 +165,7 @@ pub(super) fn generated_panel_name(document: &Document, stock: Option<EntityId>)
 }
 
 /// Panel stock entries: (stock, name, thickness).
-fn panel_stocks(document: &Document) -> Vec<(EntityId, String, f64)> {
+pub(super) fn panel_stocks(document: &Document) -> Vec<(EntityId, String, f64)> {
     document
         .entities()
         .filter_map(|e| match materials::read(e).ok().flatten() {
@@ -177,7 +177,7 @@ fn panel_stocks(document: &Document) -> Vec<(EntityId, String, f64)> {
         })
         .collect()
 }
-fn stock_combo(
+pub(super) fn stock_combo(
     ui: &mut egui::Ui,
     id: &str,
     stocks: &[(EntityId, String, f64)],
@@ -1552,6 +1552,7 @@ pub(in crate::modeling) mod tests {
         let stock = |t: f64, name: &str| {
             LibraryDefinition::Stock(Stock {
                 material: birch.id,
+                paneling: None,
                 specification: StockKind::Panel {
                     thickness_mm: t,
                     length_mm: 2500.,

@@ -112,6 +112,7 @@ pub fn fixture() -> Result<Fixture, Error> {
     for (index, (material, name, specification)) in specifications.into_iter().enumerate() {
         let stock = LibraryDefinition::Stock(Stock {
             material,
+            paneling: None,
             specification,
         })
         .entity(EntityId::new(), name)?;

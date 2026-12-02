@@ -354,6 +354,7 @@ fn implemented(command: Command) -> bool {
             | "place-hardware"
             | "place-from-file"
             | "materials"
+            | "cut-list"
             | "drawing-pdf"
             | "print-plate"
             | "appearance"
@@ -557,10 +558,11 @@ fn tool_button(
         Command::SheetFlange
         | Command::SheetFasteners
         | Command::SheetView
-        | Command::Extension("drawing-pdf") => hint(tool.action, label),
+        | Command::Extension("drawing-pdf" | "cut-list") => hint(tool.action, label),
         _ => "Unavailable in the current context".into(),
     };
-    if tool.action == Command::Extension("drawing-pdf") && !response.enabled() {
+    if matches!(tool.action, Command::Extension("drawing-pdf" | "cut-list")) && !response.enabled()
+    {
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_description(disabled_reason.as_str())
         });

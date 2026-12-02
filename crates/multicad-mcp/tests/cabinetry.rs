@@ -48,6 +48,47 @@ fn review_project(name: &str, document: Document) {
 }
 
 #[test]
+fn mcp_create_paneling_builds_one_component_with_a_centered_native_course() {
+    let host = Headless::new(
+        Workspace::new(Document::new("Paneling").unwrap()).unwrap(),
+        None,
+        false,
+    );
+    let run = |name, args| dispatch(&host, &call(), name, args);
+    let stock = run(
+        "create_panel_stock",
+        json!({
+            "expected_revision": 0, "name": "Board", "material_name": "OSB",
+            "thickness_mm": 19, "sheet_length_mm": 2200, "sheet_width_mm": 350,
+        }),
+    )
+    .unwrap()["stock"]
+        .clone();
+    let args = json!({
+        "expected_revision": 1, "name": "Shop wall", "stock": stock,
+        "plane": "xz", "width_mm": 1500, "height_mm": 640, "stagger": true,
+    });
+    let before = host.document();
+    let mut invalid = args.clone();
+    invalid["width_mm"] = json!(-10);
+    assert!(run("create_paneling", invalid).is_err());
+    assert_eq!(host.document(), before);
+
+    let outcome = run("create_paneling", args).unwrap();
+    assert_eq!(outcome["revision"], 2);
+    assert_eq!(outcome["native_geometry_checked"], true);
+    let pieces = outcome["pieces"].as_array().unwrap();
+    assert_eq!(pieces.len(), 3);
+    assert_eq!(pieces[1]["layout"]["cover_length_mm"], 750.);
+    assert_eq!(pieces[2]["layout"]["u_mm"], 750.);
+    assert_eq!(pieces[1]["layout"]["factory_edges"][0], Value::Null);
+    assert_eq!(pieces[2]["layout"]["factory_edges"][1], Value::Null);
+    let component: multicad_core::document::EntityId =
+        serde_json::from_value(outcome["component"].clone()).unwrap();
+    assert_eq!(host.document().hierarchy().members[&component].len(), 6);
+}
+
+#[test]
 fn mcp_explicit_cabinet_preserves_rows_and_drives_mixed_support_and_joinery() {
     let host = Headless::new(
         Workspace::new(Document::new("Cabinet review").unwrap()).unwrap(),

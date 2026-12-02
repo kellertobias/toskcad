@@ -41,6 +41,9 @@ mod architecture;
 mod solid_pairs;
 use solid_pairs::{InspectPartPairArgs, inspect_part_pair};
 mod cabinetry;
+mod paneling;
+pub use paneling::PanelingCreateArgs;
+use paneling::create_paneling;
 mod wood_boxes;
 use wood_boxes::{
     WoodBoxArgs, WoodBoxInspectArgs, WoodBoxRemoveArgs, inspect_wood_box, preview_wood_box,
@@ -621,6 +624,9 @@ tools! {
     "create_panel" => PanelArgs, "Create panel", false,
         "Create a rectangular panel Part from panel stock on a principal plane, with grain axis, per-edge banding (thickness and allowance) and cut oversize. Evaluated natively before commit.",
         create_panel;
+    "create_paneling" => PanelingCreateArgs, "Create wall paneling", false,
+        "Lay out an axis-aligned rectangular area on a principal plane using existing panel stock. Optional stagger centers alternate two-piece courses where stock allows it. Installed cover comes from stock and retained factory profiles determine physical blank sizes. Incompatible seams are refused. Native evaluation precedes one undoable commit containing a named Component and its panel Parts.",
+        create_paneling;
     "create_panel_stack" => StackArgs, "Create panel stack", false,
         "Record panel Parts as face-to-face stack layers in order, keeping each layer's Part, material and stock; optionally group them as one assembly. Contact is checked by cut_list.",
         create_panel_stack;

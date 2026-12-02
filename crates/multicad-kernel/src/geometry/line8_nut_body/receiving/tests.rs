@@ -9,6 +9,7 @@ use multicad_core::{
 fn resolved(start: Point, end: Point) -> ResolvedMember {
     let stock = Stock {
         material: EntityId::new(),
+        paneling: None,
         specification: StockKind::Profile {
             designation: "item 0.0.026.03".into(),
             length_mm: 6000.,

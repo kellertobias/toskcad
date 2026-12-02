@@ -27,6 +27,7 @@ fn document() -> Document {
     );
     let shs = LibraryDefinition::Stock(Stock {
         material: steel.id,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "SHS 40×40×2".into(),
             length_mm: 6000.,
@@ -98,6 +99,7 @@ fn project_with_flat_stock() -> (Session, EntityId) {
     };
     let flat = LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification,
     })
     .entity(EntityId::new(), "Shared 30×50 stock")
@@ -909,6 +911,7 @@ fn the_joint_editor_adds_a_gusset_part_of_sheet_stock() {
         .id;
     let sheet = LibraryDefinition::Stock(Stock {
         material: steel,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 5.,
             length_mm: 2000.,
@@ -2078,6 +2081,7 @@ fn line8_document() -> Document {
         .collect();
     let line8 = LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "item 0.0.026.03".into(),
             length_mm: 6000.,

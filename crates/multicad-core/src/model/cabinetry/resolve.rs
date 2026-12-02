@@ -554,6 +554,7 @@ mod tests {
     fn spec(thickness: f64, grain: materials::Grain) -> Stock {
         Stock {
             material: EntityId::new(),
+            paneling: None,
             specification: StockKind::Panel {
                 thickness_mm: thickness,
                 length_mm: 2800.,

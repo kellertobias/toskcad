@@ -107,6 +107,76 @@ fn inline_stock_rejects_invalid_dimensions_and_keeps_the_draft_editable() {
     let (_, prepared) = editor.prepare_model_stock(&session).unwrap();
     assert_eq!(prepared.document().entities().count(), 2);
 }
+
+#[test]
+fn inline_paneling_stock_reopens_with_each_factory_edge_and_installed_cover() {
+    let session = Session::new(Document::new("Paneling stock").unwrap()).unwrap();
+    let mut editor = LibraryEditor::for_model_stock(&session, ToolStock::Panel);
+    assert!(draft_stock(&editor).paneling.is_none());
+    use PanelEdgeProfile::{Groove, Tongue};
+    let layout = PanelStockLayout {
+        cover_length_mm: 2190.,
+        cover_width_mm: 740.,
+        edges: [Groove, Tongue, Groove, Tongue],
+    };
+    set_stock(&mut editor, |stock| {
+        stock.specification = StockKind::Panel {
+            thickness_mm: 18.,
+            length_mm: 2200.,
+            width_mm: 750.,
+            grain: Grain::AlongLength,
+        };
+        stock.paneling = Some(layout.clone());
+    });
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(180., 1100.),
+            )),
+            focused: true,
+            ..Default::default()
+        },
+        |ui| editor.show_model_stock(ui, &session, ToolStock::Panel),
+    );
+    let update = output.platform_output.accesskit_update.take();
+    output.drop_without_applying_deltas();
+    let nodes = update.unwrap().nodes;
+    use egui::accesskit::Role;
+    for (label, role, value) in [
+        ("Left factory edge", Role::ComboBox, "Groove"),
+        ("Right factory edge", Role::ComboBox, "Tongue"),
+        ("Bottom factory edge", Role::ComboBox, "Groove"),
+        ("Top factory edge", Role::ComboBox, "Tongue"),
+        ("Installed cover length", Role::TextInput, "2190"),
+        ("Installed cover width", Role::TextInput, "740"),
+    ] {
+        let (caption, _) = nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::Label && node.value() == Some(label))
+            .unwrap_or_else(|| panic!("missing paneling stock caption {label}"));
+        let (_, control) = nodes
+            .iter()
+            .find(|(_, node)| node.role() == role && node.labelled_by().contains(caption))
+            .unwrap_or_else(|| panic!("missing paneling stock control labelled {label}"));
+        assert_eq!(control.value(), Some(value), "{label}");
+        let bounds = control.bounds().unwrap();
+        assert!(
+            bounds.x0 >= 0. && bounds.x1 <= 180.,
+            "{label} extends beyond the compact inspector: {bounds:?}"
+        );
+    }
+
+    let (id, prepared) = editor.prepare_model_stock(&session).unwrap();
+    let Some(LibraryDefinition::Stock(saved)) = read(prepared.document().get(id).unwrap()).unwrap()
+    else {
+        panic!("expected a canonical panel stock");
+    };
+    assert_eq!(saved.paneling, Some(layout));
+}
+
 #[test]
 fn native_material_preview_is_neutral_and_apply_and_history_keep_one_identity() {
     let mut s = Session::new(Document::new("Project materials").unwrap()).unwrap();

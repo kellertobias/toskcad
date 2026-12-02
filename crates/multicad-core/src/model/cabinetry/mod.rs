@@ -17,6 +17,7 @@ mod dowel;
 mod joint;
 mod joint_group;
 mod machining;
+mod paneling;
 mod placement;
 mod prepare;
 mod resolve;
@@ -29,6 +30,7 @@ pub use dowel::*;
 pub use joint::*;
 pub use joint_group::{JOINED_PANELS, JointGroupOnDelete};
 pub use machining::*;
+pub use paneling::*;
 pub use placement::*;
 pub use prepare::*;
 pub use resolve::*;
@@ -645,6 +647,7 @@ pub fn carcass_panels(
     Ok(out)
 }
 pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError> {
+    paneling::validate_paneling(document)?;
     let mut box_ids = BTreeSet::new();
     for entity in wood_boxes(document) {
         let source = read_wood_box(document, entity.id)?;

@@ -616,6 +616,7 @@ pub fn build() -> Result<Scenario, Error> {
     let rubber = material("Caster (rubber/steel)", 1500., [40, 40, 40, 255]);
     let ply = LibraryDefinition::Stock(Stock {
         material: birch.id,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: PLY,
             length_mm: 2500.,

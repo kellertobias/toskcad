@@ -242,6 +242,7 @@ fn parameter_expressions_are_refused_and_literal_dimensions_kept() {
 fn stock(section: Option<Sketch>, shape: ProfileShape, size: [f64; 2]) -> LibraryDefinition {
     LibraryDefinition::Stock(Stock {
         material: EntityId::new(),
+        paneling: None,
         specification: StockKind::Profile {
             designation: "Custom T".into(),
             length_mm: 3000.,

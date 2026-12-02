@@ -88,6 +88,7 @@ fn mounting_patterns_cut_holes_and_place_separate_hardware_parts() {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: steel.id,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 1.5,
             length_mm: 2000.,
@@ -348,6 +349,7 @@ fn rust_flat_sheet_builds_nominal_purchased_pieces_and_the_same_hardware_records
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: steel.id,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 1.5,
             length_mm: 2000.,

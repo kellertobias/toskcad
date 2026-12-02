@@ -463,6 +463,7 @@ mod tests {
                 "Panel stock",
                 LibraryDefinition::Stock(Stock {
                     material: library[0],
+                    paneling: None,
                     specification: StockKind::Panel {
                         thickness_mm: 18.,
                         length_mm: 2440.,

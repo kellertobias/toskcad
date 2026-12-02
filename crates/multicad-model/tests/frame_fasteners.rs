@@ -44,6 +44,7 @@ fn session() -> (Session, EntityId) {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: aluminium.id,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "item 0.0.026.03".into(),
             length_mm: 6000.,

@@ -60,6 +60,7 @@ impl Fixture {
         );
         let stock = LibraryDefinition::Stock(Stock {
             material: material.id,
+            paneling: None,
             specification: StockKind::Panel {
                 thickness_mm: 18.,
                 length_mm: 2440.,
@@ -276,6 +277,7 @@ fn stock_mismatch_invalid_units_duplicates_and_stale_foreign_previews_fail_atomi
         assert!(
             LibraryDefinition::Stock(Stock {
                 material: f.material.id,
+                paneling: None,
                 specification: spec
             })
             .entity(EntityId::new(), "Invalid stock")
@@ -408,6 +410,7 @@ fn every_stock_family_is_reusable_and_changed_material_requires_acknowledgement(
     for specification in specs {
         let entry = LibraryDefinition::Stock(Stock {
             material: f.material.id,
+            paneling: None,
             specification: specification.clone(),
         })
         .entity(EntityId::new(), "Reusable stock")
@@ -701,6 +704,7 @@ fn stock_without_material_names_the_prerequisite_instead_of_a_self_cycle() {
     let stock = |material| {
         LibraryDefinition::Stock(Stock {
             material,
+            paneling: None,
             specification: panel.clone(),
         })
         .entity(id, "Birch 18")
@@ -733,6 +737,107 @@ fn stock_without_material_names_the_prerequisite_instead_of_a_self_cycle() {
     assert!(s.document().get(id).is_some() && s.document().get(material.id).is_some());
     s.undo(1, actor()).unwrap();
     assert_eq!(s.document(), &before);
+}
+
+#[test]
+fn paneling_stock_preserves_legacy_wire_and_round_trips_configured_factory_edges() {
+    let mut session = Session::new(Document::new("OSB stock").unwrap()).unwrap();
+    let material = Entity::new(
+        "OSB",
+        EntityData::Material {
+            density_kg_m3: None,
+            color_rgba: [170, 140, 100, 255],
+            section_hatch: None,
+        },
+    );
+    let mut stock = Stock {
+        material: material.id,
+        specification: StockKind::Panel {
+            thickness_mm: 18.,
+            length_mm: 2200.,
+            width_mm: 750.,
+            grain: Grain::AlongLength,
+        },
+        paneling: None,
+    };
+    let old_wire = serde_json::to_value(&stock).unwrap();
+    assert!(old_wire.get("paneling").is_none());
+    assert_eq!(serde_json::from_value::<Stock>(old_wire).unwrap(), stock);
+
+    use PanelEdgeProfile::{Groove, Tongue};
+    stock.paneling = Some(PanelStockLayout {
+        cover_length_mm: 2190.,
+        cover_width_mm: 740.,
+        edges: [Groove, Tongue, Groove, Tongue],
+    });
+    let definition = LibraryDefinition::Stock(stock);
+    let id = EntityId::new();
+    let entity = definition.entity(id, "OSB 2200 × 750").unwrap();
+    library(&mut session, &[material, entity]);
+
+    let limits = project_file::FileLimits::default();
+    let mut archive = Vec::new();
+    project_file::write(
+        &ProjectFile::new(session.document().clone()).unwrap(),
+        &mut archive,
+        limits,
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut archive.as_slice(),
+        limits,
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    assert_eq!(
+        read(reopened.project.document.get(id).unwrap()).unwrap(),
+        Some(definition)
+    );
+}
+
+#[test]
+fn paneling_cover_requires_supported_allowances_and_panel_stock() {
+    use PanelEdgeProfile::{Groove, Square, Tongue};
+    let mut layout = PanelStockLayout {
+        cover_length_mm: 2190.,
+        cover_width_mm: 750.,
+        edges: [Groove, Tongue, Square, Square],
+    };
+    assert!(layout.validate_for_stock_dimensions(2200., 750.).is_ok());
+    for (invalid, message) in [
+        (0., "greater than zero"),
+        (f64::NAN, "greater than zero"),
+        (2201., "cannot exceed"),
+        (1099., "tongue allowance"),
+    ] {
+        layout.cover_length_mm = invalid;
+        let error = layout
+            .validate_for_stock_dimensions(2200., 750.)
+            .unwrap_err();
+        assert!(error.to_string().contains(message));
+    }
+    layout.cover_length_mm = 2190.;
+    layout.cover_width_mm = 749.;
+    let error = layout
+        .validate_for_stock_dimensions(2200., 750.)
+        .unwrap_err();
+    assert!(error.to_string().contains("has no tongue"));
+
+    let sheet = LibraryDefinition::Stock(Stock {
+        material: EntityId::new(),
+        specification: StockKind::Sheet {
+            thickness_mm: 1.,
+            length_mm: 2200.,
+            width_mm: 750.,
+            inside_bend_radius_mm: 1.,
+            k_factor: 0.4,
+        },
+        paneling: Some(layout),
+    });
+    assert_eq!(
+        sheet.validate().unwrap_err().to_string(),
+        "Paneling settings require panel stock"
+    );
 }
 
 #[test]

@@ -412,6 +412,13 @@ impl SketchEditor {
         if tool == ModelingTool::WoodBox {
             return self.begin_wood_box(session, resources, channel);
         }
+        if tool == ModelingTool::Paneling {
+            self.finish()?;
+            self.model.begin_paneling(session, resources, channel)?;
+            self.message =
+                "Choose your stock, enter the wall size, then check where the pieces meet.".into();
+            return Ok(());
+        }
         if tool == ModelingTool::Cabinet {
             return self.begin_cabinet(session, resources, channel);
         }

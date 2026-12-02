@@ -142,7 +142,10 @@ pub(crate) fn scope_with_preview<R>(
     );
     content.set_clip_rect(rect.intersect(ui.clip_rect()));
     let result = egui::ScrollArea::vertical()
-        .id_salt("inspector-content")
+        .id_salt((
+            "inspector-content",
+            crate::controls::active_inspector_heading(ui),
+        ))
         .max_height(rect.height())
         .auto_shrink([false, false])
         .show(&mut content, body)

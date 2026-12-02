@@ -365,11 +365,77 @@ pub enum StockKind {
         layer_height_mm: f64,
     },
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelEdgeProfile {
+    #[default]
+    Square,
+    Tongue,
+    Groove,
+}
+
+/// Installed dimensions and factory edges of a rectangular panel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanelStockLayout {
+    pub cover_length_mm: f64,
+    pub cover_width_mm: f64,
+    /// Length start, length end, width start, width end.
+    pub edges: [PanelEdgeProfile; 4],
+}
+
+impl PanelStockLayout {
+    pub fn validate_for_stock_dimensions(
+        &self,
+        length_mm: f64,
+        width_mm: f64,
+    ) -> Result<(), DocumentError> {
+        let [left, right, bottom, top] = self.edges;
+        for (physical, cover, edges) in [
+            (length_mm, self.cover_length_mm, [left, right]),
+            (width_mm, self.cover_width_mm, [bottom, top]),
+        ] {
+            if let Some(problem) = panel_cover_problem(physical, cover, edges) {
+                return Err(DocumentError::Invalid(problem.into()));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A reduced installed dimension is the physical dimension less the protruding
+/// tongue. The installed cover must leave room for that allowance.
+pub fn panel_cover_problem(
+    physical: f64,
+    cover: f64,
+    edges: [PanelEdgeProfile; 2],
+) -> Option<&'static str> {
+    if !physical.is_finite() || physical <= 0. {
+        return Some("Enter a physical stock dimension greater than zero");
+    }
+    if !cover.is_finite() || cover <= 0. {
+        return Some("Enter an installed cover greater than zero");
+    }
+    if cover > physical {
+        return Some("Installed cover cannot exceed the physical stock dimension");
+    }
+    let allowance = physical - cover;
+    if allowance > 0. && !edges.contains(&PanelEdgeProfile::Tongue) {
+        return Some("Use the physical dimension when this axis has no tongue");
+    }
+    if cover < allowance {
+        return Some("Installed cover must be at least as large as the tongue allowance");
+    }
+    None
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stock {
     pub material: EntityId,
     pub specification: StockKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paneling: Option<PanelStockLayout>,
 }
 /// Acknowledged source content, not a frozen copy. Changed definitions remain
 /// live and produce a diagnostic until the user explicitly reassigns them.
@@ -482,6 +548,24 @@ impl LibraryDefinition {
         Ok(entity)
     }
     pub fn validate(&self) -> Result<(), DocumentError> {
+        if let Self::Stock(Stock {
+            specification,
+            paneling: Some(paneling),
+            ..
+        }) = self
+        {
+            let StockKind::Panel {
+                length_mm,
+                width_mm,
+                ..
+            } = specification
+            else {
+                return Err(DocumentError::Invalid(
+                    "Paneling settings require panel stock".into(),
+                ));
+            };
+            paneling.validate_for_stock_dimensions(*length_mm, *width_mm)?;
+        }
         let positive = |v: f64| v.is_finite() && v > 0.0;
         let unit = |v: f64| v.is_finite() && (0.0..=1.0).contains(&v);
         let valid = match self {

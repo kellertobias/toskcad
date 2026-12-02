@@ -37,6 +37,7 @@ fn fixture() -> (Document, ProfileConnectionRequest) {
     let stock = EntityId::new();
     let profile = LibraryDefinition::Stock(Stock {
         material: material.id,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "item 0.0.026.03".into(),
             length_mm: 6000.,

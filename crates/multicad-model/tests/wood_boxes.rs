@@ -21,6 +21,7 @@ fn fixture() -> (Session, WoodBoxRequest) {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: material.id,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: 18.,
             length_mm: 2500.,

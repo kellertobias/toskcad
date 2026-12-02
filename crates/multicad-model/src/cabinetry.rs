@@ -518,6 +518,8 @@ pub struct CutRecord {
     pub stock_name: String,
     pub grain: GrainAxis,
     pub cut: CutDimensions,
+    /// Physical blank, installed cover and edge provenance for a layout piece.
+    pub paneling: Option<model::PanelingPiece>,
     /// Banded edges by name ("u_start", ...), with thickness and allowance.
     pub bands: Vec<(&'static str, ResolvedBand)>,
     pub oversize_mm: f64,
@@ -742,6 +744,7 @@ impl Model {
     pub fn cut_list(&self, document: &Document) -> Result<Vec<CutRecord>, ModelError> {
         let parameters =
             multicad_core::parameters::evaluate(document).map_err(|e| error(None, e))?;
+        let mut paneling = model::paneling_pieces(document).map_err(|e| error(None, e))?;
         let mut stacks = std::collections::BTreeMap::new();
         for s in model::stacks(document) {
             for layer in model::read_stack(document, s.id)
@@ -808,6 +811,7 @@ impl Model {
                     .unwrap_or_default(),
                 grain: panel.grain,
                 cut,
+                paneling: paneling.remove(&part),
                 bands: ["u_start", "u_end", "v_start", "v_end"]
                     .into_iter()
                     .zip(panel.edges)

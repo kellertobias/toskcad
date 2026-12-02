@@ -76,6 +76,7 @@ mod tests {
         );
         let stock = LibraryDefinition::Stock(Stock {
             material: steel.id,
+            paneling: None,
             specification: StockKind::Sheet {
                 thickness_mm: 1.,
                 length_mm: 2000.,

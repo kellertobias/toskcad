@@ -190,6 +190,7 @@ fn panel_stock(
 ) -> Result<Entity, Error> {
     Ok(LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: thickness,
             length_mm: sheet[0],

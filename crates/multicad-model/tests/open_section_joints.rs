@@ -46,6 +46,7 @@ fn profile(
 ) -> Entity {
     LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Profile {
             saw_kerf_mm: None,
             standard_size: None,

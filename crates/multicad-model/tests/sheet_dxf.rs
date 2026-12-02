@@ -320,6 +320,7 @@ fn developed_sheet_dxf_reopens_with_cut_bend_and_drill_layers() {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: steel.id,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 1.5,
             length_mm: 2000.,

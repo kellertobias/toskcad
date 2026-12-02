@@ -74,6 +74,7 @@ pub enum ModelRequest {
     Opening(Box<OpeningCommand>),
     CompoundCutout(Box<model::CompoundCutoutChange>),
     WoodBox(Box<model::WoodBoxChange>),
+    Paneling(Box<model::PanelingRequest>),
     Architecture(Box<ArchitectureCommand>),
     Cabinet(Box<CabinetCommand>),
     Joint(Box<JointCommand>),
@@ -324,6 +325,10 @@ impl ModelRequest {
                     .map(|p| p.model)
                     .map_err(|e| e.to_string());
             }
+            Self::Paneling(request) => {
+                return model::prepare_paneling(session, session.revision(), actor, request)
+                    .map_err(|error| error.to_string());
+            }
             Self::CompoundCutout(change) => {
                 return model::prepare_compound_cutout(session, session.revision(), actor, change)
                     .map_err(|e| e.to_string());
@@ -525,6 +530,7 @@ pub(super) enum ModelForm {
     Opening(Box<OpeningPanel>),
     CompoundCutout(Box<super::compound_cutout::CompoundCutoutPanel>),
     WoodBox(Box<super::wood_box::WoodBoxPanel>),
+    Paneling(Box<super::paneling::PanelingPanel>),
     Architecture(Box<ArchitecturePanel>),
     Cabinet(Box<CabinetPanel>),
     Joint(Box<JointPanel>),
@@ -563,6 +569,7 @@ impl ModelForm {
             Self::Opening(panel) => panel.stamp(),
             Self::CompoundCutout(panel) => panel.stamp(),
             Self::WoodBox(panel) => panel.stamp(),
+            Self::Paneling(panel) => panel.stamp(),
             Self::Architecture(panel) => panel.stamp(),
             Self::Cabinet(panel) => panel.stamp(),
             Self::Joint(panel) => panel.stamp(),
@@ -617,6 +624,7 @@ impl ModelForm {
             Self::Opening(panel) => panel.label(),
             Self::CompoundCutout(panel) => panel.label(),
             Self::WoodBox(panel) => panel.label(),
+            Self::Paneling(_) => super::paneling::TITLE,
             Self::Architecture(panel) => panel.label(),
             Self::Cabinet(panel) => panel.label(),
             Self::Joint(panel) => panel.label(),
@@ -653,6 +661,9 @@ impl ModelForm {
             Self::WoodBox(panel) => panel
                 .request(document, capabilities.new_body)
                 .map(|change| ModelRequest::WoodBox(Box::new(change))),
+            Self::Paneling(panel) => panel
+                .request(document, capabilities.new_body)
+                .map(|request| ModelRequest::Paneling(Box::new(request))),
             Self::CompoundCutout(panel) => panel
                 .request(document, capabilities.new_body)
                 .map(|change| ModelRequest::CompoundCutout(Box::new(change))),
@@ -813,6 +824,7 @@ impl ModelForm {
             Self::Opening(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::CompoundCutout(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::WoodBox(panel) => panel.show(ui, document, capabilities.new_body, preview),
+            Self::Paneling(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::Architecture(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::Cabinet(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::Joint(panel) => panel.show(ui, document, capabilities.new_body, preview),

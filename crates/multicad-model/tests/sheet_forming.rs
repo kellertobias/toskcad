@@ -57,6 +57,7 @@ fn fixture(k: f64) -> Fixture {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: steel.id,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 2.,
             length_mm: 2000.,

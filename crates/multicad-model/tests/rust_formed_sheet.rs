@@ -1210,6 +1210,7 @@ fn control_desk_reliefs_form_one_solid_and_develop_exactly() {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: material.id,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 1.5,
             length_mm: 1000.,

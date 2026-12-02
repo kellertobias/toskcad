@@ -82,6 +82,7 @@ fn fixture(base_origin: [f64; 3], upright_origin: [f64; 3]) -> Fixture {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: birch.id,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: 18.,
             length_mm: 2500.,

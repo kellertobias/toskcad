@@ -138,6 +138,7 @@ fn a_sheet_part_placed_by_an_assembly_keeps_its_records_and_flat_pattern() {
     );
     let stock = LibraryDefinition::Stock(Stock {
         material: alu.id,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 1.5,
             length_mm: 1000.,

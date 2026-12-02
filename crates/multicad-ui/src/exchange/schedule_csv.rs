@@ -5,6 +5,8 @@
 use super::*;
 use multicad_core::schedules::{ScheduleKind, ScheduleSpec};
 
+mod cut_list;
+
 pub(super) struct Job {
     document: EntityId,
     revision: u64,
@@ -14,6 +16,7 @@ pub(super) struct Job {
 }
 pub(super) struct ScheduleCsv {
     pub spec: ScheduleSpec,
+    cut_list_open: bool,
     /// The panel is open, so its schedule preview is kept current.
     pub open: bool,
     /// Expand the panel on the next frame.
@@ -29,6 +32,7 @@ impl Default for ScheduleCsv {
     fn default() -> Self {
         Self {
             spec: ScheduleSpec::new(ScheduleKind::Bom),
+            cut_list_open: false,
             open: false,
             reveal: false,
             jobs: BTreeMap::new(),
@@ -40,6 +44,15 @@ impl Default for ScheduleCsv {
         }
     }
 }
+impl ScheduleCsv {
+    fn active_spec(&self) -> ScheduleSpec {
+        if self.cut_list_open {
+            ScheduleSpec::new(ScheduleKind::PanelCutList)
+        } else {
+            self.spec
+        }
+    }
+}
 
 impl ExportWorkspace {
     /// The schedule preview for the current document, revision and choice.
@@ -47,7 +60,7 @@ impl ExportWorkspace {
         self.schedule.preview.as_ref().filter(|p| {
             p.source.document == s.document().id()
                 && p.source.revision == s.revision()
-                && p.spec == self.schedule.spec
+                && p.spec == self.schedule.active_spec()
         })
     }
     pub fn schedule_spec(&self) -> ScheduleSpec {
@@ -69,12 +82,12 @@ impl ExportWorkspace {
         format!(
             "{}_{}.csv",
             filename_token(s.document().name()),
-            self.schedule.spec.kind.token()
+            self.schedule.active_spec().kind.token()
         )
     }
     fn request_schedule_preview(&mut self, s: &Session, channel: Channel) -> Result<(), String> {
         let actor = Actor::local(channel);
-        let spec = self.schedule.spec;
+        let spec = self.schedule.active_spec();
         let id = self
             .backend
             .as_mut()
@@ -96,9 +109,9 @@ impl ExportWorkspace {
     }
     /// Keep the open panel's preview current, one job at a time.
     pub(super) fn tick_schedule(&mut self, s: &Session, allow_io: bool) {
-        let key = (s.document().id(), s.revision(), self.schedule.spec);
+        let key = (s.document().id(), s.revision(), self.schedule.active_spec());
         if allow_io
-            && self.schedule.open
+            && (self.schedule.open || self.schedule.cut_list_open)
             && self.backend.is_some()
             && self.schedule.jobs.is_empty()
             && self.schedule.requested != Some(key)

@@ -14,6 +14,7 @@ fn open(
 ) -> LibraryDefinition {
     LibraryDefinition::Stock(Stock {
         material: EntityId::new(),
+        paneling: None,
         specification: StockKind::Profile {
             designation: "UPE 100".into(),
             length_mm: 6000.,

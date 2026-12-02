@@ -38,6 +38,7 @@ fn checked(s: &mut Session, prepared: Prepared) {
 fn shs(material: EntityId, name: &str, radius: Option<f64>) -> Entity {
     LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Profile {
             designation: name.into(),
             length_mm: 6000.,

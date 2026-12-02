@@ -91,7 +91,14 @@ fn y_of(texts: &[(String, egui::Rect)], prefix: &str) -> f32 {
 fn stock_form<'a>(spec: &'a mut StockKind) -> impl FnMut(&mut egui::Ui) + 'a {
     move |ui| {
         let mut request = None;
-        stock_controls(ui, spec, false, &mut request, &mut BTreeMap::new());
+        stock_controls(
+            ui,
+            spec,
+            &mut None,
+            false,
+            &mut request,
+            &mut BTreeMap::new(),
+        );
     }
 }
 
@@ -614,6 +621,7 @@ fn choosing_a_channel_starts_a_valid_section_and_its_web_is_edited_through_its_c
     );
     LibraryDefinition::Stock(Stock {
         material: EntityId::new(),
+        paneling: None,
         specification: spec.clone(),
     })
     .validate()

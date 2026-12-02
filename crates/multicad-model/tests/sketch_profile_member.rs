@@ -124,6 +124,7 @@ fn sketch_stock(
         .size_mm;
     LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Profile {
             designation: name.into(),
             length_mm: 6000.,
@@ -277,6 +278,7 @@ fn invalid_section_edits_never_reach_the_document_or_geometry() {
     // library boundary.
     let stale = LibraryDefinition::Stock(Stock {
         material: f.steel,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "Slot tube".into(),
             length_mm: 6000.,
@@ -324,6 +326,7 @@ fn custom_sections_miter_and_butt_but_refuse_copes() {
     let mut f = fixture();
     let shs = LibraryDefinition::Stock(Stock {
         material: f.steel,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "SHS 40×40×2".into(),
             length_mm: 6000.,

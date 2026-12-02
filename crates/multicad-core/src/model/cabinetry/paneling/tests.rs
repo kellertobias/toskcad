@@ -1,0 +1,206 @@
+use super::*;
+use crate::{
+    commands::Channel,
+    materials::LibraryDefinition,
+    model::{PanelShape, resolve_panel},
+    project_file::{self, ProjectFile},
+};
+use PanelEdgeProfile::{Groove, Square, Tongue};
+
+fn stock(physical: [f64; 2], layout: Option<PanelStockLayout>) -> (Document, EntityId) {
+    let document = Document::new("Paneling fixture").unwrap();
+    let material = Entity::new(
+        "OSB",
+        EntityData::Material {
+            density_kg_m3: None,
+            color_rgba: [175, 140, 90, 255],
+            section_hatch: None,
+        },
+    );
+    let stock = LibraryDefinition::Stock(crate::materials::Stock {
+        material: material.id,
+        specification: StockKind::Panel {
+            thickness_mm: 19.,
+            length_mm: physical[0],
+            width_mm: physical[1],
+            grain: Grain::AlongLength,
+        },
+        paneling: layout,
+    })
+    .entity(EntityId::new(), "Factory panel")
+    .unwrap();
+    let id = stock.id;
+    let document = document
+        .edited(&[Mutation::Insert(material), Mutation::Insert(stock)])
+        .unwrap();
+    (document, id)
+}
+
+fn input(stock: EntityId, width_mm: f64, height_mm: f64) -> PanelingInput {
+    PanelingInput {
+        stock,
+        plane: PanelPlane::Xz,
+        origin_mm: [10., 20., 30.],
+        width_mm,
+        height_mm,
+        stagger: true,
+    }
+}
+
+#[test]
+fn alternate_course_centers_the_osb_seam_and_preserves_inward_profiles() {
+    let (document, stock) = stock(
+        [2200., 380.],
+        Some(PanelStockLayout {
+            cover_length_mm: 2180.,
+            cover_width_mm: 350.,
+            edges: [Groove, Tongue, Groove, Tongue],
+        }),
+    );
+    let plan = plan_paneling(&document, &input(stock, 1500., 640.)).unwrap();
+    let [base, left, right] = plan.pieces.as_slice() else {
+        panic!("expected one whole course followed by two centered pieces")
+    };
+    assert_eq!([base.cover_length_mm, base.cover_width_mm], [1500., 350.]);
+    assert_eq!([left.u_mm, right.u_mm], [0., 750.]);
+    assert_eq!([left.v_mm, right.v_mm], [350., 350.]);
+    assert_eq!([left.cover_length_mm, right.cover_length_mm], [750., 750.]);
+    assert_eq!([left.cover_width_mm, right.cover_width_mm], [290., 290.]);
+    assert_eq!(left.factory_edges, [None, Some(Tongue), Some(Groove), None]);
+    assert_eq!(
+        right.factory_edges,
+        [Some(Groove), None, Some(Groove), None]
+    );
+    assert_eq!([left.cut_length_mm, right.cut_length_mm], [770., 750.]);
+    assert_eq!([left.cut_width_mm, right.cut_width_mm], [290., 290.]);
+    assert_eq!(base.cut_width_mm, 380.);
+}
+
+#[test]
+fn long_courses_stagger_by_half_stock_and_layouts_bound_piece_count() {
+    let (document, stock) = stock([400., 120.], None);
+    let plan = plan_paneling(&document, &input(stock, 1000., 200.)).unwrap();
+    let rows = |course| {
+        plan.pieces
+            .iter()
+            .filter(|piece| piece.course == course)
+            .map(|piece| (piece.u_mm, piece.cover_length_mm))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows(1), [(0., 400.), (400., 400.), (800., 200.)]);
+    assert_eq!(rows(2), [(0., 200.), (200., 400.), (600., 400.)]);
+    assert!(
+        plan_paneling(&document, &input(stock, 10_000., 8_000.))
+            .unwrap_err()
+            .to_string()
+            .contains("512-piece")
+    );
+}
+
+#[test]
+fn incompatible_factory_seams_name_both_pieces_and_edges() {
+    let (document, stock) = stock(
+        [2200., 350.],
+        Some(PanelStockLayout {
+            cover_length_mm: 2180.,
+            cover_width_mm: 350.,
+            edges: [Tongue, Tongue, Square, Square],
+        }),
+    );
+    let error = plan_paneling(&document, &input(stock, 1500., 640.))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Course 2 · panel 1 right edge (tongue)"),
+        "{error}"
+    );
+    assert!(
+        error.contains("Course 2 · panel 2 left edge (tongue)"),
+        "{error}"
+    );
+}
+
+#[test]
+fn one_apply_preserves_rectangle_sources_cut_provenance_and_undo() {
+    let (document, stock) = stock(
+        [400., 150.],
+        Some(PanelStockLayout {
+            cover_length_mm: 400.,
+            cover_width_mm: 145.,
+            edges: [Square, Square, Groove, Tongue],
+        }),
+    );
+    let mut session = Session::new(document.clone()).unwrap();
+    let plan = plan_paneling(
+        &document,
+        &PanelingInput {
+            stagger: false,
+            ..input(stock, 650., 200.)
+        },
+    )
+    .unwrap();
+    let request = PanelingRequest::new("Workshop wall", plan.clone());
+    let actor = || Actor::local(Channel::Ui);
+    let prepared = prepare_paneling(&session, 0, actor(), &request).unwrap();
+    assert_eq!(session.document(), &document);
+    let outputs = prepared.outputs;
+    session.commit(prepared.prepared).unwrap();
+    assert_eq!(session.revision(), 1);
+    let applied = session.document();
+    assert!(matches!(
+        applied.get(request.component).unwrap().data,
+        EntityData::Assembly { .. }
+    ));
+    assert_eq!(
+        applied.hierarchy().members[&request.component].len(),
+        2 * outputs.len()
+    );
+    let metadata = paneling_pieces(applied).unwrap();
+    for (output, piece) in outputs.iter().zip(&plan.pieces) {
+        let panel = read_panel(applied, output.feature).unwrap();
+        assert!(matches!(&panel.source, PanelSource::Rectangle { .. }));
+        let resolved = resolve_panel(applied, session.parameters(), &panel).unwrap();
+        let PanelShape::Box(panel) = resolved.shape else {
+            panic!("expected ordinary installed rectangle")
+        };
+        assert_eq!(panel.origin, [10. + piece.u_mm, 20., 30. + piece.v_mm]);
+        assert_eq!(
+            [panel.length_mm, panel.width_mm, panel.thickness_mm],
+            [piece.cover_length_mm, piece.cover_width_mm, 19.]
+        );
+        assert_eq!(metadata[&output.body], *piece);
+    }
+    let file = ProjectFile::new(applied.clone()).unwrap();
+    assert!(file.capabilities().contains(PANELING_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(paneling_pieces(&reopened.document).unwrap(), metadata);
+    let saved = session.document().clone();
+    let resized = &outputs[0];
+    let mut panel = read_panel(&saved, resized.feature).unwrap();
+    let PanelSource::Rectangle { width, .. } = &mut panel.source else {
+        unreachable!("checked rectangle");
+    };
+    *width = length(130.);
+    let mut entity = saved.get(resized.feature).unwrap().clone();
+    let EntityData::Feature { definition, .. } = &mut entity.data else {
+        unreachable!("checked feature");
+    };
+    *definition = panel.definition().unwrap();
+    let edited = saved.edited(&[Mutation::Replace(entity)]).unwrap();
+    let updated = paneling_pieces(&edited).unwrap();
+    assert_eq!(updated.len(), metadata.len() - 1);
+    assert!(!updated.contains_key(&resized.body));
+    session.undo(1, actor()).unwrap();
+    assert_eq!(session.document(), &document);
+    session.redo(2, actor()).unwrap();
+    assert_eq!(session.document(), &saved);
+    assert!(prepare_paneling(&session, 0, actor(), &request).is_err());
+}

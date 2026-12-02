@@ -1402,6 +1402,24 @@ impl ModelToolController {
         }
         Ok(())
     }
+
+    pub(crate) fn begin_paneling(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        channel: Channel,
+    ) -> Result<(), String> {
+        let name = GeneratedNames::new(session.document()).numbered("Wall paneling", "");
+        self.begin_form(
+            session,
+            resources,
+            channel,
+            ModelForm::Paneling(Box::new(super::paneling::PanelingPanel::new(
+                session.document(),
+                name,
+            ))),
+        )
+    }
     /// Envelope dimensions of the open Panel / carcass form, for the viewport.
     pub fn cabinet_guide(
         &mut self,
@@ -2144,6 +2162,7 @@ impl ModelToolController {
                     | ModelRequest::ScrewConnection(_)
                     | ModelRequest::ProfileConnection(_)
                     | ModelRequest::SheetFasteners(_)
+                    | ModelRequest::Paneling(_)
             ) || matches!(
                 request,
                 ModelRequest::Placement(command) if matches!(command.as_ref(), super::placement::PlacementCommand::Mesh { .. })
@@ -2809,6 +2828,7 @@ impl ModelToolController {
     fn preview_waits_for_input(&self) -> bool {
         self.profiles_missing()
             || self.stock_editor.is_some()
+            || matches!(&self.form, Some(ModelForm::Paneling(panel)) if !panel.has_valid_plan())
             || matches!(&self.form, Some(ModelForm::Sheet(panel)) if panel.waiting_for_edge())
             || self.scale_origin_picking()
             || matches!(&self.form, Some(ModelForm::EdgeTreatment(panel)) if panel.awaiting_pick())
@@ -3211,6 +3231,9 @@ impl ModelToolController {
             panel.sync_source(session);
         }
         if let Some(ModelForm::WoodBox(panel)) = self.form.as_mut() {
+            panel.sync_source(session);
+        }
+        if let Some(ModelForm::Paneling(panel)) = self.form.as_mut() {
             panel.sync_source(session);
         }
         if let Some(ModelForm::CompoundCutout(panel)) = self.form.as_mut() {

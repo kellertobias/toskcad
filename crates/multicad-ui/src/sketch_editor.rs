@@ -4802,7 +4802,13 @@ impl SketchEditor {
                 Align2::LEFT_TOP,
                 self.model
                     .batten_preview_caption(session.document())
-                    .unwrap_or_else(|| format!("{} preview · not applied", self.model_label())),
+                    .unwrap_or_else(|| {
+                        crate::localization::localized_format!(
+                            "{} preview · not applied",
+                            "Vorschau: {} · noch nicht übernommen",
+                            crate::localization::text(self.model_label())
+                        )
+                    }),
                 FontId::proportional(12.),
                 Color32::LIGHT_YELLOW,
             );

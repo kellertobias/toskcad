@@ -7,7 +7,7 @@ use multicad_core::schedules::{ScheduleKind, ScheduleSpec};
 use multicad_core::{
     document::{Document, EntityData, EntityId},
     drawings::AnnotationKind,
-    materials,
+    materials::{self, PanelEdgeProfile},
     model::{self, OccurrencePath, PanelRole},
     project_file::ContentHash,
 };
@@ -419,36 +419,51 @@ pub fn cut_list_schedule(
     revision: u64,
     records: &[CutRecord],
 ) -> Result<Schedule, ModelError> {
+    const PANELING_COLUMNS: [&str; 6] = [
+        "Cut U × V",
+        "Cover U × V",
+        "U start",
+        "U end",
+        "V start",
+        "V end",
+    ];
+    let paneling = records.iter().any(|r| r.paneling.is_some());
+    let mut notes = vec![
+        "Millimeters; length runs along the grain (the longer side when grain is free)".into(),
+        "Core = finished - band thickness + band allowance per banded edge + oversize".into(),
+    ];
+    let mut columns = [
+        "Panel",
+        "Role",
+        "Stock",
+        "T",
+        "Finished L",
+        "Finished W",
+        "Core L",
+        "Core W",
+        "Grain",
+        "Bands",
+        "Fits sheet",
+        "Stack",
+        "Issues",
+    ]
+    .map(String::from)
+    .to_vec();
+    if paneling {
+        notes.push("Paneling cut and cover use the local U and V axes. T is the cut thickness. Edge profiles apply to the stock piece independently of any banding.".into());
+        columns.extend(PANELING_COLUMNS.map(String::from));
+    }
     Ok(Schedule {
         kind: "panel_cut_list",
         title: "Panel cut list".into(),
         revision,
         source: ContentHash::document(document).map_err(|e| error(None, e))?,
-        notes: vec![
-            "Millimeters; length runs along the grain (the longer side when grain is free)".into(),
-            "Core = finished - band thickness + band allowance per banded edge + oversize".into(),
-        ],
-        columns: [
-            "Panel",
-            "Role",
-            "Stock",
-            "T",
-            "Finished L",
-            "Finished W",
-            "Core L",
-            "Core W",
-            "Grain",
-            "Bands",
-            "Fits sheet",
-            "Stack",
-            "Issues",
-        ]
-        .map(String::from)
-        .to_vec(),
+        notes,
+        columns,
         rows: records
             .iter()
             .map(|r| {
-                vec![
+                let mut cells = vec![
                     r.name.clone(),
                     role(r.role),
                     r.stock_name.clone(),
@@ -466,7 +481,26 @@ pub fn cut_list_schedule(
                     if r.fits_stock { "yes" } else { "no" }.into(),
                     r.stack.map(|s| name(document, s)).unwrap_or_default(),
                     r.issues.join("; "),
-                ]
+                ];
+                if let Some(piece) = &r.paneling {
+                    let size = |u, v| format!("{} × {}", mm(u), mm(v));
+                    cells.extend([
+                        size(piece.cut_length_mm, piece.cut_width_mm),
+                        size(piece.cover_length_mm, piece.cover_width_mm),
+                    ]);
+                    cells.extend(piece.factory_edges.map(|edge| {
+                        match edge {
+                            Some(PanelEdgeProfile::Square) => "Factory square",
+                            Some(PanelEdgeProfile::Tongue) => "Factory tongue",
+                            Some(PanelEdgeProfile::Groove) => "Factory groove",
+                            None => "Cut square",
+                        }
+                        .into()
+                    }));
+                } else if paneling {
+                    cells.extend(std::iter::repeat_n(String::new(), PANELING_COLUMNS.len()));
+                }
+                cells
             })
             .collect(),
     })

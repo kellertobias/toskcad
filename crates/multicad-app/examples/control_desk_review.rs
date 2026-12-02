@@ -852,6 +852,7 @@ pub fn build(sources: &Path) -> Result<Scenario, Error> {
     let petg = material("PETG", 1270., [40, 44, 52, 255]);
     let stock = LibraryDefinition::Stock(Stock {
         material: aluminium.id,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: 1.5,
             length_mm: 1000.,

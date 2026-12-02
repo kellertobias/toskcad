@@ -57,6 +57,7 @@ fn line_8_member_has_four_native_open_grooves_through_core_and_stable_datums() {
     let stock_id = EntityId::new();
     let mut stock = Stock {
         material: material.id,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "item 0.0.026.03 · modeled mounting section".into(),
             length_mm: 6000.,

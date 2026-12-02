@@ -169,6 +169,7 @@ pub(super) fn create_sheet_stock(
         };
         let stock = LibraryDefinition::Stock(Stock {
             material,
+            paneling: None,
             specification: StockKind::Sheet {
                 thickness_mm: args.thickness_mm,
                 length_mm: args.sheet_length_mm,

@@ -55,6 +55,7 @@ fn profile_stock(
 ) -> EntityId {
     let entity = LibraryDefinition::Stock(Stock {
         material: f.steel,
+        paneling: None,
         specification: StockKind::Profile {
             standard_size: None,
             designation: name.into(),

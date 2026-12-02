@@ -45,6 +45,7 @@ fn area(designation: &str) -> f64 {
     let row = row(designation);
     let section = ProfileSection::from_stock(&Stock {
         material: EntityId::new(),
+        paneling: None,
         specification: row.specification(6000.),
     })
     .unwrap();
@@ -68,6 +69,7 @@ fn session() -> (Session, Vec<EntityId>) {
         entities.push(
             LibraryDefinition::Stock(Stock {
                 material: steel.id,
+                paneling: None,
                 specification: row(designation).specification(6000.),
             })
             .entity(EntityId::new(), designation)
@@ -77,6 +79,7 @@ fn session() -> (Session, Vec<EntityId>) {
     entities.push(
         LibraryDefinition::Stock(Stock {
             material: steel.id,
+            paneling: None,
             specification: StockKind::Profile {
                 saw_kerf_mm: None,
                 designation: "SHS 100×100×5".into(),

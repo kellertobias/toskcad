@@ -47,6 +47,7 @@ fn build() -> Result<ProjectFile, Error> {
     material.id = identity(2)?;
     let stock = LibraryDefinition::Stock(Stock {
         material: material.id,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "item 0.0.026.03".into(),
             length_mm: 6000.,

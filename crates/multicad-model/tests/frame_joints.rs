@@ -52,6 +52,7 @@ fn stock(
 ) -> Entity {
     LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Profile {
             saw_kerf_mm: None,
             standard_size: None,
@@ -122,6 +123,7 @@ fn session() -> (Session, Stocks) {
         ),
         LibraryDefinition::Stock(Stock {
             material: steel.id,
+            paneling: None,
             specification: StockKind::Sheet {
                 thickness_mm: 5.,
                 length_mm: 2000.,

@@ -91,6 +91,7 @@ pub fn tools() -> Vec<Tool> {
 pub fn tab_tools() -> Vec<&'static str> {
     vec![
         "panel",
+        "paneling",
         "batten",
         "wood-screw-pilot",
         "drill",
@@ -111,7 +112,11 @@ pub fn groups() -> Vec<Group> {
     vec![
         Group {
             label: "Create",
-            entries: vec![Entry::Tool("panel"), Entry::Tool("batten")],
+            entries: vec![
+                Entry::Tool("panel"),
+                Entry::Tool("batten"),
+                Entry::Tool("paneling"),
+            ],
         },
         Group {
             label: "Modify",

@@ -67,6 +67,7 @@ struct Fixture {
 fn sheet_stock(material: EntityId, thickness: f64, radius: f64, k: f64, name: &str) -> Entity {
     LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Sheet {
             thickness_mm: thickness,
             length_mm: 2500.,

@@ -79,6 +79,7 @@ fn profile(
 ) -> Entity {
     LibraryDefinition::Stock(Stock {
         material,
+        paneling: None,
         specification: StockKind::Profile {
             designation: name.into(),
             length_mm: 6000.,
@@ -156,6 +157,7 @@ pub fn fixture() -> Fixture {
     );
     let ply = LibraryDefinition::Stock(Stock {
         material: birch.id,
+        paneling: None,
         specification: StockKind::Panel {
             thickness_mm: 18.,
             length_mm: 2500.,
@@ -552,6 +554,7 @@ fn invalid_paths_and_stock_are_diagnosed() {
     // Round stock must be round.
     let oval = LibraryDefinition::Stock(Stock {
         material: f.steel,
+        paneling: None,
         specification: StockKind::Profile {
             designation: "Oval".into(),
             length_mm: 6000.,

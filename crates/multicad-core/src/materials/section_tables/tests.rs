@@ -13,6 +13,7 @@ use std::f64::consts::PI;
 fn stock(spec: StockKind) -> Stock {
     Stock {
         material: EntityId::new(),
+        paneling: None,
         specification: spec,
     }
 }
