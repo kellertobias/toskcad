@@ -55,6 +55,19 @@ fn choose_file(h: &mut Harness, path: Option<PathBuf>, global_import: bool) {
     });
 }
 
+#[test]
+fn compact_architecture_place_action_opens_the_mesh_file_picker() {
+    let mut h = Harness::with_size(
+        Document::new("Compact room layout").unwrap(),
+        egui::vec2(1024., 600.),
+    );
+    h.click_label("Architecture");
+    assert!(h.texts().iter().any(|label| label == "Landscaping"));
+    choose_file(&mut h, None, false);
+    assert_eq!(h.revision(), 0);
+    assert!(!h.modeling());
+}
+
 fn reveal_placement_field(h: &mut Harness, caption: &str) {
     let viewport = h.app.current().sketch.viewport_rect.unwrap();
     let pointer = egui::pos2(viewport.right() + 100., viewport.center().y);

@@ -132,6 +132,39 @@ fn format_search_keeps_pending_draft_guards() {
     assert_eq!(app.current().session.revision(), 0);
 }
 #[test]
+fn finder_mesh_import_opens_the_place_from_file_picker() {
+    struct Picker(Arc<std::sync::atomic::AtomicBool>);
+    impl crate::file_picker::FilePicker for Picker {
+        fn start(&mut self, request: crate::file_picker::Request) -> Result<(), String> {
+            assert_eq!(request.kind, crate::file_picker::Kind::PlaceMesh);
+            self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        }
+
+        fn poll(&mut self) -> Option<crate::file_picker::Reply> {
+            None
+        }
+    }
+
+    let ctx = egui::Context::default();
+    let mut app = app();
+    app.mode = Mode::Model;
+    app.set_model_backends(Arc::new(|| {
+        Box::new(crate::modeling::native_fixture::NativeBackend::new())
+    }));
+    let picker_started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    app.set_file_picker(Box::new(Picker(picker_started.clone())));
+    assert!(app.enabled(Command::Extension("place-from-file")));
+    let shown = search(&ctx, &mut app, "Place from file");
+    assert!(shown.iter().any(|label| label == "Place from file"));
+    frame(&ctx, &mut app, enter()).drop_without_applying_deltas();
+    assert!(matches!(app.file_action, Some(FileAction::PlaceMesh)));
+    assert!(picker_started.load(std::sync::atomic::Ordering::Relaxed));
+    assert_eq!(app.current().session.revision(), 0);
+    assert!(!app.message_error, "{}", app.message);
+}
+
+#[test]
 fn every_named_format_routes_to_an_implemented_export_workflow_with_context() {
     let app = app();
     for format in [
@@ -142,11 +175,22 @@ fn every_named_format_routes_to_an_implemented_export_workflow_with_context() {
             results.iter().any(|tool| tool.id == "export-set"),
             "{format} reaches export sets"
         );
+        if matches!(format, "STL" | "3MF") {
+            assert!(
+                results
+                    .iter()
+                    .any(|tool| { tool.action == Command::Extension("place-from-file") }),
+                "{format} reaches mesh import"
+            );
+        }
         for tool in &results {
             assert!(
                 !matches!(tool.action, Command::Extension(_))
                     || tool.id.starts_with("import-")
-                    || tool.id == "drawing-pdf",
+                    || matches!(
+                        tool.action,
+                        Command::Extension("drawing-pdf" | "place-from-file")
+                    ),
                 "{format} offers placeholder {}",
                 tool.id
             );

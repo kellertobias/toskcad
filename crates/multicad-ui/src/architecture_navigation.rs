@@ -406,8 +406,8 @@ mod tests {
                 _ => panic!("explicit placement or category launcher"),
             })
             .collect();
-        assert_eq!(placement[0], "equipment");
-        assert_eq!(placement[1..], Category::ALL.map(Category::id));
+        assert_eq!(placement[..2], ["equipment", "place-from-file"]);
+        assert_eq!(placement[2..], Category::ALL.map(Category::id));
         let mut offered = std::collections::BTreeSet::new();
         for category in Category::ALL {
             for group in groups(Some(category)) {

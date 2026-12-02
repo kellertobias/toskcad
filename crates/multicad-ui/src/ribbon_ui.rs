@@ -367,6 +367,7 @@ fn implemented(command: Command) -> bool {
 /// open, on every Sketch tab and outside the horizontal scroll.
 pub const SKETCH_SESSION: [&str; 2] = ["finish-sketch", "abort-sketch"];
 const COMPACT_TILE_WIDTH: f32 = 68.;
+const COMPACT_ARCHITECTURE_ROOT_WIDTH: f32 = 65.;
 const COMPACT_SEPARATOR: f32 = 9.;
 const SEPARATOR: f32 = 19.;
 const SECTION_LABEL: f32 = 14.;
@@ -798,7 +799,7 @@ pub fn show_selectable_with_category(
     let (tile_width, separator_width) = if normal_width <= width {
         (icons::TOOL_TILE.x, SEPARATOR)
     } else {
-        (COMPACT_TILE_WIDTH, COMPACT_SEPARATOR)
+        (compact_tile_width(mode, tab, category), COMPACT_SEPARATOR)
     };
     let pinned_width = contents.pinned_width(tile_width, separator_width);
     let section_width = (width - pinned_width).max(0.);
@@ -900,6 +901,18 @@ pub fn show_selectable_with_category(
         }
     });
     action
+}
+
+fn compact_tile_width(
+    mode: Mode,
+    tab: &RibbonTab,
+    category: Option<crate::architecture_navigation::Category>,
+) -> f32 {
+    if mode == Mode::Model && tab.title == "Architecture" && category.is_none() {
+        COMPACT_ARCHITECTURE_ROOT_WIDTH
+    } else {
+        COMPACT_TILE_WIDTH
+    }
 }
 
 fn show_scroll_controls(
@@ -1725,7 +1738,7 @@ mod tests {
                             label.into(),
                             egui::FontId::proportional(10.),
                             egui::Color32::WHITE,
-                            COMPACT_TILE_WIDTH - inset - 6.,
+                            compact_tile_width(workspace.mode, tab, None) - inset - 6.,
                         );
                         if layout.rows.len() > 2 {
                             clipped.insert((key, label));
