@@ -169,6 +169,7 @@ impl CabinetPanel {
                 session,
                 &mut fields,
                 &notes,
+                true,
             );
             result.changed |= changed;
             result.confirm = confirm && self.panel_shape(session).is_some();

@@ -754,7 +754,7 @@ impl ModelForm {
                     ExtrudeEvent::Apply(_) => ModelEvent::Apply,
                     ExtrudeEvent::Cancel => ModelEvent::Cancel,
                 }),
-            Self::Primitive(panel) => panel.show(ui, document, capabilities.new_body, preview),
+            Self::Primitive(panel) => panel.show(ui, session, capabilities.new_body, preview),
             Self::Thread(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::MechanicalPart(panel) => panel.show(ui, document, capabilities.new_body, preview),
             Self::Gear(panel) => panel.show(ui, document, capabilities.new_body, preview),

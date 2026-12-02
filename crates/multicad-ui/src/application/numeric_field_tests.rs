@@ -32,10 +32,14 @@ struct Input {
     label: Option<String>,
     value: String,
     rect: egui::Rect,
+    focused: bool,
+    invalid: bool,
 }
 struct Painted {
     inputs: Vec<Input>,
     texts: Vec<(String, egui::Rect)>,
+    visible_texts: Vec<(String, egui::Rect)>,
+    text_clips: Vec<(String, egui::Rect)>,
 }
 impl Painted {
     fn input(&self, label: &str) -> &Input {
@@ -56,9 +60,13 @@ struct Harness {
     ctx: egui::Context,
     app: Application,
     time: f64,
+    size: egui::Vec2,
 }
 impl Harness {
     fn box_tool() -> Self {
+        Self::box_tool_at(SIZE)
+    }
+    fn box_tool_at(size: egui::Vec2) -> Self {
         let mut app =
             Application::with_document(Box::new(Storage), Document::new("Numeric fields").unwrap())
                 .unwrap();
@@ -69,7 +77,12 @@ impl Harness {
         crate::theme::configure(&ctx);
         app.invoke(Command::Modeling(ModelingTool::Box), &[], Channel::Ui)
             .unwrap();
-        let mut h = Self { ctx, app, time: 0. };
+        let mut h = Self {
+            ctx,
+            app,
+            time: 0.,
+            size,
+        };
         h.until("native preview", |h| {
             let p = h.app.current();
             p.sketch.model_can_apply(&p.session, &p.resources)
@@ -92,7 +105,7 @@ impl Harness {
         let app = &mut self.app;
         self.ctx.run_ui(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE)),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
                 events,
                 focused: true,
                 time: Some(self.time),
@@ -102,7 +115,6 @@ impl Harness {
         )
     }
     fn paint(&mut self) -> Painted {
-        let viewport = self.app.current().sketch.viewport_rect.expect("viewport");
         let out = self.frame(vec![]);
         let update = out.platform_output.accesskit_update.as_ref().unwrap();
         let rect = |b: egui::accesskit::Rect| {
@@ -122,28 +134,40 @@ impl Harness {
             .nodes
             .iter()
             .filter(|(_, node)| node.role() == Role::TextInput)
-            .filter_map(|(_, node)| {
+            .filter_map(|(id, node)| {
                 Some(Input {
                     label: node.labelled_by().first().and_then(text_of),
                     value: node.value()?.to_owned(),
                     rect: rect(node.bounds()?),
+                    focused: *id == update.focus,
+                    invalid: node.invalid() == Some(egui::accesskit::Invalid::True),
                 })
             })
-            .filter(|input| !viewport.intersects(input.rect))
             .collect();
-        let texts = out
-            .shapes
-            .iter()
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) => Some((
+        let mut texts = Vec::new();
+        let mut visible_texts = Vec::new();
+        let mut text_clips = Vec::new();
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                let entry = (
                     text.galley.text().to_owned(),
                     text.galley.rect.translate(text.pos.to_vec2()),
-                )),
-                _ => None,
-            })
-            .collect();
+                );
+                let ink = text.visual_bounding_rect();
+                if clipped.clip_rect.expand(1.).contains_rect(ink) {
+                    visible_texts.push((entry.0.clone(), ink));
+                }
+                text_clips.push((entry.0.clone(), clipped.clip_rect));
+                texts.push(entry);
+            }
+        }
         out.drop_without_applying_deltas();
-        Painted { inputs, texts }
+        Painted {
+            inputs,
+            texts,
+            visible_texts,
+            text_clips,
+        }
     }
     fn press(&mut self, pos: egui::Pos2) {
         for pressed in [true, false] {
@@ -176,6 +200,9 @@ impl Harness {
         let pos = self.paint().input(label).rect.center();
         self.press(pos);
         assert!(self.ctx.text_edit_focused(), "{label} focused");
+        self.replace_focused(text);
+    }
+    fn replace_focused(&mut self, text: &str) {
         self.key(egui::Key::A, egui::Modifiers::COMMAND);
         self.frame(vec![egui::Event::Text(text.into())])
             .drop_without_applying_deltas();
@@ -274,4 +301,162 @@ fn box_inspector_expression_edit_commits_on_enter_and_escape_keeps_the_tool() {
             unit: "mm".into()
         }
     );
+}
+
+#[test]
+fn box_dimension_error_follows_focus_without_hiding_corner_controls() {
+    const GUIDANCE: &str = "Enter a number, a length such as 1 in";
+    for size in [SIZE, egui::vec2(1024., 600.)] {
+        let mut h = Harness::box_tool_at(size);
+        h.paint();
+        let viewport = h.app.current().sketch.viewport_rect.expect("viewport");
+        let camera = &mut h.app.current_mut().sketch.camera;
+        let [x, y, _] = camera.project([100., 60., 20.], viewport);
+        camera.pan(viewport.right_bottom() - egui::vec2(4., 4.) - egui::pos2(x, y));
+        assert!(h.paint().input("Width").focused);
+        let [x, y, _] = h
+            .app
+            .current()
+            .sketch
+            .camera
+            .project([100., 60., 20.], viewport);
+        assert!(
+            egui::pos2(x, y).distance(viewport.right_bottom()) < 8.,
+            "projected anchor {x}, {y} near {viewport:?}"
+        );
+        h.replace_focused("abc");
+        h.key(egui::Key::Enter, Default::default());
+
+        let check_guidance = |painted: &Painted, in_viewport| {
+            let errors: Vec<_> = painted
+                .visible_texts
+                .iter()
+                .filter(|(text, _)| text.contains(GUIDANCE))
+                .collect();
+            assert_eq!(
+                errors.len(),
+                1,
+                "visible errors at {size:?}: {errors:?}, viewport {viewport:?}, matching shapes: {:?}, clips {:?}, draft {}/{}",
+                painted
+                    .texts
+                    .iter()
+                    .filter(|(text, _)| text.contains("Enter") || text.contains("abc"))
+                    .collect::<Vec<_>>(),
+                painted
+                    .text_clips
+                    .iter()
+                    .filter(|(text, _)| text.contains(GUIDANCE))
+                    .collect::<Vec<_>>(),
+                painted.input("Width").value,
+                painted.input("Width along U").value
+            );
+            assert_eq!(viewport.contains_rect(errors[0].1), in_viewport);
+            assert_eq!(painted.input("Width").value, "abc");
+            assert_eq!(painted.input("Width along U").value, "abc");
+            assert!(painted.input("Width").invalid);
+            assert!(painted.input("Width along U").invalid);
+        };
+        let painted = h.paint();
+        check_guidance(&painted, true);
+        assert!(painted.input("Width").focused);
+        for label in ["Width", "Depth", "Height"] {
+            let input = painted.input(label);
+            assert!(
+                viewport.contains_rect(input.rect),
+                "{label} is inside {viewport:?}"
+            );
+            assert!(painted.visible_texts.iter().any(|(text, rect)| text == "mm" && input.rect.expand(0.5).contains_rect(*rect)), "{label} has a visible unit suffix");
+        }
+        assert!(
+            painted
+                .visible_texts
+                .iter()
+                .any(|(text, rect)| text == "Done" && viewport.contains_rect(*rect))
+        );
+        assert!(h.app.current().sketch.model_error().is_none());
+        let p = h.app.current();
+        assert!(!p.sketch.model_can_apply(&p.session, &p.resources));
+        assert_eq!(p.session.revision(), 0);
+
+        h.key(egui::Key::Tab, Default::default());
+        assert!(h.paint().input("Depth").focused);
+        h.key(egui::Key::Tab, Default::default());
+        assert!(h.paint().input("Height").focused);
+        h.press(painted.input("Width along U").rect.center());
+        let inspector = h.paint();
+        assert!(inspector.input("Width along U").focused);
+        check_guidance(&inspector, false);
+        h.key(egui::Key::Enter, Default::default());
+        assert!(h.app.current().sketch.model_error().is_none());
+        h.replace("Width along U", "42");
+        h.until("corrected native preview", |h| {
+            let p = h.app.current();
+            p.sketch.model_can_apply(&p.session, &p.resources)
+        });
+        let corrected = h.paint();
+        assert_eq!(corrected.input("Width").value, "42");
+        assert_eq!(corrected.input("Width along U").value, "42");
+        assert!(
+            corrected
+                .texts
+                .iter()
+                .all(|(text, _)| !text.contains(GUIDANCE))
+        );
+        let done = corrected
+            .visible_texts
+            .iter()
+            .find(|(text, rect)| text == "Done" && viewport.contains_rect(*rect))
+            .unwrap()
+            .1;
+        h.press(done.center());
+        let closed = h.paint();
+        assert!(
+            closed
+                .inputs
+                .iter()
+                .all(|input| input.label.as_deref() != Some("Width"))
+        );
+        assert_eq!(closed.input("Width along U").value, "42");
+        h.app.invoke(Command::Apply, &[], Channel::Ui).unwrap();
+        assert_eq!(h.app.current().session.revision(), 1);
+    }
+}
+
+#[test]
+fn box_reports_a_checked_native_failure_once_even_after_manual_preview() {
+    let mut h = Harness::box_tool();
+    h.replace_focused("0.000001 mm");
+    h.app.execute(Command::Preview, &[], Channel::Ui);
+    h.until("native minimum feature size failure", |h| {
+        h.app
+            .current()
+            .sketch
+            .model_error()
+            .is_some_and(|error| error.contains("minimum feature size"))
+    });
+    let painted = h.paint();
+    assert_eq!(
+        painted
+            .texts
+            .iter()
+            .filter(|(text, _)| text.contains("minimum feature size"))
+            .count(),
+        1,
+        "kernel error {:?}, shapes {:?}",
+        h.app.current().sketch.model_error(),
+        painted
+            .texts
+            .iter()
+            .filter(|(text, _)| text.contains("preview") || text.contains("Length"))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        painted
+            .texts
+            .iter()
+            .all(|(text, _)| !text.contains("Enter a length greater than zero"))
+    );
+    let p = h.app.current();
+    assert!(!p.sketch.model_can_apply(&p.session, &p.resources));
+    assert_eq!(p.session.revision(), 0);
 }

@@ -1234,7 +1234,11 @@ impl Application {
                 let p = self.current_mut();
                 if p.sketch.model_active() {
                     p.sketch.preview_model(&p.session, &p.resources, channel)?;
-                    self.message = building_preview_status(p.sketch.model_label());
+                    self.message = if p.sketch.primitive_form_active() {
+                        String::new()
+                    } else {
+                        building_preview_status(p.sketch.model_label())
+                    };
                     return Ok(());
                 }
                 p.editor.refresh_preview(&p.session);
@@ -1745,6 +1749,11 @@ impl Application {
             .map(|t| t.label.to_string())
             .unwrap_or_default();
         if let Err(error) = self.invoke(command, args, channel) {
+            if command == Command::Preview && self.current().sketch.primitive_form_active() {
+                // The dimension editor and Inspector own primitive preview feedback.
+                self.message.clear();
+                return;
+            }
             self.message_error = true;
             self.message = error.clone();
             if matches!(

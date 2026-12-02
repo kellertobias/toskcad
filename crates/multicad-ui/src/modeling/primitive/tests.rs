@@ -179,6 +179,7 @@ fn primitive_controls_share_edit_preview_apply_stamps_and_allow_intentional_name
 fn primitive_forms_stay_narrow_and_source_neutral_across_frames() {
     let document = Document::new("Narrow primitive Inspector").unwrap();
     let before = document.clone();
+    let session = Session::new(document.clone()).unwrap();
     for kind in [
         ModelingTool::Box,
         ModelingTool::Cylinder,
@@ -206,7 +207,7 @@ fn primitive_forms_stay_narrow_and_source_neutral_across_frames() {
                                 egui::ScrollArea::vertical().show(ui, |ui| {
                                     assert!(
                                         panel
-                                            .show(ui, &document, true, PreviewState::Idle)
+                                            .show(ui, &session, true, PreviewState::Idle)
                                             .is_none()
                                     );
                                 });
@@ -562,13 +563,7 @@ fn viewport_corner_editor_routes_keyboard_edits_to_the_shared_dimensions() {
             screen_rect: Some(rect),
             ..Default::default()
         },
-        |ui| {
-            assert!(
-                panel
-                    .show(ui, &document, true, PreviewState::Idle)
-                    .is_none()
-            )
-        },
+        |ui| assert!(panel.show(ui, &session, true, PreviewState::Idle).is_none()),
     );
     let nodes = &output
         .platform_output

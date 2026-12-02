@@ -1,6 +1,7 @@
 use crate::egui;
 use crate::numeric_field::{Emphasis, NumericField};
 use multicad_core::{
+    commands::Session,
     constraint_sketch::Dimension,
     document::Document,
     parameters::{BoundExpression, LengthUnit, Unit, parse_length},
@@ -131,6 +132,38 @@ impl DimensionField {
         self.paint(ui, Some(id), label, help, Emphasis::Normal)
             .changed()
     }
+    /// Two editors can share a draft. The owner shows the explanation while
+    /// both editors mark the affected field.
+    pub(super) fn show_validation(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: egui::Id,
+        label: &str,
+        help: &str,
+        invalid: bool,
+        explanation: Option<&str>,
+    ) -> egui::Response {
+        let unit = self.unit.clone();
+        let response = NumericField::new(crate::localization::text(label), &unit)
+            .id(id)
+            .help(help)
+            .hint(HINT)
+            .emphasis(if invalid {
+                Emphasis::Invalid
+            } else {
+                Emphasis::Normal
+            })
+            .error(explanation)
+            .show(ui, &mut self.text)
+            .input;
+        if invalid {
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_invalid(egui::accesskit::Invalid::True);
+            });
+        }
+        note_enter(ui, &response);
+        response
+    }
     /// The unit unqualified input is read in.
     pub fn unit(&self) -> &str {
         &self.unit
@@ -198,6 +231,15 @@ impl DimensionField {
         let result = self.resolve_text(document);
         self.error.set(result.as_ref().err().cloned());
         result
+    }
+    pub(super) fn validate_positive_length(&self, session: &Session) -> Result<(), String> {
+        let dimension = self.resolve(session.document())?;
+        let value = dimension.value_in(Unit::Millimeter, Some(session.parameters()))?;
+        if value > 0. {
+            Ok(())
+        } else {
+            Err("Enter a length greater than zero".into())
+        }
     }
     fn resolve_text(&self, document: &Document) -> Result<Dimension, String> {
         if self.text.trim_start().starts_with('=') {

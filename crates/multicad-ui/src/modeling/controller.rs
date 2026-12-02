@@ -218,6 +218,9 @@ impl ModelToolController {
     pub fn active(&self) -> bool {
         self.form.is_some()
     }
+    pub(crate) fn primitive_form_active(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Primitive(_)))
+    }
     pub fn label(&self) -> &'static str {
         if let Some(form @ ModelForm::Sheet(_)) = &self.form {
             return form.label();
@@ -2068,6 +2071,9 @@ impl ModelToolController {
         self.stop_edge_treatment_picking();
         self.invalidate();
         self.observed_preview_form = self.stamp();
+        if let Some(error) = self.primitive_dimension_error(session) {
+            return Err(error);
+        }
         let result: Result<(), String> = (|| {
             self.current(session, resources, true)?;
             let stamp = self.stamp().ok_or("Start a modeling tool first")?;
@@ -2806,6 +2812,13 @@ impl ModelToolController {
             || self.fdm_aid_picking()
     }
 
+    fn primitive_dimension_error(&self, session: &Session) -> Option<String> {
+        match &self.form {
+            Some(ModelForm::Primitive(panel)) => panel.dimension_error(session),
+            _ => None,
+        }
+    }
+
     fn schedule_auto_preview(&mut self, ui: &egui::Ui, stamp: FormStamp) {
         self.invalidate();
         self.observed_preview_form = Some(stamp);
@@ -2859,6 +2872,7 @@ impl ModelToolController {
         if !self.active()
             || self.preview_waits_for_input()
             || incomplete_boolean
+            || self.primitive_dimension_error(session).is_some()
             || self.current(session, resources, false).is_err()
         {
             if self.auto_preview.take().is_some() {
@@ -3280,6 +3294,10 @@ impl ModelToolController {
     /// once the field's value previews. An invalid value shows its error and
     /// nothing is applied.
     fn confirm_from_field(&mut self, session: &Session, resources: &ProjectResources) {
+        if self.primitive_dimension_error(session).is_some() {
+            self.keyboard_confirm = None;
+            return;
+        }
         let capabilities = self.capabilities();
         let Some(form) = self.form.as_ref() else {
             return;

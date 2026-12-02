@@ -5,6 +5,7 @@ use super::{
 };
 use crate::{controls, egui};
 use multicad_core::{
+    commands::Session,
     document::Document,
     model::{self, PrimitiveFrame, PrimitiveParameters, PrimitiveRequest, ResolvedPrimitive},
     sketch::{Datum, Frame},
@@ -37,6 +38,7 @@ pub(super) struct PrimitivePanel {
     resize: gizmo::ResizeGizmo,
     pose: pose::PoseGizmo,
     corner_inputs: corner_inputs::CornerInputs,
+    inspector_owns_dimension_validation: bool,
     last_shape: Option<ResolvedPrimitive>,
     /// Displayed grid spacing for corner and move drags (CAD-402).
     snap: super::drag_snap::DragSnap,
@@ -95,6 +97,7 @@ impl PrimitivePanel {
             resize: Default::default(),
             pose: Default::default(),
             corner_inputs: Default::default(),
+            inspector_owns_dimension_validation: false,
             last_shape: None,
             snap: Default::default(),
         })
@@ -217,6 +220,16 @@ impl PrimitivePanel {
     pub(super) fn open_dimension_inputs(&mut self) {
         self.corner_inputs.open(7);
     }
+    pub(super) fn dimension_error(&self, session: &Session) -> Option<String> {
+        let fields: &[&DimensionField] = match self.kind {
+            ModelingTool::Box => &[&self.size[0], &self.size[1], &self.size[2]],
+            ModelingTool::Cylinder => &[&self.radius, &self.height],
+            _ => &[&self.radius],
+        };
+        fields
+            .iter()
+            .find_map(|field| field.validate_positive_length(session).err())
+    }
     fn resolved(&self, session: &multicad_core::commands::Session) -> Option<ResolvedPrimitive> {
         self.request(session.document(), true)
             .ok()?
@@ -336,6 +349,7 @@ impl PrimitivePanel {
         shape: &ResolvedPrimitive,
     ) -> corner_inputs::CornerEdit {
         use corner_inputs::CornerField;
+        let show_explanation = !self.inspector_owns_validation(ui);
         let mut fields = if self.kind == ModelingTool::Box {
             self.size
                 .iter_mut()
@@ -355,7 +369,7 @@ impl PrimitivePanel {
             }
             fields
         };
-        self.corner_inputs.show(
+        let edit = self.corner_inputs.show(
             ui,
             self.request.body,
             rect,
@@ -364,7 +378,13 @@ impl PrimitivePanel {
             session,
             &mut fields,
             &[],
-        )
+            show_explanation,
+        );
+        if self.corner_inputs.focused() && self.inspector_owns_dimension_validation {
+            self.inspector_owns_dimension_validation = false;
+            ui.ctx().request_repaint();
+        }
+        edit
     }
 
     fn pose_draft(&mut self, before: &PrimitiveFrame, frame: &PrimitiveFrame) -> bool {
@@ -425,11 +445,16 @@ impl PrimitivePanel {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        document: &Document,
+        session: &Session,
         enabled: bool,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
+        let document = session.document();
         controls::inspector_form(ui, self.label());
+        if matches!(preview, PreviewState::Failed { .. }) && self.dimension_error(session).is_none()
+        {
+            form::preview_status(ui, self.stamp, preview);
+        }
         controls::form_section(
             ui,
             "Dimensions",
@@ -437,36 +462,7 @@ impl PrimitivePanel {
                 "Click a corner to enter dimensions, or drag it to resize. In a field, enter a value or a formula such as =$width.",
             ),
         );
-        let mut changed = false;
-        if self.kind == ModelingTool::Box {
-            for (field, label) in
-                self.size
-                    .iter_mut()
-                    .zip(["Width along U", "Depth along V", "Height along normal"])
-            {
-                changed |= field.show_named(
-                    ui,
-                    label,
-                    label,
-                    "Positive size along the selected orientation axis.",
-                );
-            }
-        } else {
-            changed |= self.radius.show_named(
-                ui,
-                "primitive-radius",
-                "Radius",
-                "Positive distance from the center to the curved surface",
-            );
-            if self.kind == ModelingTool::Cylinder {
-                changed |= self.height.show_named(
-                    ui,
-                    "primitive-height",
-                    "Height along normal",
-                    "Positive height from the cylinder base center",
-                );
-            }
-        }
+        let mut changed = self.show_dimensions(ui, session);
         ui.add_space(5.);
         let label = ui.label(crate::localization::text("Body name"));
         changed |= ui
@@ -522,15 +518,26 @@ impl PrimitivePanel {
             );
         }
         ui.separator();
-        form::preview_status(ui, self.stamp, preview);
+        let dimensions_valid = self.dimension_error(session).is_none();
+        if dimensions_valid && !changed && !matches!(preview, PreviewState::Failed { .. }) {
+            form::preview_status(ui, self.stamp, preview);
+        }
         let validation = self.request(document, enabled);
-        if let Err(error) = &validation {
+        if let Err(error) = &validation
+            && dimensions_valid
+        {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
                 crate::localization::feedback(error),
             );
         }
-        let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
+        let action = form::actions(
+            ui,
+            dimensions_valid && validation.is_ok(),
+            changed,
+            self.stamp,
+            preview,
+        );
         if let Some(error) = &self.error {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
@@ -538,6 +545,83 @@ impl PrimitivePanel {
             );
         }
         self.finish_frame(changed, action, document, enabled, preview)
+    }
+
+    fn show_dimensions(&mut self, ui: &mut egui::Ui, session: &Session) -> bool {
+        let inspector_owns_validation = self.inspector_owns_validation(ui);
+        let fields: &mut [(&mut DimensionField, &str, &str, &str)] = match self.kind {
+            ModelingTool::Box => {
+                let [width, depth, height] = &mut self.size;
+                let help = "Positive size along the selected orientation axis.";
+                &mut [
+                    (width, "Width along U", "Width along U", help),
+                    (depth, "Depth along V", "Depth along V", help),
+                    (height, "Height along normal", "Height along normal", help),
+                ]
+            }
+            ModelingTool::Cylinder => &mut [
+                (
+                    &mut self.radius,
+                    "primitive-radius",
+                    "Radius",
+                    "Positive distance from the center to the curved surface",
+                ),
+                (
+                    &mut self.height,
+                    "primitive-height",
+                    "Height along normal",
+                    "Positive height from the cylinder base center",
+                ),
+            ],
+            _ => &mut [(
+                &mut self.radius,
+                "primitive-radius",
+                "Radius",
+                "Positive distance from the center to the curved surface",
+            )],
+        };
+        let focused = fields.iter().position(|(_, salt, _, _)| {
+            ui.memory(|memory| memory.has_focus(ui.make_persistent_id(salt)))
+        });
+        let errors = fields
+            .iter()
+            .map(|(field, _, _, _)| field.validate_positive_length(session).err())
+            .collect::<Vec<_>>();
+        let explain = if inspector_owns_validation {
+            focused
+                .filter(|&index| errors[index].is_some())
+                .or_else(|| errors.iter().position(Option::is_some))
+        } else {
+            None
+        };
+        let mut changed = false;
+        for (index, (field, salt, label, help)) in fields.iter_mut().enumerate() {
+            let id = ui.make_persistent_id(salt);
+            let error = errors[index].as_deref();
+            let explanation = error.filter(|_| explain == Some(index));
+            let response = field.show_validation(ui, id, label, help, error.is_some(), explanation);
+            if response.has_focus() && !self.inspector_owns_dimension_validation {
+                self.inspector_owns_dimension_validation = true;
+                ui.ctx().request_repaint();
+            }
+            changed |= response.changed();
+        }
+        changed
+    }
+
+    fn inspector_owns_validation(&self, ui: &egui::Ui) -> bool {
+        // A click can transfer focus between painting the Inspector and the
+        // viewport. Both surfaces use the same answer for that pass.
+        let key = egui::Id::new(("primitive-dimension-validation", self.request.body));
+        let pass = ui.ctx().cumulative_pass_nr();
+        if let Some((saved_pass, inspector)) = ui.data(|data| data.get_temp::<(u64, bool)>(key))
+            && saved_pass == pass
+        {
+            return inspector;
+        }
+        let inspector = !self.corner_inputs.active() || self.inspector_owns_dimension_validation;
+        ui.data_mut(|data| data.insert_temp(key, (pass, inspector)));
+        inspector
     }
     fn finish_frame(
         &mut self,

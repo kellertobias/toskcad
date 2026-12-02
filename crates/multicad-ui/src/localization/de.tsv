@@ -1214,6 +1214,10 @@ Enter a manufacturing material name	Einen Namen für das Fertigungsmaterial eing
 Enter a name and positive height/spread within modeling limits	Einen Namen und positive Werte für Höhe und Ausdehnung innerhalb der Modellgrenzen eingeben.
 Enter a name with 1–1000 bytes	Einen Namen mit 1–1000 Byte eingeben.
 Enter a number	Eine Zahl eingeben
+Enter a number, a length such as 1 in, or an expression beginning with '='	Eine Zahl, eine Länge wie 1 in oder einen mit „=“ beginnenden Ausdruck eingeben.
+Width along U	Breite entlang U
+Depth along V	Tiefe entlang V
+Height along normal	Höhe entlang der Normalen
 Enter a number in mm or an expression beginning with =	Eine Zahl in mm oder einen Ausdruck mit = am Anfang eingeben
 Enter a number or an expression beginning with =	Eine Zahl oder einen Ausdruck mit = am Anfang eingeben
 Enter a pair name with 1–1000 bytes	Einen Paarnamen mit 1–1000 Byte eingeben.

@@ -1,5 +1,7 @@
-use crate::{camera::Camera, egui, modeling::dimension::DimensionField};
-use multicad_core::{commands::Session, document::EntityId, parameters::Unit};
+use crate::{
+    camera::Camera, egui, modeling::dimension::DimensionField, numeric_field::unit_symbol,
+};
+use multicad_core::{commands::Session, document::EntityId};
 
 #[derive(Default)]
 pub(in crate::modeling) struct CornerInputs {
@@ -55,6 +57,7 @@ impl CornerInputs {
         session: &Session,
         fields: &mut [CornerField<'_>],
         notes: &[String],
+        show_explanation: bool,
     ) -> CornerEdit {
         let Some(corner) = self.corner.and_then(|index| corners.get(index)) else {
             return CornerEdit::default();
@@ -74,19 +77,25 @@ impl CornerInputs {
         };
         let id = egui::Id::new(("primitive-corner-editor", body));
         let width = (bounds.width() - 18.).min(166.);
-        let max_fields_height = (bounds.height() - 44.).clamp(1., 190.);
+        let explanation_height = (bounds.height() * 0.22).min(60.);
+        let max_fields_height = (bounds.height() - 44. - explanation_height).clamp(1., 190.);
         let mut edit = CornerEdit::default();
         let mut done = false;
         let popup = egui::Area::new(id)
             .order(egui::Order::Foreground)
             .fixed_pos(anchor + egui::vec2(12., 12.))
             .constrain_to(bounds)
-            .default_size([width + 18., (max_fields_height + 44.).min(bounds.height())])
+            .default_size([
+                width + 18.,
+                (max_fields_height + 44. + explanation_height).min(bounds.height()),
+            ])
             .enabled(ui.is_enabled())
             .fade_in(false)
             .show(ui.ctx(), |ui| {
+                let first =
+                    ui.is_enabled() && ui.is_visible() && std::mem::take(&mut self.focus_first);
                 let (selected, confirm) = if ui.is_enabled() && ui.is_visible() {
-                    corner_keys(ui, id, fields, std::mem::take(&mut self.focus_first))
+                    corner_keys(ui, id, fields, first)
                 } else {
                     (None, false)
                 };
@@ -104,20 +113,37 @@ impl CornerInputs {
                                 },
                             );
                         });
-                        let mut valid = true;
+                        let mut first_error = None;
+                        let mut focused_error = None;
                         egui::ScrollArea::vertical()
                             .id_salt(id.with("fields"))
                             .auto_shrink([false, true])
+                            .min_scrolled_height(max_fields_height)
                             .max_height(max_fields_height)
                             .show(ui, |ui| {
                                 for (index, field) in fields.iter_mut().enumerate() {
                                     let field_id = id.with(field.label);
-                                    let label = ui.label(field.label);
+                                    let error = field.value.validate_positive_length(session).err();
+                                    let mut label =
+                                        egui::RichText::new(crate::localization::text(field.label));
+                                    if error.is_some() {
+                                        label = label.strong().color(ui.visuals().error_fg_color);
+                                    }
+                                    let label = ui.label(label);
+                                    let unit = egui::RichText::new(
+                                        unit_symbol(field.value.unit()).to_owned(),
+                                    )
+                                    .color(ui.visuals().weak_text_color());
                                     let input = ui
                                         .add(
                                             egui::TextEdit::singleline(&mut field.value.text)
                                                 .id(field_id)
                                                 .desired_width(ui.available_width())
+                                                .min_size(egui::vec2(
+                                                    0.,
+                                                    ui.spacing().interact_size.y,
+                                                ))
+                                                .suffix(unit)
                                                 .hint_text(crate::localization::text(
                                                     "Length or =$parameter",
                                                 ))
@@ -125,20 +151,23 @@ impl CornerInputs {
                                                 .return_key(None),
                                         )
                                         .labelled_by(label.id);
-                                    if selected == Some(index) {
-                                        input.scroll_to_me(None);
+                                    if selected.or(first.then_some(0)) == Some(index) {
+                                        ui.scroll_to_rect(label.rect.union(input.rect), None);
                                     }
                                     edit.changed |= input.changed();
-                                    if let Err(error) = validate(field.value, session) {
-                                        valid = false;
-                                        ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(error)
-                                                    .small()
-                                                    .color(ui.visuals().error_fg_color),
-                                            )
-                                            .wrap(),
-                                        );
+                                    let error = if input.changed() {
+                                        field.value.validate_positive_length(session).err()
+                                    } else {
+                                        error
+                                    };
+                                    if let Some(error) = error {
+                                        ui.ctx().accesskit_node_builder(input.id, |node| {
+                                            node.set_invalid(egui::accesskit::Invalid::True);
+                                        });
+                                        if input.has_focus() || selected == Some(index) {
+                                            focused_error = Some((field.label, error.clone()));
+                                        }
+                                        first_error.get_or_insert((field.label, error));
                                     }
                                 }
                                 // Read-only values say where they are controlled.
@@ -149,10 +178,33 @@ impl CornerInputs {
                                     );
                                 }
                             });
+                        edit.confirm = confirm && first_error.is_none();
+                        if show_explanation
+                            && let Some((label, error)) = focused_error.or(first_error)
+                        {
+                            let label = crate::localization::text(label);
+                            let message = crate::localization::text(&error);
+                            egui::ScrollArea::vertical()
+                                .id_salt(id.with("validation"))
+                                .max_height(explanation_height)
+                                // The previous Area size might have no space for a new error.
+                                // Give the scroll area room to measure its content this pass.
+                                .min_scrolled_height(explanation_height)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(format!("{label} · {message}"))
+                                                .small()
+                                                .color(ui.visuals().error_fg_color),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                        }
                         if let Some(index) = selected {
                             focus_field(ui, id, &fields[index]);
                         }
-                        edit.confirm = confirm && valid;
                     });
             });
         self.bounds = Some(popup.response.rect.intersect(bounds));
@@ -233,14 +285,4 @@ fn focus_field(ui: &egui::Ui, id: egui::Id, field: &CornerField<'_>) {
         )));
     egui::TextEdit::store_state(ui.ctx(), field_id, state);
     ui.ctx().request_repaint();
-}
-
-fn validate(field: &DimensionField, session: &Session) -> Result<(), String> {
-    let dimension = field.resolve(session.document())?;
-    let value = dimension.value_in(Unit::Millimeter, Some(session.parameters()))?;
-    if value > 0. {
-        Ok(())
-    } else {
-        Err("Enter a length greater than zero".into())
-    }
 }

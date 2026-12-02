@@ -863,6 +863,9 @@ impl SketchEditor {
             || self.transfer.active()
             || self.symbols.active()
     }
+    pub(crate) fn primitive_form_active(&self) -> bool {
+        self.model.primitive_form_active()
+    }
     pub fn model_label(&self) -> &'static str {
         if self.symbols.active() {
             self.symbols.label()
