@@ -2,7 +2,7 @@ use super::clearance_view::ClearanceMarker;
 use super::inspection::{AssemblyInspectionBackendFactory, InspectionPanel};
 use super::{
     AnchorPick, AnchorSide, AssemblyOutcome, AssemblySelection, AssemblyTool,
-    forms::{Form, Operation},
+    forms::{Form, Operation, RelationshipInputs},
 };
 use crate::{
     egui,
@@ -247,6 +247,22 @@ impl AssemblyController {
         resources: &ProjectResources,
         channel: Channel,
     ) -> Result<(), String> {
+        if self.inspection.is_none()
+            && self.current(session, resources).is_ok()
+            && let Some(form) = &self.form
+        {
+            if let Some(input) = form.relationship_inputs(session.document()) {
+                return Err(input.instruction().into());
+            }
+            if form.pick.is_some() {
+                return Err(
+                    "Select a planar face in the viewport or cancel face selection.".into(),
+                );
+            }
+            if let Some(error) = form.local_error(session.document(), false) {
+                return Err(error);
+            }
+        }
         let result = if self.inspection.is_some() {
             self.current(session, resources).and_then(|_| {
                 self.inspection
@@ -265,6 +281,17 @@ impl AssemblyController {
         }
         result
     }
+
+    pub(crate) fn can_preview(&self, session: &Session, resources: &ProjectResources) -> bool {
+        !self.pending()
+            && self.current(session, resources).is_ok()
+            && (self.inspection.is_some()
+                || self.form.as_ref().is_some_and(|form| {
+                    form.pick.is_none()
+                        && form.relationship_inputs(session.document()).is_none()
+                        && form.local_error(session.document(), false).is_none()
+                }))
+    }
     fn request_preview(
         &mut self,
         session: &Session,
@@ -273,7 +300,6 @@ impl AssemblyController {
     ) -> Result<(), String> {
         self.current(session, resources)?;
         let form = self.form.as_mut().ok_or("No assembly tool is active")?;
-        form.pick = None;
         let prepared = form.prepare(session, Actor::local(channel))?;
         // Select the user's result, rather than also selecting its implementation
         // drivers and every contained member. Single-selection Inspector actions
@@ -717,6 +743,16 @@ impl AssemblyController {
         session: &mut Session,
         resources: &ProjectResources,
     ) -> Result<Option<AssemblyOutcome>, String> {
+        let empty_relationship = self.form.as_ref().is_some_and(|form| {
+            form.relationship_inputs(session.document())
+                == Some(RelationshipInputs::NoPlacedOccurrence)
+        });
+        let can_open_model = empty_relationship
+            && self
+                .form
+                .as_ref()
+                .is_some_and(|form| !form.editing && form.version == 0)
+            && self.current(session, resources).is_ok();
         let Some(form) = &mut self.form else {
             return Ok(None);
         };
@@ -726,7 +762,21 @@ impl AssemblyController {
         } else {
             ui.heading(form.tool.label());
         }
-        let changed = if self.saved_view.is_some() && self.inspection.is_none() {
+        let changed = if empty_relationship {
+            crate::controls::form_instruction(
+                ui,
+                RelationshipInputs::NoPlacedOccurrence.instruction(),
+            );
+            if can_open_model
+                && ui
+                    .button(crate::localization::text("Go to Model"))
+                    .clicked()
+            {
+                self.cancel();
+                return Ok(Some(AssemblyOutcome::OpenModel));
+            }
+            false
+        } else if self.saved_view.is_some() && self.inspection.is_none() {
             ui.small(crate::localization::text(
                 "Preview of the saved joint coordinates.",
             ));
@@ -755,10 +805,26 @@ impl AssemblyController {
             p.show(ui, session, self.base_scene.as_ref());
         }
         if let Some(error) = &self.error {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                crate::localization::feedback(error),
-            );
+            let error = crate::localization::feedback(error);
+            let error = if self
+                .candidate
+                .as_ref()
+                .is_some_and(|candidate| !candidate.pending && candidate.scene.is_none())
+            {
+                crate::localization::localized_format!(
+                    "Native preview failed · {error}",
+                    "Native Vorschau fehlgeschlagen · {error}"
+                )
+            } else {
+                error
+            };
+            ui.colored_label(egui::Color32::LIGHT_RED, error);
+        } else if let Some(error) = self
+            .form
+            .as_ref()
+            .and_then(|form| form.local_error(session.document(), true))
+        {
+            ui.colored_label(egui::Color32::LIGHT_RED, error);
         } else if self.candidate_ready(session, resources) {
             ui.label(crate::localization::text("Native preview ready"));
         }
@@ -773,7 +839,7 @@ impl AssemblyController {
                     } else {
                         "Preview"
                     },
-                    !self.pending(),
+                    self.can_preview(session, resources),
                     "Check the current candidate using the native geometry engine",
                 )
             }),

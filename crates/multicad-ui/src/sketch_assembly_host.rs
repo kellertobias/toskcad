@@ -444,6 +444,7 @@ impl SketchEditor {
             AssemblyOutcome::Cancelled => {
                 self.message = "Assembly tool closed · document unchanged".into()
             }
+            AssemblyOutcome::OpenModel => self.prerequisite_model_requested = true,
         }
     }
     pub(super) fn assembly_anchor_controls(

@@ -4374,3 +4374,30 @@ placed Assembly	platzierte Baugruppe
 Resolving print package…	Druckpaket wird geprüft…
 Writing print package…	Druckpaket wird geschrieben…
 Previous preview · display only. The source or settings changed.	Frühere Vorschau. Die Quelle oder Einstellungen haben sich geändert.
+Choose Part occurrence…	Bauteilinstanz wählen…
+Individual circles / cylinders	Einzelne Kreise / Zylinder
+All circular holes on a face	Alle runden Bohrungen einer Fläche
+Face outer boundary	Außenkontur der Fläche
+Finish source selection	Quellauswahl abschließen
+Select source geometry	Quellgeometrie auswählen
+Select receiving face	Aufnahmefläche auswählen
+Picking receiving face…	Aufnahmefläche wird ausgewählt…
+Reselect receiving face	Aufnahmefläche erneut auswählen
+Select screw shank	Schraubenschaft auswählen
+Retry geometry inspection	Geometrieprüfung wiederholen
+Loading model occurrences…	Modellinstanzen werden geladen…
+Model occurrences could not load	Modellinstanzen konnten nicht geladen werden
+Transfer reference · component-local source view	Übertragungsreferenz · bauteillokale Quellansicht
+Along face normal (+)	In Richtung der Flächennormalen (+)
+Opposite face normal (−)	Entgegen der Flächennormalen (−)
+Loading geometry for selection…	Geometrie für die Auswahl wird geladen…
+Create a Part in Model before transferring features.	Vor der Übertragung von Formelementen ein Bauteil im Modell erstellen.
+No replacement occurrences are available. You can still reselect geometry for the saved occurrences.	Es sind keine Ersatzinstanzen verfügbar. Die Geometrie der gespeicherten Instanzen lässt sich erneut auswählen.
+No eligible Part occurrences are available for this draft.	Für diesen Entwurf sind keine geeigneten Bauteilinstanzen verfügbar.
+Place a Part or Assembly in Model to create a relationship.	Für eine Beziehung ein Bauteil oder eine Baugruppe im Modell platzieren.
+Choose the moving occurrence. World is a valid target.	Die bewegliche Instanz wählen. Als Ziel ist auch die Welt zulässig.
+Choose…	Auswählen…
+Moving occurrence	Bewegliche Instanz
+Cancel face selection	Flächenauswahl abbrechen
+Pick face	Fläche auswählen
+Select a planar face in the viewport or cancel face selection.	Eine ebene Fläche im Ansichtsfenster auswählen oder die Flächenauswahl abbrechen.

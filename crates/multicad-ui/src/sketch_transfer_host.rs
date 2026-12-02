@@ -189,6 +189,7 @@ impl SketchEditor {
             TransferOutcome::Cancelled => {
                 self.message = "Transfer tool closed · document unchanged".into()
             }
+            TransferOutcome::OpenModel => self.prerequisite_model_requested = true,
         }
     }
     pub(super) fn transfer_pick_scene(

@@ -374,6 +374,46 @@ fn native_transfer_host_picks_local_source_and_frozen_face_then_applies_one_undo
     let pixel = h.editor.camera.project([40., 30., 8.], rect);
     h.click_at(Pos2::new(pixel[0], pixel[1]));
     assert!(h.editor.transfer.picker().is_none(), "{}", h.editor.message);
+    h.click("Opposite face normal (−)");
+    h.click("Along face normal (+)");
+    h.click("Preview");
+    let wait_for_refusal = |h: &mut Host| {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let out = h.frame(vec![]);
+            let messages: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text()),
+                    _ => None,
+                })
+                .collect();
+            if messages
+                .iter()
+                .any(|message| message.contains("Native preview failed"))
+                && messages.iter().any(|message| {
+                    message.contains("Through direction does not enter all receiving material")
+                })
+            {
+                assert!(messages.contains(&"Retry preview"));
+                assert!(messages.contains(&"Circular reference 1"));
+                out.drop_without_applying_deltas();
+                break;
+            }
+            out.drop_without_applying_deltas();
+            assert!(Instant::now() < until, "{}", h.editor.message);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!h.editor.model_can_apply(&h.session, &Default::default()));
+        assert_eq!(h.session.document(), &before);
+        assert_eq!(h.session.revision(), rev);
+    };
+    wait_for_refusal(&mut h);
+    h.click("Retry preview");
+    wait_for_refusal(&mut h);
+    h.click("Along face normal (+)");
+    h.click("Opposite face normal (−)");
     h.click("Preview");
     let until = Instant::now() + Duration::from_secs(10);
     while !h.editor.model_can_apply(&h.session, &Default::default()) && Instant::now() < until {

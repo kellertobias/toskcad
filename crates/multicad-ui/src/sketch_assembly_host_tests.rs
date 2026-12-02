@@ -198,6 +198,17 @@ fn assembly_host_selected_instance_edits_the_saved_joint_and_fixed_footer_applie
     assert!(h.editor.assembly.active());
     h.click("Moving local anchor");
     h.click("Pick face");
+    assert!(!h.editor.model_can_preview(&h.session, &Default::default()));
+    assert!(
+        h.editor
+            .preview_model(&h.session, &Default::default(), Channel::Ui)
+            .is_err()
+    );
+    assert!(h.editor.assembly.anchor_pick().is_some());
+    h.click("Cancel face selection");
+    assert!(h.editor.assembly.anchor_pick().is_none());
+    assert!(h.editor.model_can_preview(&h.session, &Default::default()));
+    h.click("Pick face");
     assert_eq!(
         h.editor.assembly.anchor_pick().unwrap().instance,
         h.instance

@@ -1882,7 +1882,11 @@ impl Application {
                 .current()
                 .sketch
                 .model_can_apply(&self.current().session, &self.current().resources),
-            Command::Discard | Command::Preview if self.current().sketch.model_active() => true,
+            Command::Preview if self.current().sketch.model_active() => {
+                let p = self.current();
+                p.sketch.model_can_preview(&p.session, &p.resources)
+            }
+            Command::Discard if self.current().sketch.model_active() => true,
             Command::Discard if self.current().sketch.awaiting_model_targets() => true,
             Command::Drawing(tool) => {
                 !self.current().editor.dirty()
@@ -3328,6 +3332,7 @@ impl Application {
                         &p.resources,
                     );
                     let sheet_view_requested = p.sketch.take_sheet_view_request();
+                    let prerequisite_model_requested = p.sketch.take_prerequisite_model_request();
                     let confirmation_error = p
                         .sketch
                         .finish_model_confirmation(&mut p.session, &p.resources)
@@ -3371,6 +3376,10 @@ impl Application {
                     }
                     if sheet_view_requested {
                         self.execute(Command::SheetView, &[], Channel::Ui);
+                        ctx.request_repaint();
+                    }
+                    if prerequisite_model_requested {
+                        self.execute(Command::Mode(Mode::Model), &[], Channel::Ui);
                         ctx.request_repaint();
                     }
                     // CAD-413: remember the Model tool's repeatable settings
@@ -5579,6 +5588,9 @@ mod numeric_field_tests;
 #[cfg(test)]
 #[path = "application/panel_placement_tests.rs"]
 mod panel_placement_tests;
+
+#[cfg(test)]
+mod prerequisite_tests;
 #[cfg(test)]
 #[path = "application/ribbon_fit_tests.rs"]
 mod ribbon_fit_tests;

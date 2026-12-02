@@ -114,6 +114,7 @@ impl Form {
         if form.targets.is_empty() {
             form.add_target();
         }
+        form.version = 0;
         Ok(form)
     }
     pub fn from_request(
@@ -317,6 +318,36 @@ impl Form {
             references,
         })
     }
+
+    pub fn missing_input(&self) -> Option<&'static str> {
+        if self.source.is_none() {
+            return Some("Choose the source occurrence");
+        }
+        if self.captures.is_empty() {
+            return Some(match self.mode {
+                SourceMode::Circles if self.wood_pilot => {
+                    "Select the screw shank or its circular tip"
+                }
+                SourceMode::Circles => "Select at least one source circle or cylindrical face",
+                SourceMode::FaceHoles => "Select the source hole-pattern face",
+                SourceMode::FaceBoundary => "Select the source outline face",
+            });
+        }
+        if self.targets.is_empty() {
+            return Some("Add at least one receiving Part");
+        }
+        if self
+            .targets
+            .iter()
+            .any(|target| target.input.is_none() || target.path.is_none())
+        {
+            return Some("Choose every receiving occurrence");
+        }
+        if self.targets.iter().any(|target| target.face.is_none()) {
+            return Some("Select every receiving planar face");
+        }
+        None
+    }
     pub fn changed(&mut self) {
         self.version = self.version.saturating_add(1);
     }
@@ -464,7 +495,7 @@ impl Form {
         } else {
             ui.label(crate::localization::text("Source geometry"));
             controls::inspector_combo(ui, "transfer-mode")
-            .selected_text(self.mode.label())
+            .selected_text(crate::localization::text(self.mode.label()))
             .show_ui(ui, |ui| {
                 for mode in [
                     SourceMode::Circles,
@@ -472,7 +503,7 @@ impl Form {
                     SourceMode::FaceBoundary,
                 ] {
                     if ui
-                        .selectable_value(&mut self.mode, mode, mode.label())
+                        .selectable_value(&mut self.mode, mode, crate::localization::text(mode.label()))
                         .clicked()
                     {
                         ui.close();
@@ -492,22 +523,19 @@ impl Form {
             self.fields.clear();
             changed = true;
         }
-        if self.source.is_some() && self.captures.is_empty() && !self.wood_pilot {
-            controls::form_instruction(ui, "Select source geometry in the viewport.");
-        }
         if self.mode == SourceMode::FaceHoles {
             ui.small(crate::localization::text("All circular inner loops of this face follow source pattern count and pitch. An empty pattern makes no cuts."));
         } else if self.mode == SourceMode::FaceBoundary {
             ui.small(crate::localization::text("Transfer the face’s outer outline. Nonzero clearance supports circles and strictly convex line outlines; native Preview checks support."));
         }
         if self.source.is_some() && ui
-            .button(if self.pick == Some(TransferLane::Source) {
+            .button(crate::localization::text(if self.pick == Some(TransferLane::Source) {
                 "Finish source selection"
             } else if self.wood_pilot {
                 "Select screw shank"
             } else {
                 "Select source geometry"
-            })
+            }))
             .on_hover_text(crate::localization::text("Pick exact source geometry in the selected Part. Circles supply hole centers; face modes supply a hole pattern or outer outline."))
             .clicked()
         {
@@ -648,13 +676,13 @@ impl Form {
                         ));
                     }
                     if ui
-                        .button(if self.pick == Some(lane) {
+                        .button(crate::localization::text(if self.pick == Some(lane) {
                             "Picking receiving face…"
                         } else if target.face.is_some() {
                             "Reselect receiving face"
                         } else {
                             "Select receiving face"
-                        })
+                        }))
                         .on_hover_text(crate::localization::text("Choose the receiving planar face before the transferred cuts. Configure cut direction and depth below."))
                         .clicked()
                     {
@@ -728,11 +756,11 @@ impl Form {
                 }
                 ui.label(crate::localization::text("Cut direction"));
                 controls::inspector_combo(ui, "cut-direction")
-                    .selected_text(if target.parameters.reverse {
+                    .selected_text(crate::localization::text(if target.parameters.reverse {
                         "Opposite face normal (−)"
                     } else {
                         "Along face normal (+)"
-                    })
+                    }))
                     .show_ui(ui, |ui| {
                         for (reverse, label) in [
                             (true, "Opposite face normal (−)"),
@@ -810,26 +838,28 @@ fn choose(
     let name = selected
         .map(|choice| selected_name(ui, choice))
         .or(fallback)
-        .unwrap_or("Choose Part occurrence…".into());
+        .unwrap_or_else(|| crate::localization::text("Choose Part occurrence…").into());
     let help=selected.map(|choice|choice.help.clone()).unwrap_or_else(||path.as_ref().map_or("Choose an authored Part occurrence. The path selects which copy supplies the assembly placement.".into(),|path|format!("Stored occurrence path IDs: {}",path_ids(path))));
-    controls::inspector_combo(ui, id)
-        .selected_text(name)
-        .show_ui(ui, |ui| {
-            for choice in choices {
-                if ui
-                    .selectable_label(path.as_ref() == Some(&choice.path), &choice.label)
-                    .on_hover_text(&choice.help)
-                    .clicked()
-                {
-                    changed |= path.as_ref() != Some(&choice.path);
-                    *path = Some(choice.path.clone());
-                    ui.close();
+    ui.add_enabled_ui(!choices.is_empty(), |ui| {
+        controls::inspector_combo(ui, id)
+            .selected_text(name)
+            .show_ui(ui, |ui| {
+                for choice in choices {
+                    if ui
+                        .selectable_label(path.as_ref() == Some(&choice.path), &choice.label)
+                        .on_hover_text(&choice.help)
+                        .clicked()
+                    {
+                        changed |= path.as_ref() != Some(&choice.path);
+                        *path = Some(choice.path.clone());
+                        ui.close();
+                    }
                 }
-            }
-        })
-        .response
-        .labelled_by(label.id)
-        .on_hover_text(help);
+            })
+            .response
+            .labelled_by(label.id)
+            .on_hover_text(help)
+    });
     changed
 }
 pub(super) fn catalogue(

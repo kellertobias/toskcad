@@ -241,6 +241,7 @@ pub struct SketchEditor {
     /// A plain right-click in the Model viewport this frame (CAD-413): end
     /// the active Model tool, or repeat the last one. The application acts.
     model_right_click: Option<ModelRightClick>,
+    prerequisite_model_requested: bool,
     /// Text tool Inspector state (CAD-142).
     text_tool: text_tool::TextTool,
     draw_preview_id: EntityId,
@@ -374,6 +375,7 @@ impl Default for SketchEditor {
             corner_session_size: None,
             last_tool: None,
             model_right_click: None,
+            prerequisite_model_requested: false,
             text_tool: Default::default(),
             draw_preview_id: EntityId::new(),
             element: None,
@@ -1417,6 +1419,24 @@ impl SketchEditor {
         } else {
             self.model.can_apply(session, resources)
         }
+    }
+
+    pub(crate) fn model_can_preview(
+        &self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+    ) -> bool {
+        if self.transfer.active() {
+            self.transfer.can_preview(session, resources)
+        } else if self.assembly.active() {
+            self.assembly.can_preview(session, resources)
+        } else {
+            true
+        }
+    }
+
+    pub(crate) fn take_prerequisite_model_request(&mut self) -> bool {
+        std::mem::take(&mut self.prerequisite_model_requested)
     }
     pub fn extrusion_ready(&self, document: &Document, revision: u64) -> bool {
         self.profile_model_ready(document, revision)
@@ -4064,6 +4084,7 @@ impl SketchEditor {
             .tick_auto_preview(ui, session, resources, self.model_workspace);
         self.transfer
             .tick_auto_preview(ui, session, resources, self.model_workspace);
+        let mut transfer_catalog_in_inspector = false;
         if self.show_inspector {
             crate::controls::inspector_panel(ui,"source-inspector")
             .show(ui, |ui| {
@@ -4104,7 +4125,8 @@ impl SketchEditor {
                         }
                         if self.target_inspector(ui, session, resources, feed) { return; }
                         if self.transfer.active() {
-                            match self.transfer.show(ui,session,resources) {
+                            transfer_catalog_in_inspector = self.transfer.shows_catalog_status(session, resources);
+                            match self.transfer.show_with_model(ui,session,resources,Some(feed)) {
                                 Ok(Some(outcome))=>self.accept_transfer_outcome(outcome),
                                 Err(error)=>self.message=error,
                                 Ok(None)=>{}
@@ -4659,6 +4681,8 @@ impl SketchEditor {
                     }),
                 );
                 if self.model_workspace
+                    && !transfer_source_view
+                    && !transfer_catalog_in_inspector
                     && !developed_view
                     && !sketch_mode
                     && !feed.is_current(session.document().id(), session.revision())
@@ -4715,7 +4739,7 @@ impl SketchEditor {
             ui.painter().text(
                 rect.left_top() + Vec2::new(14., 12.),
                 Align2::LEFT_TOP,
-                "Transfer reference · component-local source view",
+                crate::localization::text("Transfer reference · component-local source view"),
                 FontId::proportional(12.),
                 Color32::LIGHT_YELLOW,
             );

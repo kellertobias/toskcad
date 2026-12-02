@@ -31,6 +31,25 @@ pub(super) struct Form {
     pub explode_mm: f64,
     pub preserve_placement: bool,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RelationshipInputs {
+    NoPlacedOccurrence,
+    ChooseMovingOccurrence,
+}
+
+impl RelationshipInputs {
+    pub fn instruction(self) -> &'static str {
+        match self {
+            Self::NoPlacedOccurrence => {
+                "Place a Part or Assembly in Model to create a relationship."
+            }
+            Self::ChooseMovingOccurrence => {
+                "Choose the moving occurrence. World is a valid target."
+            }
+        }
+    }
+}
 impl Form {
     pub fn new(
         tool: AssemblyTool,
@@ -119,8 +138,8 @@ impl Form {
         })
     }
     pub fn prepare(&self, session: &Session, actor: Actor) -> Result<AssemblyPrepared, String> {
-        if let Some(error) = &self.fields.error {
-            return Err(error.clone());
+        if let Some(error) = self.local_error(session.document(), false) {
+            return Err(error);
         }
         let revision = session.revision();
         let prepared = match &self.operation {
@@ -157,6 +176,52 @@ impl Form {
     }
     pub fn changed(&mut self) {
         self.version = self.version.saturating_add(1);
+    }
+
+    pub fn relationship_inputs(&self, document: &Document) -> Option<RelationshipInputs> {
+        if self.tool != AssemblyTool::Relationship {
+            return None;
+        }
+        let Operation::Joint(request) = &self.operation else {
+            return None;
+        };
+        if moving_instance_exists(document, request.owner) {
+            None
+        } else if document
+            .entities()
+            .any(|entity| matches!(entity.data, EntityData::Instance { .. }))
+        {
+            Some(RelationshipInputs::ChooseMovingOccurrence)
+        } else {
+            Some(RelationshipInputs::NoPlacedOccurrence)
+        }
+    }
+
+    pub fn local_error(&self, document: &Document, hidden_only: bool) -> Option<String> {
+        self.fields
+            .validation_error(document, hidden_only)
+            .or_else(|| {
+                let Operation::Joint(request) = &self.operation else {
+                    return None;
+                };
+                [
+                    ("Moving local anchor", &request.parameters.moving),
+                    ("Target local anchor", &request.parameters.target),
+                ]
+                .into_iter()
+                .find_map(|(label, anchor)| {
+                    let JointAnchor::Frame { frame } = anchor else {
+                        return None;
+                    };
+                    frame.validate().err().map(|error| {
+                        format!(
+                            "{} · {}",
+                            crate::localization::text(label),
+                            crate::localization::feedback(error.to_string())
+                        )
+                    })
+                })
+            })
     }
     pub fn show(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         self.fields.start();
@@ -273,6 +338,42 @@ impl Form {
                     }
                     ui.small(crate::localization::text("Set exact joint coordinates within the inclusive limits. Preview checks the complete assembled model."));
                 } else {
+                    let mut owner = Some(request.owner).filter(|id| !id.is_nil());
+                    if !self.editing
+                        && widgets::choose(
+                            ui,
+                            "joint-moving",
+                            "Moving occurrence",
+                            &mut owner,
+                            &instances,
+                            None,
+                        )
+                    {
+                        request.owner = owner.unwrap_or(missing());
+                        request.parameters.moving = Default::default();
+                        retain_references(request);
+                        self.fields.reset();
+                        self.pick = None;
+                        self.preserve_placement = true;
+                        if let Ok(Some(driver)) = model::joint_driver(document, request.owner)
+                            && let Ok(existing) = JointRequest::existing(document, driver)
+                        {
+                            **request = existing;
+                            self.editing = true;
+                            self.preserve_placement = false;
+                        }
+                        changed = true;
+                    }
+                    if !moving_instance_exists(document, request.owner) {
+                        controls::form_instruction(
+                            ui,
+                            RelationshipInputs::ChooseMovingOccurrence.instruction(),
+                        );
+                        if changed {
+                            self.changed();
+                        }
+                        return changed;
+                    }
                     let old = request.parameters.kind;
                     ui.label(crate::localization::text("Relationship type"));
                     controls::inspector_combo(ui, "joint-kind")
@@ -301,32 +402,6 @@ impl Form {
                         request.parameters.values = JointValues::default();
                         request.parameters.limits = Default::default();
                         self.fields.reset();
-                        changed = true;
-                    }
-                    let mut owner = Some(request.owner).filter(|id| !id.is_nil());
-                    if !self.editing
-                        && widgets::choose(
-                            ui,
-                            "joint-moving",
-                            "Moving occurrence",
-                            &mut owner,
-                            &instances,
-                            None,
-                        )
-                    {
-                        request.owner = owner.unwrap_or(missing());
-                        request.parameters.moving = Default::default();
-                        retain_references(request);
-                        self.fields.reset();
-                        self.pick = None;
-                        self.preserve_placement = true;
-                        if let Ok(Some(driver)) = model::joint_driver(document, request.owner)
-                            && let Ok(existing) = JointRequest::existing(document, driver)
-                        {
-                            **request = existing;
-                            self.editing = true;
-                            self.preserve_placement = false;
-                        }
                         changed = true;
                     }
                     if self.editing {
@@ -376,7 +451,26 @@ impl Form {
                             format!("anchor-{side:?}"),
                             label,
                             |ui| {
-                                if instance.is_some_and(|id|!id.is_nil())&&ui.button(if self.pick==Some(side){"Picking native frame…"}else{"Pick face"}).on_hover_text(crate::localization::text("Select an explicitly named native face frame on this occurrence")).clicked(){self.pick=Some(side);}
+                                if instance.is_some_and(|id| !id.is_nil()) {
+                                    let picking = self.pick == Some(side);
+                                    if ui
+                                        .button(crate::localization::text(if picking {
+                                            "Cancel face selection"
+                                        } else {
+                                            "Pick face"
+                                        }))
+                                        .on_hover_text(crate::localization::text("Select an explicitly named native face frame on this occurrence"))
+                                        .clicked()
+                                    {
+                                        self.pick = (!picking).then_some(side);
+                                    }
+                                    if self.pick == Some(side) {
+                                        controls::form_instruction(
+                                            ui,
+                                            "Select a planar face in the viewport or cancel face selection.",
+                                        );
+                                    }
+                                }
                                 if matches!(anchor, JointAnchor::Geometry { .. }) {
                                     ui.label(crate::localization::text("Referenced native frame"));
                                     if ui
@@ -476,7 +570,7 @@ impl Form {
                         &poses,
                         None,
                     );
-                    if let Some(pose)=self.pose && ui.button(crate::localization::text("Edit saved pose")).on_hover_text(crate::localization::text("Edit this pose's stored joint coordinates without changing the assembly until a pose is applied")).clicked(){match NamedPoseRequest::existing(document,pose){Ok(request)=>{self.operation=Operation::Pose(request);self.editing=true;self.fields.reset();changed=true;},Err(error)=>{self.fields.error=Some(error.to_string());}}}
+                    if let Some(pose)=self.pose && ui.button(crate::localization::text("Edit saved pose")).on_hover_text(crate::localization::text("Edit this pose's stored joint coordinates without changing the assembly until a pose is applied")).clicked(){match NamedPoseRequest::existing(document,pose){Ok(request)=>{self.operation=Operation::Pose(request);self.editing=true;self.fields.reset();changed=true;},Err(error)=>{self.fields.action_error=Some(error.to_string());}}}
                     if let Some(pose) = self.pose
                         && !self.editing
                         && ui
@@ -517,6 +611,11 @@ impl Form {
         }?;
         (!instance.is_nil()).then_some(AnchorPick { side, instance })
     }
+}
+fn moving_instance_exists(document: &Document, id: EntityId) -> bool {
+    document
+        .get(id)
+        .is_some_and(|entity| matches!(entity.data, EntityData::Instance { .. }))
 }
 fn retain_references(request: &mut JointRequest) {
     let wanted = [&request.parameters.moving, &request.parameters.target]

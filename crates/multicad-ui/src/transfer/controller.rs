@@ -66,6 +66,16 @@ impl TransferController {
     pub fn active(&self) -> bool {
         self.form.is_some()
     }
+    pub(crate) fn shows_catalog_status(
+        &self,
+        session: &Session,
+        resources: &ProjectResources,
+    ) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|form| form.choices.is_empty())
+            && self.current(session, resources).is_ok()
+    }
     pub fn dirty(&self) -> bool {
         self.active()
     }
@@ -378,7 +388,9 @@ impl TransferController {
         automatic: bool,
     ) {
         let version = self.form.as_ref().map(|form| form.version);
-        let blocked = self.form.as_ref().is_some_and(|form| form.pick.is_some());
+        let blocked = self.form.as_ref().is_some_and(|form| {
+            form.pick.is_some() || form.missing_input().is_some() || form.fields.error.is_some()
+        });
         if self.auto_preview.ready(ui, automatic, version, blocked)
             && !self
                 .candidate
@@ -399,15 +411,34 @@ impl TransferController {
         resources: &ProjectResources,
         channel: Channel,
     ) -> Result<(), String> {
+        if self.current(session, resources).is_ok()
+            && let Some(form) = &self.form
+        {
+            if let Some(instruction) = form.missing_input() {
+                return Err(instruction.into());
+            }
+            if let Some(error) = &form.fields.error {
+                return Err(error.clone());
+            }
+        }
         if let Some(form) = &self.form {
             self.auto_preview.attempted(form.version);
         }
+        self.candidate = None;
         let result = self.request_preview(session, resources, channel);
         if let Err(error) = &result {
-            self.candidate = None;
             self.error = Some(error.clone());
         }
         result
+    }
+
+    pub(crate) fn can_preview(&self, session: &Session, resources: &ProjectResources) -> bool {
+        !self.pending()
+            && self
+                .form
+                .as_ref()
+                .is_some_and(|form| form.missing_input().is_none() && form.fields.error.is_none())
+            && self.current(session, resources).is_ok()
     }
     fn request_preview(
         &mut self,
@@ -442,7 +473,8 @@ impl TransferController {
         self.inspection = None;
         form.pick = None;
         form.replace_capture = None;
-        self.backend
+        let submitted = self
+            .backend
             .as_mut()
             .ok_or("The native transfer preview provider is unavailable")?
             .request_evaluation(
@@ -450,16 +482,17 @@ impl TransferController {
                 resources,
                 stamp,
                 &Default::default(),
-            )?;
+            );
         self.candidate = Some(Candidate {
             prepared: prepared.prepared,
             source,
             stamp,
             version: form.version,
             outputs: prepared.outputs,
-            pending: true,
+            pending: submitted.is_ok(),
             scene: None,
         });
+        submitted?;
         self.error = None;
         Ok(())
     }
@@ -693,7 +726,17 @@ impl TransferController {
         session: &mut Session,
         resources: &ProjectResources,
     ) -> Result<Option<TransferOutcome>, String> {
-        let Some(form) = &mut self.form else {
+        self.show_with_model(ui, session, resources, None)
+    }
+
+    pub(crate) fn show_with_model(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &mut Session,
+        resources: &ProjectResources,
+        mut feed: Option<&mut crate::viewport::SceneFeed>,
+    ) -> Result<Option<TransferOutcome>, String> {
+        let Some(form) = &self.form else {
             return Ok(None);
         };
         crate::controls::inspector_form(
@@ -704,10 +747,120 @@ impl TransferController {
                 "Transfer features"
             },
         );
-        if form.choices.is_empty() {
-            ui.small(crate::localization::text("Waiting for current native Part occurrences. Source and receiving references stay editable in this form."));
+        let empty = form.choices.is_empty();
+        let pristine = !form.editing && form.version == 0 && form.source.is_none();
+        let current = self.current(session, resources).is_ok();
+        let instruction = form.missing_input();
+        if self
+            .inspection
+            .as_ref()
+            .is_some_and(|i| !i.pending && i.scene.is_none())
+            && ui
+                .button(crate::localization::text("Retry geometry inspection"))
+                .clicked()
+        {
+            self.inspection = None;
+            self.error = None;
         }
-        if form.show(ui, session.document()) {
+        if empty && current {
+            if let Some(error) = feed.as_ref().and_then(|feed| feed.error()) {
+                ui.strong(crate::localization::text(
+                    "Model occurrences could not load",
+                ));
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
+                if ui
+                    .button(crate::localization::text("Retry model load"))
+                    .clicked()
+                    && let Some(feed) = &mut feed
+                {
+                    feed.retry();
+                }
+            } else if feed.as_ref().is_some_and(|feed| feed.pending()) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spinner();
+                    ui.label(crate::localization::text("Loading model occurrences…"));
+                });
+            } else if pristine {
+                crate::controls::form_instruction(
+                    ui,
+                    "Create a Part in Model before transferring features.",
+                );
+                if ui
+                    .button(crate::localization::text("Go to Model"))
+                    .clicked()
+                {
+                    self.cancel();
+                    return Ok(Some(TransferOutcome::OpenModel));
+                }
+            } else if form.source.is_some()
+                || form.targets.iter().any(|target| target.input.is_some())
+            {
+                crate::controls::form_instruction(
+                    ui,
+                    "No replacement occurrences are available. You can still reselect geometry for the saved occurrences.",
+                );
+            } else {
+                crate::controls::form_instruction(
+                    ui,
+                    "No eligible Part occurrences are available for this draft.",
+                );
+            }
+        } else if !empty && let Some(instruction) = instruction {
+            crate::controls::form_instruction(ui, instruction);
+        }
+        let mut retry_preview = false;
+        if let Some(error) = &self.error {
+            let failed_candidate = self
+                .candidate
+                .as_ref()
+                .is_some_and(|candidate| !candidate.pending && candidate.scene.is_none());
+            let message = if failed_candidate {
+                let error = crate::localization::text(error);
+                crate::localization::localized_format!(
+                    "Native preview failed · {error}",
+                    "Native Vorschau fehlgeschlagen · {error}"
+                )
+            } else {
+                crate::localization::feedback(error)
+            };
+            ui.colored_label(egui::Color32::LIGHT_RED, message);
+            if failed_candidate && self.can_preview(session, resources) {
+                retry_preview = ui
+                    .button(crate::localization::text("Retry preview"))
+                    .clicked();
+            }
+        } else if self
+            .candidate
+            .as_ref()
+            .is_some_and(|candidate| candidate.pending)
+        {
+            ui.spinner();
+            ui.label(crate::localization::text(
+                "Checking associative native cuts…",
+            ));
+        } else if self
+            .inspection
+            .as_ref()
+            .is_some_and(|inspection| inspection.pending)
+        {
+            ui.spinner();
+            ui.label(crate::localization::text("Loading geometry for selection…"));
+        } else if self.can_apply(session, resources) {
+            ui.label(crate::localization::text("Native preview ready"));
+        }
+        if (!empty || !pristine)
+            && ui
+                .add_enabled_ui(current, |ui| {
+                    self.form
+                        .as_mut()
+                        .expect("active transfer")
+                        .show(ui, session.document())
+                })
+                .inner
+        {
             if self
                 .candidate
                 .take()
@@ -717,30 +870,6 @@ impl TransferController {
                 backend.cancel();
             }
             self.error = None;
-        }
-        if self
-            .inspection
-            .as_ref()
-            .is_some_and(|i| !i.pending && i.scene.is_none())
-            && ui
-                .button(crate::localization::text("Retry source inspection"))
-                .clicked()
-        {
-            self.inspection = None;
-            self.error = None;
-        }
-        if let Some(error) = &self.error {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                crate::localization::feedback(error),
-            );
-        } else if self.pending() {
-            ui.spinner();
-            ui.label(crate::localization::text(
-                "Checking associative native cuts…",
-            ));
-        } else if self.can_apply(session, resources) {
-            ui.label(crate::localization::text("Native preview ready"));
         }
         if let Some(candidate) = &self.candidate
             && self.can_apply(session, resources)
@@ -775,7 +904,7 @@ impl TransferController {
             (!self.auto_preview.automatic()).then(|| {
                 Button::new(
                     crate::localization::text("Preview"),
-                    !self.pending(),
+                    self.can_preview(session, resources),
                     "Evaluate every receiving cut using the current native source geometry",
                 )
             }),
@@ -794,7 +923,7 @@ impl TransferController {
             self.cancel();
             return Ok(Some(TransferOutcome::Cancelled));
         }
-        if actions.preview {
+        if actions.preview || retry_preview {
             let channel = self.scope.as_ref().map_or(Channel::Ui, |s| s.channel);
             self.preview(session, resources, channel)?;
         }

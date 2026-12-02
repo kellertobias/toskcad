@@ -37,4 +37,5 @@ pub enum TransferOutcome {
         label: &'static str,
     },
     Cancelled,
+    OpenModel,
 }

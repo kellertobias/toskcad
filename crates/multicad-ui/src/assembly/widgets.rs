@@ -7,10 +7,17 @@ use multicad_core::{
 use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Fields {
-    fields: BTreeMap<String, DimensionField>,
-    pub error: Option<String>,
+    fields: BTreeMap<String, AuthoredDimension>,
     pub changed: bool,
+    pub action_error: Option<String>,
 }
+
+struct AuthoredDimension {
+    entry: DimensionField,
+    label: String,
+    shown: bool,
+}
+
 impl Fields {
     pub fn dimension(
         &mut self,
@@ -21,37 +28,53 @@ impl Fields {
         value: &mut Dimension,
         unit: &'static str,
     ) {
-        let field = self.fields.entry(key.into()).or_insert_with(|| {
-            DimensionField::from_dimension(value, unit).expect("canonical dimension unit")
-        });
-        if field.show(
+        let field = self
+            .fields
+            .entry(key.into())
+            .or_insert_with(|| AuthoredDimension {
+                entry: DimensionField::from_dimension(value, unit)
+                    .expect("canonical dimension unit"),
+                label: label.to_owned(),
+                shown: false,
+            });
+        field.shown = true;
+        if field.entry.show(
             ui,
             label,
             "Enter a value or an expression beginning with = and reference a parameter with $name",
         ) {
             self.changed = true;
         }
-        match field.resolve(document) {
-            Ok(next) => {
-                *value = next;
-                field.remember(value);
-            }
-            Err(error) => {
-                ui.colored_label(
-                    egui::Color32::LIGHT_RED,
-                    crate::localization::feedback(&error),
-                );
-                self.error.get_or_insert(error);
-            }
+        if let Ok(next) = field.entry.resolve(document) {
+            *value = next;
+            field.entry.remember(value);
         }
+    }
+    /// A closed disclosure must not make malformed authored text eligible for Preview.
+    pub fn validation_error(&self, document: &Document, hidden_only: bool) -> Option<String> {
+        self.action_error.clone().or_else(|| {
+            self.fields
+                .values()
+                .filter(|field| !hidden_only || !field.shown)
+                .find_map(|field| {
+                    field.entry.resolve(document).err().map(|error| {
+                        let label = crate::localization::text(&field.label);
+                        let error = crate::localization::text(&error);
+                        format!("{label} · {error}")
+                    })
+                })
+        })
     }
     pub fn reset(&mut self) {
         self.fields.clear();
         self.changed = true;
     }
     pub fn start(&mut self) {
-        self.error = None;
         self.changed = false;
+        self.action_error = None;
+        for field in self.fields.values_mut() {
+            field.shown = false;
+        }
     }
     pub fn vector(
         &mut self,
@@ -119,9 +142,6 @@ impl Fields {
             }
         });
         self.changed |= old != (value.u, value.v);
-        if let Err(e) = value.validate() {
-            self.error.get_or_insert(e.to_string());
-        }
     }
     pub fn values(
         &mut self,
@@ -189,6 +209,8 @@ impl Fields {
                 let mut enabled = limit.is_some();
                 if ui.checkbox(&mut enabled, label).changed() {
                     self.changed = true;
+                    self.fields.remove(&format!("limit/{i}/Minimum"));
+                    self.fields.remove(&format!("limit/{i}/Maximum"));
                     *limit = enabled.then(|| JointLimit {
                         min: literal(0., if i < 3 { "mm" } else { "deg" }),
                         max: literal(
@@ -232,7 +254,7 @@ pub(super) fn choose(
     choices: &[(EntityId, String)],
     none: Option<&str>,
 ) -> bool {
-    ui.label(label);
+    let caption = ui.label(crate::localization::text(label));
     let mut changed = false;
     controls::inspector_combo(ui, id)
         .selected_text(
@@ -243,11 +265,13 @@ pub(super) fn choose(
                         .find(|(i, _)| *i == id)
                         .map(|(_, n)| n.as_str())
                 })
-                .unwrap_or(none.unwrap_or("Choose…")),
+                .unwrap_or_else(|| crate::localization::text(none.unwrap_or("Choose…"))),
         )
         .show_ui(ui, |ui| {
             if let Some(none) = none
-                && ui.selectable_label(selected.is_none(), none).clicked()
+                && ui
+                    .selectable_label(selected.is_none(), crate::localization::text(none))
+                    .clicked()
             {
                 changed |= selected.take().is_some();
                 ui.close();
@@ -259,7 +283,9 @@ pub(super) fn choose(
                     ui.close();
                 }
             }
-        });
+        })
+        .response
+        .labelled_by(caption.id);
     changed
 }
 

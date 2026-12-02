@@ -111,6 +111,7 @@ pub enum AssemblyOutcome {
         label: &'static str,
     },
     Cancelled,
+    OpenModel,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnchorSide {

@@ -361,8 +361,8 @@ impl InspectionPanel {
     }
     fn query(&self, session: &Session) -> Result<AssemblyInspectionQuery, String> {
         self.required_mm(session)?;
-        if let Some(e) = &self.fields.error {
-            return Err(e.clone());
+        if let Some(error) = self.fields.validation_error(session.document(), false) {
+            return Err(error);
         }
         let stamp = InspectionStamp::capture(session.document(), session.revision())?;
         let query = if self.range {
