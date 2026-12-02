@@ -31,6 +31,8 @@ pub const SHELF_PIN_CAPABILITY: &str = "cabinetry.shelf_pins.1";
 pub const INSIDE_FACE_CAPABILITY: &str = "cabinetry.machining_inside.1";
 /// A machining feature that drills a rectangular profile member.
 pub const BATTEN_DRILL_CAPABILITY: &str = "cabinetry.batten_drill.1";
+pub const STOPPED_GROOVE_CAPABILITY: &str = "cabinetry.stopped_groove.1";
+pub const ELONGATED_HOLE_CAPABILITY: &str = "cabinetry.elongated_hole.1";
 pub const MAX_TARGETS: usize = 64;
 pub const MAX_HOLES: usize = 256;
 pub const MAX_PIN_ROWS: usize = 8;
@@ -100,6 +102,17 @@ pub enum MachiningKind {
         width: Dimension,
         depth: Dimension,
     },
+    /// A groove with at least one end set back from its corresponding face edge.
+    StoppedGroove {
+        along: PanelAxis,
+        offset: Dimension,
+        width: Dimension,
+        depth: Dimension,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start_inset: Option<Dimension>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end_inset: Option<Dimension>,
+    },
     /// A rabbet along one edge.
     Rabbet {
         edge: PanelEdgeName,
@@ -118,6 +131,14 @@ pub enum MachiningKind {
         diameter: Dimension,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         depth: Option<Dimension>,
+    },
+    /// A blind, rounded-end hole. Direction is measured from +u toward +v.
+    ElongatedHole {
+        center: [Dimension; 2],
+        length: Dimension,
+        width: Dimension,
+        depth: Dimension,
+        direction: Dimension,
     },
     /// System 32 style shelf-pin rows: each row runs along `along` with
     /// holes every `pitch` from `start` (from the start edge) up to `end`
@@ -258,18 +279,28 @@ impl MachiningDefinition {
                 ));
             }
             MachiningKind::Groove { .. }
+            | MachiningKind::StoppedGroove { .. }
             | MachiningKind::Rabbet { .. }
             | MachiningKind::Pocket { .. }
+            | MachiningKind::ElongatedHole { .. }
                 if edge =>
             {
                 return Err(invalid(
-                    "Grooves, rabbets and pockets are cut into the top or bottom face",
+                    "Grooves, rabbets, pockets and elongated holes need a top or bottom face",
                 ));
             }
             MachiningKind::ShelfPins { .. } if edge => {
                 return Err(invalid(
                     "Shelf-pin rows are drilled into a top, bottom or inside face",
                 ));
+            }
+            MachiningKind::StoppedGroove {
+                start_inset: None,
+                end_inset: None,
+                ..
+            } => return Err(invalid("Stop at least one end of the groove")),
+            MachiningKind::ElongatedHole { direction, .. } => {
+                check_dimension(direction, Unit::Degree)?;
             }
             MachiningKind::ShelfPins { rows, count, .. }
                 if rows.is_empty()
@@ -294,12 +325,12 @@ impl MachiningDefinition {
             }
             _ => {}
         }
-        for d in self.dimensions() {
+        for d in self.length_dimensions() {
             check_dimension(d, Unit::Millimeter)?;
         }
         Ok(())
     }
-    fn dimensions(&self) -> Vec<&Dimension> {
+    fn length_dimensions(&self) -> Vec<&Dimension> {
         match &self.kind {
             MachiningKind::CabinetShelfPins => vec![],
             MachiningKind::Groove {
@@ -308,6 +339,18 @@ impl MachiningDefinition {
                 depth,
                 ..
             } => vec![offset, width, depth],
+            MachiningKind::StoppedGroove {
+                offset,
+                width,
+                depth,
+                start_inset,
+                end_inset,
+                ..
+            } => [offset, width, depth]
+                .into_iter()
+                .chain(start_inset)
+                .chain(end_inset)
+                .collect(),
             MachiningKind::Rabbet { width, depth, .. } => vec![width, depth],
             MachiningKind::Pocket {
                 center,
@@ -324,6 +367,13 @@ impl MachiningDefinition {
                 .chain([diameter])
                 .chain(depth)
                 .collect(),
+            MachiningKind::ElongatedHole {
+                center,
+                length,
+                width,
+                depth,
+                ..
+            } => center.iter().chain([length, width, depth]).collect(),
             MachiningKind::ShelfPins {
                 rows,
                 pitch,
@@ -341,7 +391,11 @@ impl MachiningDefinition {
         }
     }
     fn inputs(&self, document: &Document) -> Result<Vec<Link>, DocumentError> {
-        let mut links = parameter_links(self.dimensions());
+        let mut dimensions = self.length_dimensions();
+        if let MachiningKind::ElongatedHole { direction, .. } = &self.kind {
+            dimensions.push(direction);
+        }
+        let mut links = parameter_links(dimensions);
         if let Some(owner) = self.generated_by {
             super::connections::check_owner(document, owner, self.targets.iter().copied())?;
             links.push(Link::new(owner, "cabinet"));
@@ -375,9 +429,11 @@ impl MachiningDefinition {
     pub fn label(&self) -> &'static str {
         match self.kind {
             MachiningKind::Groove { .. } => "groove",
+            MachiningKind::StoppedGroove { .. } => "stopped groove",
             MachiningKind::Rabbet { .. } => "rabbet",
             MachiningKind::Pocket { .. } => "pocket",
             MachiningKind::Drill { .. } => "drilling",
+            MachiningKind::ElongatedHole { .. } => "elongated hole",
             MachiningKind::ShelfPins { .. } => "shelf pins",
             MachiningKind::CabinetShelfPins => "shelf pins",
             MachiningKind::Hardware { .. } => "hardware",
@@ -415,11 +471,14 @@ pub fn machining_capabilities(document: &Document) -> BTreeSet<String> {
             continue;
         };
         let data = &definition.data;
-        if matches!(
-            data.pointer("/kind/kind").and_then(|v| v.as_str()),
-            Some("shelf_pins" | "cabinet_shelf_pins")
-        ) {
-            out.insert(SHELF_PIN_CAPABILITY.to_owned());
+        let capability = match data.pointer("/kind/kind").and_then(|v| v.as_str()) {
+            Some("shelf_pins" | "cabinet_shelf_pins") => Some(SHELF_PIN_CAPABILITY),
+            Some("stopped_groove") => Some(STOPPED_GROOVE_CAPABILITY),
+            Some("elongated_hole") => Some(ELONGATED_HOLE_CAPABILITY),
+            _ => None,
+        };
+        if let Some(capability) = capability {
+            out.insert(capability.to_owned());
         }
         if data.get("generated_by").is_some() {
             out.insert(CABINET_CAPABILITY.to_owned());
@@ -803,6 +862,55 @@ impl Face {
         prism.slot = Some((swap(a), swap(b), radius));
         prism
     }
+    fn groove_cut(
+        &self,
+        along: PanelAxis,
+        offset: f64,
+        width: f64,
+        depth: f64,
+        [start_inset, end_inset]: [Option<f64>; 2],
+    ) -> Result<(CutPrism, ResolvedRecess), DocumentError> {
+        let [length, across] = match along {
+            PanelAxis::U => self.size,
+            PanelAxis::V => [self.size[1], self.size[0]],
+        };
+        if width <= TOL || offset < -TOL || offset + width > across + TOL {
+            return Err(invalid(format!(
+                "The {width} mm groove at {offset} mm does not fit across the {across} mm panel"
+            )));
+        }
+        let start = start_inset.unwrap_or(0.);
+        let end = length - end_inset.unwrap_or(0.);
+        if start_inset.is_some_and(|value| value <= TOL)
+            || end_inset.is_some_and(|value| value <= TOL)
+            || end - start <= TOL
+        {
+            return Err(invalid(format!(
+                "The stopped groove ends must be inside the {length} mm face and leave a positive cut length"
+            )));
+        }
+        let entry_start = start_inset.unwrap_or(-MARGIN_MM);
+        let entry_end = length - end_inset.unwrap_or(-MARGIN_MM);
+        let polygon = match along {
+            PanelAxis::U => rect([entry_start, offset], [entry_end, offset + width]),
+            PanelAxis::V => rect([offset, entry_start], [offset + width, entry_end]),
+        };
+        let outline = clamp_outline(&polygon, self.size);
+        let kind = if start_inset.is_some() || end_inset.is_some() {
+            "stopped groove"
+        } else {
+            "groove"
+        };
+        Ok((
+            self.prism(polygon, None, depth),
+            ResolvedRecess {
+                kind,
+                size_mm: [end - start, width],
+                depth_mm: depth,
+                outline,
+            },
+        ))
+    }
     /// The world point at face coordinates `p`.
     pub fn point(&self, p: [f64; 2]) -> [f64; 3] {
         add(add(self.origin, self.a, p[0]), self.b, p[1])
@@ -817,6 +925,45 @@ impl Face {
         ([dot3(d, self.a), dot3(d, self.b)], dot3(d, self.inward))
     }
 }
+pub(super) fn rounded_recess(
+    kind: &'static str,
+    a: [f64; 2],
+    b: [f64; 2],
+    r: f64,
+    depth: f64,
+) -> ResolvedRecess {
+    let d = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    let n = if d > TOL {
+        [-(b[1] - a[1]) / d, (b[0] - a[0]) / d]
+    } else {
+        [0., 1.]
+    };
+    let dir = if d > TOL {
+        [(b[0] - a[0]) / d, (b[1] - a[1]) / d]
+    } else {
+        [1., 0.]
+    };
+    // Outline: a half circle around b from −n through +dir to +n, then one
+    // around a from +n through −dir to −n.
+    let mut outline = vec![];
+    for (center, start) in [(b, -0.5), (a, 0.5)] {
+        for k in 0..=8 {
+            let phi = std::f64::consts::PI * (start + k as f64 / 8.);
+            let (s, c) = phi.portable_sin_cos();
+            outline.push([
+                center[0] + r * (c * dir[0] + s * n[0]),
+                center[1] + r * (c * dir[1] + s * n[1]),
+            ]);
+        }
+    }
+    ResolvedRecess {
+        kind,
+        size_mm: [d + 2. * r, 2. * r],
+        depth_mm: depth,
+        outline,
+    }
+}
+
 fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -1020,26 +1167,38 @@ pub fn resolve_machining_before(
             width,
             depth,
         } => {
-            let (o, w, d) = (mm(offset)?, mm(width)?, blind(mm(depth)?, "groove")?);
-            let across = if *along == PanelAxis::U { fw } else { fl };
-            if w <= TOL || o < -TOL || o + w > across + TOL {
-                return Err(invalid(format!(
-                    "The {w} mm groove at {o} mm does not fit across the {across} mm panel"
-                )));
+            let (prism, recess) = f.groove_cut(
+                *along,
+                mm(offset)?,
+                mm(width)?,
+                blind(mm(depth)?, "groove")?,
+                [None, None],
+            )?;
+            out.prisms.push(prism);
+            out.recesses.push(recess);
+        }
+        MachiningKind::StoppedGroove {
+            along,
+            offset,
+            width,
+            depth,
+            start_inset,
+            end_inset,
+        } => {
+            if start_inset.is_none() && end_inset.is_none() {
+                return Err(invalid("Stop at least one end of the groove"));
             }
-            let polygon = match along {
-                PanelAxis::U => rect([-m, o], [fl + m, o + w]),
-                PanelAxis::V => rect([o, -m], [o + w, fw + m]),
-            };
-            let outline = clamp_outline(&polygon, f.size);
-            out.prisms.push(f.prism(polygon, None, d));
-            let length = if *along == PanelAxis::U { fl } else { fw };
-            out.recesses.push(ResolvedRecess {
-                kind: "groove",
-                size_mm: [length, w],
-                depth_mm: d,
-                outline,
-            });
+            let insets = [start_inset, end_inset].map(|inset| inset.as_ref().map(mm).transpose());
+            let [start, end] = insets;
+            let (prism, recess) = f.groove_cut(
+                *along,
+                mm(offset)?,
+                mm(width)?,
+                blind(mm(depth)?, "stopped groove")?,
+                [start?, end?],
+            )?;
+            out.prisms.push(prism);
+            out.recesses.push(recess);
         }
         MachiningKind::Rabbet { edge, width, depth } => {
             let (w, d) = (mm(width)?, blind(mm(depth)?, "rabbet")?);
@@ -1110,6 +1269,42 @@ pub fn resolve_machining_before(
             for h in holes {
                 drill(&mut out, [mm(&h[0])?, mm(&h[1])?], dia, depth)?;
             }
+        }
+        MachiningKind::ElongatedHole {
+            center,
+            length,
+            width,
+            direction,
+            depth,
+        } => {
+            let center = [mm(&center[0])?, mm(&center[1])?];
+            let (length, width, depth) = (
+                mm(length)?,
+                mm(width)?,
+                blind(mm(depth)?, "elongated hole")?,
+            );
+            if width <= TOL || length - width <= TOL {
+                return Err(invalid(
+                    "An elongated hole needs positive width and a length greater than its width",
+                ));
+            }
+            let direction = number(direction, Unit::Degree, parameters)?.rem_euclid(360.);
+            let (sin, cos) = direction.to_radians().portable_sin_cos();
+            let radius = width / 2.;
+            let half = (length - width) / 2.;
+            let a = [center[0] - half * cos, center[1] - half * sin];
+            let b = [center[0] + half * cos, center[1] + half * sin];
+            if (0..2).any(|axis| {
+                a[axis].min(b[axis]) - radius <= TOL
+                    || a[axis].max(b[axis]) + radius >= f.size[axis] - TOL
+            }) {
+                return Err(invalid(format!(
+                    "The elongated hole leaves the {fl} × {fw} mm face of {name}"
+                )));
+            }
+            out.prisms.push(f.slot_prism(a, b, radius, depth));
+            out.recesses
+                .push(rounded_recess("elongated hole", a, b, radius, depth));
         }
         MachiningKind::ShelfPins {
             diameter, depth, ..

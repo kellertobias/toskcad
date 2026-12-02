@@ -219,7 +219,7 @@ fn german_wood_machining_localizes_controls_without_changing_user_text() {
         .set_system_language(crate::localization::Language::German);
     h.click_label("Holz");
     h.click_label("Wood");
-    h.click_label("Bohren");
+    h.click_label("Nut");
     let output = h.render(vec![]);
     let access = output.platform_output.accesskit_update.as_ref().unwrap();
     let languages_and_labels = (
@@ -240,13 +240,14 @@ fn german_wood_machining_localizes_controls_without_changing_user_text() {
     assert_eq!(languages_and_labels, (true, true, true));
     h.click_label("Falz");
     assert!(h.texts().iter().any(|label| label == "Falz"));
+    assert!(h.texts().iter().any(|label| label == "Blinde Nut"));
     assert_eq!(h.app.current().session.document(), &before);
 
     h.app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
     let mut preferences = h.app.preferences().clone();
     preferences.language = crate::localization::LanguagePreference::English;
     h.app.apply_preferences(preferences);
-    h.click_label("Drill");
+    h.click_label("Groove");
     let labels = h.texts();
     assert!(labels.iter().any(|label| label == "Rabbet"));
     assert!(labels.iter().any(|label| label == "Groove"));
@@ -590,6 +591,142 @@ fn selected_hex_wood_screw_transfers_one_editable_pilot_to_the_chosen_part() {
 }
 
 #[test]
+fn wood_face_tools_cut_the_picked_positions_in_the_native_preview_and_model() {
+    for (tool, option, rotated) in [
+        ("Drill", "Round hole", false),
+        ("Drill", "Elongated hole", true),
+        ("Drill", "System 32", false),
+        ("Groove", "Stopped groove", false),
+        ("Groove", "Stopped groove", true),
+        ("Groove", "Rabbet", false),
+        ("Pocket", "", false),
+    ] {
+        let (document, producer, part) = panel_document();
+        let mut session = Session::new(document).unwrap();
+        if rotated {
+            let request = model::TransformRequest::new(
+                model::BodyInput {
+                    body: part,
+                    producer,
+                },
+                model::NumericTransform {
+                    translation: [900., 650., 12.].map(model::length),
+                    angle: model::angle(90.),
+                    ..Default::default()
+                },
+            );
+            let ready = model::prepare_transform(&session, 0, ui(), &request).unwrap();
+            session.commit(ready.prepared).unwrap();
+        }
+        let panel =
+            model::machining_panel_box(session.document(), session.parameters(), part).unwrap();
+        let face = model::panel_face_frame(&panel, model::MachiningFace::Top);
+        let mut h = Harness::new(session.document().clone());
+        h.click_label("Wood");
+        h.click_label(tool);
+        let camera = crate::camera::Camera {
+            yaw: crate::camera::Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            target: face.point([300., 200.]).map(|v| v as f32),
+            scale: 0.7,
+            ..Default::default()
+        };
+        h.app.current_mut().sketch.camera = camera;
+        h.frame(vec![]);
+        let rect = h.app.current().sketch.viewport_rect.unwrap();
+        let click_face = |h: &mut Harness, point| {
+            let [x, y, _] = camera.project(face.point(point).map(|v| v as f32), rect);
+            h.click_at(egui::pos2(x, y));
+        };
+        if !option.is_empty() {
+            h.click_label(option);
+        }
+        click_face(&mut h, [300., 200.]);
+        let probes: Vec<([f64; 2], f64)> = match option {
+            "Stopped groove" => {
+                h.click_label("Pick start on face");
+                click_face(&mut h, [120., 200.]);
+                let mut probes = vec![([119., 200.], 0.), ([121., 200.], 8.), ([200., 204.], 0.)];
+                if rotated {
+                    h.click_label("Stop before end edge");
+                    h.click_label("Pick end on face");
+                    click_face(&mut h, [475., 200.]);
+                    probes.extend([([474., 200.], 8.), ([476., 200.], 0.)]);
+                } else {
+                    probes.push(([599., 200.], 8.));
+                }
+                probes
+            }
+            "Elongated hole" => {
+                h.type_into_field("Direction", "90");
+                vec![
+                    ([300., 213.], 5.),
+                    ([300., 215.], 0.),
+                    ([303., 200.], 5.),
+                    ([305., 200.], 0.),
+                ]
+            }
+            "System 32" => vec![([300., 100.], 10.), ([300., 116.], 0.), ([300., 132.], 10.)],
+            "Round hole" => vec![([300., 200.], 8.), ([100., 50.], 0.), ([303., 200.], 0.)],
+            "Rabbet" => {
+                let p = h.app.current();
+                assert!(!p.sketch.model_can_apply(&p.session, &p.resources));
+                assert!(
+                    h.texts()
+                        .iter()
+                        .any(|label| label == "Pick the rabbet edge on the selected face")
+                );
+                click_face(&mut h, [300., 0.]);
+                vec![([300., 2.], 8.), ([300., 7.], 0.)]
+            }
+            _ => vec![([300., 210.], 8.), ([321., 200.], 0.)],
+        };
+        h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+        h.until("the checked machining preview", |app| {
+            let p = app.current();
+            assert!(
+                p.sketch.model_for_tests().error().is_none(),
+                "{tool}/{option}: {:?}",
+                p.sketch.model_for_tests().error()
+            );
+            p.sketch.model_can_apply(&p.session, &p.resources)
+        });
+        let p = h.app.current();
+        let preview = p
+            .sketch
+            .model_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .unwrap();
+        let check = |scene: &crate::viewport::Scene| {
+            for &(at, depth) in &probes {
+                let point = face.point(at);
+                let ray =
+                    crate::viewport::Ray::new([point[0], point[1], point[2] + 30.], [0., 0., -1.])
+                        .unwrap();
+                let hit = scene
+                    .pick_face(ray)
+                    .expect("native workpiece face under the probe");
+                assert_eq!(hit.instance, part);
+                assert!(
+                    (hit.point_mm[2] - point[2] + depth).abs() < 1e-5,
+                    "{tool}/{option} at {at:?} expected depth {depth}, got {:?}",
+                    hit.point_mm
+                );
+            }
+        };
+        check(&preview);
+        h.click_label("Apply");
+        h.until("the applied native machining", |app| {
+            let p = app.current();
+            !p.sketch.model_active()
+                && p.scene
+                    .is_current(p.session.document().id(), p.session.revision())
+        });
+        check(h.app.current().scene.visible().unwrap());
+    }
+}
+
+#[test]
 fn stock_panel_groove_publishes_the_native_recess_before_and_after_a_move() {
     use crate::viewport::{Ray, Scene};
     use multicad_core::{
@@ -654,7 +791,6 @@ fn stock_panel_groove_publishes_the_native_recess_before_and_after_a_move() {
         let mut h = Harness::new(session.document().clone());
         h.click_label("Wood");
         h.click_label("Panel 1");
-        h.click_label("Pocket");
         h.click_label("Groove");
         h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
         h.until("the checked top-face groove preview", |app| {

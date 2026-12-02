@@ -7,7 +7,6 @@
 //! tenons together.
 use super::*;
 use crate::{document::Mutation, model::common::number, parameters::EvaluatedParameters};
-use multicad_precision::PortableMath as _;
 
 pub const LOOSE_TENON_TYPE: &str = "cabinetry.loose_tenon";
 pub const LOOSE_TENON_SCHEMA: u32 = 1;
@@ -281,7 +280,9 @@ pub fn resolve_loose_tenon(
             )));
         }
         edge_cut.push(ef.slot_prism(ea, eb, r, ed));
-        layout.edge_mortises.push(mortise(ea, eb, r, ed));
+        layout
+            .edge_mortises
+            .push(super::machining::rounded_recess("mortise", ea, eb, r, ed));
         // The face mortise, at the same world point, long along the edge.
         let center = ef.point([s, across]);
         let (c, _) = ff.local(center);
@@ -304,7 +305,9 @@ pub fn resolve_loose_tenon(
             )));
         }
         face_cut.push(ff.slot_prism(fa, fb, r, fd));
-        layout.face_mortises.push(mortise(fa, fb, r, fd));
+        layout
+            .face_mortises
+            .push(super::machining::rounded_recess("mortise", fa, fb, r, fd));
         layout.tenons.push(ResolvedTenon {
             center,
             axis: ef.inward,
@@ -328,39 +331,6 @@ pub fn resolve_loose_tenon(
         layout,
     ))
 }
-fn mortise(a: [f64; 2], b: [f64; 2], r: f64, depth: f64) -> ResolvedRecess {
-    let d = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-    let n = if d > TOL {
-        [-(b[1] - a[1]) / d, (b[0] - a[0]) / d]
-    } else {
-        [0., 1.]
-    };
-    let dir = if d > TOL {
-        [(b[0] - a[0]) / d, (b[1] - a[1]) / d]
-    } else {
-        [1., 0.]
-    };
-    // Outline: a half circle around b from −n through +dir to +n, then one
-    // around a from +n through −dir to −n.
-    let mut outline = vec![];
-    for (center, start) in [(b, -0.5), (a, 0.5)] {
-        for k in 0..=8 {
-            let phi = std::f64::consts::PI * (start + k as f64 / 8.);
-            let (s, c) = phi.portable_sin_cos();
-            outline.push([
-                center[0] + r * (c * dir[0] + s * n[0]),
-                center[1] + r * (c * dir[1] + s * n[1]),
-            ]);
-        }
-    }
-    ResolvedRecess {
-        kind: "mortise",
-        size_mm: [d + 2. * r, 2. * r],
-        depth_mm: depth,
-        outline,
-    }
-}
-
 /// The feature building the tenons of one loose-tenon joint pair as a Part.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

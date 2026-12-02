@@ -11,7 +11,7 @@ use super::{
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
 };
-use crate::{controls, egui};
+use crate::{controls, egui, wood_navigation::Preset};
 use multicad_core::{
     commands::{Actor, Session},
     document::{Document, EntityId},
@@ -45,11 +45,23 @@ impl MachiningCommand {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Groove,
+    StoppedGroove,
     Rabbet,
     Pocket,
     Drill,
+    ElongatedHole,
     ShelfPins,
     Hardware,
+}
+impl Kind {
+    fn family(self) -> Option<Preset> {
+        match self {
+            Self::Drill | Self::ShelfPins | Self::ElongatedHole => Some(Preset::Drill),
+            Self::Groove | Self::StoppedGroove | Self::Rabbet => Some(Preset::Groove),
+            Self::Pocket => Some(Preset::Pocket),
+            Self::Hardware => None,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Side {
@@ -78,6 +90,7 @@ pub(super) struct MachiningPanel {
     existing: Option<EntityId>,
     name: String,
     kind: Kind,
+    family: Option<Preset>,
     side: Side,
     edge: PanelEdgeName,
     targets: Vec<EntityId>,
@@ -85,9 +98,19 @@ pub(super) struct MachiningPanel {
     offset: DimensionField,
     width: DimensionField,
     depth: DimensionField,
+    groove_stops: [bool; 2],
+    groove_insets: [DimensionField; 2],
+    groove_end_pick: Option<usize>,
+    groove_face: Option<(EntityId, MachiningFace)>,
+    /// Face and boundary are separate picks for a new rabbet.
+    rabbet_face: Option<(EntityId, MachiningFace)>,
+    rabbet_edge_ready: bool,
     through: bool,
     center: [DimensionField; 2],
     size: [DimensionField; 2],
+    slot_size: [DimensionField; 2],
+    slot_depth: DimensionField,
+    slot_direction: DimensionField,
     holes: String,
     initial_hole: bool,
     diameter: DimensionField,
@@ -100,6 +123,10 @@ pub(super) struct MachiningPanel {
     pin_start: DimensionField,
     pin_end: DimensionField,
     pin_count: Option<u32>,
+    pin_inferred_targets: Vec<EntityId>,
+    before_shelf_pins_face: Option<Side>,
+    pin_diameter: DimensionField,
+    pin_depth: DimensionField,
     /// The shelf-pin row a viewport click moves.
     active_row: usize,
     /// The drilled hole a viewport click moves; none adds a hole.
@@ -133,6 +160,7 @@ impl MachiningPanel {
             existing: None,
             name,
             kind: Kind::Groove,
+            family: None,
             side: Side::Top,
             edge: PanelEdgeName::VStart,
             targets: vec![],
@@ -140,9 +168,19 @@ impl MachiningPanel {
             offset: field(20.),
             width: field(6.),
             depth: field(8.),
+            groove_stops: [true, false],
+            groove_insets: [field(20.), field(20.)],
+            groove_end_pick: None,
+            groove_face: None,
+            rabbet_face: None,
+            rabbet_edge_ready: false,
             through: false,
             center: [field(100.), field(100.)],
             size: [field(40.), field(30.)],
+            slot_size: [field(28.), field(8.)],
+            slot_depth: field(5.),
+            slot_direction: DimensionField::from_dimension(&model::angle(0.), "deg")
+                .expect("literal angle"),
             holes: "100, 50".into(),
             initial_hole: true,
             diameter: field(5.),
@@ -158,6 +196,10 @@ impl MachiningPanel {
             pin_start: field(SYSTEM32_LIMIT_MM),
             pin_end: field(SYSTEM32_LIMIT_MM),
             pin_count: None,
+            pin_inferred_targets: vec![],
+            before_shelf_pins_face: None,
+            pin_diameter: field(SYSTEM32_DIAMETER_MM),
+            pin_depth: field(SYSTEM32_DEPTH_MM),
             active_row: 0,
             selected_hole: None,
             place: true,
@@ -167,23 +209,22 @@ impl MachiningPanel {
             error: None,
         }
     }
-    /// The System 32 shelf-pin tool: rows on the inside faces of the chosen
-    /// panels with the example settings above.
-    pub fn preset(name: String, preset: crate::wood_navigation::Preset) -> Self {
+    pub fn preset(name: String, preset: Preset) -> Self {
         let mut form = Self::new(name);
         form.kind = match preset {
-            crate::wood_navigation::Preset::Drill => Kind::Drill,
-            crate::wood_navigation::Preset::Pocket => Kind::Pocket,
-            _ => unreachable!("Machining presets are Drill or Pocket"),
+            Preset::Drill => Kind::Drill,
+            Preset::Groove => Kind::Groove,
+            Preset::Pocket => Kind::Pocket,
+            _ => unreachable!("Machining presets are Drill, Groove or Pocket"),
         };
+        form.family = Some(preset);
         form
     }
+    /// The System 32 shelf-pin tool: rows on the inside faces of the chosen panels.
     pub fn system32(name: String) -> Self {
-        let mut form = Self::new(name);
+        let mut form = Self::preset(name, Preset::Drill);
         form.kind = Kind::ShelfPins;
         form.side = Side::Inside;
-        form.diameter = field(SYSTEM32_DIAMETER_MM);
-        form.depth = field(SYSTEM32_DEPTH_MM);
         form
     }
     /// The panels the operation targets.
@@ -244,9 +285,33 @@ impl MachiningPanel {
                 form.along = *along;
                 (form.offset, form.width, form.depth) = (of(offset)?, of(width)?, of(depth)?);
             }
+            MachiningKind::StoppedGroove {
+                along,
+                offset,
+                width,
+                depth,
+                start_inset,
+                end_inset,
+            } => {
+                form.kind = Kind::StoppedGroove;
+                if matches!(op.face, MachiningFace::Top | MachiningFace::Bottom)
+                    && let [part] = op.targets.as_slice()
+                {
+                    form.groove_face = Some((*part, op.face));
+                }
+                form.along = *along;
+                (form.offset, form.width, form.depth) = (of(offset)?, of(width)?, of(depth)?);
+                for (i, inset) in [start_inset, end_inset].into_iter().enumerate() {
+                    form.groove_stops[i] = inset.is_some();
+                    if let Some(inset) = inset {
+                        form.groove_insets[i] = of(inset)?;
+                    }
+                }
+            }
             MachiningKind::Rabbet { edge, width, depth } => {
                 form.kind = Kind::Rabbet;
                 form.edge = *edge;
+                form.rabbet_edge_ready = true;
                 (form.width, form.depth) = (of(width)?, of(depth)?);
             }
             MachiningKind::Pocket {
@@ -276,6 +341,19 @@ impl MachiningPanel {
                     form.depth = of(d)?;
                 }
             }
+            MachiningKind::ElongatedHole {
+                center,
+                length,
+                width,
+                depth,
+                direction,
+            } => {
+                form.kind = Kind::ElongatedHole;
+                form.center = [of(&center[0])?, of(&center[1])?];
+                form.slot_size = [of(length)?, of(width)?];
+                form.slot_depth = of(depth)?;
+                form.slot_direction = DimensionField::from_dimension(direction, "deg")?;
+            }
             MachiningKind::ShelfPins {
                 along,
                 rows,
@@ -296,8 +374,8 @@ impl MachiningPanel {
                 form.pin_start = of(start)?;
                 form.pin_end = of(end)?;
                 form.pin_count = *count;
-                form.diameter = of(diameter)?;
-                form.depth = of(depth)?;
+                form.pin_diameter = of(diameter)?;
+                form.pin_depth = of(depth)?;
             }
             MachiningKind::Hardware {
                 pattern,
@@ -310,23 +388,61 @@ impl MachiningPanel {
                 form.turns = *quarter_turns;
             }
         }
+        form.family = form.kind.family();
         Ok(form)
     }
+    fn explicit_pin_targets(&self) -> Vec<EntityId> {
+        self.targets
+            .iter()
+            .copied()
+            .filter(|part| !self.pin_inferred_targets.contains(part))
+            .collect()
+    }
+
+    pub(super) fn add_pin_partners(&mut self, document: &Document) {
+        if self.existing.is_none() {
+            let explicit = self.explicit_pin_targets();
+            let expanded = super::panel_face::with_opposite_sides(document, explicit.clone());
+            self.pin_inferred_targets = expanded
+                .into_iter()
+                .filter(|part| !explicit.contains(part))
+                .collect();
+            self.targets = explicit
+                .into_iter()
+                .chain(self.pin_inferred_targets.iter().copied())
+                .collect();
+        }
+    }
+
+    fn select_kind(&mut self, document: &Document, kind: Kind) {
+        if kind == Kind::ShelfPins {
+            self.before_shelf_pins_face = Some(self.side);
+            self.side = Side::Inside;
+            self.add_pin_partners(document);
+        } else if self.kind == Kind::ShelfPins {
+            self.side = self.before_shelf_pins_face.take().unwrap_or(Side::Top);
+            self.targets = self.explicit_pin_targets();
+            self.pin_inferred_targets.clear();
+        }
+        self.kind = kind;
+        self.rabbet_face = None;
+        self.rabbet_edge_ready = false;
+        self.groove_end_pick = None;
+        self.selected_hole = None;
+        self.pick_note = None;
+    }
+
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
-    pub fn wood_preset(&self) -> Option<crate::wood_navigation::Preset> {
-        match self.kind {
-            Kind::Drill => Some(crate::wood_navigation::Preset::Drill),
-            Kind::Pocket => Some(crate::wood_navigation::Preset::Pocket),
-            _ => None,
-        }
+    pub fn wood_preset(&self) -> Option<Preset> {
+        self.family.or_else(|| self.kind.family())
     }
     pub fn label(&self) -> &'static str {
         if self.kind == Kind::ShelfPins {
             "System 32 shelf pins"
         } else {
-            "Machining"
+            self.family.map_or("Machining", Preset::label)
         }
     }
     fn hole_list(&self) -> Result<Vec<[multicad_core::constraint_sketch::Dimension; 2]>, String> {
@@ -371,6 +487,15 @@ impl MachiningPanel {
                 "Choose at least one target panel".into()
             });
         }
+        if self.kind == Kind::Rabbet && !self.rabbet_edge_ready {
+            return Err("Pick the rabbet edge on the selected face".into());
+        }
+        if self.kind == Kind::StoppedGroove && !self.groove_stops.contains(&true) {
+            return Err("Stop at least one end of the groove".into());
+        }
+        if self.groove_end_pick.is_some() {
+            return Err("Pick a stopped end inside the face".into());
+        }
         let r = |f: &DimensionField| f.resolve(document);
         let kind = match self.kind {
             Kind::Groove => MachiningKind::Groove {
@@ -378,6 +503,18 @@ impl MachiningPanel {
                 offset: r(&self.offset)?,
                 width: r(&self.width)?,
                 depth: r(&self.depth)?,
+            },
+            Kind::StoppedGroove => MachiningKind::StoppedGroove {
+                along: self.along,
+                offset: r(&self.offset)?,
+                width: r(&self.width)?,
+                depth: r(&self.depth)?,
+                start_inset: self.groove_stops[0]
+                    .then(|| r(&self.groove_insets[0]))
+                    .transpose()?,
+                end_inset: self.groove_stops[1]
+                    .then(|| r(&self.groove_insets[1]))
+                    .transpose()?,
             },
             Kind::Rabbet => MachiningKind::Rabbet {
                 edge: self.edge,
@@ -393,6 +530,13 @@ impl MachiningPanel {
                 holes: self.hole_list()?,
                 diameter: r(&self.diameter)?,
                 depth: (!self.through).then(|| r(&self.depth)).transpose()?,
+            },
+            Kind::ElongatedHole => MachiningKind::ElongatedHole {
+                center: [r(&self.center[0])?, r(&self.center[1])?],
+                length: r(&self.slot_size[0])?,
+                width: r(&self.slot_size[1])?,
+                depth: r(&self.slot_depth)?,
+                direction: r(&self.slot_direction)?,
             },
             Kind::ShelfPins => MachiningKind::ShelfPins {
                 along: self.pin_along,
@@ -410,8 +554,8 @@ impl MachiningPanel {
                 start: r(&self.pin_start)?,
                 end: r(&self.pin_end)?,
                 count: self.pin_count,
-                diameter: r(&self.diameter)?,
-                depth: r(&self.depth)?,
+                diameter: r(&self.pin_diameter)?,
+                depth: r(&self.pin_depth)?,
             },
             Kind::Hardware => MachiningKind::Hardware {
                 pattern: self.pattern.ok_or("Choose a hardware pattern")?,
@@ -448,6 +592,16 @@ impl MachiningPanel {
         let document = session.document();
         let has_batten = self.has_batten_target(document);
         ui.strong(crate::localization::text(self.label()));
+        if self.targets.is_empty()
+            || (self.kind == Kind::StoppedGroove && self.groove_face.is_none())
+        {
+            controls::form_instruction(ui, "Choose a planar workpiece face in the viewport");
+        } else if self.kind == Kind::Rabbet && self.rabbet_face.is_some() && !self.rabbet_edge_ready
+        {
+            controls::form_instruction(ui, "Pick the rabbet edge on the selected face");
+        } else if self.groove_end_pick.is_some() {
+            controls::form_instruction(ui, "Pick a stopped end inside the face");
+        }
         ui.small(crate::localization::text(
             "Place features in face coordinates (u along the length, v along the width).",
         ));
@@ -478,39 +632,55 @@ impl MachiningPanel {
                 egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
             )
             .changed();
-        ui.horizontal_wrapped(|ui| {
-            for (kind, label) in [
+        let choices: &[(Kind, &str)] = match self.family {
+            Some(Preset::Drill) => &[
+                (Kind::Drill, "Round hole"),
+                (Kind::ShelfPins, "System 32"),
+                (Kind::ElongatedHole, "Elongated hole"),
+            ],
+            Some(Preset::Groove) => &[
                 (Kind::Groove, "Groove"),
+                (Kind::StoppedGroove, "Stopped groove"),
+                (Kind::Rabbet, "Rabbet"),
+            ],
+            Some(Preset::Pocket) => &[],
+            _ => &[
+                (Kind::Groove, "Groove"),
+                (Kind::StoppedGroove, "Stopped groove"),
                 (Kind::Rabbet, "Rabbet"),
                 (Kind::Pocket, "Pocket"),
                 (Kind::Drill, "Drill"),
                 (Kind::ShelfPins, "System 32"),
-                (Kind::Hardware, "Hardware"),
-            ] {
-                let language = crate::localization::current();
-                let label = if kind == Kind::Hardware
-                    && language == crate::localization::Language::German
-                {
-                    language.text("Hardware drilling pattern")
-                } else {
-                    language.text(label)
-                };
-                let radio = egui::RadioButton::new(kind == self.kind, label);
-                if ui
-                    .add_enabled(!has_batten || kind == Kind::Drill, radio)
-                    .clicked()
-                    && self.kind != kind
-                {
-                    self.kind = kind;
-                    changed = true;
+                (Kind::ElongatedHole, "Elongated hole"),
+                (Kind::Hardware, "Hardware drilling pattern"),
+            ],
+        };
+        if !choices.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                for &(kind, label) in choices {
+                    if ui
+                        .add_enabled(
+                            !has_batten || kind == Kind::Drill,
+                            egui::RadioButton::new(
+                                kind == self.kind,
+                                crate::localization::text(label),
+                            ),
+                        )
+                        .clicked()
+                        && self.kind != kind
+                    {
+                        self.select_kind(document, kind);
+                        changed = true;
+                    }
                 }
-            }
-        });
+            });
+        }
         let drilling = matches!(self.kind, Kind::Drill | Kind::Hardware);
         if !drilling && self.side == Side::Edge {
             self.side = Side::Top;
         }
-        ui.horizontal(|ui| {
+        let previous_side = self.side;
+        ui.horizontal_wrapped(|ui| {
             changed |= ui
                 .radio_value(&mut self.side, Side::Top, crate::localization::text("Top face"))
                 .changed();
@@ -527,23 +697,42 @@ impl MachiningPanel {
                 changed |= ui.radio_value(&mut self.side, Side::Edge, crate::localization::text("Edge")).changed();
             }
         });
+        if previous_side != self.side && self.kind == Kind::Rabbet {
+            self.rabbet_face = None;
+            self.rabbet_edge_ready = false;
+        }
+        if previous_side != self.side {
+            self.groove_face = None;
+            self.groove_end_pick = None;
+        }
         if self.side == Side::Edge || self.kind == Kind::Rabbet {
             controls::inspector_combo(ui, "machining-edge")
-                .selected_text(
+                .selected_text(if self.kind == Kind::Rabbet && !self.rabbet_edge_ready {
+                    crate::localization::text("Choose a rabbet edge")
+                } else {
                     EDGES
                         .iter()
-                        .find(|(e, _)| *e == self.edge)
-                        .map_or("", |e| crate::localization::text(e.1)),
-                )
+                        .find(|(edge, _)| *edge == self.edge)
+                        .map_or("", |(_, label)| crate::localization::text(label))
+                })
                 .show_ui(ui, |ui| {
                     for (edge, label) in EDGES {
-                        changed |= ui
-                            .selectable_value(
-                                &mut self.edge,
-                                edge,
+                        if ui
+                            .selectable_label(
+                                self.edge == edge
+                                    && (self.kind != Kind::Rabbet || self.rabbet_edge_ready),
                                 crate::localization::text(label),
                             )
-                            .changed();
+                            .clicked()
+                        {
+                            changed |= self.edge != edge
+                                || (self.kind == Kind::Rabbet && !self.rabbet_edge_ready);
+                            self.edge = edge;
+                            if self.kind == Kind::Rabbet {
+                                self.rabbet_edge_ready = true;
+                            }
+                            ui.close();
+                        }
                     }
                 });
             if self.side == Side::Edge {
@@ -552,7 +741,12 @@ impl MachiningPanel {
         }
         ui.separator();
         match self.kind {
-            Kind::Groove => {
+            Kind::Groove | Kind::StoppedGroove => {
+                if self.kind == Kind::Groove {
+                    ui.small(crate::localization::text(
+                        "The groove is open at both ends. Depth is measured into the face.",
+                    ));
+                }
                 ui.horizontal(|ui| {
                     changed |= ui
                         .radio_value(
@@ -584,6 +778,54 @@ impl MachiningPanel {
                     crate::localization::text("Depth"),
                     crate::localization::text("Blind depth into the face"),
                 );
+                if self.kind == Kind::StoppedGroove {
+                    for (i, (stop, inset)) in [
+                        ("Stop before start edge", "Start edge setback"),
+                        ("Stop before end edge", "End edge setback"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        if ui
+                            .checkbox(&mut self.groove_stops[i], crate::localization::text(stop))
+                            .changed()
+                        {
+                            changed = true;
+                            if !self.groove_stops[i] && self.groove_end_pick == Some(i) {
+                                self.groove_end_pick = None;
+                            }
+                        }
+                        if self.groove_stops[i] {
+                            changed |= self.groove_insets[i].show(
+                                ui,
+                                inset,
+                                "Distance inward from this edge along the groove",
+                            );
+                            let pick = if i == 0 {
+                                "Pick start on face"
+                            } else {
+                                "Pick end on face"
+                            };
+                            if ui
+                                .add_enabled(
+                                    self.groove_face.is_some(),
+                                    egui::Button::selectable(
+                                        self.groove_end_pick == Some(i),
+                                        crate::localization::text(pick),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                self.groove_end_pick =
+                                    (self.groove_end_pick != Some(i)).then_some(i);
+                                changed = true;
+                                if self.groove_end_pick.is_some() {
+                                    self.place = true;
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Kind::Rabbet => {
                 changed |= self.width.show(
@@ -656,6 +898,24 @@ impl MachiningPanel {
                 }
                 changed |= self.show_selected_hole(ui);
             }
+            Kind::ElongatedHole => {
+                changed |= self.center[0].show(ui, "Center u", "Center along the face length");
+                changed |= self.center[1].show(ui, "Center v", "Center along the face width");
+                changed |= self.slot_size[0].show(
+                    ui,
+                    "Length",
+                    "Overall length including the rounded ends",
+                );
+                changed |= self.slot_size[1].show(ui, "Width", "Width of the elongated hole");
+                changed |= self
+                    .slot_depth
+                    .show(ui, "Depth", "Blind depth into the face");
+                changed |= self.slot_direction.show(
+                    ui,
+                    "Direction",
+                    "Angle from the length axis toward the width axis",
+                );
+            }
             Kind::ShelfPins => changed |= self.show_shelf_pins(ui, document),
             Kind::Hardware => {
                 let patterns: Vec<_> = model::hardware_patterns(document)
@@ -726,8 +986,29 @@ impl MachiningPanel {
             {
                 if on {
                     self.targets.push(part);
+                    if self.kind == Kind::ShelfPins && self.side == Side::Inside {
+                        self.add_pin_partners(document);
+                    }
                 } else {
                     self.targets.retain(|t| *t != part);
+                    self.pin_inferred_targets.retain(|target| *target != part);
+                    if self.kind == Kind::ShelfPins && !self.pin_inferred_targets.is_empty() {
+                        let eligible = super::panel_face::with_opposite_sides(
+                            document,
+                            self.explicit_pin_targets(),
+                        );
+                        self.targets.retain(|target| eligible.contains(target));
+                        self.pin_inferred_targets
+                            .retain(|target| eligible.contains(target));
+                    }
+                    if self.groove_face.is_some_and(|(target, _)| target == part) {
+                        self.groove_face = None;
+                        self.groove_end_pick = None;
+                    }
+                    if self.rabbet_face.is_some_and(|(target, _)| target == part) {
+                        self.rabbet_face = None;
+                        self.rabbet_edge_ready = false;
+                    }
                 }
                 changed = true;
             }

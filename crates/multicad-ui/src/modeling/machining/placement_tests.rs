@@ -79,6 +79,63 @@ fn a_hole_outside_the_face_is_refused_with_the_panel_named() {
 }
 
 #[test]
+fn drill_variants_keep_explicit_targets_and_restore_the_round_hole_face() {
+    let (s, left, right) = carcass();
+    let mut form = MachiningPanel::preset("Drill".into(), Preset::Drill).with_targets(vec![left]);
+    form.side = Side::Bottom;
+    form.selected_hole = Some(0);
+    form.select_kind(s.document(), Kind::ShelfPins);
+    assert_eq!(form.target_parts(), &[left, right]);
+    form.select_kind(s.document(), Kind::Drill);
+    assert_eq!(form.target_parts(), &[left]);
+    assert_eq!(form.side, Side::Bottom);
+    assert_eq!(form.selected_hole, None);
+
+    form.select_kind(s.document(), Kind::ShelfPins);
+    let hit = panel_face::locate(s.document(), s.parameters(), right, [582., 50., 300.]).unwrap();
+    assert!(form.click(s.document(), s.parameters(), hit, hit.at, |_, _| f32::MAX));
+    form.select_kind(s.document(), Kind::ElongatedHole);
+    assert_eq!(form.target_parts(), &[left, right]);
+}
+
+#[test]
+fn stopped_endpoint_pick_stays_with_its_chosen_face_and_blocks_an_old_preview() {
+    let (s, left, right) = carcass();
+    let mut form =
+        MachiningPanel::preset("Groove".into(), Preset::Groove).with_targets(vec![left, right]);
+    form.select_kind(s.document(), Kind::StoppedGroove);
+    let left_hit =
+        panel_face::locate(s.document(), s.parameters(), left, [18., 50., 300.]).unwrap();
+    assert!(form.click(
+        s.document(),
+        s.parameters(),
+        left_hit,
+        left_hit.at,
+        |_, _| f32::MAX
+    ));
+    form.groove_end_pick = Some(0);
+    assert!(form.request(s.document(), true).is_err());
+    let right_hit =
+        panel_face::locate(s.document(), s.parameters(), right, [582., 50., 300.]).unwrap();
+    assert!(!form.click(
+        s.document(),
+        s.parameters(),
+        right_hit,
+        right_hit.at,
+        |_, _| f32::MAX
+    ));
+    assert!(form.request(s.document(), true).is_err());
+    assert!(form.click(
+        s.document(),
+        s.parameters(),
+        left_hit,
+        left_hit.at,
+        |_, _| f32::MAX
+    ));
+    assert!(form.request(s.document(), true).is_ok());
+}
+
+#[test]
 fn system32_tool_targets_both_sides_places_rows_and_reopens() {
     let (mut s, left, right) = carcass();
     // Selecting one side seeds both, so opposite rows stay aligned.

@@ -6,12 +6,7 @@ use crate::{
     error::ToolError,
     host::{Host, with},
 };
-use multicad_core::{
-    constraint_sketch::{Dimension, binding::DimensionInput},
-    document::Document,
-    model::{self, BodyInput, HelicalTubeCutParameters, HelicalTubeCutRequest},
-    parameters::{BoundExpression, Unit},
-};
+use multicad_core::model::{self, BodyInput, HelicalTubeCutParameters, HelicalTubeCutRequest};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -36,21 +31,6 @@ pub(super) struct HelicalTubeCutArgs {
     pub start_angle: Quantity,
 }
 
-fn angle(quantity: &Quantity, document: &Document) -> Result<Dimension, ToolError> {
-    if !matches!(
-        Unit::parse(&quantity.unit),
-        Some(Unit::Degree | Unit::Radian)
-    ) {
-        return Err(ToolError::invalid("Start angle requires deg or rad"));
-    }
-    Ok(match quantity.scalar_input()? {
-        DimensionInput::Literal { value, unit } => Dimension::Literal { value, unit },
-        DimensionInput::Expression { text, unit } => Dimension::Expression {
-            expression: BoundExpression::bind(document, &text, &unit, None)?,
-        },
-    })
-}
-
 pub(super) fn set_helical_tube_cut(
     host: &dyn Host,
     call: &Request,
@@ -70,7 +50,7 @@ pub(super) fn set_helical_tube_cut(
         pitch: args.pitch.dimension(&document, &evaluated)?.0,
         path_height: args.path_height.dimension(&document, &evaluated)?.0,
         start_height: args.start_height.dimension(&document, &evaluated)?.0,
-        start_angle: angle(&args.start_angle, &document)?,
+        start_angle: args.start_angle.angle_dimension(&document, "Start angle")?,
     };
     let owned = call.clone();
     let (prepared, output) = with(host, move |target| {

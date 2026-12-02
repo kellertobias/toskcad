@@ -749,9 +749,11 @@ pub struct ShelfPinRowArg {
 #[serde(rename_all = "snake_case")]
 pub enum MachiningKindArg {
     Groove,
+    StoppedGroove,
     Rabbet,
     Pocket,
     Drill,
+    ElongatedHole,
     ShelfPins,
     Hardware,
 }
@@ -794,15 +796,28 @@ pub struct MachiningArgs {
     /// Grooves: distance from the start edge of the other axis.
     #[serde(default)]
     pub offset: Option<Quantity>,
-    /// Grooves and rabbets: width.
+    /// Grooves, rabbets and elongated holes: width.
     #[serde(default)]
     pub width: Option<Quantity>,
-    /// Blind depth; omit for through holes.
+    /// Stopped groove: setback from the start edge along the cut. Omit for an open start.
+    #[serde(default)]
+    pub start_inset: Option<Quantity>,
+    /// Stopped groove: setback from the end edge along the cut. Omit for an open end.
+    #[serde(default)]
+    pub end_inset: Option<Quantity>,
+    /// Elongated hole: overall length including the rounded ends.
+    #[serde(default)]
+    pub length: Option<Quantity>,
+    /// Elongated hole: angle from +u toward +v, with an explicit angle unit.
+    #[serde(default)]
+    pub direction: Option<Quantity>,
+    /// Blind depth. In round drilling, omit it for through holes.
     #[serde(default)]
     pub depth: Option<Quantity>,
-    /// Pockets: center and size in face coordinates (mm).
+    /// Pockets and elongated holes: center in face coordinates (mm).
     #[serde(default)]
     pub center_mm: Option<[f64; 2]>,
+    /// Pocket size along u and v (mm).
     #[serde(default)]
     pub size_mm: Option<[f64; 2]>,
     /// Drilling: hole centers in face coordinates (mm).
@@ -951,6 +966,17 @@ pub(super) fn set_machining(host: &dyn Host, call: &Request, args: MachiningArgs
             width: need(&args.width, "a width")?,
             depth: need(&args.depth, "a depth")?,
         },
+        MachiningKindArg::StoppedGroove => MachiningKind::StoppedGroove {
+            along: match args.along {
+                Some(GrainAxisArg::V) => PanelAxis::V,
+                _ => PanelAxis::U,
+            },
+            offset: need(&args.offset, "an offset")?,
+            width: need(&args.width, "a width")?,
+            depth: need(&args.depth, "a depth")?,
+            start_inset: opt(&args.start_inset, d, e)?,
+            end_inset: opt(&args.end_inset, d, e)?,
+        },
         MachiningKindArg::Rabbet => MachiningKind::Rabbet {
             edge: edge()?,
             width: need(&args.width, "a width")?,
@@ -971,6 +997,20 @@ pub(super) fn set_machining(host: &dyn Host, call: &Request, args: MachiningArgs
             holes: args.holes_mm.iter().map(|h| h.map(length)).collect(),
             diameter: need(&args.diameter, "a diameter")?,
             depth: opt(&args.depth, d, e)?,
+        },
+        MachiningKindArg::ElongatedHole => MachiningKind::ElongatedHole {
+            center: args
+                .center_mm
+                .ok_or_else(|| ToolError::invalid("An elongated hole needs center_mm"))?
+                .map(length),
+            length: need(&args.length, "a length")?,
+            width: need(&args.width, "a width")?,
+            depth: need(&args.depth, "a depth")?,
+            direction: args
+                .direction
+                .as_ref()
+                .ok_or_else(|| ToolError::invalid("An elongated hole needs a direction"))?
+                .angle_dimension(d, "Elongated hole direction")?,
         },
         MachiningKindArg::ShelfPins => MachiningKind::ShelfPins {
             along: match args.along {

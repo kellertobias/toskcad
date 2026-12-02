@@ -634,7 +634,7 @@ tools! {
         "Create or edit a reusable hardware hole pattern (hole positions, diameters, blind depths or through) with per-material diameter and depth allowances. Editing it rebuilds every placement, evaluated natively before commit.",
         set_hardware_pattern;
     "set_machining" => MachiningArgs, "Create or edit machining", false,
-        "Cut a groove, rabbet, pocket, drilling, System 32 shelf-pin rows or placed hardware pattern into panels. Drill also accepts solid rectangular battens on their top, bottom or edge faces. Enter positions in target face coordinates. Inside picks the face of each panel that faces the carcass interior. System 32 accepts rows, pitch (default 32 mm), start, end limit, optional count, diameter and blind depth. Its results list shelf offsets supported on both sides. Holes must fit the face and clear other holes. Edits keep the targets. Apply builds native geometry.",
+        "Cut a groove, stopped groove, rabbet, pocket, round or elongated hole, System 32 shelf-pin rows or placed hardware pattern into panels. Round drilling also accepts solid rectangular battens. Positions use the target face coordinates. Stopped grooves take a start or end inset, or both. Blind elongated holes take overall length, width, depth and a direction angle from +u toward +v. Inside chooses each panel's carcass-facing side. System 32 accepts rows, pitch (default 32 mm), start, end limit, optional count, diameter and blind depth. Edits keep the targets. Apply builds native geometry.",
         set_machining;
     "delete_machining" => DeleteMachiningArgs, "Delete machining", false,
         "Delete a machining operation and its cuts, restoring the target Parts.",
@@ -885,6 +885,21 @@ impl Quantity {
                 "Give exactly one finite 'value' or one 'expression'",
             )),
         }
+    }
+    fn angle_dimension(
+        &self,
+        document: &multicad_core::document::Document,
+        label: &str,
+    ) -> Result<Dimension, ToolError> {
+        if !matches!(Unit::parse(&self.unit), Some(Unit::Degree | Unit::Radian)) {
+            return Err(ToolError::invalid(format!("{label} requires deg or rad")));
+        }
+        Ok(match self.scalar_input()? {
+            DimensionInput::Literal { value, unit } => Dimension::Literal { value, unit },
+            DimensionInput::Expression { text, unit } => Dimension::Expression {
+                expression: BoundExpression::bind(document, &text, &unit, None)?,
+            },
+        })
     }
     /// The source dimension and its current value in millimeters.
     fn dimension(

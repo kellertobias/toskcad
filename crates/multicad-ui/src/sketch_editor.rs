@@ -1789,10 +1789,10 @@ impl SketchEditor {
         let document = session.document();
         let (panels, refused) =
             crate::modeling::selected_panels(document, self.tree_selection.iter().copied());
-        let targets = crate::modeling::with_opposite_sides(document, panels);
+        let targets = crate::modeling::with_opposite_sides(document, panels.clone());
         self.finish()?;
         self.model
-            .begin_shelf_pins(session, resources, targets.clone(), channel)?;
+            .begin_shelf_pins(session, resources, panels, channel)?;
         self.message = crate::modeling::seeded_message(
             "System 32 shelf pins",
             document,

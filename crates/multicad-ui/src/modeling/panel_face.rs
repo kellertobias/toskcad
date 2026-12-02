@@ -6,7 +6,7 @@
 use super::TerminationViewport;
 use crate::{
     egui,
-    viewport::{PickFilter, PickOptions},
+    viewport::{Hit, PickFilter, PickOptions},
 };
 use multicad_core::{
     document::{Document, EntityData, EntityId},
@@ -209,6 +209,15 @@ pub(super) fn locate(
 }
 
 pub(super) fn locate_in_box(part: EntityId, point: [f64; 3], b: &PanelBox) -> Option<FaceHit> {
+    locate_in_box_matching(part, point, b, |_| true)
+}
+
+pub(super) fn locate_in_box_matching(
+    part: EntityId,
+    point: [f64; 3],
+    b: &PanelBox,
+    accepts: impl Fn(&MachiningFaceFrame) -> bool,
+) -> Option<FaceHit> {
     FACES
         .iter()
         .filter_map(|&face| {
@@ -216,7 +225,7 @@ pub(super) fn locate_in_box(part: EntityId, point: [f64; 3], b: &PanelBox) -> Op
             let (at, depth) = frame.local(point);
             let inside = (-ON_FACE_MM..=frame.size[0] + ON_FACE_MM).contains(&at[0])
                 && (-ON_FACE_MM..=frame.size[1] + ON_FACE_MM).contains(&at[1]);
-            (inside && depth.abs() <= ON_FACE_MM).then_some((
+            (inside && depth.abs() <= ON_FACE_MM && accepts(&frame)).then_some((
                 depth.abs(),
                 FaceHit {
                     part,
@@ -269,12 +278,21 @@ pub(super) fn hover_with(
     view: &TerminationViewport<'_>,
     locate: impl FnOnce(EntityId, [f64; 3]) -> Option<FaceHit>,
 ) -> Option<FaceHit> {
+    let hit = current_surface_hit(document, revision, view)?;
+    locate(hit.instance, hit.point_mm)
+}
+
+pub(super) fn current_surface_hit(
+    document: &Document,
+    revision: u64,
+    view: &TerminationViewport<'_>,
+) -> Option<Hit> {
     let scene = view.scene?;
     if scene.stamp().document != document.id() || scene.stamp().revision != revision {
         return None;
     }
     let pointer = view.pointer.filter(|p| view.rect.contains(*p))?;
-    let hit = scene.pick_screen_with(
+    scene.pick_screen_with(
         view.camera,
         view.rect,
         pointer,
@@ -283,8 +301,7 @@ pub(super) fn hover_with(
             include_hidden: false,
             section: view.section,
         },
-    )?;
-    locate(hit.instance, hit.point_mm)
+    )
 }
 
 /// The Part under the pointer, panel or not, if the scene is current. Tools

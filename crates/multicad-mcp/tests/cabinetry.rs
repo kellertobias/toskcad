@@ -351,6 +351,88 @@ fn mcp_joins_a_corner_changes_the_joint_and_deletes_it() {
 }
 
 #[test]
+fn mcp_builds_stopped_machining_and_binds_an_elongated_hole_angle() {
+    let host = Headless::new(
+        Workspace::new(Document::new("Face machining").unwrap()).unwrap(),
+        None,
+        false,
+    );
+    let run = |name, arguments| dispatch(&host, &call(), name, arguments);
+    let stock = run(
+        "create_panel_stock",
+        json!({
+            "expected_revision": 0, "name": "Ply 18", "material_name": "Birch",
+            "thickness_mm": 18, "sheet_length_mm": 2500, "sheet_width_mm": 1250,
+        }),
+    )
+    .unwrap()["stock"]
+        .clone();
+    let part = run(
+        "create_panel",
+        json!({
+            "expected_revision": 1, "name": "Panel", "stock": stock, "plane": "xy",
+            "origin_mm": [0, 0, 0], "length": mm(600.), "width": mm(400.),
+        }),
+    )
+    .unwrap()["part"]
+        .clone();
+    run(
+        "set_parameter",
+        json!({ "expected_revision": 2, "name": "bearing", "expression": "35", "unit": "deg" }),
+    )
+    .unwrap();
+    let groove = run("set_machining", json!({
+        "expected_revision": 3, "name": "Stopped groove", "kind": "stopped_groove", "face": "top",
+        "targets": [part], "offset": mm(20.), "width": mm(6.), "depth": mm(5.),
+        "start_inset": mm(30.), "end_inset": mm(505.),
+    })).unwrap();
+    assert_eq!(groove["cuts"].as_array().unwrap().len(), 1);
+    let pins = run(
+        "set_machining",
+        json!({
+            "expected_revision": 4, "name": "Shelf pins", "kind": "shelf_pins", "face": "top",
+            "targets": [part], "along": "v", "rows": [{"from": "start", "offset": mm(300.)}],
+            "start": mm(100.), "end": mm(100.), "count": 2, "diameter": mm(5.), "depth": mm(10.),
+        }),
+    )
+    .unwrap();
+    assert_eq!(pins["cuts"].as_array().unwrap().len(), 1);
+
+    let mut hole = json!({
+        "expected_revision": 5, "name": "Angled mortise", "kind": "elongated_hole", "face": "top",
+        "targets": [part], "center_mm": [200, 90], "length": mm(28.), "width": mm(8.),
+        "depth": mm(5.), "direction": mm(35.),
+    });
+    let before = host.document();
+    assert!(
+        run("set_machining", hole.clone())
+            .unwrap_err()
+            .message
+            .contains("requires deg or rad")
+    );
+    assert_eq!(host.document(), before);
+    hole["direction"] = json!({ "expression": "=$bearing", "unit": "rad" });
+    let applied = run("set_machining", hole).unwrap();
+    assert_eq!(applied["cuts"].as_array().unwrap().len(), 1);
+    let operation = serde_json::from_value(applied["operation"].clone()).unwrap();
+    let document = host.document();
+    let stored = multicad_core::model::read_machining(&document, operation).unwrap();
+    let multicad_core::model::MachiningKind::ElongatedHole { direction, .. } = stored.kind else {
+        panic!("expected a persisted elongated hole");
+    };
+    let evaluated = multicad_core::parameters::evaluate(&document).unwrap();
+    assert!(direction.expression().is_some());
+    assert!(
+        (direction
+            .value_in(multicad_core::parameters::Unit::Degree, Some(&evaluated))
+            .unwrap()
+            - 35.)
+            .abs()
+            < 1e-9
+    );
+}
+
+#[test]
 fn mcp_machines_panels_with_grooves_holes_and_hardware() {
     let host = Headless::new(
         Workspace::new(Document::new("Machining").unwrap()).unwrap(),

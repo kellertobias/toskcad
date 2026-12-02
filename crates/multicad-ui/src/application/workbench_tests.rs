@@ -162,7 +162,7 @@ fn wood_and_hardware_presets_route_and_cancel_without_replacing_pending_inputs()
     }
 }
 #[test]
-fn wood_machining_highlight_follows_painted_kind_changes_and_cancel() {
+fn wood_machining_inspectors_show_only_variants_of_the_active_family() {
     use crate::wood_navigation::Preset;
     fn frame(
         app: &mut Application,
@@ -187,65 +187,52 @@ fn wood_machining_highlight_follows_painted_kind_changes_and_cancel() {
     let mut app = app();
     app.mode = Mode::Model;
     let before = app.current().session.document().clone();
-    app.invoke(Command::WoodPreset(Preset::Drill), &[], Channel::Ui)
-        .unwrap();
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     crate::theme::configure(&ctx);
-    frame(&mut app, &ctx, vec![]).drop_without_applying_deltas();
-    assert!(app.tool_active(Command::WoodPreset(Preset::Drill)));
-    for (label, expected) in [
-        ("Pocket", Some(Preset::Pocket)),
-        ("Groove", None),
-        ("Drill", Some(Preset::Drill)),
+    let known = [
+        "Round hole",
+        "System 32",
+        "Elongated hole",
+        "Groove",
+        "Stopped groove",
+        "Rabbet",
+        "Pocket",
+    ];
+    for (preset, variants) in [
+        (
+            Preset::Drill,
+            &["Round hole", "System 32", "Elongated hole"][..],
+        ),
+        (Preset::Groove, &["Groove", "Stopped groove", "Rabbet"][..]),
+        (Preset::Pocket, &[][..]),
     ] {
-        let output = frame(&mut app, &ctx, vec![]);
-        let rect = output
-            .platform_output
-            .accesskit_update
-            .as_ref()
-            .unwrap()
-            .nodes
+        let command = Command::WoodPreset(preset);
+        app.invoke(command, &[], Channel::Ui).unwrap();
+        frame(&mut app, &ctx, vec![]).drop_without_applying_deltas();
+        let out = frame(&mut app, &ctx, vec![]);
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        let radios: Vec<_> = nodes
             .iter()
-            .find_map(|(_, node)| {
-                (node.label() == Some(label) && node.role() == egui::accesskit::Role::RadioButton)
-                    .then(|| node.bounds())
-                    .flatten()
+            .filter_map(|(_, node)| {
+                let label = node.label()?;
+                (node.role() == egui::accesskit::Role::RadioButton && known.contains(&label))
+                    .then_some(label)
             })
-            .unwrap_or_else(|| panic!("Painted machining radio {label}"));
-        let pos = egui::pos2(
-            (rect.x0 + rect.x1) as f32 / 2.,
-            (rect.y0 + rect.y1) as f32 / 2.,
+            .map(str::to_owned)
+            .collect();
+        out.drop_without_applying_deltas();
+        assert_eq!(radios.len(), variants.len(), "{preset:?}: {radios:?}");
+        assert!(
+            variants
+                .iter()
+                .all(|variant| radios.iter().any(|found| found == variant))
         );
-        for pressed in [true, false] {
-            frame(
-                &mut app,
-                &ctx,
-                vec![
-                    egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                ],
-            )
-            .drop_without_applying_deltas();
-        }
-        for preset in [Preset::Drill, Preset::Pocket] {
-            assert_eq!(
-                app.tool_active(Command::WoodPreset(preset)),
-                expected == Some(preset),
-                "{label} -> {preset:?}"
-            );
-        }
+        assert!(app.tool_active(command));
+        app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+        assert!(!app.tool_active(command));
         assert_eq!(app.current().session.document(), &before);
     }
-    app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
-    assert!(!app.tool_active(Command::WoodPreset(Preset::Drill)));
-    assert!(!app.tool_active(Command::WoodPreset(Preset::Pocket)));
-    assert_eq!(app.current().session.document(), &before);
 }
 #[test]
 fn drawing_annotate_and_drafting_tools_keep_their_workbench() {

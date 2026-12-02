@@ -10,15 +10,19 @@ use crate::{
         TerminationViewport,
         panel_face::{self, FaceHit},
     },
+    viewport::{PickFilter, PickOptions},
 };
 use multicad_core::{
     document::{Document, EntityId},
     model::{self, MachiningFace, PanelAxis, PanelEdgeName, RowEdge},
     parameters::{EvaluatedParameters, Unit},
+    references::AnalyticGeometry,
 };
+use std::collections::BTreeMap;
 
 /// Screen distance within which a click selects an existing hole.
 const SELECT_PX: f32 = 8.;
+const BOUNDARY_MM: f64 = 1e-4;
 
 impl MachiningPanel {
     pub fn picking(&self) -> bool {
@@ -60,10 +64,18 @@ impl MachiningPanel {
             self.hover = None;
             return false;
         }
-        self.hover = panel_face::hover_with(document, revision, &view, |part, point| {
-            let target = self.target_box(document, &parameters, part)?;
-            panel_face::locate_in_box(part, point, &target)
-        });
+        if self.kind == Kind::Rabbet
+            && let Some(edge) = self.rabbet_edge(document, revision, &parameters, &view)
+            && view.clicked
+        {
+            self.edge = edge;
+            self.rabbet_edge_ready = true;
+            self.pick_note = None;
+            self.error = None;
+            self.stamp.changed();
+            return true;
+        }
+        self.hover = self.native_face(document, revision, &parameters, &view);
         let Some(hit) = self.hover else {
             if self.kind == Kind::Drill
                 && view.clicked
@@ -74,6 +86,8 @@ impl MachiningPanel {
                     Ok(_) => "Choose a flat side or square end of the batten".into(),
                     Err(error) => error.to_string(),
                 });
+            } else if view.clicked {
+                self.pick_note = Some("Choose a planar workpiece face in the viewport".into());
             }
             return false;
         };
@@ -123,6 +137,107 @@ impl MachiningPanel {
             self.error = None;
         }
         changed
+    }
+
+    fn native_face(
+        &self,
+        document: &Document,
+        revision: u64,
+        parameters: &EvaluatedParameters,
+        view: &TerminationViewport<'_>,
+    ) -> Option<FaceHit> {
+        let hit = panel_face::current_surface_hit(document, revision, view)?;
+        hit.intent.as_ref()?;
+        let AnalyticGeometry::Plane { frame: plane } = view.scene?.analytic_hit(&hit)? else {
+            return None;
+        };
+        let target = self.target_box(document, parameters, hit.instance)?;
+        panel_face::locate_in_box_matching(hit.instance, hit.point_mm, &target, |frame| {
+            let (_, distance) = frame.local(plane.origin_mm);
+            let dot = |axis: [f64; 3]| {
+                frame
+                    .inward
+                    .into_iter()
+                    .zip(axis)
+                    .map(|(a, b)| a * b)
+                    .sum::<f64>()
+            };
+            distance.abs() <= BOUNDARY_MM
+                && dot(plane.u).abs() <= 1e-6
+                && dot(plane.v).abs() <= 1e-6
+        })
+    }
+
+    fn rabbet_edge(
+        &self,
+        document: &Document,
+        revision: u64,
+        parameters: &EvaluatedParameters,
+        view: &TerminationViewport<'_>,
+    ) -> Option<PanelEdgeName> {
+        let (part, face) = self.rabbet_face?;
+        if !self.targets.contains(&part) {
+            return None;
+        }
+        let scene = view.scene?;
+        if scene.stamp().document != document.id() || scene.stamp().revision != revision {
+            return None;
+        }
+        let frame = panel_face::frame(document, parameters, part, face)?;
+        let topology = scene.topology_snapshot(part)?;
+        let edges = topology
+            .elements
+            .iter()
+            .filter_map(|element| {
+                let AnalyticGeometry::Line { a_mm, b_mm } = element.geometry? else {
+                    return None;
+                };
+                let (a, a_depth) = frame.local(a_mm);
+                let (b, b_depth) = frame.local(b_mm);
+                if a_depth.abs() > BOUNDARY_MM || b_depth.abs() > BOUNDARY_MM {
+                    return None;
+                }
+                let on_boundary = |i: usize, value: f64| {
+                    (a[i] - value).abs() <= BOUNDARY_MM
+                        && (b[i] - value).abs() <= BOUNDARY_MM
+                        && [a[1 - i], b[1 - i]]
+                            .into_iter()
+                            .all(|v| (-BOUNDARY_MM..=frame.size[1 - i] + BOUNDARY_MM).contains(&v))
+                        && (a[1 - i] - b[1 - i]).abs() > BOUNDARY_MM
+                };
+                [
+                    (0, 0., PanelEdgeName::UStart),
+                    (0, frame.size[0], PanelEdgeName::UEnd),
+                    (1, 0., PanelEdgeName::VStart),
+                    (1, frame.size[1], PanelEdgeName::VEnd),
+                ]
+                .into_iter()
+                .find(|&(axis, value, _)| on_boundary(axis, value))
+                .map(|(_, _, edge)| (element.key, (edge, a, b)))
+            })
+            .collect::<BTreeMap<_, _>>();
+        let pointer = view.pointer.filter(|p| view.rect.contains(*p))?;
+        let hit = scene.pick_screen_matching(
+            view.camera,
+            view.rect,
+            pointer,
+            PickOptions {
+                filter: PickFilter::Edges,
+                include_hidden: false,
+                section: view.section,
+            },
+            |id, key| id == part && edges.contains_key(&key),
+        )?;
+        hit.intent.as_ref()?;
+        let &(edge, a, b) = edges.get(&hit.key)?;
+        view.painter.line_segment(
+            [
+                panel_face::on_screen(view, &frame, a),
+                panel_face::on_screen(view, &frame, b),
+            ],
+            egui::Stroke::new(3., panel_face::HOVER),
+        );
+        Some(edge)
     }
     /// Face points snap to whole millimeters and the face edges and center
     /// lines.
@@ -321,6 +436,34 @@ impl MachiningPanel {
         distance: impl Fn(&model::MachiningFaceFrame, [f64; 2]) -> f32,
     ) -> bool {
         self.pick_note = None;
+        let drilling = matches!(self.kind, Kind::Drill | Kind::Hardware);
+        if matches!(hit.face, MachiningFace::Edge { .. }) && !drilling {
+            self.pick_note = Some(crate::localization::localized_format!(
+                "{} are cut into a top, bottom or inside face; click the face of {name}",
+                "{} werden in die Ober-, Unter- oder Innenseite geschnitten. Eine Fläche von {name} anklicken.",
+                crate::localization::text(self.kind_noun()),
+                name = document
+                    .get(hit.part)
+                    .map_or("", |entity| entity.name.as_str()),
+            ));
+            return false;
+        }
+        if let Some(end) = self.groove_end_pick {
+            if self.groove_face != Some((hit.part, hit.face)) {
+                self.pick_note = Some("Pick the stopped end on the selected face".into());
+                return false;
+            }
+            let axis = usize::from(self.along == PanelAxis::V);
+            let along = (hit.at[axis] * 10.).round() / 10.;
+            let span = hit.frame.size[axis];
+            if along <= BOUNDARY_MM || along >= span - BOUNDARY_MM {
+                self.pick_note = Some("Pick a stopped end inside the face".into());
+                return false;
+            }
+            self.groove_insets[end] = field(if end == 0 { along } else { span - along });
+            self.groove_end_pick = None;
+            return true;
+        }
         let name = document.get(hit.part).map_or_else(
             || crate::localization::text("This Part").into(),
             |e| e.name.clone(),
@@ -334,28 +477,34 @@ impl MachiningPanel {
                 return false;
             }
             self.targets.push(hit.part);
+            if self.kind == Kind::ShelfPins && self.side == Side::Inside {
+                self.add_pin_partners(document);
+            }
         }
+        self.pin_inferred_targets.retain(|part| *part != hit.part);
         self.clear_initial_batten_hole(document);
         if self.side == Side::Inside && self.has_batten_target(document) {
             self.side = Side::Top;
         }
-        let drilling = matches!(self.kind, Kind::Drill | Kind::Hardware);
+        let shelf_pin_inside = self.kind == Kind::ShelfPins
+            && (self.targets.len() > 1
+                || model::panel_feature(document, hit.part)
+                    .and_then(|feature| model::read_panel(document, feature).ok())
+                    .is_some_and(|panel| {
+                        matches!(
+                            panel.source,
+                            model::PanelSource::Carcass { .. } | model::PanelSource::WoodBox { .. }
+                        )
+                    }));
+        let keep_inside = self.side == Side::Inside && (self.family.is_none() || shelf_pin_inside);
         match (self.side, hit.face) {
-            (_, MachiningFace::Edge { edge }) if drilling => {
+            (_, MachiningFace::Edge { edge }) => {
                 self.side = Side::Edge;
                 self.edge = edge;
             }
-            (_, MachiningFace::Edge { .. }) => {
-                self.pick_note = Some(crate::localization::localized_format!(
-                    "{} are cut into a top, bottom or inside face; click the face of {name}",
-                    "{} werden in die Ober-, Unter- oder Innenseite geschnitten. Eine Fläche von {name} anklicken.",
-                    crate::localization::text(self.kind_noun())
-                ));
-                return true;
-            }
             // Inside keeps choosing each panel's inner face; top and bottom
             // share the panel (u, v) coordinates, so the point is the same.
-            (Side::Inside, _) => {}
+            (Side::Inside, _) if keep_inside => {}
             (_, face) => {
                 self.side = if face == MachiningFace::Bottom {
                     Side::Bottom
@@ -367,6 +516,10 @@ impl MachiningPanel {
         let size = hit.frame.size;
         match self.kind {
             Kind::Drill => {
+                if self.family == Some(crate::wood_navigation::Preset::Drill) && self.initial_hole {
+                    self.set_holes(&[at]);
+                    return true;
+                }
                 let mut holes = self.hole_points();
                 let near = holes
                     .iter()
@@ -381,9 +534,10 @@ impl MachiningPanel {
                 }
                 self.set_holes(&holes);
             }
-            Kind::Pocket => self.center = [field(at[0]), field(at[1])],
+            Kind::Pocket | Kind::ElongatedHole => self.center = [field(at[0]), field(at[1])],
             Kind::Hardware => self.at = [field(at[0]), field(at[1])],
-            Kind::Groove => {
+            Kind::Groove | Kind::StoppedGroove => {
+                self.groove_face = Some((hit.part, hit.face));
                 let width = self
                     .width
                     .resolve(document)
@@ -398,14 +552,8 @@ impl MachiningPanel {
                 self.offset = field((across - width / 2.).max(0.));
             }
             Kind::Rabbet => {
-                let d = [at[0], size[0] - at[0], at[1], size[1] - at[1]];
-                let i = (0..4).min_by(|a, b| d[*a].total_cmp(&d[*b])).unwrap_or(0);
-                self.edge = [
-                    PanelEdgeName::UStart,
-                    PanelEdgeName::UEnd,
-                    PanelEdgeName::VStart,
-                    PanelEdgeName::VEnd,
-                ][i];
+                self.rabbet_face = Some((hit.part, hit.face));
+                self.rabbet_edge_ready = false;
             }
             Kind::ShelfPins => {
                 let (c, across) = match self.pin_along {
@@ -424,11 +572,11 @@ impl MachiningPanel {
     }
     fn kind_noun(&self) -> &'static str {
         match self.kind {
-            Kind::Groove => "Grooves",
+            Kind::Groove | Kind::StoppedGroove => "Grooves",
             Kind::Rabbet => "Rabbets",
             Kind::Pocket => "Pockets",
             Kind::ShelfPins => "Shelf-pin rows",
-            Kind::Drill | Kind::Hardware => "Holes",
+            Kind::Drill | Kind::ElongatedHole | Kind::Hardware => "Holes",
         }
     }
     /// The literal hole centers of the hole list; unreadable lines are kept
@@ -553,12 +701,12 @@ impl MachiningPanel {
                 .add(egui::DragValue::new(count).range(1..=model::MAX_HOLES as u32))
                 .changed();
         }
-        changed |= self.diameter.show(
+        changed |= self.pin_diameter.show(
             ui,
             crate::localization::text("Diameter"),
             crate::localization::text("Hole diameter"),
         );
-        changed |= self.depth.show(
+        changed |= self.pin_depth.show(
             ui,
             crate::localization::text("Depth"),
             crate::localization::text("Blind hole depth"),

@@ -15,6 +15,7 @@ use multicad_core::{
 };
 use multicad_kernel::{GeometryPolicy, Solid};
 use multicad_model::{Compiler, GeometryBackend, Model};
+use multicad_precision::PortableMath as _;
 use std::f64::consts::PI;
 
 fn actor() -> Actor {
@@ -148,6 +149,122 @@ fn machine(s: &mut Session, name: &str, def: MachiningDefinition) -> MachiningPr
     let out = p.clone();
     checked(s, p.model.prepared);
     out
+}
+
+#[test]
+fn stopped_groove_and_angled_elongated_hole_keep_their_native_floors_and_save() {
+    let mut f = fixture();
+    let groove = |end_inset, part| MachiningDefinition {
+        generated_by: None,
+        suppressed: false,
+        face: MachiningFace::Top,
+        targets: vec![part],
+        kind: MachiningKind::StoppedGroove {
+            along: PanelAxis::U,
+            offset: length(20.),
+            width: length(6.),
+            depth: length(5.),
+            start_inset: Some(length(30.)),
+            end_inset,
+        },
+    };
+    let bounded = groove(Some(length(505.)), f.side.body);
+    let one_open = groove(None, f.other.body);
+    let machined =
+        resolve_machining(f.s.document(), f.s.parameters(), &bounded, f.side.body).unwrap();
+    assert_eq!(machined.recesses[0].size_mm, [65., 6.]);
+    assert_eq!(machined.recesses[0].outline[0], [30., 20.]);
+    assert_eq!(machined.recesses[0].outline[2], [95., 26.]);
+    assert!(
+        resolve_machining(
+            f.s.document(),
+            f.s.parameters(),
+            &groove(Some(length(580.)), f.side.body),
+            f.side.body
+        )
+        .is_err()
+    );
+    machine(&mut f.s, "Both stopped", bounded);
+    machine(&mut f.s, "Open end", one_open);
+    let native = compile(&f.s);
+    near(volume(&native, f.side.body), PANEL - 65. * 6. * 5.);
+    near(volume(&native, f.other.body), PANEL - 570. * 6. * 5.);
+    let head = native.snapshot().bodies[&f.side.body];
+    let faces = native.solid(head).unwrap().faces().unwrap();
+    for (x, sign) in [(30., 1.), (95., -1.)] {
+        let wall = faces
+            .iter()
+            .find(|face| {
+                face.plane.is_some_and(|(point, normal)| {
+                    (point[0] - x).abs() < 1e-6 && sign * normal[0] > 0.99
+                })
+            })
+            .expect("native end wall leaves material outside the cut");
+        near(wall.area_mm2, 6. * 5.);
+    }
+
+    let elongated = MachiningDefinition {
+        generated_by: None,
+        suppressed: false,
+        face: MachiningFace::Top,
+        targets: vec![f.side.body],
+        kind: MachiningKind::ElongatedHole {
+            center: [length(200.), length(90.)],
+            length: length(28.),
+            width: length(8.),
+            depth: length(5.),
+            direction: angle(35.),
+        },
+    };
+    let resolved =
+        resolve_machining(f.s.document(), f.s.parameters(), &elongated, f.side.body).unwrap();
+    let (a, b, r) = resolved.prisms[0].slot.expect("analytic rounded slot");
+    // On the top face, the inward tool uses V then U for a right-handed frame.
+    let (sin, cos) = 35_f64.to_radians().portable_sin_cos();
+    near(b[0] - a[0], 20. * sin);
+    near(b[1] - a[1], 20. * cos);
+    near(r, 4.);
+    machine(&mut f.s, "Angled elongated hole", elongated);
+
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(f.s.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let opened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert!(opened.capabilities().contains(STOPPED_GROOVE_CAPABILITY));
+    assert!(opened.capabilities().contains(ELONGATED_HOLE_CAPABILITY));
+    assert_eq!(&opened.document, f.s.document());
+    for required in [STOPPED_GROOVE_CAPABILITY, ELONGATED_HOLE_CAPABILITY] {
+        let mut supported = project_file::supported_capabilities();
+        supported.remove(required);
+        let refused = project_file::read(&mut bytes.as_slice(), Default::default(), &supported)
+            .expect_err("older builds must refuse the unknown operation");
+        assert!(refused.to_string().contains(required));
+    }
+    let rebuilt = Compiler::default()
+        .compile_with_backend(&opened.document, 0, GeometryBackend::Rust, None)
+        .unwrap();
+    let slot_area = 8. * 20. + PI * 4_f64.powi(2);
+    near(
+        volume(&rebuilt, f.side.body),
+        PANEL - (65. * 6. + slot_area) * 5.,
+    );
+    let head = rebuilt.snapshot().bodies[&f.side.body];
+    let faces = rebuilt.solid(head).unwrap().faces().unwrap();
+    assert!(faces.iter().any(|face| {
+        face.plane
+            .is_some_and(|(point, normal)| (point[2] - 13.).abs() < 1e-6 && normal[2] > 0.99)
+            && (face.area_mm2 - slot_area).abs() < 1e-3
+    }));
 }
 
 #[test]

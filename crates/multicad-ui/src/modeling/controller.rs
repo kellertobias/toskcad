@@ -1237,7 +1237,7 @@ impl ModelToolController {
                     names.numbered("Batten", ""),
                 )))
             }
-            Preset::Drill | Preset::Pocket => ModelForm::Machining(Box::new(
+            Preset::Drill | Preset::Groove | Preset::Pocket => ModelForm::Machining(Box::new(
                 super::machining::MachiningPanel::preset(
                     names.numbered(preset.label(), ""),
                     preset,
@@ -1276,13 +1276,13 @@ impl ModelToolController {
         channel: Channel,
     ) -> Result<(), String> {
         let name = GeneratedNames::new(session.document()).numbered("Shelf pins", "");
+        let mut panel = super::machining::MachiningPanel::system32(name).with_targets(targets);
+        panel.add_pin_partners(session.document());
         self.begin_form(
             session,
             resources,
             channel,
-            ModelForm::Machining(Box::new(
-                super::machining::MachiningPanel::system32(name).with_targets(targets),
-            )),
+            ModelForm::Machining(Box::new(panel)),
         )
     }
     /// Panel joint, with its first pair seeded from up to two panels.

@@ -89,6 +89,12 @@ impl Harness {
     /// Click into the text field drawn right under `label`, replace its text
     /// and press Enter in the same frame, as typing then Enter does.
     pub(super) fn type_into_field_and_enter(&mut self, label: &str, text: &str) {
+        self.replace_field(label, text, true);
+    }
+    pub(super) fn type_into_field(&mut self, label: &str, text: &str) {
+        self.replace_field(label, text, false);
+    }
+    fn replace_field(&mut self, label: &str, text: &str, enter: bool) {
         let out = self.render(vec![]);
         let caption = out
             .shapes
@@ -153,17 +159,20 @@ impl Harness {
             repeat: false,
             modifiers: egui::Modifiers::COMMAND,
         }]);
-        self.frame(vec![
-            egui::Event::Text(text.into()),
-            key(egui::Key::Enter, egui::Modifiers::NONE),
-        ]);
-        self.frame(vec![egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed: false,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }]);
+        let mut events = vec![egui::Event::Text(text.into())];
+        if enter {
+            events.push(key(egui::Key::Enter, egui::Modifiers::NONE));
+        }
+        self.frame(events);
+        if enter {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
     }
     /// Click the control whose accessible label or painted text is `label`.
     pub(super) fn click_label(&mut self, label: &str) {

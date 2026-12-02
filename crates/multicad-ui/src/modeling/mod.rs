@@ -463,7 +463,7 @@ impl ModelingTool {
             Self::Cabinet => &["carcass", "shelf", "add cabinet", "cabinet generator"],
             Self::Panel => &["board", "edge-banding"],
             Self::Joint => &["finger-joint", "box-joint", "miter-joint", "butt-joint"],
-            Self::Machining => &["groove", "dado", "rabbet", "hardware-holes"],
+            Self::Machining => &["hardware-holes"],
             Self::ShelfPins => &["shelf-pins", "shelf-pin-holes", "system-32", "line-boring"],
             Self::LooseTenon => &["loose-tenon", "domino-joint", "floating-tenon", "mortise"],
             Self::FdmAid => &["tab", "breakaway-tab", "fdm-tab", "fdm"],

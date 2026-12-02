@@ -10,14 +10,16 @@ use crate::{
 pub enum Preset {
     Batten,
     Drill,
+    Groove,
     Pocket,
     Hardware,
     Screw,
 }
 impl Preset {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Batten,
         Self::Drill,
+        Self::Groove,
         Self::Pocket,
         Self::Hardware,
         Self::Screw,
@@ -26,6 +28,7 @@ impl Preset {
         match self {
             Self::Batten => "batten",
             Self::Drill => "drill",
+            Self::Groove => "groove",
             Self::Pocket => "pocket",
             Self::Hardware => "wood-hardware",
             Self::Screw => "wood-screw-pilot",
@@ -35,6 +38,7 @@ impl Preset {
         match self {
             Self::Batten => "Batten",
             Self::Drill => "Drill",
+            Self::Groove => "Groove",
             Self::Pocket => "Pocket",
             Self::Hardware => "Create screw",
             Self::Screw => "Screw pilot",
@@ -43,7 +47,7 @@ impl Preset {
     pub fn tool(self) -> ModelingTool {
         match self {
             Self::Batten => ModelingTool::Member,
-            Self::Drill | Self::Pocket => ModelingTool::Machining,
+            Self::Drill | Self::Groove | Self::Pocket => ModelingTool::Machining,
             Self::Hardware => ModelingTool::MechanicalPart,
             Self::Screw => ModelingTool::ScrewConnection,
         }
@@ -60,6 +64,7 @@ pub fn tools() -> Vec<Tool> {
             aliases: match preset {
                 Preset::Batten => &["timber", "latte", "wood-batten"],
                 Preset::Drill => &["drilling", "panel-drill"],
+                Preset::Groove => &["dado", "rabbet"],
                 Preset::Pocket => &["panel-pocket"],
                 Preset::Hardware => &["screw-hardware", "configure screw / hardware"],
                 Preset::Screw => &["wood-screw", "pilot-hole", "wood screw with pilot hole"],
@@ -89,6 +94,7 @@ pub fn tab_tools() -> Vec<&'static str> {
         "batten",
         "wood-screw-pilot",
         "drill",
+        "groove",
         "pocket",
         "wood-joint",
         "system32",
@@ -111,6 +117,7 @@ pub fn groups() -> Vec<Group> {
             label: "Modify",
             entries: vec![
                 Entry::Tool("drill"),
+                Entry::Tool("groove"),
                 Entry::Tool("wood-screw-pilot"),
                 Entry::Tool("pocket"),
                 Entry::Tool("wood-joint"),
@@ -121,7 +128,7 @@ pub fn groups() -> Vec<Group> {
             entries: vec![Entry::Menu {
                 label: "Assistance",
                 icon: Icon::Assistance,
-                tools: vec!["system32", "wood-cabinet", "wood-box"],
+                tools: vec!["wood-cabinet", "wood-box"],
                 unavailable: None,
                 split: false,
             }],
@@ -160,6 +167,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert!(!ids.contains(&"domino"));
+        assert!(!ids.contains(&"system32"));
         for id in ids {
             assert!(registry.tool(id).is_some(), "{id}");
         }
@@ -196,7 +204,7 @@ mod tests {
         }
         assert_eq!(
             registry.resolve("groove").unwrap().action,
-            Command::Modeling(ModelingTool::Machining)
+            Command::WoodPreset(Preset::Groove)
         );
         assert_eq!(
             registry.resolve("domino").unwrap().action,

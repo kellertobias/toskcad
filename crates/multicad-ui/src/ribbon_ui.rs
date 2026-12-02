@@ -1914,6 +1914,8 @@ mod tests {
         for width in [1024., 1360.] {
             for (title, label, id) in [
                 ("Wood", "Drill", "drill"),
+                ("Wood", "Groove", "groove"),
+                ("Wood", "Pocket", "pocket"),
                 ("Wood", "Screw pilot", "wood-screw-pilot"),
                 ("Mechanical", "Create hardware", "mechanical-part"),
                 ("Mechanical", "Create screw", "wood-hardware"),
@@ -1930,7 +1932,7 @@ mod tests {
         }
     }
     #[test]
-    fn wood_assistance_opens_without_dispatch_and_routes_all_three_choices() {
+    fn wood_assistance_opens_without_dispatch_and_routes_cabinet_and_box() {
         let registry = Registry::default();
         let tab = registry
             .workspace(Mode::Model)
@@ -1938,11 +1940,7 @@ mod tests {
             .iter()
             .find(|tab| tab.title == "Wood")
             .unwrap();
-        let choices = [
-            ("System 32 shelf pins", "system32"),
-            ("Cabinet", "wood-cabinet"),
-            ("Box", "wood-box"),
-        ];
+        let choices = [("Cabinet", "wood-cabinet"), ("Box", "wood-box")];
         for (label, id) in choices {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
@@ -1977,9 +1975,16 @@ mod tests {
 
             let (open, _) = draw(vec![]);
             let tree = open.platform_output.accesskit_update.as_ref().unwrap();
-            assert!(tree.nodes.iter().any(|(id, node)| {
-                *id == tree.focus && node.label() == Some("System 32 shelf pins")
-            }));
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|(id, node)| { *id == tree.focus && node.label() == Some("Cabinet") })
+            );
+            assert!(
+                !labels(&open)
+                    .iter()
+                    .any(|label| label == "System 32 shelf pins")
+            );
             let option = text(&open, label);
             open.drop_without_applying_deltas();
             let tool = registry.tool(id).unwrap();

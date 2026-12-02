@@ -184,6 +184,7 @@ Alt F4 again	Erneut Alt+F4 drücken
 An affected source body is missing from the native edit candidate	In der nativen Bearbeitungsvorschau fehlt ein betroffener Quellkörper.
 An applied receiving Part is fixed; create another transfer to change its definition	Nach dem Übernehmen ist das aufnehmende Bauteil festgelegt. Erstellen Sie eine weitere Übertragung, um seine Definition zu ändern.
 An arc needs a center, start and end point	Ein Bogen braucht einen Mittelpunkt, einen Startpunkt und einen Endpunkt
+An elongated hole needs positive width and a length greater than its width	Ein Langloch braucht eine positive Breite und muss länger als breit sein
 An existing aid keeps its saved type; create a separate aid to use another type	Eine vorhandene Druckhilfe behält ihren gespeicherten Typ. Für einen anderen Typ eine eigene Druckhilfe erstellen.
 An exposed symbol parameter is missing	Ein freigegebener Symbolparameter fehlt
 An extrusion cannot terminate on its own result; choose an upstream face	Eine Extrusion darf nicht an ihrem eigenen Ergebnis enden. Eine vorgelagerte Fläche wählen.
@@ -198,6 +199,7 @@ Angle	Winkel
 Angle between the chosen side face and the new chamfer surface; strictly between zero and 90 degrees	Winkel zwischen der gewählten Seitenfläche und der neuen Fasenfläche, größer als 0° und kleiner als 90°
 Angle from sketch U towards V. A 90° bearing follows the sketch V axis.	Winkel von Skizzen-U nach V. Bei 90° verläuft die Richtung entlang der V-Achse der Skizze.
 Angle from sketch plane	Winkel zur Skizzenebene
+Angle from the length axis toward the width axis	Winkel von der Längsachse zur Breitenachse
 Angle of both jog bends, at most 90°	Winkel beider Versatzbiegungen, höchstens 90°
 Angular spacing per member, not the total sweep	Winkelabstand je Element, nicht der Gesamtwinkel
 Annotate	Beschriften
@@ -459,6 +461,8 @@ Center	Mitte
 Center + 2 points rectangle	Rechteck: Mitte + 2 P.
 Center X	Mittelpunkt X
 Center Y	Mittelpunkt Y
+Center along the face length	Mittelpunkt entlang der Flächenlänge
+Center along the face width	Mittelpunkt entlang der Flächenbreite
 Center in model	Im Modell zentrieren
 Center pitch before explicit post adjustments	Achsabstand vor individuellen Pfostenkorrekturen
 Center rectangle	Mittelrechteck
@@ -551,6 +555,7 @@ Choose a pattern	Bohrbild auswählen
 Choose a placed component for this anchor	Eine platzierte Komponente für diesen Anker wählen
 Choose a planar face on the sheet base or final flange leg	Eine planare Fläche auf dem Grundblech oder dem letzten Flanschschenkel wählen
 Choose a planar face with an authored reference frame	Eine planare Fläche mit definiertem Bezugskoordinatensystem wählen
+Choose a planar workpiece face in the viewport	Wähle im Ansichtsfenster eine ebene Werkstückfläche
 Choose a plane in the viewer, or open an existing sketch, to see its tools.	Eine Ebene im 3D-Fenster wählen oder eine vorhandene Skizze öffnen, um die Werkzeuge anzuzeigen.
 Choose a plant	Eine Pflanze wählen.
 Choose a point away from the first points	Einen Punkt mit Abstand zu den ersten Punkten wählen
@@ -559,6 +564,7 @@ Choose a point on the rotation ring	Einen Punkt auf dem Drehring wählen.
 Choose a primitive shape	Einen Grundkörper wählen.
 Choose a print plate	Eine Druckplatte wählen
 Choose a profile modeling tool	Ein Werkzeug zur Profilmodellierung wählen.
+Choose a rabbet edge	Falzkante wählen
 Choose a recent project, open a file, or create a new project.	Ein zuletzt verwendetes Projekt wählen, eine Datei öffnen oder ein neues Projekt erstellen.
 Choose a reference to repair	Eine zu reparierende Referenz wählen
 Choose a regular grayscale PNG file	Eine reguläre Graustufen-PNG-Datei wählen
@@ -1038,6 +1044,7 @@ Distance	Abstand
 Distance between hole centers along a row	Abstand der Bohrungsmittelpunkte entlang der Reihe
 Distance between the base face and the leg's matching face	Abstand zwischen Basisfläche und passender Fläche des Schenkels
 Distance from the chosen edge across the rows	Abstand von der gewählten Kante quer zu den Reihen
+Distance inward from this edge along the groove	Abstand von dieser Kante nach innen entlang der Nut
 Distance must be no greater than 1,000,000,000 mm	Der Abstand darf höchstens 1.000.000.000 mm betragen.
 Document history restored	Dokumentverlauf wiederhergestellt
 Document root	Dokumentwurzel
@@ -1171,12 +1178,14 @@ Elevation	Höhe
 Elevation angle	Höhenwinkel
 Elevation view	Ansicht
 Ellipse	Ellipse
+Elongated hole	Langloch
 Empty or unsupported recipes block Run; inspect the preview	Leere oder nicht unterstützte Vorgaben verhindern den Export. Prüfen Sie die Vorschau.
 Enable constraints	Zwangsbedingungen aktivieren
 Enable section	Schnitt aktivieren
 End	Ende
 End Trim	Trimmen beenden
 End cap	Endkappe
+End edge setback	Abstand zur Endkante
 End endpoint	Endpunkt
 End inset	Rücksprung am Ende
 End jamb	Laibung am Wandende
@@ -2292,6 +2301,7 @@ Outside dimensions	Außenmaße
 Outside envelope · omitted faces dashed · click a dimension to edit it	Außenkontur · ausgelassene Flächen gestrichelt · ein Maß zum Bearbeiten anklicken
 Outside faces	Außenflächen
 Overall length	Gesamtlänge
+Overall length including the rounded ends	Gesamtlänge einschließlich der gerundeten Enden
 Override K-factor	K-Faktor überschreiben
 Override has incompatible units	Die Einheit der Überschreibung ist nicht kompatibel
 Override height for this wall	Eigene Höhe für diese Wand
@@ -2375,11 +2385,13 @@ Pick a planar face on each receiving Part. Cut direction follows that face's nor
 Pick a point inside the current member length	Einen Punkt innerhalb der aktuellen Profillänge wählen.
 Pick a side face: a tab grows outward from the part outline	Eine Seitenfläche auswählen. Eine Lasche wächst vom Bauteilumriss nach außen.
 Pick a site on each profile member	Einen Anschlusspunkt an jedem Profil auswählen.
+Pick a stopped end inside the face	Wähle ein Nutende innerhalb der Fläche
 Pick additional receiver face	Weitere Aufnahmefläche wählen
 Pick an Architecture wall in the viewport	Eine Architekturwand in der Ansicht auswählen.
 Pick an exact edge, vertex or face in the viewer. Choose a source occurrence first for nested copies.	Eine exakte Kante, einen Eckpunkt oder eine Fläche in der Ansicht wählen. Bei verschachtelten Kopien zuerst eine Quellinstanz wählen.
 Pick at least one planar face to generate the preview	Mindestens eine ebene Fläche für die Vorschau auswählen.
 Pick coordinates must be finite	Die Auswahlkoordinaten müssen endlich sein.
+Pick end on face	Ende auf der Fläche wählen
 Pick entry face / axis	Eintrittsfläche und Achse wählen
 Pick exact source geometry in the selected Part. Circles supply hole centers; face modes supply a hole pattern or outer outline.	Exakte Quellgeometrie im ausgewählten Bauteil wählen. Kreise liefern Bohrungsmittelpunkte. Flächenmodi liefern ein Bohrbild oder die Außenkontur.
 Pick exact source geometry in the viewport	Exakte Quellgeometrie im 3D-Fenster auswählen.
@@ -2394,9 +2406,12 @@ Pick pairs in the viewport	Paare im 3D-Fenster wählen
 Pick section line	Schnittlinie wählen
 Pick section lines in a projection view	Schnittlinien in einer Projektionsansicht auswählen.
 Pick span	Kurvenabschnitt wählen
+Pick start on face	Anfang auf der Fläche wählen
 Pick target	Ziel wählen
 Pick the current curve span in the viewport again	Den aktuellen Kurvenabschnitt erneut im 3D-Fenster auswählen.
+Pick the rabbet edge on the selected face	Wähle die Falzkante an der ausgewählten Fläche
 Pick the span on the selected Trim target	Den Abschnitt am gewählten Trimmziel auswählen.
+Pick the stopped end on the selected face	Wähle das Nutende auf der ausgewählten Fläche
 Pick two distinct points for the section line	Zwei unterschiedliche Punkte für die Schnittlinie auswählen.
 Pilot depth	Vorbohrtiefe
 Pilot diameter	Vorbohrdurchmesser
@@ -2899,6 +2914,7 @@ Rotation pivot · world coordinates	Drehpunkt · Weltkoordinaten
 Rotation plane became edge-on	Die Drehebene wird jetzt von der Kante aus gesehen.
 Rotation °	Drehwinkel °
 Round	Rund
+Round hole	Rundbohrung
 Rounded profiles currently require zero axial clearance; radial clearance must remain within the selected fit limits.	Rundprofile erfordern derzeit axiales Spiel von null. Das radiale Spiel muss innerhalb der gewählten Passungsgrenzen bleiben.
 Row offset	Reihenabstand zur Kante
 Rows along length (u)	Reihen längs (u)
@@ -3344,6 +3360,7 @@ Start a stock definition first	Zuerst eine Rohmaterialdefinition anlegen.
 Start a temporary A/B measurement without changing the model	Eine temporäre A/B-Messung starten. Das Modell bleibt unverändert.
 Start an occurrence reference	Eine Instanzreferenz anlegen.
 Start curves are explicit correspondence choices; native Preview rejects incompatible sections.	Startkurven legen die Zuordnung ausdrücklich fest. Die native Vorschau weist unvereinbare Querschnitte zurück.
+Start edge setback	Abstand zur Anfangskante
 Start endpoint	Startpunkt
 Start from an example	Mit einem Beispiel beginnen
 Start jamb	Laibung am Wandanfang
@@ -3360,8 +3377,12 @@ Stock draft cancelled · modeling inputs kept	Rohmaterialentwurf verworfen · Mo
 Stock has no color of its own; it shows its material's color.	Das Halbzeug hat keine eigene Farbe. Es übernimmt die Farbe seines Materials.
 Stock section at the path anchor · click a callout to edit it	Rohmaterialquerschnitt am Pfadanker · Maßangabe zum Bearbeiten anklicken
 Stop adding the view; the page stays as it was	Hinzufügen der Ansicht abbrechen. Das Blatt bleibt unverändert.
+Stop at least one end of the groove	Lege mindestens ein geschlossenes Nutende fest
+Stop before end edge	Vor der Endkante enden
+Stop before start edge	Vor der Anfangskante enden
 Stop picking	Auswahl beenden
 Stop picking without adding a section	Auswahl abbrechen. Es wird kein Schnitt hinzugefügt.
+Stopped groove	Blinde Nut
 Store explicit joint coordinates as one named pose. Saving does not move the assembly.	Exakte Gelenkkoordinaten als benannte Pose speichern. Beim Speichern bleibt die Baugruppe an ihrer Position.
 Store whether this pin appears in the model	Speichern, ob diese Anheftung im Modell angezeigt wird
 Straight	Gerade
@@ -3531,6 +3552,7 @@ The frozen source Part topology is unavailable	Die Topologie des fixierten Quell
 The frozen source topology is unavailable	Die fixierte Quelltopologie ist nicht verfügbar.
 The frozen upstream producer has no current native topology	Für das fixierte vorgelagerte Formelement liegt keine aktuelle native Topologie vor.
 The full pinion tip-circle projection must stay within the finite rack ends. Out-of-range drive is refused.	Die vollständige Projektion des Ritzelkopfkreises muss zwischen den Enden der Zahnstange liegen. Antriebsstellungen außerhalb dieses Bereichs werden abgewiesen.
+The groove is open at both ends. Depth is measured into the face.	Die Nut ist an beiden Enden offen. Die Tiefe wird von der Fläche aus gemessen.
 The hardware stack role is no longer selected	Für den Befestigungsstapel ist keine Funktion mehr ausgewählt.
 The head extends behind the neck datum. Overall length includes its actual height; underhead length runs from the neck datum to the tip. Thread length is independent and ends at the tip. Changing convention retains the authored value or expression.	Der Kopf reicht hinter den Bezug am Schaftansatz. Die Gesamtlänge umfasst seine tatsächliche Höhe. Die Länge unter Kopf reicht vom Schaftansatz bis zur Spitze. Die Gewindelänge ist unabhängig und endet an der Spitze. Beim Wechsel der Längenkonvention bleibt der eingegebene Wert oder Ausdruck erhalten.
 The import worker failed unexpectedly	Der Importvorgang ist unerwartet fehlgeschlagen.
@@ -4102,6 +4124,7 @@ Width	Breite
 Width (v)	Breite (v)
 Width and height follow the section sketch.	Breite und Höhe folgen der Skizze des Querschnitts.
 Width end	Breitenende
+Width of the elongated hole	Breite des Langlochs
 Width start	Breitenanfang
 Window	Fenster
 Window end from the view origin (model mm)	Fensterende ab Ansichtsursprung (Modell, mm)
