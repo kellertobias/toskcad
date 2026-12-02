@@ -112,6 +112,10 @@ fn empty_model_opens_the_sketch_picker_and_a_populated_model_guides_selection() 
                 .contains(&request.body)
         );
         assert!(!h.texts().iter().any(|text| text == select));
+        assert_visible(&mut h, "Manufacturing properties");
+        assert_visible(&mut h, "Edit");
+        assert!(!h.texts().iter().any(|text| text == "Part tags"));
+        h.click_label("Edit");
         assert_visible(&mut h, "Part tags");
         assert_eq!(h.app.current().session.document(), populated.document());
     }
