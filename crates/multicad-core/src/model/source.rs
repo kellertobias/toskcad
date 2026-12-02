@@ -1504,6 +1504,9 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
     if super::panel_joints_need_loose_tenon(document) {
         capabilities.insert(super::LOOSE_TENON_CAPABILITY.into());
     }
+    if super::panel_joints_need_panel_batten_miter(document) {
+        capabilities.insert(super::PANEL_BATTEN_MITER_CAPABILITY.into());
+    }
     if super::panel_joints(document).any(|e| {
         super::read_panel_joint(document, e.id)
             .is_ok_and(|j| matches!(j.kind, super::PanelJointKind::Dowels(_)))

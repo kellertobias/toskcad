@@ -659,6 +659,16 @@ fn drill_target_box_before(
     if panel_feature(document, part).is_some() {
         return machining_panel_box_before(document, parameters, part, before);
     }
+    solid_batten_box(document, parameters, part, before, "drilling")
+}
+
+pub(super) fn solid_batten_box(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    part: EntityId,
+    before: Option<EntityId>,
+    operation: &str,
+) -> Result<PanelBox, DocumentError> {
     let feature = model::member_feature(document, part)
         .ok_or_else(|| invalid("Choose a rectangular panel or a solid rectangular batten"))?;
     let member = model::read_member(document, feature)?;
@@ -669,7 +679,7 @@ fn drill_target_box_before(
         )?),
         MemberPath::SketchLine { .. } => None,
     }
-    .ok_or_else(|| invalid("Drilling a batten requires a direct or frame-member path"))?;
+    .ok_or_else(|| invalid("The batten needs a direct or frame-member path"))?;
     let member = model::resolve_member(document, parameters, &member, path)?;
     let section = &member.section;
     if section.shape != ProfileShape::Rectangular
@@ -681,7 +691,7 @@ fn drill_target_box_before(
         ));
     }
     let pose =
-        super::joint::rigid_pose_after(document, parameters, part, feature, before, "drilling")?;
+        super::joint::rigid_pose_after(document, parameters, part, feature, before, operation)?;
     Ok(PanelBox {
         origin: pose.point(member.section_origin(member.start_offset_mm())),
         u: pose.vector(member.frame.axis),

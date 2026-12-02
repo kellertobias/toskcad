@@ -421,7 +421,7 @@ pub(crate) fn build_loose_tenon(
             .ok_or_else(|| error(Some(id), "The tenons could not be combined"))
     })
 }
-/// Remove the other panel's share of each joint corner from a panel solid.
+/// Remove the mating Part's share of each joint corner from the receiving solid.
 pub(crate) fn build_joint_cut(
     document: &Document,
     parameters: &EvaluatedParameters,
@@ -433,19 +433,31 @@ pub(crate) fn build_joint_cut(
     let e = |e: DocumentError| error(Some(id), e);
     let cut = model::read_panel_joint_cut(document, id).map_err(e)?;
     // Resolved where both panels are now, in this cut's own Part frame.
-    let prisms = model::panel_joint_cut_prisms(document, parameters, id).map_err(e)?;
+    let cut_geometry = model::panel_joint_cut_geometry(document, parameters, id).map_err(e)?;
     let base = solids
         .get(&cut.input.producer)
-        .ok_or_else(|| error(Some(id), "The panel before this joint has no solid"))?;
-    subtract(
+        .ok_or_else(|| error(Some(id), "The Part before this joint has no solid"))?;
+    let solid = subtract(
         base,
-        &prisms,
+        &cut_geometry.prisms,
         id,
         &format!("joint.{}", cut.joint),
         policy,
         "joint",
         backend,
-    )
+    )?;
+    if let Some(expected) = cut_geometry.expected_removed_mm3 {
+        let before = base.volume_mm3().map_err(|e| error(Some(id), e))?;
+        let after = solid.volume_mm3().map_err(|e| error(Some(id), e))?;
+        let tolerance = 32. * f64::EPSILON * before.abs() + 1e-8 * expected;
+        if (before - after - expected).abs() > tolerance {
+            return Err(error(
+                Some(id),
+                "The current Part does not fill its half of the miter",
+            ));
+        }
+    }
+    Ok(solid)
 }
 /// Cut one machining operation into one target Part.
 pub(crate) fn build_machining_cut(

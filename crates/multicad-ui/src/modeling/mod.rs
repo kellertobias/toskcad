@@ -87,7 +87,7 @@ use multicad_core::document::EntityId;
 pub use object_basis::{ObjectGizmoBasis, object_gizmo_basis};
 pub use operation_guide::{GuideLine, ProfileGuide, anchor as profile_anchor};
 pub(crate) use panel_face::{
-    seeded_message, selected_drill_targets, selected_panels, with_opposite_sides,
+    seeded_message, selected_drill_targets, selected_panels, selected_part, with_opposite_sides,
 };
 pub use placement::{PlacementCommand, PlacementMode};
 pub(crate) use profile_connection::{ProfileConnectorPick, profile_cap_frame};

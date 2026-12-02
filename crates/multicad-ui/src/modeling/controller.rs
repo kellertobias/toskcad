@@ -1008,9 +1008,9 @@ impl ModelToolController {
             _ => None,
         }
     }
-    /// A joint form picks its panel pairs in the viewport.
-    pub fn joint_picking(&self) -> bool {
-        matches!(&self.form, Some(ModelForm::Joint(panel)) if panel.picking())
+    /// A joint form can identify its parts in the viewport, with optional picking.
+    pub fn joint_overlay_visible(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Joint(panel)) if panel.overlay_visible())
     }
     pub fn joint_viewport(
         &mut self,
@@ -1311,6 +1311,21 @@ impl ModelToolController {
             ModelForm::Joint(Box::new(
                 super::joint::JointPanel::new(name).with_pair(pair[0], pair[1]),
             )),
+        )
+    }
+    pub fn begin_panel_batten_joint(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        pair: model::PanelJointPair,
+        channel: Channel,
+    ) -> Result<(), String> {
+        let name = GeneratedNames::new(session.document()).numbered("Joint", "");
+        self.begin_form(
+            session,
+            resources,
+            channel,
+            ModelForm::Joint(Box::new(super::joint::JointPanel::panel_batten(name, pair))),
         )
     }
     pub fn begin_batten_joint(
@@ -2828,6 +2843,7 @@ impl ModelToolController {
     fn preview_waits_for_input(&self) -> bool {
         self.profiles_missing()
             || self.stock_editor.is_some()
+            || matches!(&self.form, Some(ModelForm::Joint(panel)) if panel.inspecting_applied_miter())
             || matches!(&self.form, Some(ModelForm::Paneling(panel)) if !panel.has_valid_plan())
             || matches!(&self.form, Some(ModelForm::Sheet(panel)) if panel.waiting_for_edge())
             || self.scale_origin_picking()

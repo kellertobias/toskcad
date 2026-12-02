@@ -1,4 +1,4 @@
-//! Panel joint inspector: join panel pairs that overlap at a corner with a
+//! Wood joint inspector: miter panels to battens, or join panel pairs with a
 //! butt (either panel through), miter or finger joint, or panels that meet
 //! face to edge with loose tenons (Domino style). Every pair's cuts preview
 //! and apply together; an applied joint reopens to change its settings.
@@ -203,6 +203,7 @@ pub(super) struct JointPanel {
     existing: Option<EntityId>,
     name: String,
     kind: Kind,
+    mixed: bool,
     count: u32,
     fit: DimensionField,
     tenon: TenonFields,
@@ -237,6 +238,7 @@ impl JointPanel {
             existing: None,
             name,
             kind: Kind::ButtA,
+            mixed: false,
             count: 5,
             fit: DimensionField::from_dimension(&length(0.2), "mm").expect("literal"),
             tenon: TenonFields::default(),
@@ -252,6 +254,13 @@ impl JointPanel {
     pub fn loose_tenon(name: String) -> Self {
         let mut form = Self::new(name);
         form.kind = Kind::LooseTenon;
+        form
+    }
+    pub fn panel_batten(name: String, pair: PanelJointPair) -> Self {
+        let mut form = Self::new(name).with_pair(Some(pair.a), Some(pair.b));
+        form.kind = Kind::Miter;
+        form.mixed = true;
+        form.place = false;
         form
     }
     /// Every chosen panel of every pair, in order.
@@ -287,6 +296,13 @@ impl JointPanel {
         form.existing = Some(joint_id);
         form.pairs = joint.pairs.iter().map(|p| [Some(p.a), Some(p.b)]).collect();
         form.active = None;
+        form.mixed = joint
+            .pairs
+            .iter()
+            .any(|&pair| model::panel_batten_pair(document, pair).is_some());
+        if form.mixed {
+            form.place = false;
+        }
         form.kind = match &joint.kind {
             PanelJointKind::ButtAThrough => Kind::ButtA,
             PanelJointKind::ButtBThrough => Kind::ButtB,
@@ -310,7 +326,13 @@ impl JointPanel {
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
+    pub fn inspecting_applied_miter(&self) -> bool {
+        self.mixed && self.existing.is_some()
+    }
     pub fn label(&self) -> &'static str {
+        if self.mixed {
+            return "Panel and batten joint";
+        }
         if self.kind == Kind::Dowels {
             return "Paired dowels";
         }
@@ -321,6 +343,9 @@ impl JointPanel {
         }
     }
     pub fn request(&self, document: &Document, enabled: bool) -> Result<JointCommand, String> {
+        if self.inspecting_applied_miter() {
+            return Err("The panel and batten miter is already applied".into());
+        }
         if !enabled {
             return Err("The native modeling preview provider is unavailable".into());
         }
@@ -353,15 +378,33 @@ impl JointPanel {
             Kind::LooseTenon => PanelJointKind::LooseTenon(Box::new(self.tenon.spec(document)?)),
             Kind::Dowels => PanelJointKind::Dowels(Box::new(self.dowels.spec(document)?)),
         };
+        let joint = PanelJointDefinition {
+            generated_by: None,
+            kind,
+            pairs,
+        };
+        if self.mixed {
+            let parameters =
+                multicad_core::parameters::evaluate(document).map_err(|error| error.to_string())?;
+            for pair in 0..joint.pairs.len() {
+                model::resolve_panel_joint_pair(document, &parameters, &joint, pair)
+                    .map_err(|error| error.to_string())?;
+            }
+        }
         Ok(JointCommand {
             existing: self.existing,
             name: self.name.clone(),
-            joint: PanelJointDefinition {
-                generated_by: None,
-                kind,
-                pairs,
-            },
+            joint,
         })
+    }
+    fn name_field(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.label(crate::localization::text("Joint name"));
+        ui.add_enabled(
+            self.existing.is_none(),
+            crate::controls::inspector_text_edit(&mut self.name)
+                .desired_width(ui.available_width()),
+        )
+        .changed()
     }
     pub fn show(
         &mut self,
@@ -372,6 +415,31 @@ impl JointPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         crate::controls::inspector_tool_label(ui, self.label());
+        if self.mixed {
+            let changed = self.name_field(ui);
+            ui.label(crate::localization::text("Kind"));
+            ui.strong(crate::localization::text("Miter"));
+            for &[a, b] in &self.pairs {
+                let (Some(a), Some(b)) = (a, b) else {
+                    continue;
+                };
+                if let Some(pair) = model::panel_batten_pair(document, PanelJointPair { a, b }) {
+                    part_row(ui, document, "Panel", pair.a, super::panel_face::TARGET);
+                    part_row(ui, document, "Batten", pair.b, super::panel_face::ROLE_B);
+                } else {
+                    part_row(ui, document, "Panel A", a, super::panel_face::TARGET);
+                    part_row(ui, document, "Panel B", b, super::panel_face::ROLE_B);
+                }
+            }
+            if self.inspecting_applied_miter() {
+                ui.separator();
+                return ui
+                    .button(crate::localization::text("Close"))
+                    .clicked()
+                    .then_some(ModelEvent::Cancel);
+            }
+            return self.show_actions(ui, document, enabled, preview, changed);
+        }
         ui.small(if self.kind == Kind::Dowels {
             "One panel edge meets the other panel face. Paired circular blind holes follow the actual mating panels."
         } else if self.kind == Kind::LooseTenon {
@@ -381,14 +449,7 @@ impl JointPanel {
         });
         ui.checkbox(&mut self.place, crate::localization::text("Pick pairs in the viewport"))
             .on_hover_text(crate::localization::text("Click panel A, then panel B, on their visible faces. Use Pick beside A or B to replace one; Add pair for another corner."));
-        ui.label(crate::localization::text("Joint name"));
-        let mut changed = ui
-            .add_enabled(
-                self.existing.is_none(),
-                crate::controls::inspector_text_edit(&mut self.name)
-                    .desired_width(ui.available_width()),
-            )
-            .changed();
+        let mut changed = self.name_field(ui);
         ui.label(crate::localization::text("Kind"));
         let loose = self.existing.is_some() && self.kind == Kind::LooseTenon;
         let corner = self.existing.is_some() && self.kind != Kind::LooseTenon;
@@ -520,9 +581,22 @@ impl JointPanel {
             self.active = Some((self.pairs.len() - 1, 0));
             changed = true;
         }
+        self.show_actions(ui, document, enabled, preview, changed)
+    }
+
+    fn show_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        enabled: bool,
+        preview: PreviewState<'_>,
+        changed: bool,
+    ) -> Option<ModelEvent> {
         ui.separator();
-        form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
+        if !self.mixed || validation.is_ok() {
+            form::preview_status(ui, self.stamp, preview);
+        }
         if let Err(error) = &validation {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
@@ -564,6 +638,21 @@ impl JointPanel {
             }
             _ => None,
         }
+    }
+}
+
+fn part_row(
+    ui: &mut egui::Ui,
+    document: &Document,
+    role: &str,
+    part: EntityId,
+    color: egui::Color32,
+) {
+    if let Some(entity) = document.get(part) {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(color, crate::localization::text(role));
+            ui.label(&entity.name);
+        });
     }
 }
 

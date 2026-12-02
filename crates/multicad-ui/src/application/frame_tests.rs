@@ -379,6 +379,156 @@ fn move_presents_create_copy_first_and_keeps_the_batten_at_its_original_pose() {
 }
 
 #[test]
+fn wood_joint_keeps_both_parts_named_for_valid_and_invalid_mixed_pairs() {
+    let (mut session, batten_stock) = project_with_flat_stock();
+    let actor = || Actor::local(Channel::Ui);
+    let material = model::read_profile_stock(session.document(), batten_stock)
+        .unwrap()
+        .material;
+    let panel_stock = LibraryDefinition::Stock(Stock {
+        material,
+        paneling: None,
+        specification: StockKind::Panel {
+            thickness_mm: 30.,
+            length_mm: 1000.,
+            width_mm: 1000.,
+            grain: multicad_core::materials::Grain::None,
+        },
+    })
+    .entity(EntityId::new(), "Panel stock 30 mm")
+    .unwrap();
+    let stock = panel_stock.id;
+    let prepared = prepare_library(&session, session.revision(), actor(), &[panel_stock]).unwrap();
+    session.commit(prepared).unwrap();
+    let panel = model::PanelRequest::new(
+        "Bottom panel",
+        model::PanelDefinition {
+            output: model::BodyOutput {
+                body: EntityId::new(),
+            },
+            source: model::PanelSource::Rectangle {
+                stock,
+                plane: model::PanelPlane::Xy,
+                origin: [model::length(0.), model::length(0.), model::length(0.)],
+                length: model::length(300.),
+                width: model::length(200.),
+            },
+            grain: model::GrainAxis::U,
+            edges: model::PanelEdges::default(),
+            oversize: None,
+        },
+    );
+    let prepared = model::prepare_panel(&session, session.revision(), actor(), &panel).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let requests = [
+        ("Flush upright", [15., 100., 0.], [15., 100., 120.]),
+        ("Parallel batten", [15., 100., 60.], [135., 100., 60.]),
+    ]
+    .map(|(name, start, end)| {
+        model::MemberRequest::new(
+            name,
+            model::MemberDefinition {
+                output: model::BodyOutput {
+                    body: EntityId::new(),
+                },
+                stock: batten_stock,
+                path: model::MemberPath::Points {
+                    start: start.map(model::length),
+                    end: end.map(model::length),
+                },
+                anchor: [model::AxisAnchor::Center; 2],
+                rotation: None,
+                extend_start: None,
+                extend_end: None,
+            },
+        )
+    });
+    let prepared =
+        model::prepare_members(&session, session.revision(), actor(), &requests, None).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let before = session.document().clone();
+    let mut h = Harness::new(before.clone());
+    h.click_label("Wood");
+    for (request, allowed) in [(&requests[1], false), (&requests[0], true)] {
+        let selection = [panel.body, request.body].into();
+        h.app
+            .current_mut()
+            .sketch
+            .set_tree_selection_for_tests(selection);
+        h.click_label("Joint");
+        assert_eq!(
+            h.app.current().sketch.model_label(),
+            "Panel and batten joint"
+        );
+        let texts = h.texts();
+        for label in ["Bottom panel", request.name.as_str(), "Miter"] {
+            assert!(texts.iter().any(|text| text == label), "missing {label}");
+        }
+        assert!(!texts.iter().any(|text| text == "Fingers"));
+        if allowed {
+            h.until("a mixed miter preview", |app| {
+                let project = app.current();
+                project
+                    .sketch
+                    .model_can_apply(&project.session, &project.resources)
+            });
+        } else {
+            assert!(
+                texts
+                    .iter()
+                    .any(|text| text.contains("must meet the panel edge end-on at a right angle"))
+            );
+            assert!(h.app.invoke(Command::Preview, &[], Channel::Ui).is_err());
+            h.app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+        }
+        assert_eq!(h.app.current().session.document(), &before);
+    }
+
+    h.click_label("Apply");
+    h.until("the applied panel and batten joint", |app| {
+        !app.current().sketch.model_active()
+    });
+    let doc = h.app.current().session.document();
+    let cuts: Vec<_> = model::panel_joint_cuts(doc)
+        .map(|entity| {
+            (
+                entity.id,
+                model::read_panel_joint_cut(doc, entity.id).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(cuts.len(), 2);
+    assert_eq!(cuts[0].1.joint, cuts[1].1.joint);
+    assert!(cuts.iter().any(|(_, cut)| cut.output.body == panel.body));
+    assert!(
+        cuts.iter()
+            .any(|(_, cut)| cut.output.body == requests[0].body)
+    );
+    for (feature, _) in cuts {
+        let project = h.app.current_mut();
+        project
+            .sketch
+            .begin_feature_edit(
+                &project.session,
+                &project.resources,
+                &project.scene,
+                feature,
+                Channel::Ui,
+            )
+            .unwrap();
+        h.frame(vec![]);
+        let texts = h.texts();
+        for label in ["Bottom panel", "Flush upright", "Miter", "Close"] {
+            assert!(texts.iter().any(|text| text == label), "missing {label}");
+        }
+        h.click_label("Close");
+        assert!(!h.app.current().sketch.model_active());
+    }
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    assert_eq!(h.app.current().session.document(), &before);
+}
+
+#[test]
 fn wood_joint_previews_matching_batten_mitres_and_preserves_a_larger_selection() {
     let (mut session, stock) = project_with_flat_stock();
     let corner = [500., 0., 0.];

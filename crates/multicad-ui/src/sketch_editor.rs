@@ -11,6 +11,7 @@ use multicad_core::{
     commands::{Actor, Channel, Prepared, Request, Session},
     constraint_sketch::source::Source,
     document::{Document, EntityData, EntityId, Mutation},
+    model,
     project_file::ContentHash,
     sketch::{self, Datum, Frame, Geometry, Sketch},
 };
@@ -1859,6 +1860,22 @@ impl SketchEditor {
             );
         }
         let document = session.document();
+        let selected: Vec<_> = self
+            .tree_selection
+            .iter()
+            .map(|&id| crate::modeling::selected_part(document, id))
+            .collect();
+        if let [Some(a), Some(b)] = selected.as_slice()
+            && let Some(mixed) =
+                model::panel_batten_pair(document, model::PanelJointPair { a: *a, b: *b })
+            && crate::modeling::is_batten_part(document, mixed.b)
+        {
+            self.finish()?;
+            self.model
+                .begin_panel_batten_joint(session, resources, mixed, channel)?;
+            self.message = "Panel and batten joint · Preview, then Apply".into();
+            return Ok(());
+        }
         let (panels, mut refused) =
             crate::modeling::selected_panels(document, self.tree_selection.iter().copied());
         let battens: Vec<_> = self
@@ -5259,7 +5276,7 @@ impl SketchEditor {
                     .into();
         }
         if !self.measurement.active()
-            && self.model.joint_picking()
+            && self.model.joint_overlay_visible()
             && self.model.joint_viewport(
                 session,
                 crate::modeling::TerminationViewport {

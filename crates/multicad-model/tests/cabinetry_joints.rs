@@ -183,6 +183,156 @@ fn each_joint_kind_gives_both_panels_their_share_of_the_corner() {
 }
 
 #[test]
+fn panel_batten_miter_cuts_only_the_shared_span_and_round_trips_as_one_joint() {
+    let mut f = fixture();
+    let bottom = f.bottom.body;
+    let Some(LibraryDefinition::Stock(panel_stock)) =
+        read(f.s.document().get(f.stock).unwrap()).unwrap()
+    else {
+        unreachable!()
+    };
+    let stock = LibraryDefinition::Stock(Stock {
+        material: panel_stock.material,
+        paneling: None,
+        specification: StockKind::Profile {
+            designation: "18 × 40".into(),
+            length_mm: 1000.,
+            width_mm: 18.,
+            height_mm: 40.,
+            wall_mm: None,
+            shape: ProfileShape::Rectangular,
+            section: None,
+            corner_radius_mm: None,
+            web_mm: None,
+            standard_size: None,
+            saw_kerf_mm: None,
+        },
+    })
+    .entity(EntityId::new(), "Solid wood 18 × 40")
+    .unwrap();
+    let stock_id = stock.id;
+    let prepared = prepare_library(&f.s, f.s.revision(), actor(), &[stock]).unwrap();
+    checked(&mut f.s, prepared);
+    let upright = model::MemberRequest::new(
+        "Upright",
+        model::MemberDefinition {
+            output: BodyOutput {
+                body: EntityId::new(),
+            },
+            stock: stock_id,
+            path: model::MemberPath::Points {
+                start: [9., 100., 0.].map(length),
+                end: [9., 100., 120.].map(length),
+            },
+            anchor: [model::AxisAnchor::Center; 2],
+            rotation: None,
+            extend_start: None,
+            extend_end: None,
+        },
+    );
+    let prepared = model::prepare_members(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        std::slice::from_ref(&upright),
+        None,
+    )
+    .unwrap();
+    let batten_start = &prepared.outputs[0];
+    checked(&mut f.s, prepared.prepared);
+    let b = batten_start.body;
+    let before = f.s.document().clone();
+    let m = compile(&f.s);
+    const BATTEN: f64 = 120. * 18. * 40.;
+    const HALF: f64 = 18. * 18. * 40. / 2.;
+    near(volume(&m, bottom), BOTTOM);
+    near(volume(&m, b), BATTEN);
+
+    // The pair is deliberately stored in the order Batten, Panel.
+    let id = joint(
+        &mut f,
+        "Upright miter",
+        PanelJointKind::Miter,
+        &[(b, bottom)],
+    );
+    let doc = f.s.document();
+    let stored = model::read_panel_joint(doc, id).unwrap();
+    assert_eq!(stored.pairs, [PanelJointPair { a: b, b: bottom }]);
+    let EntityData::Extension { inputs, .. } = &doc.get(id).unwrap().data else {
+        unreachable!()
+    };
+    assert!(
+        inputs
+            .iter()
+            .any(|link| link.target == batten_start.feature)
+    );
+    assert!(
+        inputs
+            .iter()
+            .any(|link| Some(link.target) == model::panel_feature(doc, bottom))
+    );
+
+    let m = compile(&f.s);
+    near(volume(&m, bottom), BOTTOM - HALF);
+    near(volume(&m, b), BATTEN - HALF);
+    let normals = [bottom, b].map(|part| {
+        let solid = m.solid(m.snapshot().bodies[&part]).unwrap();
+        assert_eq!(solid.solid_count().unwrap(), 1);
+        let cut = solid
+            .faces()
+            .unwrap()
+            .into_iter()
+            .find(|f| {
+                f.plane
+                    .is_some_and(|(_, n)| n[0].abs() > 0.5 && n[2].abs() > 0.5)
+            })
+            .unwrap();
+        near(cut.area_mm2, 18. * 40. * 2_f64.sqrt());
+        near(cut.center_mm[0], cut.center_mm[2]);
+        near(cut.center_mm[1], 100.);
+        cut.plane.unwrap().1
+    });
+    for (a, b) in normals[0].into_iter().zip(normals[1]) {
+        near(a, -b);
+    }
+
+    let after = f.s.document().clone();
+    f.s.undo(f.s.revision(), actor()).unwrap();
+    assert_eq!(f.s.document(), &before);
+    f.s.redo(f.s.revision(), actor()).unwrap();
+    assert_eq!(f.s.document(), &after);
+    let mut bytes = vec![];
+    let file = ProjectFile::new(after.clone()).unwrap();
+    assert!(
+        file.capabilities()
+            .contains(model::PANEL_BATTEN_MITER_CAPABILITY)
+    );
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(reopened.document, after);
+    let m = Compiler::default().compile(&reopened.document, 0).unwrap();
+    near(volume(&m, bottom), BOTTOM - HALF);
+    near(volume(&m, b), BATTEN - HALF);
+
+    // Applying a second miter at the same corner cannot consume a second
+    // half-block from the Parts as they exist.
+    let repeat =
+        model::prepare_panel_joint(&f.s, f.s.revision(), actor(), "Repeat miter", &stored).unwrap();
+    assert!(
+        Compiler::default()
+            .compile(repeat.model.prepared.document(), 0)
+            .is_err()
+    );
+    assert_eq!(f.s.document(), &after);
+}
+
+#[test]
 fn one_apply_joins_several_pairs_and_stock_changes_rebuild_both_sides() {
     let mut f = fixture();
     let (l, r, b) = (f.side.body, f.other.body, f.bottom.body);

@@ -14,9 +14,12 @@ use crate::{
     },
     parameters::EvaluatedParameters,
 };
+mod mixed;
+pub use mixed::panel_batten_pair;
 
 pub const PANEL_JOINT_KIND: &str = "cabinetry.joint";
 pub const PANEL_JOINT_CAPABILITY: &str = "cabinetry.joint.1";
+pub const PANEL_BATTEN_MITER_CAPABILITY: &str = "cabinetry.panel_batten_miter.1";
 pub const PANEL_JOINT_CUT_TYPE: &str = "cabinetry.joint_cut";
 pub const PANEL_JOINT_CUT_SCHEMA: u32 = 1;
 pub const PANEL_JOINT_CUT_CAPABILITY: &str = "cabinetry.joint_cut.1";
@@ -132,8 +135,7 @@ impl PanelJointDefinition {
             _ => vec![],
         }
     }
-    /// Links to every panel feature, so a change to either panel rebuilds
-    /// both sides.
+    /// Link both participants' base features so either change rebuilds both cuts.
     fn inputs(&self, document: &Document) -> Result<Vec<Link>, DocumentError> {
         let mut links = parameter_links(self.dimensions());
         if let Some(owner) = self.generated_by {
@@ -145,8 +147,16 @@ impl PanelJointDefinition {
             links.push(Link::new(owner, "cabinet"));
         }
         for (i, p) in self.pairs.iter().enumerate() {
+            let mixed = (self.generated_by.is_none() && matches!(self.kind, PanelJointKind::Miter))
+                .then(|| panel_batten_pair(document, *p))
+                .flatten();
             for (side, part) in [("a", p.a), ("b", p.b)] {
                 let feature = panel_feature(document, part)
+                    .or_else(|| {
+                        mixed
+                            .filter(|pair| pair.b == part)
+                            .and_then(|_| crate::model::member_feature(document, part))
+                    })
                     .ok_or_else(|| invalid(format!("{part} is not a panel")))?;
                 links.push(Link::new(feature, format!("{side}/{i}")));
             }
@@ -189,6 +199,17 @@ pub fn panel_joints_need_loose_tenon(document: &Document) -> bool {
     panel_joints(document).any(|entity| {
         matches!(&entity.data, EntityData::Extension { definition, .. }
             if definition.data.pointer("/kind/kind").and_then(|v| v.as_str()) == Some("loose_tenon"))
+    })
+}
+pub fn panel_joints_need_panel_batten_miter(document: &Document) -> bool {
+    panel_joints(document).any(|entity| {
+        read_panel_joint(document, entity.id).is_ok_and(|joint| {
+            matches!(joint.kind, PanelJointKind::Miter)
+                && joint
+                    .pairs
+                    .into_iter()
+                    .any(|pair| panel_batten_pair(document, pair).is_some())
+        })
     })
 }
 pub fn panel_joint_cuts(document: &Document) -> impl Iterator<Item = &Entity> {
@@ -373,14 +394,15 @@ pub(super) fn rigid_pose_after(
     }
     Ok(pose)
 }
-/// Every Move / rotate, alignment or scale feature after the panel feature
-/// in a panel Part's history: the features a joint between it and another
-/// panel reads besides the panels themselves.
+/// Every rigid or affine placement after the panel or batten base feature
+/// that a joint reads while resolving its participants' positions.
 pub fn panel_placements(document: &Document, part: EntityId) -> Vec<EntityId> {
     let Some(EntityData::Part { features, .. }) = document.get(part).map(|e| &e.data) else {
         return vec![];
     };
-    let Some(panel) = panel_feature(document, part) else {
+    let Some(panel) =
+        panel_feature(document, part).or_else(|| crate::model::member_feature(document, part))
+    else {
         return vec![];
     };
     let start = features.iter().position(|f| *f == panel).unwrap_or(0);
@@ -406,21 +428,26 @@ impl CutPrism {
         }
     }
 }
+pub struct PanelJointCutGeometry {
+    pub prisms: Vec<CutPrism>,
+    pub expected_removed_mm3: Option<f64>,
+}
+
 /// The prisms one joint cut removes, in the frame of the solid it cuts:
 /// the pair is resolved where both panels now are, then carried back by
 /// any Move / rotate that follows this cut in its own Part.
-pub fn panel_joint_cut_prisms(
+pub fn panel_joint_cut_geometry(
     document: &Document,
     parameters: &EvaluatedParameters,
     cut_feature: EntityId,
-) -> Result<Vec<CutPrism>, DocumentError> {
+) -> Result<PanelJointCutGeometry, DocumentError> {
     let cut = read_panel_joint_cut(document, cut_feature)?;
     let joint = read_panel_joint(document, cut.joint)?;
     let corner = resolve_panel_joint_pair(document, parameters, &joint, cut.pair as usize)
         .map_err(|e| {
             let name = document.get(cut.joint).map_or("", |e| e.name.as_str());
             invalid(format!(
-                "{} “{name}” no longer fits its panels: {e}",
+                "{} “{name}” no longer fits its parts: {e}",
                 capitalized(joint.kind.label())
             ))
         })?;
@@ -429,7 +456,12 @@ pub fn panel_joint_cut_prisms(
         PanelJointSide::B => corner.cut_b,
     };
     let back = panel_pose_after(document, parameters, cut.output.body, cut_feature)?.inverse()?;
-    Ok(prisms.iter().map(|p| p.transformed(back)).collect())
+    let pair = joint.pairs[cut.pair as usize];
+    Ok(PanelJointCutGeometry {
+        prisms: prisms.iter().map(|p| p.transformed(back)).collect(),
+        expected_removed_mm3: panel_batten_pair(document, pair)
+            .map(|_| corner.block_mm.into_iter().product::<f64>() / 2.),
+    })
 }
 fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
@@ -441,7 +473,19 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// Resolve one pair: find the corner block and the prisms each panel loses.
+fn miter_polygons(out: [f64; 2], inn: [f64; 2]) -> [Vec<[f64; 2]>; 2] {
+    let m = MARGIN_MM;
+    let len = ((inn[0] - out[0]).powi(2) + (inn[1] - out[1]).powi(2)).sqrt();
+    let d = [(inn[0] - out[0]) / len, (inn[1] - out[1]) / len];
+    let out_m = [out[0] - m * d[0], out[1] - m * d[1]];
+    let inn_m = [inn[0] + m * d[0], inn[1] + m * d[1]];
+    // A keeps the half beside its body, and B keeps the other.
+    let a_corner = [out[0] - m * d[0].signum(), inn[1] + m * d[1].signum()];
+    let b_corner = [inn[0] + m * d[0].signum(), out[1] - m * d[1].signum()];
+    [vec![out_m, b_corner, inn_m], vec![out_m, inn_m, a_corner]]
+}
+
+/// Resolve one pair: find the corner block and the prisms each Part loses.
 pub fn resolve_panel_joint_pair(
     document: &Document,
     parameters: &EvaluatedParameters,
@@ -452,6 +496,16 @@ pub fn resolve_panel_joint_pair(
         .pairs
         .get(pair)
         .ok_or_else(|| invalid("The joint has no such pair"))?;
+    if let Some(mixed) = panel_batten_pair(document, *p) {
+        if joint.generated_by.is_some() || !matches!(joint.kind, PanelJointKind::Miter) {
+            return Err(invalid("A panel and batten use a miter joint"));
+        }
+        let mut corner = mixed::resolve(document, parameters, mixed)?;
+        if mixed.a != p.a {
+            std::mem::swap(&mut corner.cut_a, &mut corner.cut_b);
+        }
+        return Ok(corner);
+    }
     if let PanelJointKind::LooseTenon(spec) = &joint.kind {
         return super::tenon::resolve_loose_tenon(document, parameters, spec, p).map(|r| r.0);
     }
@@ -568,17 +622,8 @@ pub fn resolve_panel_joint_pair(
         PanelJointKind::Miter => {
             let out = [if sb > 0. { x0 } else { x1 }, if sa > 0. { y0 } else { y1 }];
             let inn = [if sb > 0. { x1 } else { x0 }, if sa > 0. { y1 } else { y0 }];
-            let len = ((inn[0] - out[0]).powi(2) + (inn[1] - out[1]).powi(2)).sqrt();
-            let d = [(inn[0] - out[0]) / len, (inn[1] - out[1]) / len];
-            let out_m = [out[0] - m * d[0], out[1] - m * d[1]];
-            let inn_m = [inn[0] + m * d[0], inn[1] + m * d[1]];
-            // A keeps the half beside its body; B keeps the other.
-            let a_corner = [out[0] - m * d[0].signum(), inn[1] + m * d[1].signum()];
-            let b_corner = [inn[0] + m * d[0].signum(), out[1] - m * d[1].signum()];
-            (
-                full(vec![out_m, b_corner, inn_m]),
-                full(vec![out_m, inn_m, a_corner]),
-            )
+            let [a, b] = miter_polygons(out, inn);
+            (full(a), full(b))
         }
         PanelJointKind::LooseTenon(_) | PanelJointKind::Dowels(_) => unreachable!("resolved above"),
         PanelJointKind::Finger { count, fit } => {

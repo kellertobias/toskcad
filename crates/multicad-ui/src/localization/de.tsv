@@ -1874,6 +1874,7 @@ Missing canonical profile input	Die kanonische Profileingabe fehlt.
 Missing native evaluation metadata	Native Auswertungsmetadaten fehlen.
 Missing part	Fehlendes Bauteil
 Miter / cope	Gehrung / Ausschnitt
+Miter	Gehrung
 Miter / cope · choose the joint and two members in the Inspector	Gehrung / Ausschnitt · Verbindung und zwei Profile im Inspektor auswählen
 Model	Modell
 Model Tree	Modellbaum
@@ -2350,6 +2351,10 @@ Pair name	Paarname
 Pair needs two recipes	Für das Paar sind zwei Definitionen erforderlich.
 Pair type	Paarart
 Panel	Platte
+Panel A	Platte A
+Panel B	Platte B
+Panel and batten joint	Platten- und Lattenverbindung
+Panel and batten joint · Preview, then Apply	Platten- und Lattenverbindung · Vorschau erstellen und dann übernehmen
 Panel edit changed its producer identity	Beim Bearbeiten der Platte hat sich die Identität des erzeugenden Formelements geändert.
 Panel face placed · check the axes and offsets in the viewport and Inspector	Plattenfläche platziert · Achsen und Versätze im 3D-Fenster und Inspektor prüfen
 Panel joint	Plattenverbindung
@@ -4268,6 +4273,15 @@ No sheet metal stock is available in this project.	Dieses Projekt enthält kein 
 Carcass stock	Korpusmaterial
 Main body material / stock	Korpusmaterial / Halbzeug
 Panel stock	Plattenhalbzeug
+The batten section must be square to the panel edges	Der Lattenquerschnitt muss rechtwinklig zu den Plattenkanten liegen.
+The batten must meet the panel edge end-on at a right angle	Die Latte muss mit ihrer Stirnseite rechtwinklig an die Plattenkante stoßen.
+The batten end must be flush with the far face of the panel and overlap its full thickness	Das Lattenende muss mit der gegenüberliegenden Plattenfläche bündig abschließen und die gesamte Plattendicke überdecken.
+Align the full batten end with a panel edge and match its cross-section thickness to the panel	Das gesamte Lattenende an einer Plattenkante ausrichten und die Querschnittsdicke an die Plattendicke anpassen.
+The batten meets two panel edges; move it along one edge to choose the miter	Die Latte trifft auf zwei Plattenkanten. Die Latte entlang einer Kante verschieben, um die Gehrung festzulegen.
+The batten needs a direct or frame-member path	Die Latte benötigt einen direkten Verlauf oder einen Verlauf aus einem Rahmenelement.
+Choose a solid rectangular batten with square corners	Eine massive rechteckige Latte mit scharfkantigem Querschnitt wählen.
+The panel and batten miter is already applied	Die Gehrung zwischen Platte und Latte ist bereits übernommen.
+The current Part does not fill its half of the miter	Das aktuelle Teil füllt seine Hälfte der Gehrung nicht vollständig aus.
 Save the Project definition and select it in this tool	Projektdefinition speichern und in diesem Werkzeug auswählen
 Discard this stock draft and return to the modeling tool	Halbzeugentwurf verwerfen und zum Modellierwerkzeug zurückkehren
 Edge cross-section	Kantenquerschnitt

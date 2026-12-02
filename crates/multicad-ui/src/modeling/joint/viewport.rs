@@ -21,8 +21,8 @@ use multicad_core::{
 const ROLES: [&str; 2] = ["A", "B"];
 
 impl JointPanel {
-    pub fn picking(&self) -> bool {
-        self.place
+    pub fn overlay_visible(&self) -> bool {
+        self.place || self.mixed
     }
     /// Paint the pairs, track the hovered panel and apply a click. Returns
     /// true when a click changed the pairs.
@@ -178,6 +178,29 @@ impl JointPanel {
         };
         let corner = !matches!(self.kind, Kind::LooseTenon | Kind::Dowels);
         for (i, pair) in self.pairs.iter().enumerate() {
+            if let [Some(a), Some(b)] = *pair
+                && let Some(mixed) =
+                    model::panel_batten_pair(document, model::PanelJointPair { a, b })
+            {
+                for (role, part, color) in [
+                    ("Panel", mixed.a, panel_face::TARGET),
+                    ("Batten", mixed.b, panel_face::ROLE_B),
+                ] {
+                    if let Ok(b) = model::drill_target_box(document, parameters, part) {
+                        let top =
+                            panel_face::box_edges(view, &panel_face::panel_box(&b), 2.5, color);
+                        let name = document.get(part).map_or("", |entity| entity.name.as_str());
+                        let role = crate::localization::text(role);
+                        panel_face::label(
+                            view,
+                            top + egui::vec2(6., -6.),
+                            &format!("{role} · {name}"),
+                            color,
+                        );
+                    }
+                }
+                continue;
+            }
             for (k, part) in pair.iter().enumerate() {
                 let Some(part) = part else { continue };
                 if let Ok(b) = model::machining_panel_box(document, parameters, *part) {
