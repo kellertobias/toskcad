@@ -1,8 +1,8 @@
 //! Rectangular paneling uses installed coverage for the model and preserves the
 //! factory-cut dimensions of each blank as separate manufacturing provenance.
 use super::{
-    GrainAxis, PanelDefinition, PanelEdges, PanelPlane, PanelSource, definition, invalid, parse,
-    prepare::panel_entities, read_panel, read_panel_stock,
+    GrainAxis, PanelDefinition, PanelEdgeName, PanelEdges, PanelPlane, PanelSource, definition,
+    invalid, parse, prepare::panel_entities, read_panel, read_panel_stock,
 };
 use crate::{
     commands::{Actor, CommandError, Request, Session},
@@ -16,6 +16,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,83 @@ pub struct PanelingPlan {
     pub grain: GrainAxis,
     pub pieces: Vec<PanelingPiece>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PanelingSeamSide {
+    /// One-based course and panel within that course.
+    pub course: usize,
+    pub position: usize,
+    pub edge: PanelEdgeName,
+    /// `None` marks a cut square edge, distinct from a factory square edge.
+    pub profile: Option<PanelEdgeProfile>,
+}
+
+impl PanelingSeamSide {
+    fn new(piece: PanelingPiece, edge: PanelEdgeName) -> Self {
+        let index = match edge {
+            PanelEdgeName::UStart => 0,
+            PanelEdgeName::UEnd => 1,
+            PanelEdgeName::VStart => 2,
+            PanelEdgeName::VEnd => 3,
+        };
+        Self {
+            course: piece.course,
+            position: piece.position,
+            edge,
+            profile: piece.factory_edges[index],
+        }
+    }
+}
+
+impl fmt::Display for PanelingSeamSide {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let edge = match self.edge {
+            PanelEdgeName::UStart => "left edge",
+            PanelEdgeName::UEnd => "right edge",
+            PanelEdgeName::VStart => "bottom edge",
+            PanelEdgeName::VEnd => "top edge",
+        };
+        let profile = match self.profile {
+            Some(PanelEdgeProfile::Square) => "factory square",
+            Some(PanelEdgeProfile::Tongue) => "tongue",
+            Some(PanelEdgeProfile::Groove) => "groove",
+            None => "cut square",
+        };
+        write!(
+            f,
+            "Course {} · panel {} {edge} ({profile})",
+            self.course, self.position
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PanelingError {
+    Document(DocumentError),
+    IncompatibleSeam {
+        first: PanelingSeamSide,
+        second: PanelingSeamSide,
+    },
+}
+
+impl From<DocumentError> for PanelingError {
+    fn from(error: DocumentError) -> Self {
+        Self::Document(error)
+    }
+}
+
+impl fmt::Display for PanelingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Document(error) => fmt::Display::fmt(error, f),
+            Self::IncompatibleSeam { first, second } => {
+                write!(f, "{first} cannot mate with {second}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PanelingError {}
 
 #[derive(Clone, Copy)]
 struct Span {
@@ -147,33 +225,18 @@ fn spans(extent: f64, cover: f64, stagger: bool) -> Result<Vec<Span>, DocumentEr
 fn seam(
     first: PanelingPiece,
     second: PanelingPiece,
-    indices: [usize; 2],
-) -> Result<(), DocumentError> {
+    edges: [PanelEdgeName; 2],
+) -> Result<(), PanelingError> {
     use PanelEdgeProfile::{Groove, Square, Tongue};
-    let a = first.factory_edges[indices[0]];
-    let b = second.factory_edges[indices[1]];
+    let first = PanelingSeamSide::new(first, edges[0]);
+    let second = PanelingSeamSide::new(second, edges[1]);
     if matches!(
-        (a, b),
+        (first.profile, second.profile),
         (Some(Square), Some(Square)) | (Some(Tongue), Some(Groove)) | (Some(Groove), Some(Tongue))
     ) {
         return Ok(());
     }
-    let profile = |edge| match edge {
-        Some(Square) => "factory square",
-        Some(Tongue) => "tongue",
-        Some(Groove) => "groove",
-        None => "cut square",
-    };
-    let names = ["left edge", "right edge", "bottom edge", "top edge"];
-    Err(invalid(format!(
-        "{} {} ({}) cannot mate with {} {} ({})",
-        first.name(),
-        names[indices[0]],
-        profile(a),
-        second.name(),
-        names[indices[1]],
-        profile(b)
-    )))
+    Err(PanelingError::IncompatibleSeam { first, second })
 }
 
 fn blank_size(
@@ -220,13 +283,26 @@ pub fn plan_paneling(
     document: &Document,
     input: &PanelingInput,
 ) -> Result<PanelingPlan, DocumentError> {
+    plan_paneling_detailed(document, input).map_err(|error| match error {
+        PanelingError::Document(error) => error,
+        error @ PanelingError::IncompatibleSeam { .. } => invalid(error.to_string()),
+    })
+}
+
+/// Plan the same layout with structured details for incompatible seams.
+pub fn plan_paneling_detailed(
+    document: &Document,
+    input: &PanelingInput,
+) -> Result<PanelingPlan, PanelingError> {
+    use PanelEdgeName::{UEnd, UStart, VEnd, VStart};
     if !bounded_size(input.width_mm)
         || !bounded_size(input.height_mm)
         || !bounded_origin(input.origin_mm)
     {
         return Err(invalid(
             "Enter positive paneling dimensions and an origin within model bounds",
-        ));
+        )
+        .into());
     }
     let stock = read_panel_stock(document, input.stock)?;
     let StockKind::Panel {
@@ -250,9 +326,9 @@ pub fn plan_paneling(
         || !bounded_size(layout.cover_length_mm)
         || !bounded_size(layout.cover_width_mm)
     {
-        return Err(invalid(
-            "Paneling stock dimensions and cover must be within model bounds",
-        ));
+        return Err(
+            invalid("Paneling stock dimensions and cover must be within model bounds").into(),
+        );
     }
     let (u, v) = input.plane.axes();
     let n = super::cross(u, v);
@@ -262,7 +338,7 @@ pub fn plan_paneling(
             + v[axis] * input.height_mm
             + n[axis] * thickness_mm
     })) {
-        return Err(invalid("Paneling extends outside model bounds"));
+        return Err(invalid("Paneling extends outside model bounds").into());
     }
 
     let courses = spans(input.height_mm, layout.cover_width_mm, false)?;
@@ -275,7 +351,7 @@ pub fn plan_paneling(
     let piece_count =
         normal_courses * full.len() + alternate_courses * alternate.as_ref().unwrap_or(&full).len();
     if piece_count > MAX_PANELING_PIECES {
-        return Err(invalid("Paneling exceeds the 512-piece layout limit"));
+        return Err(invalid("Paneling exceeds the 512-piece layout limit").into());
     }
     let mut pieces: Vec<PanelingPiece> = Vec::with_capacity(piece_count);
     let mut previous_course = None;
@@ -302,10 +378,10 @@ pub fn plan_paneling(
                 factory_edges,
             };
             if position > 0 {
-                seam(pieces[pieces.len() - 1], piece, [1, 0])?;
+                seam(pieces[pieces.len() - 1], piece, [UEnd, UStart])?;
             } else if let Some(previous) = previous_course {
                 // Every piece in a course retains the same V-edge profiles.
-                seam(pieces[previous], piece, [3, 2])?;
+                seam(pieces[previous], piece, [VEnd, VStart])?;
             }
             pieces.push(piece);
         }

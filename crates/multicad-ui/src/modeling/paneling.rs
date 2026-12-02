@@ -10,10 +10,37 @@ use multicad_core::{
     commands::Session,
     document::{Document, EntityId},
     materials::PanelEdgeProfile,
-    model::{self, PanelPlane, PanelingInput, PanelingPiece, PanelingPlan, PanelingRequest},
+    model::{
+        self, PanelEdgeName, PanelPlane, PanelingError, PanelingInput, PanelingPiece, PanelingPlan,
+        PanelingRequest, PanelingSeamSide,
+    },
 };
 
 pub(super) const TITLE: &str = "Paneling assistant";
+
+enum PanelingFormError {
+    MalformedMeasure,
+    MissingStock,
+    Layout(PanelingError),
+}
+
+impl PanelingFormError {
+    fn message(&self) -> String {
+        match self {
+            Self::MalformedMeasure => text("Enter a number in each highlighted field.").into(),
+            Self::MissingStock => text("Choose the panel stock for this wall.").into(),
+            Self::Layout(PanelingError::IncompatibleSeam { first, second }) => {
+                let first = seam_side(*first);
+                let second = seam_side(*second);
+                crate::localization::localized_format!(
+                    "{first} cannot join {second}.",
+                    "{first} passt nicht zu {second}."
+                )
+            }
+            Self::Layout(error) => crate::localization::feedback(error.to_string()),
+        }
+    }
+}
 
 struct Measure {
     value: f64,
@@ -46,7 +73,7 @@ pub(super) struct PanelingPanel {
     origin: [Measure; 3],
     stagger: bool,
     revision: Option<u64>,
-    plan: Option<Result<PanelingPlan, String>>,
+    plan: Option<Result<PanelingPlan, PanelingFormError>>,
     selected: Option<usize>,
 }
 
@@ -93,16 +120,16 @@ impl PanelingPanel {
         }
     }
 
-    fn plan(&self, document: &Document) -> Result<PanelingPlan, String> {
+    fn plan(&self, document: &Document) -> Result<PanelingPlan, PanelingFormError> {
         if [&self.width, &self.height]
             .into_iter()
             .chain(&self.origin)
             .any(|measure| measure.malformed.is_some())
         {
-            return Err("Enter a number in each highlighted field.".into());
+            return Err(PanelingFormError::MalformedMeasure);
         }
-        let stock = self.stock.ok_or("Choose the panel stock for this wall.")?;
-        model::plan_paneling(
+        let stock = self.stock.ok_or(PanelingFormError::MissingStock)?;
+        model::plan_paneling_detailed(
             document,
             &PanelingInput {
                 stock,
@@ -113,7 +140,7 @@ impl PanelingPanel {
                 stagger: self.stagger,
             },
         )
-        .map_err(|error| error.to_string())
+        .map_err(PanelingFormError::Layout)
     }
 
     pub(super) fn request(
@@ -126,7 +153,7 @@ impl PanelingPanel {
         }
         Ok(PanelingRequest::new(
             self.name.clone(),
-            self.plan(document)?,
+            self.plan(document).map_err(|error| error.message())?,
         ))
     }
 
@@ -183,10 +210,15 @@ impl PanelingPanel {
             }
             Err(error) => {
                 if !stocks.is_empty() {
-                    ui.colored_label(
-                        ui.visuals().error_fg_color,
-                        crate::localization::feedback(error),
-                    );
+                    ui.colored_label(ui.visuals().error_fg_color, error.message());
+                    if matches!(
+                        error,
+                        PanelingFormError::Layout(PanelingError::IncompatibleSeam { .. })
+                    ) {
+                        ui.label(text(
+                            "Choose another stock, or cancel and edit the edge profiles in Project under Materials.",
+                        ));
+                    }
                 }
                 false
             }
@@ -360,26 +392,78 @@ fn diagram(ui: &mut egui::Ui, plan: &PanelingPlan, selected: &mut Option<usize>)
             piece.cover_length_mm,
             piece.cover_width_mm
         ));
-        for (side, edge) in ["Left edge", "Right edge", "Bottom edge", "Top edge"]
-            .into_iter()
-            .zip(piece.factory_edges)
+        for (side, edge) in [
+            PanelEdgeName::UStart,
+            PanelEdgeName::UEnd,
+            PanelEdgeName::VStart,
+            PanelEdgeName::VEnd,
+        ]
+        .into_iter()
+        .zip(piece.factory_edges)
         {
-            let profile = text(match edge {
-                Some(PanelEdgeProfile::Square) => "Factory square",
-                Some(PanelEdgeProfile::Tongue) => "Tongue",
-                Some(PanelEdgeProfile::Groove) => "Groove",
-                None => "Cut square",
-            });
-            ui.label(format!("{} · {profile}", text(side)));
+            ui.label(format!("{} · {}", edge_name(side), profile_name(edge)));
         }
     }
 }
 
 fn piece_name(piece: &PanelingPiece) -> String {
+    piece_label(piece.course, piece.position)
+}
+
+fn piece_label(course: usize, position: usize) -> String {
     crate::localization::localized_format!(
-        "Row {}, piece {}",
-        "Reihe {}, Teil {}",
-        piece.course,
-        piece.position
+        "Row {course}, piece {position}",
+        "Reihe {course}, Teil {position}"
     )
+}
+
+fn seam_side(side: PanelingSeamSide) -> String {
+    format!(
+        "{} · {} ({})",
+        piece_label(side.course, side.position),
+        edge_name(side.edge),
+        profile_name(side.profile)
+    )
+}
+
+fn edge_name(side: PanelEdgeName) -> &'static str {
+    text(match side {
+        PanelEdgeName::UStart => "Left edge",
+        PanelEdgeName::UEnd => "Right edge",
+        PanelEdgeName::VStart => "Bottom edge",
+        PanelEdgeName::VEnd => "Top edge",
+    })
+}
+
+fn profile_name(profile: Option<PanelEdgeProfile>) -> &'static str {
+    text(match profile {
+        Some(PanelEdgeProfile::Square) => "Factory square",
+        Some(PanelEdgeProfile::Tongue) => "Tongue",
+        Some(PanelEdgeProfile::Groove) => "Groove",
+        None => "Cut square",
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seam_feedback_uses_the_same_localized_edges_as_the_layout() {
+        let _language = crate::localization::enter(crate::localization::Language::German);
+        let side = |position, edge| PanelingSeamSide {
+            course: 2,
+            position,
+            edge,
+            profile: Some(PanelEdgeProfile::Groove),
+        };
+        let error = PanelingFormError::Layout(PanelingError::IncompatibleSeam {
+            first: side(1, PanelEdgeName::UEnd),
+            second: side(2, PanelEdgeName::UStart),
+        });
+        assert_eq!(
+            error.message(),
+            "Reihe 2, Teil 1 · Rechte Kante (Nut) passt nicht zu Reihe 2, Teil 2 · Linke Kante (Nut)."
+        );
+    }
 }

@@ -107,9 +107,27 @@ fn incompatible_factory_seams_name_both_pieces_and_edges() {
             edges: [Tongue, Tongue, Square, Square],
         }),
     );
-    let error = plan_paneling(&document, &input(stock, 1500., 640.))
-        .unwrap_err()
-        .to_string();
+    let paneling = input(stock, 1500., 640.);
+    let details = plan_paneling_detailed(&document, &paneling).unwrap_err();
+    assert_eq!(
+        details,
+        PanelingError::IncompatibleSeam {
+            first: PanelingSeamSide {
+                course: 2,
+                position: 1,
+                edge: PanelEdgeName::UEnd,
+                profile: Some(Tongue),
+            },
+            second: PanelingSeamSide {
+                course: 2,
+                position: 2,
+                edge: PanelEdgeName::UStart,
+                profile: Some(Tongue),
+            },
+        }
+    );
+    let error = plan_paneling(&document, &paneling).unwrap_err().to_string();
+    assert_eq!(error, details.to_string());
     assert!(
         error.contains("Course 2 · panel 1 right edge (tongue)"),
         "{error}"
@@ -117,6 +135,35 @@ fn incompatible_factory_seams_name_both_pieces_and_edges() {
     assert!(
         error.contains("Course 2 · panel 2 left edge (tongue)"),
         "{error}"
+    );
+}
+
+#[test]
+fn incompatible_courses_report_top_and_bottom_profiles() {
+    let (document, stock) = stock(
+        [2200., 350.],
+        Some(PanelStockLayout {
+            cover_length_mm: 2200.,
+            cover_width_mm: 350.,
+            edges: [Square, Square, Tongue, Square],
+        }),
+    );
+    assert_eq!(
+        plan_paneling_detailed(&document, &input(stock, 1500., 640.)).unwrap_err(),
+        PanelingError::IncompatibleSeam {
+            first: PanelingSeamSide {
+                course: 1,
+                position: 1,
+                edge: PanelEdgeName::VEnd,
+                profile: Some(Square),
+            },
+            second: PanelingSeamSide {
+                course: 2,
+                position: 1,
+                edge: PanelEdgeName::VStart,
+                profile: Some(Tongue),
+            },
+        }
     );
 }
 

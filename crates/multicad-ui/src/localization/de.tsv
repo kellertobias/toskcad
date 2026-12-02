@@ -4506,6 +4506,7 @@ Vertical wall (YZ)	Senkrechte Wand (YZ)
 Flat surface (XY)	Waagerechte Fläche (XY)
 After applying, open Cut list on the Wood tab for piece sizes and edges.	Nach dem Übernehmen finden Sie Maße und Kanten in der Zuschnittliste auf dem Reiter Holz.
 Choose the panel stock for this wall.	Wählen Sie das Plattenhalbzeug für diese Wand.
+Choose another stock, or cancel and edit the edge profiles in Project under Materials.	Wählen Sie ein anderes Halbzeug. Zum Ändern der Kanten brechen Sie ab und öffnen im Projekt den Reiter „Materialien“.
 Enter a number in each highlighted field.	Geben Sie in jedem markierten Feld eine Zahl ein.
 Enter positive paneling dimensions and an origin within model bounds	Geben Sie positive Wandmaße und einen Ursprung innerhalb der Modellgrenzen ein.
 Paneling stock dimensions and cover must be within model bounds	Plattenmaße und Deckmaß müssen innerhalb der Modellgrenzen liegen.
