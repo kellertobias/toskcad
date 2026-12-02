@@ -91,7 +91,7 @@ fn typing_completes_a_row_adds_one_blank_and_keeps_focus_in_the_expression() {
     let mut editor = ParameterEditor::new(&session);
     let ctx = egui::Context::default();
     let output = frame(&ctx, &mut editor, &session, vec![]);
-    let name = text_center(&output, "name");
+    let name = text_center(&output, "New parameter");
     click(&ctx, &mut editor, &session, name);
     frame(
         &ctx,

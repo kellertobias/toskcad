@@ -167,8 +167,21 @@ pub struct LibraryWorker {
     tx: Sender<Job>,
     rx: Receiver<LibraryEvent>,
     pending: usize,
+    catalogue_loads: usize,
     registering: bool,
 }
+
+#[derive(Clone, Copy, Default)]
+pub(crate) enum CatalogueStatus<'a> {
+    #[default]
+    Current,
+    Loading,
+    Failed {
+        reason: &'a str,
+        can_retry: bool,
+    },
+}
+
 impl LibraryWorker {
     pub fn new(mut store: Box<dyn LibraryStore>) -> Result<Self, String> {
         let (tx, jobs) = mpsc::channel();
@@ -210,16 +223,19 @@ impl LibraryWorker {
             tx,
             rx,
             pending: 0,
+            catalogue_loads: 0,
             registering: false,
         };
         worker.submit(Job::Load)?;
         Ok(worker)
     }
     fn submit(&mut self, job: Job) -> Result<(), String> {
+        let is_catalogue = matches!(job, Job::Load);
         self.tx
             .send(job)
             .map_err(|_| "The library worker stopped".to_string())?;
         self.pending += 1;
+        self.catalogue_loads += usize::from(is_catalogue);
         Ok(())
     }
     pub fn reload(&mut self) -> Result<(), String> {
@@ -249,6 +265,9 @@ impl LibraryWorker {
         match self.rx.try_recv() {
             Ok(event) => {
                 self.pending = self.pending.saturating_sub(1);
+                if matches!(event, LibraryEvent::Loaded(_)) {
+                    self.catalogue_loads = self.catalogue_loads.saturating_sub(1);
+                }
                 if matches!(event, LibraryEvent::Registered { .. }) {
                     self.registering = false;
                 }
@@ -257,6 +276,7 @@ impl LibraryWorker {
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) if self.pending > 0 => {
                 self.pending = 0;
+                self.catalogue_loads = 0;
                 self.registering = false;
                 Some(LibraryEvent::Loaded(Err(
                     "The library worker stopped".into()
@@ -267,6 +287,9 @@ impl LibraryWorker {
     }
     pub fn pending(&self) -> bool {
         self.pending > 0
+    }
+    pub(crate) fn catalogue_pending(&self) -> bool {
+        self.catalogue_loads > 0
     }
     pub fn registering(&self) -> bool {
         self.registering

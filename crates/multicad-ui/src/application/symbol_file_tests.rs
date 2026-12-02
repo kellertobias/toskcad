@@ -10,6 +10,7 @@ use std::{
 struct State {
     library: Option<ProjectFile>,
     writes: Vec<ProjectFile>,
+    reads: usize,
 }
 struct Storage(Arc<Mutex<State>>);
 impl DocumentStorage for Storage {
@@ -20,14 +21,10 @@ impl DocumentStorage for Storage {
         Err("Unused legacy path".into())
     }
     fn open_project(&mut self, _: &Path) -> Result<crate::storage::LoadedProject, StorageError> {
+        let mut state = self.0.lock().unwrap();
+        state.reads += 1;
         Ok(crate::storage::LoadedProject {
-            file: self
-                .0
-                .lock()
-                .unwrap()
-                .library
-                .clone()
-                .ok_or("Missing library".to_string())?,
+            file: state.library.clone().ok_or("Missing library".to_string())?,
             stamp: None,
             diagnostics: vec![],
         })
@@ -656,4 +653,79 @@ fn cancelled_library_reply_cannot_load_into_reopened_same_session_browser() {
     assert_eq!(app.current().session.document(), &before);
     assert_eq!(app.current().session.revision(), revision);
     assert!(!app.current().session.can_undo());
+}
+
+#[test]
+fn filtering_out_the_selected_library_card_invalidates_an_in_flight_place() {
+    use crate::library::{LibraryEntry, LibraryOrigin};
+
+    let (source, _, _, _) = seed();
+    let (mut app, storage, requests) = direct_library_app();
+    let before = app.current().session.document().clone();
+    app.current_mut()
+        .sketch
+        .set_installed_symbol_library(Arc::new(vec![LibraryEntry {
+            origin: LibraryOrigin::ListedOriginal,
+            id: EntityId::new(),
+            document: source.document().id(),
+            name: "Placeable symbol source".into(),
+            description: String::new(),
+            preview: None,
+            path: "library.tcd".into(),
+            registered_unix_ms: 1,
+            tags: vec![],
+            symbol_definitions: 1,
+            mechanical_parts: vec![],
+            problem: None,
+        }]));
+    let ctx = egui::Context::default();
+    let render = |app: &mut Application, events| {
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1024., 600.),
+                )),
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        )
+    };
+    render(&mut app, vec![]).drop_without_applying_deltas();
+    assert!(ctx.text_edit_focused());
+    storage.lock().unwrap().library = Some(ProjectFile::new(source.document().clone()).unwrap());
+    let pending = pending_direct_place(&app);
+    let id = app
+        .storage
+        .submit(FileRequest::Open("library.tcd".into()))
+        .unwrap();
+    app.pending_files.insert(id, pending);
+    // The worker sends the placement reply before beginning the second read.
+    app.storage
+        .submit(FileRequest::Open("worker marker.tcd".into()))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while storage.lock().unwrap().reads < 2 {
+        assert!(Instant::now() < deadline, "worker timeout");
+        std::thread::yield_now();
+    }
+    let out = render(
+        &mut app,
+        vec![egui::Event::Text("ux_no_such_parameter".into())],
+    );
+    assert!(out.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "No Library items match.")));
+    out.drop_without_applying_deltas();
+
+    assert!(app.pending_files.is_empty());
+    assert!(
+        app.message_error && app.message.contains("cancelled or replaced"),
+        "{}",
+        app.message
+    );
+    assert!(app.current().sketch.symbol_library_active());
+    assert!(requests.lock().unwrap().documents.is_empty());
+    assert_eq!(app.current().session.document(), &before);
+    assert_eq!(app.current().session.revision(), 0);
 }

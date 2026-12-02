@@ -17,6 +17,7 @@ struct Shared {
     saved: Vec<ProjectFile>,
     registered: Vec<RegisterRequest>,
     entries: Vec<LibraryEntry>,
+    fail_load: Option<String>,
     fail_register: Option<String>,
 }
 struct Storage(Arc<Mutex<Shared>>);
@@ -47,7 +48,11 @@ impl DocumentStorage for Storage {
 struct Library(Arc<Mutex<Shared>>);
 impl LibraryStore for Library {
     fn load(&mut self) -> Result<Vec<LibraryEntry>, String> {
-        Ok(self.0.lock().unwrap().entries.clone())
+        let shared = self.0.lock().unwrap();
+        match &shared.fail_load {
+            Some(error) => Err(error.clone()),
+            None => Ok(shared.entries.clone()),
+        }
     }
     fn register(
         &mut self,
@@ -147,6 +152,114 @@ fn name(app: &mut Application, name: &str) {
     let p = app.current_mut();
     p.editor.info.name = name.into();
     p.editor.refresh_preview(&p.session);
+}
+
+#[test]
+fn library_search_restores_cards_independently_of_filters_and_catalogue_failures() {
+    use super::ui_harness::Harness;
+
+    let entry = |name: &str, symbols| LibraryEntry {
+        origin: crate::library::LibraryOrigin::ListedOriginal,
+        id: EntityId::new(),
+        document: EntityId::new(),
+        name: name.into(),
+        description: String::new(),
+        preview: None,
+        path: PathBuf::from(format!("{name}.tcd")),
+        registered_unix_ms: 1,
+        tags: vec![],
+        symbol_definitions: symbols,
+        mechanical_parts: vec![],
+        problem: None,
+    };
+    let source = Document::new("Library search verification").unwrap();
+    for size in [egui::vec2(1024., 600.), egui::vec2(1360., 860.)] {
+        let mut h = Harness::with_size(source.clone(), size);
+        let shared = Arc::new(Mutex::new(Shared {
+            entries: vec![entry("Panel symbol", 1), entry("Panel project", 0)],
+            fail_load: Some("The catalogue fixture is temporarily unavailable.".into()),
+            ..Default::default()
+        }));
+        h.app.set_library_store(Box::new(Library(shared.clone())));
+        h.app
+            .invoke(Command::Extension("library"), &[], Channel::Ui)
+            .unwrap();
+        h.until("the catalogue failure", |app| {
+            matches!(
+                app.library.catalogue_status(),
+                crate::library::CatalogueStatus::Failed { .. }
+            )
+        });
+        let texts = h.texts();
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "Library catalogue could not load")
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text.starts_with("No Library items"))
+        );
+        shared.lock().unwrap().fail_load = None;
+        h.click_label("Retry catalogue load");
+        h.until("the recovered catalogue", |app| {
+            app.library.entries.len() == 2
+        });
+        let texts = h.texts();
+        assert!(texts.iter().any(|text| text == "Panel project"));
+        assert!(texts.iter().any(|text| text == "Panel symbol"));
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text == "Library catalogue could not load")
+        );
+
+        h.click_label("Search Library");
+        h.frame(vec![egui::Event::Text("Panel symbol".into())]);
+        let texts = h.texts();
+        assert!(texts.iter().any(|text| text == "Panel symbol"));
+        assert!(!texts.iter().any(|text| text == "Panel project"));
+        h.click_label("All categories");
+        h.click_label("Projects");
+        let out = h.render(vec![]);
+        let place = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(_, node)| (node.label() == Some("Place selected")).then_some(node))
+            .expect("the Library placement button stays visible");
+        assert!(place.is_disabled());
+        out.drop_without_applying_deltas();
+        let texts = h.texts();
+        assert!(texts.iter().any(|text| text == "No Library items match."));
+        assert!(texts.iter().any(|text| text == "Reset filters"));
+        h.click_label("Clear search");
+        let texts = h.texts();
+        assert!(texts.iter().any(|text| text == "Projects"));
+        assert!(texts.iter().any(|text| text == "Panel project"));
+        assert!(!texts.iter().any(|text| text == "Panel symbol"));
+        assert!(h.ctx.text_edit_focused());
+
+        h.frame(vec![egui::Event::Text("Panel symbol".into())]);
+        assert!(
+            h.texts()
+                .iter()
+                .any(|text| text == "No Library items match.")
+        );
+        h.click_label("Reset filters");
+        let texts = h.texts();
+        assert!(texts.iter().any(|text| text == "All categories"));
+        assert!(texts.iter().any(|text| text == "Panel symbol"));
+        assert!(!texts.iter().any(|text| text == "Panel project"));
+        assert!(h.app.current().sketch.symbol_library_active());
+        assert_eq!(h.app.current().session.document(), &source);
+        assert_eq!(h.revision(), 0);
+        assert!(!h.app.current().session.can_undo());
+    }
 }
 
 #[test]

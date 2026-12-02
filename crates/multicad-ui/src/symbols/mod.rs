@@ -53,9 +53,22 @@ pub enum SymbolAction {
         role: multicad_core::symbols::architecture::ArchitectureRole,
     },
     ImportLibrary,
+    RetryLibraryCatalogue,
     OpenInstalled(std::path::PathBuf),
     OpenInstalledForPlace(std::path::PathBuf),
     SaveDefinition(EntityId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LibraryIntent {
+    browser: u64,
+    results: u64,
+}
+
+impl LibraryIntent {
+    pub(crate) fn matches(self, current: Self, placing: bool) -> bool {
+        self.browser == current.browser && (!placing || self.results == current.results)
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SymbolOutcome {

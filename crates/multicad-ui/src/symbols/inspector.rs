@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{controls, egui};
 mod library_browser;
-pub(super) use library_browser::{LibraryBrowser, show_library};
+pub(super) use library_browser::{LibraryBrowser, LibraryFeedback, show_library};
 use multicad_core::{
     commands::Session,
     document::{Document, EntityData, EntityId},

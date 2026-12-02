@@ -4401,3 +4401,15 @@ Moving occurrence	Bewegliche Instanz
 Cancel face selection	Flächenauswahl abbrechen
 Pick face	Fläche auswählen
 Select a planar face in the viewport or cancel face selection.	Eine ebene Fläche im Ansichtsfenster auswählen oder die Flächenauswahl abbrechen.
+Clear search	Suche leeren
+Reset filters	Filter zurücksetzen
+No parameters yet. Add one in the blank row.	Noch keine Parameter. In der freien Zeile einen Parameter hinzufügen.
+No parameters match your search.	Keine Parameter entsprechen der Suche.
+New parameter	Neuer Parameter
+Search parameters	Parameter suchen
+Search Library	Bibliothek durchsuchen
+No Library items match.	Keine passenden Bibliothekseinträge.
+No Library items are available.	Keine Bibliothekseinträge verfügbar.
+Loading Library catalogue…	Bibliothekskatalog wird geladen…
+Library catalogue could not load	Bibliothekskatalog konnte nicht geladen werden
+Retry catalogue load	Katalog erneut laden

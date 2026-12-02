@@ -2927,6 +2927,12 @@ impl Application {
                     {
                         continue;
                     }
+                    if self.mode == Mode::Parameters
+                        && self.tab == project::PARAMETERS_TAB
+                        && self.current().editor.search_clear_focused(ctx)
+                    {
+                        continue;
+                    }
                     // Cycle the ribbon's visible workbenches in their chosen order.
                     if let Some(category) = self.active_architecture_category() {
                         self.cycle_architecture_category(
@@ -3097,7 +3103,16 @@ impl Application {
         if self.drive_document_opens(&ctx) {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
-        self.poll_files();
+        // The Library gets this frame's query, selection, and close events before a Place reply.
+        let defer_library_placement = !self.welcome
+            && self.current().sketch.symbol_library_active()
+            && self
+                .pending_files
+                .values()
+                .any(|pending| matches!(pending, PendingFile::SymbolOpen { place: true, .. }));
+        if !defer_library_placement {
+            self.poll_files();
+        }
         self.drive_connection_hardware_reads();
         self.handle_close_request(&ctx);
         controls::block_modal_background(
@@ -3413,10 +3428,21 @@ impl Application {
                 }
             });
         self.render_window(&ctx);
-        let project = self.current_mut();
-        project
-            .sketch
-            .show_symbol_library(&ctx, &mut project.session, &project.resources);
+        let catalogue_status = self.library.catalogue_status();
+        let project = &mut self.projects[self.active];
+        project.sketch.show_symbol_library(
+            &ctx,
+            &mut project.session,
+            &project.resources,
+            catalogue_status,
+        );
+        if defer_library_placement {
+            let previous = self.pending_files.len();
+            self.poll_files();
+            if previous != self.pending_files.len() {
+                ctx.request_repaint();
+            }
+        }
         self.poll_symbol_actions();
         self.drawing_pdf_dialog(&ctx);
         self.file_windows(&ctx);

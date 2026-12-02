@@ -2,7 +2,8 @@
 use super::*;
 use crate::{
     library::{
-        LibraryEntry, LibraryEvent, LibraryStore, LibraryWorker, PreviewTextures, RegisterRequest,
+        CatalogueStatus, LibraryEntry, LibraryEvent, LibraryStore, LibraryWorker, PreviewTextures,
+        RegisterRequest,
     },
     metadata_sidebar::{self, SidebarAction, SidebarContext},
 };
@@ -25,6 +26,24 @@ pub(super) struct LibraryState {
     /// The 3D viewport drawn in the latest frame, if any.
     pub(super) viewport: Option<egui::Rect>,
 }
+impl LibraryState {
+    pub(super) fn catalogue_status(&self) -> CatalogueStatus<'_> {
+        if self
+            .worker
+            .as_ref()
+            .is_some_and(LibraryWorker::catalogue_pending)
+        {
+            CatalogueStatus::Loading
+        } else if let Some(reason) = self.error.as_deref() {
+            CatalogueStatus::Failed {
+                reason,
+                can_retry: self.worker.is_some(),
+            }
+        } else {
+            CatalogueStatus::Current
+        }
+    }
+}
 impl Application {
     pub fn set_library_store(&mut self, store: Box<dyn LibraryStore>) {
         match LibraryWorker::new(store) {
@@ -44,6 +63,14 @@ impl Application {
         }
         for event in events {
             self.accept_library_event(event);
+        }
+    }
+    pub(super) fn retry_library_catalogue(&mut self) {
+        if let Some(worker) = &mut self.library.worker
+            && !worker.catalogue_pending()
+            && let Err(error) = worker.reload()
+        {
+            self.library.error = Some(error);
         }
     }
     fn accept_library_event(&mut self, event: LibraryEvent) {

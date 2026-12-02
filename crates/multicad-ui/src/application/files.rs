@@ -33,7 +33,7 @@ pub(super) enum PendingFile {
     SymbolOpen {
         path: PathBuf,
         place: bool,
-        browser_intent: Option<u64>,
+        browser_intent: Option<crate::symbols::LibraryIntent>,
         local: EntityId,
         guard: multicad_core::commands::Prepared,
         resources: ProjectResources,
@@ -352,8 +352,11 @@ impl Application {
                     return Err("Project resources changed while loading the symbol library".into());
                 }
                 if (place && browser_intent.is_none())
-                    || (browser_intent.is_some()
-                        && p.sketch.library_placement_intent() != browser_intent)
+                    || browser_intent.is_some_and(|intent| {
+                        p.sketch
+                            .library_placement_intent()
+                            .is_none_or(|current| !intent.matches(current, place))
+                    })
                 {
                     return Err("This Library request was cancelled or replaced".into());
                 }

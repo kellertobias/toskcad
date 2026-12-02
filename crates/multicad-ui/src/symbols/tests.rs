@@ -451,7 +451,7 @@ fn frame(
             },
             |ui| {
                 if library {
-                    outcome = c.show_library_modal(ctx, s, &Default::default());
+                    outcome = c.show_library_modal(ctx, s, &Default::default(), Default::default());
                 } else {
                     inspector_actions::scope(ui, Some(Owner::Symbols), egui::Color32::BLUE, |ui| {
                         outcome = c.show(ui, s, &Default::default(), true);

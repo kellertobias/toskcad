@@ -127,11 +127,14 @@ impl SymbolController {
     pub fn active(&self) -> bool {
         self.form.is_some()
     }
-    pub(crate) fn library_placement_intent(&self) -> Option<u64> {
+    pub(crate) fn library_placement_intent(&self) -> Option<super::LibraryIntent> {
         self.form
             .as_ref()
             .filter(|form| matches!(form.operation, super::forms::Operation::Library))
-            .map(|_| self.library_epoch)
+            .map(|_| super::LibraryIntent {
+                browser: self.library_epoch,
+                results: self.library_browser.revision(),
+            })
     }
     pub(crate) fn library_active(&self) -> bool {
         self.form
@@ -643,6 +646,7 @@ impl SymbolController {
         ctx: &egui::Context,
         session: &mut Session,
         resources: &ProjectResources,
+        catalogue_status: crate::library::CatalogueStatus<'_>,
     ) -> Option<SymbolOutcome> {
         if !self.library_active() {
             return None;
@@ -682,8 +686,11 @@ impl SymbolController {
                         library_search: &self.library_search,
                         installed: &mut self.installed,
                     },
-                    current.is_ok(),
-                    failure,
+                    super::inspector::LibraryFeedback {
+                        enabled: current.is_ok(),
+                        form_error: failure,
+                        catalogue: catalogue_status,
+                    },
                 )
             });
         let close = modal.should_close();

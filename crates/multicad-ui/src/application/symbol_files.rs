@@ -11,6 +11,10 @@ impl Application {
         let Some(action) = self.current_mut().sketch.take_symbol_action() else {
             return;
         };
+        if action == SymbolAction::RetryLibraryCatalogue {
+            self.retry_library_catalogue();
+            return;
+        }
         if self.file_busy() || self.file_action.is_some() {
             self.message =
                 "Complete the current file operation before opening a symbol library".into();
@@ -54,6 +58,7 @@ impl Application {
             SymbolAction::SaveDefinition(id) => FileAction::SymbolSave(id),
             SymbolAction::OpenInstalled(_)
             | SymbolAction::OpenInstalledForPlace(_)
+            | SymbolAction::RetryLibraryCatalogue
             | SymbolAction::DrawConstruction { .. } => {
                 unreachable!("handled above")
             }

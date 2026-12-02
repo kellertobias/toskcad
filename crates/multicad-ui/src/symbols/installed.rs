@@ -23,6 +23,10 @@ impl Installed {
         if Arc::ptr_eq(&self.entries, &entries) {
             return false;
         }
+        if self.entries.as_ref() == entries.as_ref() {
+            self.entries = entries;
+            return false;
+        }
         self.search = entries.iter().map(entry_search).collect();
         let mut tags = BTreeMap::new();
         for tag in entries.iter().flat_map(|entry| &entry.tags) {
@@ -34,6 +38,12 @@ impl Installed {
     }
     pub fn facets(&self) -> &CatalogFilters {
         &self.facets
+    }
+    pub fn clear_filters(&mut self) {
+        self.facets = CatalogFilters::default();
+    }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
     pub fn tags(&self) -> &[String] {
         &self.tags

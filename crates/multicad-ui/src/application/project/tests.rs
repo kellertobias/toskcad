@@ -348,6 +348,112 @@ fn parameters_put_actions_in_a_ribbon_and_keep_the_table_below_it() {
     }
 }
 #[test]
+fn parameters_search_recovers_by_keyboard_and_keeps_shipped_project_drafts() {
+    use super::super::ui_harness::Harness;
+    use multicad_core::project_file;
+
+    let bytes = include_bytes!("../../../../../examples/front-panel.tcd");
+    let fixture = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    for size in [egui::vec2(1024., 600.), egui::vec2(1360., 860.)] {
+        let empty = Document::new("First parameter").unwrap();
+        let mut h = Harness::with_size(empty, size);
+        h.app.invoke(Command::Parameter, &[], Channel::Ui).unwrap();
+        let texts = h.texts();
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "No parameters yet. Add one in the blank row.")
+        );
+        assert!(texts.iter().any(|text| text == "New parameter"));
+
+        let mut h = Harness::with_size(fixture.document.clone(), size);
+        h.app.invoke(Command::Parameter, &[], Channel::Ui).unwrap();
+        let parameter = h.app.current().editor.rows[0].name.clone();
+        let draft_id = h.app.current().editor.rows.last().unwrap().id;
+        let p = h.app.current_mut();
+        let draft = p.editor.rows.last_mut().unwrap();
+        draft.name = "unfinished_parameter_draft".into();
+        draft.expression = "127".into();
+        p.editor.refresh_preview(&p.session);
+        assert!(p.editor.preview.is_some());
+
+        h.click_label("Search parameters");
+        h.frame(vec![egui::Event::Text(parameter.clone())]);
+        let texts = h.texts();
+        assert!(texts.contains(&parameter));
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text == "No parameters match your search.")
+        );
+
+        h.frame(vec![
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            },
+            egui::Event::Text("ux_no_such_parameter".into()),
+        ]);
+        let texts = h.texts();
+        assert!(!texts.contains(&parameter));
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "No parameters match your search.")
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "unfinished_parameter_draft")
+        );
+        assert!(texts.iter().any(|text| text == "New parameter"));
+        let search = h.ctx.memory(|memory| memory.focused()).unwrap();
+        h.key(egui::Key::Tab);
+        assert!(!h.ctx.memory(|memory| memory.has_focus(search)));
+        for pressed in [true, false] {
+            h.frame(vec![egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            }]);
+        }
+        assert_eq!(h.app.tab, PARAMETERS_TAB);
+        assert!(h.ctx.memory(|memory| memory.has_focus(search)));
+        h.key(egui::Key::Tab);
+        h.key(egui::Key::Enter);
+        assert!(h.ctx.memory(|memory| memory.has_focus(search)));
+        let texts = h.texts();
+        assert!(texts.contains(&parameter));
+        assert!(
+            !texts
+                .iter()
+                .any(|text| text == "No parameters match your search.")
+        );
+
+        let p = h.app.current();
+        assert!(p.editor.search.is_empty());
+        assert!(p.editor.preview.is_some() && p.editor.rows_dirty());
+        let draft = p.editor.rows.iter().find(|row| row.id == draft_id).unwrap();
+        assert_eq!(draft.name, "unfinished_parameter_draft");
+        assert_eq!(draft.expression, "127");
+        assert_eq!(p.session.document(), &fixture.document);
+        assert_eq!(p.session.revision(), 0);
+        assert!(!p.session.can_undo());
+    }
+}
+
+#[test]
 fn project_buttons_keep_preview_apply_discard_and_history_transactions_on_the_real_panel() {
     let (mut app, body) = app();
     let ctx = egui::Context::default();

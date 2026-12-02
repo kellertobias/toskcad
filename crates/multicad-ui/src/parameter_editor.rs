@@ -48,6 +48,9 @@ impl Row {
             && crate::preferences::LengthUnit::from_symbol(&self.unit).is_some()
             && !self.exposed
     }
+    fn authored(&self, document: &Document) -> bool {
+        !self.empty() || document.get(self.id).is_some()
+    }
     fn entity(&self, document: &Document) -> Entity {
         let inputs = document
             .get(self.id)
@@ -94,6 +97,7 @@ pub struct ParameterEditor {
     pub rows: Vec<Row>,
     baseline: Vec<Row>,
     pub search: String,
+    clear_search_id: Option<egui::Id>,
     pub error: Option<CommandError>,
     pub preview: Option<Prepared>,
     revision: u64,
@@ -110,6 +114,7 @@ impl ParameterEditor {
             rows: vec![],
             baseline: vec![],
             search: String::new(),
+            clear_search_id: None,
             error: None,
             preview: None,
             revision: session.revision(),
@@ -250,7 +255,7 @@ impl ParameterEditor {
     }
     pub fn prepare(&self, session: &Session, channel: Channel) -> Result<Prepared, CommandError> {
         session.validate_stamp(&self.guard)?;
-        let authored = |r: &&Row| !r.empty() || session.document().get(r.id).is_some();
+        let authored = |r: &&Row| r.authored(session.document());
         for row in self.rows.iter().filter(authored) {
             if !row.complete() || row.unit.trim().is_empty() {
                 return Err(CommandError {
@@ -416,33 +421,22 @@ impl ParameterEditor {
             ui.heading(crate::localization::text("Parameters"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let width = ui.available_width().min(240.);
-                let response = ui
-                    .add_sized(
-                        [width, 28.],
-                        egui::TextEdit::singleline(&mut self.search)
-                            .min_size(Vec2::new(width, 28.))
-                            .vertical_align(egui::Align::Center)
-                            .frame(crate::theme::input_frame())
-                            .margin(egui::Margin {
-                                left: 26,
-                                right: 6,
-                                top: 3,
-                                bottom: 3,
-                            })
-                            .hint_text(crate::localization::text("Search parameters…")),
-                    )
-                    .on_hover_text(crate::localization::text(
-                        "Search by parameter name or description",
-                    ));
-                let center = response.rect.left_center() + Vec2::new(13., -1.);
-                let stroke = egui::Stroke::new(1.4, ui.visuals().weak_text_color());
-                ui.painter().circle_stroke(center, 4., stroke);
-                ui.painter().line_segment(
-                    [center + Vec2::splat(2.8), center + Vec2::splat(6.)],
-                    stroke,
+                ui.allocate_ui_with_layout(
+                    Vec2::new(width, 28.),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| self.show_search(ui, width),
                 );
             });
         });
+        let query = self.search.to_lowercase();
+        let (visible, has_parameters, has_matches) = self.visible_rows(session.document(), &query);
+        if !has_parameters {
+            crate::controls::form_instruction(ui, "No parameters yet. Add one in the blank row.");
+        } else if !query.is_empty() && !has_matches {
+            ui.strong(crate::localization::text(
+                "No parameters match your search.",
+            ));
+        }
         ui.label(crate::localization::text("Enter a value or a formula such as =600 - $height. Comparisons return 1 or 0 (ratio). Complete a row to add another."));
         if let Some(error) = &self.error {
             ui.colored_label(Color32::LIGHT_RED, self.error_text(error));
@@ -456,14 +450,105 @@ impl ParameterEditor {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_width(minimum);
-                        self.show_table(ui, session, table_id);
+                        self.show_table(ui, session, table_id, &visible);
                     });
             });
         } else {
-            self.show_table(ui, session, table_id);
+            self.show_table(ui, session, table_id, &visible);
         }
     }
-    fn show_table(&mut self, ui: &mut egui::Ui, session: &Session, table_id: egui::Id) {
+
+    fn show_search(&mut self, ui: &mut egui::Ui, width: f32) {
+        let clear = crate::localization::text("Clear search");
+        let show_clear = !self.search.is_empty();
+        let button_and_gap = if !show_clear {
+            0.
+        } else {
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            ui.painter()
+                .layout_no_wrap(clear.into(), font, ui.visuals().text_color())
+                .size()
+                .x
+                + 2. * ui.spacing().button_padding.x
+                + ui.spacing().item_spacing.x
+        };
+        let width = (width - button_and_gap).max(15.);
+        let response = ui
+            .add_sized(
+                [width, 28.],
+                egui::TextEdit::singleline(&mut self.search)
+                    .id_salt("parameter-search")
+                    .min_size(Vec2::new(width, 28.))
+                    .vertical_align(egui::Align::Center)
+                    .frame(crate::theme::input_frame())
+                    .margin(egui::Margin {
+                        left: 26,
+                        right: 6,
+                        top: 3,
+                        bottom: 3,
+                    })
+                    .hint_text(crate::localization::text("Search parameters…")),
+            )
+            .on_hover_text(crate::localization::text(
+                "Search by parameter name or description",
+            ));
+        let center = response.rect.left_center() + Vec2::new(13., -1.);
+        let stroke = egui::Stroke::new(1.4, ui.visuals().weak_text_color());
+        ui.painter().circle_stroke(center, 4., stroke);
+        ui.painter().line_segment(
+            [center + Vec2::splat(2.8), center + Vec2::splat(6.)],
+            stroke,
+        );
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(egui::accesskit::Role::SearchInput);
+            node.set_label(crate::localization::text("Search parameters"));
+        });
+        self.clear_search_id = show_clear.then(|| {
+            let button = ui.add(egui::Button::new(clear).min_size(Vec2::new(0., 28.)));
+            if button.clicked() {
+                self.search.clear();
+                response.request_focus();
+            }
+            button.id
+        });
+    }
+
+    pub(crate) fn search_clear_focused(&self, ctx: &egui::Context) -> bool {
+        self.clear_search_id
+            .is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)))
+    }
+
+    fn visible_rows(&self, document: &Document, query: &str) -> (Vec<usize>, bool, bool) {
+        let matches = |name: &str, description: &str| {
+            query.is_empty()
+                || format!("{name} {description}")
+                    .to_lowercase()
+                    .contains(query)
+        };
+        let mut visible = Vec::new();
+        let mut has_parameters = false;
+        let mut has_matches = false;
+        for (index, row) in self.rows.iter().enumerate() {
+            let source = document.get(row.id);
+            let authored = row.authored(document);
+            let matched = authored
+                && (matches(&row.name, &row.description)
+                    || source.is_some_and(|source| matches(&source.name, &source.description)));
+            has_parameters |= authored;
+            has_matches |= matched;
+            if matched || source.is_none() || row.empty() {
+                visible.push(index);
+            }
+        }
+        (visible, has_parameters, has_matches)
+    }
+    fn show_table(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        table_id: egui::Id,
+        visible: &[usize],
+    ) {
         let width = ui.available_width();
         let field_width = width - 70.;
         let columns = [
@@ -509,25 +594,6 @@ impl ParameterEditor {
         let mut changed = false;
         let mut delete = None;
         let mut movement = None;
-        let query = self.search.to_lowercase();
-        let visible: Vec<_> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| {
-                query.is_empty()
-                    || row.empty()
-                    || session.document().get(row.id).is_none_or(|source| {
-                        format!("{} {}", source.name, source.description)
-                            .to_lowercase()
-                            .contains(&query)
-                    })
-                    || format!("{} {}", row.name, row.description)
-                        .to_lowercase()
-                        .contains(&query)
-            })
-            .map(|(index, _)| index)
-            .collect();
         let values = self
             .preview
             .as_ref()
@@ -540,9 +606,9 @@ impl ParameterEditor {
                 let can_move_down = self
                     .rows
                     .get(index + 1)
-                    .is_some_and(|r| !r.empty() || session.document().get(r.id).is_some());
+                    .is_some_and(|r| r.authored(session.document()));
                 let row = &mut self.rows[index];
-                let authored = !row.empty() || session.document().get(row.id).is_some();
+                let authored = row.authored(session.document());
                 let (rect, drop_zone) =
                     ui.allocate_exact_size(Vec2::new(width, 36.0), egui::Sense::hover());
                 let color = if self.error.as_ref().is_some_and(|e| {
@@ -662,7 +728,11 @@ impl ParameterEditor {
                                         egui::TextEdit::singleline(&mut row.name)
                                             .min_size(cell.size())
                                             .vertical_align(egui::Align::Center)
-                                            .hint_text(crate::localization::text("name"))
+                                            .hint_text(crate::localization::text(if authored {
+                                                "name"
+                                            } else {
+                                                "New parameter"
+                                            }))
                                             .frame(crate::theme::input_frame()),
                                     )
                                     .on_hover_text(cell_help(column - 1))

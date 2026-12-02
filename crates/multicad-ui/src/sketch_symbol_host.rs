@@ -82,9 +82,12 @@ impl SketchEditor {
         ctx: &egui::Context,
         session: &mut Session,
         resources: &ProjectResources,
+        catalogue_status: crate::library::CatalogueStatus<'_>,
     ) {
         if self.symbols.library_active()
-            && let Some(outcome) = self.symbols.show_library_modal(ctx, session, resources)
+            && let Some(outcome) =
+                self.symbols
+                    .show_library_modal(ctx, session, resources, catalogue_status)
         {
             self.accept_symbol_outcome(outcome);
         }
@@ -112,7 +115,7 @@ impl SketchEditor {
         self.symbols
             .set_library_file_snapshot(definitions, file_text)
     }
-    pub(crate) fn library_placement_intent(&self) -> Option<u64> {
+    pub(crate) fn library_placement_intent(&self) -> Option<crate::symbols::LibraryIntent> {
         self.symbols.library_placement_intent()
     }
     pub fn place_loaded_library(

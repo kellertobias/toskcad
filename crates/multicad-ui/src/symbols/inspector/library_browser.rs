@@ -5,7 +5,10 @@ use super::{
 };
 use crate::{
     egui,
-    library::facets::{CatalogFilters, SearchQuery},
+    library::{
+        CatalogueStatus,
+        facets::{CatalogFilters, SearchQuery},
+    },
 };
 use multicad_core::{commands::Session, document::EntityId, symbols};
 
@@ -47,6 +50,7 @@ pub(in crate::symbols) struct LibraryBrowser {
     facets: Option<CatalogFilters>,
     results: Vec<LibraryItem>,
     scroll_to_top: bool,
+    revision: u64,
 }
 
 impl LibraryBrowser {
@@ -65,6 +69,15 @@ impl LibraryBrowser {
         self.selected = None;
         self.facets = None;
         self.scroll_to_top = true;
+        self.bump_revision();
+    }
+
+    pub(in crate::symbols) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 
     fn update_results(&mut self, catalogue: &Catalogue<'_>, query: &SearchQuery) {
@@ -72,6 +85,7 @@ impl LibraryBrowser {
         if self.facets.as_ref() == Some(facets) {
             return;
         }
+        self.bump_revision();
         self.results.clear();
         self.results
             .extend(
@@ -122,6 +136,12 @@ impl LibraryBrowser {
             .or_else(|| self.results.first().copied());
         self.scroll_to_top = true;
     }
+}
+
+pub(in crate::symbols) struct LibraryFeedback<'a> {
+    pub enabled: bool,
+    pub form_error: Option<&'a str>,
+    pub catalogue: CatalogueStatus<'a>,
 }
 
 enum LibraryAction {
@@ -443,8 +463,7 @@ pub(in crate::symbols) fn show_library(
     ui: &mut egui::Ui,
     session: &Session,
     mut catalogue: Catalogue<'_>,
-    enabled: bool,
-    failure: Option<&str>,
+    feedback: LibraryFeedback<'_>,
 ) -> (Option<SymbolAction>, Option<String>, bool) {
     use crate::library::{
         PROJECT_CARD_GAP, PROJECT_CARD_PADDING, project_card_columns, project_card_preview,
@@ -465,16 +484,22 @@ pub(in crate::symbols) fn show_library(
     }
     let mut action = None;
     let mut next = None;
+    let enabled = feedback.enabled;
+    let search_id = ui.make_persistent_id("library-search");
     ui.add_enabled_ui(enabled, |ui| {
         ui.horizontal(|ui| {
             let search = ui.add(
                 egui::TextEdit::singleline(&mut form.filter)
-                    .id_salt("library-search")
+                    .id(search_id)
                     .hint_text(crate::localization::text(
                         "Search by name, tag, size, or M3",
                     ))
                     .desired_width((ui.available_width() - 170.).max(70.)),
             );
+            ui.ctx().accesskit_node_builder(search.id, |node| {
+                node.set_role(egui::accesskit::Role::SearchInput);
+                node.set_label(crate::localization::text("Search Library"));
+            });
             if !browser.focused_search {
                 search.request_focus();
                 browser.focused_search = true;
@@ -531,7 +556,84 @@ pub(in crate::symbols) fn show_library(
         browser.filter.clone_from(&form.filter);
         browser.reset_catalogue();
     }
-    let query = SearchQuery::new(&form.filter);
+    let mut query = SearchQuery::new(&form.filter);
+    browser.update_results(&catalogue, &query);
+    if let Some(failure) = feedback.form_error {
+        ui.colored_label(
+            egui::Color32::LIGHT_RED,
+            crate::localization::feedback(failure),
+        );
+    }
+    match feedback.catalogue {
+        CatalogueStatus::Current if browser.results.is_empty() => {
+            let catalogue_is_empty = catalogue.library.is_empty()
+                && catalogue.embedded.is_empty()
+                && catalogue.installed.is_empty();
+            ui.strong(crate::localization::text(if catalogue_is_empty {
+                "No Library items are available."
+            } else {
+                "No Library items match."
+            }));
+            let filters_active = browser.category != Category::All
+                || browser.tag.is_some()
+                || catalogue.installed.facets().active();
+            let (clear, reset) = ui
+                .add_enabled_ui(enabled, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        let clear = !form.filter.is_empty()
+                            && ui
+                                .button(crate::localization::text("Clear search"))
+                                .clicked();
+                        let reset = filters_active
+                            && ui
+                                .button(crate::localization::text("Reset filters"))
+                                .clicked();
+                        (clear, reset)
+                    })
+                    .inner
+                })
+                .inner;
+            if clear || reset {
+                if clear {
+                    form.filter.clear();
+                    browser.filter.clear();
+                    query = SearchQuery::new("");
+                }
+                if reset {
+                    browser.category = Category::All;
+                    browser.tag = None;
+                    catalogue.installed.clear_filters();
+                }
+                browser.reset_catalogue();
+                browser.update_results(&catalogue, &query);
+                ui.memory_mut(|memory| memory.request_focus(search_id));
+                ui.ctx().request_repaint();
+            }
+        }
+        CatalogueStatus::Current => {}
+        CatalogueStatus::Loading => {
+            ui.horizontal_wrapped(|ui| {
+                ui.spinner();
+                ui.label(crate::localization::text("Loading Library catalogue…"));
+            });
+        }
+        CatalogueStatus::Failed { reason, can_retry } => {
+            ui.strong(crate::localization::text(
+                "Library catalogue could not load",
+            ));
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(reason),
+            );
+            if can_retry
+                && ui
+                    .button(crate::localization::text("Retry catalogue load"))
+                    .clicked()
+            {
+                action = Some(SymbolAction::RetryLibraryCatalogue);
+            }
+        }
+    }
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("library-catalogue")
         .max_height((ui.available_height() - 48.).max(35.))
@@ -540,22 +642,14 @@ pub(in crate::symbols) fn show_library(
         scroll = scroll.vertical_scroll_offset(0.);
     }
     scroll.show(ui, |ui| {
-        if let Some(failure) = failure {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                crate::localization::feedback(failure),
-            );
-        }
         ui.add_enabled_ui(enabled, |ui| {
             catalogue.installed.show_filters(ui);
             browser.update_results(&catalogue, &query);
             if browser.results.is_empty() {
-                ui.weak(crate::localization::text(
-                    "No Library items match. Try another search or clear the filters.",
-                ));
                 return;
             }
 
+            let selected_before = browser.selected;
             let (columns, width) = project_card_columns(ui.available_width());
             let text_height = ui.text_style_height(&egui::TextStyle::Body)
                 + 2. * ui.text_style_height(&egui::TextStyle::Small);
@@ -617,6 +711,9 @@ pub(in crate::symbols) fn show_library(
             {
                 ui.separator();
                 action = catalogue.show_details(ui, item, &query).or(action.take());
+            }
+            if browser.selected != selected_before {
+                browser.bump_revision();
             }
         });
     });
