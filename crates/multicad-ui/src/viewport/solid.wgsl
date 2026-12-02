@@ -82,10 +82,16 @@ struct AxisFragment {
     let stock_dy = dpdy(v.stock_mm);
     if dot(camera.section.xyz, v.world) < camera.section.w { discard; }
     if v.emphasis==3u { discard; }
-    let light = 0.28 + 0.72 * abs(dot(normal,normalize(vec3(0.4,0.6,1.0))));
+    var light = 0.28 + 0.72 * abs(dot(normal,normalize(vec3(0.4,0.6,1.0))));
     var color = v.color.rgb;
     if v.emphasis == 0u && (v.stock_code & 7u) != 0u {
-        color = stock_color(v.stock_code, v.stock_mm, stock_dx, stock_dy, color);
+        let stock_normal = abs(normalize(cross(stock_dx, stock_dy)));
+        let footprint = max(length(stock_dx), length(stock_dy));
+        color = stock_color(v.stock_code, v.stock_mm, stock_normal, footprint, color);
+        if osb_cut_edge(v.stock_code, stock_normal) {
+            // Pale cut strands scatter more light than the pressed face.
+            light = max(light, 0.72);
+        }
     }
     return vec4(color * light,1.0);
 }

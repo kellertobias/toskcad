@@ -43,8 +43,7 @@ fn warm_wood(p: vec3<f32>, n: vec3<f32>, footprint: f32) -> vec3<f32> {
     return mix(vec3(0.82, 0.60, 0.36) * long_value, vec3(0.78, 0.52, 0.28) * end_value, across);
 }
 
-// Two offset fields of irregular, overlapping spruce chips. The same
-// millimeter-scale fields can be sampled at the face or exposed edge.
+// Two offset fields of irregular, overlapping chips for the board faces.
 fn chip_field(p: vec2<f32>, cell_size: f32, elongation: f32, seed: f32) -> vec2<f32> {
     let grid = p / cell_size;
     let cell = floor(grid);
@@ -86,6 +85,21 @@ fn strand_board(p: vec3<f32>, n: vec3<f32>, skin: bool, esb: bool, footprint: f3
     let shade = 0.87 + (chips - 0.45) * contrast + (fiber - 0.5) * 0.07;
     let core_shift = select(0.0, 0.042 * stock_noise(vec2(side / 17.0, p.z / 1.9)), !skin);
     return face * (shade - core_shift - select(0.085, 0.0, skin));
+}
+
+fn osb_cut_edge(code: u32, n: vec3<f32>) -> bool {
+    return (code & 7u) == 2u && (code & 8u) == 0u && n.z < 0.84;
+}
+
+fn compressed_osb(p: vec3<f32>, n: vec3<f32>, footprint: f32) -> vec3<f32> {
+    let along = select(p.y, p.x, n.y >= n.x);
+    // The compressed cross-section shows fine, low-contrast lines
+    // running along the edge and small exposed strand ends.
+    let pressed = stock_noise(vec2(along * 0.095, p.z * 1.24));
+    let ends = stock_noise(vec2(along * 0.44, p.z * 2.45));
+    let detail = 1.0 - smoothstep(0.25, 2.0, footprint);
+    let grain = ((pressed - 0.5) * 0.15 + (ends - 0.5) * 0.075) * detail;
+    return vec3(0.91, 0.76, 0.54) * (0.95 + grain);
 }
 
 fn fiber_board(p: vec3<f32>, n: vec3<f32>, skin: bool, footprint: f32) -> vec3<f32> {
@@ -148,14 +162,18 @@ fn diamond_plate(q: vec2<f32>, footprint: f32) -> vec3<f32> {
         vec3(0.82, 0.86, 0.91) * highlight, height);
 }
 
-fn stock_color(code: u32, p: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, base: vec3<f32>) -> vec3<f32> {
-    let fp = max(length(dx), length(dy));
-    let n = abs(normalize(cross(dx, dy)));
+fn stock_color(code: u32, p: vec3<f32>, n: vec3<f32>, fp: f32, base: vec3<f32>) -> vec3<f32> {
     let skin = (code & 8u) != 0u;
     var color = base;
     switch code & 7u {
         case 1u: { color = warm_wood(p, n, fp); }
-        case 2u: { color = strand_board(p, n, skin, false, fp); }
+        case 2u: {
+            if osb_cut_edge(code, n) {
+                color = compressed_osb(p, n, fp);
+            } else {
+                color = strand_board(p, n, skin, false, fp);
+            }
+        }
         case 3u: { color = strand_board(p, n, skin, true, fp); }
         case 4u: { color = fiber_board(p, n, skin, fp); }
         case 5u: { color = ply_surface(p, n, skin, fp); }
