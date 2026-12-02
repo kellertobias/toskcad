@@ -3199,6 +3199,18 @@ impl ModelToolController {
             panel.sync_source(session);
             self.fence_type = Some(panel.preferred_type());
         }
+        let edge_cutaway_scene = self
+            .candidate
+            .as_ref()
+            .filter(|candidate| {
+                matches!(&self.form, Some(ModelForm::EdgeTreatment(_)))
+                    && preview.ready(candidate.form)
+                    && self.preview_visible(session, resources)
+            })
+            .and_then(|candidate| candidate.evaluated_scene.as_deref());
+        if let Some(ModelForm::EdgeTreatment(panel)) = self.form.as_mut() {
+            panel.set_cutaway_scene(edge_cutaway_scene);
+        }
         let event = self
             .form
             .as_mut()

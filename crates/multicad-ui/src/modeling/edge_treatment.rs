@@ -1,12 +1,16 @@
 //! One edge-treatment Inspector with explicit topology for sided chamfers.
 mod command;
+mod cutaway;
 mod sides;
 use super::{
-    FormStamp, PreviewState,
+    FormStamp, PreviewState, diagram,
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
 };
-use crate::{controls, egui, viewport::Scene};
+use crate::{
+    controls, egui,
+    viewport::{Scene, SceneStamp},
+};
 pub use command::EdgeTreatmentCommand;
 use multicad_core::{
     document::{Document, EntityId},
@@ -58,6 +62,7 @@ pub(super) struct EdgeTreatmentPanel {
     sides: Vec<EdgeSide>,
     side_faces: Vec<GeometryIntent>,
     face_for: Option<EntityId>,
+    cutaway: Option<(FormStamp, SceneStamp, Option<diagram::Diagram>)>,
 }
 impl EdgeTreatmentPanel {
     /// Profile and sizes, without the picked edges (CAD-413).
@@ -174,6 +179,7 @@ impl EdgeTreatmentPanel {
             sides,
             side_faces,
             face_for: None,
+            cutaway: None,
         })
     }
     pub fn label(&self) -> &'static str {
@@ -195,6 +201,51 @@ impl EdgeTreatmentPanel {
     }
     pub fn edges(&self) -> &[GeometryIntent] {
         &self.edges
+    }
+    pub(super) fn set_cutaway_scene(&mut self, scene: Option<&Scene>) {
+        let Some(scene) = scene else {
+            self.cutaway = None;
+            return;
+        };
+        if self
+            .cutaway
+            .as_ref()
+            .is_some_and(|(form, receipt, _)| *form == self.stamp && *receipt == scene.stamp())
+        {
+            return;
+        }
+        let diagram = self
+            .edges
+            .first()
+            .and_then(|edge| cutaway::diagram(scene, self.input.producer, self.feature, edge));
+        self.cutaway = Some((self.stamp, scene.stamp(), diagram));
+    }
+
+    fn show_cutaway(&self, ui: &mut egui::Ui, preview: PreviewState<'_>, changed: bool) {
+        let label = if self.edges.len() > 1 {
+            "Cross-section for edge 1"
+        } else {
+            "Edge cross-section"
+        };
+        ui.strong(crate::localization::text(label));
+        if !self.edges.is_empty() && (changed || matches!(preview, PreviewState::Pending { .. })) {
+            ui.small(crate::localization::text("Updating cross-section…"));
+        } else if preview.ready(self.stamp)
+            && let Some((stamp, _, Some(diagram))) = &self.cutaway
+            && *stamp == self.stamp
+        {
+            diagram::show(
+                ui,
+                "edge-cross-section",
+                diagram,
+                96.,
+                Default::default(),
+                &|_| String::new(),
+            );
+            ui.small(crate::localization::text("Dashed original, solid preview"));
+        } else {
+            ui.small(crate::localization::text("Cross-section unavailable"));
+        }
     }
     /// CAD-410: edges are picked for as long as the tool is open; there is
     /// no separate step to start or finish picking.
@@ -458,6 +509,15 @@ impl EdgeTreatmentPanel {
             );
         }
         form::preview_status(ui, self.stamp, preview);
+        self.show_cutaway(
+            ui,
+            if validation.is_ok() {
+                preview
+            } else {
+                PreviewState::Idle
+            },
+            changed && validation.is_ok(),
+        );
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);

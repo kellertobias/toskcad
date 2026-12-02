@@ -126,6 +126,190 @@ fn size_text(h: &Harness) -> Option<String> {
         .edge_treatment_size_text()
 }
 
+#[test]
+fn edge_cross_section_tracks_native_treatments_in_both_inspector_sizes() {
+    let wait = |h: &mut Harness| {
+        h.until("the native treatment preview", |app| {
+            let p = app.current();
+            p.sketch.model_can_apply(&p.session, &p.resources)
+        });
+    };
+    for size in [super::ui_harness::SIZE, egui::vec2(1024., 600.)] {
+        let (document, body) = box_document();
+        let mut h = Harness::with_size(document.clone(), size);
+        open_fillet(&mut h, body.body);
+        assert!(
+            h.texts()
+                .iter()
+                .any(|text| text == "Cross-section unavailable")
+        );
+        let sketch = &h.app.current().sketch;
+        let viewport = sketch.viewport_rect.unwrap();
+        let [x, y, _] = sketch.camera.project([0., 20., 5.], viewport);
+        let pointer = egui::pos2(x, y);
+        h.frame(vec![egui::Event::PointerMoved(pointer)]);
+        h.click_at(pointer);
+        wait(&mut h);
+        let rounded = cutaway_paths(&mut h, size);
+        assert!(
+            rounded.iter().map(Vec::len).sum::<usize>() >= 5,
+            "expected the corner and several arc facets"
+        );
+
+        h.type_into_field("Radius", "3");
+        wait(&mut h);
+        let larger = cutaway_paths(&mut h, size);
+        assert_ne!(larger, rounded);
+        h.click_label("Chamfer");
+        wait(&mut h);
+        let bevel = cutaway_paths(&mut h, size);
+        assert_ne!(bevel, larger);
+        assert!(
+            bevel.iter().map(Vec::len).sum::<usize>() < larger.iter().map(Vec::len).sum::<usize>(),
+            "a bevel has fewer section segments than the arc"
+        );
+        h.type_into_field("Symmetric distance", "4");
+        wait(&mut h);
+        let wider = cutaway_paths(&mut h, size);
+        assert_ne!(wider, bevel);
+
+        if size == super::ui_harness::SIZE {
+            h.click_label("Symmetric distances");
+            h.click_label("Two distances");
+            h.click_label("Choose side face for edge 1");
+            let p = h.app.current_mut();
+            let scene = p.scene.visible().unwrap();
+            let topology = scene.geometry_snapshot(body.producer).unwrap();
+            let face = topology.elements.iter().find(|element| {
+                matches!(element.geometry, Some(multicad_core::references::AnalyticGeometry::Plane { frame })
+                    if frame.normal() == [-1., 0., 0.])
+            }).unwrap();
+            let capture = GeometryIntent::capture(&topology, face.key).unwrap();
+            p.sketch
+                .model_for_tests_mut()
+                .set_edge_treatment_pick_captures(&p.session, &p.resources, scene, vec![capture])
+                .unwrap();
+            h.type_into_field("Second distance", "6");
+            wait(&mut h);
+            let unequal = cutaway_paths(&mut h, size);
+            assert_ne!(unequal, wider);
+
+            h.click_label("Two distances");
+            h.click_label("Distance + angle");
+            h.type_into_field("Chamfer angle", "30");
+            wait(&mut h);
+            assert_ne!(cutaway_paths(&mut h, size), unequal);
+            h.click_label("Distance + angle");
+            h.click_label("Symmetric distances");
+            wait(&mut h);
+        }
+
+        h.type_into_field("Symmetric distance", "100");
+        h.until("the rejected native chamfer", |app| {
+            app.current().sketch.model_for_tests().error().is_some()
+        });
+        let (_, output, _) = scroll_to_cutaway_label(&mut h, size, "Cross-section unavailable");
+        assert!(visible_text(&output, "Dashed original, solid preview").is_none());
+        output.drop_without_applying_deltas();
+        assert_eq!(h.revision(), 0);
+        assert_eq!(h.app.current().session.document(), &document);
+    }
+}
+
+fn cutaway_paths(h: &mut Harness, size: egui::Vec2) -> Vec<Vec<[f32; 2]>> {
+    let legend = "Dashed original, solid preview";
+    let (inspector, output, scrolled) = scroll_to_cutaway_label(h, size, legend);
+    let legend = visible_text(&output, legend).unwrap();
+    let (plot, clip) = output
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            if let egui::Shape::Rect(background) = &shape.shape
+                && (60. ..=96.).contains(&background.rect.height())
+                && background
+                    .rect
+                    .contains(egui::pos2(inspector.x, background.rect.center().y))
+                && (0. ..=8.).contains(&(legend.top() - background.rect.bottom()))
+                && shape.clip_rect.contains_rect(background.rect)
+            {
+                Some((background.rect, shape.clip_rect))
+            } else {
+                None
+            }
+        })
+        .expect("the full cutaway fits its Inspector");
+    let mut dashed = false;
+    let mut solid = Vec::new();
+    for shape in output.shapes.iter().filter(|shape| shape.clip_rect == clip) {
+        match &shape.shape {
+            egui::Shape::LineSegment { points, .. } => {
+                assert!(points.iter().all(|&point| plot.contains(point)));
+                dashed = true;
+            }
+            egui::Shape::Path(path) => {
+                assert!(path.points.iter().all(|&point| plot.contains(point)));
+                solid.push(
+                    path.points
+                        .iter()
+                        .map(|pos| [pos.x - plot.left(), pos.y - plot.top()])
+                        .collect(),
+                );
+            }
+            _ => {}
+        }
+    }
+    assert!(dashed && !solid.is_empty(), "both contours must be drawn");
+    output.drop_without_applying_deltas();
+    if scrolled {
+        scroll_inspector(h, inspector, 300.);
+    }
+    solid
+}
+
+fn visible_text(output: &egui::FullOutput, caption: &str) -> Option<egui::Rect> {
+    output.shapes.iter().find_map(|shape| {
+        let egui::Shape::Text(text) = &shape.shape else {
+            return None;
+        };
+        let text_rect = egui::Rect::from_min_size(text.pos, text.galley.size());
+        (text.galley.text() == caption && shape.clip_rect.contains_rect(text_rect))
+            .then_some(text_rect)
+    })
+}
+
+fn scroll_to_cutaway_label(
+    h: &mut Harness,
+    size: egui::Vec2,
+    caption: &str,
+) -> (egui::Pos2, egui::FullOutput, bool) {
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let inspector = egui::pos2((viewport.right() + size.x) * 0.5, viewport.center().y);
+    for scrolled in [false, true] {
+        let output = h.render(vec![]);
+        if visible_text(&output, caption).is_some() {
+            return (inspector, output, scrolled);
+        }
+        output.drop_without_applying_deltas();
+        scroll_inspector(h, inspector, -180.);
+    }
+    panic!("{caption} must fit within the Inspector");
+}
+
+fn scroll_inspector(h: &mut Harness, position: egui::Pos2, amount: f32) {
+    h.frame(vec![
+        egui::Event::PointerMoved(position),
+        egui::Event::MouseWheel {
+            phase: egui::TouchPhase::Move,
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., amount),
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
+    for _ in 0..10 {
+        h.frame(vec![]);
+    }
+}
+
 /// AC2 for Model tools: a right-click on a complete Fillet applies it exactly
 /// as Apply does and ends the tool.
 #[test]

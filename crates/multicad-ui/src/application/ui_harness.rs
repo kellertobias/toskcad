@@ -20,9 +20,14 @@ pub(super) const SIZE: egui::Vec2 = egui::vec2(1360., 860.);
 pub(super) struct Harness {
     pub(super) app: Application,
     pub(super) ctx: egui::Context,
+    size: egui::Vec2,
 }
 impl Harness {
     pub(super) fn new(document: Document) -> Self {
+        Self::with_size(document, SIZE)
+    }
+
+    pub(super) fn with_size(document: Document, size: egui::Vec2) -> Self {
         let mut app = Application::with_document(Box::new(Storage), document).unwrap();
         app.pending_files.clear();
         app.set_scene_backends(Arc::new(|| Box::new(NativeBackend::new())));
@@ -31,7 +36,7 @@ impl Harness {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         crate::theme::configure(&ctx);
-        let mut h = Self { app, ctx };
+        let mut h = Self { app, ctx, size };
         h.until("the native model", |app| {
             let p = app.current();
             p.scene
@@ -42,7 +47,7 @@ impl Harness {
     pub(super) fn render(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
         self.ctx.run_ui(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE)),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
                 events,
                 focused: true,
                 ..Default::default()
