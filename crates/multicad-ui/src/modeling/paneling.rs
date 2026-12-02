@@ -11,10 +11,14 @@ use multicad_core::{
     document::{Document, EntityId},
     materials::PanelEdgeProfile,
     model::{
-        self, PanelEdgeName, PanelPlane, PanelingError, PanelingInput, PanelingPiece, PanelingPlan,
-        PanelingRequest, PanelingSeamSide,
+        self, EditablePaneling, PanelEdgeName, PanelPlane, PanelingEditId, PanelingError,
+        PanelingInput, PanelingPiece, PanelingPlan, PanelingRequest, PanelingSeamSide,
+        SavedPaneling,
     },
 };
+mod canvas;
+mod editor;
+use editor::LayoutEditor;
 
 pub(super) const TITLE: &str = "Paneling assistant";
 
@@ -75,6 +79,10 @@ pub(super) struct PanelingPanel {
     revision: Option<u64>,
     plan: Option<Result<PanelingPlan, PanelingFormError>>,
     selected: Option<usize>,
+    editor: Option<LayoutEditor>,
+    target: Option<PanelingEditId>,
+    two_d: bool,
+    open_error: Option<String>,
 }
 
 impl PanelingPanel {
@@ -91,6 +99,31 @@ impl PanelingPanel {
             revision: None,
             plan: None,
             selected: None,
+            editor: None,
+            target: None,
+            two_d: false,
+            open_error: None,
+        }
+    }
+
+    pub(super) fn saved(saved: SavedPaneling) -> Self {
+        let input = &saved.layout.input;
+        Self {
+            stamp: FormStamp::new(),
+            name: saved.name,
+            stock: Some(input.stock),
+            plane: input.plane,
+            width: Measure::new(input.width_mm),
+            height: Measure::new(input.height_mm),
+            origin: input.origin_mm.map(Measure::new),
+            stagger: input.stagger,
+            revision: None,
+            plan: None,
+            selected: None,
+            editor: Some(LayoutEditor::new(saved.layout)),
+            target: Some(saved.id),
+            two_d: true,
+            open_error: None,
         }
     }
 
@@ -104,6 +137,9 @@ impl PanelingPanel {
     }
 
     pub(super) fn has_valid_plan(&self) -> bool {
+        if let Some(editor) = &self.editor {
+            return editor.can_apply();
+        }
         self.plan.as_ref().is_some_and(Result::is_ok)
     }
 
@@ -111,16 +147,20 @@ impl PanelingPanel {
         self.stamp.changed();
         self.plan = None;
         self.selected = None;
+        self.open_error = None;
     }
 
     pub(super) fn sync_source(&mut self, session: &Session) {
         if self.revision != Some(session.revision()) {
             self.revision = Some(session.revision());
             self.plan = None;
+            if let Some(editor) = &mut self.editor {
+                editor.invalidate();
+            }
         }
     }
 
-    fn plan(&self, document: &Document) -> Result<PanelingPlan, PanelingFormError> {
+    fn input(&self) -> Result<PanelingInput, PanelingFormError> {
         if [&self.width, &self.height]
             .into_iter()
             .chain(&self.origin)
@@ -129,18 +169,18 @@ impl PanelingPanel {
             return Err(PanelingFormError::MalformedMeasure);
         }
         let stock = self.stock.ok_or(PanelingFormError::MissingStock)?;
-        model::plan_paneling_detailed(
-            document,
-            &PanelingInput {
-                stock,
-                plane: self.plane,
-                origin_mm: self.origin.each_ref().map(|axis| axis.value),
-                width_mm: self.width.value,
-                height_mm: self.height.value,
-                stagger: self.stagger,
-            },
-        )
-        .map_err(PanelingFormError::Layout)
+        Ok(PanelingInput {
+            stock,
+            plane: self.plane,
+            origin_mm: self.origin.each_ref().map(|axis| axis.value),
+            width_mm: self.width.value,
+            height_mm: self.height.value,
+            stagger: self.stagger,
+        })
+    }
+
+    fn plan(&self, document: &Document) -> Result<PanelingPlan, PanelingFormError> {
+        model::plan_paneling_detailed(document, &self.input()?).map_err(PanelingFormError::Layout)
     }
 
     pub(super) fn request(
@@ -150,6 +190,18 @@ impl PanelingPanel {
     ) -> Result<PanelingRequest, String> {
         if !enabled {
             return Err("Native modeling is unavailable".into());
+        }
+        if let Some(editor) = &self.editor {
+            if !editor.can_apply() {
+                return Err("Finish the 2D layout before previewing it".into());
+            }
+            return PanelingRequest::edit_layout(
+                document,
+                &self.name,
+                editor.layout.clone(),
+                self.target,
+            )
+            .map_err(|error| error.to_string());
         }
         Ok(PanelingRequest::new(
             self.name.clone(),
@@ -165,6 +217,9 @@ impl PanelingPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_form(ui, TITLE);
+        if self.editor.is_some() {
+            return self.show_editor(ui, document, enabled, preview);
+        }
         controls::form_instruction(
             ui,
             "Choose your stock, enter the wall size, then check where the pieces meet.",
@@ -192,6 +247,35 @@ impl PanelingPanel {
 
         if changed {
             self.changed();
+        }
+        if let Ok(input) = self.input() {
+            if ui.button(text("Edit 2D layout")).clicked() {
+                match EditablePaneling::automatic(document, &input) {
+                    Ok(layout) => {
+                        self.open_editor(layout);
+                        return Some(ModelEvent::Changed);
+                    }
+                    Err(error) => self.open_error = Some(error.to_string()),
+                }
+            }
+            if ui.button(text("Start empty")).clicked() {
+                match model::paneling_stock_cover(document, &input) {
+                    Ok(_) => {
+                        self.open_editor(EditablePaneling {
+                            input,
+                            tiles: vec![],
+                        });
+                        return Some(ModelEvent::Changed);
+                    }
+                    Err(error) => self.open_error = Some(error.to_string()),
+                }
+            }
+        }
+        if let Some(error) = &self.open_error {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                crate::localization::feedback(error),
+            );
         }
         if self.plan.is_none() {
             self.plan = Some(self.plan(document));
@@ -274,6 +358,72 @@ impl PanelingPanel {
             self.stamp,
             preview,
         ) {
+            Some(FormAction::Preview) => {
+                self.request(document, enabled)
+                    .ok()
+                    .map(|request| ModelEvent::Preview {
+                        stamp: self.stamp,
+                        request: ModelRequest::Paneling(Box::new(request)),
+                    })
+            }
+            Some(FormAction::Apply) => Some(ModelEvent::Apply),
+            Some(FormAction::Cancel) => Some(ModelEvent::Cancel),
+            None if changed => Some(ModelEvent::Changed),
+            None => None,
+        }
+    }
+
+    fn open_editor(&mut self, layout: EditablePaneling) {
+        self.editor = Some(LayoutEditor::new(layout));
+        self.two_d = true;
+        self.changed();
+    }
+
+    pub(super) fn showing_2d(&self) -> bool {
+        self.two_d && self.editor.is_some()
+    }
+
+    pub(super) fn explicitly_applied(&self) -> bool {
+        self.editor.is_some()
+    }
+
+    pub(super) fn canvas(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        let Some(editor) = &mut self.editor else {
+            return false;
+        };
+        let changed = editor.canvas(ui, document);
+        if changed {
+            self.stamp.changed();
+        }
+        changed
+    }
+
+    fn show_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        enabled: bool,
+        preview: PreviewState<'_>,
+    ) -> Option<ModelEvent> {
+        let editor = self.editor.as_mut().expect("manual layout");
+        if ui
+            .button(text(if self.two_d {
+                "Back to 3D"
+            } else {
+                "Edit 2D layout"
+            }))
+            .clicked()
+        {
+            self.two_d = !self.two_d;
+            editor.cancel_placement();
+        }
+        let changed = editor.inspector(ui, document, &self.name, self.two_d);
+        if changed {
+            self.stamp.changed();
+        }
+        let is_valid = editor.can_apply();
+        form::preview_status(ui, self.stamp, preview);
+        match form::actions(ui, is_valid && enabled, changed, self.stamp, preview) {
             Some(FormAction::Preview) => {
                 self.request(document, enabled)
                     .ok()

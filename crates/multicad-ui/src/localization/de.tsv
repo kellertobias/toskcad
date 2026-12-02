@@ -4523,6 +4523,37 @@ Split every second row	Jede zweite Reihe teilen
 Start with a whole row where possible. In the next row, join two pieces at the center when two pieces can cover the width.	Legen Sie die erste Reihe möglichst aus einem Stück. Besteht die nächste Reihe aus zwei Teilen, treffen sie sich in der Mitte.
 Wall layout	Verlegeplan
 Choose a piece in the drawing to compare its cut size with the area it covers.	Wählen Sie ein Teil in der Zeichnung, um Zuschnitt und Deckmaß zu vergleichen.
+2D paneling layout	2D-Verlegeplan
+Pieces	Teile
+Edit 2D layout	Verlegeplan bearbeiten
+Edit paneling layout	Verlegeplan öffnen
+Start empty	Leer beginnen
+Back to 3D	Zur 3D-Ansicht
+Fit to wall	Wand einpassen
+Scroll to zoom. Hold Space and drag to pan.	Zum Zoomen scrollen. Zum Verschieben die Leertaste halten und ziehen.
+Click to place a piece	Zum Platzieren eines Teils klicken
+Use Add piece to begin laying out the wall	Mit „Teil hinzufügen“ die Wand belegen
+Add piece	Teil hinzufügen
+Cancel placement	Platzierung abbrechen
+Click the wall to place the lower-left corner. Trim the piece after positioning it.	Auf die Wand klicken, um die linke untere Ecke zu setzen. Das Teil nach dem Platzieren zuschneiden.
+Snap to edges	An Kanten einrasten
+Use automatic layout	Automatisch verlegen
+Selected piece	Ausgewähltes Teil
+Choose a piece	Teil auswählen
+Piece position and size	Position und Maße des Teils
+From left	Abstand von links
+From bottom	Abstand von unten
+Cover width	Deckbreite
+Cover height	Deckhöhe
+Rotate 90°	90° drehen
+Trim to wall	Auf Wandkontur zuschneiden
+Remove piece	Teil entfernen
+Layout conflict	Verlegekonflikt
+The highlighted area is uncovered. Move or add a piece.	Der markierte Bereich ist unbelegt. Ein Teil verschieben oder hinzufügen.
+Piece size must fit the stock cover	Das Teil muss in das Deckmaß des Halbzeugs passen.
+Move the piece onto the wall before trimming it	Das Teil zum Zuschneiden zuerst auf die Wand schieben.
+Finish the 2D layout before previewing it	Den 2D-Verlegeplan vor der Vorschau vervollständigen.
+The layout already has 512 pieces	Der Verlegeplan enthält bereits 512 Teile.
 Place the layout on	Verlegeplan ausrichten
 Vertical wall (XZ)	Senkrechte Wand (XZ)
 Vertical wall (YZ)	Senkrechte Wand (YZ)

@@ -1422,18 +1422,50 @@ impl ModelToolController {
         &mut self,
         session: &Session,
         resources: &ProjectResources,
+        selection: Option<EntityId>,
         channel: Channel,
     ) -> Result<(), String> {
-        let name = GeneratedNames::new(session.document()).numbered("Wall paneling", "");
+        let document = session.document();
+        let saved = selection
+            .map(|id| model::paneling_layout_for(document, id))
+            .transpose()
+            .map_err(|error| error.to_string())?
+            .flatten();
+        let form = match saved {
+            Some(saved) => super::paneling::PanelingPanel::saved(saved),
+            None => {
+                let name = GeneratedNames::new(document).numbered("Wall paneling", "");
+                super::paneling::PanelingPanel::new(document, name)
+            }
+        };
         self.begin_form(
             session,
             resources,
             channel,
-            ModelForm::Paneling(Box::new(super::paneling::PanelingPanel::new(
-                session.document(),
-                name,
-            ))),
+            ModelForm::Paneling(Box::new(form)),
         )
+    }
+
+    pub(crate) fn showing_paneling_2d(&self) -> bool {
+        self.stock_editor.is_none()
+            && matches!(&self.form, Some(ModelForm::Paneling(panel)) if panel.showing_2d())
+    }
+    pub(crate) fn paneling_uses_explicit_apply(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Paneling(panel)) if panel.explicitly_applied())
+    }
+
+    pub(crate) fn show_paneling_canvas(&mut self, ui: &mut egui::Ui, session: &Session) {
+        let Some(ModelForm::Paneling(panel)) = &mut self.form else {
+            return;
+        };
+        if panel.canvas(ui, session.document()) {
+            let stamp = panel.stamp();
+            if panel.has_valid_plan() {
+                self.schedule_auto_preview(ui, stamp);
+            } else {
+                self.invalidate();
+            }
+        }
     }
     /// Envelope dimensions of the open Panel / carcass form, for the viewport.
     pub fn cabinet_guide(
@@ -3340,6 +3372,9 @@ impl ModelToolController {
     /// once the field's value previews. An invalid value shows its error and
     /// nothing is applied.
     fn confirm_from_field(&mut self, session: &Session, resources: &ProjectResources) {
+        if self.paneling_uses_explicit_apply() {
+            return;
+        }
         if self.primitive_dimension_error(session).is_some() {
             self.keyboard_confirm = None;
             return;

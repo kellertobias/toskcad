@@ -413,8 +413,12 @@ impl SketchEditor {
             return self.begin_wood_box(session, resources, channel);
         }
         if tool == ModelingTool::Paneling {
+            let selection = (self.tree_selection.len() == 1)
+                .then(|| self.tree_selection.iter().next().copied())
+                .flatten();
             self.finish()?;
-            self.model.begin_paneling(session, resources, channel)?;
+            self.model
+                .begin_paneling(session, resources, selection, channel)?;
             self.message =
                 "Choose your stock, enter the wall size, then check where the pieces meet.".into();
             return Ok(());

@@ -47,6 +47,200 @@ fn input(stock: EntityId, width_mm: f64, height_mm: f64) -> PanelingInput {
     }
 }
 
+fn osb_wall() -> (Document, EditablePaneling) {
+    let (document, stock) = stock(
+        [2200., 750.],
+        Some(PanelStockLayout {
+            cover_length_mm: 2190.,
+            cover_width_mm: 745.,
+            edges: [Groove, Tongue, Groove, Tongue],
+        }),
+    );
+    let layout = EditablePaneling {
+        input: input(stock, 1500., 1490.),
+        tiles: [[0., 0.], [-1440., 745.], [750., 745.]]
+            .map(|from| {
+                let mut tile = PanelingTile::new(from, [2190., 745.]);
+                tile.trim([1500., 1490.]).unwrap();
+                tile
+            })
+            .to_vec(),
+    };
+    (document, layout)
+}
+
+#[test]
+fn manual_paneling_derives_cut_sizes_and_reports_equal_area_overlap_and_gap() {
+    let (document, mut layout) = osb_wall();
+    let draft = draft_paneling(&document, &layout).unwrap();
+    assert!(draft.issues.is_empty());
+    assert_eq!(
+        draft
+            .plan
+            .pieces
+            .iter()
+            .map(|piece| [piece.cut_length_mm, piece.cut_width_mm])
+            .collect::<Vec<_>>(),
+        [[1500., 750.], [760., 750.], [750., 750.]]
+    );
+    assert_eq!(
+        draft.plan.pieces[1].factory_edges,
+        [None, Some(Tongue), Some(Groove), Some(Tongue)]
+    );
+    assert_eq!(
+        draft.plan.pieces[2].factory_edges,
+        [Some(Groove), None, Some(Groove), Some(Tongue)]
+    );
+
+    layout.tiles[2].origin_mm[0] = 749.;
+    let invalid = draft_paneling(&document, &layout).unwrap();
+    assert!(invalid.issues.contains(&PanelingIssue::Overlap {
+        first: 1,
+        second: 2,
+        rect: PanelingRect {
+            min: [749., 745.],
+            max: [750., 1490.]
+        }
+    }));
+    assert!(invalid.issues.contains(&PanelingIssue::Gap(PanelingRect {
+        min: [1499., 745.],
+        max: [1500., 1490.],
+    })));
+
+    layout.tiles[2].origin_mm[0] = 750.;
+    layout.tiles[2].turn = PanelingTurn::Half;
+    let invalid = draft_paneling(&document, &layout).unwrap();
+    assert!(invalid.issues.iter().any(|issue| matches!(issue,
+        PanelingIssue::Seam { first: 0, second: 2, segment, .. }
+            if *segment == [[750., 745.], [1500., 745.]]
+    )));
+}
+
+#[test]
+fn manual_paneling_reopens_retains_part_ids_and_undoes_one_seam_edit() {
+    let (document, layout) = osb_wall();
+    let actor = || Actor::local(Channel::Ui);
+    let mut session = Session::new(document).unwrap();
+    let request =
+        PanelingRequest::edit_layout(session.document(), "Test wall", layout.clone(), None)
+            .unwrap();
+    let prepared = prepare_paneling(&session, 0, actor(), &request).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let before = session.document().clone();
+    let closed = ProjectFile::new(before.clone()).unwrap();
+    assert!(closed.capabilities().contains(EDITABLE_PANELING_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&closed, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    let saved = paneling_layout_for(&reopened.document, request.component)
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.layout, layout);
+    let mut session = Session::new(reopened.document).unwrap();
+    let mut edited = saved.layout;
+    edited.tiles[1].resize(0, 760., [2190., 745.]).unwrap();
+    edited.tiles[1].origin_mm[0] = 0.;
+    edited.tiles[2].resize(0, 740., [2190., 745.]).unwrap();
+    edited.tiles[2].origin_mm[0] = 760.;
+    let changed = PanelingRequest::edit_layout(
+        session.document(),
+        saved.name,
+        edited.clone(),
+        Some(saved.id),
+    )
+    .unwrap();
+    let prepared = prepare_paneling(&session, session.revision(), actor(), &changed).unwrap();
+    assert_eq!(prepared.outputs, request.outputs);
+    session.commit(prepared.prepared).unwrap();
+    let pieces = paneling_pieces(session.document()).unwrap();
+    let left = pieces[&layout.tiles[1].body];
+    let right = pieces[&layout.tiles[2].body];
+    assert_eq!([left.cover_length_mm, left.cut_length_mm], [760., 770.]);
+    assert_eq!(
+        [right.u_mm, right.cover_length_mm, right.cut_length_mm],
+        [760., 740., 740.]
+    );
+    assert_eq!(
+        paneling_layout_for(session.document(), saved.id.component)
+            .unwrap()
+            .unwrap()
+            .layout,
+        edited
+    );
+    session.undo(session.revision(), actor()).unwrap();
+    assert_eq!(session.document(), &before);
+}
+
+#[test]
+fn existing_automatic_paneling_can_open_in_the_2d_editor() {
+    let (document, layout) = osb_wall();
+    let actor = Actor::local(Channel::Ui);
+    let mut session = Session::new(document).unwrap();
+    let plan = plan_paneling(session.document(), &layout.input).unwrap();
+    let request = PanelingRequest::new("Older wall", plan.clone());
+    let prepared = prepare_paneling(&session, 0, actor, &request).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let saved = paneling_layout_for(session.document(), request.component)
+        .unwrap()
+        .unwrap();
+    let drafted = draft_paneling(session.document(), &saved.layout).unwrap();
+    assert!(drafted.issues.is_empty());
+    assert_eq!(drafted.plan.pieces, plan.pieces);
+    assert_eq!(
+        saved
+            .layout
+            .tiles
+            .iter()
+            .map(|tile| tile.body)
+            .collect::<Vec<_>>(),
+        request
+            .outputs
+            .iter()
+            .map(|output| output.body)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn turned_tile_keeps_its_swapped_grain_and_rejects_mismatched_archive_receipts() {
+    let (document, stock) = stock([100., 60.], None);
+    let mut tile = PanelingTile::new([0., 0.], [100., 60.]);
+    tile.turn = PanelingTurn::Quarter;
+    let layout = EditablePaneling {
+        input: input(stock, 60., 100.),
+        tiles: vec![tile],
+    };
+    let mut session = Session::new(document).unwrap();
+    let actor = Actor::local(Channel::Ui);
+    let request =
+        PanelingRequest::edit_layout(session.document(), "Turned panel", layout, None).unwrap();
+    let prepared = prepare_paneling(&session, 0, actor, &request).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let panel = read_panel(session.document(), tile.feature).unwrap();
+    assert_eq!(panel.grain, GrainAxis::V);
+    let pieces = paneling_pieces(session.document()).unwrap();
+    let cut = pieces[&tile.body];
+    assert_eq!([cut.cut_length_mm, cut.cut_width_mm], [60., 100.]);
+    let mut provenance = session.document().get(request.provenance).unwrap().clone();
+    let EntityData::Extension { definition, .. } = &mut provenance.data else {
+        unreachable!()
+    };
+    definition.data["layout"]["tiles"][0]["origin_mm"][0] = serde_json::json!(1.);
+    assert!(
+        session
+            .document()
+            .edited(&[Mutation::Replace(provenance)])
+            .and_then(|doc| validate_paneling(&doc))
+            .is_err()
+    );
+}
+
 #[test]
 fn alternate_course_centers_the_osb_seam_and_preserves_inward_profiles() {
     let (document, stock) = stock(

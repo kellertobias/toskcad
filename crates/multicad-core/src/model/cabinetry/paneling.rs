@@ -18,11 +18,19 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+mod manual;
 #[cfg(test)]
 mod tests;
+pub use manual::*;
+mod authoring;
+pub use authoring::{
+    PanelingEditId, SavedPaneling, is_paneling_group, paneling_layout_for,
+    requires_editable_paneling,
+};
 
 pub const PANELING_KIND: &str = "cabinetry.paneling";
 pub const PANELING_CAPABILITY: &str = "cabinetry.paneling.1";
+pub const EDITABLE_PANELING_CAPABILITY: &str = "cabinetry.paneling.editable.1";
 pub const MAX_PANELING_PIECES: usize = 512;
 const MIN_SIZE_MM: f64 = 1e-5;
 const MODEL_LIMIT_MM: f64 = 1e7;
@@ -295,52 +303,12 @@ pub fn plan_paneling_detailed(
     input: &PanelingInput,
 ) -> Result<PanelingPlan, PanelingError> {
     use PanelEdgeName::{UEnd, UStart, VEnd, VStart};
-    if !bounded_size(input.width_mm)
-        || !bounded_size(input.height_mm)
-        || !bounded_origin(input.origin_mm)
-    {
-        return Err(invalid(
-            "Enter positive paneling dimensions and an origin within model bounds",
-        )
-        .into());
-    }
-    let stock = read_panel_stock(document, input.stock)?;
-    let StockKind::Panel {
-        length_mm,
-        width_mm,
+    let PanelingStock {
+        physical: [length_mm, width_mm],
         thickness_mm,
         grain,
-    } = stock.specification
-    else {
-        unreachable!("read_panel_stock checks stock kind");
-    };
-    let layout = stock.paneling.unwrap_or(PanelStockLayout {
-        edges: [PanelEdgeProfile::Square; 4],
-        cover_length_mm: length_mm,
-        cover_width_mm: width_mm,
-    });
-    layout.validate_for_stock_dimensions(length_mm, width_mm)?;
-    if !bounded_size(length_mm)
-        || !bounded_size(width_mm)
-        || !bounded_size(thickness_mm)
-        || !bounded_size(layout.cover_length_mm)
-        || !bounded_size(layout.cover_width_mm)
-    {
-        return Err(
-            invalid("Paneling stock dimensions and cover must be within model bounds").into(),
-        );
-    }
-    let (u, v) = input.plane.axes();
-    let n = super::cross(u, v);
-    if !bounded_origin(std::array::from_fn(|axis| {
-        input.origin_mm[axis]
-            + u[axis] * input.width_mm
-            + v[axis] * input.height_mm
-            + n[axis] * thickness_mm
-    })) {
-        return Err(invalid("Paneling extends outside model bounds").into());
-    }
-
+        layout,
+    } = paneling_stock(document, input)?;
     let courses = spans(input.height_mm, layout.cover_width_mm, false)?;
     let full = spans(input.width_mm, layout.cover_length_mm, false)?;
     let alternate = (input.stagger && courses.len() > 1)
@@ -394,6 +362,50 @@ pub fn plan_paneling_detailed(
     Ok(PanelingPlan {
         input: input.clone(),
         thickness_mm,
+        grain,
+        pieces,
+    })
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PanelingStock {
+    physical: [f64; 2],
+    thickness_mm: f64,
+    grain: GrainAxis,
+    layout: PanelStockLayout,
+}
+
+fn paneling_stock(
+    document: &Document,
+    input: &PanelingInput,
+) -> Result<PanelingStock, DocumentError> {
+    if !bounded_size(input.width_mm)
+        || !bounded_size(input.height_mm)
+        || !bounded_origin(input.origin_mm)
+    {
+        return Err(invalid(
+            "Enter positive paneling dimensions and an origin within model bounds",
+        ));
+    }
+    let stock = read_panel_stock(document, input.stock)?;
+    let StockKind::Panel {
+        length_mm,
+        width_mm,
+        thickness_mm,
+        grain,
+    } = stock.specification
+    else {
+        unreachable!("read_panel_stock checks stock kind");
+    };
+    let layout = stock.paneling.unwrap_or(PanelStockLayout {
+        edges: [PanelEdgeProfile::Square; 4],
+        cover_length_mm: length_mm,
+        cover_width_mm: width_mm,
+    });
+    let stock = PanelingStock {
+        physical: [length_mm, width_mm],
+        thickness_mm,
         // Even stock without declared grain retains a fixed U/V orientation
         // because factory profiles belong to specific sides of its blank.
         grain: if grain == Grain::AcrossLength {
@@ -401,8 +413,42 @@ pub fn plan_paneling_detailed(
         } else {
             GrainAxis::U
         },
-        pieces,
-    })
+        layout,
+    };
+    validate_paneling_stock(input, &stock)?;
+    Ok(stock)
+}
+
+fn validate_paneling_stock(
+    input: &PanelingInput,
+    stock: &PanelingStock,
+) -> Result<(), DocumentError> {
+    let [length_mm, width_mm] = stock.physical;
+    let thickness_mm = stock.thickness_mm;
+    let layout = &stock.layout;
+    layout.validate_for_stock_dimensions(length_mm, width_mm)?;
+    if !bounded_size(length_mm)
+        || !bounded_size(width_mm)
+        || !bounded_size(thickness_mm)
+        || !bounded_size(layout.cover_length_mm)
+        || !bounded_size(layout.cover_width_mm)
+    {
+        return Err(invalid(
+            "Paneling stock dimensions and cover must be within model bounds",
+        ));
+    }
+    let (u, v) = input.plane.axes();
+    let n = super::cross(u, v);
+    if !bounded_origin(std::array::from_fn(|axis| {
+        input.origin_mm[axis]
+            + u[axis] * input.width_mm
+            + v[axis] * input.height_mm
+            + n[axis] * thickness_mm
+    })) {
+        return Err(invalid("Paneling extends outside model bounds"));
+    }
+
+    Ok(())
 }
 
 #[derive(Clone, Debug)]
@@ -412,6 +458,8 @@ pub struct PanelingRequest {
     pub plan: PanelingPlan,
     provenance: EntityId,
     outputs: Vec<CreatedBody>,
+    editable: Option<EditablePaneling>,
+    editing: bool,
 }
 
 impl PanelingRequest {
@@ -429,6 +477,8 @@ impl PanelingRequest {
                 })
                 .collect(),
             plan,
+            editable: None,
+            editing: false,
         }
     }
 }
@@ -440,6 +490,10 @@ struct PanelingRecord {
     stock: EntityId,
     grain: GrainAxis,
     pieces: Vec<RecordedPiece>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layout: Option<EditablePaneling>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stock_at_apply: Option<PanelingStock>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -448,6 +502,10 @@ struct RecordedPiece {
     body: EntityId,
     feature: EntityId,
     piece: PanelingPiece,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grain: Option<GrainAxis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    generated_name: Option<String>,
 }
 
 /// Create one Component, ordinary visible panel Parts and their manufacturing
@@ -461,6 +519,9 @@ pub fn prepare_paneling(
     revision(session, expected_revision)?;
     if request.name.trim().is_empty() || request.name.len() > 1000 {
         return Err(error("Paneling component name must contain 1–1000 bytes"));
+    }
+    if let Some(layout) = &request.editable {
+        return authoring::prepare_editable(session, expected_revision, actor, request, layout);
     }
     let document = session.document();
     let plan = plan_paneling(document, &request.plan.input)?;
@@ -521,6 +582,8 @@ pub fn prepare_paneling(
             body: output.body,
             feature: output.feature,
             piece,
+            grain: None,
+            generated_name: None,
         });
     }
     let record = PanelingRecord {
@@ -528,6 +591,8 @@ pub fn prepare_paneling(
         stock: plan.input.stock,
         grain: plan.grain,
         pieces: records,
+        layout: None,
+        stock_at_apply: None,
     };
     let mut provenance = Entity::new(
         "Paneling layout provenance",
@@ -585,6 +650,7 @@ fn records(
         {
             return Err(invalid("Invalid paneling layout provenance"));
         }
+        authoring::verify_receipts(&record)?;
         let mut positions = BTreeSet::new();
         for entry in record.pieces {
             let p = entry.piece;
@@ -610,7 +676,10 @@ fn records(
                 return Err(invalid("Invalid paneling piece provenance"));
             }
             if pieces
-                .insert(entry.body, (record.stock, record.grain, entry))
+                .insert(
+                    entry.body,
+                    (record.stock, entry.grain.unwrap_or(record.grain), entry),
+                )
                 .is_some()
             {
                 return Err(invalid("Two paneling layouts claim the same panel Part"));

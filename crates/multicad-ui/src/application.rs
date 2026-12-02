@@ -546,7 +546,7 @@ impl Application {
     /// A handle drag or point pick in progress is left alone.
     fn end_model_tool(&mut self) {
         let project = self.current_mut();
-        if project.sketch.model_gesture_active() {
+        if project.sketch.model_gesture_active() || project.sketch.model_uses_explicit_apply() {
             return;
         }
         if project

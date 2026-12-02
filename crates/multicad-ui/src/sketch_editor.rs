@@ -860,6 +860,9 @@ impl SketchEditor {
     pub(crate) fn model_gesture_active(&self) -> bool {
         self.model.gesture_active()
     }
+    pub(crate) fn model_uses_explicit_apply(&self) -> bool {
+        self.model.paneling_uses_explicit_apply()
+    }
     pub fn model_active(&self) -> bool {
         self.model.active()
             || self.assembly.active()
@@ -4356,6 +4359,18 @@ impl SketchEditor {
                                 && let Err(error)=self.begin_feature_edit(session,resources,feed,target.feature,Channel::Ui) {self.message=error;}
                             if self.model_active() {return;}
                         }
+                        if self.model_workspace && !self.editing && self.tree_selection.len() == 1
+                            && let Some(&group) = self.tree_selection.iter().next()
+                            && model::is_paneling_group(session.document(), group)
+                        {
+                            let ready = self.primitive_ready();
+                            if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit paneling layout"))).clicked()
+                                && let Err(error) = self.model.begin_paneling(session, resources, Some(group), Channel::Ui)
+                            {
+                                self.message = error;
+                            }
+                            if self.model_active() {return;}
+                        }
                         if let Some((feature, _)) = self.selected_applied_feature(session.document()) {
                             if let Ok(cut) = multicad_core::model::read_sheet_profile_cut(session.document(), feature) {
                                 let ready = self.primitive_ready() && !self.editing && !self.picking;
@@ -4703,8 +4718,10 @@ impl SketchEditor {
             };
         }
         let developed_view = self.developed_viewport.is_some();
+        let paneling_2d = self.model.showing_paneling_2d();
         let model_bounds = scene.as_ref().and_then(|scene| scene.world_bounds());
-        if !developed_view
+        if !paneling_2d
+            && !developed_view
             && self.architecture.planar()
             && model_bounds.is_some()
             && self
@@ -4717,7 +4734,7 @@ impl SketchEditor {
                 .home_plan(model_bounds, self.viewport_rect.unwrap_or(Rect::NOTHING));
             self.initial_fit.settle();
         }
-        if !developed_view && std::mem::take(&mut self.home_requested) {
+        if !paneling_2d && !developed_view && std::mem::take(&mut self.home_requested) {
             self.camera = if self.architecture.planar() {
                 self.architecture
                     .home_plan(model_bounds, self.viewport_rect.unwrap_or(Rect::NOTHING))
@@ -4747,7 +4764,8 @@ impl SketchEditor {
                 }),
             ])
         });
-        if !developed_view
+        if !paneling_2d
+            && !developed_view
             && !transfer_source_view
             && !anchor_view
             && let Some(camera) = self.initial_fit.update(
@@ -4760,13 +4778,17 @@ impl SketchEditor {
             self.camera = camera;
             ui.ctx().request_repaint();
         }
-        if !developed_view && self.architecture.planar() {
+        if !paneling_2d && !developed_view && self.architecture.planar() {
             self.architecture.constrain(&mut self.camera);
         }
         let mut start_sketch = false;
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::from_rgb(21, 27, 35)))
             .show(ui, |ui| {
+                if paneling_2d {
+                    self.model.show_paneling_canvas(ui, session);
+                    return;
+                }
                 self.canvas_with_model(
                     ui,
                     session,
@@ -4810,7 +4832,8 @@ impl SketchEditor {
                 Color32::LIGHT_YELLOW,
             );
         }
-        if model_view
+        if !paneling_2d
+            && model_view
             && self.model_active()
             && let Some(rect) = self.viewport_rect
         {
