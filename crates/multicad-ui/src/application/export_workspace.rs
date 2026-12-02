@@ -1,6 +1,6 @@
 //! Keep output selection, Model handoff and file dialogs at the Export entry points.
 use super::*;
-use crate::exchange::{OutputListState, OutputPick};
+use crate::exchange::{EmptyOutputState, ExportTool, OutputListState, OutputPick};
 
 impl Application {
     pub(super) fn capture_export_selection(&mut self) {
@@ -99,24 +99,39 @@ impl Application {
             self.tab = index;
             ui.ctx().request_repaint();
         }
+        let mut start_export = false;
         if self.print_tab() {
             self.show_print(ui);
         } else if self.current().plate_active {
             self.show_print_plate(ui);
         } else {
             let allow_io = allow_io && self.export_controls_clear();
+            let can_create = self.enabled(Command::Export(ExportTool::NewSet));
             let project = self.current_mut();
             let scene = project.scene.visible().filter(|_| {
                 project
                     .scene
                     .is_current(project.session.document().id(), project.session.revision())
             });
-            project.exchange.show_details(
+            let document = project.session.document();
+            let empty = EmptyOutputState {
+                has_saved: multicad_core::exchange::sets(document).next().is_some()
+                    || multicad_core::exchange::print_plates(document)
+                        .next()
+                        .is_some(),
+                can_create,
+            };
+            start_export = project.exchange.show_details(
                 ui,
                 &mut project.session,
                 allow_io,
                 scene.map(AsRef::as_ref),
+                empty,
             );
+        }
+        if start_export {
+            self.execute(Command::Export(ExportTool::NewSet), &[], Channel::Ui);
+            ui.ctx().request_repaint();
         }
         if let Some((message, error)) = self.current_mut().exchange.take_notice() {
             self.message = message;

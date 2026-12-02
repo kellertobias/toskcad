@@ -371,7 +371,12 @@ impl Application {
             let revision = project.session.revision();
             let library = project.sketch.material_library_mut();
             let was_pending = library.pending();
-            library.show_inline(ui, &mut project.session, &project.resources, editable);
+            let start_material = library.show_inline_with_start(
+                ui,
+                &mut project.session,
+                &project.resources,
+                editable,
+            );
             if project.session.revision() != revision {
                 project.editor.reload(&project.session);
                 self.message = "Shared definition applied".into();
@@ -381,6 +386,10 @@ impl Application {
                 let error = library.error().map(str::to_owned);
                 self.message_error = error.is_some();
                 self.message = error.unwrap_or_else(|| "Definition checked".into());
+                ui.ctx().request_repaint();
+            }
+            if start_material {
+                self.execute(Command::Extension("new-material"), &[], Channel::Ui);
                 ui.ctx().request_repaint();
             }
             return;

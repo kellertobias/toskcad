@@ -2947,6 +2947,16 @@ impl Application {
                         ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
                         continue;
                     }
+                    // Enter the empty workspace's action before changing workbenches.
+                    if (matches!(self.mode, Mode::Model | Mode::Export)
+                        || (self.mode == Mode::Parameters && self.tab == project::MATERIALS_TAB))
+                        && crate::controls::workspace_empty_accepts_tab(
+                            ctx,
+                            action == ShortcutAction::NextWorkspace,
+                        )
+                    {
+                        continue;
+                    }
                     let project = self.mode.top_level() == Mode::Parameters;
                     let visible_mode = if project { Mode::Parameters } else { self.mode };
                     let selected = if project {
@@ -3335,6 +3345,7 @@ impl Application {
                     let architecture = mode == Mode::Model
                         && self.registry.workspace(Mode::Model).tabs[self.tab].title
                             == "Architecture";
+                    let can_start_sketch = self.enabled(Command::NewSketch);
                     let p = self.current_mut();
                     p.sketch.set_architecture_active(architecture, &p.session);
                     p.sketch.set_workspace_mode(mode);
@@ -3344,12 +3355,13 @@ impl Application {
                     );
                     let modeling_before = p.sketch.model_active();
                     let sketch_before = p.sketch.editing || p.sketch.picking;
-                    p.sketch.show_project(
+                    let start_sketch = p.sketch.show_project_with_start(
                         ui,
                         &mut p.session,
                         sketch_mode,
                         &mut p.scene,
                         &p.resources,
+                        Some(can_start_sketch),
                     );
                     let sheet_view_requested = p.sketch.take_sheet_view_request();
                     let prerequisite_model_requested = p.sketch.take_prerequisite_model_request();
@@ -3400,6 +3412,10 @@ impl Application {
                     }
                     if prerequisite_model_requested {
                         self.execute(Command::Mode(Mode::Model), &[], Channel::Ui);
+                        ctx.request_repaint();
+                    }
+                    if start_sketch {
+                        self.execute(Command::NewSketch, &[], Channel::Ui);
                         ctx.request_repaint();
                     }
                     // CAD-413: remember the Model tool's repeatable settings
@@ -5649,6 +5665,8 @@ mod ui_harness;
 #[cfg(test)]
 #[path = "application/workbench_tests.rs"]
 mod workbench_tests;
+#[cfg(test)]
+mod workspace_empty_tests;
 /// Workspace tab strip: 30 pt tabs with 3 pt frame margins.
 const RIBBON_TAB_STRIP: f32 = 36.0;
 const RIBBON_BOTTOM_PAD: f32 = 2.0;

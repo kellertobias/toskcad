@@ -4432,3 +4432,17 @@ Drawing logo	Zeichnungslogo
 Duplicating a page copies the source page’s title block settings, including the logo.	Beim Duplizieren eines Blatts werden dessen Schriftfeldeinstellungen einschließlich Logo übernommen.
 New drawings and added pages use this default. To change the logo on an existing page, use Page setup.	Neue Zeichnungen und hinzugefügte Blätter übernehmen diese Vorgabe. Das Logo vorhandener Blätter lässt sich unter „Blatt einrichten“ ändern.
 Restore language, measurement units, scale step, workbench visibility and order, and the logo default for new pages.	Setzt Sprache, Maßeinheit, Skalierungsschritt, Sichtbarkeit und Reihenfolge der Arbeitsbereiche sowie die Logo-Voreinstellung neuer Blätter zurück.
+Start your model	Modellierung beginnen
+Start with a sketch on a plane, or choose a modeling tool from the ribbon.	Mit einer Skizze auf einer Ebene beginnen oder ein Modellierungswerkzeug im Menüband auswählen.
+Start a sketch	Skizze beginnen
+Select an object in the Model Tree or viewport to see its settings, or open a modeling tool.	Ein Objekt im Modellbaum oder im Ansichtsfenster auswählen, um seine Einstellungen zu sehen, oder ein Modellierungswerkzeug öffnen.
+No material definitions yet	Noch keine Materialdefinitionen
+Materials can be reused by parts and stock definitions in this project.	Materialien lassen sich in diesem Projekt für Bauteile und Halbzeuge wiederverwenden.
+Create your first material	Erstes Material erstellen
+No definition selected	Keine Definition ausgewählt
+Select a definition from the list to see its settings and preview.	Eine Definition aus der Liste auswählen, um ihre Einstellungen und Vorschau zu sehen.
+No output selected	Keine Ausgabe ausgewählt
+Select a saved output from the Exports list to see its preview and settings.	Eine gespeicherte Ausgabe aus der Exportliste auswählen, um ihre Vorschau und Einstellungen zu sehen.
+No saved outputs yet	Noch keine Ausgaben gespeichert
+Set up a reusable export with the formats and objects you want to include.	Einen wiederverwendbaren Export mit den gewünschten Formaten und Objekten einrichten.
+Create your first export	Ersten Export erstellen

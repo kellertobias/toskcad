@@ -3864,6 +3864,18 @@ impl SketchEditor {
         feed: &mut crate::viewport::SceneFeed,
         resources: &multicad_core::project_file::ProjectResources,
     ) {
+        self.show_project_with_start(ui, session, sketch_mode, feed, resources, None);
+    }
+
+    pub(crate) fn show_project_with_start(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &mut Session,
+        sketch_mode: bool,
+        feed: &mut crate::viewport::SceneFeed,
+        resources: &multicad_core::project_file::ProjectResources,
+        can_start_sketch: Option<bool>,
+    ) -> bool {
         self.architecture
             .set_world_context(self.model.stair_keeps_world_context());
         if self.architecture.enabled {
@@ -4084,6 +4096,19 @@ impl SketchEditor {
             .tick_auto_preview(ui, session, resources, self.model_workspace);
         self.transfer
             .tick_auto_preview(ui, session, resources, self.model_workspace);
+        let model_idle = self.model_workspace
+            && feed.is_current(session.document().id(), session.revision())
+            && !self.editing
+            && !self.picking
+            && !self.has_pending_edits()
+            && !self.model_active()
+            && !self.measurement.active()
+            && self.review_scene.is_none();
+        let has_model_sources = model_idle
+            && (crate::model_tree::has_sources(session.document())
+                || feed
+                    .visible()
+                    .is_some_and(|scene| !scene.instances().is_empty()));
         let mut transfer_catalog_in_inspector = false;
         if self.show_inspector {
             crate::controls::inspector_panel(ui,"source-inspector")
@@ -4195,6 +4220,13 @@ impl SketchEditor {
                             self.handle_tree_events(session,scene.as_deref(),events);
                         }
                         if hierarchy_tool {return;}
+                        if has_model_sources
+                            && self.tree_selection.is_empty()
+                            && self.selected.is_none()
+                            && self.solid.selected_id().is_none()
+                        {
+                            crate::controls::form_instruction(ui, "Select an object in the Model Tree or viewport to see its settings, or open a modeling tool.");
+                        }
                         if self.model_workspace && let Some(part) = self.selected_sheet_part(session) {
                             ui.separator();
                             self.sheet_view_requested = crate::sheet_pattern::sheet_inspector(
@@ -4665,6 +4697,7 @@ impl SketchEditor {
         if !developed_view && self.architecture.planar() {
             self.architecture.constrain(&mut self.camera);
         }
+        let mut start_sketch = false;
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::from_rgb(21, 27, 35)))
             .show(ui, |ui| {
@@ -4689,6 +4722,14 @@ impl SketchEditor {
                     && let Some(rect) = self.viewport_rect
                 {
                     model_loading_status(ui, feed, rect, scene.is_some());
+                } else if model_idle && !has_model_sources
+                    && let (Some(rect), Some(enabled)) = (self.viewport_rect, can_start_sketch)
+                {
+                    start_sketch = crate::controls::workspace_empty(
+                        ui, rect, "Start your model",
+                        "Start with a sketch on a plane, or choose a modeling tool from the ribbon.",
+                        Some(("Start a sketch", enabled)),
+                    );
                 }
             });
         if !self.measurement.active() {
@@ -4752,6 +4793,7 @@ impl SketchEditor {
         {
             feed.note_quality(quality, ui.input(|i| i.time));
         }
+        start_sketch
     }
     fn read_sketch(
         &self,

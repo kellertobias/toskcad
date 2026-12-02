@@ -53,6 +53,94 @@ pub(crate) fn form_instruction(ui: &mut egui::Ui, text: &str) {
 }
 
 #[derive(Clone, Copy)]
+struct WorkspaceEmptyFocus {
+    frame: u64,
+    action: Option<egui::Id>,
+}
+
+/// A next step placed in the work area the resulting content will occupy.
+pub(crate) fn workspace_empty(
+    ui: &mut egui::Ui,
+    region: egui::Rect,
+    title: &str,
+    description: &str,
+    action: Option<(&str, bool)>,
+) -> bool {
+    let width = (region.width() - 24.).clamp(0., 370.);
+    let height = if action.is_some() { 136. } else { 96. };
+    if !region.is_finite() || width < 64. || region.height() < height {
+        return false;
+    }
+    let bounds = egui::Rect::from_center_size(region.center(), Vec2::new(width, height));
+    let mut content = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("workspace-empty")
+            .max_rect(bounds),
+    );
+    content.set_clip_rect(region.intersect(ui.clip_rect()));
+    let (clicked, action) = egui::Frame::new()
+        .fill(crate::theme::PANEL)
+        .stroke(Stroke::new(1., crate::theme::BORDER))
+        .inner_margin(16.)
+        .corner_radius(6)
+        .show(&mut content, |ui| {
+            ui.set_width(width - 34.);
+            ui.vertical_centered(|ui| {
+                ui.heading(crate::localization::text(title));
+                ui.add_space(4.);
+                ui.label(crate::localization::text(description));
+                action.map_or((false, None), |(label, enabled)| {
+                    ui.add_space(10.);
+                    let label = egui::RichText::new(crate::localization::text(label)).strong();
+                    let button = ui.add_enabled(
+                        enabled,
+                        egui::Button::new(label)
+                            .fill(ui.visuals().selection.bg_fill)
+                            .min_size(Vec2::new((width - 34.).min(156.), 36.)),
+                    );
+                    (button.clicked(), enabled.then_some(button.id))
+                })
+            })
+            .inner
+        })
+        .inner;
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.data_mut(|data| {
+        data.insert_temp(
+            egui::Id::new("workspace-empty-frame"),
+            WorkspaceEmptyFocus { frame, action },
+        );
+    });
+    clicked
+}
+
+pub(crate) fn workspace_empty_accepts_tab(ctx: &egui::Context, forward: bool) -> bool {
+    let focus = ctx
+        .data(|data| data.get_temp::<WorkspaceEmptyFocus>(egui::Id::new("workspace-empty-frame")));
+    let Some(focus) =
+        focus.filter(|focus| ctx.cumulative_frame_nr().saturating_sub(focus.frame) <= 1)
+    else {
+        return false;
+    };
+    let Some(action) = focus.action else {
+        return false;
+    };
+    if forward {
+        ctx.memory_mut(|memory| {
+            // Enter the work area directly when no control held keyboard focus.
+            if memory
+                .focused()
+                .is_none_or(|id| !memory.had_focus_last_frame(id))
+            {
+                memory.move_focus(egui::FocusDirection::None);
+                memory.request_focus(action);
+            }
+        });
+    }
+    true
+}
+
+#[derive(Clone, Copy)]
 struct HelpPopup {
     widget: egui::Id,
     layer: egui::LayerId,

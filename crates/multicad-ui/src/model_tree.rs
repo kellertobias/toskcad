@@ -113,6 +113,12 @@ fn kind(data: &EntityData) -> Option<NodeKind> {
         _ => None,
     }
 }
+
+pub(crate) fn has_sources(document: &Document) -> bool {
+    document.entities().any(|entity| {
+        matches!(kind(&entity.data), Some(source) if !matches!(source, NodeKind::Plane | NodeKind::Feature))
+    })
+}
 #[derive(Clone)]
 pub struct TreeRow {
     pub id: EntityId,

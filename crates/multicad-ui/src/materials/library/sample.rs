@@ -9,15 +9,9 @@ use multicad_precision::PortableMath as _;
 
 const SAMPLE_BG: Color32 = Color32::from_rgb(19, 24, 33);
 
-pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: Option<&Draft>) {
+pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: &Draft) {
     crate::controls::panel_heading(ui, "Preview");
     ui.add_space(8.);
-    let Some(draft) = draft else {
-        ui.weak(crate::localization::text(
-            "Select a definition to see its sample.",
-        ));
-        return;
-    };
     let name = if draft.entity.name.trim().is_empty() {
         crate::localization::text("Unnamed definition")
     } else {

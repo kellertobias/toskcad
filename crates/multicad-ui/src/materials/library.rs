@@ -559,6 +559,20 @@ impl LibraryEditor {
         resources: &multicad_core::project_file::ProjectResources,
         editable: bool,
     ) {
+        if self.show_inline_with_start(ui, s, resources, editable)
+            && let Err(error) = self.create_definition(s, "new-material")
+        {
+            self.error = Some(error);
+        }
+    }
+
+    pub(crate) fn show_inline_with_start(
+        &mut self,
+        ui: &mut egui::Ui,
+        s: &mut Session,
+        resources: &multicad_core::project_file::ProjectResources,
+        editable: bool,
+    ) -> bool {
         self.open(s);
         self.poll(s, resources);
         if !self.pending()
@@ -569,26 +583,33 @@ impl LibraryEditor {
             self.error = Some(error);
         }
 
-        crate::controls::sidebar(ui, egui::Panel::left("project-material-tree"))
-            .frame(
-                egui::Frame::new()
-                    .fill(crate::theme::PANEL)
-                    .inner_margin(12),
-            )
-            .show(ui, |ui| self.show_tree(ui, s, editable));
+        let has_definitions =
+            crate::controls::sidebar(ui, egui::Panel::left("project-material-tree"))
+                .frame(
+                    egui::Frame::new()
+                        .fill(crate::theme::PANEL)
+                        .inner_margin(12),
+                )
+                .show(ui, |ui| self.show_tree(ui, s, editable))
+                .inner;
         crate::controls::sidebar(ui, egui::Panel::right("project-material-preview"))
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::PANEL)
                     .inner_margin(12),
             )
-            .show(ui, |ui| sample::show(ui, s.document(), self.draft.as_ref()));
+            .show(ui, |ui| {
+                if let Some(draft) = &self.draft {
+                    sample::show(ui, s.document(), draft);
+                }
+            });
 
         use crate::inspector_actions::{self, Button, Owner};
         let dirty = self.dirty();
         let can_apply = editable && self.can_confirm(s);
         let pending = self.pending().then_some("Checking affected geometry…");
         let mut clicks = inspector_actions::Clicks::default();
+        let mut start_material = false;
         let accent = ui.visuals().selection.bg_fill;
         inspector_actions::scope_with_preview(
             ui,
@@ -617,8 +638,10 @@ impl LibraryEditor {
                 egui::Frame::new()
                     .inner_margin(crate::theme::CONTENT_MARGIN)
                     .show(ui, |ui| {
-                        controls::panel_heading(ui, crate::localization::text("Configuration"));
-                        ui.add_space(8.);
+                        if self.draft.is_some() {
+                            controls::panel_heading(ui, crate::localization::text("Configuration"));
+                            ui.add_space(8.);
+                        }
                         if !editable {
                             ui.colored_label(
                                 Color32::LIGHT_YELLOW,
@@ -649,12 +672,23 @@ impl LibraryEditor {
                             "The project changed. Discard this draft and reopen the definition.",
                         );
                         }
-                        self.show_definition_editor(
-                            ui,
-                            s,
-                            editable && self.confirm_on_ready.is_none(),
-                        );
+                        if self.draft.is_some() {
+                            self.show_definition_editor(
+                                ui,
+                                s,
+                                editable && self.confirm_on_ready.is_none(),
+                            );
+                        }
                         self.show_diagnostics(ui, s);
+                        if self.draft.is_none() {
+                            let region = ui.available_rect_before_wrap();
+                            let (title, description, action) = if has_definitions {
+                                ("No definition selected", "Select a definition from the list to see its settings and preview.", None)
+                            } else {
+                                ("No material definitions yet", "Materials can be reused by parts and stock definitions in this project.", Some(("Create your first material", editable)))
+                            };
+                            start_material = controls::workspace_empty(ui, region, title, description, action);
+                        }
                     });
             },
         );
@@ -668,9 +702,10 @@ impl LibraryEditor {
         if clicks.cancel || clicks.apply {
             ui.ctx().request_repaint();
         }
+        start_material
     }
 
-    fn show_tree(&mut self, ui: &mut egui::Ui, s: &Session, editable: bool) {
+    fn show_tree(&mut self, ui: &mut egui::Ui, s: &Session, editable: bool) -> bool {
         if self
             .catalog
             .as_ref()
@@ -707,6 +742,7 @@ impl LibraryEditor {
             self.catalog = Some((s.stamp(), catalog));
         }
         let (_, catalog) = self.catalog.as_ref().expect("current definition catalog");
+        let has_definitions = catalog.iter().any(|entries| !entries.is_empty());
         let selected = self.draft.as_ref().map(|draft| draft.entity.id);
         let new_draft = self.draft.as_ref().filter(|_| self.original.is_none());
         let draft_category = new_draft.and_then(|draft| Category::for_entity(&draft.entity));
@@ -735,7 +771,7 @@ impl LibraryEditor {
                         .open((reveal == Some(category)).then_some(true))
                         .show(ui, |ui| {
                             let new_draft = new_draft.filter(|_| draft_category == Some(category));
-                            if entries.is_empty() && new_draft.is_none() {
+                            if has_definitions && entries.is_empty() && new_draft.is_none() {
                                 ui.weak(crate::localization::text("No definitions yet"));
                             }
                             for entry in entries.iter().filter_map(|&id| s.document().get(id)) {
@@ -772,6 +808,7 @@ impl LibraryEditor {
         if let Some(entity) = selection {
             self.select(s, entity.clone());
         }
+        has_definitions
     }
 
     fn show_diagnostics(&mut self, ui: &mut egui::Ui, s: &Session) {
@@ -814,10 +851,6 @@ impl LibraryEditor {
                         edit_draft(ui, s, draft, None, can_open, &mut request)
                     })
                     .inner;
-            } else {
-                ui.label(crate::localization::text(
-                    "Choose or create a reusable definition.",
-                ));
             }
         });
         if editable {

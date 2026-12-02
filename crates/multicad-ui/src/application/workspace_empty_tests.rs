@@ -1,0 +1,267 @@
+use super::{ui_harness::Harness, *};
+use multicad_core::{model, project_file};
+
+const SIZES: [egui::Vec2; 2] = [egui::vec2(1360., 860.), egui::vec2(1024., 600.)];
+
+fn assert_visible(h: &mut Harness, caption: &str) {
+    let out = h.render(vec![]);
+    let count = out
+        .shapes
+        .iter()
+        .filter(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == caption
+            && shape.clip_rect.contains_rect(text.visual_bounding_rect()))
+        })
+        .count();
+    out.drop_without_applying_deltas();
+    assert_eq!(count, 1, "visible instances of {caption}");
+}
+
+fn start(h: &mut Harness, label: &str, size: egui::Vec2) {
+    if size.x > 1024. {
+        h.click_label(label);
+        return;
+    }
+    let out = h.render(vec![]);
+    let target = out
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .find_map(|(id, node)| (node.label() == Some(label)).then_some(*id));
+    out.drop_without_applying_deltas();
+    let target = target.expect("the named workspace action");
+    let mut traversal = Vec::new();
+    for _ in 0..8 {
+        h.key(egui::Key::Tab);
+        let out = h.render(vec![]);
+        let update = out.platform_output.accesskit_update.as_ref().unwrap();
+        let focused = update.focus;
+        let current_target = update
+            .nodes
+            .iter()
+            .find_map(|(id, node)| (node.label() == Some(label)).then_some(*id));
+        let focus_label = update.nodes.iter().find_map(|(id, node)| {
+            (*id == focused)
+                .then(|| node.label().or(node.value()))
+                .flatten()
+        });
+        if traversal.len() < 8 {
+            traversal.push(format!("{focused:?}:{focus_label:?}/{current_target:?}"));
+        }
+        out.drop_without_applying_deltas();
+        if focused == target {
+            h.key(egui::Key::Enter);
+            return;
+        }
+    }
+    panic!("keyboard could not reach {label} {target:?}: {traversal:?}");
+}
+
+fn material() -> Entity {
+    Entity::new(
+        "Shared birch",
+        EntityData::Material {
+            density_kg_m3: Some(700.),
+            color_rgba: [160, 170, 180, 255],
+            section_hatch: None,
+        },
+    )
+}
+
+#[test]
+fn empty_model_opens_the_sketch_picker_and_a_populated_model_guides_selection() {
+    let mut source = Document::new("Empty model").unwrap();
+    source.insert(material()).unwrap();
+    let mut populated = Session::new(source.clone()).unwrap();
+    let request = model::PrimitiveRequest::new(
+        "Solid example",
+        model::PrimitiveParameters::Box {
+            size: [45., 30., 12.].map(model::length),
+            frame: Default::default(),
+        },
+    );
+    let edit =
+        model::prepare_primitive(&populated, 0, Actor::local(Channel::Ui), &request).unwrap();
+    populated.commit(edit.prepared).unwrap();
+    let part = populated.document().get(request.body).unwrap().name.clone();
+    let select = "Select an object in the Model Tree or viewport to see its settings, or open a modeling tool.";
+
+    for size in SIZES {
+        let mut h = Harness::with_size(source.clone(), size);
+        assert_visible(&mut h, "Start your model");
+        assert_visible(&mut h, "Start a sketch");
+        start(&mut h, "Start a sketch", size);
+        assert!(h.app.current().sketch.picking);
+        assert_eq!(h.app.mode, Mode::Sketch);
+        assert!(!h.texts().iter().any(|text| text == "Start your model"));
+        assert_eq!(h.app.current().session.document(), &source);
+        assert_eq!(h.revision(), 0);
+
+        let mut h = Harness::with_size(populated.document().clone(), size);
+        assert_visible(&mut h, select);
+        assert!(!h.texts().iter().any(|text| text == "Start a sketch"));
+        h.click_label(&part);
+        assert!(
+            h.app
+                .current()
+                .sketch
+                .tree_selection_for_tests()
+                .contains(&request.body)
+        );
+        assert!(!h.texts().iter().any(|text| text == select));
+        assert_visible(&mut h, "Part tags");
+        assert_eq!(h.app.current().session.document(), populated.document());
+    }
+}
+
+#[test]
+fn empty_materials_creates_a_shared_draft_and_existing_definitions_can_be_selected() {
+    let mut populated = Document::new("Existing materials").unwrap();
+    populated.insert(material()).unwrap();
+    let empty = Document::new("First material").unwrap();
+    for size in SIZES {
+        let mut h = Harness::with_size(empty.clone(), size);
+        h.app
+            .invoke(Command::Extension("materials"), &[], Channel::Ui)
+            .unwrap();
+        assert_visible(&mut h, "No material definitions yet");
+        assert_visible(&mut h, "Create your first material");
+        for duplicate in [
+            "No definitions yet",
+            "Choose or create a reusable definition.",
+            "Select a definition to see its sample.",
+        ] {
+            assert!(!h.texts().iter().any(|text| text == duplicate));
+        }
+        start(&mut h, "Create your first material", size);
+        assert!(h.app.current().sketch.material_library().dirty());
+        assert_eq!(h.revision(), 0);
+        assert_eq!(h.app.current().session.document(), &empty);
+        assert_visible(&mut h, "Configuration");
+        assert!(
+            !h.texts()
+                .iter()
+                .any(|text| text == "Create your first material")
+        );
+        h.click_label("Apply");
+        h.until("the saved material", |app| {
+            app.current().session.revision() == 1
+        });
+        assert!(
+            h.app
+                .current()
+                .session
+                .document()
+                .entities()
+                .any(|entity| matches!(entity.data, EntityData::Material { .. }))
+        );
+
+        let mut h = Harness::with_size(populated.clone(), size);
+        h.app
+            .invoke(Command::Extension("materials"), &[], Channel::Ui)
+            .unwrap();
+        assert_visible(&mut h, "No definition selected");
+        assert!(
+            !h.texts()
+                .iter()
+                .any(|text| text == "Create your first material")
+        );
+        h.click_label("Shared birch");
+        assert_visible(&mut h, "Configuration");
+        assert_visible(&mut h, "Preview");
+        assert_visible(&mut h, "700 kg/m³");
+        assert!(
+            !h.texts()
+                .iter()
+                .any(|text| text == "No definition selected")
+        );
+        assert_eq!(h.app.current().session.document(), &populated);
+    }
+}
+
+#[test]
+fn empty_exports_create_a_draft_and_saved_outputs_expose_their_controls_when_selected() {
+    let bytes = include_bytes!("../../../../examples/front-panel.tcd");
+    let fixture = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    let empty = Document::new("First export").unwrap();
+    for size in SIZES {
+        let mut h = Harness::with_size(empty.clone(), size);
+        h.app
+            .invoke(Command::Mode(Mode::Export), &[], Channel::Ui)
+            .unwrap();
+        assert_visible(&mut h, "No saved outputs yet");
+        assert_visible(&mut h, "Create your first export");
+        for duplicate in [
+            "Choose a saved set or create one.",
+            "Choose a saved export or use Add export in the ribbon.",
+        ] {
+            assert!(!h.texts().iter().any(|text| text == duplicate));
+        }
+        start(&mut h, "Create your first export", size);
+        assert!(h.app.current().exchange.dirty());
+        assert_visible(&mut h, "Output settings");
+        assert_visible(&mut h, "Save set");
+        assert!(!h.texts().iter().any(|text| text == "No saved outputs yet"));
+        assert_eq!(h.app.current().session.document(), &empty);
+        assert_eq!(h.revision(), 0);
+
+        let mut h = Harness::with_size(fixture.document.clone(), size);
+        h.app.current_mut().resources = fixture.resources.clone();
+        h.app
+            .invoke(Command::Mode(Mode::Export), &[], Channel::Ui)
+            .unwrap();
+        assert_visible(&mut h, "No output selected");
+        assert!(
+            !h.texts()
+                .iter()
+                .any(|text| text == "Create your first export")
+        );
+        h.click_label("Front panel drawings");
+        assert_visible(&mut h, "Output settings");
+        assert_visible(&mut h, "Output preview");
+        assert!(!h.texts().iter().any(|text| text == "No output selected"));
+        assert_eq!(h.app.current().session.document(), &fixture.document);
+        assert_eq!(h.revision(), 0);
+    }
+}
+
+#[test]
+fn an_unselected_saved_print_plate_counts_as_an_output() {
+    use multicad_core::exchange::{PrintPlateDefinition, prepare_print_plate};
+
+    let mut session = Session::new(Document::new("Saved print layout").unwrap()).unwrap();
+    let plate = EntityId::new();
+    let prepared = prepare_print_plate(
+        &session,
+        0,
+        Actor::local(Channel::Ui),
+        plate,
+        "Saved print plate",
+        &PrintPlateDefinition::default(),
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    let mut h = Harness::with_size(session.document().clone(), SIZES[1]);
+    h.app
+        .invoke(Command::Mode(Mode::Export), &[], Channel::Ui)
+        .unwrap();
+    assert_visible(&mut h, "No output selected");
+    assert!(
+        !h.texts()
+            .iter()
+            .any(|text| text == "Create your first export")
+    );
+    h.click_label("Saved print plate");
+    assert_visible(&mut h, "Print plate settings");
+    assert_eq!(h.app.current().plate.selected(), Some(plate));
+    assert_eq!(h.app.current().session.document(), session.document());
+}
