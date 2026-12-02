@@ -15,7 +15,7 @@ impl OrthogonalSeatBody {
             .original
             .through_origins
             .iter()
-            .map(|o| BTreeSet::from([o.clone(), face_origin(o, "wall")]))
+            .map(|o| self.original.through_wall_origins(o))
             .collect();
         let cone_origins: Vec<_> = self
             .origins
@@ -43,10 +43,9 @@ impl OrthogonalSeatBody {
                 let cap_origins = snapshot.elements[cap].origins.clone();
                 let circle =
                     |ordinal: usize, center: Point, radius: f64, origins: BTreeSet<Origin>| {
-                        let a = (0..3)
-                            .find(|&j| normal[j] != 0.)
-                            .expect("qualified cap axis");
-                        let u = std::array::from_fn(|j| f64::from(j == (a + 1) % 3));
+                        let [u, v] = self
+                            .original
+                            .through_rim_axes(&self.original.through_origins[i], normal);
                         let mut edge = element(
                             TopologyKind::Edge,
                             ordinal,
@@ -55,7 +54,7 @@ impl OrthogonalSeatBody {
                                 frame: ReferenceFrame {
                                     origin_mm: center,
                                     u,
-                                    v: cross(normal, u),
+                                    v,
                                 },
                                 radius_mm: radius,
                                 start_rad: 0.,

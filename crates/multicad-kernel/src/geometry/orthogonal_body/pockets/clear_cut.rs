@@ -26,8 +26,13 @@ fn moved(actual: Point, expected: Point, tolerance: f64) -> bool {
         .any(|(a, b)| (a - b).abs() > tolerance)
 }
 
-/// Uncut stock, its round cuts, and the blind and through cut origins.
-type RoundCutStock = (Solid, Vec<RoundCut>, Vec<Origin>, Vec<Origin>);
+struct RoundCutStock {
+    uncut: Solid,
+    cuts: Vec<RoundCut>,
+    pocket_origins: Vec<Origin>,
+    through_origins: Vec<Origin>,
+    polygon_bore_sources: BTreeMap<Origin, PolygonBoreSource>,
+}
 
 struct RoundCut {
     /// World mouth center and bottom center of a blind pocket, or the
@@ -41,7 +46,7 @@ impl Solid {
     /// The stock without its circular cuts and the world placement of each
     /// cut. Blind cuts come first, then through bores, as origins are stored.
     fn round_cut_stock(&self) -> Option<RoundCutStock> {
-        let (body, cuts, pocket_origins, through_origins) = match &self.body {
+        let (body, cuts, pocket_origins, through_origins, polygon_bore_sources) = match &self.body {
             SolidBody::Orthogonal(body, frame)
                 if body.has_curved_cuts()
                     && body.slots.is_empty()
@@ -79,11 +84,11 @@ impl Solid {
                     cuts,
                     body.pocket_origins.to_vec(),
                     body.through_origins.to_vec(),
+                    body.polygon_bore_sources_in(*frame, &self.rust_origins),
                 )
             }
             SolidBody::PolygonPrism(stock)
-                if !stock.pockets.is_empty()
-                    && stock.prism.circular_holes().is_empty()
+                if stock.pockets.is_empty() != stock.prism.circular_holes().is_empty()
                     && stock.bore_treatments.is_none() =>
             {
                 let sign = if stock.reverse_sweep { -1. } else { 1. };
@@ -101,22 +106,62 @@ impl Solid {
                             radius: pocket.radius_mm,
                         }
                     })
+                    .chain(stock.prism.circular_holes().iter().map(|bore| {
+                        let [x, y] = bore.center().map(Rational::as_f64);
+                        RoundCut {
+                            ends: [0., height]
+                                .map(|z| transform_point(stock.frame, [x, y, sign * z])),
+                            through: true,
+                            radius: bore.radius().as_f64(),
+                        }
+                    }))
                     .collect();
-                let origins = stock.pocket_origins.to_vec();
+                let pocket_origins = stock.pocket_origins.to_vec();
+                let first_bore = stock.edges.len() - stock.prism.circular_holes().len();
+                let through_origins: Vec<_> = stock.edges[first_bore..]
+                    .iter()
+                    .map(|(origin, _)| origin.clone())
+                    .collect();
+                let polygon_bore_sources = through_origins
+                    .iter()
+                    .map(|origin| {
+                        let side = Origin {
+                            source: stock.feature,
+                            role: format!("side/{}/{}", origin.source, origin.role),
+                        };
+                        let mut wall_origins = BTreeSet::from([side, origin.clone()]);
+                        wall_origins.extend(self.rust_origins.iter().cloned());
+                        (
+                            origin.clone(),
+                            PolygonBoreSource {
+                                axes: [stock.frame.u, stock.frame.v],
+                                wall_origins,
+                            },
+                        )
+                    })
+                    .collect();
                 let mut stock = (**stock).clone();
+                if !through_origins.is_empty() {
+                    stock.edges = Rc::from(&stock.edges[..first_bore]);
+                    stock.prism = Rc::new(
+                        PolygonPrism::new(stock.prism.rings().to_vec(), stock.prism.height())
+                            .ok()?,
+                    );
+                }
                 stock.pockets = Rc::from([]);
                 stock.pocket_origins = Rc::from([]);
                 (
                     SolidBody::PolygonPrism(Rc::new(stock)),
                     cuts,
-                    origins,
-                    Vec::new(),
+                    pocket_origins,
+                    through_origins,
+                    polygon_bore_sources,
                 )
             }
             _ => return None,
         };
-        Some((
-            Self {
+        Some(RoundCutStock {
+            uncut: Self {
                 body,
                 policy: self.policy,
                 provenance: vec![],
@@ -126,7 +171,8 @@ impl Solid {
             cuts,
             pocket_origins,
             through_origins,
-        ))
+            polygon_bore_sources,
+        })
     }
 
     /// The uncut stock when every circular cut is separated from `probe` by
@@ -137,8 +183,10 @@ impl Solid {
         probe: Bounds,
         tolerance: f64,
     ) -> Option<Self> {
-        let (uncut, cuts, ..) = self.round_cut_stock()?;
-        cuts.iter()
+        let stock = self.round_cut_stock()?;
+        stock
+            .cuts
+            .iter()
             .all(|cut| {
                 separated(
                     cylinder_bounds(cut.ends[0], cut.ends[1], cut.radius),
@@ -146,7 +194,7 @@ impl Solid {
                     tolerance,
                 )
             })
-            .then_some(uncut)
+            .then_some(stock.uncut)
     }
 
     /// `None` leaves bodies without round cuts, with slots or authored
@@ -168,7 +216,13 @@ impl Solid {
         {
             return None;
         }
-        let (uncut, cuts, pocket_origins, through_origins) = self.round_cut_stock()?;
+        let RoundCutStock {
+            uncut,
+            cuts,
+            pocket_origins,
+            through_origins,
+            polygon_bore_sources,
+        } = self.round_cut_stock()?;
         let tolerance = policy.linear_tolerance_mm;
         let supports: Vec<_> = cuts
             .iter()
@@ -231,6 +285,7 @@ impl Solid {
                 }
             }
             result
+                .with_polygon_bore_sources(polygon_bore_sources)
                 .with_orthogonal_round_cuts(pockets, pocket_origins, bores, through_origins)
                 .map(Some)
         })())

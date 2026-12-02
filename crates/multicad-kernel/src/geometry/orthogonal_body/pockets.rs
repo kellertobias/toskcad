@@ -10,6 +10,14 @@ mod clear_cut;
 mod counterbore;
 
 impl Solid {
+    fn with_polygon_bore_sources(mut self, sources: BTreeMap<Origin, PolygonBoreSource>) -> Self {
+        let SolidBody::Orthogonal(body, _) = &mut self.body else {
+            unreachable!("bore charts require an orthogonal Boolean result");
+        };
+        Rc::make_mut(body).polygon_bore_sources = Rc::new(sources);
+        self
+    }
+
     /// The identical point set of a rectangular Rust prism with circular
     /// through holes, expressed as orthogonal stock with validated through
     /// bores for the drawing providers. The box keeps the prism's exact size,
@@ -195,6 +203,7 @@ impl Solid {
             bores.push(restored);
         }
         result
+            .with_polygon_bore_sources(body.polygon_bore_sources_in(frame, &self.rust_origins))
             .with_orthogonal_round_cuts(vec![], vec![], bores, body.through_origins.to_vec())
             .map(Some)
     }
@@ -412,6 +421,27 @@ impl Solid {
 }
 
 impl OrthogonalBody {
+    fn polygon_bore_sources_in(
+        &self,
+        frame: PlaneFrame,
+        tags: &[Origin],
+    ) -> BTreeMap<Origin, PolygonBoreSource> {
+        self.polygon_bore_sources
+            .iter()
+            .map(|(origin, source)| {
+                let mut wall_origins = source.wall_origins.clone();
+                wall_origins.extend(tags.iter().cloned());
+                (
+                    origin.clone(),
+                    PolygonBoreSource {
+                        axes: source.axes.map(|axis| transform_vector(frame, axis)),
+                        wall_origins,
+                    },
+                )
+            })
+            .collect()
+    }
+
     fn identify_blind(
         &self,
         start: Point,
@@ -528,10 +558,7 @@ impl OrthogonalBody {
             .zip(&*self.through_origins)
             .enumerate()
         {
-            let wall_origins = BTreeSet::from([
-                circular_pocket_body::face_origin(origin, "wall"),
-                origin.clone(),
-            ]);
+            let wall_origins = self.through_wall_origins(origin);
             let mut adjacent = BTreeSet::new();
             for (rim, (mouth, center)) in bore.faces.into_iter().zip(bore.centers_mm).enumerate() {
                 let face = &mut snapshot.elements[mouth];
@@ -539,7 +566,7 @@ impl OrthogonalBody {
                 let origins = face.origins.union(&wall_origins).cloned().collect();
                 adjacent.extend(face.origins.iter().cloned());
                 let normal = self.boundary.faces[mouth].normal;
-                let u = std::array::from_fn(|j| f64::from(j == (axis(normal) + 1) % 3));
+                let [u, v] = self.through_rim_axes(origin, normal);
                 let mut rim = element(
                     TopologyKind::Edge,
                     self.edge_count as usize + 2 * (self.pockets.len() + i) + rim,
@@ -548,7 +575,7 @@ impl OrthogonalBody {
                         frame: ReferenceFrame {
                             origin_mm: center,
                             u,
-                            v: cross(normal, u),
+                            v,
                         },
                         radius_mm: bore.radius_mm,
                         start_rad: 0.,
@@ -569,6 +596,28 @@ impl OrthogonalBody {
                 geometry: None,
             });
         }
+    }
+
+    pub(super) fn through_wall_origins(&self, origin: &Origin) -> BTreeSet<Origin> {
+        self.polygon_bore_sources.get(origin).map_or_else(
+            || {
+                BTreeSet::from([
+                    circular_pocket_body::face_origin(origin, "wall"),
+                    origin.clone(),
+                ])
+            },
+            |source| source.wall_origins.clone(),
+        )
+    }
+
+    pub(super) fn through_rim_axes(&self, origin: &Origin, normal: Point) -> [Point; 2] {
+        self.polygon_bore_sources
+            .get(origin)
+            .map(|source| source.axes)
+            .unwrap_or_else(|| {
+                let u = std::array::from_fn(|j| f64::from(j == (axis(normal) + 1) % 3));
+                [u, cross(normal, u)]
+            })
     }
 
     fn pocket_frames(&self, pocket: &OrthogonalPocket) -> [ReferenceFrame; 2] {

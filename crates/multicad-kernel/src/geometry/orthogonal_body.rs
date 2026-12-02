@@ -74,6 +74,12 @@ pub(crate) struct BlindSlot {
 }
 
 #[derive(Clone)]
+struct PolygonBoreSource {
+    axes: [Point; 2],
+    wall_origins: BTreeSet<Origin>,
+}
+
+#[derive(Clone)]
 pub(crate) struct OrthogonalBody {
     pub(super) feature: EntityId,
     pub(super) geometry: Rc<OrthogonalSolid>,
@@ -90,6 +96,8 @@ pub(crate) struct OrthogonalBody {
     pocket_origins: Rc<[Origin]>,
     through_bores: Rc<[OrthogonalThroughBore]>,
     through_origins: Rc<[Origin]>,
+    // Through-bores carried over from a polygon retain their original references.
+    polygon_bore_sources: Rc<BTreeMap<Origin, PolygonBoreSource>>,
     slots: Rc<[OrthogonalSlot]>,
     slot_origins: Rc<[Origin]>,
 }
@@ -1467,6 +1475,7 @@ impl OrthogonalBody {
             pocket_origins: Rc::default(),
             through_bores: Rc::default(),
             through_origins: Rc::default(),
+            polygon_bore_sources: Rc::default(),
             slots: Rc::default(),
             slot_origins: Rc::default(),
         })
