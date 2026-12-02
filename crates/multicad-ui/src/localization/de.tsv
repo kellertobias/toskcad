@@ -210,6 +210,8 @@ Appearance color	Darstellungsfarbe
 Append a corner at this length and angle from the last corner	Eine Ecke in dieser Entfernung und unter diesem Winkel zur letzten Ecke anfügen.
 Application preferences for this user. They never change project data and apply to every open document.	Persönliche Einstellungen für alle geöffneten Dokumente. Die Projektdaten bleiben unverändert.
 Apply	Übernehmen
+Apply tags	Tags übernehmen
+Discard tag edits	Tag-Änderungen verwerfen
 Apply all	Alle übernehmen
 Apply and Rebuild	Übernehmen & Rechnen
 Apply and Rebuild, then continue	Übernehmen, neu berechnen und anschließend fortfahren
@@ -811,7 +813,7 @@ Coincident	Koinzident
 Collapse command history	Befehlsverlauf einklappen
 Color	Farbe
 Color (from material)	Farbe (vom Material)
-Comma creates a tag. Use the checkmark to apply; tags are case-sensitive.	Ein Komma legt ein Schlagwort an. Mit dem Häkchen übernehmen. Groß- und Kleinschreibung wird unterschieden.
+Separate tags with commas. Press Enter or use the checkmark to apply. Tags are case-sensitive.	Tags mit Kommas trennen. Mit der Eingabetaste oder dem Häkchen übernehmen. Groß- und Kleinschreibung wird unterschieden.
 Command Q again	Erneut ⌘Q drücken
 Command and MCP history	Befehls- und MCP-Verlauf
 Command entry	Befehlseingabe
@@ -3911,7 +3913,6 @@ Two M8 × 30 button-head screws and zinc-plated Line 8 T-slot nuts.	Zwei Linsenk
 Two different library contents claim the same symbol and revision	Zwei verschiedene Bibliotheksinhalte verwenden dasselbe Symbol mit derselben Revision.
 Two points	Zwei Punkte
 Type a signed number	Eine Zahl mit Vorzeichen eingeben.
-Type a tag followed by a comma; continue typing the next tag. Confirm with the checkmark.	Geben Sie einen Tag und danach ein Komma ein. Geben Sie anschließend den nächsten Tag ein. Bestätigen Sie mit dem Häkchen.
 Type height	Typhöhe
 Type name	Typname
 Type the note text before adding it	Vor dem Hinzufügen den Text der Notiz eingeben.

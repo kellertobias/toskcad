@@ -318,6 +318,54 @@ fn model_enter_and_escape_respect_text_and_open_dropdowns() {
 }
 
 #[test]
+fn enter_in_part_tag_entry_applies_once_and_retains_model_selection() {
+    let mut seed = Session::new(Document::new("Tag shortcuts").unwrap()).unwrap();
+    let part = PrimitiveRequest::new(
+        "Tagged stock",
+        PrimitiveParameters::Box {
+            size: [model::length(30.), model::length(20.), model::length(12.)],
+            frame: Default::default(),
+        },
+    );
+    seed.commit(
+        model::prepare_primitive(&seed, 0, Actor::local(Channel::Ui), &part)
+            .unwrap()
+            .prepared,
+    )
+    .unwrap();
+    let mut harness = super::ui_harness::Harness::new(seed.document().clone());
+    harness.click_label("Tagged stock");
+    harness.click_label("Add a tag…");
+    assert!(harness.ctx.text_edit_focused());
+    harness.frame(vec![
+        egui::Event::Text("Hallo, second".into()),
+        egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
+    assert_eq!(harness.revision(), 1);
+    assert_eq!(
+        harness.app.current().sketch.selected_solid(),
+        Some(part.body)
+    );
+    let session = &harness.app.current().session;
+    let EntityData::Part { tags, .. } = &session.document().get(part.body).unwrap().data else {
+        panic!("expected the selected Part");
+    };
+    assert_eq!(
+        tags,
+        &std::collections::BTreeSet::from(["Hallo".into(), "second".into()])
+    );
+    harness.key(egui::Key::Enter);
+    assert_eq!(harness.revision(), 1);
+    assert!(!harness.modeling());
+}
+
+#[test]
 fn compact_model_navigation_and_project_switcher_preserve_context() {
     let size = egui::vec2(1024., 600.);
     let mut seed = Session::new(Document::new("Selection navigation").unwrap()).unwrap();

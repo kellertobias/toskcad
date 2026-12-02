@@ -299,40 +299,49 @@ impl PartEditor {
             }
         }
         ui.separator();
-        ui.label(crate::localization::text("Part tags"));
+        let tags_label = ui.label(crate::localization::text("Part tags"));
         ui.small(crate::localization::text(
-            "Comma creates a tag. Use the checkmark to apply; tags are case-sensitive.",
+            "Separate tags with commas. Press Enter or use the checkmark to apply. Tags are case-sensitive.",
         ));
-        ui.add_enabled_ui(enabled && !stale, |ui| {
-            let d = self.draft.as_mut().expect("loaded");
-            egui::ComboBox::from_id_salt("tag-mode")
-                .selected_text(["Add tags", "Remove tags", "Replace tags"][d.tag_mode])
-                .show_ui(ui, |ui| {
-                    for (i, label) in ["Add tags", "Remove tags", "Replace tags"]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        if ui
-                            .selectable_value(&mut d.tag_mode, i, crate::localization::text(label))
-                            .clicked()
-                        {
-                            ui.close();
+        if self
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.parts.len() > 1)
+        {
+            ui.add_enabled_ui(enabled && !stale, |ui| {
+                let d = self.draft.as_mut().expect("loaded");
+                let modes = ["Add tags", "Remove tags", "Replace tags"];
+                egui::ComboBox::from_id_salt("tag-mode")
+                    .selected_text(crate::localization::text(modes[d.tag_mode]))
+                    .show_ui(ui, |ui| {
+                        for (i, label) in modes.into_iter().enumerate() {
+                            if ui
+                                .selectable_value(
+                                    &mut d.tag_mode,
+                                    i,
+                                    crate::localization::text(label),
+                                )
+                                .clicked()
+                            {
+                                ui.close();
+                            }
                         }
-                    }
-                });
-        });
+                    });
+            });
+        }
         let dirty = self.dirty();
         let d = self.draft.as_mut().expect("loaded");
         let actions = tag_input::show(
             ui,
             &mut d.tags,
+            tags_label.id,
             enabled && !stale,
             enabled && !stale && dirty,
             dirty || stale,
         );
         if actions.discard {
             self.load(s, &parts);
-        } else if actions.apply {
+        } else if actions.apply && self.dirty() {
             self.error = self.apply_tags(s, &parts).err();
         }
         if let Some(error) = &self.error {
@@ -417,6 +426,7 @@ mod tests {
         editor: PartEditor,
         session: Session,
         selection: Vec<EntityId>,
+        width: f32,
         shapes: Vec<egui::epaint::ClippedShape>,
         bounds: BTreeMap<String, egui::Rect>,
     }
@@ -481,6 +491,7 @@ mod tests {
             editor: PartEditor::default(),
             session: Session::new(document).unwrap(),
             selection: ids,
+            width: 250.,
             shapes: vec![],
             bounds: BTreeMap::new(),
         };
@@ -495,7 +506,7 @@ mod tests {
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        egui::vec2(250., 900.),
+                        egui::vec2(self.width, 900.),
                     )),
                     events,
                     focused: true,
@@ -563,6 +574,18 @@ mod tests {
             self.frame(vec![egui::Event::Text(text.into())]);
             self.frame(vec![]);
         }
+        fn confirm_text(&mut self, text: &str) {
+            let key = |pressed| egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(vec![egui::Event::Text(text.into()), key(true)]);
+            self.frame(vec![key(false)]);
+            self.frame(vec![]);
+        }
         fn input(&mut self) {
             let point = self.text_point("Add a tag…");
             self.click(point);
@@ -589,6 +612,65 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn focused_enter_applies_tail_and_direct_chip_changes_in_one_revision() {
+        let (mut h, _) = fixture();
+        h.selection.truncate(1);
+        h.frame(vec![]);
+        let part = h.selection[0];
+        h.input();
+        h.confirm_text("Hallo");
+        assert_eq!(h.session.revision(), 1);
+        assert_eq!(h.tags(part), BTreeSet::from(["Hallo".into()]));
+        assert!(!h.shapes.iter().any(|shape|
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Replace tags")
+        ));
+
+        for width in [250., 164.] {
+            h.width = width;
+            h.frame(vec![]);
+            h.frame(vec![]);
+            let chip = h.text_point("Hallo");
+            let field = h.text_point("Add a tag…");
+            assert!(
+                (chip.y - field.y).abs() <= 2. && chip.x < field.x,
+                "{width}: {chip:?} {field:?}"
+            );
+        }
+
+        let long = "Übergröße".repeat(10);
+        h.input();
+        h.confirm_text(&format!("keep,old,remove,{long}"));
+        assert_eq!(h.session.revision(), 2);
+        let before = h.tags(part);
+        assert_eq!(before.len(), 5);
+        assert!(h.bounds[&format!("Remove tag {long}")].right() <= h.width);
+        assert!(h.bounds["Apply tags"].right() <= h.width);
+        assert!(h.bounds["Discard tag edits"].right() <= h.width);
+
+        h.button("Remove tag old");
+        h.button("Remove tag remove");
+        h.input();
+        h.enter("new,");
+        assert_eq!(h.tags(part), before, "comma only stages a chip");
+        h.confirm_text("tail");
+        assert_eq!(h.session.revision(), 3);
+        assert_eq!(
+            h.tags(part),
+            BTreeSet::from([
+                "Hallo".into(),
+                "keep".into(),
+                "new".into(),
+                "tail".into(),
+                long
+            ])
+        );
+        h.confirm_text("");
+        assert_eq!(h.session.revision(), 3);
+        h.session.undo(3, Actor::local(Channel::Ui)).unwrap();
+        assert_eq!(h.tags(part), before);
+    }
+
     #[test]
     fn comma_paste_tokens_continued_typing_dedup_removal_and_inline_actions() {
         let (mut h, _) = fixture();
