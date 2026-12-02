@@ -3230,7 +3230,7 @@ Shifted pairs derive the KHK operating center and tip shortening from both autho
 Show All	Alle einblenden
 Show all retained material behind the cut plane	Das gesamte verbleibende Material hinter der Schnittebene anzeigen
 Show app logo in title block	App-Logo im Schriftfeld anzeigen
-Show app logo in title block on new pages	App-Logo im Schriftfeld neuer Seiten anzeigen
+Show app logo in title block on new pages	App-Logo im Schriftfeld neuer Blätter anzeigen
 Show door access envelope	Türzugangsbereich anzeigen
 Show everything	Alles anzeigen
 Show footprint in planting plans	Grundfläche in Pflanzplänen anzeigen
@@ -4421,3 +4421,14 @@ Vertical block under an overhang	Senkrechter Block unter einem Überhang
 Horizontal pad at a base edge. Overlap attaches it to the finished Part; break it away after printing.	Eine waagerechte Lasche an der Unterkante überlappt das Fertigteil. Nach dem Druck lässt sie sich abbrechen.
 Thin bar between two surface anchors on one or two Parts. Cut the connecting bar away after printing.	Ein dünner Steg verbindet zwei Oberflächenpunkte an einem oder zwei Bauteilen. Nach dem Druck lässt er sich abtrennen.
 Vertical block from the plate to the underside. Height follows the Part; the top gap allows removal.	Ein senkrechter Block reicht von der Druckplatte bis knapp unter das Bauteil. Der obere Spalt erleichtert das Entfernen.
+Preferences are saved for this user.	Einstellungen werden für dieses Benutzerkonto gespeichert.
+A length entered as 25 mm or 1 in keeps its explicit unit.	Eine Eingabe wie 25 mm oder 1 in behält die angegebene Einheit.
+Length displays and new inputs use this unit. Open fields and saved dimensions keep their units. Parameters, drawing pages and export formats use their own declared units.	Längenanzeigen und neue Eingabefelder verwenden diese Einheit. Offene Eingabefelder und gespeicherte Maße behalten ihre Einheiten. Parameter, Zeichnungsblätter und Exportformate verwenden ihre eigenen Einheiten.
+Choose a step from 1% to 100%. The default is 10%. With a 10% step, a factor of 1.0 can step to 0.9 or 1.1.	Schrittweite von 1 % bis 100 % wählen. Die Vorgabe ist 10 %. Bei 10 % wird aus einem Faktor von 1,0 im nächsten Schritt 0,9 oder 1,1.
+Percentage step	Schrittweite in Prozent
+Hold Shift while dragging a Scale handle to use this step. Release Shift for continuous scaling.	Beim Ziehen eines Skalierungsgriffs die Umschalttaste für diese Schrittweite halten. Ohne Umschalttaste wird stufenlos skaliert.
+Ribbon visibility and order change immediately. {common} always stays visible. Tools from hidden workbenches stay available from Find a tool and command entry.	Sichtbarkeit und Reihenfolge im Menüband ändern sich sofort. {common} bleibt immer sichtbar. Werkzeuge ausgeblendeter Arbeitsbereiche lassen sich weiterhin über die Werkzeugsuche und die Befehlszeile öffnen.
+Drawing logo	Zeichnungslogo
+Duplicating a page copies the source page’s title block settings, including the logo.	Beim Duplizieren eines Blatts werden dessen Schriftfeldeinstellungen einschließlich Logo übernommen.
+New drawings and added pages use this default. To change the logo on an existing page, use Page setup.	Neue Zeichnungen und hinzugefügte Blätter übernehmen diese Vorgabe. Das Logo vorhandener Blätter lässt sich unter „Blatt einrichten“ ändern.
+Restore language, measurement units, scale step, workbench visibility and order, and the logo default for new pages.	Setzt Sprache, Maßeinheit, Skalierungsschritt, Sichtbarkeit und Reihenfolge der Arbeitsbereiche sowie die Logo-Voreinstellung neuer Blätter zurück.

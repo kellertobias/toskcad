@@ -1,11 +1,153 @@
 //! Application Settings window (CAD-187): default length unit and workbench
 //! visibility/order. Settings are user-local preferences, never project data.
 use super::*;
+use crate::controls;
 use crate::localization::{Language, LanguagePreference, message, text};
 use crate::preferences::{
     ALWAYS_VISIBLE, LengthUnit, PreferenceStore, PreferenceWorker, Preferences,
     SCALE_STEP_PERCENT_RANGE,
 };
+
+pub(super) fn window_layer() -> egui::LayerId {
+    egui::LayerId::new(egui::Order::Middle, egui::Id::new("application-settings"))
+}
+
+fn reveal_focus(ui: &egui::Ui, response: &egui::Response) {
+    if response.gained_focus() && !ui.clip_rect().contains_rect(response.rect) {
+        response.scroll_to_me(None);
+    }
+}
+
+fn preference_group(
+    ui: &mut egui::Ui,
+    title: &str,
+    help: Option<&str>,
+    fields: impl FnOnce(&mut egui::Ui),
+) {
+    let frame = egui::Frame::group(ui.style()).inner_margin(10.);
+    let width = (controls::inspector_width(ui) - frame.total_margin().sum().x).max(0.);
+    frame.show(ui, |ui| {
+        ui.set_width(width);
+        ui.spacing_mut().item_spacing.y = 6.;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(text(title)).size(16.).strong());
+            if let Some(help) = help {
+                controls::inspector_help(ui, title, text(title), text(help));
+            }
+        });
+        fields(ui);
+    });
+}
+
+fn scale_step(ui: &mut egui::Ui, draft: &mut Preferences) {
+    let title = "Scale step";
+    let label = ui.horizontal_wrapped(|ui| {
+        let label = ui.label(text(title));
+        controls::inspector_help(ui, title, text(title), text("Choose a step from 1% to 100%. The default is 10%. With a 10% step, a factor of 1.0 can step to 0.9 or 1.1."));
+        label
+    }).inner;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size = egui::vec2(60., 24.);
+        let response = ui
+            .add(
+                egui::DragValue::new(&mut draft.scale_step_percent).range(SCALE_STEP_PERCENT_RANGE),
+            )
+            .labelled_by(label.id);
+        reveal_focus(ui, &response);
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_description(text("Percentage step"))
+        });
+        ui.label(
+            egui::RichText::new("%")
+                .text_style(ui.style().drag_value_text_style.clone())
+                .weak(),
+        );
+    });
+    ui.label(text("Hold Shift while dragging a Scale handle to use this step. Release Shift for continuous scaling."));
+}
+
+fn workbench_preferences(
+    ui: &mut egui::Ui,
+    draft: &mut Preferences,
+    registry: &Registry,
+    active_mode: Mode,
+    error: &mut Option<String>,
+) {
+    ui.label(message("Ribbon visibility and order change immediately. {common} always stays visible. Tools from hidden workbenches stay available from Find a tool and command entry.", &[ ("common", text(ALWAYS_VISIBLE)) ]));
+    for mode in Mode::ALL
+        .into_iter()
+        .filter(|mode| *mode != Mode::Parameters)
+    {
+        let section = egui::CollapsingHeader::new(mode.display_title())
+            .id_salt(mode.title())
+            .default_open(mode == active_mode)
+            .show(ui, |ui| {
+                let order = draft.order(registry, mode);
+                let last = order.len().saturating_sub(1);
+                for (position, (index, visible)) in order.into_iter().enumerate() {
+                    let title = registry.workspace(mode).tabs[index].title;
+                    ui.horizontal(|ui| {
+                        let mut shown = visible;
+                        let locked = title == ALWAYS_VISIBLE;
+                        let response = ui
+                            .add_enabled(!locked, egui::Checkbox::new(&mut shown, text(title)))
+                            .on_hover_text(message(
+                                "Show {mode} › {tab} in the ribbon",
+                                &[("mode", mode.display_title()), ("tab", text(title))],
+                            ))
+                            .on_disabled_hover_text(message(
+                                "{tab} always stays visible",
+                                &[("tab", text(title))],
+                            ));
+                        reveal_focus(ui, &response);
+                        if response.changed()
+                            && let Err(e) = draft.set_visible(mode, title, shown)
+                        {
+                            *error = Some(e);
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let values = [("mode", mode.display_title()), ("tab", text(title))];
+                            let later = message("Move {tab} later in {mode}", &values);
+                            let earlier = message("Move {tab} earlier in {mode}", &values);
+                            let down = ui
+                                .add_enabled_ui(position < last, |ui| {
+                                    crate::icons::compact_button(
+                                        ui,
+                                        crate::icons::Icon::ArrowDown,
+                                        &later,
+                                    )
+                                })
+                                .inner;
+                            let up = ui
+                                .add_enabled_ui(position > 0, |ui| {
+                                    crate::icons::compact_button(
+                                        ui,
+                                        crate::icons::Icon::ArrowUp,
+                                        &earlier,
+                                    )
+                                })
+                                .inner;
+                            reveal_focus(ui, &down);
+                            reveal_focus(ui, &up);
+                            let delta = if up.clicked() {
+                                -1
+                            } else if down.clicked() {
+                                1
+                            } else {
+                                0
+                            };
+                            if delta != 0
+                                && let Err(e) = draft.move_workbench(mode, title, delta)
+                            {
+                                *error = Some(e);
+                            }
+                        });
+                    });
+                }
+            });
+        reveal_focus(ui, &section.header_response);
+    }
+}
 
 impl Application {
     /// Load persisted preferences now (a small bounded file) and write later
@@ -107,6 +249,71 @@ impl Application {
             self.preference_error = result.err();
         }
     }
+
+    fn preference_body(
+        &self,
+        ui: &mut egui::Ui,
+        draft: &mut Preferences,
+        error: &mut Option<String>,
+    ) {
+        ui.label(text("Preferences are saved for this user."));
+        if let Some(problem) = &self.preference_error {
+            ui.colored_label(
+                Color32::LIGHT_RED,
+                crate::localization::localized_format!(
+                    "Preferences: {problem}",
+                    "Einstellungen: {problem}"
+                ),
+            );
+        }
+        ui.vertical(|ui| {
+            ui.label(text("Preferred language"));
+            ui.horizontal_wrapped(|ui| {
+                for language in LanguagePreference::ALL {
+                    let option = ui.radio_value(&mut draft.language, language, language.label());
+                    reveal_focus(ui, &option);
+                }
+            });
+        });
+        preference_group(
+            ui,
+            "Measurement units",
+            Some("A length entered as 25 mm or 1 in keeps its explicit unit."),
+            |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for unit in LengthUnit::ALL {
+                        let option =
+                            ui.radio_value(&mut draft.length_unit, unit, text(unit.label()));
+                        reveal_focus(ui, &option);
+                    }
+                });
+                ui.label(text(
+                    "Length displays and new inputs use this unit. Open fields and saved dimensions keep their units. Parameters, drawing pages and export formats use their own declared units.",
+                ));
+            },
+        );
+        preference_group(ui, "Modeling", None, |ui| scale_step(ui, draft));
+        preference_group(ui, "Workbenches", None, |ui| {
+            workbench_preferences(ui, draft, &self.registry, self.mode, error);
+        });
+        preference_group(ui, "Drawings", None, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let label = "Show app logo in title block on new pages";
+                let option = ui.checkbox(&mut draft.title_logo, text(label));
+                reveal_focus(ui, &option);
+                controls::inspector_help(
+                    ui,
+                    label,
+                    text("Drawing logo"),
+                    text("Duplicating a page copies the source page’s title block settings, including the logo."),
+                );
+            });
+            ui.label(text(
+                "New drawings and added pages use this default. To change the logo on an existing page, use Page setup.",
+            ));
+        });
+    }
+
     pub(super) fn settings_window(&mut self, ctx: &egui::Context) {
         if !self.settings_open {
             return;
@@ -115,122 +322,60 @@ impl Application {
         let mut draft = self.preferences.clone();
         let mut error = None;
         let max_height = (ctx.content_rect().height() - 24.).max(0.);
+        let max_width = (ctx.content_rect().width() - 24.).max(0.);
+        let initial_size = egui::vec2(480., 740.).min(egui::vec2(max_width, max_height));
+        let window_id = window_layer().id;
         let window = egui::Window::new(text("Settings"))
-            .id(egui::Id::new("application-settings"))
+            .id(window_id)
             .open(&mut open)
             .resizable(true)
-            .default_width(420.)
-            .default_height(700_f32.min(max_height))
-            .max_height(max_height)
-            .vscroll(true);
+            .min_width(290_f32.min(max_width))
+            .default_size(initial_size)
+            .max_width(max_width)
+            .max_height(max_height);
         let window = if self.settings_centering {
-            window.anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            let size = ctx
+                .memory(|memory| memory.area_rect(window_id))
+                .map_or(initial_size, |area| {
+                    area.size().min(egui::vec2(max_width, max_height))
+                });
+            window
+                .current_pos(ctx.content_rect().center() - size / 2.)
+                .drag_area(egui::WindowDrag::Off)
         } else {
             window
         };
-        let shown = window.show(ctx, |ui| {
-                crate::controls::inspector_layout(ui);
-                ui.small(crate::localization::text("Application preferences for this user. They never change project data and apply to every open document."));
-                if let Some(problem) = &self.preference_error {
-                    ui.colored_label(Color32::LIGHT_RED, crate::localization::localized_format!("Preferences: {problem}", "Einstellungen: {problem}"));
-                }
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    ui.heading(text("Preferred language"));
-                    for language in LanguagePreference::ALL {
-                        ui.radio_value(&mut draft.language, language, language.label());
-                    }
-                });
-                ui.separator();
-                ui.heading(text("Measurement units"));
-                ui.horizontal_wrapped(|ui| {
-                    for unit in LengthUnit::ALL {
-                        ui.radio_value(&mut draft.length_unit, unit, text(unit.label()))
-                            .on_hover_text(message("Show lengths and read unqualified length input in {unit}", &[("unit", unit.symbol())]));
-                    }
-                });
-                ui.small(crate::localization::text("Values typed with a unit, such as 25 mm or 1 in, keep that unit. Switching never changes model dimensions or stored formulas; parameters keep their own declared units, and drawing pages and export formats keep their explicit units."));
-                ui.separator();
-                ui.heading(crate::localization::text("Modeling"));
-                ui.horizontal(|ui| {
-                    let label = ui.label(crate::localization::text("Scale step"));
-                    ui.add(egui::DragValue::new(&mut draft.scale_step_percent)
-                        .range(SCALE_STEP_PERCENT_RANGE)
-                        .suffix("%"))
-                        .labelled_by(label.id)
-                        .on_hover_text(crate::localization::text("Choose a factor increment from 1% to 100%. The default is 10%."));
-                });
-                ui.small(crate::localization::text("Hold Shift while dragging a Scale handle to step the multiplier applied to its starting factors. With a 10% step, a starting factor of 1.0 can become 0.9, 1.0 or 1.1. Release Shift for continuous scaling."));
-                ui.separator();
-                ui.heading(crate::localization::text("Workbenches"));
-                ui.small(message("Show, hide and reorder each mode's workbenches. {common} always stays visible; tools of hidden workbenches stay available from Find tool and the command line.", &[("common", text(ALWAYS_VISIBLE))]));
-                egui::ScrollArea::vertical().max_height(360.).show(ui, |ui| {
-                    for mode in Mode::ALL.into_iter().filter(|mode| *mode != Mode::Parameters) {
-                        egui::CollapsingHeader::new(mode.display_title())
-                            .id_salt(mode.title())
-                            .default_open(mode == self.mode)
-                            .show(ui, |ui| {
-                            let order = draft.order(&self.registry, mode);
-                            let last = order.len().saturating_sub(1);
-                            for (position, (index, visible)) in order.into_iter().enumerate() {
-                                let title = self.registry.workspace(mode).tabs[index].title;
-                                ui.horizontal(|ui| {
-                                    let mut shown = visible;
-                                    let locked = title == ALWAYS_VISIBLE;
-                                    let response = ui
-                                        .add_enabled(!locked, egui::Checkbox::new(&mut shown, text(title)))
-                                        .on_hover_text(message("Show {mode} › {tab} in the ribbon", &[("mode", mode.display_title()), ("tab", text(title))]))
-                                        .on_disabled_hover_text(message("{tab} always stays visible", &[("tab", text(title))]));
-                                    if response.changed()
-                                        && let Err(e) = draft.set_visible(mode, title, shown)
-                                    {
-                                        error = Some(e);
-                                    }
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        let values = [("mode", mode.display_title()), ("tab", text(title))];
-                                        let later = message("Move {tab} later in {mode}", &values);
-                                        let earlier = message("Move {tab} earlier in {mode}", &values);
-                                        let down = ui
-                                            .add_enabled_ui(position < last, |ui| crate::icons::compact_button(ui, crate::icons::Icon::ArrowDown, &later))
-                                            .inner;
-                                        let up = ui
-                                            .add_enabled_ui(position > 0, |ui| crate::icons::compact_button(ui, crate::icons::Icon::ArrowUp, &earlier))
-                                            .inner;
-                                        let delta = if up.clicked() { -1 } else if down.clicked() { 1 } else { 0 };
-                                        if delta != 0
-                                            && let Err(e) = draft.move_workbench(mode, title, delta)
-                                        {
-                                            error = Some(e);
-                                        }
-                                    });
-                                });
-                            }
-                        });
-                    }
-                });
-                ui.separator();
-                ui.heading(crate::localization::text("Drawings"));
-                ui.checkbox(&mut draft.title_logo, crate::localization::text("Show app logo in title block on new pages"))
-                    .on_hover_text(crate::localization::text("Default for new drawing pages. Each page keeps its own option in Page setup; existing pages are unchanged."));
-                ui.separator();
-                if ui
-                    .button(crate::localization::text("Restore defaults"))
-                    .on_hover_text(crate::localization::text("Restore all application preferences, including millimeters and a 10% scale step"))
-                    .clicked()
-                {
-                    draft = Preferences::defaults(&self.registry);
-                }
-            });
+        window.show(ctx, |ui| {
+            controls::inspector_layout(ui);
+            ui.spacing_mut().item_spacing.y = 9.;
+            let restore_description = text("Restore language, measurement units, scale step, workbench visibility and order, and the logo default for new pages.");
+            let restore_height = ui.painter().layout(
+                restore_description.into(),
+                egui::TextStyle::Body.resolve(ui.style()),
+                ui.visuals().text_color(),
+                controls::inspector_width(ui),
+            ).size().y;
+            let content_height = ui.available_height().min(max_height - 40.);
+            let restore_button_height = 28.;
+            let footer_height = restore_height + restore_button_height + 6. + 4. * ui.spacing().item_spacing.y;
+            egui::ScrollArea::vertical()
+                .id_salt("settings-content")
+                .max_height((content_height - footer_height).max(35.))
+                .auto_shrink([false, true])
+                .show(ui, |ui| self.preference_body(ui, &mut draft, &mut error));
+
+            ui.add_space(5.);
+            ui.separator();
+            ui.label(restore_description);
+            if ui.add(egui::Button::new(text("Restore defaults")).min_size(egui::vec2(0., restore_button_height))).clicked() {
+                draft = Preferences::defaults(&self.registry);
+            }
+        });
         if self.settings_centering {
             self.settings_centering = open
-                && shown.is_some_and(|shown| {
-                    shown
-                        .response
-                        .rect
-                        .center()
-                        .distance(ctx.content_rect().center())
-                        > 1.
-                });
+                && ctx
+                    .memory(|memory| memory.area_rect(window_id))
+                    .is_some_and(|area| area.center().distance(ctx.content_rect().center()) > 1.);
             if self.settings_centering {
                 // The first pass can still use the size cached before the host was resized.
                 ctx.request_discard("Center Settings using its measured size");
@@ -527,15 +672,7 @@ mod tests {
         size: egui::Vec2,
         events: Vec<egui::Event>,
     ) -> Vec<(String, egui::Pos2, bool, egui::accesskit::Role)> {
-        let output = ctx.run_ui(
-            egui::RawInput {
-                focused: true,
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-                events,
-                ..Default::default()
-            },
-            |ui| app.show(ui),
-        );
+        let output = render_at_size(app, ctx, size, events);
         let nodes = output
             .platform_output
             .accesskit_update
@@ -565,6 +702,22 @@ mod tests {
             .unwrap_or_default();
         output.drop_without_applying_deltas();
         nodes
+    }
+    fn render_at_size(
+        app: &mut Application,
+        ctx: &egui::Context,
+        size: egui::Vec2,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        )
     }
     fn click(app: &mut Application, ctx: &egui::Context, at: egui::Pos2) {
         click_at_size(app, ctx, egui::vec2(1360., 860.), at);
@@ -597,6 +750,181 @@ mod tests {
             .max_by_key(|(_, _, _, role)| *role == egui::accesskit::Role::CheckBox)
             .map(|(_, at, disabled, _)| (*at, *disabled))
             .unwrap_or_else(|| panic!("{label} not rendered"))
+    }
+
+    #[test]
+    fn preferences_keep_units_help_and_restore_reachable_at_both_sizes() {
+        let title = egui::Id::new("application-settings");
+        let restore_copy = "Restore language, measurement units, scale step, workbench visibility and order, and the logo default for new pages.";
+        let logo_scope = "New drawings and added pages use this default. To change the logo on an existing page, use Page setup.";
+        let scale_help = "Choose a step from 1% to 100%. The default is 10%. With a 10% step, a factor of 1.0 can step to 0.9 or 1.1.";
+        let logo_help =
+            "Duplicating a page copies the source page’s title block settings, including the logo.";
+        let painted = |out: &egui::FullOutput, label: &str| {
+            out.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    let rect = text.visual_bounding_rect();
+                    shape.clip_rect.contains_rect(rect).then_some(rect)
+                }
+                _ => None,
+            })
+        };
+        for size in [egui::vec2(1360., 860.), egui::vec2(1024., 600.)] {
+            let store = Memory::default();
+            let mut app = app(&store);
+            let defaults = app.preferences().clone();
+            let document = app.current().session.document().clone();
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            crate::theme::configure(&ctx);
+            app.mode = Mode::Model;
+            app.invoke(Command::Extension("settings"), &[], Channel::Ui)
+                .unwrap();
+            for _ in 0..3 {
+                frame_at_size(&mut app, &ctx, size, vec![]);
+            }
+            let window = ctx.memory(|memory| memory.area_rect(title)).unwrap();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            assert!(screen.contains_rect(window));
+            let key = |key, modifiers, pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            };
+            let mut out = render_at_size(&mut app, &ctx, size, vec![]);
+            out.textures_delta.clear();
+            let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+            assert!(
+                nodes
+                    .iter()
+                    .any(|(_, node)| node.role() == egui::accesskit::Role::SpinButton
+                        && node.description() == Some("Percentage step"))
+            );
+            assert!(
+                nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some("Scale step help")
+                        && node.description() == Some(scale_help))
+            );
+            let spin = painted(&out, "10").unwrap().center();
+            let percent = painted(&out, "%").unwrap().center();
+            assert!(
+                percent.x > spin.x && (percent.y - spin.y).abs() <= 5.,
+                "percent {percent:?}, value {spin:?}"
+            );
+            assert!(painted(&out, "Scale step").unwrap().bottom() < spin.y);
+            let footer = painted(&out, restore_copy).unwrap();
+            let restore = painted(&out, "Restore defaults").unwrap();
+            assert!(footer.bottom() < restore.top());
+            assert!(window.contains_rect(footer.union(restore)));
+            assert!(painted(&out, scale_help).is_none());
+            out.drop_without_applying_deltas();
+
+            click_at_size(&mut app, &ctx, size, spin);
+            let mut out = render_at_size(&mut app, &ctx, size, vec![]);
+            out.textures_delta.clear();
+            assert!(ctx.text_edit_focused());
+            assert!(painted(&out, "%").unwrap().center().distance(percent) <= 1.);
+            out.drop_without_applying_deltas();
+            frame_at_size(
+                &mut app,
+                &ctx,
+                size,
+                vec![
+                    key(egui::Key::A, egui::Modifiers::COMMAND, true),
+                    egui::Event::Text("25".into()),
+                    key(egui::Key::Enter, egui::Modifiers::NONE, true),
+                ],
+            );
+            assert_eq!(app.preferences().scale_step_percent, 25);
+
+            click_at_size(&mut app, &ctx, size, spin);
+            for pressed in [true, false] {
+                frame_at_size(
+                    &mut app,
+                    &ctx,
+                    size,
+                    vec![key(egui::Key::Tab, egui::Modifiers::SHIFT, pressed)],
+                );
+            }
+            let mut out = render_at_size(&mut app, &ctx, size, vec![]);
+            out.textures_delta.clear();
+            assert!(controls::inspector_help_focused(&ctx));
+            assert!(painted(&out, scale_help).is_some());
+            out.drop_without_applying_deltas();
+            frame_at_size(
+                &mut app,
+                &ctx,
+                size,
+                vec![key(egui::Key::Escape, egui::Modifiers::NONE, true)],
+            );
+            assert!(app.settings_open);
+            let mut out = render_at_size(&mut app, &ctx, size, vec![]);
+            out.textures_delta.clear();
+            assert!(painted(&out, scale_help).is_none());
+            out.drop_without_applying_deltas();
+
+            for _ in 0..12 {
+                frame_at_size(
+                    &mut app,
+                    &ctx,
+                    size,
+                    vec![
+                        egui::Event::PointerMoved(egui::pos2(
+                            window.left() + 38.,
+                            window.top() + 100.,
+                        )),
+                        egui::Event::MouseWheel {
+                            phase: egui::TouchPhase::Move,
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0., -330.),
+                            modifiers: Default::default(),
+                        },
+                    ],
+                );
+            }
+            let mut out = render_at_size(&mut app, &ctx, size, vec![]);
+            out.textures_delta.clear();
+            assert!(painted(&out, "Drawings").is_some());
+            assert!(painted(&out, logo_scope).is_some());
+            assert!(painted(&out, restore_copy).is_some());
+            assert!(
+                out.platform_output
+                    .accesskit_update
+                    .as_ref()
+                    .unwrap()
+                    .nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some("Drawing logo help")
+                        && node.description() == Some(logo_help))
+            );
+            out.drop_without_applying_deltas();
+            let nodes = frame_at_size(&mut app, &ctx, size, vec![]);
+            let logo = find(&nodes, "Show app logo in title block on new pages").0;
+            let help = find(&nodes, "Drawing logo help").0;
+            assert!(window.contains(logo) && window.contains(help));
+            click_at_size(&mut app, &ctx, size, logo);
+            assert!(!app.preferences().title_logo);
+            for _ in 0..3 {
+                frame_at_size(&mut app, &ctx, size, vec![egui::Event::PointerMoved(help)]);
+            }
+            let mut out =
+                render_at_size(&mut app, &ctx, size, vec![egui::Event::PointerMoved(help)]);
+            out.textures_delta.clear();
+            assert!(painted(&out, logo_help).is_some());
+            out.drop_without_applying_deltas();
+
+            let nodes = frame_at_size(&mut app, &ctx, size, vec![]);
+            click_at_size(&mut app, &ctx, size, find(&nodes, "Restore defaults").0);
+            assert_eq!(app.preferences(), &defaults);
+            assert_eq!(app.current().session.document(), &document);
+            assert_eq!(app.current().session.revision(), 0);
+            assert!(!app.current().session.can_undo());
+            drop(app);
+            assert_eq!(store.0.lock().unwrap().as_ref(), Some(&defaults));
+        }
     }
     #[test]
     fn toolbar_settings_recenters_when_reopened_after_resize() {

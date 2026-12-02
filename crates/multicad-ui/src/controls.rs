@@ -55,6 +55,7 @@ pub(crate) fn form_instruction(ui: &mut egui::Ui, text: &str) {
 #[derive(Clone, Copy)]
 struct HelpPopup {
     widget: egui::Id,
+    layer: egui::LayerId,
     painted_frame: u64,
     anchor: egui::Rect,
     focused: bool,
@@ -69,7 +70,7 @@ pub(crate) fn inspector_form_visible(ctx: &egui::Context) -> bool {
         .is_some_and(|frame| ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
 }
 
-fn inspector_help(ui: &mut egui::Ui, title: &str, label: &str, message: &str) {
+pub(crate) fn inspector_help(ui: &mut egui::Ui, title: &str, label: &str, message: &str) {
     let name = crate::localization::localized_format!("{label} help", "Hilfe zu {label}");
     let id = ui.make_persistent_id(("inspector-help", title));
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.), egui::Sense::empty());
@@ -112,7 +113,7 @@ fn inspector_help(ui: &mut egui::Ui, title: &str, label: &str, message: &str) {
 
     if !engaged {
         ui.data_mut(|data| data.remove::<bool>(dismissed));
-    } else if (focused || !inspector_help_focused(ui.ctx()))
+    } else if (focused || !open_inspector_help_focused(ui.ctx()))
         && ui.is_rect_visible(rect)
         && !ui.data(|data| data.get_temp::<bool>(dismissed).unwrap_or_default())
     {
@@ -126,6 +127,7 @@ fn inspector_help(ui: &mut egui::Ui, title: &str, label: &str, message: &str) {
                 active_help(),
                 HelpPopup {
                     widget: id,
+                    layer: response.layer_id,
                     painted_frame: frame,
                     anchor,
                     focused,
@@ -143,12 +145,22 @@ pub(crate) fn inspector_help_focused(ctx: &egui::Context) -> bool {
         .is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)))
 }
 
+fn open_inspector_help_focused(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<HelpPopup>(active_help()))
+        .is_some_and(|help| {
+            help.focused
+                && ctx.cumulative_frame_nr().saturating_sub(help.painted_frame) <= 1
+                && ctx.memory(|memory| memory.has_focus(help.widget))
+        })
+}
+
 /// Application shortcuts run before the inspector is painted each frame.
-pub(crate) fn dismiss_inspector_help(ctx: &egui::Context) {
+pub(crate) fn dismiss_inspector_help(ctx: &egui::Context, layer: Option<egui::LayerId>) {
     let frame = ctx.cumulative_frame_nr();
     let active = active_help();
     let help = ctx.data(|data| data.get_temp::<HelpPopup>(active));
     if let Some(help) = help
+        && layer.is_none_or(|layer| layer == help.layer)
         && frame.saturating_sub(help.painted_frame) <= 1
         && (help.focused
             || ctx

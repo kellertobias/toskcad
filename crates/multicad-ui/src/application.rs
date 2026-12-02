@@ -2730,8 +2730,11 @@ impl Application {
             || self.close_project_confirm.is_some()
             || self.parameter_leave.is_some();
         let shell_interaction = shell_interaction || self.current().exchange.drawing_pdf_open();
-        if !shell_interaction {
-            crate::controls::dismiss_inspector_help(ctx);
+        if !shell_interaction || self.settings_open {
+            crate::controls::dismiss_inspector_help(
+                ctx,
+                self.settings_open.then(settings::window_layer),
+            );
         }
         // egui clears keyboard focus for Escape before this application pass.
         // Remember text ownership so that same key cannot also cancel a tool.
