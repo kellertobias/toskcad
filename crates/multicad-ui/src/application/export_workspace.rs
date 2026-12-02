@@ -104,6 +104,7 @@ impl Application {
         } else if self.current().plate_active {
             self.show_print_plate(ui);
         } else {
+            let allow_io = allow_io && self.export_controls_clear();
             let project = self.current_mut();
             let scene = project.scene.visible().filter(|_| {
                 project

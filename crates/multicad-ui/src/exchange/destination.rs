@@ -2,11 +2,18 @@
 //! and checked before Run so a missing or read-only folder is reported in
 //! words the user can act on. The native publisher still owns bundle
 //! identity, stale-source checks and overwrite protection.
-use std::path::Path;
+use std::{io, path::Path};
 
 /// Why `directory` cannot receive an export bundle, or `None` when it can.
 /// Writability is checked by creating and removing one empty probe file.
 pub fn diagnose(directory: &str) -> Option<String> {
+    diagnose_with(directory, check_write)
+}
+
+pub(super) fn diagnose_with(
+    directory: &str,
+    probe: impl FnOnce(&Path) -> io::Result<()>,
+) -> Option<String> {
     let directory = directory.trim();
     if directory.is_empty() {
         return Some("Choose an output folder, or type its absolute path.".into());
@@ -35,24 +42,24 @@ pub fn diagnose(directory: &str) -> Option<String> {
             "“{directory}” is a file, not a folder. Choose a folder."
         ));
     }
-    let probe = path.join(format!(
+    probe(path).err().map(|error| {
+        format!(
+            "ToskCAD cannot write into “{directory}” ({error}). Choose a folder you can write to."
+        )
+    })
+}
+
+fn check_write(path: &Path) -> io::Result<()> {
+    let name = path.join(format!(
         ".toskcad-write-check-{}",
         multicad_core::document::EntityId::new()
     ));
-    match std::fs::OpenOptions::new()
+    let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&probe)
-    {
-        Ok(file) => {
-            drop(file);
-            let _ = std::fs::remove_file(&probe);
-            None
-        }
-        Err(error) => Some(format!(
-            "ToskCAD cannot write into “{directory}” ({error}). Choose a folder you can write to."
-        )),
-    }
+        .open(&name)?;
+    drop(file);
+    std::fs::remove_file(name)
 }
 
 #[cfg(test)]
@@ -125,6 +132,21 @@ mod tests {
             diagnose(file.to_str().unwrap())
                 .unwrap()
                 .contains("not a folder")
+        );
+        for invalid in [
+            " ",
+            "exports",
+            missing.to_str().unwrap(),
+            file.to_str().unwrap(),
+        ] {
+            assert!(
+                diagnose_with(invalid, |_| panic!("invalid paths must not be probed")).is_some()
+            );
+        }
+        assert!(
+            diagnose_with(&root, |_| Err(io::ErrorKind::PermissionDenied.into()))
+                .unwrap()
+                .contains("cannot write")
         );
         #[cfg(unix)]
         {

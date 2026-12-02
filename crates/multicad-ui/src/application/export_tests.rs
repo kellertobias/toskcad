@@ -11,6 +11,7 @@ use std::{
 struct State {
     replies: VecDeque<ExportReply>,
     run: Option<(EntityId, Document, u64, PreviewKey, Actor)>,
+    recipe_failure: bool,
 }
 struct Backend(Arc<Mutex<State>>);
 impl ExportBackend for Backend {
@@ -23,8 +24,26 @@ impl ExportBackend for Backend {
     ) -> Result<EntityId, ExportError> {
         let id = EntityId::new();
         let selection = resolve(d, r, set)?;
-        let file = filenames(&selection, d.name())?.remove(0);
-        let recipe = selection.recipes[0].id;
+        let files = filenames(&selection, d.name())?;
+        let blocked = self.0.lock().unwrap().recipe_failure;
+        let recipes = selection
+            .recipes
+            .iter()
+            .map(|recipe| RecipeReport {
+                recipe: recipe.id,
+                status: if blocked {
+                    RecipeStatus::Unsupported("The source scope has no drawings to export".into())
+                } else {
+                    RecipeStatus::Ready
+                },
+                files: if blocked {
+                    0
+                } else {
+                    files.iter().filter(|file| file.recipe == recipe.id).count()
+                },
+                excluded_aids: vec![],
+            })
+            .collect();
         let p = ExportPreview {
             requested_by: a.clone(),
             key: PreviewKey {
@@ -34,24 +53,23 @@ impl ExportBackend for Backend {
             },
             provider: "Controlled lifecycle adapter".into(),
             selection,
-            recipes: vec![RecipeReport {
-                recipe,
-                status: RecipeStatus::Ready,
-                files: 1,
-                excluded_aids: vec![],
-            }],
-            artifacts: vec![ExportArtifact {
-                planar: None,
-                mesh: None,
-                drawing: None,
-                schedule: None,
-                output: file,
-                producer: EntityId::new(),
-                solid: EntityId::new(),
-                volume_mm3: 1.,
-                solid_count: 1,
-                bounds_mm: [[0.; 3], [1.; 3]],
-            }],
+            recipes,
+            artifacts: files
+                .into_iter()
+                .filter(|_| !blocked)
+                .map(|file| ExportArtifact {
+                    planar: None,
+                    mesh: None,
+                    drawing: None,
+                    schedule: None,
+                    output: file,
+                    producer: EntityId::new(),
+                    solid: EntityId::new(),
+                    volume_mm3: 1.,
+                    solid_count: 1,
+                    bounds_mm: [[0.; 3], [1.; 3]],
+                })
+                .collect(),
             excluded: vec![],
             excluded_surfaces: vec![],
         };
@@ -124,17 +142,25 @@ fn fixture() -> (Application, Arc<Mutex<State>>) {
     (app, state)
 }
 fn frame(app: &mut Application, ctx: &egui::Context) {
+    render_export(app, ctx, vec![]).drop_without_applying_deltas();
+}
+
+fn render_export(
+    app: &mut Application,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
     ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(1400., 900.),
             )),
+            events,
             ..Default::default()
         },
         |ui| app.show(ui),
     )
-    .drop_without_applying_deltas();
 }
 fn ready(app: &mut Application) {
     app.invoke(Command::Export(ExportTool::NewSet), &[], Channel::Ui)
@@ -146,6 +172,205 @@ fn ready(app: &mut Application) {
     let p = app.current_mut();
     p.exchange.poll(&p.session);
 }
+#[test]
+fn front_panel_drawings_check_outputs_and_require_the_same_folder_for_both_run_actions() {
+    use crate::file_picker::{self, FilePicker};
+    use multicad_core::project_file;
+
+    struct Picker(Arc<Mutex<Option<file_picker::Request>>>);
+    impl FilePicker for Picker {
+        fn start(&mut self, request: file_picker::Request) -> Result<(), String> {
+            *self.0.lock().unwrap() = Some(request);
+            Ok(())
+        }
+        fn poll(&mut self) -> Option<file_picker::Reply> {
+            None
+        }
+    }
+
+    let bytes = include_bytes!("../../../../examples/front-panel.tcd");
+    let document = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let set = sets(&document)
+        .find(|id| document.get(*id).unwrap().name == "Front panel drawings")
+        .unwrap();
+    let mut app = Application::with_document(Box::new(Store), document.clone()).unwrap();
+    app.pending_files.clear();
+    let state = Arc::new(Mutex::new(State::default()));
+    let shared = state.clone();
+    app.set_export_backends(Arc::new(move || Box::new(Backend(shared.clone()))))
+        .unwrap();
+    let request = Arc::new(Mutex::new(None));
+    app.set_file_picker(Box::new(Picker(request.clone())));
+    app.invoke(Command::Mode(Mode::Export), &[], Channel::Ui)
+        .unwrap();
+    let preview = |app: &mut Application| {
+        app.invoke(Command::Export(ExportTool::Preview), &[], Channel::Ui)
+            .unwrap();
+        let project = app.current_mut();
+        project.exchange.poll(&project.session);
+    };
+    let project = app.current_mut();
+    project.exchange.load(&project.session, set).unwrap();
+    preview(&mut app);
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::theme::configure(&ctx);
+    let inspect = |app: &mut Application, enabled: bool, status: &str, problem: Option<&str>| {
+        frame(app, &ctx);
+        let output = render_export(app, &ctx, vec![]);
+        let nodes = &output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes;
+        let run_buttons: Vec<_> = nodes
+            .iter()
+            .filter(|(_, node)| node.label() == Some("Run export set"))
+            .collect();
+        assert_eq!(run_buttons.len(), 2);
+        assert!(
+            run_buttons
+                .iter()
+                .all(|(_, node)| node.is_disabled() != enabled)
+        );
+        let picker = nodes
+            .iter()
+            .filter(|(_, node)| node.label() == Some("Choose folder…"))
+            .collect::<Vec<_>>();
+        assert_eq!(picker.len(), 1);
+        let picker = picker[0].1.bounds().unwrap();
+        assert!(
+            picker.x1 < 900.,
+            "the picker belongs beside Run in the preview: {picker:?}"
+        );
+        let texts: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| {
+                if let egui::Shape::Text(text) = &shape.shape {
+                    Some(text.galley.text())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert!(texts.contains(&status), "{texts:?}");
+        if let Some(problem) = problem {
+            assert!(
+                texts.iter().filter(|text| text.contains(problem)).count() >= 2,
+                "{texts:?}"
+            );
+        }
+        if !enabled {
+            assert!(!texts.contains(&"Ready to export"));
+        }
+        if status != "Blocked · Review the output checks below." {
+            assert!(texts.contains(&"PDF (.pdf) · Ready · 1 file(s)"));
+            assert!(texts.contains(&"Drawing DXF (.dxf) · Ready · 4 file(s)"));
+        }
+        output.drop_without_applying_deltas();
+        egui::pos2(
+            ((picker.x0 + picker.x1) * 0.5) as f32,
+            ((picker.y0 + picker.y1) * 0.5) as f32,
+        )
+    };
+
+    let pos = inspect(
+        &mut app,
+        false,
+        "Output checks passed.",
+        Some("Choose an output folder"),
+    );
+    let temp = tempfile::tempdir().unwrap();
+    for pressed in [true, false] {
+        render_export(
+            &mut app,
+            &ctx,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        )
+        .drop_without_applying_deltas();
+    }
+    frame(&mut app, &ctx);
+    let picker = request
+        .lock()
+        .unwrap()
+        .take()
+        .expect("native folder request");
+    assert_eq!(picker.kind, file_picker::Kind::ChooseFolder);
+    app.accept_picker_reply(file_picker::Reply {
+        id: picker.id,
+        result: Ok(Some(temp.path().into())),
+    });
+    inspect(&mut app, true, "Ready to export", None);
+
+    let missing = temp.path().join("missing");
+    let file = temp.path().join("a-file");
+    std::fs::write(&file, b"file").unwrap();
+    for (path, problem) in [
+        ("relative", "not an absolute path"),
+        (missing.to_str().unwrap(), "does not exist"),
+        (file.to_str().unwrap(), "is a file, not a folder"),
+    ] {
+        app.current_mut().exchange.set_directory(path);
+        inspect(&mut app, false, "Output checks passed.", Some(problem));
+    }
+    app.current_mut()
+        .exchange
+        .deny_directory_for_test(temp.path().to_str().unwrap());
+    inspect(
+        &mut app,
+        false,
+        "Output checks passed.",
+        Some("cannot write into"),
+    );
+    app.current_mut()
+        .exchange
+        .set_directory(temp.path().to_str().unwrap());
+    inspect(&mut app, true, "Ready to export", None);
+
+    state.lock().unwrap().recipe_failure = true;
+    preview(&mut app);
+    inspect(
+        &mut app,
+        false,
+        "Blocked · Review the output checks below.",
+        None,
+    );
+    app.current_mut().exchange.set_directory("");
+    inspect(
+        &mut app,
+        false,
+        "Blocked · Review the output checks below.",
+        Some("Choose an output folder"),
+    );
+    assert!(state.lock().unwrap().run.is_none());
+    assert_eq!(app.current().session.document(), &document);
+
+    app.invoke(Command::Export(ExportTool::NewSet), &[], Channel::Ui)
+        .unwrap();
+    app.invoke(Command::Export(ExportTool::SaveSet), &[], Channel::Ui)
+        .unwrap();
+    assert_eq!(app.current().session.revision(), 1);
+    assert!(app.current().exchange.directory().is_empty());
+}
+
 #[test]
 fn export_drafts_gate_other_editors_save_undo_and_close_routes_to_export() {
     let (mut app, _) = fixture();

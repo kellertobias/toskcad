@@ -169,7 +169,10 @@ pub(super) fn fixture() -> (Session, ExportWorkspace, Rc<RefCell<State>>, Entity
     w.set_backend(Box::new(Backend(state.clone()))).unwrap();
     w.load(&s, set).unwrap();
     // An existing folder on every CI platform (`/private/tmp` is macOS-only).
-    w.directory = std::env::temp_dir().display().to_string();
+    assert!(
+        w.set_directory(&std::env::temp_dir().display().to_string())
+            .is_none()
+    );
     (s, w, state, part)
 }
 pub(super) fn preview(state: &Rc<RefCell<State>>, index: usize) -> ExportReply {
@@ -541,6 +544,35 @@ fn new_sets_use_readable_names_and_the_naming_section_explains_suffixes() {
     let help = form::naming_help(&draft.source.naming.template);
     assert!(help.starts_with("Readable names") && help.contains("6-character suffix"));
     assert!(form::naming_help("{part}_{id}").starts_with("Custom template"));
+}
+
+#[test]
+fn rejected_run_updates_the_folder_check_and_reselecting_the_same_path_recovers() {
+    let (mut session, mut workspace, state, _) = fixture();
+    workspace.request_preview(&session, Channel::Ui).unwrap();
+    let reply = preview(&state, 0);
+    state.borrow_mut().replies.push_back(reply);
+    workspace.poll(&session);
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("outputs");
+    let directory = output.to_str().unwrap();
+    std::fs::create_dir(&output).unwrap();
+    assert!(workspace.set_directory(directory).is_none());
+    assert!(workspace.enabled(ExportTool::Run, &session));
+
+    std::fs::remove_dir(&output).unwrap();
+    let error = workspace
+        .execute(&mut session, ExportTool::Run, None, Channel::Ui)
+        .unwrap_err();
+    assert!(error.contains("does not exist"), "{error}");
+    assert!(!workspace.enabled(ExportTool::Run, &session));
+    assert_eq!(state.borrow().requests.len(), 1);
+    assert!(!output.exists());
+
+    std::fs::create_dir(&output).unwrap();
+    assert!(workspace.set_directory(directory).is_none());
+    assert!(workspace.enabled(ExportTool::Run, &session));
+    assert_eq!(std::fs::read_dir(output).unwrap().count(), 0);
 }
 
 #[test]

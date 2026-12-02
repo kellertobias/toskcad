@@ -421,6 +421,13 @@ impl Application {
             && self.replacement.is_none()
             && !self.recovery_open
     }
+    fn export_controls_clear(&self) -> bool {
+        let project = self.current();
+        !project.plate.dirty()
+            && !project.editor.dirty()
+            && !project.sketch.has_pending_edits()
+            && !project.drawings.dirty()
+    }
     fn export_blocks(&self, command: Command) -> bool {
         let p = self.current();
         (p.exchange.dirty() || p.plate.dirty())
@@ -1838,10 +1845,7 @@ impl Application {
                         crate::exchange::ExportTool::NewSet
                             | crate::exchange::ExportTool::ScheduleCsv
                     ))
-                    && !self.current().plate.dirty()
-                    && !self.current().editor.dirty()
-                    && !self.current().sketch.has_pending_edits()
-                    && !self.current().drawings.dirty()
+                    && self.export_controls_clear()
                     && self
                         .current()
                         .exchange

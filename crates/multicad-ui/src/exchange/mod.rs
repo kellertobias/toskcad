@@ -181,6 +181,14 @@ impl ExportWorkspace {
     pub fn request_folder_for_test(&mut self) {
         self.folder_requested = true;
     }
+    #[cfg(test)]
+    pub(crate) fn deny_directory_for_test(&mut self, path: &str) {
+        self.directory = path.into();
+        self.directory_check = Some((
+            path.into(),
+            destination::diagnose_with(path, |_| Err(std::io::ErrorKind::PermissionDenied.into())),
+        ));
+    }
     pub fn directory(&self) -> &str {
         &self.directory
     }
@@ -188,15 +196,36 @@ impl ExportWorkspace {
     /// receive a bundle, if it cannot.
     pub fn set_directory(&mut self, directory: &str) -> Option<String> {
         self.directory = directory.into();
-        self.directory_problem()
+        self.refresh_directory()
     }
     /// Why the current output folder cannot receive a bundle.
     pub fn directory_problem(&mut self) -> Option<String> {
-        let text = self.directory.trim();
-        if self.directory_check.as_ref().is_none_or(|(d, _)| d != text) {
-            self.directory_check = Some((text.to_owned(), destination::diagnose(text)));
+        match self.cached_directory_check() {
+            Some(problem) => problem.clone(),
+            None => self.refresh_directory(),
         }
-        self.directory_check.as_ref().and_then(|(_, p)| p.clone())
+    }
+
+    fn cached_directory_check(&self) -> Option<&Option<String>> {
+        self.directory_check
+            .as_ref()
+            .filter(|(path, _)| path == self.directory.trim())
+            .map(|(_, problem)| problem)
+    }
+
+    fn refresh_directory(&mut self) -> Option<String> {
+        if self
+            .directory_check
+            .as_ref()
+            .and_then(|(_, problem)| problem.as_deref())
+            == self.error.as_deref()
+        {
+            self.error = None;
+        }
+        let path = self.directory.trim();
+        let problem = destination::diagnose(path);
+        self.directory_check = Some((path.to_owned(), problem.clone()));
+        problem
     }
     pub fn has_backend(&self) -> bool {
         self.backend.is_some()
@@ -450,7 +479,7 @@ impl ExportWorkspace {
             ExportTool::Run => {
                 self.current(s)
                     && self.preview.as_ref().is_some_and(ExportPreview::can_run)
-                    && !self.directory.trim().is_empty()
+                    && matches!(self.cached_directory_check(), Some(None))
                     && !self.pending()
             }
             ExportTool::Cancel => self.pending(),
@@ -476,11 +505,12 @@ impl ExportWorkspace {
             }
             ExportTool::Preview => self.request_preview(s, channel),
             ExportTool::Run => {
-                if let Some(path) = path {
-                    self.directory = path.into();
-                }
                 // Checked afresh: the folder may have changed since it was typed.
-                if let Some(problem) = destination::diagnose(&self.directory) {
+                let problem = match path {
+                    Some(path) => self.set_directory(path),
+                    None => self.refresh_directory(),
+                };
+                if let Some(problem) = problem {
                     return Err(problem);
                 }
                 if !self.current(s) {
@@ -864,6 +894,7 @@ impl ExportWorkspace {
         }
         let mut action = None;
         let mut load_planar = false;
+        let folder_in_preview = self.current(s) && self.backend.is_some();
         crate::controls::sidebar(ui, egui::Panel::right("export-set-inspector"))
             .frame(
                 egui::Frame::new()
@@ -884,7 +915,7 @@ impl ExportWorkspace {
                     true,
                     |ui| {
                         if self.draft.is_some() {
-                            self.destination_settings(ui);
+                            self.destination_settings(ui, allow_io, !folder_in_preview);
                             ui.separator();
                         }
                         if let Some(draft) = &mut self.draft {
@@ -949,33 +980,44 @@ impl ExportWorkspace {
             }
         }
     }
-    fn destination_settings(&mut self, ui: &mut egui::Ui) {
-        ui.strong(crate::localization::text("Output folder"));
+    fn destination_settings(&mut self, ui: &mut egui::Ui, allow_io: bool, show_picker: bool) {
+        let label = ui.strong(crate::localization::text("Output folder"));
         ui.horizontal_wrapped(|ui| {
-            if ui
-                .button(crate::localization::text("Choose folder…"))
-                .clicked()
-            {
+            if show_picker && choose_folder(ui, allow_io) {
                 self.folder_requested = true;
             }
-            ui.add(
-                egui::TextEdit::singleline(&mut self.directory)
-                    .desired_width(crate::controls::inspector_width(ui))
-                    .hint_text(crate::localization::text("Existing absolute folder path")),
-            );
+            let response = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.directory)
+                        .desired_width(crate::controls::inspector_width(ui))
+                        .hint_text(crate::localization::text("Existing absolute folder path")),
+                )
+                .labelled_by(label.id);
+            if response.changed() {
+                ui.ctx().request_repaint();
+            }
         });
-        if !self.directory.trim().is_empty()
-            && let Some(problem) = self.directory_problem()
-        {
+        if let Some(problem) = self.directory_problem() {
             ui.colored_label(
                 egui::Color32::LIGHT_YELLOW,
                 crate::localization::feedback(problem),
             );
+            if !self.directory.trim().is_empty()
+                && ui
+                    .add_enabled(
+                        allow_io,
+                        egui::Button::new(crate::localization::text("Check folder again")),
+                    )
+                    .clicked()
+            {
+                self.refresh_directory();
+                ui.ctx().request_repaint();
+            }
         }
     }
 
     fn show_preview(
-        &self,
+        &mut self,
         ui: &mut egui::Ui,
         s: &Session,
         allow_io: bool,
@@ -1009,22 +1051,46 @@ impl ExportWorkspace {
                         } else if self.current(s)
                             && let Some(preview) = &self.preview
                         {
-                            ui.label(if preview.can_run() {
+                            let runnable = allow_io && self.enabled(ExportTool::Run, s);
+                            let folder_problem = self.cached_directory_check().cloned().flatten();
+                            ui.label(crate::localization::text(if !preview.can_run() {
+                                "Blocked · Review the output checks below."
+                            } else if runnable {
                                 "Ready to export"
                             } else {
-                                "Blocked · Review the output checks below."
+                                "Output checks passed."
+                            }));
+                            let can_pick_folder = allow_io && !self.pending();
+                            let mut pick_folder = false;
+                            ui.horizontal_wrapped(|ui| {
+                                if ui
+                                    .add_enabled(
+                                        runnable,
+                                        egui::Button::new(crate::localization::text(
+                                            ExportTool::Run.label(),
+                                        )),
+                                    )
+                                    .on_hover_text(crate::localization::text(
+                                        "Export the checked snapshot to the selected folder",
+                                    ))
+                                    .clicked()
+                                {
+                                    *action = Some(ExportTool::Run);
+                                }
+                                pick_folder = choose_folder(ui, can_pick_folder);
                             });
-                            if ui
-                                .add_enabled(
-                                    allow_io && self.enabled(ExportTool::Run, s),
-                                    egui::Button::new(ExportTool::Run.label()),
-                                )
-                                .on_hover_text(crate::localization::text(
-                                    "Export the checked snapshot to the selected folder",
-                                ))
-                                .clicked()
-                            {
-                                *action = Some(ExportTool::Run);
+                            self.folder_requested |= pick_folder;
+                            if let Some(problem) = &folder_problem {
+                                ui.colored_label(
+                                    egui::Color32::LIGHT_YELLOW,
+                                    crate::localization::feedback(problem),
+                                );
+                            } else if preview.can_run() && !runnable {
+                                ui.label(crate::localization::text(if self.pending() {
+                                    "An output job is in progress."
+                                } else {
+                                    "Finish other pending work before exporting."
+                                }));
                             }
                             if let Some(scene) = scene
                                 && scene.stamp().document == s.document().id()
@@ -1035,7 +1101,9 @@ impl ExportWorkspace {
                             {
                                 preview_geometry::show(ui, scene, preview);
                             }
-                            if let Some(error) = &self.error {
+                            if let Some(error) = &self.error
+                                && Some(error) != folder_problem.as_ref()
+                            {
                                 ui.colored_label(
                                     egui::Color32::LIGHT_RED,
                                     crate::localization::feedback(error),
@@ -1111,6 +1179,14 @@ impl ExportWorkspace {
                     });
             });
     }
+}
+
+fn choose_folder(ui: &mut egui::Ui, enabled: bool) -> bool {
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(crate::localization::text("Choose folder…")),
+    )
+    .clicked()
 }
 
 fn show_preview_details(ui: &mut egui::Ui, s: &Session, preview: &ExportPreview) {

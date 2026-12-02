@@ -2676,6 +2676,12 @@ Reading the board again…	Platine wird erneut gelesen …
 Reading the selected file…	Ausgewählte Datei wird gelesen …
 Reads paper length divided by the page scale.	Der Wert ergibt sich aus der Länge auf dem Blatt geteilt durch den Blattmaßstab.
 Ready to export	Bereit zum Export
+Output checks passed.	Ausgabeprüfungen bestanden.
+Blocked · Review the output checks below.	Blockiert · Ausgabeprüfungen unten prüfen.
+Choose an output folder, or type its absolute path.	Einen Ausgabeordner auswählen oder seinen absoluten Pfad eingeben.
+Check folder again	Ordner erneut prüfen
+An output job is in progress.	Ein Ausgabeauftrag läuft.
+Finish other pending work before exporting.	Andere laufende Arbeiten vor dem Export abschließen.
 Rear support row	Hintere Bodenträgerreihe
 Rebuild current native source geometry before changing reference behavior	Die aktuelle native Quellgeometrie neu berechnen, bevor Sie das Referenzverhalten ändern.
 Rebuild the current source while retaining the previous visible model	Die aktuelle Quelle neu aufbauen und das bisher sichtbare Modell beibehalten
