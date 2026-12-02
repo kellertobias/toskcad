@@ -4655,3 +4655,18 @@ Both members end at the joint and are cut on the bisecting plane. Their sections
 The terminating member ends square against a flat face of the continuing member, which is cut square to cover a corner.	Das endende Kantholz stößt rechtwinklig an eine ebene Fläche des durchgehenden Kantholzes. Dieses wird für die Ecke rechtwinklig abgelängt.
 The branch is fitted to the actual outside of the receiving member, plus the gap.	Das abzweigende Kantholz wird einschließlich des Spalts an die Außenkontur des aufnehmenden Kantholzes angepasst.
 Both members end square and run past each other to the far side of the other, side by side. They must not intersect.	Beide Kanthölzer enden rechtwinklig und laufen nebeneinander bis zur gegenüberliegenden Seite des jeweils anderen. Sie dürfen sich nicht durchdringen.
+Edit panel placement	Plattenlage bearbeiten
+Edit panel size and placement	Plattenmaße und Lage bearbeiten
+Change position, face direction and rotation	Position, Flächenausrichtung und Drehung dieser Platte ändern
+Change size, position, face direction and rotation	Maße, Position, Flächenausrichtung und Drehung dieser Platte ändern
+Face direction	Flächenausrichtung
+Rotation about face	Drehung in der Ebene
+Turned off the principal directions	Schräg ausgerichtet
++Z · face up	+Z · Fläche nach oben
+−Z · face down	−Z · Fläche nach unten
++Y · face back	+Y · Fläche nach hinten
+−Y · face front	−Y · Fläche nach vorn
++X · face right	+X · Fläche nach rechts
+−X · face left	−X · Fläche nach links
+World position of the panel's origin corner, where the panel is now	Aktuelle Position der Bezugsecke der Platte in Weltkoordinaten
+Turn of the panel about its face direction, counter-clockwise looking at the face	Drehung gegen den Uhrzeigersinn beim Blick auf die Plattenfläche

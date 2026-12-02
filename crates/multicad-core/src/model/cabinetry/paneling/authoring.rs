@@ -30,6 +30,18 @@ pub fn is_paneling_group(document: &Document, group: EntityId) -> bool {
     })
 }
 
+/// A Part whose placement is authored by a saved paneling layout.
+pub fn is_paneling_piece(document: &Document, part: EntityId) -> bool {
+    let part = part.to_string();
+    document.entities().any(|entity| {
+        matches!(&entity.data, EntityData::Extension { definition, .. }
+            if definition.type_id == PANELING_KIND
+                && definition.data.get("pieces").and_then(serde_json::Value::as_array).is_some_and(|pieces| {
+                    pieces.iter().any(|piece| piece.get("body").and_then(serde_json::Value::as_str) == Some(part.as_str()))
+                }))
+    })
+}
+
 pub(super) fn verify_receipts(record: &PanelingRecord) -> Result<(), DocumentError> {
     let (layout, stock) = match (&record.layout, &record.stock_at_apply) {
         (None, None) => return Ok(()),

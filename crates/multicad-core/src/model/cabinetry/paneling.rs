@@ -24,7 +24,7 @@ mod tests;
 pub use manual::*;
 mod authoring;
 pub use authoring::{
-    PanelingEditId, SavedPaneling, is_paneling_group, paneling_layout_for,
+    PanelingEditId, SavedPaneling, is_paneling_group, is_paneling_piece, paneling_layout_for,
     requires_editable_paneling,
 };
 

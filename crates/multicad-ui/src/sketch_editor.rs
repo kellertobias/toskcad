@@ -1039,6 +1039,26 @@ impl SketchEditor {
         );
         Ok(())
     }
+    fn selected_panel_placement_feature(&self, session: &Session) -> Option<EntityId> {
+        if !self.model_workspace || self.editing || self.tree_selection.len() != 1 {
+            return None;
+        }
+        let document = session.document();
+        let &part = self.tree_selection.first()?;
+        let feature = model::panel_feature(document, part)?;
+        let panel = model::read_panel(document, feature).ok()?;
+        (matches!(
+            document.get(feature)?.data,
+            EntityData::Feature {
+                suppressed: false,
+                ..
+            }
+        ) && matches!(panel.source, model::PanelSource::Rectangle { .. })
+            && panel.output.body == part
+            && !model::is_paneling_piece(document, part)
+            && model::panel_placement(document, session.parameters(), part).is_ok())
+        .then_some(feature)
+    }
     fn selected_applied_feature(&self, document: &Document) -> Option<(EntityId, bool)> {
         if self.tree_selection.len() != 1 {
             return None;
@@ -4411,7 +4431,27 @@ impl SketchEditor {
                             }
                             if self.model_active() {return;}
                         }
-                        if let Some((feature, _)) = self.selected_applied_feature(session.document()) {
+                        let latest_feature = self.selected_applied_feature(session.document()).map(|(feature, _)| feature);
+                        let placement_feature = part_inspector_idle.then(|| self.selected_panel_placement_feature(session)).flatten();
+                        if let Some(feature) = placement_feature {
+                            let ready = self.feature_edit_ready(session, feed, feature);
+                            let (label, help) = if Some(feature) == latest_feature {
+                                ("Edit panel size and placement", "Change size, position, face direction and rotation")
+                            } else {
+                                ("Edit panel placement", "Change position, face direction and rotation")
+                            };
+                            if ui.add_enabled(ready, egui::Button::new(crate::localization::text(label)))
+                                .on_hover_text(crate::localization::text(help))
+                                .clicked()
+                                && let Err(error) = self.begin_feature_edit(session, resources, feed, feature, Channel::Ui)
+                            {
+                                self.message = error;
+                            }
+                            if self.model_active() {return;}
+                        }
+                        if let Some(feature) = latest_feature
+                            && Some(feature) != placement_feature
+                        {
                             if let Ok(cut) = multicad_core::model::read_sheet_profile_cut(session.document(), feature) {
                                 let ready = self.primitive_ready() && !self.editing && !self.picking;
                                 if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit cut sketch")))

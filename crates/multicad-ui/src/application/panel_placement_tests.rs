@@ -1131,16 +1131,23 @@ fn repeated_moves_group_without_hiding_editable_placement_dependencies() {
     check_bounds(bounds(&h), moved_bounds);
 }
 
-fn open(h: &mut Harness, feature: EntityId) {
+fn open(h: &mut Harness, part: EntityId, action: &str) {
     h.until("the current model", |app| {
         let p = app.current();
         p.scene
             .is_current(p.session.document().id(), p.session.revision())
     });
-    let p = h.app.current_mut();
-    p.sketch
-        .begin_feature_edit(&p.session, &p.resources, &p.scene, feature, Channel::Ui)
-        .unwrap();
+    let name = h
+        .app
+        .current()
+        .session
+        .document()
+        .get(part)
+        .unwrap()
+        .name
+        .clone();
+    h.click_label(&name);
+    h.click_label(action);
     let deadline = Instant::now() + Duration::from_secs(20);
     while !h.texts().iter().any(|t| t == "Position X") {
         assert!(
@@ -1166,9 +1173,9 @@ fn applied(h: &mut Harness, what: &str, revision: u64) {
 
 #[test]
 fn the_panel_inspector_edits_position_face_direction_and_rotation_one_step_each() {
-    let (document, feature, part) = panel_document();
+    let (document, _, part) = panel_document();
     let mut h = Harness::new(document);
-    open(&mut h, feature);
+    open(&mut h, part, "Edit panel size and placement");
     let texts = h.texts();
     for shown in [
         "Position X",
@@ -1191,7 +1198,7 @@ fn the_panel_inspector_edits_position_face_direction_and_rotation_one_step_each(
     assert_eq!(history(&h, part), 1);
 
     // Orientation preset: open the combo, pick face down, Enter applies.
-    open(&mut h, feature);
+    open(&mut h, part, "Edit panel size and placement");
     h.click_label("+Z · face up");
     let deadline = Instant::now() + Duration::from_secs(20);
     while !h.texts().iter().any(|t| t == "−Z · face down") {
@@ -1214,7 +1221,7 @@ fn the_panel_inspector_edits_position_face_direction_and_rotation_one_step_each(
     assert_eq!(history(&h, part), 2);
 
     // Rotation about the face: the same Move / rotate changes in place.
-    open(&mut h, feature);
+    open(&mut h, part, "Edit panel placement");
     h.type_into_field_and_enter("Rotation about face", "90");
     applied(&mut h, "the rotation edit", start + 3);
     let read = placement(&h, part);
@@ -1232,8 +1239,69 @@ fn the_panel_inspector_edits_position_face_direction_and_rotation_one_step_each(
     assert!(read.rotation_deg.abs() < 1e-9, "{read:?}");
 
     // Reopened, the inspector shows the placement made so far.
-    open(&mut h, feature);
+    open(&mut h, part, "Edit panel placement");
     let texts = h.texts();
     assert!(texts.iter().any(|t| t == "−Z · face down"), "{texts:?}");
     assert!(texts.iter().any(|t| t == "150"), "{texts:?}");
+}
+
+#[test]
+fn selected_panel_keeps_its_placement_action_and_later_join_action() {
+    let (document, source, part) = panel_document();
+    let mut session = Session::new(document).unwrap();
+    let block = model::PrimitiveRequest::new(
+        "Join block stock",
+        model::PrimitiveParameters::Box {
+            size: [40., 40., 11.].map(model::length),
+            frame: model::PrimitiveFrame {
+                origin: [100., 100., 17.].map(model::length),
+                ..Default::default()
+            },
+        },
+    );
+    let prepared = model::prepare_primitive(&session, 0, ui(), &block).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let mut join = model::BooleanRequest::new(
+        model::Operation::Join,
+        model::BodyInput {
+            body: part,
+            producer: source,
+        },
+        vec![model::BodyInput {
+            body: block.body,
+            producer: block.feature,
+        }],
+    );
+    join.name = "Join block".into();
+    let prepared = model::prepare_boolean(&session, 1, ui(), &join).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let baseline = session.document().clone();
+    let mut h = Harness::new(baseline.clone());
+    h.app
+        .set_system_language(crate::localization::Language::German);
+    h.click_label("Panel 1");
+    let labels = h.texts();
+    assert!(labels.iter().any(|label| label == "Plattenlage bearbeiten"));
+    assert!(labels.iter().any(|label| label == "Join block bearbeiten"));
+    h.click_label("Plattenlage bearbeiten");
+    let labels = h.texts();
+    assert!(labels.iter().any(|label| label == "Flächenausrichtung"));
+    assert!(labels.iter().any(|label| label == "Drehung in der Ebene"));
+    h.type_into_field_and_enter("Position X", "20");
+    applied(&mut h, "a panel placement following Join", 1);
+    assert_eq!(placement(&h, part).origin_mm, [20., 0., 0.]);
+    let project = h.app.current();
+    let compiled = multicad_model::Compiler::default()
+        .compile(project.session.document(), 1)
+        .unwrap();
+    let snapshot = compiled.snapshot();
+    let shape = &snapshot.shapes[&snapshot.bodies[&part]];
+    assert_eq!(snapshot.bodies[&part], join.feature);
+    assert_eq!(shape.solid_count, 1);
+    assert!((shape.volume_mm3 - 4_336_000.).abs() < 1e-6);
+    assert_eq!(shape.bounds.min, [20., 0., 0.]);
+    assert_eq!(shape.bounds.max, [620., 400., 28.]);
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    assert_eq!(h.revision(), 2);
+    assert_eq!(h.app.current().session.document(), &baseline);
 }

@@ -112,6 +112,15 @@ fn manual_wall_editor_places_trims_applies_and_reopens_a_profiled_seam() {
     h.app
         .current_mut()
         .sketch
+        .set_tree_selection_for_tests([*pieces.first_key_value().unwrap().0].into());
+    assert!(
+        !h.texts()
+            .iter()
+            .any(|label| label == "Edit panel placement")
+    );
+    h.app
+        .current_mut()
+        .sketch
         .set_tree_selection_for_tests([wall].into());
     h.click_label("Paneling");
     assert!(h.texts().iter().any(|label| label == "2D paneling layout"));

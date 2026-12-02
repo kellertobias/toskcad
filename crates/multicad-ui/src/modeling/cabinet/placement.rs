@@ -71,13 +71,14 @@ impl PlacementFields {
         self.rotation = field(placed.rotation_deg, "deg");
     }
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::localization::text;
         let mut changed = false;
         let mut show_position = |columns: &mut [egui::Ui]| {
             let count = columns.len();
             for (index, (field, label)) in self.position.iter_mut().zip(POSITION).enumerate() {
                 changed |= field.show(
                     &mut columns[index % count],
-                    label,
+                    text(label),
                     "World position of the panel's origin corner, where the panel is now",
                 );
             }
@@ -87,19 +88,21 @@ impl PlacementFields {
         } else {
             show_position(std::slice::from_mut(ui));
         }
-        ui.label(FACING);
+        let label = ui.label(text(FACING));
         controls::inspector_combo(ui, "panel-facing")
-            .selected_text(facing_label(self.facing))
+            .selected_text(text(facing_label(self.facing)))
             .show_ui(ui, |ui| {
                 for facing in PanelFacing::ALL {
                     changed |= ui
-                        .selectable_value(&mut self.facing, Some(facing), facing.label())
+                        .selectable_value(&mut self.facing, Some(facing), text(facing.label()))
                         .changed();
                 }
-            });
+            })
+            .response
+            .labelled_by(label.id);
         changed |= self.rotation.show(
             ui,
-            ROTATION,
+            text(ROTATION),
             "Turn of the panel about its face direction, counter-clockwise looking at the face",
         );
         if self.facing.is_none() {
