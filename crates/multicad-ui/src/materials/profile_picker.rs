@@ -9,6 +9,7 @@
 use crate::{
     egui,
     modeling::diagram::{self, Diagram, DiagramLink, Key, Line, Notation},
+    numeric_field::{Emphasis, NumericField},
 };
 use multicad_core::{
     materials::{
@@ -18,6 +19,7 @@ use multicad_core::{
     },
     model::{ProfileSection, resolve_sketch_section, sample_section_loop},
 };
+use std::collections::BTreeMap;
 
 pub(crate) const WIDTH: Key = "stock.width";
 pub(crate) const HEIGHT: Key = "stock.height";
@@ -662,8 +664,38 @@ pub(crate) fn linked_number(
     label: &str,
     value: &mut f64,
     help: &str,
+    malformed: &mut BTreeMap<&'static str, String>,
 ) -> bool {
-    linked_value(ui, link, key, label, value, help, 0.0..=f64::MAX, " mm")
+    let active = link.emphasis();
+    let emphasis = if active.invalid == Some(key) {
+        Emphasis::Invalid
+    } else if active.active == Some(key) {
+        Emphasis::Highlighted
+    } else {
+        Emphasis::Normal
+    };
+    let error = if active.invalid == Some(key) {
+        match key {
+            WIDTH | HEIGHT | DIAMETER => Some("Enter a value greater than zero"),
+            WALL => Some("Enter a positive thickness no greater than half the smaller side"),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let mut text = malformed.remove(key);
+    let response = NumericField::new(crate::localization::text(label), "mm")
+        .id(ui.make_persistent_id(key))
+        .help(help)
+        .emphasis(emphasis)
+        .error(error)
+        .draft_value(ui, value, &mut text)
+        .input;
+    if let Some(text) = text {
+        malformed.insert(key, text);
+    }
+    link.track(key, &response);
+    response.changed()
 }
 /// A linked field with its own range and unit suffix, for signed values
 /// such as offsets and angles.

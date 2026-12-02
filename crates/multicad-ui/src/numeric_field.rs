@@ -25,6 +25,12 @@ pub(crate) struct Shown {
     pub input: egui::Response,
 }
 
+#[derive(Clone, Default)]
+struct Editing {
+    text: String,
+    value: f64,
+}
+
 /// Text shown inside the field for a canonical unit name. Counts and ratios
 /// have no unit.
 pub(crate) fn unit_symbol(unit: &str) -> &str {
@@ -136,11 +142,6 @@ impl<'a> NumericField<'a> {
         value: &mut N,
         range: RangeInclusive<N>,
     ) -> Shown {
-        #[derive(Clone, Default)]
-        struct Editing {
-            text: String,
-            value: f64,
-        }
         let id = self
             .id
             .unwrap_or_else(|| ui.next_auto_id().with("numeric-value"));
@@ -181,6 +182,72 @@ impl<'a> NumericField<'a> {
         } else {
             ui.data_mut(|data| data.remove_temp::<Editing>(id));
         }
+        shown
+    }
+
+    /// Keep a malformed token in an Apply/Discard draft, including after
+    /// focus moves to another field. The canonical value remains finite.
+    pub(crate) fn draft_value(
+        self,
+        ui: &mut egui::Ui,
+        value: &mut f64,
+        malformed: &mut Option<String>,
+    ) -> Shown {
+        let id = self.id.unwrap_or_else(|| ui.make_persistent_id(self.label));
+        let semantic_error = self.error;
+        let focused = ui.memory(|memory| memory.has_focus(id));
+        let mut text = ui
+            .data(|data| data.get_temp::<Editing>(id))
+            .filter(|editing| focused && editing.value == *value)
+            .map(|editing| editing.text)
+            .or_else(|| malformed.clone())
+            .unwrap_or_else(|| value.to_string());
+        let error = if malformed.is_some() {
+            Some("Enter a number")
+        } else {
+            self.error
+        };
+        let shown = Self {
+            id: Some(id),
+            error,
+            emphasis: if error.is_some() {
+                Emphasis::Invalid
+            } else {
+                self.emphasis
+            },
+            ..self
+        }
+        .show(ui, &mut text);
+        if shown.input.gained_focus() {
+            select_all(ui, id, &text);
+        }
+        if shown.input.changed() {
+            if let Some(parsed) = parse::<f64>(&text) {
+                *value = parsed;
+                *malformed = None;
+            } else {
+                *malformed = Some(text.clone());
+            }
+        }
+        if malformed.is_some() || semantic_error.is_some() {
+            ui.ctx().accesskit_node_builder(id, |node| {
+                node.set_invalid(egui::accesskit::Invalid::True)
+            });
+        }
+        let focused = shown.input.has_focus();
+        ui.data_mut(|data| {
+            if focused {
+                data.insert_temp(
+                    id,
+                    Editing {
+                        text,
+                        value: *value,
+                    },
+                );
+            } else {
+                data.remove::<Editing>(id);
+            }
+        });
         shown
     }
 

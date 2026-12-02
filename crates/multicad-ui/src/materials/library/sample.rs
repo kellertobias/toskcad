@@ -18,7 +18,18 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: Option<&Draft>
         ));
         return;
     };
-    ui.label(egui::RichText::new(&draft.entity.name).size(16.));
+    let name = if draft.entity.name.trim().is_empty() {
+        crate::localization::text("Unnamed definition")
+    } else {
+        &draft.entity.name
+    };
+    ui.label(egui::RichText::new(name).size(16.));
+    if !draft.malformed_numbers.is_empty() {
+        ui.weak(crate::localization::text(
+            "Enter valid values to see the sample.",
+        ));
+        return;
+    }
     let size = ui.available_width();
     let (sample, _) = ui.allocate_exact_size(
         Vec2::new(size, (size * 0.78).clamp(84., 196.)),
@@ -69,7 +80,7 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: Option<&Draft>
             ui.weak(crate::localization::localized_format!(
                 "{}  ·  {}°  ·  {} mm spacing",
                 "{} · {}° · Abstand {} mm",
-                hatch.pattern.label(),
+                crate::localization::text(hatch.pattern.label()),
                 hatch.angle_deg,
                 hatch.spacing_mm
             ));
@@ -171,6 +182,7 @@ pub(super) fn paint_missing(painter: &egui::Painter, rect: Rect) {
 pub(super) fn hatch_picker(ui: &mut egui::Ui, hatch: &mut HatchStyle) {
     ui.horizontal_wrapped(|ui| {
         for pattern in HatchPattern::ALL {
+            let label = crate::localization::text(pattern.label());
             let selected = hatch.pattern == pattern;
             let response = ui.add(
                 egui::Button::new("")
@@ -182,7 +194,7 @@ pub(super) fn hatch_picker(ui: &mut egui::Ui, hatch: &mut HatchStyle) {
                     egui::WidgetType::Button,
                     ui.is_enabled(),
                     selected,
-                    pattern.label(),
+                    label,
                 )
             });
             hatch_sample(
@@ -203,12 +215,12 @@ pub(super) fn hatch_picker(ui: &mut egui::Ui, hatch: &mut HatchStyle) {
                     line_width_mm: 0.28,
                 },
             );
-            if response.on_hover_text(pattern.label()).clicked() {
+            if response.on_hover_text(label).clicked() {
                 hatch.pattern = pattern;
             }
         }
     });
-    ui.weak(hatch.pattern.label());
+    ui.weak(crate::localization::text(hatch.pattern.label()));
 }
 
 fn hatch_sample(painter: &egui::Painter, rect: Rect, hatch: &HatchStyle) {

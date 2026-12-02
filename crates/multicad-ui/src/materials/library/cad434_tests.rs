@@ -91,7 +91,7 @@ fn y_of(texts: &[(String, egui::Rect)], prefix: &str) -> f32 {
 fn stock_form<'a>(spec: &'a mut StockKind) -> impl FnMut(&mut egui::Ui) + 'a {
     move |ui| {
         let mut request = None;
-        stock_controls(ui, spec, false, &mut request);
+        stock_controls(ui, spec, false, &mut request, &mut BTreeMap::new());
     }
 }
 

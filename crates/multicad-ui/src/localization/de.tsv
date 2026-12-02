@@ -4269,3 +4269,61 @@ Cross-section for edge 1	Querschnitt für Kante 1
 Updating cross-section…	Querschnitt wird aktualisiert…
 Dashed original, solid preview	Original gestrichelt, Vorschau durchgezogen
 Cross-section unavailable	Querschnitt nicht verfügbar
+Configuration	Konfiguration
+Definition	Definition
+Material	Material
+Material properties	Materialeigenschaften
+Appearance and hatch	Darstellung und Schraffur
+Stock dimensions	Halbzeugmaße
+Stock type	Halbzeugtyp
+Manufacturing material	Fertigungsmaterial
+Metal sheet	Metallblech
+Printed material	Druckmaterial
+Density	Dichte
+Roughness	Rauheit
+Metallic	Metallgrad
+Spacing (paper)	Abstand auf dem Blatt
+Line width (paper)	Linienbreite auf dem Blatt
+Default appearance	Standarddarstellung
+Default section hatch	Standardschraffur im Schnitt
+No grain direction	Keine Faserrichtung
+Across length	Quer
+Nozzle	Düse
+Layer height	Schichthöhe
+Hex color	Hex-Farbe
+Stock length	Halbzeuglänge
+Saw kerf	Schnittfugenbreite
+Inside bend radius	Innenbiegeradius
+K factor	K-Faktor
+Name must contain 1–1024 bytes	Der Name muss 1–1024 Byte enthalten.
+Enter a value greater than zero	Einen Wert größer als null eingeben.
+Enter zero or a positive value	Null oder einen positiven Wert eingeben.
+Enter a value from 0 to 1	Einen Wert zwischen 0 und 1 eingeben.
+Correct the highlighted numbers before applying	Vor dem Übernehmen die markierten Zahlen korrigieren.
+Unnamed definition	Unbenannte Definition
+Apply creates this material and the stock together.	Beim Übernehmen werden dieses Material und das Halbzeug gemeinsam angelegt.
+Stock shows the color of its manufacturing material.	Das Halbzeug zeigt die Farbe seines Fertigungsmaterials.
+Enter a line width no greater than the spacing	Eine Linienbreite eingeben, die höchstens so groß ist wie der Abstand.
+Enter a process name with 1–256 bytes	Einen Verfahrensnamen mit 1–256 Byte eingeben.
+Enter a designation with 1–256 bytes	Eine Bezeichnung mit 1–256 Byte eingeben.
+Enter a stock length of at most 6000 mm	Eine Halbzeuglänge von höchstens 6000 mm eingeben.
+No hatch	Keine Schraffur
+Parallel lines	Parallele Linien
+Alternating solid and dotted lines	Abwechselnd durchgezogene und gepunktete Linien
+Crosshatch	Kreuzschraffur
+Solid fill	Vollfläche
+Dots	Punkte
+Small crosses	Kleine Kreuze
+Brick	Ziegel
+Concrete	Beton
+Grass	Gras
+Missing definition	Fehlende Definition
+Profile	Profil
+Outside diameter	Außendurchmesser
+Leg thickness	Schenkeldicke
+Flange thickness	Flanschdicke
+Web thickness	Stegdicke
+Root radius	Ausrundungsradius
+Toe radius	Flanschspitzenradius
+Enter a positive thickness no greater than half the smaller side	Eine positive Dicke eingeben, die höchstens halb so groß ist wie die kürzere Seite.
+Enter a saw kerf smaller than the stock length	Eine Schnittfugenbreite unterhalb der Halbzeuglänge eingeben.

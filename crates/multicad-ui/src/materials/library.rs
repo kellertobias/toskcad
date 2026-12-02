@@ -1,5 +1,5 @@
 use super::PANEL_STOCK_NAME;
-use crate::modeling::names::GeneratedNames;
+use crate::{controls, modeling::names::GeneratedNames, numeric_field::NumericField};
 use eframe::egui::{self, Color32};
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Session, SessionStamp},
@@ -153,6 +153,7 @@ struct Draft {
     /// A new manufacturing material created together with a stock draft when
     /// the document has none yet (CAD-160). Committed in the same transaction.
     companion: Option<Entity>,
+    malformed_numbers: BTreeMap<&'static str, String>,
 }
 /// Why the section-sketch modal opens (CAD-385).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,6 +238,7 @@ impl LibraryEditor {
             entity,
             style,
             companion: None,
+            malformed_numbers: BTreeMap::new(),
         });
         self.original = self.draft.clone();
         self.revision = s.revision();
@@ -284,6 +286,7 @@ impl LibraryEditor {
             entity,
             style: None,
             companion,
+            malformed_numbers: BTreeMap::new(),
         });
         self.original = None;
         self.document = Some(s.document().id());
@@ -301,6 +304,9 @@ impl LibraryEditor {
             .draft
             .as_ref()
             .ok_or("Choose or create a definition first")?;
+        if !d.malformed_numbers.is_empty() {
+            return Err("Correct the highlighted numbers before applying".into());
+        }
         if let Some(problem) = missing_prerequisite(d, s.document()) {
             return Err(problem);
         }
@@ -455,6 +461,9 @@ impl LibraryEditor {
             *section = Some(Box::new(multicad_core::materials::ProfileSketch {
                 sketch: solved.sketch,
             }));
+            draft
+                .malformed_numbers
+                .retain(|key, _| !key.starts_with("stock."));
         }
         let definition = LibraryDefinition::Stock(stock);
         if let EntityData::Extension {
@@ -507,23 +516,26 @@ impl LibraryEditor {
     pub(crate) fn model_stock_error(&mut self, error: String) {
         self.error = Some(error);
     }
-    pub(crate) fn valid_panel_draft(&self) -> bool {
+    pub(crate) fn valid_draft(&self) -> bool {
         let Some(draft) = &self.draft else {
             return true;
         };
-        let EntityData::Extension { definition, .. } = &draft.entity.data else {
-            return true;
-        };
-        let Ok(value) = serde_json::from_value::<LibraryDefinition>(definition.data.clone()) else {
-            return true;
-        };
-        !matches!(
-            &value,
-            LibraryDefinition::Stock(Stock {
-                specification: StockKind::Panel { .. },
-                ..
-            })
-        ) || (!draft.entity.name.trim().is_empty() && value.validate().is_ok())
+        if !valid_definition_name(&draft.entity.name) || !draft.malformed_numbers.is_empty() {
+            return false;
+        }
+        match &draft.entity.data {
+            EntityData::Material { density_kg_m3, .. } => {
+                density_kg_m3.is_none_or(|value| value.is_finite() && value > 0.)
+            }
+            EntityData::Extension { .. } => draft_definition(draft).is_some_and(|definition| {
+                definition.validate().is_ok()
+                    && draft.companion.as_ref().is_none_or(|material| {
+                        stock_material(&draft.entity) != Some(material.id)
+                            || valid_definition_name(&material.name)
+                    })
+            }),
+            _ => true,
+        }
     }
     /// Start a new shared definition from a Materials ribbon command.
     pub(crate) fn create_definition(&mut self, s: &Session, id: &str) -> Result<(), String> {
@@ -605,7 +617,7 @@ impl LibraryEditor {
                 egui::Frame::new()
                     .inner_margin(crate::theme::CONTENT_MARGIN)
                     .show(ui, |ui| {
-                        crate::controls::panel_heading(ui, "Configuration");
+                        controls::panel_heading(ui, crate::localization::text("Configuration"));
                         ui.add_space(8.);
                         if !editable {
                             ui.colored_label(
@@ -822,6 +834,41 @@ fn draft_definition(draft: &Draft) -> Option<LibraryDefinition> {
     };
     serde_json::from_value(definition.data.clone()).ok()
 }
+
+fn valid_definition_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.len() <= 1024
+}
+
+fn definition_name_error(ui: &mut egui::Ui, name: &str) {
+    if !valid_definition_name(name) {
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            crate::localization::text("Name must contain 1–1024 bytes"),
+        );
+    }
+}
+
+fn definition_text(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut String,
+    multiline: bool,
+) -> egui::Response {
+    let id = ui.make_persistent_id(label);
+    let label = ui.label(crate::localization::text(label));
+    let field = if multiline {
+        egui::TextEdit::multiline(value).desired_rows(2)
+    } else {
+        egui::TextEdit::singleline(value)
+    };
+    ui.add(
+        field
+            .id(id)
+            .desired_width(controls::inspector_width(ui))
+            .min_size(egui::vec2(0., ui.spacing().interact_size.y)),
+    )
+    .labelled_by(label.id)
+}
 fn definition_row(
     ui: &mut egui::Ui,
     document: &multicad_core::document::Document,
@@ -931,25 +978,20 @@ fn edit_draft(
     section_request: &mut Option<SectionRequest>,
 ) -> Option<EntityId> {
     let mut open = None;
-    let name = ui.label(crate::localization::text("Name"));
-    ui.add(egui::TextEdit::singleline(&mut d.entity.name).desired_width(f32::INFINITY))
-        .labelled_by(name.id)
-        .on_hover_text(crate::localization::text(
-            "Library display name; assignments retain the stable ID",
-        ));
-    let description = ui.label(crate::localization::text("Description"));
-    ui.add(
-        egui::TextEdit::multiline(&mut d.entity.description)
-            .desired_rows(2)
-            .desired_width(f32::INFINITY),
-    )
-    .labelled_by(description.id);
+    controls::inspector_form_layout(ui);
+    controls::form_section(ui, "Definition", None);
+    definition_text(ui, "Name", &mut d.entity.name, false).on_hover_text(
+        crate::localization::text("Library display name; assignments retain the stable ID"),
+    );
+    definition_name_error(ui, &d.entity.name);
+    definition_text(ui, "Description", &mut d.entity.description, true);
     if let EntityData::Material {
         density_kg_m3,
         color_rgba,
         ..
     } = &mut d.entity.data
     {
+        controls::form_section(ui, "Material properties", None);
         let mut density = density_kg_m3.is_some();
         if ui
             .checkbox(&mut density, crate::localization::text("Density (kg/m³)"))
@@ -959,14 +1001,22 @@ fn edit_draft(
             .changed()
         {
             *density_kg_m3 = if density { Some(700.) } else { None };
+            d.malformed_numbers.remove("Density");
         }
         if let Some(v) = density_kg_m3 {
-            number(ui, "Density", v, " kg/m³");
+            number(
+                ui,
+                "Density",
+                v,
+                "kg/m³",
+                positive,
+                &mut d.malformed_numbers,
+            );
         }
         // The canonical material color: Model display, stock previews and
         // tree swatches all resolve it (CAD-379).
-        ui.add_space(4.);
-        ui.strong(crate::localization::text("Appearance color"));
+        controls::form_section(ui, "Appearance and hatch", None);
+        ui.label(crate::localization::text("Appearance color"));
         let [r, g, b, alpha] = *color_rgba;
         let mut rgb = [r, g, b];
         ui.push_id("material-color", |ui| rgb_fields(ui, &mut rgb));
@@ -1030,19 +1080,34 @@ fn edit_draft(
     {
         match &mut definition {
             LibraryDefinition::Appearance(a) => {
+                controls::form_section(ui, "Appearance", None);
                 ui.label(crate::localization::text("Color"));
                 let [r, g, b, alpha] = a.color_rgba;
                 let mut rgb = [r, g, b];
                 rgb_fields(ui, &mut rgb);
                 a.color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
-                ui.horizontal(|ui| {
-                    ui.label(crate::localization::text("Alpha"));
-                    ui.add(egui::DragValue::new(&mut a.color_rgba[3]));
-                });
-                number(ui, "Roughness", &mut a.roughness, "");
-                number(ui, "Metallic", &mut a.metallic, "");
+                NumericField::new(crate::localization::text("Alpha"), "")
+                    .id(ui.make_persistent_id("appearance-alpha"))
+                    .value(ui, &mut a.color_rgba[3], 0..=u8::MAX);
+                number(
+                    ui,
+                    "Roughness",
+                    &mut a.roughness,
+                    "",
+                    ratio,
+                    &mut d.malformed_numbers,
+                );
+                number(
+                    ui,
+                    "Metallic",
+                    &mut a.metallic,
+                    "",
+                    ratio,
+                    &mut d.malformed_numbers,
+                );
             }
             LibraryDefinition::Hatch(h) => {
+                controls::form_section(ui, "Pattern", None);
                 sample::hatch_picker(ui, h);
                 ui.label(crate::localization::text("Hatch color"));
                 let mut rgb = h.color_rgb.unwrap_or([0; 3]);
@@ -1056,25 +1121,64 @@ fn edit_draft(
                 {
                     h.color_rgb = None;
                 }
-                number(ui, "Angle", &mut h.angle_deg, "°");
-                number(ui, "Spacing (paper)", &mut h.spacing_mm, " mm");
-                number(ui, "Line width (paper)", &mut h.line_width_mm, " mm");
+                number(
+                    ui,
+                    "Angle",
+                    &mut h.angle_deg,
+                    "deg",
+                    |_| None,
+                    &mut d.malformed_numbers,
+                );
+                number(
+                    ui,
+                    "Spacing (paper)",
+                    &mut h.spacing_mm,
+                    "mm",
+                    positive,
+                    &mut d.malformed_numbers,
+                );
+                let spacing = h.spacing_mm;
+                number(
+                    ui,
+                    "Line width (paper)",
+                    &mut h.line_width_mm,
+                    "mm",
+                    |value| {
+                        positive(value).or((value > spacing)
+                            .then_some("Enter a line width no greater than the spacing"))
+                    },
+                    &mut d.malformed_numbers,
+                );
             }
             LibraryDefinition::Stock(stock) => {
+                controls::form_section(
+                    ui,
+                    "Material",
+                    Some(if model_stock.is_some() {
+                        "Edit this color on the material in Project → Materials."
+                    } else {
+                        "Stock shows the color of its manufacturing material."
+                    }),
+                );
                 let pending = d.companion.as_mut().filter(|m| m.id == stock.material);
                 let has_existing = s
                     .document()
                     .entities()
                     .any(|e| matches!(e.data, EntityData::Material { .. }));
                 if let Some(material) = pending {
-                    ui.label(crate::localization::text("Manufacturing material (new)"));
-                    ui.text_edit_singleline(&mut material.name).on_hover_text(
-                        crate::localization::text(
-                            "Created together with this stock in one undoable edit",
-                        ),
-                    );
-                    ui.small(
-                        crate::localization::text("No manufacturing material exists yet. Applying creates this material and the stock together."),
+                    definition_text(
+                        ui,
+                        "Manufacturing material (new)",
+                        &mut material.name,
+                        false,
+                    )
+                    .on_hover_text(crate::localization::text(
+                        "Created together with this stock in one undoable edit",
+                    ));
+                    definition_name_error(ui, &material.name);
+                    controls::form_instruction(
+                        ui,
+                        "Apply creates this material and the stock together.",
                     );
                     if let EntityData::Material { color_rgba, .. } = &mut material.data {
                         ui.label(crate::localization::text("Material color"));
@@ -1082,9 +1186,6 @@ fn edit_draft(
                         let mut rgb = [r, g, b];
                         ui.push_id("companion-color", |ui| rgb_fields(ui, &mut rgb));
                         *color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
-                        ui.small(crate::localization::text(
-                            "Stock has no color of its own; it shows its material's color.",
-                        ));
                     }
                 }
                 if has_existing || d.companion.is_none() {
@@ -1112,34 +1213,37 @@ fn edit_draft(
                         can_open_material,
                     );
                 }
+                controls::form_section(ui, "Stock dimensions", model_stock.is_none().then_some(
+                    "Tools that use this stock read its live thickness or section. Applying checks any affected geometry.",
+                ));
                 if model_stock.is_none() {
                     let mut kind = stock_index(&stock.specification);
                     let old = kind;
-                    egui::ComboBox::from_id_salt("stock-kind")
-                        .selected_text(
-                            ["Panel", "Metal sheet", "Profile", "Printed material"][kind],
-                        )
+                    let kinds = ["Panel", "Metal sheet", "Profile", "Printed material"];
+                    let label = ui.label(crate::localization::text("Stock type"));
+                    controls::inspector_combo(ui, "stock-kind")
+                        .selected_text(crate::localization::text(kinds[kind]))
                         .show_ui(ui, |ui| {
-                            for (i, n) in ["Panel", "Metal sheet", "Profile", "Printed material"]
-                                .into_iter()
-                                .enumerate()
-                            {
-                                ui.selectable_value(&mut kind, i, n);
+                            for (i, n) in kinds.into_iter().enumerate() {
+                                ui.selectable_value(&mut kind, i, crate::localization::text(n));
                             }
-                        });
+                        })
+                        .response
+                        .labelled_by(label.id);
                     if old != kind {
                         stock.specification = stock_default(kind);
+                        d.malformed_numbers.clear();
                     }
                 }
-                stock_controls(
-                    ui,
-                    &mut stock.specification,
-                    model_stock == Some(ToolStock::Batten),
-                    section_request,
-                );
-                if model_stock.is_none() {
-                    ui.small(crate::localization::text("Tools that use this stock read its live thickness or section. Applying checks any affected geometry."));
-                }
+                ui.push_id(stock_index(&stock.specification), |ui| {
+                    stock_controls(
+                        ui,
+                        &mut stock.specification,
+                        model_stock == Some(ToolStock::Batten),
+                        section_request,
+                        &mut d.malformed_numbers,
+                    )
+                });
             }
             _ => {}
         }
@@ -1218,10 +1322,6 @@ fn material_color_route(
         if response.clicked() {
             open = Some(material.id);
         }
-    } else {
-        ui.small(crate::localization::text(
-            "Edit this color on the material in Project → Materials.",
-        ));
     }
     open
 }
@@ -1278,15 +1378,13 @@ pub(super) fn choice(
         .and_then(|id| s.document().get(id).map(|e| e.name.clone()))
         .unwrap_or_else(|| {
             if value.is_some() {
-                "Missing definition".into()
+                crate::localization::text("Missing definition").into()
             } else {
-                "Inherit / none".into()
+                crate::localization::text("Inherit / none").into()
             }
         });
-    ui.label(label);
-    egui::ComboBox::from_id_salt(label)
-        .width(ui.available_width().min(220.))
-        .truncate()
+    let caption = ui.label(crate::localization::text(label));
+    controls::inspector_combo(ui, label)
         .selected_text(name)
         .show_ui(ui, |ui| {
             ui.selectable_value(value, None, crate::localization::text("Inherit / none"));
@@ -1303,6 +1401,7 @@ pub(super) fn choice(
             }
         })
         .response
+        .labelled_by(caption.id)
         .on_hover_text(crate::localization::text(
             "Choose a reusable definition by its stable identity",
         ));
@@ -1315,7 +1414,7 @@ fn rgb_fields(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
         .ctx()
         .data(|data| data.get_temp::<bool>(id))
         .unwrap_or(false);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.color_edit_button_srgb(rgb);
         ui.selectable_value(&mut hex, false, crate::localization::text("RGB"));
         ui.selectable_value(&mut hex, true, crate::localization::text("Hex"));
@@ -1328,12 +1427,11 @@ fn rgb_fields(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
             .ctx()
             .data(|data| data.get_temp::<String>(field))
             .unwrap_or_else(|| format!("#{r:02X}{g:02X}{b:02X}"));
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut value)
-                .id(field)
-                .hint_text(crate::localization::text("#RRGGBB"))
-                .desired_width(100.),
-        );
+        let response = NumericField::new(crate::localization::text("Hex color"), "")
+            .id(field)
+            .hint("#RRGGBB")
+            .show(ui, &mut value)
+            .input;
         let focused = response.has_focus();
         let digits = value.trim();
         let digits = digits.strip_prefix('#').unwrap_or(digits);
@@ -1354,7 +1452,7 @@ fn rgb_fields(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
             }
         });
     } else {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (label, channel) in ["R", "G", "B"].into_iter().zip(rgb.iter_mut()) {
                 ui.add(egui::DragValue::new(channel).prefix(format!("{label} ")));
             }
@@ -1363,13 +1461,34 @@ fn rgb_fields(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
     *rgb != before
 }
 
-fn number(ui: &mut egui::Ui, label: &str, value: &mut f64, suffix: &str) {
-    ui.horizontal_wrapped(|ui| {
-        let label_response = ui.label(label);
-        ui.add(egui::DragValue::new(value).speed(0.1).suffix(suffix))
-            .labelled_by(label_response.id)
-            .on_hover_text(label);
-    });
+fn number(
+    ui: &mut egui::Ui,
+    label: &'static str,
+    value: &mut f64,
+    unit: &str,
+    validate: impl FnOnce(f64) -> Option<&'static str>,
+    malformed: &mut BTreeMap<&'static str, String>,
+) {
+    let mut text = malformed.remove(label);
+    NumericField::new(crate::localization::text(label), unit)
+        .id(ui.make_persistent_id(label))
+        .error(validate(*value))
+        .draft_value(ui, value, &mut text);
+    if let Some(text) = text {
+        malformed.insert(label, text);
+    }
+}
+
+fn positive(value: f64) -> Option<&'static str> {
+    (value <= 0.).then_some("Enter a value greater than zero")
+}
+
+fn nonnegative(value: f64) -> Option<&'static str> {
+    (value < 0.).then_some("Enter zero or a positive value")
+}
+
+fn ratio(value: f64) -> Option<&'static str> {
+    (!(0. ..=1.).contains(&value)).then_some("Enter a value from 0 to 1")
 }
 fn stock_index(s: &StockKind) -> usize {
     match s {
@@ -1419,6 +1538,7 @@ fn stock_controls(
     s: &mut StockKind,
     solid_rectangular: bool,
     section_request: &mut Option<SectionRequest>,
+    malformed: &mut BTreeMap<&'static str, String>,
 ) {
     match s {
         StockKind::Panel {
@@ -1432,30 +1552,23 @@ fn stock_controls(
                 ("Length", length_mm),
                 ("Width", width_mm),
             ] {
-                number(ui, label, value, " mm");
-                if !value.is_finite() || *value <= 0. {
-                    ui.colored_label(
-                        Color32::LIGHT_RED,
-                        crate::localization::localized_format!(
-                            "{label} must be above zero.",
-                            "{label} muss größer als null sein."
-                        ),
-                    );
-                }
+                number(ui, label, value, "mm", positive, malformed);
             }
-            ui.label(crate::localization::text("Grain direction"));
+            let caption = ui.label(crate::localization::text("Grain direction"));
             let label = |grain| match grain {
                 Grain::None => "No grain direction",
                 Grain::AlongLength => "Along length",
                 Grain::AcrossLength => "Across length",
             };
-            egui::ComboBox::from_id_salt("grain")
-                .selected_text(label(*grain))
+            controls::inspector_combo(ui, "grain")
+                .selected_text(crate::localization::text(label(*grain)))
                 .show_ui(ui, |ui| {
                     for g in [Grain::None, Grain::AlongLength, Grain::AcrossLength] {
-                        ui.selectable_value(grain, g, label(g));
+                        ui.selectable_value(grain, g, crate::localization::text(label(g)));
                     }
-                });
+                })
+                .response
+                .labelled_by(caption.id);
         }
         StockKind::Sheet {
             thickness_mm,
@@ -1464,23 +1577,49 @@ fn stock_controls(
             inside_bend_radius_mm,
             k_factor,
         } => {
-            number(ui, "Thickness", thickness_mm, " mm");
-            number(ui, "Length", length_mm, " mm");
-            number(ui, "Width", width_mm, " mm");
-            number(ui, "Inside bend radius", inside_bend_radius_mm, " mm");
-            number(ui, "K factor", k_factor, "");
+            for (label, value) in [
+                ("Thickness", thickness_mm),
+                ("Length", length_mm),
+                ("Width", width_mm),
+            ] {
+                number(ui, label, value, "mm", positive, malformed);
+            }
+            number(
+                ui,
+                "Inside bend radius",
+                inside_bend_radius_mm,
+                "mm",
+                nonnegative,
+                malformed,
+            );
+            number(ui, "K factor", k_factor, "", ratio, malformed);
         }
-        StockKind::Profile { .. } => profile_controls(ui, s, solid_rectangular, section_request),
+        StockKind::Profile { .. } => {
+            profile_controls(ui, s, solid_rectangular, section_request, malformed)
+        }
         StockKind::Print {
             process,
             nozzle_mm,
             layer_height_mm,
         } => {
-            ui.text_edit_singleline(process);
-            if let Some(v) = nozzle_mm {
-                number(ui, "Nozzle", v, " mm");
+            definition_text(ui, "Process", process, false);
+            if process.trim().is_empty() || process.len() > 256 {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    crate::localization::text("Enter a process name with 1–256 bytes"),
+                );
             }
-            number(ui, "Layer height", layer_height_mm, " mm");
+            if let Some(v) = nozzle_mm {
+                number(ui, "Nozzle", v, "mm", positive, malformed);
+            }
+            number(
+                ui,
+                "Layer height",
+                layer_height_mm,
+                "mm",
+                positive,
+                malformed,
+            );
         }
     }
 }
@@ -1494,6 +1633,7 @@ fn profile_controls(
     spec: &mut StockKind,
     solid_rectangular: bool,
     section_request: &mut Option<SectionRequest>,
+    malformed: &mut BTreeMap<&'static str, String>,
 ) {
     use super::profile_picker as picker;
     let mut link = picker::link_state(ui);
@@ -1527,6 +1667,7 @@ fn profile_controls(
             *section = None;
         }
         if previous_shape != *shape {
+            malformed.retain(|key, _| !key.starts_with("stock."));
             if *shape == ProfileShape::ItemLine8_40x40 {
                 *width_mm = 40.;
                 *height_mm = 40.;
@@ -1560,11 +1701,12 @@ fn profile_controls(
                 .changed()
             {
                 *wall_mm = if hollow { Some(2.) } else { None };
+                malformed.remove(picker::WALL);
             }
         }
     }
-    if !solid_rectangular {
-        picker::size_picker(ui, spec);
+    if !solid_rectangular && picker::size_picker(ui, spec) {
+        malformed.retain(|key, _| !key.starts_with("stock."));
     }
     let current = spec.clone();
     let standard = picker::standard_row(&current);
@@ -1651,6 +1793,7 @@ fn profile_controls(
                         "Outside diameter",
                         width_mm,
                         "Outside diameter of the round section",
+                        malformed,
                     );
                     if previous_diameter != *width_mm {
                         *height_mm = *width_mm;
@@ -1663,6 +1806,7 @@ fn profile_controls(
                         "Width",
                         width_mm,
                         "Section width across the bottom",
+                        malformed,
                     );
                     picker::linked_number(
                         ui,
@@ -1671,6 +1815,7 @@ fn profile_controls(
                         "Height",
                         height_mm,
                         "Section height",
+                        malformed,
                     );
                 }
                 if let Some(v) = wall_mm {
@@ -1679,7 +1824,7 @@ fn profile_controls(
                         _ if shape.has_web() => ("Flange thickness", "Thickness of the flanges"),
                         _ => ("Wall", "Tube wall thickness"),
                     };
-                    picker::linked_number(ui, &mut link, picker::WALL, label, v, help);
+                    picker::linked_number(ui, &mut link, picker::WALL, label, v, help, malformed);
                 }
                 if let Some(v) = web_mm.as_mut().filter(|_| shape.has_web()) {
                     picker::linked_number(
@@ -1689,6 +1834,7 @@ fn profile_controls(
                         "Web thickness",
                         v,
                         "Thickness of the web between or below the flanges",
+                        malformed,
                     );
                 }
                 if let Some(row) = standard {
@@ -1700,6 +1846,7 @@ fn profile_controls(
                         "Root radius",
                         &mut root,
                         "Radius between web and flanges, from the standard table",
+                        malformed,
                     );
                     if let Some(mut toe) = row.toe_radius_mm {
                         picker::linked_number(
@@ -1709,6 +1856,7 @@ fn profile_controls(
                             "Toe radius",
                             &mut toe,
                             "Radius at the tapered flange tips, from the standard table",
+                            malformed,
                         );
                     }
                 }
@@ -1727,8 +1875,9 @@ fn profile_controls(
                     "Corner radius",
                     &mut radius,
                     "Outside corner radius; 0 for sharp corners. A tube's inside radius is this radius less the wall.",
+                    malformed,
                 ) {
-                    *corner_radius_mm = (radius > 0.).then_some(radius);
+                    *corner_radius_mm = (radius != 0.).then_some(radius);
                 }
                 let edited = StockKind::Profile {
                     designation: String::new(),
@@ -1760,16 +1909,42 @@ fn profile_controls(
             }
         }
     }
-    let designation_label = ui.label(crate::localization::text("Designation"));
-    ui.text_edit_singleline(designation)
-        .labelled_by(designation_label.id)
-        .on_hover_text(crate::localization::text(
+    definition_text(ui, "Designation", designation, false).on_hover_text(
+        crate::localization::text(
             "Your or your supplier's name for this stock, for example SHS 40×40×2",
-        ));
-    number(ui, "Stock length", length_mm, " mm");
+        ),
+    );
+    if designation.trim().is_empty() || designation.len() > 256 {
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            crate::localization::text("Enter a designation with 1–256 bytes"),
+        );
+    }
+    number(
+        ui,
+        "Stock length",
+        length_mm,
+        "mm",
+        |value| {
+            positive(value).or((*shape == ProfileShape::ItemLine8_40x40 && value > 6000.)
+                .then_some("Enter a stock length of at most 6000 mm"))
+        },
+        malformed,
+    );
     ui.small(crate::localization::text("The bar length you buy, for the cut list. Each member's length comes from its drawn path or placement."));
     let mut kerf = saw_kerf_mm.unwrap_or(multicad_core::materials::DEFAULT_SAW_KERF_MM);
-    number(ui, "Saw kerf", &mut kerf, " mm");
+    let authored_kerf = saw_kerf_mm.is_some();
+    number(
+        ui,
+        "Saw kerf",
+        &mut kerf,
+        "mm",
+        |value| {
+            nonnegative(value).or((authored_kerf && value >= *length_mm)
+                .then_some("Enter a saw kerf smaller than the stock length"))
+        },
+        malformed,
+    );
     if saw_kerf_mm.is_some() || kerf != multicad_core::materials::DEFAULT_SAW_KERF_MM {
         *saw_kerf_mm = Some(kerf);
     }

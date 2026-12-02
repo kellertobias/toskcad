@@ -78,7 +78,7 @@ impl ModelToolController {
         let mut valid = false;
         if let Some((kind, editor)) = &mut self.stock_editor {
             editor.show_model_stock(ui, session, *kind);
-            valid = editor.valid_panel_draft();
+            valid = editor.valid_draft();
         }
         let action = inspector_actions::row(
             ui,

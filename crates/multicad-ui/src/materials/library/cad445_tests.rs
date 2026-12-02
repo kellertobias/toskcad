@@ -26,7 +26,7 @@ fn beam(w: f64, h: f64, flange: f64, web: f64) -> StockKind {
 fn stock_form<'a>(spec: &'a mut StockKind) -> impl FnMut(&mut egui::Ui) + 'a {
     move |ui| {
         let mut request = None;
-        stock_controls(ui, spec, false, &mut request);
+        stock_controls(ui, spec, false, &mut request, &mut BTreeMap::new());
     }
 }
 /// Click the painted text `label` in the form, frame by frame.

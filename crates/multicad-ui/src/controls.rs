@@ -9,16 +9,20 @@ pub(crate) fn inspector_layout(ui: &mut egui::Ui) {
 }
 
 pub(crate) fn inspector_form(ui: &mut egui::Ui, title: &str) {
-    inspector_layout(ui);
-    let frame = ui.ctx().cumulative_frame_nr();
-    ui.data_mut(|data| data.insert_temp(egui::Id::new("inspector-form-frame"), frame));
-    ui.spacing_mut().item_spacing.y = 5.;
-    ui.spacing_mut().interact_size.y = 24.;
+    inspector_form_layout(ui);
     ui.label(
         egui::RichText::new(crate::localization::text(title))
             .size(18.)
             .strong(),
     );
+}
+
+pub(crate) fn inspector_form_layout(ui: &mut egui::Ui) {
+    inspector_layout(ui);
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.data_mut(|data| data.insert_temp(egui::Id::new("inspector-form-frame"), frame));
+    ui.spacing_mut().item_spacing.y = 5.;
+    ui.spacing_mut().interact_size.y = 24.;
 }
 
 pub(crate) fn form_section(ui: &mut egui::Ui, title: &str, help: Option<&str>) {

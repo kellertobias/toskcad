@@ -16,6 +16,235 @@ fn native_app() -> (Application, egui::Context, egui::Vec2) {
     }
     (app, ctx, size)
 }
+
+#[test]
+fn stock_drafts_keep_grouped_fields_help_and_fixed_actions_at_both_sizes() {
+    const MATERIAL_HELP: &str = "Stock shows the color of its manufacturing material.";
+    const CREATES_MATERIAL: &str = "Apply creates this material and the stock together.";
+    let node = |out: &egui::FullOutput, label: &str| {
+        let update = out.platform_output.accesskit_update.as_ref().unwrap();
+        let caption = update
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                if label.ends_with(" help") {
+                    n.role() == egui::accesskit::Role::Button && n.label() == Some(label)
+                } else {
+                    n.role() == egui::accesskit::Role::Label && n.value() == Some(label)
+                }
+            })
+            .unwrap_or_else(|| panic!("accessibility label {label}"));
+        let (id, field) = if label.ends_with(" help") {
+            caption
+        } else {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.labelled_by().contains(&caption.0))
+                .unwrap_or_else(|| panic!("input labelled {label}"))
+        };
+        let b = field.bounds().unwrap();
+        (
+            *id,
+            egui::Rect::from_min_max(
+                egui::pos2(b.x0 as f32, b.y0 as f32),
+                egui::pos2(b.x1 as f32, b.y1 as f32),
+            ),
+            field.is_disabled(),
+        )
+    };
+    let contains = |out: &egui::FullOutput, message: &str| {
+        out.shapes.iter().any(|clip| matches!(&clip.shape, egui::Shape::Text(text) if text.galley.text() == message && clip.clip_rect.expand(1.).contains_rect(text.visual_bounding_rect())))
+    };
+    let key_events = |key, modifiers| {
+        [true, false]
+            .map(|pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            })
+            .to_vec()
+    };
+    for size in [egui::vec2(1360., 860.), egui::vec2(1024., 600.)] {
+        let mut app =
+            Application::with_document(Box::new(Storage), Document::new("Stock form").unwrap())
+                .unwrap();
+        app.set_model_backends(Arc::new(|| {
+            Box::new(crate::modeling::native_fixture::NativeBackend::new())
+        }));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::configure(&ctx);
+        let paint = |app: &mut Application| frame(&ctx, app, size, vec![]);
+        let scroll = |app: &mut Application, amount| {
+            frame(
+                &ctx,
+                app,
+                size,
+                vec![
+                    egui::Event::PointerMoved(egui::pos2(size.x * 0.6, 380.)),
+                    egui::Event::MouseWheel {
+                        phase: egui::TouchPhase::Move,
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0., amount),
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            )
+            .drop_without_applying_deltas();
+            for _ in 0..18 {
+                paint(app).drop_without_applying_deltas();
+            }
+        };
+        let replace = |app: &mut Application, label, value: &str| {
+            let out = paint(app);
+            let (_, rect, _) = node(&out, label);
+            out.drop_without_applying_deltas();
+            click_center(&ctx, app, size, rect.center());
+            assert!(ctx.text_edit_focused(), "{label} focused at {size:?}");
+            frame(
+                &ctx,
+                app,
+                size,
+                key_events(egui::Key::A, egui::Modifiers::COMMAND),
+            )
+            .drop_without_applying_deltas();
+            frame(&ctx, app, size, vec![egui::Event::Text(value.into())])
+                .drop_without_applying_deltas();
+        };
+
+        click(&ctx, &mut app, size, "Materials");
+        click(&ctx, &mut app, size, "New panel stock");
+        let out = paint(&mut app);
+        let (_, definition_name, _) = node(&out, "Name");
+        let (_, description, _) = node(&out, "Description");
+        let (help_id, _, _) = node(&out, "Material help");
+        assert!(contains(&out, "Definition"));
+        assert!(contains(&out, CREATES_MATERIAL));
+        assert!(!contains(&out, MATERIAL_HELP));
+        assert_eq!(definition_name.x_range(), description.x_range());
+        let (apply, enabled) = button(&out, "Apply");
+        assert!(enabled);
+        let discard = button(&out, "Discard").0;
+        out.drop_without_applying_deltas();
+
+        click_center(&ctx, &mut app, size, description.center());
+        let out = frame(
+            &ctx,
+            &mut app,
+            size,
+            key_events(egui::Key::Tab, egui::Modifiers::NONE),
+        );
+        assert_eq!(
+            out.platform_output.accesskit_update.as_ref().unwrap().focus,
+            help_id
+        );
+        out.drop_without_applying_deltas();
+        paint(&mut app).drop_without_applying_deltas();
+        let out = paint(&mut app);
+        assert!(contains(&out, MATERIAL_HELP));
+        out.drop_without_applying_deltas();
+        frame(
+            &ctx,
+            &mut app,
+            size,
+            key_events(egui::Key::Escape, egui::Modifiers::NONE),
+        )
+        .drop_without_applying_deltas();
+        assert_eq!(app.tab, MATERIALS_TAB);
+
+        scroll(&mut app, -520.);
+        let out = paint(&mut app);
+        assert!(contains(&out, "Stock dimensions"));
+        let update = out.platform_output.accesskit_update.as_ref().unwrap();
+        let (stock_type_id, _) = update
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.role() == egui::accesskit::Role::Label && n.value() == Some("Stock type")
+            })
+            .expect("Stock type caption");
+        let combo = update
+            .nodes
+            .iter()
+            .find_map(|(_, n)| {
+                (n.role() == egui::accesskit::Role::ComboBox && n.value() == Some("Panel"))
+                    .then_some(n)
+            })
+            .expect("stock type chooser");
+        assert!(combo.labelled_by().contains(stock_type_id));
+        let bounds = combo.bounds().unwrap();
+        let stock_type = egui::Rangef::new(bounds.x0 as f32, bounds.x1 as f32);
+        for label in ["Thickness", "Length", "Width"] {
+            let (_, field, _) = node(&out, label);
+            assert_eq!(stock_type, field.x_range(), "{label} at {size:?}");
+            assert!(out.shapes.iter().any(|clip| matches!(&clip.shape, egui::Shape::Text(text) if text.galley.text() == "mm" && field.contains_rect(text.visual_bounding_rect()) && clip.clip_rect.expand(1.).contains_rect(text.visual_bounding_rect()))), "visible {label} unit at {size:?}");
+        }
+        assert_eq!(button(&out, "Apply").0, apply);
+        assert_eq!(button(&out, "Discard").0, discard);
+        out.drop_without_applying_deltas();
+
+        replace(&mut app, "Thickness", "abc");
+        let out = paint(&mut app);
+        let (_, width, _) = node(&out, "Width");
+        assert!(contains(&out, "Enter a number"));
+        assert!(contains(&out, "Enter valid values to see the sample."));
+        assert_eq!(button(&out, "Apply"), (apply, false));
+        out.drop_without_applying_deltas();
+        click_center(&ctx, &mut app, size, width.center());
+        let out = paint(&mut app);
+        assert!(contains(&out, "abc"));
+        out.drop_without_applying_deltas();
+        click_center(&ctx, &mut app, size, apply.center());
+        assert_eq!(app.current().session.revision(), 0);
+
+        replace(&mut app, "Thickness", "25");
+        let out = paint(&mut app);
+        assert!(contains(&out, "2440 × 1220 × 25 mm"));
+        assert_eq!(button(&out, "Apply"), (apply, true));
+        out.drop_without_applying_deltas();
+        click(&ctx, &mut app, size, "Apply");
+        let doc = app.current().session.document();
+        let panel = doc
+            .entities()
+            .find_map(|e| match read(e).ok().flatten() {
+                Some(LibraryDefinition::Stock(s)) => Some(s),
+                _ => None,
+            })
+            .unwrap();
+        assert!(matches!(
+            panel.specification,
+            StockKind::Panel {
+                thickness_mm: 25.,
+                ..
+            }
+        ));
+        assert!(matches!(
+            doc.get(panel.material).unwrap().data,
+            EntityData::Material { .. }
+        ));
+        assert_eq!(app.current().session.revision(), 1);
+
+        click(&ctx, &mut app, size, "New metal sheet stock");
+        let out = paint(&mut app);
+        assert!(!contains(&out, CREATES_MATERIAL));
+        assert!(contains(&out, "Wood"));
+        assert!(contains(&out, "2000 × 1000 × 1 mm"));
+        out.drop_without_applying_deltas();
+        scroll(&mut app, -520.);
+        replace(&mut app, "K factor", "1.25");
+        let out = paint(&mut app);
+        assert!(contains(&out, "Enter a value from 0 to 1"));
+        assert_eq!(button(&out, "Apply"), (apply, false));
+        assert_eq!(button(&out, "Discard"), (discard, true));
+        out.drop_without_applying_deltas();
+        click(&ctx, &mut app, size, "Discard");
+        assert_eq!(app.current().session.revision(), 1);
+        assert!(!app.current().sketch.material_library().dirty());
+    }
+}
 #[test]
 fn project_buttons_create_shared_definitions_with_one_apply_each() {
     let (mut app, ctx, size) = native_app();

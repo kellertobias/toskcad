@@ -2915,8 +2915,8 @@ impl Application {
                             .focus_model_outline_inline(action == ShortcutAction::NextWorkspace);
                         continue;
                     }
-                    if self.mode == Mode::Model
-                        && self.current().sketch.model_active()
+                    if ((self.mode == Mode::Model && self.current().sketch.model_active())
+                        || (self.mode == Mode::Parameters && self.tab == project::MATERIALS_TAB))
                         && crate::controls::inspector_form_visible(ctx)
                     {
                         continue;
