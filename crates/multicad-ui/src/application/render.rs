@@ -3,6 +3,8 @@
 use super::*;
 use crate::{
     camera::Camera,
+    controls,
+    localization::{feedback, text},
     navigation::DisplayStyle,
     render_view,
     viewport::{self, Scene, SceneStamp},
@@ -11,6 +13,8 @@ use multicad_core::model::{Projection, RenderCamera, RenderScene};
 use std::sync::Arc;
 
 const CAPTURE_HELP: &str = "Capture stores this preview's camera position, target, projection and display style in the project. Show saved view restores them.";
+const CAMERA_HELP: &str = "Drag to orbit · middle-drag to pan · scroll to zoom";
+const FRAME_HELP: &str = "Frame the model, then choose Capture render view";
 const BLENDER_AVAILABILITY: &str = "An external automation client connected over MCP can write the saved scene to its permitted export folder. The handoff contains a GLB with the model, camera and lights, plus a .render.json manifest. In Blender choose File, Import, then glTF 2.0 to open the GLB.";
 
 pub(super) struct Preview {
@@ -28,7 +32,15 @@ pub(super) struct Preview {
 enum Action {
     Capture,
     Restore,
+    GoToModel,
     Close,
+}
+
+enum SourceStatus<'a> {
+    Ready,
+    Empty,
+    Loading,
+    Failed(&'a str),
 }
 
 fn saved_scene(project: &Project) -> Result<Option<(EntityId, String, RenderScene)>, String> {
@@ -49,6 +61,70 @@ fn current_source(project: &Project) -> Option<&Arc<Scene>> {
         && scene.is_full_model()
         && scene.world_bounds().is_some())
     .then_some(scene)
+}
+
+fn source_status(project: &Project, renderable: bool) -> SourceStatus<'_> {
+    if renderable {
+        return SourceStatus::Ready;
+    }
+    if let Some(error) = project.scene.error() {
+        return SourceStatus::Failed(error);
+    }
+    if !project.scene.has_backend() {
+        return SourceStatus::Failed("The native Model preview is unavailable.");
+    }
+    if project.scene.pending() && !project.scene.refining() {
+        return SourceStatus::Loading;
+    }
+    if project
+        .scene
+        .is_current(project.session.document().id(), project.session.revision())
+        && project
+            .scene
+            .visible()
+            .is_some_and(|scene| scene.is_full_model())
+    {
+        SourceStatus::Empty
+    } else {
+        SourceStatus::Loading
+    }
+}
+
+fn preview_feedback(ui: &mut egui::Ui, region: egui::Rect, retained: bool, error: Option<&str>) {
+    let mut center = region.center();
+    if retained {
+        center.y = region.top() + 62.;
+    }
+    let bounds = egui::Rect::from_center_size(
+        center,
+        egui::vec2((region.width() - 24.).clamp(0., 370.), 104.),
+    );
+    let mut content = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("preview-feedback")
+            .max_rect(bounds),
+    );
+    content.set_clip_rect(region.intersect(ui.clip_rect()));
+    egui::Frame::new()
+        .fill(crate::theme::PANEL)
+        .stroke(egui::Stroke::new(1., crate::theme::BORDER))
+        .inner_margin(12.)
+        .corner_radius(6)
+        .show(&mut content, |ui| {
+            ui.set_width(bounds.width() - 26.);
+            ui.vertical_centered(|ui| match error {
+                Some(error) => {
+                    ui.heading(text("Render preview unavailable"));
+                    egui::ScrollArea::vertical().max_height(66.).show(ui, |ui| {
+                        ui.colored_label(Color32::LIGHT_RED, feedback(error));
+                    });
+                }
+                None => {
+                    ui.spinner();
+                    ui.label(text("Preparing the current Model preview…"));
+                }
+            });
+        });
 }
 
 fn projection_text(projection: Projection) -> String {
@@ -131,16 +207,19 @@ impl Preview {
     fn viewport(
         &mut self,
         ui: &mut egui::Ui,
+        response: &egui::Response,
+        painter: &egui::Painter,
         current: Option<&Arc<Scene>>,
         retained: Option<&Arc<Scene>>,
-        height: f32,
     ) -> Result<(), String> {
-        let (response, painter) = ui.allocate_painter(
-            egui::vec2(ui.available_width(), height),
-            egui::Sense::drag(),
-        );
         let rect = response.rect;
         painter.rect_filled(rect, 4., crate::theme::SURFACE);
+        painter.rect_stroke(
+            rect,
+            4.,
+            egui::Stroke::new(1., crate::theme::BORDER),
+            egui::StrokeKind::Inside,
+        );
         if let Some(scene) = current {
             if let Some(camera) = &self.restore {
                 self.camera = render_view::restore(camera, rect.height())?;
@@ -161,14 +240,14 @@ impl Preview {
             if response.dragged_by(egui::PointerButton::Primary) {
                 self.camera.orbit(ui.input(|input| input.pointer.delta()));
             }
-            crate::camera_gestures::navigate_with_plane(ui, &response, &mut self.camera, false);
+            crate::camera_gestures::navigate_with_plane(ui, response, &mut self.camera, false);
             self.rect = Some(rect);
             self.frame = Some(scene.stamp());
         } else {
             self.frame = None;
         }
         if let Some(scene) = current.or(retained) {
-            viewport::paint_scene(&painter, rect, scene.clone(), self.camera, None, self.style);
+            viewport::paint_scene(painter, rect, scene.clone(), self.camera, None, self.style);
         }
         Ok(())
     }
@@ -215,7 +294,7 @@ impl Application {
             "appearance" => {
                 let Some(preview) = self.render_preview.as_ref() else {
                     self.start_render_preview()?;
-                    self.message = "Frame the model, then choose Capture render view".into();
+                    self.message = FRAME_HELP.into();
                     return Ok(());
                 };
                 if !self.render_command_enabled(id) {
@@ -289,7 +368,7 @@ impl Application {
                         self.render_command_enabled("appearance"),
                         egui::Button::new(crate::localization::text("Open render preview")).small(),
                     )
-                    .on_hover_text(CAPTURE_HELP)
+                    .on_hover_text(text(CAPTURE_HELP))
                     .clicked()
                 {
                     action = Some("preview");
@@ -325,8 +404,8 @@ impl Application {
                 ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
             }
         }
-        ui.collapsing("Blender handoff", |ui| {
-            ui.label(BLENDER_AVAILABILITY);
+        ui.collapsing(text("Blender handoff"), |ui| {
+            ui.label(text(BLENDER_AVAILABILITY));
         });
         if let Some(action) = action {
             let result = if action == "preview" {
@@ -352,29 +431,20 @@ impl Application {
             return;
         }
         let current = current_source(project).cloned();
+        let status = source_status(project, current.is_some());
         let retained = project
             .scene
             .visible()
             .filter(|scene| {
                 scene.stamp().document == project.session.document().id()
+                    && scene.is_full_model()
                     && scene.world_bounds().is_some()
             })
             .cloned();
-        let source_status = if current.is_some() {
-            None
-        } else if let Some(error) = project.scene.error() {
-            Some((error.to_owned(), true))
-        } else if project.scene.pending() {
-            Some(("Preparing the current Model preview…".into(), false))
-        } else if project.scene.has_backend() {
-            Some(("Add a Part in Model to frame a render view.".into(), false))
-        } else {
-            Some(("The native Model preview is unavailable.".into(), false))
-        };
         let saved = saved_scene(project).ok().flatten();
         let screen = ctx.content_rect().size();
         let size = (screen.x - 60.).clamp(250., 880.);
-        let height = (screen.y - 250.).clamp(160., 540.);
+        let height = (screen.y - 246.).clamp(160., 540.);
         let mut action = None;
         let id = egui::Id::new("project-render-preview");
         let modal = egui::Modal::new(id)
@@ -382,112 +452,163 @@ impl Application {
             .backdrop_color(Color32::from_black_alpha(88))
             .show(ctx, |ui| {
                 ui.set_width(size);
-                crate::controls::inspector_layout(ui);
-                ui.heading(crate::localization::text("Render preview"));
-                ui.small(crate::localization::text(
-                    "Drag to orbit · middle-drag to pan · scroll to zoom",
-                ));
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_enabled_ui(current.is_some(), |ui| {
-                        if ui.button(crate::localization::text("Fit model")).clicked() {
+                controls::inspector_layout(ui);
+                ui.heading(text("Render preview"));
+                let ready = matches!(status, SourceStatus::Ready);
+                let sense = if ready {
+                    egui::Sense::drag()
+                } else {
+                    egui::Sense::hover()
+                };
+                let (response, painter) =
+                    ui.allocate_painter(egui::vec2(ui.available_width(), height), sense);
+                let region = response.rect;
+                let painted =
+                    preview.viewport(ui, &response, &painter, current.as_ref(), retained.as_ref());
+                let has_retained = retained.is_some() && current.is_none();
+                let framed = match (painted, status) {
+                    (Err(error), _) => {
+                        preview.frame = None;
+                        preview_feedback(ui, region, has_retained, Some(&error));
+                        false
+                    }
+                    (Ok(()), SourceStatus::Ready) => true,
+                    (Ok(()), SourceStatus::Loading) => {
+                        preview_feedback(ui, region, has_retained, None);
+                        false
+                    }
+                    (Ok(()), SourceStatus::Failed(error)) => {
+                        preview_feedback(ui, region, has_retained, Some(error));
+                        false
+                    }
+                    (Ok(()), SourceStatus::Empty) => {
+                        let description = if project
+                            .session
+                            .document()
+                            .entities()
+                            .any(|entity| matches!(entity.data, EntityData::Part { .. }))
+                        {
+                            "Check that the Model contains a visible Part, then open Render again."
+                        } else {
+                            "Add a Part in Model to frame a render view."
+                        };
+                        if controls::workspace_empty(
+                            ui,
+                            region,
+                            "No renderable parts",
+                            description,
+                            Some(("Go to Model", true)),
+                        ) {
+                            action = Some(Action::GoToModel);
+                        }
+                        false
+                    }
+                };
+                if framed {
+                    let before_camera = (preview.camera, preview.style, preview.fit);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(text("Fit model")).clicked() {
                             preview.fit_model();
                         }
-                        if ui.button(crate::localization::text("Orbit left")).clicked() {
+                        if ui.button(text("Orbit left")).clicked() {
                             preview.camera.orbit(egui::vec2(30., 0.));
                         }
-                        if ui
-                            .button(crate::localization::text("Orbit right"))
-                            .clicked()
-                        {
+                        if ui.button(text("Orbit right")).clicked() {
                             preview.camera.orbit(egui::vec2(-30., 0.));
                         }
-                        ui.checkbox(
-                            &mut preview.camera.perspective,
-                            crate::localization::text("Perspective"),
-                        );
+                        ui.checkbox(&mut preview.camera.perspective, text("Perspective"));
                         egui::ComboBox::from_id_salt("render-display-style")
-                            .selected_text(preview.style.label())
+                            .selected_text(text(preview.style.label()))
                             .show_ui(ui, |ui| {
                                 for style in DisplayStyle::ALL {
-                                    ui.selectable_value(&mut preview.style, style, style.label());
+                                    ui.selectable_value(
+                                        &mut preview.style,
+                                        style,
+                                        text(style.label()),
+                                    );
                                 }
                             });
+                        let help = format!("{}\n\n{}", text(CAMERA_HELP), text(CAPTURE_HELP));
+                        controls::inspector_help(
+                            ui,
+                            "render-preview-camera",
+                            text("Render camera"),
+                            &help,
+                        );
                     });
-                });
-                if let Err(error) =
-                    preview.viewport(ui, current.as_ref(), retained.as_ref(), height)
-                {
-                    ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
-                }
-                if let Some((message, error)) = &source_status {
-                    ui.horizontal_wrapped(|ui| {
-                        if project.scene.pending() {
-                            ui.spinner();
-                        }
-                        if *error {
-                            ui.colored_label(
-                                Color32::LIGHT_RED,
-                                crate::localization::feedback(message),
-                            );
-                        } else {
-                            ui.small(crate::localization::text(message));
-                        }
-                    });
-                } else if let Some((_, _, saved)) = &saved {
-                    match matches_saved(&preview, saved) {
-                        Some(true) => {
-                            ui.small(crate::localization::text("Showing the saved render view."));
-                        }
-                        Some(false) => {
-                            ui.small(crate::localization::text(
-                                "This camera or display style differs from the saved view.",
-                            ));
-                        }
-                        None => {}
+                    if before_camera != (preview.camera, preview.style, preview.fit) {
+                        ui.ctx().request_repaint();
                     }
-                } else {
-                    ui.small(crate::localization::text("No render view saved yet."));
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(
+                                preview.ready(project) && !project.pending_edits(),
+                                egui::Button::new(text("Capture render view")),
+                            )
+                            .on_hover_text(text(CAPTURE_HELP))
+                            .clicked()
+                        {
+                            action = Some(Action::Capture);
+                        }
+                        let guidance =
+                            match &saved {
+                                Some((_, _, saved)) => {
+                                    if ui.button(text("Show saved view")).clicked() {
+                                        action = Some(Action::Restore);
+                                    }
+                                    matches_saved(&preview, saved).map(|matches| if matches {
+                                    "Showing the saved render view."
+                                } else {
+                                    "This camera or display style differs from the saved view."
+                                })
+                                }
+                                None => Some("Capture to save this camera and display style."),
+                            };
+                        if let Some(guidance) = guidance {
+                            ui.small(text(guidance));
+                        }
+                    });
                 }
-                ui.small(CAPTURE_HELP);
-                egui::CollapsingHeader::new(crate::localization::text("Blender handoff"))
+                egui::CollapsingHeader::new(text("Blender handoff"))
                     .open(preview.handoff.then_some(true))
                     .show(ui, |ui| {
-                        ui.label(BLENDER_AVAILABILITY);
+                        egui::ScrollArea::vertical().max_height(56.).show(ui, |ui| {
+                            ui.label(text(BLENDER_AVAILABILITY));
+                        });
                     });
                 preview.handoff = false;
                 ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add_enabled(
-                            preview.ready(project) && !project.pending_edits(),
-                            egui::Button::new(crate::localization::text("Capture render view")),
-                        )
-                        .clicked()
-                    {
-                        action = Some(Action::Capture);
-                    }
-                    if ui
-                        .add_enabled(
-                            saved.is_some(),
-                            egui::Button::new(crate::localization::text("Show saved view")),
-                        )
-                        .clicked()
-                    {
-                        action = Some(Action::Restore);
-                    }
-                    if ui.button(crate::localization::text("Close")).clicked() {
-                        action = Some(Action::Close);
-                    }
-                });
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 30.),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        if ui
+                            .add_sized([72., 28.], egui::Button::new(text("Close")))
+                            .clicked()
+                        {
+                            action = Some(Action::Close);
+                        }
+                    },
+                );
             });
         if modal.should_close() || matches!(action, Some(Action::Close)) {
             return;
         }
-        self.render_preview = Some(preview);
-        let result = match action {
-            Some(Action::Capture) => self.invoke_render_view("appearance", Channel::Ui),
-            Some(Action::Restore) => self.invoke_render_view("render-view", Channel::Ui),
-            Some(Action::Close) | None => return,
+        let result = if matches!(action, Some(Action::GoToModel)) {
+            let result = self.invoke(Command::Mode(Mode::Model), &[], Channel::Ui);
+            if result.is_err() {
+                self.render_preview = Some(preview);
+            } else if self.mode == Mode::Model && self.message == FRAME_HELP {
+                self.message.clear();
+            }
+            result
+        } else {
+            self.render_preview = Some(preview);
+            match action {
+                Some(Action::Capture) => self.invoke_render_view("appearance", Channel::Ui),
+                Some(Action::Restore) => self.invoke_render_view("render-view", Channel::Ui),
+                _ => return,
+            }
         };
         if let Err(error) = result {
             self.message = error;
@@ -501,6 +622,7 @@ impl Application {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ui_harness::Harness;
     use super::*;
     use crate::modeling::native_fixture::NativeBackend;
     use multicad_core::model::{
@@ -586,6 +708,184 @@ mod tests {
         }
     }
 
+    fn modal_fits(out: &egui::FullOutput, size: egui::Vec2) {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size).shrink(8.);
+        for label in ["Render preview", "Close"] {
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|shape| matches!(&shape.shape, egui::Shape::Text(node)
+                if node.galley.text() == label && screen.contains_rect(node.visual_bounding_rect())
+                    && shape.clip_rect.contains_rect(node.visual_bounding_rect()))),
+                "{label} is clipped at {size:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn empty_render_opens_model_from_inside_the_preview_without_a_source_change() {
+        for size in [egui::vec2(1360., 860.), egui::vec2(1024., 600.)] {
+            let source = Document::new("First render").unwrap();
+            let mut h = Harness::with_size(source.clone(), size);
+            h.app
+                .invoke(Command::Mode(Mode::Parameters), &[], Channel::Ui)
+                .unwrap();
+            let camera = h.app.current().sketch.camera;
+            h.click_label("Open render preview");
+            let mut out = h.render(vec![]);
+            out.textures_delta.clear();
+            modal_fits(&out, size);
+            let canvas = out
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.fill == crate::theme::SURFACE
+                            && rect.rect.width() >= 800.
+                            && rect.rect.height() >= 300. =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .expect("render canvas");
+            let update = out.platform_output.accesskit_update.as_ref().unwrap();
+            let (action, node) = update
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some("Go to Model"))
+                .expect("Model action");
+            let action = *action;
+            let bounds = node.bounds().unwrap();
+            assert!(!node.is_disabled());
+            assert!(canvas.contains_rect(egui::Rect::from_min_max(
+                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+            )));
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|shape| matches!(&shape.shape, egui::Shape::Text(node)
+                if node.galley.text() == "Add a Part in Model to frame a render view."
+                    && canvas.contains_rect(node.visual_bounding_rect())))
+            );
+            assert!(
+                !update
+                    .nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some("Capture render view"))
+            );
+            out.drop_without_applying_deltas();
+            for _ in 0..4 {
+                h.key(egui::Key::Tab);
+                let mut out = h.render(vec![]);
+                out.textures_delta.clear();
+                let focused = out.platform_output.accesskit_update.as_ref().unwrap().focus;
+                out.drop_without_applying_deltas();
+                if focused == action {
+                    h.key(egui::Key::Enter);
+                    break;
+                }
+            }
+            assert_eq!(
+                h.app.mode(),
+                Mode::Model,
+                "Tab and Enter leave Render at {size:?}"
+            );
+            assert!(h.app.render_preview.is_none());
+            assert_eq!(h.app.current().session.document(), &source);
+            assert_eq!(h.app.current().session.revision(), 0);
+            assert_eq!(h.app.current().sketch.camera, camera);
+            assert!(!h.app.current().session.can_undo());
+        }
+    }
+
+    #[test]
+    fn loading_and_native_failure_are_not_model_creation_states() {
+        use crate::viewport::{SceneBackend, SceneReply};
+        use std::sync::Mutex;
+
+        #[derive(Default)]
+        struct Delayed {
+            last: Option<SceneStamp>,
+            next: Option<SceneReply>,
+        }
+        struct Backend(Arc<Mutex<Delayed>>);
+        impl SceneBackend for Backend {
+            fn request(&mut self, _: &Document, stamp: SceneStamp) -> Result<(), String> {
+                self.0.lock().unwrap().last = Some(stamp);
+                Ok(())
+            }
+            fn poll(&mut self) -> Option<SceneReply> {
+                self.0.lock().unwrap().next.take()
+            }
+        }
+
+        let size = egui::vec2(1024., 600.);
+        let mut h = Harness::with_size(Document::new("Waiting for native model").unwrap(), size);
+        let state = Arc::new(Mutex::new(Delayed::default()));
+        h.app
+            .current_mut()
+            .scene
+            .set_backend(Box::new(Backend(state.clone())));
+        h.app
+            .invoke(Command::Extension("appearance"), &[], Channel::Ui)
+            .unwrap();
+        h.frame(vec![]);
+        let loading = h.texts();
+        assert!(
+            loading
+                .iter()
+                .any(|text| text == "Preparing the current Model preview…"),
+            "{loading:?}"
+        );
+        assert!(
+            !loading
+                .iter()
+                .any(|text| text == "Go to Model" || text == "Render preview unavailable")
+        );
+        let stamp = state.lock().unwrap().last.unwrap();
+        let error = "The scene worker could not evaluate the referenced model.";
+        state.lock().unwrap().next = Some(SceneReply {
+            stamp,
+            result: Err(error.into()),
+        });
+        let failed = h.texts();
+        assert!(
+            failed
+                .iter()
+                .any(|text| text == "Render preview unavailable")
+        );
+        assert!(failed.iter().any(|text| text == error));
+        assert!(!failed.iter().any(|text| text == "Go to Model" || text == "Preparing the current Model preview…"));
+        h.click_label("Close");
+        assert!(h.app.render_preview.is_none());
+        assert_eq!(h.app.mode(), Mode::Parameters);
+        assert_eq!(h.app.current().session.revision(), 0);
+    }
+
+    #[test]
+    fn escape_closes_render_opened_from_the_command_field() {
+        let mut h = Harness::new(Document::new("Render command").unwrap());
+        h.app.focus_command = true;
+        h.frame(vec![]);
+        assert!(h.ctx.text_edit_focused());
+        h.frame(vec![egui::Event::Text("appearance".into())]);
+        let press = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        h.frame(vec![press(egui::Key::Enter)]);
+        assert!(h.app.render_preview.is_some(), "{}", h.app.message);
+        h.frame(vec![press(egui::Key::Escape)]);
+        assert!(h.app.render_preview.is_none());
+        assert_eq!(h.app.mode(), Mode::Parameters);
+        assert_eq!(h.app.current().session.revision(), 0);
+    }
+
     #[test]
     fn general_render_preview_captures_and_restores_native_camera_at_both_window_sizes() {
         for size in [egui::vec2(1360., 860.), egui::vec2(1024., 600.)] {
@@ -620,6 +920,30 @@ mod tests {
             assert_eq!(app.current().session.revision(), revision);
             assert!(!app.render_command_enabled("appearance"));
             ready(&mut app, &ctx, size);
+            ctx.enable_accesskit();
+            let out = frame(&mut app, &ctx, size, vec![]);
+            assert!(
+                out.platform_output
+                    .accesskit_update
+                    .as_ref()
+                    .unwrap()
+                    .nodes
+                    .iter()
+                    .any(|(_, node)| {
+                        node.label() == Some("Render camera help")
+                            && node.description().is_some_and(|description| {
+                                description.contains(CAMERA_HELP)
+                                    && description.contains(CAPTURE_HELP)
+                            })
+                    })
+            );
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|shape| matches!(&shape.shape, egui::Shape::Text(node)
+                if node.galley.text() == "Capture to save this camera and display style."))
+            );
+            out.drop_without_applying_deltas();
             let preview = app.render_preview.as_mut().unwrap();
             preview.camera.perspective = true;
             preview.style = DisplayStyle::VisibleEdges;
@@ -657,6 +981,9 @@ mod tests {
             assert!(out.shapes.iter().any(|shape| {
                 matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().contains(".render.json"))
             }));
+            out.drop_without_applying_deltas();
+            let out = frame(&mut app, &ctx, size, vec![]);
+            modal_fits(&out, size);
             out.drop_without_applying_deltas();
             click(&mut app, &ctx, size, "Close");
             assert!(app.render_preview.is_none());

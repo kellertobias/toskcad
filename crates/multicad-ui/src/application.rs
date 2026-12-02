@@ -2746,7 +2746,8 @@ impl Application {
         // egui clears keyboard focus for Escape before this application pass.
         // Remember text ownership so that same key cannot also cancel a tool.
         if (shell_interaction
-            || (!self.current().sketch.symbol_library_active()
+            || (self.render_preview.is_none()
+                && !self.current().sketch.symbol_library_active()
                 && (ctx.text_edit_focused() || self.text_input_was_focused)))
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
@@ -3143,6 +3144,7 @@ impl Application {
                 || self.close_project_confirm.is_some()
                 || self.parameter_leave.is_some()
                 || self.import_open
+                || self.render_preview.is_some()
                 || self.file_action.is_some()
                 || self.replacement.is_some()
                 || (!self.welcome && self.current().sketch.symbol_library_active()),

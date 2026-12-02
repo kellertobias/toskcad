@@ -4450,6 +4450,17 @@ Create a drawing before exporting PDF.	Für den PDF-Export zuerst eine Zeichnung
 Add a sheet before exporting PDF.	Für den PDF-Export zuerst ein Blatt hinzufügen.
 The selected drawing sheet changed. Open PDF export again.	Das ausgewählte Zeichnungsblatt hat sich geändert. PDF-Export erneut öffnen.
 The selected drawing sheet was removed. Discard the retained page draft to continue.	Das ausgewählte Zeichnungsblatt wurde entfernt. Den beibehaltenen Blattentwurf verwerfen, um fortzufahren.
+No renderable parts	Keine darstellbaren Bauteile
+Check that the Model contains a visible Part, then open Render again.	Prüfen, ob im Modell ein Bauteil sichtbar ist, und dann die Rendervorschau erneut öffnen.
+Render preview unavailable	Rendervorschau nicht verfügbar
+Render camera	Renderkamera
+Wireframe	Drahtmodell
+Filled + all edges	Schattiert + alle Kanten
+Filled + visible edges	Schattiert + sichtbare Kanten
+Filled	Schattiert
+Capture to save this camera and display style.	Kamera und Darstellungsstil als Renderansicht speichern.
+Capture stores this preview's camera position, target, projection and display style in the project. Show saved view restores them.	„Renderansicht speichern“ übernimmt Kameraposition, Zielpunkt, Projektion und Darstellungsstil ins Projekt. „Gespeicherte Ansicht anzeigen“ stellt diese Einstellungen wieder her.
+An external automation client connected over MCP can write the saved scene to its permitted export folder. The handoff contains a GLB with the model, camera and lights, plus a .render.json manifest. In Blender choose File, Import, then glTF 2.0 to open the GLB.	Ein über MCP verbundener Automatisierungsclient kann die gespeicherte Szene in seinem freigegebenen Exportordner ablegen. Die Übergabe enthält eine GLB-Datei mit Modell, Kamera und Lichtquellen sowie ein .render.json-Manifest. Die GLB-Datei in Blender über Datei, Importieren und glTF 2.0 öffnen.
 No drawing pages	Keine Zeichnungsblätter
 This drawing has no pages	Diese Zeichnung hat keine Blätter
 Add a page, then add a model view.	Ein Blatt hinzufügen und danach eine Modellansicht einfügen.
