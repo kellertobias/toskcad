@@ -190,7 +190,7 @@ fn read_stl(bytes: &[u8]) -> Result<MeshGeometry, String> {
         (count.checked_mul(50)?.checked_add(84)? == bytes.len()).then_some(&bytes[84..])
     });
     if let Some(binary) = binary {
-        for record in binary.chunks_exact(50) {
+        for record in binary.as_chunks::<50>().0 {
             let points = record[12..48].as_chunks::<4>().0;
             facet(std::array::from_fn(|point| {
                 std::array::from_fn(|axis| f64::from(f32::from_le_bytes(points[point * 3 + axis])))
