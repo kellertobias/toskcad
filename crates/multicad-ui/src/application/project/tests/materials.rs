@@ -53,9 +53,14 @@ fn stock_drafts_keep_grouped_fields_help_and_fixed_actions_at_both_sizes() {
             field.is_disabled(),
         )
     };
-    let contains = |out: &egui::FullOutput, message: &str| {
-        out.shapes.iter().any(|clip| matches!(&clip.shape, egui::Shape::Text(text) if text.galley.text() == message && clip.clip_rect.expand(1.).contains_rect(text.visual_bounding_rect())))
+    let text_clip = |out: &egui::FullOutput, message: &str| {
+        out.shapes.iter().find_map(|clip| {
+            let rect = clip.clip_rect.expand(1.);
+            matches!(&clip.shape, egui::Shape::Text(text) if text.galley.text() == message && rect.contains_rect(text.visual_bounding_rect()))
+                .then_some(rect)
+        })
     };
+    let contains = |out: &egui::FullOutput, message: &str| text_clip(out, message).is_some();
     let key_events = |key, modifiers| {
         [true, false]
             .map(|pressed| egui::Event::Key {
@@ -97,6 +102,23 @@ fn stock_drafts_keep_grouped_fields_help_and_fixed_actions_at_both_sizes() {
             for _ in 0..18 {
                 paint(app).drop_without_applying_deltas();
             }
+        };
+        let scroll_to = |app: &mut Application, heading: Option<&str>, last_field, bottom_room| {
+            for _ in 0..24 {
+                let out = paint(app);
+                let visible = heading.is_none_or(|heading| contains(&out, heading))
+                    && text_clip(&out, last_field).is_some_and(|clip| {
+                        let (_, mut field, _) = node(&out, last_field);
+                        field.max.y += bottom_room;
+                        clip.contains_rect(field)
+                    });
+                out.drop_without_applying_deltas();
+                if visible {
+                    return;
+                }
+                scroll(app, -36.);
+            }
+            panic!("could not scroll to {last_field} with heading {heading:?} at {size:?}");
         };
         let replace = |app: &mut Application, label, value: &str| {
             let out = paint(app);
@@ -155,7 +177,8 @@ fn stock_drafts_keep_grouped_fields_help_and_fixed_actions_at_both_sizes() {
         .drop_without_applying_deltas();
         assert_eq!(app.tab, MATERIALS_TAB);
 
-        scroll(&mut app, -520.);
+        // A validation message under Thickness pushes the Width input down.
+        scroll_to(&mut app, Some("Stock dimensions"), "Width", 24.);
         let out = paint(&mut app);
         assert!(contains(&out, "Stock dimensions"));
         let update = out.platform_output.accesskit_update.as_ref().unwrap();
@@ -233,7 +256,7 @@ fn stock_drafts_keep_grouped_fields_help_and_fixed_actions_at_both_sizes() {
         assert!(contains(&out, "Wood"));
         assert!(contains(&out, "2000 × 1000 × 1 mm"));
         out.drop_without_applying_deltas();
-        scroll(&mut app, -520.);
+        scroll_to(&mut app, None, "K factor", 0.);
         replace(&mut app, "K factor", "1.25");
         let out = paint(&mut app);
         assert!(contains(&out, "Enter a value from 0 to 1"));

@@ -1640,6 +1640,7 @@ mod tests {
                         "Screw pilot",
                         "Pocket",
                         "Joint",
+                        "Cut list",
                     ],
                     (Mode::Model, "Mechanical") => &[
                         "Hardware",
@@ -1669,10 +1670,11 @@ mod tests {
                         tab.title
                     );
                 }
-                // Placeholders stay hidden instead of appearing implemented.
-                for placeholder in ["Cut list", "Weld sequence"] {
-                    assert!(!shown.iter().any(|shown| shown == placeholder));
-                }
+                assert!(
+                    !shown.iter().any(|label| label == "Weld sequence"),
+                    "Weld sequence placeholder is visible in {}: {shown:?}",
+                    tab.title
+                );
             }
         }
     }
