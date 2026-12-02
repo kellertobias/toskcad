@@ -2916,6 +2916,7 @@ impl Application {
                         continue;
                     }
                     if ((self.mode == Mode::Model && self.current().sketch.model_active())
+                        || self.mode == Mode::Drawings
                         || (self.mode == Mode::Parameters && self.tab == project::MATERIALS_TAB))
                         && crate::controls::inspector_form_visible(ctx)
                     {

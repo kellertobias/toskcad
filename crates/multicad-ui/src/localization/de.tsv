@@ -4327,3 +4327,24 @@ Root radius	Ausrundungsradius
 Toe radius	Flanschspitzenradius
 Enter a positive thickness no greater than half the smaller side	Eine positive Dicke eingeben, die höchstens halb so groß ist wie die kürzere Seite.
 Enter a saw kerf smaller than the stock length	Eine Schnittfugenbreite unterhalb der Halbzeuglänge eingeben.
+Title	Titel
+Revision	Revision
+Title block	Schriftfeld
+Paper and scale	Papier und Maßstab
+Paper size	Papierformat
+Projection	Projektionsmethode
+Custom width	Eigene Breite
+Custom height	Eigene Höhe
+Paper length	Länge auf Papier
+Model length	Länge im Modell
+Printable margin	Druckrand
+View appearance	Ansichtsdarstellung
+Custom	Benutzerdefiniert
+The title block prints inside the margins. Hiding the logo gives the project field the full width.	Das Schriftfeld wird innerhalb der Ränder gedruckt. Ohne Logo nutzt das Projektfeld die volle Breite.
+Saved text wraps in the title block. Blank values print as —, and the sheet count follows the saved page order.	Gespeicherter Text wird im Schriftfeld umgebrochen. Leere Werte erscheinen als —. Die Blattzählung folgt der gespeicherten Reihenfolge.
+Orientation decides which side of the paper is wider. Default scale gives the ratio of paper length to model length.	Die Ausrichtung bestimmt die breitere Papierseite. Der Standardmaßstab ist das Verhältnis der Papierlänge zur Modelllänge.
+Enter a page number with 1–64 bytes	Eine Seitennummer mit 1–64 Byte eingeben.
+This field supports up to 4096 bytes	Dieses Feld unterstützt bis zu 4096 Byte.
+Enter a nonnegative printable margin	Einen nicht negativen Druckrand eingeben.
+The source changed. Discard this stale page draft before editing again.	Die Quelle hat sich geändert. Den veralteten Blattentwurf vor dem Weiterbearbeiten verwerfen.
+Unapplied page edits. Apply is one undoable edit.	Übernehmen speichert das Blatt. Rückgängig in einem Schritt.

@@ -112,9 +112,12 @@ impl Harness {
             })
             .unwrap_or_else(|| panic!("Missing {label}"));
         let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
-        let fields = nodes
-            .iter()
-            .filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput);
+        let fields = nodes.iter().filter(|(_, n)| {
+            matches!(
+                n.role(),
+                egui::accesskit::Role::TextInput | egui::accesskit::Role::MultilineTextInput
+            )
+        });
         let field = fields
             .clone()
             .filter(|(_, field)| {

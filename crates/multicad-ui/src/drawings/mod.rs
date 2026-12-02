@@ -592,9 +592,18 @@ impl DrawingEditor {
         crate::controls::inspector_panel(ui, "drawing-inspector")
             .default_size(270.)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    self.inspector(ui, session);
-                });
+                use crate::inspector_actions::{self, Owner};
+                let owner =
+                    (self.dirty() && !self.view_placement_active()).then_some(Owner::DrawingPage);
+                inspector_actions::scope_with_preview(
+                    ui,
+                    owner,
+                    ui.visuals().selection.bg_fill,
+                    true,
+                    |ui| {
+                        self.inspector(ui, session);
+                    },
+                );
             });
         self.tick_views(ui.ctx(), session);
         self.tick_view_placement(session);

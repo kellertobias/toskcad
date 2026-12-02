@@ -775,21 +775,31 @@ impl DrawingEditor {
         }
         self.page_actions(ui, session);
     }
-    pub(super) fn page_actions(&mut self, ui: &mut egui::Ui, session: &mut Session) {
-        if let Err(error) = self.validate_draft() {
+    pub(super) fn page_edit_feedback(&self, ui: &mut egui::Ui, session: &Session) {
+        if self.draft.is_some()
+            && let Err(error) = self.validate_draft()
+            && !(self.selected_view.is_none()
+                && error.contains(
+                    "Paper needs finite dimensions, printable margins and a positive scale",
+                )
+                && self.draft.as_ref().is_some_and(|page| {
+                    super::inspector::printable_margin_error(&page.settings).is_some()
+                }))
+        {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
                 crate::localization::feedback(error),
             );
         }
         if !self.dirty() {
-            // Nothing pending: no Apply or Discard to offer.
             return;
         }
         if self.revision != Some(session.revision()) {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
-                "The source changed. Discard this stale page draft before editing again.",
+                crate::localization::text(
+                    "The source changed. Discard this stale page draft before editing again.",
+                ),
             );
         }
         if !self.changed_views_ready(session) {
@@ -797,38 +807,41 @@ impl DrawingEditor {
                 "A changed view needs a successful current native preview before Apply.",
             ));
         }
-        ui.separator();
-        ui.colored_label(
-            egui::Color32::LIGHT_YELLOW,
-            "Unapplied page edits · Apply page commits them as one undoable edit",
+    }
+
+    pub(super) fn page_actions(&mut self, ui: &mut egui::Ui, session: &mut Session) {
+        // Nothing pending: no Apply or Discard to offer.
+        if !self.dirty() {
+            return;
+        }
+        use crate::inspector_actions::{self, Button, Owner};
+        inspector_actions::footer_instruction(
+            ui,
+            Owner::DrawingPage,
+            "Unapplied page edits. Apply is one undoable edit.",
         );
-        let mut action = None;
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(
-                    self.enabled(DrawingTool::Apply, session),
-                    egui::Button::new(crate::localization::text("Apply page")),
-                )
-                .on_hover_text(crate::localization::text(
-                    "Commit the whole page draft as one undoable source edit",
-                ))
-                .clicked()
-            {
-                action = Some(DrawingTool::Apply);
-            }
-            if ui
-                .add_enabled(
-                    self.dirty(),
-                    egui::Button::new(crate::localization::text("Discard edits")),
-                )
-                .on_hover_text(crate::localization::text(
-                    "Restore the saved page source and cancel pending edits",
-                ))
-                .clicked()
-            {
-                action = Some(DrawingTool::Discard);
-            }
-        });
+        let clicks = inspector_actions::row(
+            ui,
+            Owner::DrawingPage,
+            None,
+            Button::new(
+                "Apply page",
+                self.enabled(DrawingTool::Apply, session),
+                "Commit the whole page draft as one undoable source edit",
+            ),
+            Button::new(
+                "Discard edits",
+                true,
+                "Restore the saved page source and cancel pending edits",
+            ),
+        );
+        let action = if clicks.cancel {
+            Some(DrawingTool::Discard)
+        } else if clicks.apply {
+            Some(DrawingTool::Apply)
+        } else {
+            None
+        };
         if let Some(tool) = action
             && let Err(error) = self.invoke(session, tool, Channel::Ui)
         {

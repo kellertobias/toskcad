@@ -17,6 +17,7 @@ pub(crate) enum Owner {
     Operation,
     Move,
     Drawing,
+    DrawingPage,
     Output,
     Materials,
 }
@@ -167,6 +168,25 @@ pub(crate) fn row(
 ) -> Clicks {
     row_with_progress(ui, owner, preview, apply, cancel, None)
 }
+
+/// A persistent explanation in the reserved space above the fixed actions.
+pub(crate) fn footer_instruction(ui: &mut egui::Ui, owner: Owner, message: &str) {
+    let footer = ui.ctx().data(|data| data.get_temp::<Footer>(key()));
+    if let Some(footer) = footer.filter(|footer| footer.owner == owner) {
+        let rect = footer.rect.shrink2(Vec2::new(8., 6.));
+        let rect = Rect::from_min_max(rect.min, egui::pos2(rect.right(), rect.bottom() - 34.));
+        let mut instruction = egui::Ui::new(
+            ui.ctx().clone(),
+            footer.root_id.with((owner as u8, "instruction")),
+            footer.root.max_rect(rect),
+        );
+        instruction.set_opacity(footer.opacity);
+        instruction.set_clip_rect(footer.clip.intersect(rect));
+        crate::controls::form_instruction(&mut instruction, message);
+    } else {
+        crate::controls::form_instruction(ui, message);
+    }
+}
 /// A pending native job remains visible beside the fixed actions even when the
 /// operator has scrolled away from its form header. No percentage is inferred.
 pub(crate) fn row_with_progress(
@@ -213,7 +233,11 @@ pub(crate) fn row_with_progress(
             Rect::from_min_size(egui::pos2(rect.left(), top), egui::vec2(width, 32.)),
             apply,
             Some(footer.accent),
-            (!matches!(owner, Owner::Output | Owner::Materials)).then_some("Apply"),
+            match owner {
+                Owner::DrawingPage if rect.width() < 220. => Some("Apply"),
+                Owner::DrawingPage | Owner::Output | Owner::Materials => None,
+                _ => Some("Apply"),
+            },
         );
         clicks.cancel = slot(
             "cancel",
@@ -223,7 +247,11 @@ pub(crate) fn row_with_progress(
             ),
             cancel,
             Some(Color32::WHITE),
-            (!matches!(owner, Owner::Output | Owner::Materials)).then_some("Cancel"),
+            match owner {
+                Owner::DrawingPage if rect.width() < 220. => Some("Discard"),
+                Owner::DrawingPage | Owner::Output | Owner::Materials => None,
+                _ => Some("Cancel"),
+            },
         );
         if let Some(message) = pending {
             let status_rect = Rect::from_min_size(
