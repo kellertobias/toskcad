@@ -98,7 +98,10 @@ fn combo(
 ) -> bool {
     let selected = value
         .and_then(|v| items.iter().find(|(s, _)| *s == v))
-        .map_or(empty.into(), |(_, n)| n.clone());
+        .map_or_else(
+            || crate::localization::text(empty).into(),
+            |(_, n)| n.clone(),
+        );
     let mut changed = false;
     controls::inspector_combo(ui, id)
         .selected_text(selected)
@@ -185,8 +188,10 @@ impl ConnectionPanel {
             ConnectionKind::Overlap => "Overlap",
             _ => return None,
         };
-        Some(format!(
+        let kind = crate::localization::text(kind);
+        Some(crate::localization::localized_format!(
             "{kind} joint preview · {} and {} · pending Apply",
+            "{kind}: Verbindungsvorschau · {} und {} · noch zu übernehmen",
             document.get(a)?.name,
             document.get(b)?.name,
         ))
@@ -225,7 +230,7 @@ impl ConnectionPanel {
         }
         let [Some(a), Some(b)] = self.members else {
             return Err(if self.battens.is_some() {
-                "Choose two of the selected battens".into()
+                "Choose two of the selected battens for this joint.".into()
             } else {
                 "Choose both members".into()
             });
@@ -327,6 +332,15 @@ impl ConnectionPanel {
             }
         };
         if let Some(battens) = &self.battens {
+            let (first, second) = match self.kind {
+                ConnectionKind::Butt => ("Terminating batten", "Continuing batten"),
+                ConnectionKind::Cope => ("Branch batten", "Receiving batten"),
+                _ => ("First batten", "Second batten"),
+            };
+            let (first, second) = (
+                crate::localization::text(first),
+                crate::localization::text(second),
+            );
             let parts: Vec<_> = battens
                 .iter()
                 .filter_map(|&id| document.get(id).map(|part| (id, part.name.clone())))
@@ -344,7 +358,7 @@ impl ConnectionPanel {
                 let names: Vec<_> = parts.iter().map(|(_, name)| name.as_str()).collect();
                 ui.small(crate::localization::localized_format!(
                     "Selected battens · {}",
-                    "Gewählte Latten · {}",
+                    "Ausgewählte Kanthölzer · {}",
                     names.join(", ")
                 ));
                 ui.small(crate::localization::text(
@@ -414,7 +428,7 @@ impl ConnectionPanel {
                     });
                     let response = ui.add_enabled(
                         geometry.is_some() && error.is_none(),
-                        egui::RadioButton::new(kind == self.kind, label),
+                        egui::RadioButton::new(kind == self.kind, crate::localization::text(label)),
                     );
                     if response.clicked() && kind != self.kind {
                         self.kind = kind;
@@ -429,7 +443,7 @@ impl ConnectionPanel {
                 }
             });
             if geometry.is_some() {
-                ui.small(description);
+                ui.small(crate::localization::text(description));
             }
         }
         ui.separator();

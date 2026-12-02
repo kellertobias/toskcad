@@ -390,9 +390,9 @@ impl LibraryEditor {
             ToolStock::Profile => editor.create_stock(s, 2),
             ToolStock::Batten => editor.create_stock_from(
                 s,
-                "New solid rectangular stock",
+                crate::localization::text("New solid rectangular stock"),
                 StockKind::Profile {
-                    designation: "Solid rectangular bar".into(),
+                    designation: crate::localization::text("Solid rectangular bar").into(),
                     length_mm: 6000.,
                     width_mm: 30.,
                     height_mm: 30.,

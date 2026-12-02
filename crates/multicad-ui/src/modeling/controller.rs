@@ -1244,7 +1244,7 @@ impl ModelToolController {
             Preset::Batten => {
                 ModelForm::Weldment(Box::new(super::weldment::WeldmentPanel::batten(
                     session.document(),
-                    names.numbered("Batten", ""),
+                    names.numbered(crate::localization::text("Batten"), ""),
                 )))
             }
             Preset::Drill | Preset::Groove | Preset::Pocket => ModelForm::Machining(Box::new(
@@ -1335,7 +1335,8 @@ impl ModelToolController {
         battens: Vec<EntityId>,
         channel: Channel,
     ) -> Result<(), String> {
-        let name = GeneratedNames::new(session.document()).numbered("Batten joint", "");
+        let name = GeneratedNames::new(session.document())
+            .numbered(crate::localization::text("Batten joint"), "");
         self.begin_form(
             session,
             resources,

@@ -305,6 +305,30 @@ fn german_wood_machining_localizes_controls_without_changing_user_text() {
     assert_eq!(h.app.current().session.document(), &before);
 
     h.app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+    use crate::wood_navigation::Preset;
+    for (label, preset) in [
+        ("Kantholz", Preset::Batten),
+        ("Bohren", Preset::Drill),
+        ("Bohrung", Preset::Screw),
+    ] {
+        h.click_label(label);
+        assert_eq!(h.app.current().sketch.wood_preset(), Some(preset));
+        let texts = h.texts();
+        assert!(
+            !texts.iter().any(|label| label == "Inspektor"),
+            "{preset:?}: {texts:?}"
+        );
+        if preset == Preset::Batten {
+            assert!(texts.iter().any(|label| label == "Kantholzhalbzeug"));
+            assert!(
+                texts
+                    .iter()
+                    .any(|label| label == "Kantholzhalbzeug anlegen")
+            );
+        }
+        h.app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+    }
+    assert_eq!(h.app.current().session.document(), &before);
     let mut preferences = h.app.preferences().clone();
     preferences.language = crate::localization::LanguagePreference::English;
     h.app.apply_preferences(preferences);

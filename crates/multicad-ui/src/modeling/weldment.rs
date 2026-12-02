@@ -518,18 +518,20 @@ impl WeldmentPanel {
         controls::inspector_layout(ui);
         let mut changed = false;
         crate::controls::inspector_tool_label(ui, self.label());
-        ui.small(if self.existing.is_some() {
+        ui.small(crate::localization::text(if self.existing.is_some() {
             "Edit this member. Its Part keeps its identity; a sketch-line member keeps following its line."
+        } else if self.batten {
+            "Place one batten between two points or create one batten per solid sketch line."
         } else {
             "Each solid line of the sketch becomes its own member Part, following the line through later sketch edits. Or place one member between two points."
-        });
-        ui.label(
+        }));
+        ui.label(crate::localization::text(
             if self.existing.is_some() || self.path_kind == PathKind::Points {
                 "Name"
             } else {
                 "Name prefix"
             },
-        );
+        ));
         changed |= ui
             .add_enabled(
                 self.existing.is_none(),
@@ -548,17 +550,19 @@ impl WeldmentPanel {
         } else {
             crate::materials::ToolStock::Profile
         };
-        ui.label(crate::localization::text("Profile stock"));
+        let (stock_label, choose_stock) = if self.batten {
+            ("Batten stock", "Choose batten stock")
+        } else {
+            ("Profile stock", "Choose profile stock")
+        };
+        ui.label(crate::localization::text(stock_label));
         let create = if stocks.is_empty() {
             kind.show_empty_state(ui)
         } else {
             let selected = self
                 .stock
                 .and_then(|id| stocks.iter().find(|(stock, ..)| *stock == id))
-                .map_or(
-                    crate::localization::text("Choose profile stock"),
-                    |(_, _, name)| name,
-                );
+                .map_or(crate::localization::text(choose_stock), |(_, _, name)| name);
             controls::inspector_combo(ui, "weld-stock")
                 .selected_text(selected)
                 .show_ui(ui, |ui| {
@@ -627,11 +631,19 @@ impl WeldmentPanel {
                 if let Some(sketch) = self.sketch {
                     match model::sketch_path_lines(document, sketch) {
                         Ok(lines) => {
-                            ui.small(crate::localization::localized_format!(
-                                "{} solid lines become members",
-                                "Durchgezogene Linien als Profile: {}",
-                                lines.len()
-                            ));
+                            ui.small(if self.batten {
+                                crate::localization::localized_format!(
+                                    "{} solid lines become battens",
+                                    "Kanthölzer aus durchgezogenen Linien: {}",
+                                    lines.len()
+                                )
+                            } else {
+                                crate::localization::localized_format!(
+                                    "{} solid lines become members",
+                                    "Durchgezogene Linien als Profile: {}",
+                                    lines.len()
+                                )
+                            });
                         }
                         Err(e) => {
                             ui.colored_label(egui::Color32::LIGHT_RED, e.to_string());

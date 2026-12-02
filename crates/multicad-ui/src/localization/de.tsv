@@ -370,9 +370,9 @@ Base sheet	Basisblech
 Base sheet · choose sheet stock and size in the Inspector	Basisblech · Blechhalbzeug und Größe im Inspektor wählen
 Base side	Basisseite
 Bathtub	Badewanne
-Batten	Latte
-Batten joint · choose the joint type, Preview, then Apply	Lattenverbindung · Verbindungstyp wählen, Vorschau erstellen und dann übernehmen
-Batten requires solid rectangular profile stock; choose or repair its shared stock definition	Die Latte benötigt ein massives rechteckiges Profilhalbzeug. Das gemeinsam genutzte Halbzeug auswählen oder korrigieren.
+Batten	Kantholz
+Batten joint · choose the joint type, Preview, then Apply	Kantholzverbindung · Verbindungstyp wählen, Vorschau erstellen und dann übernehmen
+Batten requires solid rectangular profile stock; choose or repair its shared stock definition	Das Kantholz benötigt massives rechteckiges Halbzeug. Das gemeinsam genutzte Halbzeug auswählen oder korrigieren.
 Bed size	Druckbettgröße
 Bend	Biegung
 Bend angle, above 0° and at most 180°	Biegewinkel, größer als 0° und höchstens 180°
@@ -545,7 +545,7 @@ Choose a fence definition	Eine Zaundefinition wählen
 Choose a fence path context	Einen Kontext für den Zaunpfad wählen
 Choose a fixture type	Spannelementtyp wählen
 Choose a flat face; curved faces cannot hold a frame plane	Eine ebene Fläche wählen. Eine Rahmenebene kann nicht an einer gekrümmten Fläche liegen.
-Choose a flat side or square end of the batten	Eine ebene Längsseite oder ein rechtwinkliges Stirnende der Latte auswählen
+Choose a flat side or square end of the batten	Eine ebene Längsseite oder ein rechtwinkliges Stirnende des Kantholzes auswählen
 Choose a folder whose path is valid UTF-8	Einen Ordner mit einem gültigen UTF-8-Pfad wählen.
 Choose a frame member	Ein Rahmenprofil wählen.
 Choose a hardware pattern	Beschlagbohrbild auswählen
@@ -605,7 +605,7 @@ Choose a surface body as the splitting tool	Einen Flächenkörper als Trennwerkz
 Choose a symbol definition	Eine Symboldefinition wählen
 Choose a symbol instance to edit	Eine zu bearbeitende Symbolinstanz wählen
 Choose a target anchor	Einen Zielanker wählen.
-Choose a target panel or batten	Zielplatte oder Ziellatte auswählen
+Choose a target panel or batten	Eine Platte oder ein Kantholz als Ziel auswählen
 Choose a transform or pattern operation	Einen Transformations- oder Musterbefehl wählen
 Choose a vertex or edge midpoint on the moving part, then one on other geometry. Only the translation changes; rotation, pivot and dimensions stay.	Einen Eckpunkt oder Kantenmittelpunkt am bewegten Bauteil und danach an anderer Geometrie wählen. Nur die Position ändert sich. Drehung, Drehpunkt und Maße bleiben gleich.
 Choose a visible face of the upstream Part	Eine sichtbare Fläche des vorgelagerten Bauteils wählen
@@ -680,7 +680,7 @@ Choose profile stock before drawing members	Vor dem Zeichnen der Profile ein Pro
 Choose profile stock before placing a member	Vor dem Platzieren eines Profils ein Profilhalbzeug wählen.
 Choose profile stock first	Zuerst ein Profilhalbzeug wählen.
 Choose resolved A/B references and finish other pending edits first	Aufgelöste Referenzen für A/B wählen und andere offene Bearbeitungen zuerst abschließen
-Choose solid rectangular profile stock linked to your timber material.	Rechteckiges Vollprofil wählen, das mit dem Holzmaterial verknüpft ist.
+Choose solid rectangular profile stock linked to your timber material.	Ein massives rechteckiges Kantholzhalbzeug mit dem passenden Holzmaterial auswählen.
 Choose sourced ST size…	Dokumentierte ST-Größe wählen…
 Choose standard view…	Standardansicht wählen …
 Choose supported source geometry	Unterstützte Quellgeometrie wählen
@@ -729,7 +729,7 @@ Choose the target curve before its boundaries	Die Zielkurve vor ihren Begrenzung
 Choose this reference tool, select a current native source in the viewport, then Preview and Apply	Dieses Referenzwerkzeug wählen, in der Ansicht eine aktuelle native Quelle auswählen und dann „Vorschau“ und „Übernehmen“ wählen.
 Choose two different members	Zwei verschiedene Profile wählen.
 Choose two distinct physical profile members	Zwei verschiedene physische Profile wählen.
-Choose two of the selected battens for this joint.	Zwei der ausgewählten Latten für diese Verbindung wählen.
+Choose two of the selected battens for this joint.	Zwei der ausgewählten Kanthölzer für diese Verbindung wählen.
 Choose unthreaded geometry for the cut.	Wähle für den Schnitt Geometrie ohne Gewinde.
 Choose up to four faces on the same Part	Bis zu vier Flächen am selben Bauteil wählen.
 Choose what the cutout cuts: the wall, floor slabs or both	Wählen, was der Ausschnitt durchschneidet: die Wand, die Geschossdecken oder beides.
@@ -2362,8 +2362,8 @@ Pair type	Paarart
 Panel	Platte
 Panel A	Platte A
 Panel B	Platte B
-Panel and batten joint	Platten- und Lattenverbindung
-Panel and batten joint · Preview, then Apply	Platten- und Lattenverbindung · Vorschau erstellen und dann übernehmen
+Panel and batten joint	Platten- und Kantholzverbindung
+Panel and batten joint · Preview, then Apply	Platten- und Kantholzverbindung · Vorschau erstellen und dann übernehmen
 Panel edit changed its producer identity	Beim Bearbeiten der Platte hat sich die Identität des erzeugenden Formelements geändert.
 Panel face placed · check the axes and offsets in the viewport and Inspector	Plattenfläche platziert · Achsen und Versätze im 3D-Fenster und Inspektor prüfen
 Panel joint	Plattenverbindung
@@ -3055,7 +3055,7 @@ Schematic · click a dimension to edit it	Schematische Ansicht · Maß zum Bearb
 Schematic · finished Part dashed · click a dimension to edit it	Schematische Ansicht · Fertigteil gestrichelt · Maß zum Bearbeiten anklicken
 Screw connection · choose a mode, hardware and receiving face	Schraubverbindung · Verbindungsart, Befestigungsteile und Aufnahmefläche wählen
 Screw head side	Schraubenkopfseite
-Screw pilot	Schraube + Bohrung
+Screw pilot	Bohrung
 Scroll sideways to edit all table columns.	Seitlich scrollen, um alle Tabellenspalten zu bearbeiten.
 Seam	Rollnaht
 Search by name, tag, size, or M3	Nach Name, Schlagwort, Größe oder M3 suchen
@@ -3143,7 +3143,7 @@ Select areas independently. Shift-click adds or removes an area.	Bereiche einzel
 Select at least one exact closed profile	Mindestens ein exaktes geschlossenes Profil auswählen.
 Select at least one source circle or cylindrical face	Mindestens einen Quellkreis oder eine zylindrische Fläche auswählen.
 Select at least one target body, then press Enter to choose the splitting tool.	Mindestens einen Zielkörper auswählen. Danach mit Eingabe zur Auswahl des Trennwerkzeugs wechseln.
-Select at least two solid rectangular battens to start a batten joint	Für eine Lattenverbindung mindestens zwei Latten mit vollem rechteckigem Querschnitt auswählen.
+Select at least two solid rectangular battens to start a batten joint	Für eine Kantholzverbindung mindestens zwei Kanthölzer mit vollem rechteckigem Querschnitt auswählen.
 Select at most 128 explicit Part edges	Höchstens 128 Kanten ausdrücklich am Bauteil auswählen.
 Select authored geometry to delete. External outputs follow their source; use Remove reference in External references instead	Zum Löschen die erstellte Geometrie auswählen. Externe Ergebnisse folgen ihrer Quelle. Verwenden Sie für diese „Referenz entfernen“ unter „Externe Referenzen“.
 Select current Parts or Instances and finish any active tool before duplicating	Vor dem Duplizieren aktuelle Bauteile oder Instanzen auswählen und das aktive Werkzeug abschließen.
@@ -3450,7 +3450,7 @@ Surface Structure inspection generation limit reached	Höchstzahl der Prüfauswe
 Surface Structure · choose planar faces and physical relief, then Preview	Oberflächenstruktur · Ebene Flächen und Reliefgeometrie wählen, dann Vorschau berechnen
 Surface cut output identities need refresh	Die Identitäten der Flächenschnittergebnisse müssen aktualisiert werden.
 Surface structure edit changed its producer identity	Beim Bearbeiten der Oberflächenstruktur hat sich die Identität des erzeugenden Formelements geändert.
-Swap battens	Latten tauschen
+Swap battens	Kanthölzer tauschen
 Sweep	Am Pfad
 Swing	Öffnungsrichtung
 Switch	Schalter
@@ -3494,7 +3494,7 @@ Target bodies	Zielkörper
 Target choices belong to different source content	Die ausgewählten Ziele gehören zu anderen Quellständen.
 Target identity was not allocated; restart Boolean	Für das Ziel wurde keine Identität vergeben. Die boolesche Operation neu starten.
 Target panels	Zielplatten
-Target panels and battens	Zielplatten und -latten
+Target panels and battens	Zielplatten und Zielkanthölzer
 Target selection requires the current native source	Die Zielauswahl benötigt die aktuelle native Quelle.
 Target sketch	Zielskizze
 Target world topology is unavailable	Die Topologie des Ziels in Weltkoordinaten ist nicht verfügbar.
@@ -3691,7 +3691,7 @@ The saved tab is no longer open; its file was saved successfully	Das betreffende
 The scale handle became edge-on. Orbit the view and try again.	Der Skalierungsgriff wird jetzt von der Kante aus gesehen. Die Ansicht drehen und erneut versuchen.
 The scale handle is edge-on. Orbit the view and try again.	Der Skalierungsgriff wird von der Kante aus gesehen. Die Ansicht drehen und erneut versuchen.
 The selected Part has no active producer	Das ausgewählte Bauteil hat kein aktives erzeugendes Formelement.
-The selected batten is missing	Die gewählte Latte fehlt.
+The selected batten is missing	Das gewählte Kantholz fehlt.
 The selected clearance result no longer exists	Das ausgewählte Freiraumergebnis ist nicht mehr vorhanden.
 The selected construction plane is missing; select or repair it	Die gewählte Konstruktionsebene fehlt. Eine Ebene auswählen oder die Referenz reparieren.
 The selected container no longer exists	Der ausgewählte Container ist nicht mehr vorhanden.
@@ -4266,30 +4266,30 @@ Inside face	Innenfläche
 Missing boundary — choose a reference	Begrenzung fehlt · Referenz wählen
 Choose panel stock	Plattenhalbzeug auswählen
 Choose profile stock	Profilhalbzeug auswählen
-Create batten stock	Lattenhalbzeug anlegen
+Create batten stock	Kantholzhalbzeug anlegen
 Create metal sheet stock…	Blechhalbzeug anlegen…
 Create or choose panel stock for this box	Plattenhalbzeug für diesen Kasten anlegen oder auswählen
 Create panel stock…	Plattenhalbzeug anlegen…
 Create profile stock	Profilhalbzeug anlegen
 Create sheet metal stock	Blechhalbzeug anlegen
-Create solid rectangular stock…	Rechteckiges Vollmaterial anlegen…
+Create solid rectangular stock…	Kantholzhalbzeug anlegen…
 Create tube or profile stock…	Rohr- oder Profilhalbzeug anlegen…
 Create your first panel stock	Erstes Plattenhalbzeug anlegen
-Battens need solid rectangular stock. This project has no compatible profile.	Latten benötigen rechteckiges Vollmaterial. Dieses Projekt enthält kein passendes Profil.
+Battens need solid rectangular stock. This project has no compatible profile.	Kanthölzer benötigen rechteckiges Vollmaterial. Dieses Projekt enthält kein passendes Halbzeug.
 No panel stock is available in this project.	Dieses Projekt enthält kein Plattenhalbzeug.
 No profile stock is available in this project.	Dieses Projekt enthält kein Profilhalbzeug.
 No sheet metal stock is available in this project.	Dieses Projekt enthält kein Blechhalbzeug.
 Carcass stock	Korpusmaterial
 Main body material / stock	Korpusmaterial / Halbzeug
 Panel stock	Plattenhalbzeug
-The batten section must be square to the panel edges	Der Lattenquerschnitt muss rechtwinklig zu den Plattenkanten liegen.
-The batten must meet the panel edge end-on at a right angle	Die Latte muss mit ihrer Stirnseite rechtwinklig an die Plattenkante stoßen.
-The batten end must be flush with the far face of the panel and overlap its full thickness	Das Lattenende muss mit der gegenüberliegenden Plattenfläche bündig abschließen und die gesamte Plattendicke überdecken.
-Align the full batten end with a panel edge and match its cross-section thickness to the panel	Das gesamte Lattenende an einer Plattenkante ausrichten und die Querschnittsdicke an die Plattendicke anpassen.
-The batten meets two panel edges; move it along one edge to choose the miter	Die Latte trifft auf zwei Plattenkanten. Die Latte entlang einer Kante verschieben, um die Gehrung festzulegen.
-The batten needs a direct or frame-member path	Die Latte benötigt einen direkten Verlauf oder einen Verlauf aus einem Rahmenelement.
-Choose a solid rectangular batten with square corners	Eine massive rechteckige Latte mit scharfkantigem Querschnitt wählen.
-The panel and batten miter is already applied	Die Gehrung zwischen Platte und Latte ist bereits übernommen.
+The batten section must be square to the panel edges	Der Kantholzquerschnitt muss rechtwinklig zu den Plattenkanten liegen.
+The batten must meet the panel edge end-on at a right angle	Das Kantholz muss mit seiner Stirnseite rechtwinklig an die Plattenkante stoßen.
+The batten end must be flush with the far face of the panel and overlap its full thickness	Das Kantholzende muss mit der gegenüberliegenden Plattenfläche bündig abschließen und die gesamte Plattendicke überdecken.
+Align the full batten end with a panel edge and match its cross-section thickness to the panel	Die gesamte Stirnseite des Kantholzes an einer Plattenkante ausrichten und die Querschnittsdicke an die Plattendicke anpassen.
+The batten meets two panel edges; move it along one edge to choose the miter	Das Kantholz trifft auf zwei Plattenkanten. Das Kantholz entlang einer Kante verschieben, um die Gehrung festzulegen.
+The batten needs a direct or frame-member path	Das Kantholz benötigt einen direkten Verlauf oder einen Verlauf aus einem Rahmenelement.
+Choose a solid rectangular batten with square corners	Ein massives rechteckiges Kantholz mit scharfkantigem Querschnitt wählen.
+The panel and batten miter is already applied	Die Gehrung zwischen Platte und Kantholz ist bereits übernommen.
 The current Part does not fill its half of the miter	Das aktuelle Teil füllt seine Hälfte der Gehrung nicht vollständig aus.
 Save the Project definition and select it in this tool	Projektdefinition speichern und in diesem Werkzeug auswählen
 Discard this stock draft and return to the modeling tool	Halbzeugentwurf verwerfen und zum Modellierwerkzeug zurückkehren
@@ -4627,4 +4627,31 @@ Appearance override	Abweichende Darstellung
 Section hatch override	Abweichende Schnittschraffur
 Mixed	Gemischt
 Shared tags	Gemeinsame Tags
+Place one batten between two points or create one batten per solid sketch line.	Ein Kantholz zwischen zwei Punkten platzieren oder je ein Kantholz pro durchgezogener Skizzenlinie erzeugen.
+Choose or create solid rectangular stock from the stock dropdown	Kantholzhalbzeug aus der Liste auswählen oder neu anlegen.
 Apply or discard the tag draft first.	Zuerst die Tag-Änderungen übernehmen oder verwerfen.
+Batten joint	Kantholzverbindung
+Batten stock	Kantholzhalbzeug
+Choose batten stock	Kantholzhalbzeug auswählen
+Choose a batten	Kantholz auswählen
+Choose a rectangular panel or a solid rectangular batten	Eine rechteckige Platte oder ein massives rechteckiges Kantholz auswählen
+First batten	Erstes Kantholz
+Second batten	Zweites Kantholz
+Terminating batten	Endendes Kantholz
+Continuing batten	Durchgehendes Kantholz
+Branch batten	Abzweigendes Kantholz
+Receiving batten	Aufnehmendes Kantholz
+Mitre	Gehrung
+Butt	Stumpfstoß
+Cope	Konturschnitt
+Overlap	Überlappung
+New solid rectangular stock	Neues Kantholzhalbzeug
+Solid rectangular bar	Massives rechteckiges Kantholz
+click a panel or batten face to place a hole, then Apply after the preview is ready	Zum Platzieren einer Bohrung auf eine Fläche der Platte oder des Kantholzes klicken. Dann die Vorschau übernehmen.
+choose the receiving part and pick the insertion point	Aufnehmendes Bauteil auswählen und den Einsetzpunkt wählen
+choose the inputs in the Inspector. Apply after the preview is ready	Eingaben im Inspektor wählen und die fertige Vorschau übernehmen
+check them in the viewport and Inspector	Im 3D-Fenster und im Inspektor prüfen
+Both members end at the joint and are cut on the bisecting plane. Their sections must mirror each other.	Beide Kanthölzer enden an der Verbindung und werden auf der Winkelhalbierenden geschnitten. Ihre Querschnitte müssen spiegelbildlich sein.
+The terminating member ends square against a flat face of the continuing member, which is cut square to cover a corner.	Das endende Kantholz stößt rechtwinklig an eine ebene Fläche des durchgehenden Kantholzes. Dieses wird für die Ecke rechtwinklig abgelängt.
+The branch is fitted to the actual outside of the receiving member, plus the gap.	Das abzweigende Kantholz wird einschließlich des Spalts an die Außenkontur des aufnehmenden Kantholzes angepasst.
+Both members end square and run past each other to the far side of the other, side by side. They must not intersect.	Beide Kanthölzer enden rechtwinklig und laufen nebeneinander bis zur gegenüberliegenden Seite des jeweils anderen. Sie dürfen sich nicht durchdringen.

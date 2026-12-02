@@ -112,7 +112,10 @@ fn selected_targets(
         match selected_part(document, id) {
             Some(part) if drilling => match model::drill_target_box(document, &parameters, part) {
                 Ok(_) if !targets.contains(&part) => targets.push(part),
-                Err(error) => refused.push(format!("{name} · {error}")),
+                Err(error) => refused.push(format!(
+                    "{name} · {}",
+                    crate::localization::feedback(error.to_string())
+                )),
                 _ => {}
             },
             Some(part) if model::machining_panel_box(document, &parameters, part).is_ok() => {
@@ -123,7 +126,10 @@ fn selected_targets(
             Some(part) if model::panel_feature(document, part).is_some() => refused.push(format!(
                 "{name} is a sketch-region panel; choose a rectangular panel"
             )),
-            _ if drilling => refused.push(format!("{name} · choose a panel or batten Part")),
+            _ if drilling => refused.push(crate::localization::localized_format!(
+                "{name} · choose a panel or batten Part",
+                "{name} · Eine Platte oder ein Kantholz auswählen"
+            )),
             _ => refused.push(format!("{name} is not a cabinet panel")),
         }
     }
@@ -142,16 +148,24 @@ pub(crate) fn seeded_message(
         .iter()
         .map(|t| document.get(*t).map_or(String::new(), |e| e.name.clone()))
         .collect();
-    let mut parts = vec![tool.to_owned()];
+    let mut parts = vec![crate::localization::text(tool).to_owned()];
     if names.is_empty() {
         parts.extend(refused.iter().cloned());
-        parts.push(otherwise.into());
+        parts.push(crate::localization::text(otherwise).into());
     } else {
-        parts.push(format!("targets from the selection: {}", names.join(", ")));
+        parts.push(crate::localization::localized_format!(
+            "targets from the selection: {}",
+            "Ziele aus der Auswahl: {}",
+            names.join(", ")
+        ));
         if !refused.is_empty() {
-            parts.push(format!("not used: {}", refused.join("; ")));
+            parts.push(crate::localization::localized_format!(
+                "not used: {}",
+                "Nicht verwendet: {}",
+                refused.join("; ")
+            ));
         }
-        parts.push("check them in the viewport and Inspector".into());
+        parts.push(crate::localization::text("check them in the viewport and Inspector").into());
     }
     parts.join(" · ")
 }

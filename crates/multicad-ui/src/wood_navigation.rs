@@ -62,7 +62,7 @@ pub fn tools() -> Vec<Tool> {
             icon: preset.tool().icon(),
             action: Command::WoodPreset(preset),
             aliases: match preset {
-                Preset::Batten => &["timber", "latte", "wood-batten"],
+                Preset::Batten => &["timber", "kantholz", "latte", "wood-batten"],
                 Preset::Drill => &["drilling", "panel-drill"],
                 Preset::Groove => &["dado", "rabbet"],
                 Preset::Pocket => &["panel-pocket"],
