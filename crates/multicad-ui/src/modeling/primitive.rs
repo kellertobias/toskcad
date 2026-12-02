@@ -455,7 +455,7 @@ impl PrimitivePanel {
         {
             form::preview_status(ui, self.stamp, preview);
         }
-        controls::form_section(
+        controls::form_intro(
             ui,
             "Dimensions",
             Some(

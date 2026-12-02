@@ -3355,6 +3355,11 @@ impl SketchEditor {
         }
         self.tree
             .inspector_title()
+            .or_else(|| {
+                (self.editing && self.selected.is_some())
+                    .then(|| self.external.inspector_title())
+                    .flatten()
+            })
             .or_else(|| (self.picking && sketch_mode).then_some("Sketch plane"))
     }
 

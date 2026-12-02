@@ -627,7 +627,7 @@ impl CabinetPanel {
         match self.kind {
             Kind::Panel => {
                 controls::inspector_form(ui, self.label());
-                controls::form_section(
+                controls::form_intro(
                     ui,
                     "Stock and size",
                     Some(

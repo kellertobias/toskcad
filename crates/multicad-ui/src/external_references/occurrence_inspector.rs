@@ -24,7 +24,7 @@ impl Controller {
         resources: &ProjectResources,
     ) -> Option<Proposal> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("External references"));
+        controls::inspector_tool_label(ui, self.inspector_title().unwrap_or("External references"));
         let pending = self.query_pending();
         let mut load = None;
         let mut results_changed = false;

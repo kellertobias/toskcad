@@ -67,6 +67,22 @@ impl Controller {
     pub fn active(&self) -> bool {
         self.active.is_some() || self.query_pending()
     }
+    pub(crate) fn inspector_title(&self) -> Option<&'static str> {
+        let Some(active) = &self.active else {
+            return self.query_pending().then_some("External references");
+        };
+        let intersects = active
+            .form
+            .as_ref()
+            .map_or(active.method == Method::Intersect, |form| {
+                form.method == sketch_external::QueryMethod::Intersect
+            });
+        Some(match (active.purpose, intersects) {
+            (Purpose::Repair(_), _) => "Repair reference",
+            (Purpose::Capture, true) => "Intersect plane",
+            (Purpose::Capture, false) => "Project reference",
+        })
+    }
     pub fn cancel(&mut self) {
         self.queries.cancel();
         self.active = None;

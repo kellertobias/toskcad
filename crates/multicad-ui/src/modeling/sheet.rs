@@ -596,7 +596,7 @@ impl SheetPanel {
                 "Choose an open base edge in the viewport or in the diagram below.",
             );
         } else {
-            controls::form_section(
+            controls::form_intro(
                 ui,
                 "Stock and size",
                 Some(

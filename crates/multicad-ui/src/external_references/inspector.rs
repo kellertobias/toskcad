@@ -25,8 +25,12 @@ impl Controller {
             return self.occurrence_inspector(ui, session, enabled, resources);
         }
         controls::inspector_layout(ui);
-        ui.separator();
-        ui.strong(crate::localization::text("External references"));
+        if let Some(title) = self.inspector_title() {
+            controls::inspector_tool_label(ui, title);
+        } else {
+            ui.separator();
+            ui.strong(crate::localization::text("External references"));
+        }
         let mut action = None;
         if self.active.is_some() {
             let ready = self.ready();

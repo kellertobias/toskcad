@@ -77,6 +77,16 @@ pub(crate) fn mark_inspector_form_visible(ui: &egui::Ui) {
 pub(crate) fn form_section(ui: &mut egui::Ui, title: &str, help: Option<&str>) {
     ui.add_space(7.);
     ui.separator();
+    form_section_heading(ui, title, help);
+}
+
+/// Start a form directly below the Inspector's heading divider.
+pub(crate) fn form_intro(ui: &mut egui::Ui, title: &str, help: Option<&str>) {
+    ui.add_space(3.);
+    form_section_heading(ui, title, help);
+}
+
+fn form_section_heading(ui: &mut egui::Ui, title: &str, help: Option<&str>) {
     let label = crate::localization::text(title);
     let heading = egui::RichText::new(label).size(14.).strong();
     if let Some(message) = help {

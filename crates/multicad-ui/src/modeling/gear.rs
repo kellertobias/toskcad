@@ -1214,7 +1214,7 @@ impl GearPanel {
             return event;
         }
         controls::inspector_form(ui, "Gear");
-        controls::form_section(
+        controls::form_intro(
             ui,
             "Gear dimensions",
             Some(
