@@ -489,7 +489,7 @@ impl SplitPanel {
         // original text focus before drawing them so that key cannot also execute Split.
         let enter = ui.is_enabled() && !ui.ctx().text_edit_focused() && !egui::Popup::is_any_open(ui.ctx()) && ui.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if *modifiers == egui::Modifiers::NONE)));
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Split"));
+        crate::controls::inspector_tool_label(ui, "Split");
         ui.small(crate::localization::text("Select target bodies and a separate model, surface body or plane. Enter advances from Targets to Splitting tool, then executes after native validation."));
         let mut changed = false;
         let target_label = format!(
@@ -704,7 +704,7 @@ impl SplitPanel {
                                 });
                                 changed |= ui
                                     .add(
-                                        egui::TextEdit::singleline(&mut output.name)
+                                        crate::controls::inspector_text_edit(&mut output.name)
                                             .desired_width(ui.available_width()),
                                     )
                                     .changed();
@@ -728,7 +728,7 @@ impl SplitPanel {
                                 });
                                 changed |= ui
                                     .add(
-                                        egui::TextEdit::singleline(&mut output.name)
+                                        crate::controls::inspector_text_edit(&mut output.name)
                                             .desired_width(ui.available_width()),
                                     )
                                     .changed();

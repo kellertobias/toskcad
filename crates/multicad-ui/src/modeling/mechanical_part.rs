@@ -246,6 +246,13 @@ impl MechanicalPartPanel {
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
+    pub(crate) fn inspector_title(&self) -> &'static str {
+        if self.editing {
+            "Edit hardware"
+        } else {
+            "Create hardware"
+        }
+    }
     pub fn label(&self) -> &'static str {
         "Hardware"
     }
@@ -446,11 +453,7 @@ impl MechanicalPartPanel {
         preview: PreviewState,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(if self.editing {
-            "Edit hardware"
-        } else {
-            "Create hardware"
-        });
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         form::preview_status(ui, self.stamp, preview);
         ui.small(crate::localization::text(
             "Custom parametric hardware. Sourced presets are available through Library.",
@@ -459,7 +462,7 @@ impl MechanicalPartPanel {
         let mut changed = ui
             .add_enabled(
                 !self.editing,
-                egui::TextEdit::singleline(&mut self.request.name)
+                crate::controls::inspector_text_edit(&mut self.request.name)
                     .id(ui.make_persistent_id(("hardware_name", self.request.feature)))
                     .desired_width(ui.available_width()),
             )

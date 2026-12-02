@@ -46,18 +46,12 @@ fn the_fillet_radius_is_the_first_setting_and_is_editable_while_fillet_is_active
     h.editor.set_tool(DrawTool::Fillet).unwrap();
     let shown = inspector(&mut h);
     let radius = *find(&shown, "Fillet radius").unwrap_or_else(|| panic!("{shown:?}"));
-    // Only the Inspector heading and the tool title precede it.
     let above: Vec<_> = shown
         .iter()
         .filter(|(_, p)| p.y < radius.y - 1.)
         .map(|(t, _)| t.as_str())
         .collect();
-    assert!(
-        above
-            .iter()
-            .all(|t| ["Inspector", "Sketch fillet"].contains(t)),
-        "{above:?}"
-    );
+    assert_eq!(above, ["Sketch fillet"]);
     // Visible without scrolling: well inside the window.
     assert!(radius.y < 200., "{radius:?}");
     // Nothing unrelated to the tool is listed.
@@ -99,13 +93,12 @@ fn the_chamfer_distance_is_first_while_chamfer_is_active() {
     h.editor.set_tool(DrawTool::Chamfer).unwrap();
     let shown = inspector(&mut h);
     let distance = *find(&shown, "Chamfer distance").unwrap_or_else(|| panic!("{shown:?}"));
-    assert!(
-        shown
-            .iter()
-            .filter(|(_, p)| p.y < distance.y - 1.)
-            .all(|(t, _)| ["Inspector", "Sketch chamfer"].contains(&t.as_str())),
-        "{shown:?}"
-    );
+    let above: Vec<_> = shown
+        .iter()
+        .filter(|(_, p)| p.y < distance.y - 1.)
+        .map(|(text, _)| text.as_str())
+        .collect();
+    assert_eq!(above, ["Sketch chamfer"]);
     assert!(find(&shown, "Fillet radius").is_none());
 }
 
@@ -116,14 +109,16 @@ fn drawing_tools_show_their_steps_and_options_and_no_element_values() {
     let shown = inspector(&mut h);
     let title = *find(&shown, "Line").unwrap_or_else(|| panic!("{shown:?}"));
     assert!(find(&shown, "Construction geometry").is_some(), "{shown:?}");
-    for absent in ["Width", "Height", "Fillet radius", "Selected: Rectangle 1"] {
+    for absent in [
+        "Inspector",
+        "Width",
+        "Height",
+        "Fillet radius",
+        "Selected: Rectangle 1",
+    ] {
         assert!(find(&shown, absent).is_none(), "{absent}: {shown:?}");
     }
-    assert!(
-        shown
-            .iter()
-            .all(|(t, p)| t == "Inspector" || p.y >= title.y - 1.)
-    );
+    assert!(shown.iter().all(|(_, p)| p.y >= title.y - 1.));
 }
 
 #[test]
@@ -131,7 +126,14 @@ fn a_selected_element_shows_its_values_without_tool_settings_or_a_second_list() 
     let mut h = with_rectangle();
     h.click_label("Rectangle 1");
     let shown = inspector(&mut h);
-    for present in ["Selected: Rectangle 1", "Width", "Height", "X", "Y"] {
+    for present in [
+        "Inspector",
+        "Selected: Rectangle 1",
+        "Width",
+        "Height",
+        "X",
+        "Y",
+    ] {
         assert!(find(&shown, present).is_some(), "{present}: {shown:?}");
     }
     // Every size and position field carries its unit.

@@ -10,7 +10,7 @@ impl SketchEditor {
         session: &mut Session,
         tool: DrawTool,
     ) {
-        ui.strong(tool.label());
+        crate::controls::inspector_tool_label(ui, tool.label());
         if tool.corner() {
             self.corner_size_ui(ui, session, tool);
         }

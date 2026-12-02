@@ -371,7 +371,7 @@ impl JointPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text(self.label()));
+        crate::controls::inspector_tool_label(ui, self.label());
         ui.small(if self.kind == Kind::Dowels {
             "One panel edge meets the other panel face. Paired circular blind holes follow the actual mating panels."
         } else if self.kind == Kind::LooseTenon {
@@ -385,7 +385,8 @@ impl JointPanel {
         let mut changed = ui
             .add_enabled(
                 self.existing.is_none(),
-                egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
+                crate::controls::inspector_text_edit(&mut self.name)
+                    .desired_width(ui.available_width()),
             )
             .changed();
         ui.label(crate::localization::text("Kind"));

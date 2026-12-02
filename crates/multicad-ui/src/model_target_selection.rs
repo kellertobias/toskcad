@@ -1096,6 +1096,23 @@ impl SketchEditor {
         })
     }
     /// Returns true when this stage owns the Inspector instead of a model form.
+    pub(super) fn target_inspector_title(&self) -> Option<&'static str> {
+        let acquisition = self
+            .acquisition
+            .as_ref()
+            .filter(|acquisition| !acquisition.started)?;
+        Some(if acquisition.tool == ModelingTool::Boolean {
+            match self.model.boolean_preset() {
+                Some(multicad_core::model::Operation::Join) => "Join",
+                Some(multicad_core::model::Operation::Intersect) => "Intersect",
+                Some(multicad_core::model::Operation::Cut) => "Subtract",
+                _ => "Boolean",
+            }
+        } else {
+            acquisition.tool.label()
+        })
+    }
+
     pub(super) fn target_inspector(
         &mut self,
         ui: &mut egui::Ui,
@@ -1118,35 +1135,21 @@ impl SketchEditor {
         }
         if a.tool == ModelingTool::Boolean {
             // CAD-408: plain words; the form opens once two bodies are chosen.
-            let (title, hint) = match self.model.boolean_preset() {
-                Some(multicad_core::model::Operation::Join) => (
-                    "Join",
-                    "Select two or more bodies to join in the viewer or the browser. Shift-click adds or removes a body.",
-                ),
-                Some(multicad_core::model::Operation::Intersect) => (
-                    "Intersect",
-                    "Select two or more bodies to intersect in the viewer or the browser. Shift-click adds or removes a body.",
-                ),
-                Some(multicad_core::model::Operation::Cut) => (
-                    "Subtract",
-                    "Select the body to cut and the bodies to cut away in the viewer or the browser. Shift-click adds or removes a body.",
-                ),
-                _ => (
-                    "Boolean",
-                    "Select two or more bodies in the viewer or the browser. Shift-click adds or removes a body.",
-                ),
+            let hint = match self.model.boolean_preset() {
+                Some(multicad_core::model::Operation::Join) => {
+                    "Select two or more bodies to join in the viewer or the browser. Shift-click adds or removes a body."
+                }
+                Some(multicad_core::model::Operation::Intersect) => {
+                    "Select two or more bodies to intersect in the viewer or the browser. Shift-click adds or removes a body."
+                }
+                Some(multicad_core::model::Operation::Cut) => {
+                    "Select the body to cut and the bodies to cut away in the viewer or the browser. Shift-click adds or removes a body."
+                }
+                _ => {
+                    "Select two or more bodies in the viewer or the browser. Shift-click adds or removes a body."
+                }
             };
-            ui.strong(crate::localization::localized_format!(
-                "{title} · select bodies",
-                "{title} · Körper auswählen"
-            ));
-            ui.label(hint);
-        } else {
-            ui.strong(crate::localization::localized_format!(
-                "{} · select targets",
-                "{} · Ziele wählen",
-                a.tool.label()
-            ));
+            ui.label(crate::localization::text(hint));
         }
         if a.tool != ModelingTool::Boolean {
             ui.label(if a.tool==ModelingTool::EdgeTreatment {"Select one Part definition in the tree or viewer, then its native edges. Linked occurrences follow; Instance-only treatment is unsupported."} else if a.profiles() { "Select a sketch in the tree, then choose one or more closed areas below or in the viewer. Or click planar model faces in the viewer (Shift, Command or Control adds)." } else { "Select objects in the tree or viewer. Shift-click adds or removes a target." });

@@ -445,7 +445,7 @@ impl AlignmentPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Referenced alignment"));
+        crate::controls::inspector_tool_label(ui, "Referenced alignment");
         ui.label(&self.name);
         ui.small(crate::localization::text("Part transforms change the definition; Instance alignment changes only its occurrence. Source and target remain persistent references."));
         let mut changed = false;

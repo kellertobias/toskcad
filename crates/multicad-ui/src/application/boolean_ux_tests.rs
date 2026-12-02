@@ -125,7 +125,14 @@ fn join_selected_after_opening_follows_the_selection_with_one_hint() {
     assert!(h.app.current().sketch.awaiting_model_targets());
     let texts = h.texts();
     assert_plain(&texts);
-    assert_eq!(count(&texts, "Join · select bodies"), 1, "{texts:?}");
+    assert_eq!(
+        count(
+            &texts,
+            "Select two or more bodies to join in the viewer or the browser. Shift-click adds or removes a body."
+        ),
+        1,
+        "{texts:?}"
+    );
     // One body is not enough to open the Join.
     select(&mut h, BTreeSet::from([stock.body]));
     assert!(h.app.current().sketch.awaiting_model_targets());

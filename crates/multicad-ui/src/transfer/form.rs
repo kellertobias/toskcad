@@ -808,7 +808,7 @@ impl Form {
             let label = ui.label(crate::localization::text("Transfer name"));
             changed |= ui
                 .add(
-                    egui::TextEdit::singleline(&mut self.name)
+                    crate::controls::inspector_text_edit(&mut self.name)
                         .id(ui.make_persistent_id("transfer-name"))
                         .desired_width(ui.available_width()),
                 )

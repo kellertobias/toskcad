@@ -40,13 +40,7 @@ fn warn(ui: &mut egui::Ui, text: &str) {
 impl MechanicalImport {
     pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session) -> Option<Outcome> {
         self.poll(session);
-        let updating = matches!(self.target(), Some(Target::Update(_)));
-        let kind = self.kind().unwrap_or(SourceKind::Step);
-        ui.heading(format!(
-            "{} {}",
-            if updating { "Update" } else { "Import" },
-            kind.label()
-        ));
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         if let Some(error) = &self.error {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,

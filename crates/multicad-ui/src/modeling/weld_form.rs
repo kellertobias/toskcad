@@ -321,7 +321,7 @@ impl WeldPanel {
                 )
                 .changed();
         });
-        ui.strong(crate::localization::text(self.label()));
+        crate::controls::inspector_tool_label(ui, self.label());
         ui.small(crate::localization::text("Documentation for drawings and schedules: not a welding procedure, distortion, strength or heat-input calculation."));
         changed |= match self.kind {
             Kind::Weld => self.show_weld(ui, document),

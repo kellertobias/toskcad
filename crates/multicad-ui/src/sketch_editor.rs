@@ -3315,9 +3315,52 @@ impl SketchEditor {
     }
     /// Inspector of an active sketch edit operation (CAD-455): its own
     /// settings only, like a draw tool.
+    fn active_inspector_title(&self, sketch_mode: bool) -> Option<&'static str> {
+        if self.measurement.active() {
+            return None;
+        }
+        if self.symbols.active() && !self.symbols.library_active() {
+            return Some(self.symbols.label());
+        }
+        if self.artwork.active() {
+            return Some("Import DXF / SVG");
+        }
+        if self.mechanical.active() {
+            return Some(self.mechanical.inspector_title());
+        }
+        if let Some(title) = self.target_inspector_title() {
+            return Some(title);
+        }
+        if self.transfer.active() {
+            return Some(self.transfer.label());
+        }
+        if self.assembly.active() {
+            return self.assembly.inspector_title();
+        }
+        if self.model.active() {
+            return self.model.inspector_title();
+        }
+        if self.moving && self.selected.is_some() {
+            return Some("Move sketch");
+        }
+        if self.editing && !self.repair.has_pending() {
+            if self.selected.is_some()
+                && let Some(tool) = self.operations.tool()
+            {
+                return Some(tool.label());
+            }
+            if let Some(tool) = self.tool {
+                return Some(tool.label());
+            }
+        }
+        self.tree
+            .inspector_title()
+            .or_else(|| (self.picking && sketch_mode).then_some("Sketch plane"))
+    }
+
     fn operation_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session, id: EntityId) {
         if self.quick_trim_active(session) {
-            ui.strong(crate::localization::text("Trim"));
+            crate::controls::inspector_tool_label(ui, "Trim");
             ui.label(crate::localization::text("Click a curve to remove the red span between its crossings, or drag across curves to erase them. A curve that nothing crosses is removed completely."));
             ui.small(crate::localization::text(
                 "Each removal is one Undo step (⌘Z / Ctrl+Z). Esc ends Trim.",
@@ -3352,7 +3395,7 @@ impl SketchEditor {
     }
     /// Inspector of Move sketch: only the move offsets and Apply/Cancel.
     fn move_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
-        ui.strong(crate::localization::text("Move sketch"));
+        crate::controls::inspector_tool_label(ui, "Move sketch");
         if matches!(self.coordinates, Coordinates::Custom(_))
             && crate::numeric_field::NumericField::new(
                 crate::localization::text("Custom axis angle"),
@@ -4114,8 +4157,8 @@ impl SketchEditor {
             crate::controls::inspector_panel(ui,"source-inspector")
             .show(ui, |ui| {
                 crate::controls::inspector_layout(ui);
-                ui.heading(crate::localization::text("Inspector"));
-                ui.separator();
+                let title = self.active_inspector_title(sketch_mode);
+                crate::controls::with_inspector_heading(ui, title, |ui| {
                 use crate::inspector_actions::Owner;
                 let owner=if self.measurement.active(){None}
                     else if self.symbols.active() && !self.symbols.library_active(){Some(Owner::Symbols)}
@@ -4441,6 +4484,7 @@ impl SketchEditor {
                             }
                         }
                     });
+                });
             });
         }
         self.refresh_overlay_visibility(session);

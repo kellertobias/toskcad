@@ -196,7 +196,7 @@ impl SurfaceStructurePanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Surface Structure"));
+        crate::controls::inspector_tool_label(ui, "Surface Structure");
         form::preview_status(ui, self.stamp, preview);
         if let Some(input) = &self.input {
             ui.label(

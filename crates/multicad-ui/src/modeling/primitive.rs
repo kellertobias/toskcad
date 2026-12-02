@@ -468,7 +468,7 @@ impl PrimitivePanel {
         changed |= ui
             .add_enabled(
                 !self.editing,
-                egui::TextEdit::singleline(&mut self.name)
+                crate::controls::inspector_text_edit(&mut self.name)
                     .id(ui.make_persistent_id("primitive-name"))
                     .desired_width(ui.available_width()),
             )

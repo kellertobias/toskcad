@@ -43,7 +43,7 @@ pub(super) fn show(
     let width = controls::inspector_width(ui);
     ui.set_max_width((width - 8.).max(0.));
     controls::inspector_layout(ui);
-    ui.strong(form.tool.label());
+    crate::controls::inspector_tool_label(ui, form.tool.label());
     let document = session.document();
     let definitions = catalogue.embedded;
     let library = catalogue.library;

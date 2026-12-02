@@ -243,7 +243,7 @@ impl AdvancedPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text(self.label()));
+        crate::controls::inspector_tool_label(ui, self.label());
         if let Some(input) = self.input() {
             ui.label(
                 document

@@ -478,7 +478,7 @@ impl ExtrudePanel {
     ) -> Option<ExtrudeEvent> {
         let draft = self.draft.as_mut()?;
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Extrude"));
+        crate::controls::inspector_tool_label(ui, "Extrude");
         ui.label(crate::localization::localized_format!(
             "{} selected profiles",
             "Gewählte Profile: {}",

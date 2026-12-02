@@ -481,6 +481,15 @@ impl ScrewConnectionPanel {
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
+    pub(crate) fn inspector_title(&self) -> &'static str {
+        if self.editing {
+            "Edit screw connection"
+        } else if self.is_direct_wood() {
+            "Wood screw and pilot hole"
+        } else {
+            "Attach screw connection"
+        }
+    }
     pub fn label(&self) -> &'static str {
         "Screw connection"
     }
@@ -768,18 +777,12 @@ impl ScrewConnectionPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         self.fields.start();
-        ui.strong(crate::localization::text(if self.editing {
-            "Edit screw connection"
-        } else if self.is_direct_wood() {
-            "Wood screw and pilot hole"
-        } else {
-            "Attach screw connection"
-        }));
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         form::preview_status(ui, self.stamp, preview);
         ui.label(crate::localization::text("Connection name"));
         let mut changed = ui
             .add(
-                egui::TextEdit::singleline(&mut self.name)
+                crate::controls::inspector_text_edit(&mut self.name)
                     .id(ui.make_persistent_id((self.connection, "name")))
                     .desired_width(controls::inspector_width(ui)),
             )

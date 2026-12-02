@@ -607,6 +607,13 @@ impl GearPairPanel {
             ));
         }
     }
+    pub(in crate::modeling) fn inspector_title(&self) -> &'static str {
+        if self.editing {
+            "Edit gear pair"
+        } else {
+            "Mating gear pair"
+        }
+    }
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -614,11 +621,7 @@ impl GearPairPanel {
         enabled: bool,
         preview: PreviewState,
     ) -> Option<ModelEvent> {
-        ui.strong(if self.editing {
-            "Edit gear pair"
-        } else {
-            "Mating gear pair"
-        });
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         form::preview_status(ui, self.stamp, preview);
         if !self.editing
             && ui
@@ -632,7 +635,7 @@ impl GearPairPanel {
         let mut changed = ui
             .add_enabled(
                 !self.editing,
-                egui::TextEdit::singleline(&mut self.name)
+                crate::controls::inspector_text_edit(&mut self.name)
                     .id(ui.make_persistent_id((self.template.pair, "pair-name")))
                     .desired_width(ui.available_width()),
             )

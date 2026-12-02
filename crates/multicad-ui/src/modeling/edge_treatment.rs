@@ -445,7 +445,7 @@ impl EdgeTreatmentPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         controls::mark_inspector_form_visible(ui);
-        ui.strong(crate::localization::text(self.label()));
+        crate::controls::inspector_tool_label(ui, self.label());
         ui.label(&self.name);
         ui.small(crate::localization::text("Part definition · changes propagate to linked Instances. Instance-only edge treatment is unavailable."));
         let mut changed = false;

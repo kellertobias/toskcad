@@ -591,7 +591,7 @@ impl MachiningPanel {
         controls::inspector_layout(ui);
         let document = session.document();
         let has_batten = self.has_batten_target(document);
-        ui.strong(crate::localization::text(self.label()));
+        crate::controls::inspector_tool_label(ui, self.label());
         if self.targets.is_empty()
             || (self.kind == Kind::StoppedGroove && self.groove_face.is_none())
         {
@@ -629,7 +629,8 @@ impl MachiningPanel {
         changed |= ui
             .add_enabled(
                 self.existing.is_none(),
-                egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
+                crate::controls::inspector_text_edit(&mut self.name)
+                    .desired_width(ui.available_width()),
             )
             .changed();
         let choices: &[(Kind, &str)] = match self.family {

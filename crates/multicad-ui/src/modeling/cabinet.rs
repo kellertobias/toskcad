@@ -638,7 +638,7 @@ impl CabinetPanel {
             }
             Kind::Carcass => {
                 controls::inspector_layout(ui);
-                ui.strong(crate::localization::text(self.label()));
+                crate::controls::inspector_tool_label(ui, self.label());
                 ui.small(if self.existing.is_some() {
                     "Edit the carcass. Panels whose role remains keep their Parts; shelves and backs are added or removed."
                 } else {
@@ -1019,7 +1019,7 @@ impl CabinetPanel {
                 ));
                 changed |= ui
                     .add(
-                        egui::TextEdit::singleline(&mut self.shelf_offsets)
+                        crate::controls::inspector_text_edit(&mut self.shelf_offsets)
                             .desired_width(ui.available_width()),
                     )
                     .changed();
@@ -1241,7 +1241,7 @@ impl CabinetPanel {
         let typed = ui
             .add_enabled(
                 self.existing.is_none(),
-                egui::TextEdit::singleline(&mut self.name)
+                crate::controls::inspector_text_edit(&mut self.name)
                     .id(ui.make_persistent_id("wood-part-name"))
                     .desired_width(ui.available_width()),
             )

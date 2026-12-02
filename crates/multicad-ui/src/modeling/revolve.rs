@@ -206,7 +206,7 @@ impl RevolvePanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Revolve"));
+        crate::controls::inspector_tool_label(ui, "Revolve");
         ui.label(crate::localization::localized_format!(
             "{} selected profiles · independent output bodies",
             "Gewählte Profile: {} · eigenständige Ergebniskörper",

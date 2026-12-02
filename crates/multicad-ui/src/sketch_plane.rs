@@ -470,7 +470,7 @@ impl PlanePicker {
         ui: &mut egui::Ui,
         context: PlaneContext<'_>,
     ) -> Option<PlanePreview> {
-        ui.strong(crate::localization::text("Sketch plane"));
+        crate::controls::inspector_tool_label(ui, "Sketch plane");
         ui.label(crate::localization::text(
             "Select a plane in the viewer, or choose one below.",
         ));

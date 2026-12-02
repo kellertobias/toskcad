@@ -279,7 +279,7 @@ impl ImportController {
         session: &mut Session,
         report: Option<&ReferenceReport>,
     ) -> Option<ImportOutcome> {
-        ui.heading(crate::localization::text("Import DXF / SVG"));
+        crate::controls::inspector_tool_label(ui, "Import DXF / SVG");
         if let Some(error) = &self.error {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,

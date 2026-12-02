@@ -523,7 +523,7 @@ impl Panel {
         enabled: bool,
     ) -> Option<OperationRequest> {
         let tool = self.tool?;
-        ui.strong(tool.label());
+        crate::controls::inspector_tool_label(ui, tool.label());
         ui.small(crate::localization::text("All distances use sketch-plane millimeters. Preview validates constraints before Apply changes the document."));
         ui.add_enabled_ui(enabled, |ui| {
             if tool.curve_operation() {

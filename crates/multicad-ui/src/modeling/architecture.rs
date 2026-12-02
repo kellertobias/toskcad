@@ -472,6 +472,11 @@ impl ArchitecturePanel {
         self.error = None;
         true
     }
+    pub(crate) fn inspector_title(&self) -> &'static str {
+        self.level_placement
+            .as_ref()
+            .map_or_else(|| self.label(), |level| level.direction().action())
+    }
     pub fn label(&self) -> &'static str {
         if self.stair_base_draft() {
             model::GROUND_FLOOR_NAME
@@ -845,11 +850,7 @@ impl ArchitecturePanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(
-            self.level_placement
-                .as_ref()
-                .map_or_else(|| self.label(), |level| level.direction().action()),
-        );
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         let mut changed = false;
         let levels: Vec<_> = model::levels(document)
             .map(|e| (e.id, e.name.clone()))
@@ -906,7 +907,10 @@ impl ArchitecturePanel {
         if naming && !self.stair_base_draft() {
             ui.label(crate::localization::text("Name"));
             changed |= ui
-                .add(egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()))
+                .add(
+                    crate::controls::inspector_text_edit(&mut self.name)
+                        .desired_width(ui.available_width()),
+                )
                 .changed();
         }
         ui.separator();

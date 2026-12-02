@@ -78,6 +78,11 @@ impl AssemblyController {
     pub fn label(&self) -> &'static str {
         self.form.as_ref().map_or("Assembly", |f| f.tool.label())
     }
+    pub(crate) fn inspector_title(&self) -> Option<&'static str> {
+        self.form.as_ref().and_then(|form| {
+            (self.saved_view.is_none() && form.tool.authoring()).then(|| form.tool.label())
+        })
+    }
     pub(crate) fn saved_view(&self) -> Option<EntityId> {
         self.saved_view
     }
@@ -760,7 +765,7 @@ impl AssemblyController {
         if let Some(entity) = self.saved_view.and_then(|id| session.document().get(id)) {
             ui.heading(&entity.name);
         } else {
-            ui.heading(form.tool.label());
+            crate::controls::inspector_tool_label(ui, form.tool.label());
         }
         let changed = if empty_relationship {
             crate::controls::form_instruction(

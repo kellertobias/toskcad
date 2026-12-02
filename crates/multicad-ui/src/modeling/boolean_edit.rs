@@ -54,7 +54,7 @@ impl BooleanEditPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Boolean operation"));
+        crate::controls::inspector_tool_label(ui, "Boolean operation");
         ui.small(crate::localization::text("Edit the operation and tool retention. Saved target and tool producer versions remain fixed; replacing tools is not available in this form."));
         let mut changed = false;
         controls::inspector_combo(ui, "boolean-edit-operation")

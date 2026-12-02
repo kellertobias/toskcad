@@ -530,6 +530,19 @@ enum Tool {
     },
 }
 impl Tool {
+    fn title(&self) -> &'static str {
+        match self {
+            Self::Create {
+                kind: ContainerKind::Component,
+                ..
+            } => "Create Assembly",
+            Self::Create {
+                kind: ContainerKind::Group,
+                ..
+            } => "New group",
+            Self::Rename { .. } => "Rename container",
+        }
+    }
     fn document(&self) -> EntityId {
         match self {
             Self::Create { document, .. } | Self::Rename { document, .. } => *document,
@@ -641,6 +654,9 @@ impl Default for ModelTree {
 impl ModelTree {
     pub fn tool_active(&self) -> bool {
         self.tool.is_some()
+    }
+    pub(crate) fn inspector_title(&self) -> Option<&'static str> {
+        self.tool.as_ref().map(Tool::title)
     }
     pub fn cancel_tool(&mut self) {
         self.tool = None;
@@ -1383,16 +1399,15 @@ impl ModelTree {
             let mut cancel = false;
             let view = self.view.as_ref().unwrap();
             ui.add_enabled_ui(enabled, |ui| {
+                crate::controls::inspector_tool_label(ui, tool.title());
                 match tool {
-                    Tool::Create { kind, name, parent, .. } => {
-                        ui.strong(match kind { ContainerKind::Component => "Create Assembly", ContainerKind::Group => "New group" });
+                    Tool::Create { name, parent, .. } => {
                         ui.label(crate::localization::text("Name"));
-                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY)).on_hover_text(crate::localization::text("Name for the new model container"));
+                        ui.add(crate::controls::inspector_text_edit(name).desired_width(f32::INFINITY)).on_hover_text(crate::localization::text("Name for the new model container"));
                         parent_choice(ui, "create-parent", parent, &view.destinations);
                     }
                     Tool::Rename { name, .. } => {
-                        ui.strong(crate::localization::text("Rename container"));
-                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY)).on_hover_text(crate::localization::text("New component or group name; identity and references remain stable"));
+                        ui.add(crate::controls::inspector_text_edit(name).desired_width(f32::INFINITY)).on_hover_text(crate::localization::text("New component or group name; identity and references remain stable"));
                     }
                 }
                 if !current {

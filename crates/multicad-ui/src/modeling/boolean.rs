@@ -28,6 +28,9 @@ pub(super) struct BooleanPanel {
     order: Vec<EntityId>,
 }
 impl BooleanPanel {
+    pub(super) fn inspector_title(&self) -> &'static str {
+        operation_label(self.operation)
+    }
     pub fn available(document: &Document, revision: u64, scene: &Scene) -> Result<usize, String> {
         body_choices::available(document, revision, scene)
     }
@@ -286,7 +289,7 @@ impl BooleanPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(operation_label(self.operation));
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         ui.small(match self.operation {
             Operation::Intersect => "Keeps only the region shared by the chosen bodies. Choose them in the viewer, the browser or the list below; the first in the order keeps its name.",
             Operation::Cut => "Removes the bodies to cut away from the body to cut. Choose them in the viewer, the browser or the lists below.",
@@ -318,7 +321,7 @@ impl BooleanPanel {
             self.targets.extend(tools);
         }
         ui.add(
-            egui::TextEdit::singleline(&mut self.filter)
+            crate::controls::inspector_text_edit(&mut self.filter)
                 .desired_width(ui.available_width())
                 .hint_text(crate::localization::text("Filter bodies")),
         )

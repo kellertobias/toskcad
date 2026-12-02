@@ -644,7 +644,7 @@ impl SheetPanel {
             changed |= ui
                 .add_enabled(
                     self.existing.is_none(),
-                    egui::TextEdit::singleline(&mut self.name)
+                    crate::controls::inspector_text_edit(&mut self.name)
                         .id(ui.make_persistent_id("sheet-part-name"))
                         .desired_width(ui.available_width()),
                 )

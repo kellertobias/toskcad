@@ -255,7 +255,7 @@ impl ConnectionPanel {
         controls::inspector_layout(ui);
         let document = session.document();
         let mut changed = false;
-        ui.strong(crate::localization::text(self.label()));
+        crate::controls::inspector_tool_label(ui, self.label());
         let is_batten = self.battens.is_some();
         if !is_batten {
             ui.small(crate::localization::text("Cuts both member ends from their actual geometry. The members stay separate Parts, and the cuts follow later path edits."));
@@ -285,7 +285,8 @@ impl ConnectionPanel {
         changed |= ui
             .add_enabled(
                 self.existing.is_none(),
-                egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
+                crate::controls::inspector_text_edit(&mut self.name)
+                    .desired_width(ui.available_width()),
             )
             .changed();
         if !is_batten {

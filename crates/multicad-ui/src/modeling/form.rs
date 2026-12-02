@@ -575,6 +575,22 @@ impl ModelForm {
             Self::SheetFasteners(panel) => panel.stamp(),
         }
     }
+    pub(super) fn inspector_title(&self) -> &'static str {
+        match self {
+            Self::Gear(panel) => panel.inspector_title(),
+            Self::MechanicalPart(panel) => panel.inspector_title(),
+            Self::ScrewConnection(panel) => panel.inspector_title(),
+            Self::ProfileConnection(panel) => panel.inspector_title(),
+            Self::Placement(panel) => panel.inspector_title(),
+            Self::Frame(panel) => panel.inspector_title(),
+            Self::Fence(panel) => panel.inspector_title(),
+            Self::Architecture(panel) => panel.inspector_title(),
+            Self::Boolean(panel) => panel.inspector_title(),
+            Self::BooleanEdit(_) => "Boolean operation",
+            Self::ExtrudeGroup(_) => "Edit extrusion operation",
+            _ => self.label(),
+        }
+    }
     pub fn label(&self) -> &'static str {
         match self {
             Self::Extrude(_) => "Extrude",

@@ -337,6 +337,14 @@ impl MechanicalImport {
             State::Ready(r) => Some(r.target),
         }
     }
+    pub(crate) fn inspector_title(&self) -> &'static str {
+        match (self.kind(), self.target()) {
+            (Some(SourceKind::Kicad), Some(Target::Update(_))) => "Update KiCad board",
+            (Some(SourceKind::Kicad), _) => "Import KiCad board",
+            (_, Some(Target::Update(_))) => "Update STEP",
+            _ => "Import STEP",
+        }
+    }
     pub fn file(&self) -> Option<&ReadFile> {
         match &self.state {
             State::Ready(r) => Some(&r.file),

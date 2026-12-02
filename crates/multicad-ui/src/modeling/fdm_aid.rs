@@ -437,7 +437,7 @@ impl FdmAidPanel {
         ) {
             changed |= self.choose_kind(kind).unwrap_or(false);
         }
-        ui.strong(crate::localization::text(self.label()));
+        crate::controls::inspector_tool_label(ui, self.label());
         ui.small(crate::localization::text(match self.kind {
             AidKind::Tab => "Horizontal pad at a base edge. Overlap attaches it to the finished Part; break it away after printing.",
             AidKind::Bridge => "Thin bar between two surface anchors on one or two Parts. Cut the connecting bar away after printing.",
@@ -448,7 +448,10 @@ impl FdmAidPanel {
         ));
         ui.label(crate::localization::text("Name"));
         changed |= ui
-            .add(egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()))
+            .add(
+                crate::controls::inspector_text_edit(&mut self.name)
+                    .desired_width(ui.available_width()),
+            )
             .changed();
         let parts = finished_parts(document);
         ui.label(crate::localization::text("Finished Part"));

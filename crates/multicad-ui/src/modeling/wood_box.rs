@@ -162,10 +162,10 @@ impl WoodBoxPanel {
         enabled: bool,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
-        ui.heading(crate::localization::text("Wood Box"));
+        crate::controls::inspector_tool_label(ui, self.label());
         let mut changed = ui
             .add(
-                egui::TextEdit::singleline(&mut self.source.name)
+                crate::controls::inspector_text_edit(&mut self.source.name)
                     .desired_width(controls::inspector_width(ui)),
             )
             .changed();

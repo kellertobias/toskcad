@@ -517,7 +517,7 @@ impl WeldmentPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         let mut changed = false;
-        ui.strong(crate::localization::text(self.label()));
+        crate::controls::inspector_tool_label(ui, self.label());
         ui.small(if self.existing.is_some() {
             "Edit this member. Its Part keeps its identity; a sketch-line member keeps following its line."
         } else {
@@ -533,7 +533,8 @@ impl WeldmentPanel {
         changed |= ui
             .add_enabled(
                 self.existing.is_none(),
-                egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
+                crate::controls::inspector_text_edit(&mut self.name)
+                    .desired_width(ui.available_width()),
             )
             .changed();
         let stocks = profile_stock_specs(document, self.batten);

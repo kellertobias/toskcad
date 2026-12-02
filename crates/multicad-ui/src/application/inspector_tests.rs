@@ -77,6 +77,91 @@ fn click(ctx: &egui::Context, app: &mut Application, size: egui::Vec2, label: &s
         .drop_without_applying_deltas();
     }
 }
+
+#[test]
+fn active_model_inspector_heading_replaces_idle_heading_in_place() {
+    for (size, width) in [
+        (egui::vec2(1024., 600.), 180.),
+        (egui::vec2(1360., 860.), 250.),
+    ] {
+        let mut app = Application::with_document(
+            Box::new(Storage),
+            Document::new("Inspector heading").unwrap(),
+        )
+        .unwrap();
+        app.pending_files.clear();
+        app.set_model_backends(Arc::new(|| Box::new(NativeBackend::new())));
+        app.mode = Mode::Model;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::configure(&ctx);
+        ctx.data_mut(|data| {
+            data.insert_persisted(
+                egui::Id::new("source-inspector"),
+                egui::PanelState {
+                    outer_rect: egui::Rect::from_min_max(
+                        egui::pos2(size.x - width, 0.),
+                        size.to_pos2(),
+                    ),
+                },
+            );
+        });
+
+        for (tool, title) in [
+            (ModelingTool::Gear, "Gear"),
+            (ModelingTool::Sheet, "Create sheet part"),
+        ] {
+            let command = Command::Modeling(tool);
+            app.tab = app.workbench_tab(Mode::Model, command);
+            frame(&ctx, &mut app, size, vec![]).drop_without_applying_deltas();
+            let heading = |app: &mut Application, expected: &str| {
+                let out = frame(&ctx, app, size, vec![]);
+                let viewport = app.current().sketch.viewport_rect.unwrap();
+                let labels: Vec<_> = out
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text)
+                            if text.pos.x >= viewport.right()
+                                && ["Inspector", title].contains(&text.galley.text())
+                                && shape.clip_rect.intersects(text.visual_bounding_rect()) =>
+                        {
+                            Some(text)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(
+                    labels
+                        .iter()
+                        .map(|text| text.galley.text())
+                        .collect::<Vec<_>>(),
+                    [expected],
+                    "right Inspector for {tool:?} at {size:?}"
+                );
+                let text = labels[0];
+                let appearance = (
+                    text.pos,
+                    text.galley.job.sections[0].format.clone(),
+                    text.fallback_color,
+                );
+                out.drop_without_applying_deltas();
+                appearance
+            };
+
+            let idle = heading(&mut app, "Inspector");
+            app.invoke(command, &[], Channel::Ui).unwrap();
+            assert!(app.current().sketch.model_active());
+            assert_eq!(heading(&mut app, title), idle, "{tool:?} at {size:?}");
+
+            click(&ctx, &mut app, size, "Cancel");
+            assert!(!app.current().sketch.model_active());
+            assert_eq!(heading(&mut app, "Inspector"), idle);
+            assert_eq!(app.current().session.revision(), 0);
+        }
+    }
+}
+
 #[test]
 fn compact_box_help_preserves_tab_order_and_owns_only_its_escape() {
     let size = egui::vec2(1024., 600.);

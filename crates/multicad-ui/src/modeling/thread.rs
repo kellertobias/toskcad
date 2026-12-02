@@ -1399,7 +1399,7 @@ impl ThreadPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Thread"));
+        crate::controls::inspector_tool_label(ui, "Thread");
         ui.small(crate::localization::text("Preview checks the complete native solid before one undoable Apply. End geometry is explicit; no automatic runout."));
         ui.label(if self.mode == ThreadMode::NewExternal {
             "Part name"
@@ -1409,7 +1409,8 @@ impl ThreadPanel {
         let mut changed = ui
             .add_enabled(
                 !self.editing,
-                egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
+                crate::controls::inspector_text_edit(&mut self.name)
+                    .desired_width(ui.available_width()),
             )
             .changed();
         let previous_mode = self.mode;

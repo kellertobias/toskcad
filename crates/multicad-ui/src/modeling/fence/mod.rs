@@ -253,6 +253,13 @@ impl FencePanel {
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
+    pub(crate) fn inspector_title(&self) -> &'static str {
+        if self.editing {
+            "Edit fence run"
+        } else {
+            "Draw fence"
+        }
+    }
     pub fn label(&self) -> &'static str {
         "Fence"
     }
@@ -650,11 +657,7 @@ impl FencePanel {
         enabled: bool,
         preview: PreviewState,
     ) -> Option<ModelEvent> {
-        ui.heading(if self.editing {
-            "Edit fence run"
-        } else {
-            "Draw fence"
-        });
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         let mut changed = ui.text_edit_singleline(&mut self.name).changed();
         match self.symbol.show_choice(ui, document) {
             Ok(value) => changed |= value,

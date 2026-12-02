@@ -308,6 +308,11 @@ impl GearPanel {
     pub fn stamp(&self) -> FormStamp {
         self.pair.as_ref().map_or(self.stamp, |p| p.stamp())
     }
+    pub(super) fn inspector_title(&self) -> &'static str {
+        self.pair
+            .as_ref()
+            .map_or("Gear", |panel| panel.inspector_title())
+    }
     pub fn label(&self) -> &'static str {
         if self.pair.is_some() {
             "Gear pair"
@@ -1271,7 +1276,7 @@ impl GearPanel {
         changed |= ui
             .add_enabled(
                 !self.editing,
-                egui::TextEdit::singleline(&mut self.request.name)
+                crate::controls::inspector_text_edit(&mut self.request.name)
                     .id(ui.make_persistent_id((self.request.feature, "gear-name")))
                     .desired_width(ui.available_width()),
             )

@@ -1005,7 +1005,7 @@ impl WallPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Wall"));
+        crate::controls::inspector_tool_label(ui, "Wall");
         ui.small(if self.editing {
             "Edit this wall's path, overrides and openings. Its Part and opening identities are kept."
         } else {
@@ -1043,7 +1043,8 @@ impl WallPanel {
         let mut changed = ui
             .add_enabled(
                 !self.editing,
-                egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
+                crate::controls::inspector_text_edit(&mut self.name)
+                    .desired_width(ui.available_width()),
             )
             .changed();
         ui.separator();

@@ -326,6 +326,13 @@ impl PlacementPanel {
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
+    pub(crate) fn inspector_title(&self) -> &'static str {
+        if matches!(self.command, PlacementCommand::Mesh { .. }) {
+            "Place from file"
+        } else {
+            "Move / Copy"
+        }
+    }
     pub fn label(&self) -> &'static str {
         if matches!(self.command, PlacementCommand::Mesh { .. }) {
             "Place from file"
@@ -570,12 +577,7 @@ impl PlacementPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         let place_mesh = matches!(self.command, PlacementCommand::Mesh { .. });
-        let title = if place_mesh {
-            "Place from file"
-        } else {
-            "Move / Copy"
-        };
-        ui.strong(crate::localization::text(title));
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         let mut changed = false;
         if let PlacementCommand::Mesh {
             reference, unit, ..

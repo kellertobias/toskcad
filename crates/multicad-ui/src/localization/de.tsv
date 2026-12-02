@@ -905,6 +905,7 @@ Create assembly	Baugruppe anlegen
 Create copy	Kopie erstellen
 Create group	Gruppe erstellen
 Create hardware	Normteil erstellen
+Connect aluminum profiles	Aluminiumprofile verbinden
 Create mating pair	Zahnradpaar erstellen
 Create or choose an export set	Einen Exportsatz erstellen oder wählen
 Create or edit pilot holes	Vorbohrungen erstellen oder bearbeiten
@@ -1147,6 +1148,8 @@ Edit cut sketch	Schnittskizze bearbeiten
 Edit exposed construction inputs	Freigegebene Konstruktionseingaben bearbeiten
 Edit extrusion operation	Extrusionsoperation bearbeiten
 Edit gear pair	Zahnradpaar bearbeiten
+Edit hardware	Normteil bearbeiten
+Edit profile connection	Profilverbindung bearbeiten
 Edit generated shelf supports through the Cabinet inspector	Erzeugte Bodenträger im Schrankinspektor bearbeiten.
 Edit level	Geschoss bearbeiten
 Edit one applied feature at a time	Jeweils nur ein übernommenes Feature bearbeiten.
@@ -1829,6 +1832,7 @@ Material/stock draft discarded · document unchanged	Material- oder Rohmateriale
 Material: Mixed	Material: Gemischt
 Materials	Materialien
 Mating	Gegenrad
+Mating gear pair	Kämmendes Zahnradpaar
 Maximize / restore	Maximieren / wiederherstellen
 Maximum continuation must be finite, greater than zero and at most 1000000 mm	Die maximale Verlängerung muss endlich sein, größer als null und höchstens 1000000 mm.
 Measure	Messen
@@ -3964,6 +3968,8 @@ Up	Nach oben
 Up to the next level	Bis zum nächsten Geschoss
 Update both gear recipes	Beide Zahnraddefinitionen aktualisieren
 Update import	Import aktualisieren
+Update KiCad board	KiCad-Platine aktualisieren
+Update STEP	STEP aktualisieren
 Usage: dim [value [unit]]	Verwendung: dim [value [unit]]
 Usage: param <name> <unit> <expression>	Verwendung: param <name> <unit> <expression>
 Usage: start [xy|xz|yz]	Verwendung: start [xy|xz|yz]

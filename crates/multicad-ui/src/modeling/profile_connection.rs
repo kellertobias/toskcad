@@ -207,6 +207,13 @@ impl ProfileConnectionPanel {
     pub fn set_hardware_view_available(&mut self, available: bool) {
         self.hardware_only = available.then_some(self.hardware_only());
     }
+    pub(crate) fn inspector_title(&self) -> &'static str {
+        if self.editing {
+            "Edit profile connection"
+        } else {
+            "Connect aluminum profiles"
+        }
+    }
     pub fn label(&self) -> &'static str {
         "Profile connection"
     }
@@ -319,11 +326,7 @@ impl ProfileConnectionPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(if self.editing {
-            "Edit profile connection"
-        } else {
-            "Connect aluminum profiles"
-        });
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         form::preview_status(ui, self.stamp, preview);
         if preview.ready(self.stamp)
             && let Some(show) = &mut self.hardware_only
@@ -337,7 +340,7 @@ impl ProfileConnectionPanel {
         ui.label(crate::localization::text("Connection name"));
         let mut changed = ui
             .add(
-                egui::TextEdit::singleline(&mut self.name)
+                crate::controls::inspector_text_edit(&mut self.name)
                     .id(ui.make_persistent_id("profile-connection-name"))
                     .desired_width(controls::inspector_width(ui)),
             )

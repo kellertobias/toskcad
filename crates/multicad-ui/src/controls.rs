@@ -10,11 +10,56 @@ pub(crate) fn inspector_layout(ui: &mut egui::Ui) {
 
 pub(crate) fn inspector_form(ui: &mut egui::Ui, title: &str) {
     inspector_form_layout(ui);
-    ui.label(
-        egui::RichText::new(crate::localization::text(title))
-            .size(18.)
-            .strong(),
-    );
+    if !inspector_heading_is(ui, title) {
+        ui.label(
+            egui::RichText::new(crate::localization::text(title))
+                .size(18.)
+                .strong(),
+        );
+    }
+}
+
+const INSPECTOR_HEADING: &str = "inspector-panel-heading";
+
+/// Keep the panel heading outside the scroll area while forms can still
+/// present their own title when rendered independently.
+pub(crate) fn with_inspector_heading<R>(
+    ui: &mut egui::Ui,
+    title: Option<&'static str>,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let title = title.map(crate::localization::text);
+    ui.heading(title.unwrap_or_else(|| crate::localization::text("Inspector")));
+    ui.separator();
+    let key = egui::Id::new(INSPECTOR_HEADING);
+    let previous = ui.data_mut(|data| {
+        let previous = data.get_temp::<Option<&'static str>>(key).flatten();
+        data.insert_temp(key, title);
+        previous
+    });
+    let result = body(ui);
+    ui.data_mut(|data| data.insert_temp(key, previous));
+    result
+}
+
+fn inspector_heading_is(ui: &egui::Ui, title: &str) -> bool {
+    ui.data(|data| {
+        data.get_temp::<Option<&'static str>>(egui::Id::new(INSPECTOR_HEADING))
+            .flatten()
+            .is_some_and(|heading| heading == crate::localization::text(title))
+    })
+}
+
+pub(crate) fn inspector_tool_label(ui: &mut egui::Ui, title: &str) {
+    if !inspector_heading_is(ui, title) {
+        ui.strong(crate::localization::text(title));
+    }
+}
+
+pub(crate) fn inspector_text_edit(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .vertical_align(egui::Align::Center)
+        .margin(egui::Margin::symmetric(4, 2))
 }
 
 pub(crate) fn inspector_form_layout(ui: &mut egui::Ui) {

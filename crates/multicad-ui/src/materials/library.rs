@@ -394,7 +394,7 @@ impl LibraryEditor {
         editor
     }
     pub(crate) fn show_model_stock(&mut self, ui: &mut egui::Ui, s: &Session, kind: ToolStock) {
-        ui.strong(kind.label().trim_end_matches('…'));
+        controls::inspector_tool_label(ui, kind.label().trim_end_matches('…'));
         ui.small(crate::localization::text(
             "Save a shared Project definition and select it in the current Model tool.",
         ));
@@ -892,7 +892,7 @@ fn definition_text(
     let field = if multiline {
         egui::TextEdit::multiline(value).desired_rows(2)
     } else {
-        egui::TextEdit::singleline(value)
+        crate::controls::inspector_text_edit(value)
     };
     ui.add(
         field

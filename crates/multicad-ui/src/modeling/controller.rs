@@ -221,6 +221,13 @@ impl ModelToolController {
     pub(crate) fn primitive_form_active(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Primitive(_)))
     }
+    pub(crate) fn inspector_title(&self) -> Option<&'static str> {
+        if let Some((kind, _)) = &self.stock_editor {
+            Some(kind.label().trim_end_matches('…'))
+        } else {
+            self.form.as_ref().map(ModelForm::inspector_title)
+        }
+    }
     pub fn label(&self) -> &'static str {
         if let Some(form @ ModelForm::Sheet(_)) = &self.form {
             return form.label();

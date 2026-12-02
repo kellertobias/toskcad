@@ -292,7 +292,7 @@ impl ScalePanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Scale"));
+        crate::controls::inspector_tool_label(ui, "Scale");
         ui.small(crate::localization::text(
             "Release the handle to stage. Press Enter to apply or Escape to cancel.",
         ));

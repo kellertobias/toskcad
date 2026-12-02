@@ -136,19 +136,18 @@ impl CornerInputs {
                                     .color(ui.visuals().weak_text_color());
                                     let input = ui
                                         .add(
-                                            egui::TextEdit::singleline(&mut field.value.text)
-                                                .id(field_id)
-                                                .desired_width(ui.available_width())
-                                                .min_size(egui::vec2(
-                                                    0.,
-                                                    ui.spacing().interact_size.y,
-                                                ))
-                                                .suffix(unit)
-                                                .hint_text(crate::localization::text(
-                                                    "Length or =$parameter",
-                                                ))
-                                                .lock_focus(true)
-                                                .return_key(None),
+                                            crate::controls::inspector_text_edit(
+                                                &mut field.value.text,
+                                            )
+                                            .id(field_id)
+                                            .desired_width(ui.available_width())
+                                            .min_size(egui::vec2(0., ui.spacing().interact_size.y))
+                                            .suffix(unit)
+                                            .hint_text(crate::localization::text(
+                                                "Length or =$parameter",
+                                            ))
+                                            .lock_focus(true)
+                                            .return_key(None),
                                         )
                                         .labelled_by(label.id);
                                     if selected.or(first.then_some(0)) == Some(index) {

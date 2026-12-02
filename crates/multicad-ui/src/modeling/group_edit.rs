@@ -213,7 +213,7 @@ impl GroupEditPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text("Edit extrusion operation"));
+        crate::controls::inspector_tool_label(ui, "Edit extrusion operation");
         ui.label(&self.title);
         if self.legacy {
             ui.small(crate::localization::text("This edit affects only the selected extrusion. Choosing a body operation creates an editable operation with the target bodies you select."));

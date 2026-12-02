@@ -297,6 +297,9 @@ impl FramePanel {
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
+    pub(crate) fn inspector_title(&self) -> &'static str {
+        if self.editing { "Edit frame" } else { "Frame" }
+    }
     pub fn label(&self) -> &'static str {
         if self.editing { "Edit frame" } else { "Frame" }
     }
@@ -1871,7 +1874,7 @@ impl FramePanel {
             }
         };
         controls::inspector_layout(ui);
-        ui.strong(if self.editing { "Edit frame" } else { "Frame" });
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
         if self.direct_member.is_none() {
             ui.small(crate::localization::text("Draw profile members as lines. Joints are made at every node: equal sections mitre, different sections butt with the larger through, round tubes cope."));
         }
@@ -2074,7 +2077,7 @@ impl FramePanel {
                     "Weld gap (mm, empty = frame default 0 mm)",
                 ));
                 let gap = ui.add(
-                    egui::TextEdit::singleline(&mut self.gap_text)
+                    crate::controls::inspector_text_edit(&mut self.gap_text)
                         .id_salt("frame-joint-gap")
                         .hint_text("0"),
                 );
@@ -2394,7 +2397,8 @@ impl FramePanel {
         changed |= ui
             .add_enabled(
                 !self.editing,
-                egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
+                crate::controls::inspector_text_edit(&mut self.name)
+                    .desired_width(ui.available_width()),
             )
             .changed();
         // Plane: chosen before the first node.
@@ -2593,7 +2597,7 @@ impl FramePanel {
                 format!("Segment length ({})", self.segment_length.unit())
             });
             let length_response = ui.add(
-                egui::TextEdit::singleline(&mut self.segment_length.text)
+                crate::controls::inspector_text_edit(&mut self.segment_length.text)
                     .id_salt("frame-segment-length")
                     .hint_text(crate::localization::text("1000, 1 m, 39 in or =$width")),
             );
@@ -2601,7 +2605,7 @@ impl FramePanel {
                 "Turn from the previous member (deg, counterclockwise)",
             ));
             let angle_response = ui.add(
-                egui::TextEdit::singleline(&mut self.segment_angle.text)
+                crate::controls::inspector_text_edit(&mut self.segment_angle.text)
                     .id_salt("frame-segment-angle")
                     .hint_text("90"),
             );

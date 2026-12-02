@@ -10,7 +10,7 @@ struct Painted {
     nodes: Vec<(Role, Option<String>, Option<String>, egui::Rect)>,
     /// Text of the nodes each text input is labelled by.
     labelled_by: Vec<String>,
-    texts: Vec<(String, egui::Rect)>,
+    texts: Vec<(String, egui::Rect, egui::Rect)>,
 }
 impl Painted {
     fn node(&self, role: Role) -> (Option<&str>, Option<&str>, egui::Rect) {
@@ -22,20 +22,34 @@ impl Painted {
         (label.as_deref(), value.as_deref(), *rect)
     }
     fn text(&self, text: &str) -> Option<egui::Rect> {
-        self.texts.iter().find(|(t, _)| t == text).map(|(_, r)| *r)
+        self.text_layout(text).map(|(rect, _)| rect)
+    }
+    fn text_layout(&self, text: &str) -> Option<(egui::Rect, egui::Rect)> {
+        self.texts
+            .iter()
+            .find(|(t, ..)| t == text)
+            .map(|(_, rect, clip)| (*rect, *clip))
     }
 }
 
 struct Harness {
     ctx: egui::Context,
     time: f64,
+    width: f32,
 }
 impl Harness {
     fn new() -> Self {
+        Self::at_width(WIDTH)
+    }
+    fn at_width(width: f32) -> Self {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         crate::theme::configure(&ctx);
-        Self { ctx, time: 0. }
+        Self {
+            ctx,
+            time: 0.,
+            width,
+        }
     }
     fn frame(&mut self, events: Vec<egui::Event>, body: impl FnMut(&mut egui::Ui)) -> Painted {
         let mut body = body;
@@ -54,9 +68,9 @@ impl Harness {
             },
             |ui| {
                 egui::Frame::NONE.inner_margin(12).show(ui, |ui| {
-                    ui.set_width(WIDTH);
+                    ui.set_width(self.width);
                     content = ui.max_rect();
-                    crate::controls::inspector_layout(ui);
+                    crate::controls::inspector_form_layout(ui);
                     body(ui);
                 });
             },
@@ -113,6 +127,7 @@ impl Harness {
                 egui::Shape::Text(text) => Some((
                     text.galley.text().to_owned(),
                     text.galley.rect.translate(text.pos.to_vec2()),
+                    clipped.clip_rect,
                 )),
                 _ => None,
             })
@@ -158,7 +173,7 @@ impl Harness {
     }
 }
 
-fn assert_layout(painted: &Painted, label: &str, value: &str, unit: &str) {
+fn assert_layout(painted: &Painted, label: &str, value: &str, visible: &str, unit: &str) {
     let (_, input_value, input) = painted.node(Role::TextInput);
     // The input spans the full panel content width.
     assert!(
@@ -173,7 +188,10 @@ fn assert_layout(painted: &Painted, label: &str, value: &str, unit: &str) {
         label_rect.bottom() <= input.top() + 0.5,
         "label above input"
     );
-    assert!(label_rect.left() >= input.left() - 0.5);
+    assert!(
+        (label_rect.left() - input.left()).abs() <= 0.5,
+        "label {label_rect:?} shares the input's left edge {input:?}"
+    );
     assert_eq!(painted.labelled_by, [label]);
     // The editable value is the number alone; the unit is painted inside the
     // input, right-aligned, as separate text.
@@ -184,11 +202,18 @@ fn assert_layout(painted: &Painted, label: &str, value: &str, unit: &str) {
         input.contains_rect(unit_rect),
         "unit {unit_rect:?} inside {input:?}"
     );
+    let value_rect = painted.text(visible).expect("value or placeholder painted");
     assert!(
-        input.right() - unit_rect.right() < 12.,
-        "unit right-aligned: {unit_rect:?} in {input:?}"
+        (value_rect.left() - input.left() - 4.).abs() <= 1.
+            && (input.right() - unit_rect.right() - 4.).abs() <= 1.,
+        "value {value_rect:?} and unit {unit_rect:?} have equal horizontal insets in {input:?}"
     );
-    let value_rect = painted.text(value).expect("value painted");
+    for (name, rect) in [(visible, value_rect), (unit, unit_rect)] {
+        assert!(
+            (rect.center().y - input.center().y).abs() <= 1.,
+            "{name} layout {rect:?} is vertically centered in {input:?}"
+        );
+    }
     assert!(
         value_rect.right() < unit_rect.left(),
         "unit after the value"
@@ -210,7 +235,7 @@ fn text_field_is_full_width_with_label_above_and_unit_inside() {
     };
     h.frame(vec![], &mut body);
     let painted = h.frame(vec![], &mut body);
-    assert_layout(&painted, "Distance", "12", "mm");
+    assert_layout(&painted, "Distance", "12", "12", "mm");
     // Clicking the unit focuses the input; the unit itself cannot be selected
     // into the value: select-all and typing replace only the number.
     let (_, _, input) = painted.node(Role::TextInput);
@@ -247,6 +272,50 @@ fn text_field_is_full_width_with_label_above_and_unit_inside() {
 }
 
 #[test]
+fn compact_field_keeps_its_suffix_in_place_from_hint_to_scrolled_expression() {
+    let mut h = Harness::at_width(160.);
+    let mut text = String::new();
+    let expression = "=$panel_width + $panel_width + $panel_width + $panel_width";
+    let hint = "Value or expression";
+    let mut body = |ui: &mut egui::Ui| {
+        NumericField::new("Distance", "mm")
+            .id(egui::Id::new("compact-distance"))
+            .hint(hint)
+            .show(ui, &mut text);
+    };
+    h.frame(vec![], &mut body);
+    let empty = h.frame(vec![], &mut body);
+    assert_layout(&empty, "Distance", "", hint, "mm");
+    let (_, _, input) = empty.node(Role::TextInput);
+    let suffix = empty.text("mm").unwrap();
+
+    h.click(input.center(), &mut body);
+    assert!(h.ctx.text_edit_focused());
+    h.frame(vec![egui::Event::Text(expression.into())], &mut body);
+    let edited = h.frame(vec![], &mut body);
+    let (_, value, edited_input) = edited.node(Role::TextInput);
+    assert_eq!(value, Some(expression));
+    assert_eq!(edited_input, input);
+    assert_eq!(edited.text("mm"), Some(suffix));
+    assert!(edited.text(hint).is_none());
+    let (layout, clip) = edited.text_layout(expression).expect("expression painted");
+    assert!(layout.width() > input.width());
+    assert!(
+        layout.left() < input.left(),
+        "long text scrolls to the caret"
+    );
+    assert!((layout.center().y - input.center().y).abs() <= 1.);
+    assert!(
+        clip.right() <= suffix.left() + 1.,
+        "text clips before the unit"
+    );
+
+    h.key(egui::Key::Enter, &mut body);
+    assert!(!h.ctx.text_edit_focused());
+    assert_eq!(text, expression);
+}
+
+#[test]
 fn angle_and_count_units_use_their_symbol_or_none() {
     assert_eq!(unit_symbol("deg"), "°");
     assert_eq!(unit_symbol("count"), "");
@@ -261,7 +330,7 @@ fn angle_and_count_units_use_their_symbol_or_none() {
     };
     h.frame(vec![], &mut body);
     let painted = h.frame(vec![], &mut body);
-    assert_layout(&painted, "Angle", "45", "°");
+    assert_layout(&painted, "Angle", "45", "45", "°");
 }
 
 #[test]

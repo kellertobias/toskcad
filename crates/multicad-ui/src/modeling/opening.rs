@@ -1023,7 +1023,7 @@ impl OpeningPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        ui.strong(crate::localization::text(self.kind.title()));
+        crate::controls::inspector_tool_label(ui, self.kind.title());
         if self.kind == RoomOpening::Cutout
             && self.editing.is_none()
             && ui
