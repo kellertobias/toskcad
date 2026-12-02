@@ -12,8 +12,15 @@ pub(crate) fn is_new_definition(id: &str) -> bool {
     NEW_DEFINITIONS.iter().any(|(tool, ..)| *tool == id)
 }
 pub(crate) use library::ToolStock;
-use multicad_core::{commands::Session, document::EntityId};
+use multicad_core::{
+    commands::Session,
+    document::{Document, EntityId},
+};
 pub use part::PartEditor;
+
+pub(crate) fn has_selected_part(document: &Document, selection: &[EntityId]) -> bool {
+    !part::selected_parts(document, selection).is_empty()
+}
 
 pub(crate) const PANEL_STOCK_NAME: &str = "Panel stock";
 

@@ -403,7 +403,7 @@ fn model_enter_and_escape_respect_text_and_open_dropdowns() {
 }
 
 #[test]
-fn enter_in_part_tag_entry_applies_once_and_retains_model_selection() {
+fn part_inspector_edits_only_on_request_and_keeps_transaction_boundaries() {
     let mut seed = Session::new(Document::new("Tag shortcuts").unwrap()).unwrap();
     let part = PrimitiveRequest::new(
         "Tagged stock",
@@ -418,8 +418,66 @@ fn enter_in_part_tag_entry_applies_once_and_retains_model_selection() {
             .prepared,
     )
     .unwrap();
-    let mut harness = super::ui_harness::Harness::new(seed.document().clone());
+    let other = PrimitiveRequest::new("Other block", part.parameters.clone());
+    seed.commit(
+        model::prepare_primitive(&seed, 1, Actor::local(Channel::Ui), &other)
+            .unwrap()
+            .prepared,
+    )
+    .unwrap();
+    let material = multicad_core::document::Entity::new(
+        "Birch stock grade",
+        EntityData::Material {
+            density_kg_m3: Some(650.),
+            color_rgba: [160, 140, 115, 255],
+            section_hatch: None,
+        },
+    );
+    let material_id = material.id;
+    let document = seed
+        .document()
+        .edited(&[multicad_core::document::Mutation::Insert(material)])
+        .unwrap();
+    let mut harness = super::ui_harness::Harness::new(document);
     harness.click_label("Tagged stock");
+    let labels = harness.texts();
+    assert!(labels.iter().any(|label| label == "Edit"));
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Manufacturing material: None")
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label == "Manufacturing material" || label.contains("Separate tags"))
+    );
+    assert_eq!(harness.revision(), 0);
+    harness.click_label("Edit");
+    let out = harness.render(vec![]);
+    let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+    let material_choice = nodes
+        .iter()
+        .find_map(|(_, node)| {
+            node.labelled_by()
+                .iter()
+                .any(|label_id| {
+                    nodes.iter().any(|(id, label)| {
+                        id == label_id
+                            && label.label().or(label.value()) == Some("Manufacturing material")
+                    })
+                })
+                .then(|| node.bounds())
+                .flatten()
+        })
+        .expect("editable material selector");
+    out.drop_without_applying_deltas();
+    harness.click_at(egui::pos2(
+        ((material_choice.x0 + material_choice.x1) * 0.5) as f32,
+        ((material_choice.y0 + material_choice.y1) * 0.5) as f32,
+    ));
+    harness.click_label("Birch stock grade");
+    assert_eq!(harness.revision(), 1);
     harness.click_label("Add a tag…");
     assert!(harness.ctx.text_edit_focused());
     harness.frame(vec![
@@ -432,7 +490,7 @@ fn enter_in_part_tag_entry_applies_once_and_retains_model_selection() {
             modifiers: egui::Modifiers::NONE,
         },
     ]);
-    assert_eq!(harness.revision(), 1);
+    assert_eq!(harness.revision(), 2);
     assert_eq!(
         harness.app.current().sketch.selected_solid(),
         Some(part.body)
@@ -445,9 +503,77 @@ fn enter_in_part_tag_entry_applies_once_and_retains_model_selection() {
         tags,
         &std::collections::BTreeSet::from(["Hallo".into(), "second".into()])
     );
+    let assigned = |id| {
+        multicad_core::materials::Assignment::from_part(session.document(), id)
+            .unwrap()
+            .material
+    };
+    assert_eq!(assigned(part.body), Some(material_id));
+    assert_eq!(assigned(other.body), None);
     harness.key(egui::Key::Enter);
-    assert_eq!(harness.revision(), 1);
+    assert_eq!(harness.revision(), 2);
     assert!(!harness.modeling());
+    harness.click_label("Done");
+    let labels = harness.texts();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Manufacturing material: Birch stock grade")
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Part tags: Hallo, second")
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label == "Manufacturing material" || label.contains("Separate tags"))
+    );
+    harness.click_label("Edit");
+    harness.click_label("Other block");
+    assert!(
+        harness
+            .texts()
+            .iter()
+            .any(|label| label == "Manufacturing material: None")
+    );
+    harness.click_label("Edit");
+    harness
+        .app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests([part.body, other.body].into());
+    let labels = harness.texts();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Manufacturing material: Mixed")
+    );
+    assert!(labels.iter().any(|label| label == "Edit"));
+    assert!(!labels.iter().any(|label| label.contains("Separate tags")));
+    assert_eq!(harness.revision(), 2);
+
+    let committed = harness.app.current().session.document().clone();
+    let mut harness = super::ui_harness::Harness::new(committed.clone());
+    harness
+        .app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests([part.body].into());
+    harness.click_label("Edit");
+    harness.click_label("Add a tag…");
+    harness.frame(vec![egui::Event::Text("uncommitted".into())]);
+    assert!(harness.app.current().pending_edits());
+    harness
+        .app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests(Default::default());
+    harness.click_label("Discard tag edits");
+    assert!(!harness.app.current().pending_edits());
+    assert_eq!(harness.app.current().session.document(), &committed);
+    assert_eq!(harness.revision(), 0);
 }
 
 #[test]

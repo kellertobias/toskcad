@@ -4178,12 +4178,52 @@ impl SketchEditor {
                     .visible()
                     .is_some_and(|scene| !scene.instances().is_empty()));
         let mut transfer_catalog_in_inspector = false;
+        if !self.show_inspector && !self.materials.parts.dirty() {
+            self.materials.parts.stop_editing();
+        }
         if self.show_inspector {
             crate::controls::inspector_panel(ui,"source-inspector")
             .show(ui, |ui| {
                 crate::controls::inspector_layout(ui);
                 let title = self.active_inspector_title(sketch_mode);
+                let part_inspector_idle = self.model_workspace && !sketch_mode
+                    && !self.editing && !self.picking && !self.measurement.active()
+                    && !self.model_active() && title.is_none();
+                let part_selection: Vec<_> = if part_inspector_idle {
+                    let mut selection = self.tree_selection.clone();
+                    selection.extend(self.solid.selected_ids());
+                    selection.into_iter().collect()
+                } else {
+                    Vec::new()
+                };
+                let part_summary = crate::materials::has_selected_part(session.document(), &part_selection);
+                let part_edit = self.materials.parts.follows_selection(session, &part_selection);
+                let part_dirty = self.materials.parts.dirty();
+                let part_enabled = self.preview.is_none() && !self.constraints.dirty()
+                    && !self.repair.has_pending() && !self.materials.library.dirty();
                 crate::controls::with_inspector_heading(ui, title, |ui| {
+                    if !part_inspector_idle || (!part_summary && !part_dirty) {
+                        return false;
+                    }
+                    let (label, enabled) = match (part_edit, part_dirty) {
+                        (true, _) => ("Done", !part_dirty),
+                        (false, true) => ("Discard tag edits", true),
+                        (false, false) => ("Edit", part_enabled),
+                    };
+                    ui.add_enabled(enabled, egui::Button::new(crate::localization::text(label)))
+                        .on_disabled_hover_text(crate::localization::text("Apply or discard the tag draft first."))
+                        .clicked()
+                }, |ui, toggle_part_edit| {
+                let mut part_edit = part_edit;
+                if toggle_part_edit {
+                    if part_edit || part_dirty {
+                        self.materials.parts.stop_editing();
+                        part_edit = false;
+                    } else {
+                        self.materials.parts.start_editing(session, &part_selection);
+                        part_edit = true;
+                    }
+                }
                 use crate::inspector_actions::Owner;
                 let owner=if self.measurement.active(){None}
                     else if self.symbols.active() && !self.symbols.library_active(){Some(Owner::Symbols)}
@@ -4283,8 +4323,8 @@ impl SketchEditor {
                         if let Some(error)=&self.visibility_error {ui.colored_label(Color32::LIGHT_YELLOW,crate::localization::feedback(error));}
                         let hierarchy_tool=self.tree.tool_active();
                         if self.tree.tool_active() || !self.editing {
-                            let options=crate::model_tree::TreeOptions{enabled:self.preview.is_none() && !self.constraints.dirty() && !self.repair.has_pending(),allow_open_sketch:true};
-                            let events=self.tree.inspector(ui,session,&self.tree_selection,options);
+                            let options=crate::model_tree::TreeOptions{enabled:self.preview.is_none() && !self.constraints.dirty() && !self.repair.has_pending() && !part_dirty,allow_open_sketch:true};
+                            let events=self.tree.inspector(ui,session,&self.tree_selection,options,part_summary);
                             self.handle_tree_events(session,scene.as_deref(),events);
                         }
                         if hierarchy_tool {return;}
@@ -4409,13 +4449,12 @@ impl SketchEditor {
                             {self.message=error;}
                             if self.model_active() {return;}
                         }
-                        self.solid.inspector(ui,session.document());
-                        if !sketch_mode && !self.editing {
-                            let mut selection=self.tree_selection.clone();
-                            selection.extend(self.solid.selected_ids());
-                            let selection:Vec<_>=selection.into_iter().collect();
-                            let enabled=self.preview.is_none() && !self.constraints.dirty() && !self.repair.has_pending();
-                            self.materials.inspector(ui,session,&selection,enabled);
+                        self.solid.inspector(ui,session.document(),part_summary.then_some(&self.tree_selection));
+                        if part_summary {
+                            self.materials.parts.summary(ui,session,&part_selection,part_edit);
+                        }
+                        if part_edit {
+                            self.materials.inspector(ui,session,&part_selection,part_enabled);
                         }
                         if self.picking && sketch_mode {
                             let scene = self.display_scene.clone();

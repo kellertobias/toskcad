@@ -263,9 +263,17 @@ impl Interaction {
             });
         changed
     }
-    pub fn inspector(&self, ui: &mut egui::Ui, document: &Document) {
+    pub fn inspector(
+        &self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        summarized_tree_selection: Option<&BTreeSet<EntityId>>,
+    ) {
         crate::controls::inspector_layout(ui);
         if self.parts.len() > 1 {
+            if summarized_tree_selection.is_some() {
+                return;
+            }
             ui.strong(crate::localization::localized_format!(
                 "{} selected parts",
                 "{} ausgewählte Bauteile",
@@ -336,7 +344,9 @@ impl Interaction {
         let Some(entity) = document.get(id) else {
             return;
         };
-        ui.strong(&entity.name);
+        if summarized_tree_selection.is_none_or(|selection| selection.first() != Some(&id)) {
+            ui.strong(&entity.name);
+        }
         if self.faces.len() > 1 {
             ui.label(crate::localization::localized_format!(
                 "{} faces selected",
@@ -365,7 +375,9 @@ impl Interaction {
             EntityData::Instance { component, .. } => document.get(component).unwrap_or(entity),
             _ => entity,
         };
-        if let EntityData::Part { material, tags, .. } = &component.data {
+        if summarized_tree_selection.is_none()
+            && let EntityData::Part { material, tags, .. } = &component.data
+        {
             if let Some(material) = material.and_then(|id| document.get(id)) {
                 ui.label(crate::localization::localized_format!(
                     "Material: {}",

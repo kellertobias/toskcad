@@ -21,14 +21,39 @@ struct Draft {
     tag_mode: usize,
     original_mode: usize,
 }
-type DisplayCache = ((EntityId, u64, Vec<EntityId>), Vec<String>);
+type DisplayKey = (EntityId, u64, crate::localization::Language, Vec<EntityId>);
+struct DisplayCache {
+    key: DisplayKey,
+    lines: Vec<String>,
+    diagnostics: BTreeSet<String>,
+}
 #[derive(Default)]
 pub struct PartEditor {
+    editing: Option<(EntityId, Vec<EntityId>)>,
     draft: Option<Draft>,
     error: Option<String>,
     cached: Option<DisplayCache>,
 }
 impl PartEditor {
+    pub(crate) fn follows_selection(&mut self, s: &Session, selection: &[EntityId]) -> bool {
+        let matches = self
+            .editing
+            .as_ref()
+            .is_some_and(|(document, ids)| *document == s.document().id() && ids == selection);
+        if !matches && !self.dirty() {
+            self.stop_editing();
+        }
+        matches
+    }
+    pub(crate) fn start_editing(&mut self, s: &Session, selection: &[EntityId]) {
+        self.editing = Some((s.document().id(), selection.to_vec()));
+        self.load(s, &selected_parts(s.document(), selection));
+    }
+    pub(crate) fn stop_editing(&mut self) {
+        self.editing = None;
+        self.draft = None;
+        self.error = None;
+    }
     pub fn dirty(&self) -> bool {
         self.draft.as_ref().is_some_and(|d| {
             d.assignment != d.original
@@ -246,43 +271,8 @@ impl PartEditor {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let key = (s.document().id(), s.revision(), parts.clone());
-        if self.cached.as_ref().is_none_or(|c| c.0 != key) {
-            let mut lines = Vec::new();
-            for id in &parts {
-                let name = &s.document().get(*id).expect("selected Part").name;
-                match resolve(s.document(), *id) {
-                    Ok(properties) => {
-                        let material = properties
-                            .material
-                            .and_then(|m| s.document().get(m))
-                            .map_or("None", |e| e.name.as_str());
-                        lines.push(format!("{name} · {material}"));
-                        if let Some((_, stock)) = properties.stock {
-                            lines.push(stock_summary(&stock.specification));
-                        }
-                        if let Some(h) = properties.hatch {
-                            lines.push(format!(
-                                "Section hatch: {:?}, {}°, {} mm spacing on paper",
-                                h.pattern, h.angle_deg, h.spacing_mm
-                            ));
-                        }
-                        for diagnostic in properties.diagnostics {
-                            lines.push(format!("Review: {}", diagnostic.message));
-                        }
-                    }
-                    Err(error) => lines.push(format!("Unresolved: {error}")),
-                }
-            }
-            self.cached = Some((key, lines));
-        }
         ui.separator();
         ui.strong(crate::localization::text("Manufacturing properties"));
-        if let Some((_, lines)) = &self.cached {
-            for line in lines {
-                ui.label(line);
-            }
-        }
         if stale {
             ui.colored_label(Color32::LIGHT_YELLOW,crate::localization::localized_format!("Tag draft for {names}. Source or selection changed; discard to load the current selection.", "Tag-Entwurf für {names}. Quelle oder Auswahl wurde geändert. Verwerfen Sie den Entwurf, um die aktuelle Auswahl zu laden."));
         }
@@ -348,51 +338,218 @@ impl PartEditor {
             ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
     }
-}
-fn selected_parts(doc: &Document, ids: &[EntityId]) -> Vec<EntityId> {
-    let mut result = BTreeSet::new();
-    for id in ids {
-        match doc.get(*id).map(|e| &e.data) {
-            Some(EntityData::Part { .. }) => {
-                result.insert(*id);
+
+    pub(crate) fn summary(
+        &mut self,
+        ui: &mut egui::Ui,
+        s: &Session,
+        selection: &[EntityId],
+        editing: bool,
+    ) {
+        use crate::localization::{current, localized_format, text};
+        let parts = selected_parts(s.document(), selection);
+        if parts.is_empty() {
+            return;
+        }
+        let key = (s.document().id(), s.revision(), current(), parts);
+        if self.cached.as_ref().is_none_or(|cached| cached.key != key) {
+            let doc = s.document();
+            let resolver = Resolver::new(doc);
+            let mut lines = Vec::new();
+            let mut assignments: [BTreeSet<Option<EntityId>>; 4] = Default::default();
+            let mut shared_tags: Option<BTreeSet<String>> = None;
+            let mut stock_details = None;
+            let mut hatch_details = BTreeSet::new();
+            let mut diagnostics = BTreeSet::new();
+            let parts = &key.3;
+            for id in parts {
+                let part = doc.get(*id).expect("selected Part");
+                let effective = resolver
+                    .as_ref()
+                    .map_err(ToString::to_string)
+                    .and_then(|resolver| resolver.resolve(*id).map_err(|error| error.to_string()));
+                match (effective, Assignment::from_part(doc, *id)) {
+                    (Ok(properties), Ok(assigned)) => {
+                        for (values, id) in assignments.iter_mut().zip([
+                            properties.material,
+                            properties.stock.as_ref().map(|(id, _)| *id),
+                            assigned.appearance,
+                            assigned.hatch,
+                        ]) {
+                            values.insert(id);
+                        }
+                        if stock_details.is_none()
+                            && let Some((_, stock)) = properties.stock
+                        {
+                            stock_details = Some(stock_summary(&stock.specification));
+                        }
+                        hatch_details.insert(properties.hatch.map(|hatch| {
+                            let pattern = text(hatch.pattern.label());
+                            let angle = hatch.angle_deg;
+                            let spacing = hatch.spacing_mm;
+                            localized_format!(
+                                "Section hatch: {pattern}, {angle}°, {spacing} mm on paper",
+                                "Schnittschraffur: {pattern}, {angle}°, {spacing} mm auf Papier"
+                            )
+                        }));
+                        diagnostics.extend(properties.diagnostics.into_iter().map(|d| d.message));
+                    }
+                    (Err(error), _) => {
+                        diagnostics.insert(error);
+                    }
+                    (_, Err(error)) => {
+                        diagnostics.insert(error.to_string());
+                    }
+                }
+                if let EntityData::Part { tags, .. } = &part.data {
+                    if let Some(shared) = &mut shared_tags {
+                        shared.retain(|tag| tags.contains(tag));
+                    } else {
+                        shared_tags = Some(tags.clone());
+                    }
+                }
             }
-            Some(EntityData::Instance { component, .. })
-                if matches!(
-                    doc.get(*component).map(|e| &e.data),
-                    Some(EntityData::Part { .. })
-                ) =>
+            for ((label, default), values) in [
+                ("Manufacturing material", "None"),
+                ("Stock", "None"),
+                ("Appearance override", "Inherit / none"),
+                ("Section hatch override", "Inherit / none"),
+            ]
+            .into_iter()
+            .zip(&assignments)
             {
-                result.insert(*component);
+                let value = match values.len() {
+                    0 => continue,
+                    1 => values
+                        .first()
+                        .copied()
+                        .flatten()
+                        .and_then(|id| doc.get(id))
+                        .map_or_else(|| text(default), |entity| entity.name.as_str()),
+                    _ => text("Mixed"),
+                };
+                lines.push(format!("{}: {value}", text(label)));
+                if label == "Stock"
+                    && values.len() == 1
+                    && let Some(details) = &stock_details
+                {
+                    lines.push(details.clone());
+                }
             }
-            _ => {}
+            if hatch_details.len() == 1
+                && let Some(Some(details)) = hatch_details.pop_first()
+            {
+                lines.push(details);
+            }
+            if let Some(tags) = shared_tags
+                && !tags.is_empty()
+            {
+                let label = if parts.len() > 1 {
+                    "Shared tags"
+                } else {
+                    "Part tags"
+                };
+                lines.push(format!(
+                    "{}: {}",
+                    text(label),
+                    tags.into_iter().collect::<Vec<_>>().join(", ")
+                ));
+            }
+            self.cached = Some(DisplayCache {
+                key,
+                lines,
+                diagnostics,
+            });
+        }
+        if selection.len() > 1 {
+            let names: Vec<_> = selection
+                .iter()
+                .filter_map(|&id| {
+                    selected_part(s.document(), id)?;
+                    s.document().get(id).map(|entity| entity.name.as_str())
+                })
+                .collect();
+            if names.len() > 1 {
+                ui.small(localized_format!(
+                    "{} selected objects",
+                    "{} ausgewählte Objekte",
+                    names.len()
+                ));
+            }
+            for name in names.iter().take(6) {
+                ui.label(*name);
+            }
+            if names.len() > 6 {
+                ui.small(localized_format!(
+                    "… and {} more",
+                    "… und {} weitere",
+                    names.len() - 6
+                ));
+            }
+        }
+        let cached = self.cached.as_ref().expect("computed summary");
+        if !editing {
+            ui.separator();
+            ui.strong(text("Manufacturing properties"));
+            for line in &cached.lines {
+                ui.label(line);
+            }
+        }
+        for warning in &cached.diagnostics {
+            ui.colored_label(
+                Color32::LIGHT_YELLOW,
+                crate::localization::feedback(warning),
+            );
         }
     }
-    result.into_iter().collect()
+}
+pub(super) fn selected_parts(doc: &Document, ids: &[EntityId]) -> Vec<EntityId> {
+    ids.iter()
+        .filter_map(|&id| selected_part(doc, id))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn selected_part(doc: &Document, id: EntityId) -> Option<EntityId> {
+    match &doc.get(id)?.data {
+        EntityData::Part { .. } => Some(id),
+        EntityData::Instance { component, .. }
+            if matches!(&doc.get(*component)?.data, EntityData::Part { .. }) =>
+        {
+            Some(*component)
+        }
+        _ => None,
+    }
 }
 
 fn stock_summary(stock: &StockKind) -> String {
+    use crate::localization::{localized_format, text};
     match stock {
         StockKind::Panel {
             thickness_mm,
             length_mm,
             width_mm,
             grain,
-        } => format!(
-            "Panel · {thickness_mm} mm · {length_mm} × {width_mm} mm · grain {}",
-            match grain {
-                Grain::None => "none",
-                Grain::AlongLength => "along length",
-                Grain::AcrossLength => "across length",
-            }
-        ),
+        } => {
+            let kind = text("Panel");
+            let label = text("Grain");
+            let grain = text(match grain {
+                Grain::None => "None",
+                Grain::AlongLength => "Along length",
+                Grain::AcrossLength => "Across length",
+            });
+            format!("{kind} · {thickness_mm} mm · {length_mm} × {width_mm} mm · {label} {grain}")
+        }
         StockKind::Sheet {
             thickness_mm,
             length_mm,
             width_mm,
             inside_bend_radius_mm,
             k_factor,
-        } => format!(
-            "Sheet · {thickness_mm} mm · {length_mm} × {width_mm} mm · bend R{inside_bend_radius_mm} mm · K {k_factor}"
+        } => localized_format!(
+            "Sheet · {thickness_mm} mm · {length_mm} × {width_mm} mm · bend R{inside_bend_radius_mm} mm · K {k_factor}",
+            "Blech · {thickness_mm} mm · {length_mm} × {width_mm} mm · Biegeradius {inside_bend_radius_mm} mm · K {k_factor}"
         ),
         StockKind::Profile {
             designation,
@@ -401,17 +558,25 @@ fn stock_summary(stock: &StockKind) -> String {
             height_mm,
             wall_mm,
             ..
-        } => format!(
+        } => localized_format!(
             "{designation} · {length_mm} mm long · {width_mm} × {height_mm} mm{}",
-            wall_mm.map_or(String::new(), |v| format!(" · wall {v} mm"))
+            "{designation} · Länge {length_mm} mm · {width_mm} × {height_mm} mm{}",
+            wall_mm.map_or(String::new(), |v| localized_format!(
+                " · wall {v} mm",
+                " · Wandstärke {v} mm"
+            ))
         ),
         StockKind::Print {
             process,
             nozzle_mm,
             layer_height_mm,
-        } => format!(
+        } => localized_format!(
             "{process} · layer {layer_height_mm} mm{}",
-            nozzle_mm.map_or(String::new(), |v| format!(" · nozzle {v} mm"))
+            "{process} · Schicht {layer_height_mm} mm{}",
+            nozzle_mm.map_or(String::new(), |v| localized_format!(
+                " · nozzle {v} mm",
+                " · Düse {v} mm"
+            ))
         ),
     }
 }

@@ -23,13 +23,20 @@ const INSPECTOR_HEADING: &str = "inspector-panel-heading";
 
 /// Keep the panel heading outside the scroll area while forms can still
 /// present their own title when rendered independently.
-pub(crate) fn with_inspector_heading<R>(
+pub(crate) fn with_inspector_heading<A, R>(
     ui: &mut egui::Ui,
     title: Option<&'static str>,
-    body: impl FnOnce(&mut egui::Ui) -> R,
+    action: impl FnOnce(&mut egui::Ui) -> A,
+    body: impl FnOnce(&mut egui::Ui, A) -> R,
 ) -> R {
     let title = title.map(crate::localization::text);
-    ui.heading(title.unwrap_or_else(|| crate::localization::text("Inspector")));
+    let action = ui
+        .horizontal(|ui| {
+            ui.heading(title.unwrap_or_else(|| crate::localization::text("Inspector")));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), action)
+                .inner
+        })
+        .inner;
     ui.separator();
     let key = egui::Id::new(INSPECTOR_HEADING);
     let previous = ui.data_mut(|data| {
@@ -37,7 +44,7 @@ pub(crate) fn with_inspector_heading<R>(
         data.insert_temp(key, title);
         previous
     });
-    let result = body(ui);
+    let result = body(ui, action);
     ui.data_mut(|data| data.insert_temp(key, previous));
     result
 }

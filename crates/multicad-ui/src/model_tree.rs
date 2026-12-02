@@ -1379,6 +1379,7 @@ impl ModelTree {
         session: &mut Session,
         selected: &BTreeSet<EntityId>,
         options: TreeOptions,
+        part_summary: bool,
     ) -> TreeEvents {
         crate::controls::inspector_layout(ui);
         let enabled = options.enabled;
@@ -1465,9 +1466,13 @@ impl ModelTree {
                     &entity.unwrap().name
                 });
                 ui.label(if linked {
-                    format!("Library-linked {role}")
+                    crate::localization::localized_format!(
+                        "Library-linked {}",
+                        "Bibliotheksverknüpfung · {}",
+                        crate::localization::text(role)
+                    )
                 } else {
-                    role.to_owned()
+                    crate::localization::text(role).to_owned()
                 });
                 if let Ok(index) = Index::new(session.document()) {
                     match index.owning_component(id) {
@@ -1499,8 +1504,9 @@ impl ModelTree {
                         ));
                     }
                 }
-                if let Some(EntityData::Part { material, tags, .. }) =
-                    entity.map(|entity| &entity.data)
+                if !part_summary
+                    && let Some(EntityData::Part { material, tags, .. }) =
+                        entity.map(|entity| &entity.data)
                 {
                     if let Some(material) = material.and_then(|id| session.document().get(id)) {
                         ui.label(crate::localization::localized_format!(
@@ -2136,7 +2142,13 @@ mod tests {
         ctx.run_ui(egui::RawInput::default(), |ui| {
             let events = tree.show(ui, &mut session, &BTreeSet::new(), TreeOptions::default());
             assert!(events.change.is_none());
-            let result = tree.inspector(ui, &mut session, &BTreeSet::new(), TreeOptions::default());
+            let result = tree.inspector(
+                ui,
+                &mut session,
+                &BTreeSet::new(),
+                TreeOptions::default(),
+                false,
+            );
             assert!(result.change.is_none());
         })
         .drop_without_applying_deltas();
@@ -2280,6 +2292,7 @@ mod tests {
                                 &mut self.session,
                                 &self.selected,
                                 TreeOptions::default(),
+                                false,
                             );
                             assert!(event.error.is_none(), "{:?}", event.error);
                             if let Some(selected) = event.selection {
@@ -3251,10 +3264,11 @@ mod tests {
                                             &mut session,
                                             &selected,
                                             TreeOptions::default(),
+                                            false,
                                         );
                                         assert!(events.change.is_none());
                                         if !tool_active {
-                                            interaction.inspector(ui, session.document());
+                                            interaction.inspector(ui, session.document(), None);
                                         }
                                     });
                                 });
