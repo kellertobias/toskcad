@@ -3196,7 +3196,13 @@ fn native_osb_panels_keep_their_distinct_material_tints_and_stock_frames_after_r
                 assert_eq!(surface.pattern, StockPattern::Osb);
                 assert_eq!(surface.frame.thickness_mm, 22.);
                 let [mut bottom, mut top, mut edge] = [false; 3];
-                for (triangle, &face) in mesh.indices().chunks_exact(3).zip(mesh.triangle_faces()) {
+                for (triangle, &face) in mesh
+                    .indices()
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .zip(mesh.triangle_faces())
+                {
                     assert_eq!(mesh.stock_surface(face), Some(surface));
                     assert_eq!(mesh.face_color(face).unwrap_or(instance.color), *color);
                     let local_z: [f64; 3] = std::array::from_fn(|i| {
