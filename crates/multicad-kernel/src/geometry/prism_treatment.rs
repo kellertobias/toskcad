@@ -21,7 +21,8 @@ use super::*;
 use crate::{CurvedEdge2d, CurvedProfile, EdgeTreatment, TreatmentEdge};
 use blend::{Kind, Plan, refused};
 use multicad_core::references::{
-    AnalyticGeometry, ReferenceFrame, TopologyElement, TopologyKey, TopologyKind, TopologySnapshot,
+    AnalyticGeometry, AnchoredFrame, ReferenceFrame, TopologyElement, TopologyKey, TopologyKind,
+    TopologySnapshot,
 };
 use multicad_rust_kernel::normal_sweep::Edge as SweepEdge;
 use profile::{CornerCut, Seg, Source};
@@ -37,6 +38,7 @@ struct Prism {
     cap_names: [FaceName; 2],
     side_names: Vec<FaceName>,
     sweep: Option<SweepSource>,
+    stock_frames: Option<Vec<Vec<AnchoredFrame>>>,
 }
 
 /// What a normal sweep needs to be extruded again with rounded corners.
@@ -266,28 +268,35 @@ impl Solid {
             // Cap ordinal 0 lies at height 0, the start of a reversed sweep's
             // top.
             let ordinals = if view.reverse { [1, 0] } else { [0, 1] };
-            let side_names = (0..ring.len())
-                .map(|i| source_name(face(topology, 2 + i as u32)))
-                .collect();
-            let sweep =
-                (self.provenance.is_empty() && self.retained_placement.is_none()).then(|| {
-                    SweepSource {
-                        reverse: view.reverse,
-                        feature: view.feature,
-                        origins: view.origins.iter().map(|&o| o.clone()).collect(),
-                        authored_reversed: view.authored_reversed.clone(),
-                        path_origin: view.path_origin.cloned(),
-                        cap_anchors: view.cap_anchors,
-                    }
-                });
+            let cap_faces = ordinals.map(|ordinal| face(topology, ordinal));
+            let side_faces = (0..ring.len()).map(|i| face(topology, 2 + i as u32));
+            let stock_frames = body.retains_stock_history().then(|| {
+                cap_faces
+                    .into_iter()
+                    .chain(side_faces.clone())
+                    .map(|face| face.map_or_else(Vec::new, |face| face.frames.clone()))
+                    .collect()
+            });
+            let sweep = (stock_frames.is_none()
+                && self.provenance.is_empty()
+                && self.retained_placement.is_none())
+            .then(|| SweepSource {
+                reverse: view.reverse,
+                feature: view.feature,
+                origins: view.origins.iter().map(|&o| o.clone()).collect(),
+                authored_reversed: view.authored_reversed.clone(),
+                path_origin: view.path_origin.cloned(),
+                cap_anchors: view.cap_anchors,
+            });
             return Ok(vec![Prism {
                 frame,
                 rings,
                 ring,
                 span: view.span,
-                cap_names: ordinals.map(|ordinal| source_name(face(topology, ordinal))),
-                side_names,
+                cap_names: cap_faces.map(source_name),
+                side_names: side_faces.map(source_name).collect(),
                 sweep,
+                stock_frames,
             }]);
         }
         let polygon = self.polygon_view(topology);
@@ -363,6 +372,7 @@ impl Solid {
                     cap_names,
                     side_names,
                     sweep: None,
+                    stock_frames: None,
                 }
             })
             .collect();
@@ -431,6 +441,7 @@ impl Solid {
             span: if reverse { [-height, 0.] } else { [0., height] },
             cap_names: ordinals.map(|ordinal| source_name(face(topology, ordinal))),
             sweep: None,
+            stock_frames: None,
         })
     }
 
@@ -509,6 +520,14 @@ impl Solid {
             Some((sides, prism, picks))
         });
         let (_, prism, picks) = classified.min_by_key(|(sides, ..)| *sides)?;
+        if prism.stock_frames.is_some()
+            && (!matches!(treatment, EdgeTreatment::Fillet { .. })
+                || picks.len() != prism.ring.len()
+                || !matches!(picks.first(), Some(Pick::Cap(level, _))
+                    if picks.iter().all(|pick| matches!(pick, Pick::Cap(other, _) if other == level))))
+        {
+            return Some(Err(self.edge_treatment_refusal(treatment)));
+        }
         Some(treat_prism(
             prism, edges, &picks, treatment, feature, policy,
         ))
@@ -624,7 +643,7 @@ fn treat_prism(
     }
     let lengths: Vec<usize> = rings.iter().map(Vec::len).collect();
     let (next, prev, loops) = blend::ring_links(&lengths);
-    blend::build(
+    let mut result = blend::build(
         &Plan {
             frame: prism.frame,
             ring: rings.concat(),
@@ -640,7 +659,31 @@ fn treat_prism(
         },
         feature,
         policy,
-    )
+    )?;
+    if let Some(stock_frames) = &prism.stock_frames {
+        // The cap-only blend keeps the two caps and original sides in this
+        // order. Keep all their attachment frames, including stock aliases.
+        let mut snapshot = result.topology_snapshot(feature, 0)?;
+        for element in &mut snapshot.elements {
+            if element.key.kind == TopologyKind::Face
+                && let Some(frames) = stock_frames.get(element.key.ordinal as usize)
+            {
+                element.frames.clone_from(frames);
+            }
+        }
+        snapshot.validate().map_err(|message| {
+            error("edge treatment", GeometryErrorKind::InvalidResult, message)
+        })?;
+        result.provenance = snapshot
+            .elements
+            .into_iter()
+            .map(|mut element| {
+                element.geometry = None;
+                element
+            })
+            .collect();
+    }
+    Ok(result)
 }
 
 /// Extrude the treated rings again as the source sweep, each ring and its

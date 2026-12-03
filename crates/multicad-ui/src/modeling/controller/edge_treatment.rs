@@ -350,6 +350,217 @@ mod tests {
         controller
     }
 
+    fn enter_fillet_radius(
+        controller: &mut ModelToolController,
+        session: &mut Session,
+        resources: &ProjectResources,
+        radius: &str,
+    ) {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut frame = |events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(360., 650.),
+                    )),
+                    events,
+                    focused: true,
+                    ..Default::default()
+                },
+                |ui| {
+                    inspector_actions::scope(
+                        ui,
+                        Some(inspector_actions::Owner::Model),
+                        Mode::Model.color(),
+                        |ui| assert!(controller.show(ui, session, resources).unwrap().is_none()),
+                    );
+                },
+            )
+        };
+        frame(vec![]).drop_without_applying_deltas();
+        let output = frame(vec![]);
+        let bounds = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == egui::accesskit::Role::TextInput)
+            .and_then(|(_, node)| node.bounds())
+            .expect("Radius field");
+        let pos = egui::pos2(
+            ((bounds.x0 + bounds.x1) * 0.5) as f32,
+            ((bounds.y0 + bounds.y1) * 0.5) as f32,
+        );
+        output.drop_without_applying_deltas();
+        for pressed in [true, false] {
+            frame(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ])
+            .drop_without_applying_deltas();
+        }
+        assert!(ctx.text_edit_focused());
+        frame(vec![
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            },
+            egui::Event::Text(radius.into()),
+        ])
+        .drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn rounded_box_top_rim_fillet_previews_applies_and_reopens() {
+        use multicad_core::{project_file, references::AnalyticGeometry};
+        use std::f64::consts::PI;
+
+        let mut session = Session::new(Document::new("Rounded box rim").unwrap()).unwrap();
+        let stock = model::PrimitiveRequest::new(
+            "Stock",
+            model::PrimitiveParameters::Box {
+                size: [30., 20., 10.].map(model::length),
+                frame: Default::default(),
+            },
+        );
+        let actor = Actor::local(Channel::Ui);
+        let prepared = model::prepare_primitive(&session, 0, actor.clone(), &stock).unwrap();
+        session.commit(prepared.prepared).unwrap();
+        let resources = ProjectResources::default();
+        let apply = |session: &mut Session,
+                     producer: EntityId,
+                     capture_edge: &dyn Fn(AnalyticGeometry) -> bool,
+                     count: usize,
+                     radius: &str| {
+            let revision = session.revision();
+            let original = session.document().clone();
+            let compiled = Compiler::default().compile(&original, revision).unwrap();
+            let scene = native_fixture::scene(&original, compiled.snapshot(), 0).unwrap();
+            let topology = scene.geometry_snapshot(producer).unwrap();
+            let edges: Vec<_> = topology
+                .elements
+                .iter()
+                .filter(|edge| {
+                    edge.key.kind == TopologyKind::Edge && edge.geometry.is_some_and(capture_edge)
+                })
+                .map(|edge| GeometryIntent::capture(&topology, edge.key).unwrap())
+                .collect();
+            assert_eq!(edges.len(), count);
+            let mut controller = ModelToolController::default();
+            controller.set_backend(Box::new(native_fixture::NativeBackend::new()));
+            controller
+                .begin_edge_treatment(session, &resources, &scene, stock.body, vec![], Channel::Ui)
+                .unwrap();
+            controller
+                .set_edge_treatment_edges(session, &resources, &scene, edges)
+                .unwrap();
+            enter_fillet_radius(&mut controller, session, &resources, radius);
+            controller
+                .preview(session, &resources, Channel::Ui)
+                .unwrap();
+            let until = Instant::now() + Duration::from_secs(30);
+            while controller.pending() {
+                controller.poll(session, &resources);
+                assert!(Instant::now() < until, "fillet preview timed out");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(controller.error(), None);
+            assert!(controller.can_apply(session, &resources));
+            assert_eq!(session.document(), &original, "preview must not commit");
+            assert_eq!(session.revision(), revision);
+            let outputs = controller.apply(session, &resources).unwrap();
+            assert_eq!(session.revision(), revision + 1);
+            assert_eq!(outputs.len(), 1);
+            assert_eq!(outputs[0].body, stock.body);
+            outputs[0].feature
+        };
+
+        let vertical = |edge| {
+            matches!(edge, AnalyticGeometry::Line { a_mm, b_mm }
+                if (a_mm[0] - b_mm[0]).abs() < 1e-8
+                && (a_mm[1] - b_mm[1]).abs() < 1e-8
+                && (a_mm[2] - b_mm[2]).abs() > 1.)
+        };
+        let rounded = apply(&mut session, stock.feature, &vertical, 4, "3 mm");
+        let rounded_document = session.document().clone();
+        let top_z = |z: f64| (z - 10.).abs() < 1e-8;
+        let top_rim = |edge| match edge {
+            AnalyticGeometry::Line { a_mm, b_mm } => top_z(a_mm[2]) && top_z(b_mm[2]),
+            AnalyticGeometry::CircularArc { frame, .. } => top_z(frame.origin_mm[2]),
+            _ => false,
+        };
+        let filleted = apply(&mut session, rounded, &top_rim, 8, "1 mm");
+        let applied = session.document().clone();
+
+        // The vertical blends produce a constant rounded rectangle in section.
+        // For the R1 rim, the inward section offset grows from 0 to 1 mm
+        // along a quarter circle. Integrate A - P*d + pi*d^2 over the rim.
+        let area = 30. * 20. - (4. - PI) * 3_f64.powi(2);
+        let perimeter = 2. * (30. + 20.) - 2. * (4. - PI) * 3.;
+        let rounded_volume = area * 10.;
+        let filleted_volume =
+            rounded_volume - perimeter * (1. - PI / 4.) + PI * (5. / 3. - PI / 2.);
+        let assert_solid = |document: &Document, revision, feature, expected: f64| {
+            let compiled = Compiler::default().compile(document, revision).unwrap();
+            let snapshot = compiled.snapshot();
+            assert_eq!(snapshot.bodies.len(), 1);
+            assert_eq!(snapshot.bodies[&stock.body], feature);
+            let shape = &snapshot.shapes[&feature];
+            assert_eq!(shape.solid_count, 1);
+            assert!(
+                (shape.volume_mm3 - expected).abs() < 1e-6,
+                "actual {}, expected {expected}",
+                shape.volume_mm3
+            );
+            for (bound, expected) in [
+                (shape.bounds.min, [0.; 3]),
+                (shape.bounds.max, [30., 20., 10.]),
+            ] {
+                for (value, expected) in bound.into_iter().zip(expected) {
+                    assert!((value - expected).abs() < 1e-6);
+                }
+            }
+        };
+        assert_solid(&applied, session.revision(), filleted, filleted_volume);
+        session.undo(session.revision(), actor).unwrap();
+        assert_eq!(session.document(), &rounded_document);
+        assert_solid(
+            session.document(),
+            session.revision(),
+            rounded,
+            rounded_volume,
+        );
+
+        let mut bytes = vec![];
+        project_file::write(
+            &project_file::ProjectFile::new(applied.clone()).unwrap(),
+            &mut bytes,
+            Default::default(),
+        )
+        .unwrap();
+        let reopened = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap();
+        let document = &reopened.project.document;
+        assert_eq!(document, &applied);
+        assert_solid(document, 0, filleted, filleted_volume);
+    }
+
     #[test]
     fn corner_segment_top_edges_fillet_previews_and_applies() {
         let (mut session, body, edges) = corner_segment(5.);

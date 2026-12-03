@@ -336,46 +336,48 @@ impl NormalSweepBody {
         if self.openings.is_some() {
             Some("this extruded body has holes or cut-outs from later features")
         } else if self.stock_history.is_some() {
-            Some("this body keeps an earlier edge treatment that cannot be treated again yet")
+            Some("after rounding box sides, a circular fillet needs the complete top or bottom rim")
         } else if self.sides.len() != rings.iter().map(Vec::len).sum::<usize>() {
             Some("its side faces do not match its profile")
         } else {
             None
         }
     }
-    /// The line, arc and circle rings of an unpierced sweep without stock
-    /// history, for edge treatments that rebuild the prism.
+    pub(super) fn retains_stock_history(&self) -> bool {
+        self.stock_history.is_some()
+    }
+
+    /// The profile of an unpierced sweep. The treatment caller decides
+    /// whether a particular operation can keep the earlier stock history.
     pub(super) fn treatable_prism(&self) -> Option<TreatablePrism<'_>> {
         let rings = self.sweep.rings();
-        (self.openings.is_none()
-            && self.stock_history.is_none()
-            && self.sides.len() == rings.iter().map(Vec::len).sum::<usize>())
-        .then(|| {
-            let height = self.sweep.height_mm();
-            let mut first = 0;
-            let authored_reversed = rings
-                .iter()
-                .map(|ring| {
-                    let reversed = self.sides[first].reversed;
-                    first += ring.len();
-                    reversed
-                })
-                .collect();
-            TreatablePrism {
-                rings,
-                span: if self.reverse {
-                    [-height, 0.]
-                } else {
-                    [0., height]
-                },
-                reverse: self.reverse,
-                feature: self.feature,
-                origins: self.sides.iter().map(|side| &side.origin).collect(),
-                authored_reversed,
-                path_origin: self.path_origin.as_ref(),
-                cap_anchors: self.cap_anchors,
-            }
-        })
+        (self.openings.is_none() && self.sides.len() == rings.iter().map(Vec::len).sum::<usize>())
+            .then(|| {
+                let height = self.sweep.height_mm();
+                let mut first = 0;
+                let authored_reversed = rings
+                    .iter()
+                    .map(|ring| {
+                        let reversed = self.sides[first].reversed;
+                        first += ring.len();
+                        reversed
+                    })
+                    .collect();
+                TreatablePrism {
+                    rings,
+                    span: if self.reverse {
+                        [-height, 0.]
+                    } else {
+                        [0., height]
+                    },
+                    reverse: self.reverse,
+                    feature: self.feature,
+                    origins: self.sides.iter().map(|side| &side.origin).collect(),
+                    authored_reversed,
+                    path_origin: self.path_origin.as_ref(),
+                    cap_anchors: self.cap_anchors,
+                }
+            })
     }
 
     pub(super) fn unpierced_profile(&self) -> Option<(&[Vec<Edge>], f64)> {

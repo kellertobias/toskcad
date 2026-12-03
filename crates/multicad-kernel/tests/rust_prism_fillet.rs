@@ -580,6 +580,94 @@ fn box_single_partial_and_corner_edge_sets() {
 }
 
 #[test]
+fn vertically_rounded_box_accepts_an_exact_full_top_rim_fillet() {
+    let (stock, owner) = box_solid([30, 20, 10]);
+    let vertical = treat(
+        &stock,
+        owner,
+        &rectangle(30., 20.),
+        &[Pick::Side(0), Pick::Side(1), Pick::Side(2), Pick::Side(3)],
+        fillet(3.),
+    )
+    .unwrap();
+    let source = vertical.topology_snapshot(owner, 0).unwrap();
+    let rim: Vec<_> = source
+        .elements
+        .iter()
+        .filter(|element| {
+            element.key.kind == TopologyKind::Edge
+                && match element.geometry {
+                    Some(AnalyticGeometry::Line { a_mm, b_mm }) => {
+                        [a_mm, b_mm].iter().all(|p| p[2] == 10.)
+                    }
+                    Some(AnalyticGeometry::CircularArc { frame, .. }) => frame.origin_mm[2] == 10.,
+                    _ => false,
+                }
+        })
+        .collect();
+    assert_eq!(rim.len(), 8);
+    assert_eq!(
+        rim.iter()
+            .filter(|element| matches!(
+                element.geometry,
+                Some(AnalyticGeometry::CircularArc { .. })
+            ))
+            .count(),
+        4
+    );
+    let feature = EntityId::new();
+    let edges: Vec<_> = rim
+        .iter()
+        .enumerate()
+        .map(|(index, element)| TreatmentEdge {
+            key: element.key,
+            origin: Origin {
+                source: feature,
+                role: format!("rim.{index}"),
+            },
+        })
+        .collect();
+    // Steiner's area formula for a section inset by the circular blend.
+    let profile_area = 600. - (4. - PI) * 9.;
+    let perimeter = 100. - 6. * (4. - PI);
+    for (radius, corner_surface) in [(1_f64, "TOROIDAL_SURFACE"), (3., "SPHERICAL_SURFACE")] {
+        let result = vertical
+            .treat_edges_named(&edges, fillet(radius), feature, Default::default())
+            .unwrap();
+        let expected = 10. * profile_area - perimeter * radius.powi(2) * (1. - PI / 4.)
+            + PI * radius.powi(3) * (5. / 3. - PI / 2.);
+        assert_eq!(result.solid_count().unwrap(), 1);
+        near(result.volume_mm3().unwrap(), expected);
+        closed_mesh(&result);
+        let (text, imported) = step_text(&result);
+        assert_eq!(text.matches(corner_surface).count(), 4);
+        near(imported.volume_mm3().unwrap(), expected);
+        let retained = result.topology_snapshot(owner, 1).unwrap();
+        for face in source
+            .elements
+            .iter()
+            .filter(|element| element.key.kind == TopologyKind::Face)
+        {
+            for anchor in &face.frames {
+                assert!(
+                    retained
+                        .elements
+                        .iter()
+                        .any(|element| element.frames.contains(anchor)),
+                    "lost source frame {anchor:?}"
+                );
+            }
+        }
+    }
+    let unchanged = vertical.volume_mm3().unwrap();
+    let partial = vertical.treat_edges_named(&edges[1..], fillet(1.), feature, Default::default());
+    assert!(matches!(partial, Err(error) if error.message.contains("complete top or bottom rim")));
+    let oversized = vertical.treat_edges_named(&edges, fillet(4.), feature, Default::default());
+    assert!(matches!(oversized, Err(error) if error.message.contains("too large for the radius")));
+    assert_eq!(vertical.volume_mm3().unwrap(), unchanged);
+}
+
+#[test]
 fn box_corner_with_vertical_and_both_top_edges_meets_in_a_sphere() {
     let (solid, owner) = box_solid([30, 20, 10]);
     let rect = rectangle(30., 20.);
