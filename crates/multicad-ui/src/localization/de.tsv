@@ -1557,6 +1557,13 @@ Geometry references need repair. The previous valid model is retained.	Geometrie
 Grain and edge treatment	Maserung und Kantenbehandlung
 Grain direction	Faserrichtung
 Grain direction (this panel)	Faserrichtung dieser Platte
+Define Grain	Faserrichtung festlegen
+Define Edge Treatment	Kantenbehandlung festlegen
+Grain ⟷	Faser ⟷
+Grain ↕	Faser ↕
+Grain: any	Faserrichtung beliebig
+Choose Points	Punkte auswählen
+Cancel Points	Punktauswahl abbrechen
 Grain is saved on this panel. Edge banding adds strips and reduces the core cut size; oversize adds material for trimming.	Die Maserung gehört zu dieser Platte. Kantenstreifen verkleinern den Kernzuschnitt. Die Übergröße gibt Material zum Besäumen zu.
 Grain runs along the panel's width (v)	Maserung in Richtung der Plattenbreite (v)
 Grayscale PNG	PNG in Graustufen

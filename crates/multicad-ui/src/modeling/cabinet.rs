@@ -635,6 +635,9 @@ impl CabinetPanel {
                     ),
                 );
                 controls::form_instruction(ui, "Panel stock sets the thickness.");
+                if self.existing.is_none() {
+                    changed |= self.show_name(ui);
+                }
             }
             Kind::Carcass => {
                 controls::inspector_layout(ui);
@@ -1199,7 +1202,7 @@ impl CabinetPanel {
     }
     /// Place the draft by moving one of its points onto other geometry.
     fn show_point_placement(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(crate::localization::text("Place by point"));
             let label = if self.point_pick.is_some() {
                 "Cancel Points"
@@ -1207,7 +1210,7 @@ impl CabinetPanel {
                 "Choose Points"
             };
             if ui
-                .button(label)
+                .button(crate::localization::text(label))
                 .on_hover_text(crate::localization::text("Click a corner or edge midpoint of the new panel, then a vertex or edge midpoint on another part, or the world origin. Only the origin changes; plane, size and thickness stay."))
                 .clicked()
             {
@@ -1257,12 +1260,48 @@ impl CabinetPanel {
     }
     fn show_panel(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = self.show_panel_size(ui);
+        ui.add_space(5.);
+        let tool = self.stamp.tool;
+        changed |= controls::inspector_collapsing_open(
+            ui,
+            ("panel-grain", tool),
+            crate::localization::text("Define Grain"),
+            false,
+            |ui| self.show_panel_grain(ui),
+        )
+        .body_returned
+        .unwrap_or(false);
+        changed |= controls::inspector_collapsing_open(
+            ui,
+            ("panel-edge-treatment", tool),
+            crate::localization::text("Define Edge Treatment"),
+            false,
+            |ui| self.show_panel_edges(ui),
+        )
+        .body_returned
+        .unwrap_or(false);
         if self.existing.is_none() {
-            ui.add_space(5.);
-            changed |= self.show_name(ui);
+            let placement = controls::inspector_collapsing_open(
+                ui,
+                ("new-panel-placement", tool),
+                crate::localization::text("Placement"),
+                false,
+                |ui| self.show_panel_placement(ui, document),
+            )
+            .body_returned;
+            changed |= placement.unwrap_or(false);
+            if placement.is_none() && self.point_pick.is_some() {
+                self.show_point_placement(ui);
+            }
+        } else {
+            controls::form_section(ui, "Placement", None);
+            changed |= self.show_panel_placement(ui, document);
         }
-        controls::form_section(ui, "Placement", None);
-        if self.placement.is_some() {
+        changed
+    }
+    fn show_panel_placement(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        let mut changed = false;
+        if let Some(fields) = &mut self.placement {
             // An existing panel: plane and origin are shown as where the
             // Part is now, with a face direction and a turn (CAD-430).
             let parameters = multicad_core::parameters::evaluate(document).ok();
@@ -1273,12 +1312,10 @@ impl CabinetPanel {
                 }
                 Some(out)
             });
-            let plane = self.plane;
-            let fields = self.placement.as_mut().expect("checked");
-            fields.follow(origin, plane);
+            fields.follow(origin, self.plane);
             changed |= fields.show(ui);
             self.show_point_placement(ui);
-            return changed | self.show_panel_details(ui);
+            return changed;
         }
         ui.label(crate::localization::text("Plane"));
         controls::inspector_combo(ui, "panel-plane")
@@ -1300,30 +1337,23 @@ impl CabinetPanel {
             });
         changed |= self.show_origin(ui, "World position of the panel's minimum corner");
         self.show_point_placement(ui);
-        changed | self.show_panel_details(ui)
+        changed
     }
     fn show_panel_size(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = self.length.show(
             ui,
-            crate::localization::text("Length (u)"),
+            crate::localization::text("Length"),
             crate::localization::text("Finished size along the plane's first axis"),
         );
         changed |= self.panel_width.show(
             ui,
-            crate::localization::text("Width (v)"),
+            crate::localization::text("Width"),
             crate::localization::text("Finished size along the plane's second axis"),
         );
         changed
     }
-    fn show_panel_details(&mut self, ui: &mut egui::Ui) -> bool {
+    fn show_panel_grain(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        controls::form_section(
-            ui,
-            "Grain and edge treatment",
-            Some(
-                "Grain is saved on this panel. Edge banding adds strips and reduces the core cut size; oversize adds material for trimming.",
-            ),
-        );
         ui.label(crate::localization::text("Grain direction (this panel)"));
         ui.horizontal_wrapped(|ui| {
             for (axis, label, help) in [
@@ -1345,12 +1375,19 @@ impl CabinetPanel {
             ] {
                 changed |= ui
                     .radio_value(&mut self.grain, axis, crate::localization::text(label))
-                    .on_hover_text(help)
+                    .on_hover_text(crate::localization::text(help))
                     .changed();
             }
         });
+        panel_face_diagram(ui, &mut [false; 4], false, self.grain);
+        changed
+    }
+    fn show_panel_edges(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = ui
+            .checkbox(&mut self.banded, crate::localization::text(EDGE_BANDING))
+            .on_hover_text(crate::localization::text(EDGE_BANDING_HELP))
+            .changed();
         changed |= panel_face_diagram(ui, &mut self.edges, self.banded, self.grain);
-        changed |= ui.checkbox(&mut self.banded, EDGE_BANDING).changed();
         if self.banded {
             controls::form_instruction(
                 ui,
@@ -1361,8 +1398,8 @@ impl CabinetPanel {
             ui.horizontal_wrapped(|ui| {
                 for (i, (label, help)) in BAND_EDGES.into_iter().enumerate() {
                     changed |= ui
-                        .checkbox(&mut self.edges[i], label)
-                        .on_hover_text(help)
+                        .checkbox(&mut self.edges[i], crate::localization::text(label))
+                        .on_hover_text(crate::localization::text(help))
                         .changed();
                 }
             });
@@ -1417,8 +1454,9 @@ fn panel_face_diagram(
     grain: GrainAxis,
 ) -> bool {
     use egui::{Rect, Stroke, pos2, vec2};
-    let width = ui.available_width().clamp(120., 220.);
-    let (rect, _) = ui.allocate_exact_size(vec2(width, width * 0.5), egui::Sense::hover());
+    let width = controls::inspector_width(ui).min(220.);
+    let height = (width * 0.5).max(60.);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
     let face = rect.shrink2(vec2(22., 14.));
     let strip = 7.;
     // u_start (left), u_end (right), v_start (bottom), v_end (top).
@@ -1472,11 +1510,11 @@ fn panel_face_diagram(
     painter.text(
         face.center(),
         egui::Align2::CENTER_CENTER,
-        match grain {
+        crate::localization::text(match grain {
             GrainAxis::U => "Grain ⟷",
             GrainAxis::V => "Grain ↕",
             GrainAxis::Free => "Grain: any",
-        },
+        }),
         egui::FontId::proportional(11.),
         ui.visuals().strong_text_color(),
     );
@@ -1647,9 +1685,13 @@ pub(in crate::modeling) mod tests {
         let mut form = CabinetPanel::panel(s.document(), "Shelf board".into());
         let ctx = egui::Context::default();
         crate::theme::configure(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.);
         for _ in 0..3 {
             inspector_frame(&ctx, &mut form, &s, vec![]).drop_without_applying_deltas();
         }
+        let stamp = form.stamp();
+        inspector_click(&ctx, &mut form, &s, "Define Edge Treatment");
+        assert_eq!(form.stamp(), stamp);
         let output = inspector_frame(&ctx, &mut form, &s, vec![]);
         let texts: Vec<_> = output
             .shapes
@@ -1732,6 +1774,7 @@ pub(in crate::modeling) mod tests {
         assert_eq!(form.grain, GrainAxis::Free);
         let ctx = egui::Context::default();
         crate::theme::configure(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.);
         let texts = |form: &mut CabinetPanel| -> Vec<String> {
             let output = inspector_frame(&ctx, form, &s, vec![]);
             let t = output
@@ -1748,6 +1791,9 @@ pub(in crate::modeling) mod tests {
         for _ in 0..2 {
             texts(&mut form);
         }
+        let stamp = form.stamp();
+        inspector_click(&ctx, &mut form, &s, "Define Grain");
+        assert_eq!(form.stamp(), stamp);
         let shown = texts(&mut form);
         assert!(shown.iter().any(|t| t == "Grain direction (this panel)"));
         assert!(shown.iter().any(|t| t == "Grain: any"));

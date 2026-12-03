@@ -2,7 +2,7 @@
 //! orientation (face direction preset and rotation). Each edit runs through
 //! the full application with real pointer and key events and applies as
 //! one canonical transaction.
-use super::ui_harness::Harness;
+use super::ui_harness::{Harness, SIZE};
 use super::*;
 use multicad_core::{
     materials::{self, Grain, LibraryDefinition, ProfileShape, Stock, StockKind, prepare_library},
@@ -98,7 +98,7 @@ fn first_panel_stock_action_resumes_the_same_draft() {
     let mut h = Harness::new(Document::new("First panel stock").unwrap());
     h.click_label("Wood");
     h.click_label("Panel");
-    h.type_into_field_and_enter("Length (u)", "725");
+    h.type_into_field_and_enter("Length", "725");
     let revision = h.app.current().session.revision();
 
     h.click_label("Create your first panel stock");
@@ -204,8 +204,7 @@ fn first_batten_stock_action_ignores_an_incompatible_profile() {
         stock
     );
 }
-/// One 600 × 400 panel of 18 mm stock on XY at the origin.
-fn panel_document() -> (Document, EntityId, EntityId) {
+fn panel_stock_session() -> (Session, EntityId) {
     let mut s = Session::new(Document::new("Panel placement").unwrap()).unwrap();
     let birch = Entity::new(
         "Birch",
@@ -230,6 +229,12 @@ fn panel_document() -> (Document, EntityId, EntityId) {
     let stock_id = stock.id;
     s.commit(prepare_library(&s, 0, ui(), &[birch, stock]).unwrap())
         .unwrap();
+    (s, stock_id)
+}
+
+/// One 600 × 400 panel of 18 mm stock on XY at the origin.
+fn panel_document() -> (Document, EntityId, EntityId) {
+    let (mut s, stock_id) = panel_stock_session();
     let request = model::PanelRequest::new(
         "Panel 1",
         model::PanelDefinition {
@@ -251,6 +256,238 @@ fn panel_document() -> (Document, EntityId, EntityId) {
     let p = model::prepare_panel(&s, s.revision(), ui(), &request).unwrap();
     s.commit(p.prepared).unwrap();
     (s.document().clone(), request.feature, request.body)
+}
+
+fn open_rectangular_panel_draft(document: &Document) -> Harness {
+    let mut h = Harness::new(document.clone());
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Wood");
+    h.click_label("Panel");
+    h
+}
+
+fn apply_rectangular_panel_draft(h: &mut Harness) -> (EntityId, model::PanelDefinition) {
+    let revision = h.revision();
+    h.until("the native panel preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    });
+    h.click_label("Apply");
+    applied(h, "the panel Apply", revision + 1);
+    let document = h.app.current().session.document();
+    let mut panels = model::panels(document);
+    let feature = panels.next().expect("the applied panel").id;
+    assert!(panels.next().is_none());
+    (feature, model::read_panel(document, feature).unwrap())
+}
+
+#[test]
+fn rectangular_panel_applies_from_four_basic_fields_with_optional_settings_closed() {
+    let (session, stock_id) = panel_stock_session();
+    let mut h = open_rectangular_panel_draft(session.document());
+    let texts = h.texts();
+    for label in [
+        "Name",
+        "Panel stock",
+        "Ply 18 · 18 mm",
+        "Length",
+        "Width",
+        "Define Grain",
+        "Define Edge Treatment",
+    ] {
+        assert!(
+            texts.iter().any(|text| text == label),
+            "{label} in {texts:?}"
+        );
+    }
+    for label in ["Along width", "Length start", "Oversize", "Origin X"] {
+        assert!(
+            !texts.iter().any(|text| text == label),
+            "{label} in {texts:?}"
+        );
+    }
+    assert_eq!(h.app.current().session.document(), session.document());
+
+    let (_, panel) = apply_rectangular_panel_draft(&mut h);
+    let model::PanelSource::Rectangle {
+        stock,
+        plane,
+        origin,
+        length,
+        width,
+    } = panel.source
+    else {
+        panic!("Rectangular panel expected");
+    };
+    assert_eq!(stock, stock_id);
+    assert_eq!(plane, model::PanelPlane::Xy);
+    assert_eq!(origin, [0.; 3].map(model::length));
+    assert_eq!(length, model::length(800.));
+    assert_eq!(width, model::length(400.));
+    assert_eq!(panel.grain, model::GrainAxis::Free);
+    assert!(panel.edges.is_empty());
+    assert!(panel.oversize.is_none());
+    h.until("the applied panel geometry", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    let bounds = h
+        .app
+        .current()
+        .scene
+        .visible()
+        .unwrap()
+        .native_instance_bounds(panel.output.body)
+        .unwrap();
+    assert_eq!(bounds, [[0., 0., 0.], [800., 400., 18.]]);
+}
+
+#[test]
+fn rectangular_panel_grain_and_edge_treatment_keep_values_when_collapsed_and_reedited() {
+    use egui::accesskit::{Role, Toggled};
+
+    const GRAIN: &str = "Define Grain";
+    const EDGES: &str = "Define Edge Treatment";
+    const BANDING: &str = "Edge banding (glued edge strip)";
+    const DIRECTION: &str = "Along width";
+    const EDGE: &str = "Length start";
+    const THICKNESS: &str = "Edge strip thickness";
+    const OVERSIZE: &str = "Oversize";
+
+    let scroll_to = |h: &mut Harness, caption, amount, room_below| {
+        let viewport = h.app.current().sketch.viewport_rect.unwrap();
+        let inspector = egui::pos2((viewport.right() + SIZE.x) * 0.5, viewport.center().y);
+        for _ in 0..8 {
+            let out = h.render(vec![]);
+            let visible = out.shapes.iter().any(|clip| {
+                let egui::Shape::Text(text) = &clip.shape else {
+                    return false;
+                };
+                let mut bounds = text.visual_bounding_rect();
+                bounds.max.y += room_below;
+                text.galley.text() == caption && clip.clip_rect.contains_rect(bounds)
+            });
+            out.drop_without_applying_deltas();
+            if visible {
+                return;
+            }
+            h.frame(vec![
+                egui::Event::PointerMoved(inspector),
+                egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0., amount),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+            for _ in 0..10 {
+                h.frame(vec![]);
+            }
+        }
+        panic!(
+            "{caption} must be reachable in the Inspector, saw {:?}",
+            h.texts()
+        );
+    };
+    let toggled = |h: &mut Harness, label, role| {
+        let out = h.render(vec![]);
+        let value = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.role() == role && node.label() == Some(label))
+                    .then(|| node.toggled())
+                    .flatten()
+            })
+            .unwrap_or_else(|| panic!("Missing state for {label}"));
+        out.drop_without_applying_deltas();
+        value
+    };
+    let text_value = |h: &mut Harness, label| {
+        let out = h.render(vec![]);
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        let (caption, _) = nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::Label && node.value() == Some(label))
+            .unwrap_or_else(|| panic!("Missing {label} caption"));
+        let value = nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.role() == Role::TextInput && node.labelled_by().contains(caption))
+                    .then(|| node.value().map(str::to_owned))
+                    .flatten()
+            })
+            .unwrap_or_else(|| panic!("Missing {label} input"));
+        out.drop_without_applying_deltas();
+        value
+    };
+    let verify_edges = |h: &mut Harness| {
+        assert_eq!(toggled(h, EDGE, Role::CheckBox), Toggled::True);
+        scroll_to(h, THICKNESS, -130., 34.);
+        assert_eq!(text_value(h, THICKNESS), "1.5");
+        scroll_to(h, OVERSIZE, -130., 34.);
+        assert_eq!(text_value(h, OVERSIZE), "3.5");
+        scroll_to(h, EDGES, 130., 0.);
+    };
+
+    let (session, _) = panel_stock_session();
+    let mut h = open_rectangular_panel_draft(session.document());
+    h.click_label(GRAIN);
+    assert!(!h.texts().iter().any(|label| label == OVERSIZE));
+    h.click_label(DIRECTION);
+    h.click_label(GRAIN);
+    assert!(!h.texts().iter().any(|label| label == DIRECTION));
+    h.click_label(GRAIN);
+    assert_eq!(toggled(&mut h, DIRECTION, Role::RadioButton), Toggled::True);
+    h.click_label(GRAIN);
+
+    h.click_label(EDGES);
+    assert!(!h.texts().iter().any(|label| label == DIRECTION));
+    assert_eq!(toggled(&mut h, BANDING, Role::CheckBox), Toggled::True);
+    scroll_to(&mut h, EDGE, -130., 0.);
+    h.click_label(EDGE);
+    assert_eq!(toggled(&mut h, EDGE, Role::CheckBox), Toggled::True);
+    scroll_to(&mut h, THICKNESS, -130., 34.);
+    h.type_into_field(THICKNESS, "1.5");
+    scroll_to(&mut h, OVERSIZE, -130., 34.);
+    h.type_into_field(OVERSIZE, "3.5");
+    scroll_to(&mut h, EDGES, 130., 0.);
+    h.click_label(EDGES);
+    assert!(!h.texts().iter().any(|label| label == BANDING));
+    h.click_label(EDGES);
+    verify_edges(&mut h);
+    h.click_label(EDGES);
+    assert_eq!(h.app.current().session.document(), session.document());
+
+    let (feature, panel) = apply_rectangular_panel_draft(&mut h);
+    assert_eq!(panel.grain, model::GrainAxis::V);
+    let [Some(strip), None, None, None] = panel.edges.bands() else {
+        panic!("Only the length-start edge should be banded");
+    };
+    assert_eq!(strip.thickness, model::length(1.5));
+    assert_eq!(panel.oversize, Some(model::length(3.5)));
+
+    let applied = h.app.current().session.document().clone();
+    open(&mut h, panel.output.body, "Edit panel size and placement");
+    h.click_label(GRAIN);
+    assert_eq!(toggled(&mut h, DIRECTION, Role::RadioButton), Toggled::True);
+    h.click_label(GRAIN);
+    h.click_label(EDGES);
+    verify_edges(&mut h);
+    h.click_label(EDGES);
+    h.click_label("Cancel");
+    assert_eq!(h.app.current().session.document(), &applied);
+    assert_eq!(
+        model::panel_feature(&applied, panel.output.body),
+        Some(feature)
+    );
 }
 
 fn assert_pilot_rim(solid: &multicad_kernel::Solid, feature: EntityId, center: [f64; 3]) {
