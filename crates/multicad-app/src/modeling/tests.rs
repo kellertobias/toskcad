@@ -2236,6 +2236,253 @@ mod painted_default_screw {
     }
 
     #[test]
+    fn painted_panel_edge_banding_updates_only_named_native_faces_before_and_after_apply() {
+        use multicad_core::{
+            document::Entity,
+            materials::{
+                Grain, LibraryDefinition, MaterialStyle, Stock, StockKind, prepare_library,
+            },
+            project_file::{self, FileLimits, ProjectFile},
+        };
+
+        const COLOR: [u8; 4] = [202, 144, 81, 255];
+        const LENGTH_START: &str = "panel.u_start";
+        const WIDTH_END: &str = "panel.v_end";
+        let material = Entity::new(
+            "OSB",
+            EntityData::Material {
+                density_kg_m3: None,
+                color_rgba: COLOR,
+                section_hatch: None,
+            },
+        );
+        let stock = LibraryDefinition::Stock(Stock {
+            material: material.id,
+            paneling: None,
+            specification: StockKind::Panel {
+                thickness_mm: 18.,
+                length_mm: 2500.,
+                width_mm: 1250.,
+                grain: Grain::AlongLength,
+            },
+        })
+        .entity(EntityId::new(), "OSB 18")
+        .unwrap();
+        let mut style = MaterialStyle::new(material.id);
+        style.stock_pattern = Some(StockPattern::Osb);
+        let style = LibraryDefinition::MaterialStyle(style)
+            .entity(EntityId::new(), "OSB appearance")
+            .unwrap();
+        let mut session =
+            Session::new(Document::new("One OSB panel with edge strips").unwrap()).unwrap();
+        let library = prepare_library(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            &[material, stock, style],
+        )
+        .unwrap();
+        session.commit(library).unwrap();
+
+        let factory = Backend::factory(GeometryBackend::Rust).unwrap();
+        let open = |session| {
+            let mut controller = ModelToolController::default();
+            controller.set_backend(factory());
+            let mut canonical = SceneFeed::default();
+            canonical.set_backend(factory());
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            ctx.all_styles_mut(|style| style.animation_time = 0.);
+            let mut painted = Painted {
+                ctx,
+                controller,
+                canonical,
+                session,
+                applied: vec![],
+                clock: Instant::now(),
+            };
+            painted.wait(true);
+            painted
+        };
+        let inspect = |scene: &viewport::Scene, banded_roles: &[&str]| {
+            let [instance] = scene.instances() else {
+                panic!("Expected one finished native panel");
+            };
+            assert_eq!(instance.color, COLOR);
+            assert_eq!(
+                scene.native_instance_bounds(instance.id),
+                Some([[0., 0., 0.], [800., 400., 18.]])
+            );
+            let mesh = scene.producer_geometry(instance.geometry).unwrap();
+            [
+                (LENGTH_START, [-25., 200., 9.], [1., 0., 0.], [0., 200., 9.]),
+                (
+                    "panel.u_end",
+                    [825., 200., 9.],
+                    [-1., 0., 0.],
+                    [800., 200., 9.],
+                ),
+                (
+                    "panel.v_start",
+                    [400., -25., 9.],
+                    [0., 1., 0.],
+                    [400., 0., 9.],
+                ),
+                (WIDTH_END, [400., 425., 9.], [0., -1., 0.], [400., 400., 9.]),
+                ("top", [400., 200., 50.], [0., 0., -1.], [400., 200., 18.]),
+                ("bottom", [400., 200., -25.], [0., 0., 1.], [400., 200., 0.]),
+            ]
+            .map(|(role, start, direction, point)| {
+                let hit = scene
+                    .pick_face(viewport::Ray::new(start, direction).unwrap())
+                    .unwrap_or_else(|| panic!("Missing native face at {role}"));
+                assert_eq!(hit.instance, instance.id);
+                assert_eq!(hit.geometry, instance.geometry);
+                assert!(
+                    hit.point_mm
+                        .into_iter()
+                        .zip(point)
+                        .all(|(a, b)| (a - b).abs() < 1e-6),
+                    "{role} intersects at {:?}",
+                    hit.point_mm
+                );
+                if role.starts_with("panel.") {
+                    let intent = hit.intent.unwrap();
+                    assert!(
+                        intent.origins.iter().any(|origin| {
+                            origin.source == instance.geometry && origin.role == role
+                        }),
+                        "{role} must name the picked native side: {:?}",
+                        intent.origins
+                    );
+                }
+                let face = hit.key.ordinal;
+                let color = mesh.face_color(face);
+                if banded_roles.contains(&role) {
+                    let color = color.unwrap_or_else(|| panic!("{role} has no strip color"));
+                    assert_ne!(color, COLOR);
+                    assert_eq!(color[3], 255);
+                    assert!(mesh.stock_surface(face).is_none());
+                } else {
+                    assert_eq!(color, None, "{role} must retain the OSB color");
+                    assert_eq!(
+                        mesh.stock_surface(face).unwrap().pattern,
+                        StockPattern::Osb,
+                        "{role} must retain the OSB texture"
+                    );
+                }
+                color
+            })
+        };
+        let preview = |painted: &mut Painted| {
+            painted.click("Preview");
+            painted.wait(false);
+            painted
+                .controller
+                .display_scene(&painted.session, &Default::default())
+                .unwrap()
+        };
+
+        let mut painted = open(session);
+        let untouched = painted.session.document().clone();
+        let revision = painted.session.revision();
+        painted
+            .controller
+            .begin_panel(&painted.session, &Default::default(), Channel::Ui)
+            .unwrap();
+        painted.click("Define Grain");
+        painted.click("Along width");
+        painted.click("Define Grain");
+        let unbanded = preview(&mut painted);
+        assert_eq!(inspect(&unbanded, &[]), [None; 6]);
+        painted.click("Define Edge Treatment");
+        painted.click("Length start");
+        let banded = inspect(&preview(&mut painted), &[LENGTH_START]);
+        assert_eq!(painted.session.document(), &untouched);
+        assert_eq!(painted.session.revision(), revision);
+        painted.click("Apply");
+        painted.wait(true);
+        assert_eq!(painted.session.revision(), revision + 1);
+        let [panel] = painted.applied.as_slice() else {
+            panic!("Expected one applied panel");
+        };
+        let (body, feature) = (panel.body, panel.feature);
+        assert_eq!(
+            inspect(painted.canonical.visible().unwrap(), &[LENGTH_START]),
+            banded
+        );
+
+        let cut_list = |session: &Session| {
+            let document = session.document();
+            let native = Compiler::default()
+                .compile(document, session.revision())
+                .unwrap();
+            assert_eq!(native.snapshot().shapes[&feature].solid_count, 1);
+            let cuts = native.cut_list(document).unwrap();
+            let [cut] = cuts.as_slice() else {
+                panic!("Expected one native cut-list entry");
+            };
+            assert_eq!((cut.part, cut.feature), (body, feature));
+            assert_eq!(cut.grain, model::GrainAxis::V);
+            assert_eq!(cut.cut.finished_mm, [400., 800.]);
+            assert!((cut.volume_mm3 - 800. * 400. * 18.).abs() < 1e-6);
+            (cut.cut.core_mm, cut.bands.clone())
+        };
+        let (core, strips) = cut_list(&painted.session);
+        assert_eq!(core, [400., 798.]);
+        assert_eq!(strips.len(), 1);
+        assert_eq!(strips[0].0, "u_start");
+        assert_eq!(strips[0].1.thickness_mm, 2.);
+
+        let mut bytes = vec![];
+        project_file::write(
+            &ProjectFile::new(painted.session.document().clone()).unwrap(),
+            &mut bytes,
+            FileLimits::default(),
+        )
+        .unwrap();
+        let document = project_file::read(
+            &mut bytes.as_slice(),
+            FileLimits::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        assert_eq!(&document, painted.session.document());
+        let mut reopened = open(Session::new(document.clone()).unwrap());
+        assert_eq!(
+            inspect(reopened.canonical.visible().unwrap(), &[LENGTH_START]),
+            banded
+        );
+        reopened
+            .controller
+            .begin_existing(&reopened.session, &Default::default(), feature, Channel::Ui)
+            .unwrap();
+        reopened.click("Define Edge Treatment");
+        reopened.click("Width end");
+        let edited = inspect(&preview(&mut reopened), &[LENGTH_START, WIDTH_END]);
+        assert_eq!(edited[0], banded[0]);
+        assert_eq!(reopened.session.document(), &document);
+        reopened.click("Apply");
+        reopened.wait(true);
+        assert_eq!(reopened.session.revision(), 1);
+        assert_eq!(
+            inspect(
+                reopened.canonical.visible().unwrap(),
+                &[LENGTH_START, WIDTH_END]
+            ),
+            edited
+        );
+        let (core, strips) = cut_list(&reopened.session);
+        assert_eq!(core, [398., 798.]);
+        assert_eq!(strips.len(), 2);
+        assert_eq!(strips[0].0, "u_start");
+        assert_eq!(strips[1].0, "v_end");
+        assert!(strips.iter().all(|(_, strip)| strip.thickness_mm == 2.));
+    }
+
+    #[test]
     fn painted_rust_revolve_uses_the_sketch_axis_and_applies_an_open_annular_solid() {
         use multicad_core::{constraint_sketch::source::Source, sketch::Datum, sketch_regions};
 

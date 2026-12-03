@@ -2647,6 +2647,12 @@ impl ModelToolController {
             .map(|candidate| candidate.instances.clone())
             .unwrap_or_default()
     }
+    pub(crate) fn panel_preview_body(&self) -> Option<EntityId> {
+        match self.form.as_ref() {
+            Some(ModelForm::Cabinet(panel)) => panel.panel_body(),
+            _ => None,
+        }
+    }
     pub(crate) fn architecture_preview_levels(
         &self,
         session: &Session,

@@ -161,6 +161,7 @@ impl Reported {
                         resources: &resources,
                         feed: &self.feed,
                         symbol_view: false,
+                        panel_preview: None,
                     }),
                 )
             })

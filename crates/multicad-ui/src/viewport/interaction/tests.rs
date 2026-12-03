@@ -6,6 +6,21 @@ use multicad_core::{
 };
 use multicad_kernel::{MeshOptions, Solid};
 
+#[test]
+fn panel_preview_shows_its_finish_and_keeps_other_part_selections() {
+    let panel = EntityId::new();
+    let other = EntityId::new();
+    let interaction = Interaction {
+        parts: Arc::new(BTreeSet::from([panel, other])),
+        ..Default::default()
+    };
+    assert_eq!(
+        interaction.for_panel_preview(panel).selected_ids(),
+        BTreeSet::from([other])
+    );
+    assert_eq!(interaction.selected_ids(), BTreeSet::from([panel, other]));
+}
+
 fn fixture() -> (Session, Arc<Scene>, Vec<EntityId>) {
     let source = Entity::new(
         "Box source",

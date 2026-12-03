@@ -111,6 +111,7 @@ impl Host {
                             resources: &Default::default(),
                             feed: &self.feed,
                             symbol_view: false,
+                            panel_preview: None,
                         }),
                     );
                 },

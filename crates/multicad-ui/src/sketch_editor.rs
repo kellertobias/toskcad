@@ -180,6 +180,7 @@ struct ModelCanvas<'a> {
     resources: &'a multicad_core::project_file::ProjectResources,
     feed: &'a crate::viewport::SceneFeed,
     symbol_view: bool,
+    panel_preview: Option<EntityId>,
 }
 struct SplinePointer {
     frame: Frame,
@@ -4888,6 +4889,11 @@ impl SketchEditor {
                         resources,
                         feed,
                         symbol_view,
+                        panel_preview: if model_preview {
+                            self.model.panel_preview_body()
+                        } else {
+                            None
+                        },
                     }),
                 );
                 if self.model_workspace
@@ -5543,13 +5549,15 @@ impl SketchEditor {
             } else {
                 None
             };
-            // A symbol candidate has its own topology stamp. Keep that
-            // preview's remapping away from the selection Cancel restores.
+            // Candidate-only paint state keeps the selection available for Cancel.
             let section = self.modeling_section();
-            let mut candidate_interaction = model_context
-                .as_ref()
-                .filter(|context| context.symbol_view)
-                .map(|_| self.solid.clone());
+            let mut candidate_interaction = model_context.as_ref().and_then(|context| {
+                if let Some(part) = context.panel_preview {
+                    Some(self.solid.for_panel_preview(part))
+                } else {
+                    context.symbol_view.then(|| self.solid.clone())
+                }
+            });
             let solid = candidate_interaction.as_mut().unwrap_or(&mut self.solid);
             solid.set_display_scene(display);
             let filter = solid.filter;

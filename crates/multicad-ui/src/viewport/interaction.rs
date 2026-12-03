@@ -45,6 +45,16 @@ pub struct Interaction {
     )>,
 }
 impl Interaction {
+    /// Paint an editable panel with its material finish while keeping the editor selection.
+    pub(crate) fn for_panel_preview(&self, part: EntityId) -> Self {
+        let mut preview = self.clone();
+        preview.selected = preview.selected.filter(|hit| hit.instance != part);
+        preview.faces.retain(|hit| hit.instance != part);
+        Arc::make_mut(&mut preview.parts).remove(&part);
+        Arc::make_mut(&mut preview.member_faces).retain(|(owner, _)| *owner != part);
+        preview
+    }
+
     /// A derived paint surface keeps the original native scene for hit/reference
     /// queries. A stale or foreign surface is never used by show().
     pub fn set_display_scene(&mut self, scene: Option<Arc<Scene>>) {

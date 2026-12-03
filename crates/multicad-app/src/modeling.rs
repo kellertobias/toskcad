@@ -25,6 +25,8 @@ mod opening_display;
 #[cfg(test)]
 #[path = "modeling/opening_display_tests.rs"]
 mod opening_display_tests;
+#[path = "modeling/panel_bands.rs"]
+mod panel_bands;
 #[cfg(test)]
 #[path = "modeling/tests.rs"]
 mod tests;
@@ -421,6 +423,7 @@ fn scene_with_display_cache(
     let materials = Resolver::new(document).map_err(|e| invalid(e.to_string()))?;
     let has_stock_patterns = materials.has_stock_patterns();
     let parameters = OnceCell::new();
+    let mut panel_bands = panel_bands::PanelBands::new(document, &parameters);
     let mut parts = BTreeMap::new();
     let mut part_look = |part| -> Result<PartLook, String> {
         if let std::collections::btree_map::Entry::Vacant(entry) = parts.entry(part) {
@@ -497,8 +500,14 @@ fn scene_with_display_cache(
                         && let Some((part, members)) = assembly_face_part(document, *id, face)
                     {
                         let look = part_look(part)?;
-                        entry.insert(look.color);
-                        if let Some(surface) = look.stock
+                        let banded = panel_bands.covers(face);
+                        entry.insert(if banded {
+                            panel_bands::finish(look.color)
+                        } else {
+                            look.color
+                        });
+                        if !banded
+                            && let Some(surface) = look.stock
                             && let Some(into_geometry) = into_geometry
                             && let Some(leaf) = model
                                 .leaf_occurrences
@@ -518,10 +527,36 @@ fn scene_with_display_cache(
                 if !member_stock.is_empty() {
                     stock = viewport::StockSurfaces::Faces(member_stock);
                 }
-            } else if let Some(&part) = part_by_producer.get(id)
-                && let Some(surface) = part_look(part)?.stock
-            {
-                stock = viewport::StockSurfaces::Whole(surface);
+            } else if let Some(&part) = part_by_producer.get(id) {
+                let look = part_look(part)?;
+                let faces = || {
+                    shape
+                        .topology
+                        .elements
+                        .iter()
+                        .filter(|face| face.key.kind == TopologyKind::Face)
+                };
+                let banded: std::collections::BTreeSet<_> = faces()
+                    .filter(|face| panel_bands.covers(face))
+                    .map(|face| face.key.ordinal)
+                    .collect();
+                for &face in &banded {
+                    face_colors
+                        .entry(face)
+                        .or_insert_with(|| panel_bands::finish(look.color));
+                }
+                if let Some(surface) = look.stock {
+                    stock = if banded.is_empty() {
+                        viewport::StockSurfaces::Whole(surface)
+                    } else {
+                        viewport::StockSurfaces::Faces(
+                            faces()
+                                .filter(|face| !banded.contains(&face.key.ordinal))
+                                .map(|face| (face.key.ordinal, surface))
+                                .collect(),
+                        )
+                    };
+                }
             }
             display.geometry(*id, shape, face_colors, stock)
         })

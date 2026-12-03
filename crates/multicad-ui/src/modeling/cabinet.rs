@@ -245,6 +245,7 @@ pub(super) struct CabinetPanel {
     panel_width: DimensionField,
     grain: GrainAxis,
     edges: [bool; 4],
+    saved_panel_edges: PanelEdges,
     oversize: DimensionField,
     /// Where an existing panel is (CAD-430); None while creating.
     placement: Option<placement::PlacementFields>,
@@ -312,6 +313,7 @@ impl CabinetPanel {
             // the saved choice.
             grain: GrainAxis::Free,
             edges: [false; 4],
+            saved_panel_edges: PanelEdges::default(),
             oversize: field(0., "mm"),
             placement: None,
             error: None,
@@ -468,6 +470,7 @@ impl CabinetPanel {
                     form.band = of(&b.thickness, "mm")?;
                     form.allowance = of(b.allowance.as_ref().unwrap_or(&length(0.)), "mm")?;
                 }
+                form.saved_panel_edges = panel.edges.clone();
                 if let Some(o) = &panel.oversize {
                     form.oversize = of(o, "mm")?;
                 }
@@ -489,6 +492,9 @@ impl CabinetPanel {
     /// The panel body this draft creates or edits.
     pub(in crate::modeling) fn body(&self) -> EntityId {
         self.body
+    }
+    pub(super) fn panel_body(&self) -> Option<EntityId> {
+        (self.kind == Kind::Panel).then_some(self.body)
     }
     pub fn label(&self) -> &'static str {
         match self.kind {
@@ -582,7 +588,24 @@ impl CabinetPanel {
             }
             Kind::Panel => {
                 let band = self.banded.then(|| self.band(document)).transpose()?;
-                let pick = |i: usize| band.clone().filter(|_| self.edges[i]);
+                let saved = self.saved_panel_edges.bands();
+                let shared_changed = band
+                    .as_ref()
+                    .zip(saved.into_iter().flatten().next())
+                    .is_some_and(|(band, first_saved)| {
+                        band.thickness != first_saved.thickness
+                            || band.allowance.as_ref()
+                                != Some(first_saved.allowance.as_ref().unwrap_or(&length(0.)))
+                    });
+                let pick = |i: usize| {
+                    let band = band.as_ref().filter(|_| self.edges[i])?;
+                    // The shared fields show the first saved strip. Changing only
+                    // edge selection keeps the original strip on each other edge.
+                    if !shared_changed && let Some(original) = saved[i] {
+                        return Some(original.clone());
+                    }
+                    Some(band.clone())
+                };
                 let oversize = self.oversize.resolve(document)?;
                 let zero = matches!(oversize, Dimension::Literal { value, .. } if value == 0.);
                 let placement = match &self.placement {
@@ -1845,6 +1868,74 @@ pub(in crate::modeling) mod tests {
         };
         assert_eq!(panel.edges, saved.edges);
         assert_eq!(panel.grain, GrainAxis::V);
+    }
+
+    #[test]
+    fn toggling_one_panel_edge_keeps_the_other_saved_strip_dimensions() {
+        let mut s = session();
+        let form = CabinetPanel::panel(s.document(), "Mixed edge strips".into());
+        let mut command = form.request(s.document(), true).unwrap();
+        let CabinetCommand::Panel { panel, .. } = &mut command else {
+            panic!("panel request")
+        };
+        let edges = PanelEdges {
+            u_start: Some(Band {
+                thickness: length(1.5),
+                allowance: None,
+            }),
+            u_end: Some(Band {
+                thickness: length(3.),
+                allowance: Some(length(0.25)),
+            }),
+            ..PanelEdges::default()
+        };
+        panel.edges = edges.clone();
+        let prepared = command.prepare(&s, ui()).unwrap();
+        let feature = prepared.outputs[0].feature;
+        s.commit(prepared.prepared).unwrap();
+
+        let mut edit = CabinetPanel::existing(s.document(), feature).unwrap();
+        let ctx = egui::Context::default();
+        crate::theme::configure(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.);
+        for _ in 0..2 {
+            inspector_frame(&ctx, &mut edit, &s, vec![]).drop_without_applying_deltas();
+        }
+        inspector_click(&ctx, &mut edit, &s, "Define Edge Treatment");
+        inspector_click(&ctx, &mut edit, &s, "Width start");
+        let command = edit.request(s.document(), true).unwrap();
+        let CabinetCommand::Panel { panel, .. } = &command else {
+            panic!("panel edit")
+        };
+        let expected = PanelEdges {
+            v_start: Some(Band {
+                thickness: length(1.5),
+                allowance: Some(length(0.)),
+            }),
+            ..edges
+        };
+        assert_eq!(panel.edges, expected);
+        let prepared = command.prepare(&s, ui()).unwrap();
+        s.commit(prepared.prepared).unwrap();
+        assert_eq!(
+            model::read_panel(s.document(), feature).unwrap().edges,
+            expected
+        );
+
+        let mut reopened = CabinetPanel::existing(s.document(), feature).unwrap();
+        reopened.band = field(4., "mm");
+        let CabinetCommand::Panel { panel, .. } = reopened.request(s.document(), true).unwrap()
+        else {
+            panic!("panel edit")
+        };
+        let band = Band {
+            thickness: length(4.),
+            allowance: Some(length(0.)),
+        };
+        assert_eq!(
+            panel.edges.bands(),
+            [Some(&band), Some(&band), Some(&band), None]
+        );
     }
 
     fn ui() -> Actor {

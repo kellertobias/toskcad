@@ -455,6 +455,21 @@ fn capture(
     pixels
 }
 
+fn save_capture(directory: &std::ffi::OsStr, name: &str, pixels: &[u8]) {
+    let path = std::path::Path::new(directory).join(name);
+    let mut encoder = png::Encoder::new(
+        std::fs::File::create(path).unwrap(),
+        IMAGE_SIZE.width,
+        IMAGE_SIZE.height,
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(pixels)
+        .unwrap();
+}
+
 #[test]
 #[ignore = "Requires an available GPU; run explicitly on physical hardware"]
 fn gpu_preserves_osb_instance_tint_and_distinguishes_faces_from_cut_edges() {
@@ -551,18 +566,7 @@ fn gpu_preserves_osb_instance_tint_and_distinguishes_faces_from_cut_edges() {
                 DisplayStyle::Filled,
             );
             if let Some(dir) = &output_dir {
-                let path = std::path::Path::new(dir).join(format!("osb-{face}-{name}.png"));
-                let mut encoder = png::Encoder::new(
-                    std::fs::File::create(path).unwrap(),
-                    IMAGE_SIZE.width,
-                    IMAGE_SIZE.height,
-                );
-                encoder.set_color(png::ColorType::Rgba);
-                encoder
-                    .write_header()
-                    .unwrap()
-                    .write_image_data(&pixels)
-                    .unwrap();
+                save_capture(dir, &format!("osb-{face}-{name}.png"), &pixels);
             }
             let mut rgb_total = [0.; 3];
             let (mut count, mut luminance, mut squared_luminance) = (0., 0., 0.);
@@ -610,6 +614,244 @@ fn gpu_preserves_osb_instance_tint_and_distinguishes_faces_from_cut_edges() {
             "face lost strand contrast"
         );
     }
+}
+
+#[test]
+#[ignore = "Requires an available GPU; run explicitly on physical hardware"]
+fn gpu_renders_a_panel_band_without_hiding_adjacent_osb_texture() {
+    use crate::viewport::{StockSurface, StockSurfaces};
+    use multicad_core::{
+        materials::StockFrame,
+        references::{Origin, TopologyKind},
+    };
+    use multicad_kernel::{CurvedEdge2d, CurvedProfile, PlaneFrame};
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter =
+        wait(instance.request_adapter(&Default::default())).expect("GPU adapter required");
+    println!("Physical GPU check: {:?}", adapter.get_info());
+    let (device, queue) = wait(adapter.request_device(&Default::default())).unwrap();
+    let mut renderer = Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let (color, depth, readback) = targets(&device);
+
+    let panel = EntityId::new();
+    let corners = [[0., 0.], [100., 0.], [100., 60.], [0., 60.]];
+    let profile = CurvedProfile {
+        frame: PlaneFrame {
+            origin: [0.; 3],
+            u: [1., 0., 0.],
+            v: [0., 1., 0.],
+        },
+        outer: (0..corners.len())
+            .map(|index| CurvedEdge2d::Line {
+                a: corners[index],
+                b: corners[(index + 1) % corners.len()],
+            })
+            .collect(),
+        holes: vec![],
+    };
+    let origins = multicad_model::PANEL_EDGE_ROLES.map(|role| Origin {
+        source: panel,
+        role: role.to_owned(),
+    });
+    let solid = Solid::extrude_panel_profile_vector_named(
+        &profile,
+        [0., 0., 18.],
+        panel,
+        &origins,
+        Default::default(),
+    )
+    .unwrap();
+    let topology = solid.topology_snapshot(panel, 0).unwrap().elements;
+    let mesh = solid.mesh(MeshOptions::default()).unwrap();
+    let band = topology
+        .iter()
+        .filter(|face| face.key.kind == TopologyKind::Face)
+        .find(|face| {
+            face.origins
+                .iter()
+                .any(|origin| origin.source == panel && origin.role == "panel.u_start")
+        })
+        .expect("native panel start face")
+        .key
+        .ordinal;
+    let surface = StockSurface {
+        pattern: StockPattern::Osb,
+        frame: StockFrame {
+            origin_mm: [0.; 3],
+            axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            thickness_mm: 18.,
+        },
+    };
+    let stamp = SceneStamp {
+        document: EntityId::new(),
+        revision: 0,
+        generation: 0,
+    };
+    let part = EntityId::new();
+    let scene = |banded| {
+        let (colors, stock) = if banded {
+            (
+                BTreeMap::from([(band, [111, 109, 110, 255])]),
+                StockSurfaces::Faces(
+                    topology
+                        .iter()
+                        .filter(|face| {
+                            face.key.kind == TopologyKind::Face && face.key.ordinal != band
+                        })
+                        .map(|face| (face.key.ordinal, surface))
+                        .collect(),
+                ),
+            )
+        } else {
+            (BTreeMap::new(), StockSurfaces::Whole(surface))
+        };
+        let geometry = Geometry::new(
+            panel,
+            mesh.vertices.as_chunks::<3>().0.to_vec(),
+            mesh.indices.clone(),
+            mesh.face_indices.clone(),
+            topology.clone(),
+        )
+        .unwrap()
+        .with_face_colors(colors)
+        .unwrap()
+        .with_stock_surfaces(stock);
+        Arc::new(
+            Scene::new(
+                stamp,
+                vec![Arc::new(geometry)],
+                vec![Instance {
+                    id: part,
+                    geometry: panel,
+                    transform: Transform::default(),
+                    color: [150, 170, 190, 255],
+                }],
+            )
+            .unwrap(),
+        )
+    };
+
+    let view = View {
+        camera: Camera {
+            yaw: -3. * std::f32::consts::FRAC_PI_4,
+            pitch: 0.6,
+            target: [50., 30., 9.],
+            scale: 2.,
+            perspective: false,
+            roll: 0.,
+        },
+        size: egui::vec2(IMAGE_SIZE.width as f32, IMAGE_SIZE.height as f32),
+        selection: None,
+        style: DisplayStyle::Filled,
+        section: None,
+        origin_axes: false,
+    };
+    let mut render = |scene: &Arc<Scene>, selection| {
+        renderer.prepare(
+            &device,
+            &queue,
+            scene,
+            View {
+                selection,
+                ..view.clone()
+            },
+        );
+        capture(
+            &device, &queue, &renderer, &color, &depth, &readback, view.style,
+        )
+    };
+    let untreated = render(&scene(false), None);
+    let banded_scene = scene(true);
+    let finished = render(&banded_scene, None);
+    let selected = render(
+        &banded_scene,
+        Some(Selection::Face {
+            instance: part,
+            ordinal: band,
+        }),
+    );
+    if let Some(dir) = std::env::var_os("MULTICAD_PANEL_BAND_TEST_CAPTURE_DIR") {
+        save_capture(&dir, "osb-panel-edge-band.png", &finished);
+    }
+
+    let sample = |pixels: &[u8], points: &[[f32; 3]]| -> Vec<[u8; 3]> {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, view.size);
+        points
+            .iter()
+            .map(|&point| {
+                let [x, y, _] = view.camera.project(point, rect);
+                let offset = (y as usize * IMAGE_SIZE.width as usize + x as usize) * 4;
+                let rgb = pixels[offset..offset + 3].try_into().unwrap();
+                assert_ne!(rgb, [0; 3], "background at panel point {point:?}");
+                rgb
+            })
+            .collect()
+    };
+    let luminance_range = |colors: &[[u8; 3]]| {
+        let (low, high) =
+            colors
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), color| {
+                    let [r, g, b] = color.map(f64::from);
+                    let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    (low.min(luminance), high.max(luminance))
+                });
+        high - low
+    };
+
+    // Sample all three visible faces away from the silhouettes and the joints.
+    let band_points: Vec<_> = (6..55)
+        .step_by(2)
+        .flat_map(|y| (4..15).map(move |z| [0., y as f32, z as f32]))
+        .collect();
+    let cut_points: Vec<_> = (8..92)
+        .step_by(2)
+        .flat_map(|x| (4..15).map(move |z| [x as f32, 0., z as f32]))
+        .collect();
+    let broad_points: Vec<_> = (8..92)
+        .step_by(2)
+        .flat_map(|x| (8..52).step_by(2).map(move |y| [x as f32, y as f32, 18.]))
+        .collect();
+    let banded = sample(&finished, &band_points);
+    let raw_edge = sample(&untreated, &band_points);
+    assert!(
+        banded
+            .iter()
+            .zip(&raw_edge)
+            .all(|(banded, raw)| i16::from(raw[0]) - i16::from(banded[0]) > 25)
+    );
+    assert!(
+        luminance_range(&banded) < 2.,
+        "a finish must not show OSB strands"
+    );
+    assert!(
+        luminance_range(&raw_edge) > 3.,
+        "the unbanded control has visible cut strands"
+    );
+
+    for (name, points, minimum_range) in [
+        ("cut edge", cut_points, 3.),
+        ("broad face", broad_points, 20.),
+    ] {
+        let before = sample(&untreated, &points);
+        let after = sample(&finished, &points);
+        assert!(
+            luminance_range(&after) > minimum_range,
+            "{name} lost its OSB texture"
+        );
+        assert!(after == before, "applying the band changed the {name}");
+        assert!(
+            sample(&selected, &points) == after,
+            "band selection changed the {name}"
+        );
+    }
+    let highlighted = sample(&selected, &band_points);
+    assert!(
+        highlighted
+            .iter()
+            .all(|&[r, g, b]| i16::from(r) - i16::from(g) > 25 && i16::from(g) - i16::from(b) > 35)
+    );
 }
 
 #[test]
