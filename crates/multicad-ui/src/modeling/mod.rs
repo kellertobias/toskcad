@@ -99,6 +99,7 @@ pub use screw_connection::ScrewConnectionCommand;
 pub(crate) use screw_connection::{
     HardwareLibraryRequest, ScrewConnectionPick, ScrewConnectionPickKind,
 };
+pub(crate) use sheet::SheetProfileDraft;
 pub(crate) use split::SplitInputField;
 pub use termination::TerminationViewport;
 pub(crate) use weld_connection::is_batten_part;

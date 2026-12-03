@@ -105,6 +105,7 @@ fn unfolding_links_bends_and_drills_and_reports_scoped_diagnostics() {
                 body: EntityId::new(),
             },
             stock: stock_id,
+            placement: None,
             base: SheetBase::Rectangle {
                 plane: PanelPlane::Xy,
                 origin: [length(0.), length(0.), length(0.)],

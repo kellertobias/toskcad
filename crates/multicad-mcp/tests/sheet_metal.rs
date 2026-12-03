@@ -39,6 +39,69 @@ fn near(v: &Value, expected: f64) {
 }
 
 #[test]
+fn mcp_placed_sheet_edits_keep_the_pose_until_explicitly_reset() {
+    let host = Headless::with_geometry_backend(
+        Workspace::new(Document::new("Placed sheet").unwrap()).unwrap(),
+        None,
+        false,
+        multicad_model::GeometryBackend::Rust,
+    );
+    let run = |name, arguments| dispatch(&host, &call(), name, arguments);
+    let stock = run(
+        "create_sheet_stock",
+        json!({ "expected_revision": 0, "name": "DC01 1.5", "material_name": "DC01",
+                "thickness_mm": 1.5, "sheet_length_mm": 2000, "sheet_width_mm": 1000,
+                "inside_bend_radius_mm": 1.5, "k_factor": 0.42 }),
+    )
+    .unwrap()["stock"]
+        .clone();
+    let created = run(
+        "set_sheet_part",
+        json!({ "expected_revision": 1, "name": "Rotated blank", "stock": stock,
+                "plane": "xy", "length": mm(120.), "width": mm(60.),
+                "placement": { "rotation": [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+                               "translation_mm": [8, 4, 2] } }),
+    )
+    .unwrap();
+    let feature = &created["feature"];
+    let edges = || run("sheet_edges", json!({ "feature": feature })).unwrap();
+    assert_eq!(edges()["edges"][0]["start_mm"], json!([8., 4., 2.]));
+    assert_eq!(edges()["edges"][0]["end_mm"], json!([128., 4., 2.]));
+    assert_eq!(edges()["material_direction"], json!([0., -1., 0.]));
+
+    let before = host.document();
+    let refused = run(
+        "set_sheet_part",
+        json!({ "expected_revision": 2, "feature": feature, "stock": stock,
+                "placement": { "rotation": [[-1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                               "translation_mm": [0, 0, 0] } }),
+    )
+    .unwrap_err();
+    assert!(refused.message.contains("proper rotation"), "{refused:?}");
+    assert_eq!(host.document(), before);
+    let edited = run(
+        "set_sheet_part",
+        json!({ "expected_revision": 2, "feature": feature, "stock": stock,
+                "inside_radius": mm(4.) }),
+    )
+    .unwrap();
+    assert_eq!(edited["part"], created["part"]);
+    assert_eq!(edges()["edges"][0]["start_mm"], json!([8., 4., 2.]));
+
+    let reset = run(
+        "set_sheet_part",
+        json!({ "expected_revision": 3, "feature": feature, "stock": stock,
+                "inside_radius": mm(4.),
+                "placement": { "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                               "translation_mm": [0, 0, 0] } }),
+    )
+    .unwrap();
+    assert_eq!(reset["part"], created["part"]);
+    assert_eq!(edges()["edges"][0]["start_mm"], json!([0., 0., 0.]));
+    assert_eq!(edges()["edges"][0]["end_mm"], json!([120., 0., 0.]));
+}
+
+#[test]
 fn mcp_builds_edits_and_converts_sheet_parts() {
     let host = Headless::new(
         Workspace::new(Document::new("Sheet metal").unwrap()).unwrap(),

@@ -53,13 +53,13 @@ impl CornerInputs {
         body: EntityId,
         viewport: egui::Rect,
         camera: Camera,
-        corners: [[f64; 3]; 8],
+        corners: impl AsRef<[[f64; 3]]>,
         session: &Session,
         fields: &mut [CornerField<'_>],
         notes: &[String],
         show_explanation: bool,
     ) -> CornerEdit {
-        let Some(corner) = self.corner.and_then(|index| corners.get(index)) else {
+        let Some(corner) = self.corner.and_then(|index| corners.as_ref().get(index)) else {
             return CornerEdit::default();
         };
         let bounds = viewport.shrink(6.);

@@ -26,6 +26,7 @@ pub use profile_cut::*;
 pub use resolve::*;
 
 use super::{
+    RigidPose,
     cabinetry::PanelPlane,
     common::parameter_links,
     source::{BodyOutput, ProfileSource, check_dimension, invalid, validate_region},
@@ -42,6 +43,7 @@ use serde::{Deserialize, Serialize};
 pub const SHEET_TYPE: &str = "sheet_metal.part";
 pub const SHEET_SCHEMA: u32 = 1;
 pub const SHEET_CAPABILITY: &str = "sheet_metal.part.1";
+pub const SHEET_PLACEMENT_CAPABILITY: &str = "sheet_metal.placement.1";
 /// Captured contour budget for converted bases.
 pub const MAX_CONTOUR_LOOPS: usize = 64;
 pub const MAX_CONTOUR_EDGES: usize = 4096;
@@ -60,6 +62,17 @@ pub struct SheetFrame {
 impl SheetFrame {
     pub fn normal(&self) -> [f64; 3] {
         resolve::cross(self.u, self.v)
+    }
+    /// Apply a placement to the frame while keeping its sheet coordinates.
+    pub fn placed(self, placement: RigidPose) -> Result<Self, DocumentError> {
+        placement.validate()?;
+        let frame = Self {
+            origin: placement.point(self.origin),
+            u: placement.vector(self.u),
+            v: placement.vector(self.v),
+        };
+        frame.validate()?;
+        Ok(frame)
     }
     pub fn validate(&self) -> Result<(), DocumentError> {
         let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -110,6 +123,9 @@ pub struct SheetDefinition {
     /// Sheet stock: material, thickness and default bend values.
     pub stock: EntityId,
     pub base: SheetBase,
+    /// Rigid pose of the authored base and all its features in Part coordinates.
+    #[serde(default, skip_serializing_if = "no_sheet_placement")]
+    pub placement: Option<RigidPose>,
     /// Material on the other side of the base face: thickness along −(u × v).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reverse: bool,
@@ -129,6 +145,10 @@ pub struct SheetDefinition {
     /// Mounting patterns of attached hardware; each cuts receiving holes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fasteners: Vec<MountingPattern>,
+}
+
+fn no_sheet_placement(placement: &Option<RigidPose>) -> bool {
+    placement.is_none_or(|pose| pose == RigidPose::default())
 }
 
 /// Which way a flange bends from the base: `Up` toward the material side
@@ -291,10 +311,19 @@ fn validate_loops(loops: &[PlanarLoop]) -> Result<(), DocumentError> {
 }
 
 impl SheetDefinition {
+    fn checked_placement(&self) -> Result<Option<RigidPose>, DocumentError> {
+        let placement = self.placement.filter(|pose| *pose != RigidPose::default());
+        if let Some(pose) = placement {
+            pose.validate()?;
+        }
+        Ok(placement)
+    }
+
     pub fn validate(&self) -> Result<(), DocumentError> {
         if self.output.body.is_nil() || self.stock.is_nil() {
             return Err(invalid("A sheet part needs an output Part and sheet stock"));
         }
+        self.checked_placement()?;
         match &self.base {
             SheetBase::Profile { profile } => {
                 if profile.sketch.is_nil() {

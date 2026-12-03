@@ -3,6 +3,8 @@
 //! radius and K-factor come from the stock unless overridden here.
 mod edges;
 mod linked;
+mod placement;
+mod viewport_dimensions;
 mod visual;
 #[cfg(test)]
 mod visual_tests;
@@ -21,9 +23,16 @@ use multicad_core::{
     materials::{self, LibraryDefinition, StockKind},
     model::{
         self, BendDirection, BodyOutput, Cutout, Flange, FlangeKind, FlangeReview, ModelPrepared,
-        MountingPattern, PanelPlane, SheetBase, SheetDefinition, SheetRequest,
+        MountingPattern, PanelPlane, RigidPose, SheetBase, SheetDefinition, SheetFrame,
+        SheetRequest,
     },
 };
+
+pub(crate) struct SheetProfileDraft {
+    pub source: model::ProfileSource,
+    pub frame: SheetFrame,
+    pub fill: Option<crate::sketch_region_fill::RegionFill>,
+}
 
 /// The typed intent sent to native preview and Apply.
 #[derive(Clone, Debug)]
@@ -288,6 +297,11 @@ pub(super) struct SheetPanel {
     stock: Option<EntityId>,
     /// A sketch-region or converted base kept unchanged by this form.
     kept_base: Option<SheetBase>,
+    /// Display geometry captured at the draft's checked session revision.
+    profile_preview: Option<(SheetFrame, Option<crate::sketch_region_fill::RegionFill>)>,
+    placement: Option<RigidPose>,
+    pose_gizmo: super::primitive::pose::PoseGizmo,
+    viewport_dimensions: viewport_dimensions::ViewportDimensions,
     /// Flanges and cutouts kept unchanged by this form.
     kept_forming: (Vec<Flange>, Vec<Cutout>),
     /// Mounting patterns kept unchanged by this form.
@@ -327,6 +341,10 @@ impl SheetPanel {
             name,
             stock: first.map(|s| s.0),
             kept_base: None,
+            profile_preview: None,
+            placement: None,
+            pose_gizmo: Default::default(),
+            viewport_dimensions: Default::default(),
             kept_forming: (vec![], vec![]),
             kept_fasteners: vec![],
             rows: None,
@@ -346,8 +364,11 @@ impl SheetPanel {
             link: DiagramLink::default(),
         }
     }
-    pub(super) fn set_profile(&mut self, profile: model::ProfileSource) {
-        self.kept_base = Some(SheetBase::Profile { profile });
+    pub(super) fn set_profile(&mut self, draft: SheetProfileDraft) {
+        self.kept_base = Some(SheetBase::Profile {
+            profile: draft.source,
+        });
+        self.profile_preview = Some((draft.frame, draft.fill));
         self.edited();
     }
 
@@ -363,6 +384,7 @@ impl SheetPanel {
             .map(|e| e.name.clone())
             .unwrap_or_default();
         form.stock = Some(sheet.stock);
+        form.placement = sheet.placement;
         match &sheet.base {
             SheetBase::Rectangle {
                 plane,
@@ -537,6 +559,7 @@ impl SheetPanel {
             output: BodyOutput { body: self.body },
             stock,
             base,
+            placement: self.placement,
             reverse: self.reverse,
             inside_radius: self
                 .radius_override

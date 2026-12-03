@@ -110,6 +110,7 @@ fn mounting_patterns_cut_holes_and_place_separate_hardware_parts() {
                 body: EntityId::new(),
             },
             stock: stock_id,
+            placement: None,
             base: SheetBase::Rectangle {
                 plane: PanelPlane::Xy,
                 origin: [length(0.), length(0.), length(0.)],
@@ -371,6 +372,7 @@ fn rust_flat_sheet_builds_nominal_purchased_pieces_and_the_same_hardware_records
                 body: EntityId::new(),
             },
             stock: stock_id,
+            placement: None,
             base: SheetBase::Rectangle {
                 plane: PanelPlane::Xz,
                 origin: [1., 10., 5.].map(length),

@@ -905,6 +905,7 @@ pub fn build(sources: &Path) -> Result<Scenario, Error> {
                 body: EntityId::new(),
             },
             stock: stock_id,
+            placement: None,
             base: SheetBase::Rectangle {
                 plane: PanelPlane::Xy,
                 origin: [length(0.), length(0.), length(0.)],

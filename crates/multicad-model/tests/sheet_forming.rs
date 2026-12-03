@@ -115,6 +115,7 @@ fn tray(f: &Fixture) -> SheetDefinition {
             body: EntityId::new(),
         },
         stock: f.stock,
+        placement: None,
         base: SheetBase::Rectangle {
             plane: PanelPlane::Xy,
             origin: [length(0.), length(0.), length(0.)],

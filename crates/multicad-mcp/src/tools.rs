@@ -767,7 +767,7 @@ tools! {
         "Create a sheet-metal stock definition (thickness, sheet size, default inside bend radius and K-factor) on an existing Material or a new one. Commits one transaction.",
         create_sheet_stock;
     "set_sheet_part" => SheetPartArgs, "Create or edit sheet part", false,
-        "Create a sheet-metal Part from sheet stock with a rectangle base on a principal plane or a sketch-region base, or edit one by feature ID (omitting the base keeps it). Thickness comes from the stock; the inside radius and K-factor come from the stock unless given here. Evaluated natively before commit.",
+        "Create a sheet-metal Part from sheet stock with a rectangle base on a principal plane or a sketch-region base, or edit one by feature ID (omitting the base keeps it). Optional placement gives a proper rotation matrix and translation in millimeters, applied to the authored base. Omitting placement on edit keeps the pose. Thickness comes from the stock; the inside radius and K-factor come from the stock unless given here. Evaluated natively before commit.",
         set_sheet_part;
     "convert_to_sheet" => ConvertSheetArgs, "Convert solid to sheet part", false,
         "Analyze a Part's current solid as a constant-thickness plate and, if supported, create a sheet Part whose base is the captured stationary face. Inclined faces, steps, thickness that differs from the stock and curved bend regions are refused with their measurements. The source Part is unchanged.",

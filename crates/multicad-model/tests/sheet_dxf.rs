@@ -348,6 +348,7 @@ fn developed_sheet_dxf_reopens_with_cut_bend_and_drill_layers() {
                 body: EntityId::new(),
             },
             stock: stock_id,
+            placement: None,
             base: SheetBase::Rectangle {
                 plane: PanelPlane::Xy,
                 origin: [length(0.), length(0.), length(0.)],

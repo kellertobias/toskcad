@@ -126,11 +126,16 @@ impl SheetPanel {
             .changed();
         if self.kept_base.is_none() {
             let text: Vec<_> = self.origin.iter().map(|f| f.text.trim()).collect();
-            let title = format!(
-                "Base position · {} {}",
-                text.join(", "),
-                self.origin[0].unit()
-            );
+            let coordinates = text.join(", ");
+            let unit = self.origin[0].unit();
+            let title = if self.placement.is_some() {
+                crate::localization::localized_format!(
+                    "Base before viewport placement · {coordinates} {unit}",
+                    "Basisposition vor der Platzierung · {coordinates} {unit}"
+                )
+            } else {
+                format!("Base position · {coordinates} {unit}")
+            };
             let reveal = link.reveals(&visual::ORIGIN);
             diagram::section(ui, "sheet-position-section", &title, reveal, |ui| {
                 for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {

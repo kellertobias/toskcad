@@ -214,28 +214,10 @@ fn metal_creates_edits_and_flanges_a_rectangular_stock_sheet_in_separate_steps()
 
 #[test]
 fn metal_creates_a_linked_notched_sheet_and_rebuilds_when_its_sketch_point_moves() {
-    let (before, stock) = stock_document();
-    let name = "Notched outline";
-    let (sketch, edits) = Source::create(Datum::Xy, name).unwrap();
-    let document = before.edited(&edits).unwrap();
-    let mut source = Source::read(&document, sketch).unwrap().0;
-    let corners = [
-        [0., 0.],
-        [180., 0.],
-        [180., 40.],
-        [70., 40.],
-        [70., 120.],
-        [0., 120.],
-    ];
-    let points = corners.map(|point| source.add_point(point));
-    for (a, b) in points.into_iter().zip(points.into_iter().cycle().skip(1)) {
-        source.add_line(a, b);
-    }
-    let edits = source.replace(&document, sketch).unwrap();
-    let document = document.edited(&edits).unwrap();
-    let mut h = Harness::new(document.clone());
+    let (document, sketch, stock) = notched_sketch_document();
+    let mut h = Harness::new(document);
     h.click_label("Metal");
-    h.click_label(name);
+    h.click_label(NOTCHED_SKETCH);
     h.click_label("Create sheet part");
     let labels = h.texts();
     assert!(
@@ -276,7 +258,7 @@ fn metal_creates_a_linked_notched_sheet_and_rebuilds_when_its_sketch_point_moves
         "{original:?}"
     );
 
-    h.right_click_label(name);
+    h.right_click_label(NOTCHED_SKETCH);
     h.click_label("Edit sketch");
     h.until("the current editable outline sketch", |app| {
         app.current().sketch.editing && !app.current().sketch.sketch_evaluation_pending()
@@ -303,4 +285,256 @@ fn metal_creates_a_linked_notched_sheet_and_rebuilds_when_its_sketch_point_moves
     assert_eq!(rebuilt_sheet, linked);
     let rebuilt = native_sheet_record(&h);
     assert!((rebuilt.flat_area_mm2 - 14400.).abs() < 1e-6, "{rebuilt:?}");
+}
+
+const NOTCHED_SKETCH: &str = "Notched outline";
+
+fn notched_sketch_document() -> (Document, EntityId, EntityId) {
+    let (before, stock) = stock_document();
+    let (sketch, edits) = Source::create(Datum::Xy, NOTCHED_SKETCH).unwrap();
+    let document = before.edited(&edits).unwrap();
+    let mut source = Source::read(&document, sketch).unwrap().0;
+    let corners = [
+        [0., 0.],
+        [180., 0.],
+        [180., 40.],
+        [70., 40.],
+        [70., 120.],
+        [0., 120.],
+    ];
+    let points = corners.map(|point| source.add_point(point));
+    for (a, b) in points.into_iter().zip(points.into_iter().cycle().skip(1)) {
+        source.add_line(a, b);
+    }
+    let edits = source.replace(&document, sketch).unwrap();
+    (document.edited(&edits).unwrap(), sketch, stock)
+}
+
+fn top_sheet_camera(h: &mut Harness) {
+    h.app.current_mut().sketch.camera = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 1.65,
+        target: [120., 75., 0.],
+        ..Default::default()
+    };
+    h.frame(vec![]);
+}
+
+fn stage_sheet_viewport_dimension(h: &mut Harness, part: EntityId, label: &str, value: &str) {
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let caption = format!("{label} · ");
+    let out = h.render(vec![]);
+    let at = out
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text().starts_with(&caption) => {
+                let center = text.pos + text.galley.size() * 0.5;
+                viewport.contains(center).then_some(center)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the {label} handle on the sheet viewport"));
+    out.drop_without_applying_deltas();
+    h.click_at(at);
+
+    let field_id = egui::Id::new(("primitive-corner-editor", part)).with(label);
+    for _ in 0..4 {
+        h.frame(vec![]);
+        if h.ctx.memory(|memory| memory.has_focus(field_id)) {
+            break;
+        }
+    }
+    assert!(
+        h.ctx.memory(|memory| memory.has_focus(field_id)),
+        "the {label} viewport handle should focus the {label} popup field"
+    );
+    h.frame(vec![egui::Event::Text(value.into())]);
+    h.click_label("Done");
+}
+
+enum SheetPoseHandle {
+    MoveX,
+    RotateZ,
+}
+
+fn stage_sheet_pose(h: &mut Harness, handle: SheetPoseHandle, value: &str) {
+    use egui::{Color32, epaint::ColorMode};
+
+    h.frame(vec![egui::Event::PointerGone]);
+    let out = h.render(vec![]);
+    let (label, at) = match handle {
+        SheetPoseHandle::MoveX => {
+            let [start, end] = out
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::LineSegment { points, stroke }
+                        if points[0].distance(points[1]) > 25.
+                            && stroke.color == Color32::from_rgb(194, 55, 61) =>
+                    {
+                        Some(*points)
+                    }
+                    _ => None,
+                })
+                .expect("the painted red X shaft");
+            ("Exact Move X", start.lerp(end, 0.9))
+        }
+        SheetPoseHandle::RotateZ => {
+            let ring = out
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Path(path)
+                        if path.points.len() > 40
+                            && !path.closed
+                            && matches!(path.stroke.color, ColorMode::Solid(color)
+                                if color == Color32::from_rgb(52, 112, 211)) =>
+                    {
+                        Some(&path.points)
+                    }
+                    _ => None,
+                })
+                .expect("the painted blue Z ring");
+            ("Exact Rotate Z", ring[(ring.len() - 1) / 8])
+        }
+    };
+    out.drop_without_applying_deltas();
+    assert!(h.app.current().sketch.viewport_rect.unwrap().contains(at));
+    h.click_at(at);
+    h.type_into_field_and_enter(label, value);
+}
+
+fn assert_sheet_bounds(scene: &Scene, part: EntityId, expected: [[f64; 3]; 2]) {
+    let actual = scene.native_instance_bounds(part).unwrap();
+    assert!(
+        actual
+            .into_iter()
+            .flatten()
+            .zip(expected.into_iter().flatten())
+            .all(|(a, b)| (a - b).abs() < 1e-6),
+        "expected native sheet bounds {expected:?}, found {actual:?}"
+    );
+}
+
+#[test]
+fn rectangle_sheet_viewport_sizes_moves_and_rotates_native_geometry_before_apply() {
+    let (before, stock) = stock_document();
+    let mut h = Harness::new(before.clone());
+    h.click_label("Metal");
+    h.click_label("Create sheet part");
+    top_sheet_camera(&mut h);
+    let initial = sheet_preview(&mut h);
+    let [sheet] = initial.instances() else {
+        panic!("one rectangular sheet draft");
+    };
+    let part = sheet.id;
+
+    // The width marker is at the midpoint of the rectangle's far V side.
+    // Give the pointer an X component as well to exercise the axis constraint.
+    let sketch = &h.app.current().sketch;
+    let viewport = sketch.viewport_rect.unwrap();
+    let [from, to] = [[100., 100., 0.], [112., 200., 0.]].map(|world| {
+        let [x, y, _] = sketch.camera.project(world, viewport);
+        egui::pos2(x, y)
+    });
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.frame(vec![egui::Event::PointerMoved(from)]);
+    h.frame(vec![button(from, true)]);
+    for step in 1..=4 {
+        h.frame(vec![egui::Event::PointerMoved(
+            from.lerp(to, step as f32 / 4.),
+        )]);
+    }
+    h.frame(vec![button(to, false)]);
+    let wider = sheet_preview(&mut h);
+    assert_sheet_bounds(&wider, part, [[0., 0., 0.], [200., 200., 2.]]);
+
+    stage_sheet_viewport_dimension(&mut h, part, "Length", "210");
+    let longer = sheet_preview(&mut h);
+    assert_sheet_bounds(&longer, part, [[0., 0., 0.], [210., 200., 2.]]);
+    stage_sheet_viewport_dimension(&mut h, part, "Width", "90");
+    let sized = sheet_preview(&mut h);
+    assert_sheet_bounds(&sized, part, [[0., 0., 0.], [210., 90., 2.]]);
+
+    stage_sheet_pose(&mut h, SheetPoseHandle::MoveX, "100");
+    let translated = sheet_preview(&mut h);
+    assert_sheet_bounds(&translated, part, [[100., 0., 0.], [310., 90., 2.]]);
+    stage_sheet_pose(&mut h, SheetPoseHandle::RotateZ, "90");
+    let posed = sheet_preview(&mut h);
+    assert_sheet_bounds(&posed, part, [[10., 0., 0.], [100., 210., 2.]]);
+    assert_eq!(h.app.current().session.document(), &before);
+
+    apply_sheet(&mut h);
+    assert_eq!(
+        current_scene(&mut h).native_instance_bounds(part),
+        posed.native_instance_bounds(part)
+    );
+    let (_, applied) = sheet_source(&h);
+    assert_eq!(applied.output.body, part);
+    assert_eq!(applied.stock, stock);
+    assert!(
+        matches!(applied.base, SheetBase::Rectangle { length, width, .. }
+        if length == model::length(210.) && width == model::length(90.))
+    );
+}
+
+#[test]
+fn linked_sheet_viewport_moves_and_rotates_its_native_outline_before_apply() {
+    let (before, sketch, stock) = notched_sketch_document();
+    let mut h = Harness::new(before.clone());
+    h.click_label("Metal");
+    h.click_label(NOTCHED_SKETCH);
+    h.until("the current native linked profile", |app| {
+        app.current().sketch.solved_for_tests(sketch).is_some()
+    });
+    h.click_label("Create sheet part");
+    top_sheet_camera(&mut h);
+    let initial = sheet_preview(&mut h);
+    let [sheet] = initial.instances() else {
+        panic!("one linked sheet draft");
+    };
+    let part = sheet.id;
+
+    stage_sheet_pose(&mut h, SheetPoseHandle::MoveX, "100");
+    let moved = sheet_preview(&mut h);
+    assert_sheet_bounds(&moved, part, [[100., 0., 0.], [280., 120., 2.]]);
+    stage_sheet_pose(&mut h, SheetPoseHandle::RotateZ, "90");
+    let posed = sheet_preview(&mut h);
+    assert_sheet_bounds(&posed, part, [[-20., 0., 0.], [100., 180., 2.]]);
+    let assert_outline = |scene: &Scene| {
+        let hit = |[x, y]: [f64; 2]| {
+            scene
+                .pick_face(crate::viewport::Ray::new([x, y, 50.], [0., 0., -1.]).unwrap())
+                .filter(|hit| hit.instance == part)
+                .map(|hit| hit.point_mm[2])
+        };
+        assert_eq!(hit([5., 30.]), Some(2.));
+        assert_eq!(hit([80., 140.]), Some(2.));
+        assert_eq!(hit([25., 83.]), None);
+    };
+    assert_outline(&posed);
+    assert_eq!(h.app.current().session.document(), &before);
+
+    apply_sheet(&mut h);
+    let current = current_scene(&mut h);
+    assert_eq!(
+        current.native_instance_bounds(part),
+        posed.native_instance_bounds(part)
+    );
+    assert_outline(current);
+    let (_, applied) = sheet_source(&h);
+    assert_eq!(applied.output.body, part);
+    assert_eq!(applied.stock, stock);
+    assert!(matches!(applied.base, SheetBase::Profile { profile, .. } if profile.sketch == sketch));
+    let document = h.app.current().session.document();
+    assert_eq!(document.get(sketch), before.get(sketch));
+    let record = native_sheet_record(&h);
+    assert!((record.flat_area_mm2 - 12800.).abs() < 1e-6, "{record:?}");
 }

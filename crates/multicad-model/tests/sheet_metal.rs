@@ -142,6 +142,7 @@ fn rectangle(f: &Fixture, stock: EntityId) -> SheetDefinition {
             body: EntityId::new(),
         },
         stock,
+        placement: None,
         base: SheetBase::Rectangle {
             plane: PanelPlane::Xy,
             origin: [length(10.), length(20.), length(5.)],
@@ -549,6 +550,175 @@ fn set_stock_thickness(s: &mut Session, id: EntityId, thickness: f64) {
 }
 
 #[test]
+fn rigid_sheet_placement_moves_rectangles_and_linked_profiles_with_their_native_frames() {
+    let mut f = fixture();
+    let mut rect = rectangle(&f, f.steel);
+    rect.flanges.push(model::Flange {
+        edge: 0,
+        kind: model::FlangeKind::Bend { angle: angle(90.) },
+        direction: model::BendDirection::Up,
+        length: length(20.),
+        inside_radius: None,
+        start_inset: None,
+        end_inset: None,
+        relief: None,
+    });
+    let (sketch, region) = l_profile(&mut f.s);
+    let linked = SheetDefinition {
+        base: SheetBase::Profile {
+            profile: ProfileSource { sketch, region },
+        },
+        ..rectangle(&f, f.steel)
+    };
+    let requests = [
+        SheetRequest::new("Placed rectangle", rect),
+        SheetRequest::new("Placed linked profile", linked),
+    ];
+    let native = |document: &Document, revision| {
+        Compiler::default()
+            .compile_with_backend(
+                document,
+                revision,
+                multicad_model::GeometryBackend::Rust,
+                None,
+            )
+            .unwrap()
+    };
+    for request in &requests {
+        let prepared = model::prepare_sheet(&f.s, f.s.revision(), actor(), request).unwrap();
+        native(prepared.prepared.document(), f.s.revision() + 1);
+        f.s.commit(prepared.prepared).unwrap();
+        let mut identity = request.sheet.clone();
+        identity.placement = Some(model::RigidPose::default());
+        assert_eq!(
+            identity.definition().unwrap(),
+            request.sheet.definition().unwrap()
+        );
+    }
+    let unplaced = f.s.document().clone();
+    assert!(
+        !ProjectFile::new(unplaced.clone())
+            .unwrap()
+            .capabilities()
+            .contains(model::SHEET_PLACEMENT_CAPABILITY)
+    );
+    let original = native(&unplaced, f.s.revision());
+    let source_faces = original.sheet_authoring_faces(&unplaced);
+    let original_records = original.sheet_metal(&unplaced).unwrap();
+    let pose = model::NumericTransform {
+        pivot: [21., 33., 15.].map(length),
+        translation: [120., -70., 43.].map(length),
+        axis: [1., 2., 3.],
+        angle: angle(27.),
+    }
+    .resolve(f.s.parameters())
+    .unwrap();
+    for request in &requests {
+        let mut edited = request.sheet.clone();
+        edited.placement = Some(pose);
+        let prepared =
+            model::prepare_sheet_edit(&f.s, f.s.revision(), actor(), request.feature, &edited)
+                .unwrap();
+        assert_eq!(prepared.outputs[0].body, request.body);
+        assert_eq!(prepared.outputs[0].feature, request.feature);
+        native(prepared.prepared.document(), f.s.revision() + 1);
+        f.s.commit(prepared.prepared).unwrap();
+    }
+    let before_reflection = f.s.document().clone();
+    let reflected = SheetDefinition {
+        placement: Some(model::RigidPose {
+            rotation: [[-1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            ..Default::default()
+        }),
+        ..requests[0].sheet.clone()
+    };
+    assert!(
+        model::prepare_sheet_edit(
+            &f.s,
+            f.s.revision(),
+            actor(),
+            requests[0].feature,
+            &reflected
+        )
+        .is_err()
+    );
+    assert_eq!(f.s.document(), &before_reflection);
+
+    let inspect = |document: &Document, revision| {
+        let model = native(document, revision);
+        let records = model.sheet_metal(document).unwrap();
+        let faces = model.sheet_authoring_faces(document);
+        let check_point = |actual: [f64; 3], expected: [f64; 3]| {
+            for (a, b) in actual.into_iter().zip(expected) {
+                near(a, b);
+            }
+        };
+        assert_eq!(faces.len(), source_faces.len());
+        for source in &source_faces {
+            let face = faces
+                .iter()
+                .find(|f| f.part == source.part && f.face == source.face)
+                .unwrap();
+            assert_eq!(face.feature, source.feature);
+            check_point(face.origin_mm, pose.point(source.origin_mm));
+            check_point(face.u, pose.vector(source.u));
+            check_point(face.v, pose.vector(source.v));
+            check_point(face.through_mm, pose.vector(source.through_mm));
+        }
+        for request in &requests {
+            let stored = model::read_sheet(document, request.feature).unwrap();
+            assert_eq!(stored.placement, Some(pose));
+            assert_eq!(stored.base, request.sheet.base);
+            assert_eq!(stored.inputs(), request.sheet.inputs());
+            assert_eq!(model.snapshot().bodies[&request.body], request.feature);
+            let solid = model.solid(request.feature).unwrap();
+            assert!(solid.uses_rust_geometry());
+            assert_eq!(solid.solid_count().unwrap(), 1);
+            let expected = original
+                .solid(request.feature)
+                .unwrap()
+                .transformed(multicad_kernel::RigidTransform {
+                    rotation: pose.rotation,
+                    translation_mm: pose.translation_mm,
+                })
+                .unwrap()
+                .bounds()
+                .unwrap();
+            let moved = solid.bounds().unwrap();
+            check_point(moved.min, expected.min);
+            check_point(moved.max, expected.max);
+            let flat = record(&records, &request.name);
+            let original = record(&original_records, &request.name);
+            near(flat.flat_area_mm2, original.flat_area_mm2);
+            near(flat.volume_mm3, original.volume_mm3);
+            assert_eq!(flat.bends, original.bends);
+            check_point(
+                flat.flat.frame.origin_mm,
+                pose.point(original.flat.frame.origin_mm),
+            );
+            check_point(flat.flat.frame.u, pose.vector(original.flat.frame.u));
+            check_point(flat.flat.frame.v, pose.vector(original.flat.frame.v));
+        }
+    };
+    inspect(f.s.document(), f.s.revision());
+    let file = ProjectFile::new(f.s.document().clone()).unwrap();
+    assert!(
+        file.capabilities()
+            .contains(model::SHEET_PLACEMENT_CAPABILITY)
+    );
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    inspect(&reopened.document, 0);
+}
+
+#[test]
 fn linked_l_sheet_rebuilds_then_flanges_the_same_native_edge_in_place() {
     let mut f = fixture();
     let model_at = |document: &Document, revision| {
@@ -597,6 +767,7 @@ fn linked_l_sheet_rebuilds_then_flanges_the_same_native_edge_in_place() {
                 body: EntityId::new(),
             },
             stock: f.steel,
+            placement: None,
             base: SheetBase::Profile { profile },
             reverse: false,
             inside_radius: None,
@@ -721,6 +892,7 @@ fn sketch_region_sheet_keeps_openings_in_its_flat_pattern_and_reopens() {
                 body: EntityId::new(),
             },
             stock: f.steel,
+            placement: None,
             base: SheetBase::Profile {
                 profile: ProfileSource { sketch, region },
             },

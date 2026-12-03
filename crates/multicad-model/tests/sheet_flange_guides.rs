@@ -84,6 +84,7 @@ fn sheet(
             body: EntityId::new(),
         },
         stock,
+        placement: None,
         base: SheetBase::Rectangle {
             plane,
             origin: [length(10.), length(20.), length(30.)],

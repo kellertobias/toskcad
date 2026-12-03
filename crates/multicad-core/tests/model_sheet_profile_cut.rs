@@ -54,6 +54,7 @@ fn fixture() -> (Session, SheetRequest, ProfileSource) {
                 body: EntityId::new(),
             },
             stock: stock.id,
+            placement: None,
             base: SheetBase::Rectangle {
                 plane: PanelPlane::Xy,
                 origin: [length(0.), length(0.), length(0.)],

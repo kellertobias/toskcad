@@ -50,6 +50,38 @@ impl ModelToolController {
         }
         changed
     }
+
+    pub(crate) fn sheet_placement_viewport(
+        &mut self,
+        ui: &mut crate::egui::Ui,
+        session: &Session,
+        resources: &ProjectResources,
+        mut view: super::super::PlacementViewport<'_>,
+    ) -> bool {
+        if self.stock_editor.is_some()
+            || !matches!(&self.form, Some(ModelForm::Sheet(_)))
+            || self.current(session, resources, false).is_err()
+        {
+            return false;
+        }
+        view.start_allowed &= ui.is_enabled();
+        view.snap = self.drag_grid_mm.map_or(
+            super::super::TransformSnap::OFF,
+            super::super::TransformSnap::grid,
+        );
+        let guide = !self.preview_visible(session, resources);
+        let Some(ModelForm::Sheet(panel)) = &mut self.form else {
+            return false;
+        };
+        let result = panel.draft_placement_viewport(ui, session, view, guide);
+        if result.changed {
+            self.schedule_auto_preview(ui, self.stamp().expect("active sheet form"));
+        }
+        if result.changed || result.released {
+            self.tick_auto_preview(ui, session, resources, result.released);
+        }
+        result.input_owned
+    }
 }
 
 #[cfg(test)]

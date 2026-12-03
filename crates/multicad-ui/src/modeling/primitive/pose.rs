@@ -33,6 +33,23 @@ impl PoseGizmo {
         frame: &PrimitiveFrame,
         parameters: &EvaluatedParameters,
     ) -> Result<PoseGesture, String> {
+        self.show_with_help(
+            ui,
+            view,
+            frame,
+            parameters,
+            "drag to adjust the primitive; choose Apply or press Enter to confirm",
+        )
+    }
+
+    pub(in crate::modeling) fn show_with_help(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: &PlacementViewport<'_>,
+        frame: &PrimitiveFrame,
+        parameters: &EvaluatedParameters,
+        help: &str,
+    ) -> Result<PoseGesture, String> {
         let source = NumericTransform {
             translation: frame.origin.clone(),
             ..Default::default()
@@ -43,13 +60,9 @@ impl PoseGizmo {
         let rotation = std::array::from_fn(|row| basis.map(|axis| axis[row]));
         self.interaction
             .set_exact_rotation_reference(Some(axis_angle(rotation)?));
-        let gesture = self.interaction.show_with_help(
-            ui,
-            view,
-            &source,
-            parameters,
-            "drag to adjust the primitive; choose Apply or press Enter to confirm",
-        )?;
+        let gesture = self
+            .interaction
+            .show_with_help(ui, view, &source, parameters, help)?;
         if gesture.started {
             self.start = Some(frame.clone());
         }

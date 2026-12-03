@@ -701,6 +701,7 @@ fn sheet_definition(document: &Document, stock: EntityId) -> Result<SheetDefinit
             body: EntityId::new(),
         },
         stock,
+        placement: None,
         base: SheetBase::Rectangle {
             plane: PanelPlane::Xz,
             origin: [length(0.), length(0.), length(0.)],

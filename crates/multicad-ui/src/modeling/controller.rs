@@ -1244,7 +1244,7 @@ impl ModelToolController {
         &mut self,
         session: &Session,
         resources: &ProjectResources,
-        profile: model::ProfileSource,
+        profile: super::SheetProfileDraft,
         channel: Channel,
     ) -> Result<(), String> {
         self.begin_sheet_base(session, resources, Some(profile), channel)
@@ -1253,7 +1253,7 @@ impl ModelToolController {
         &mut self,
         session: &Session,
         resources: &ProjectResources,
-        profile: Option<model::ProfileSource>,
+        profile: Option<super::SheetProfileDraft>,
         channel: Channel,
     ) -> Result<(), String> {
         let name = GeneratedNames::new(session.document()).numbered("Sheet part", "");
@@ -2929,6 +2929,7 @@ impl ModelToolController {
             || self.scale_interaction.active()
             || matches!(&self.form, Some(ModelForm::Primitive(panel)) if panel.dragging())
             || matches!(&self.form, Some(ModelForm::Cabinet(form)) if form.dragging())
+            || matches!(&self.form, Some(ModelForm::Sheet(panel)) if panel.placement_active())
     }
 
     pub(crate) fn uses_stair_enter(&self) -> bool {
@@ -3056,6 +3057,7 @@ impl ModelToolController {
                 ModelForm::Primitive(_)
                 | ModelForm::Placement(_)
                 | ModelForm::Scale(_)
+                | ModelForm::Sheet(_)
                 | ModelForm::Revolve(_),
             ) => 0.075,
             Some(ModelForm::MechanicalPart(_) | ModelForm::Thread(_))
@@ -3161,10 +3163,11 @@ impl ModelToolController {
     }
 
     /// Whether a viewport dimension input owned keyboard focus last frame.
-    pub(crate) fn primitive_corner_input_focused(&self) -> bool {
+    pub(crate) fn viewport_dimension_input_focused(&self) -> bool {
         match &self.form {
             Some(ModelForm::Primitive(panel)) => panel.corner_input_focused(),
             Some(ModelForm::Cabinet(form)) => form.corner_input_focused(),
+            Some(ModelForm::Sheet(panel)) => panel.viewport_dimension_input_focused(),
             _ => false,
         }
     }

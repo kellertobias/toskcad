@@ -29,6 +29,8 @@ pub enum ResolvedBase {
     },
     Profile {
         profile: ProfileSource,
+        /// Apply this placement to the exact solved sketch frame.
+        placement: Option<RigidPose>,
     },
     Contour {
         frame: SheetFrame,
@@ -170,6 +172,11 @@ pub fn resolve_sheet(
     sheet: &SheetDefinition,
 ) -> Result<ResolvedSheet, DocumentError> {
     let mm = |d: &Dimension| number(d, Unit::Millimeter, parameters);
+    let placement = sheet.checked_placement()?;
+    let placed = |frame: SheetFrame| match placement {
+        Some(placement) => frame.placed(placement),
+        None => Ok(frame),
+    };
     let spec = read_sheet_stock(document, sheet.stock)?;
     let (thickness_mm, stock_radius, stock_k) =
         sheet_stock_values(&spec).ok_or_else(|| invalid("Sheet stock has no sheet values"))?;
@@ -204,20 +211,21 @@ pub fn resolve_sheet(
                 return Err(invalid("Sheet length and width must be positive"));
             }
             ResolvedBase::Rectangle {
-                frame: SheetFrame {
+                frame: placed(SheetFrame {
                     origin: [mm(&origin[0])?, mm(&origin[1])?, mm(&origin[2])?],
                     u,
                     v,
-                },
+                })?,
                 length_mm,
                 width_mm,
             }
         }
         SheetBase::Profile { profile } => ResolvedBase::Profile {
             profile: profile.clone(),
+            placement,
         },
         SheetBase::Contour { frame, loops, .. } => ResolvedBase::Contour {
-            frame: *frame,
+            frame: placed(*frame)?,
             loops: loops.clone(),
         },
     };

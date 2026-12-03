@@ -374,7 +374,7 @@ fn shift_frees_the_grid_and_typed_dimensions_override_the_snap() {
     show_grid(&mut h, 10.);
     h.frame(vec![]);
     h.frame(vec![]);
-    assert!(h.controller.primitive_corner_input_focused());
+    assert!(h.controller.viewport_dimension_input_focused());
     h.frame(vec![Event::Text("91.393323".into())]);
     h.frame(vec![]);
     assert_eq!(h.box_shape(), ([91.393_323, 60., 20.], [0.; 3]));

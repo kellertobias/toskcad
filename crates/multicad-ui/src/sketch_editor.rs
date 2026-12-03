@@ -1672,8 +1672,8 @@ impl SketchEditor {
     pub(crate) fn primitive_envelope(&self, session: &Session) -> Option<[[f64; 3]; 8]> {
         self.model.primitive_envelope(session)
     }
-    pub(crate) fn primitive_corner_input_focused(&self) -> bool {
-        self.model.primitive_corner_input_focused()
+    pub(crate) fn viewport_dimension_input_focused(&self) -> bool {
+        self.model.viewport_dimension_input_focused()
     }
     pub fn cancel_model(&mut self) {
         self.acquisition = None;
@@ -2082,7 +2082,7 @@ impl SketchEditor {
         &self,
         document: &Document,
         revision: u64,
-    ) -> Result<Option<multicad_core::model::ProfileSource>, String> {
+    ) -> Result<Option<crate::modeling::SheetProfileDraft>, String> {
         let mut sketches = self.tree_selection.iter().copied().filter(|id| {
             matches!(
                 document.get(*id).map(|entity| &entity.data),
@@ -2103,17 +2103,33 @@ impl SketchEditor {
             &[]
         };
         let region = match (selected, presentation.regions.regions.as_slice()) {
-            ([intent], _) => {
-                if presentation.regions.resolve(intent).is_none() {
-                    return Err("A selected profile boundary changed; select it again".into());
-                }
-                intent.clone()
-            }
-            ([], [region]) => region.intent(),
+            ([intent], _) => presentation
+                .regions
+                .resolve(intent)
+                .ok_or("A selected profile boundary changed; select it again")?,
+            ([], [region]) => region,
             ([], []) => return Err("The selected sketch has no closed profile areas".into()),
             _ => return Err("Select one closed area of the sketch for the sheet base".into()),
         };
-        Ok(Some(multicad_core::model::ProfileSource { sketch, region }))
+        let frame = presentation.evaluated.frame;
+        let intent = region.intent();
+        let fill = presentation
+            .fills
+            .iter()
+            .find(|fill| fill.intent == intent)
+            .cloned();
+        Ok(Some(crate::modeling::SheetProfileDraft {
+            source: multicad_core::model::ProfileSource {
+                sketch,
+                region: selected.first().cloned().unwrap_or(intent),
+            },
+            frame: multicad_core::model::SheetFrame {
+                origin: frame.origin,
+                u: frame.u,
+                v: frame.v,
+            },
+            fill,
+        }))
     }
     pub(crate) fn begin_sheet_fasteners(
         &mut self,
@@ -6154,6 +6170,20 @@ impl SketchEditor {
                 self.camera,
                 rect,
                 response.hovered() || response.dragged_by(egui::PointerButton::Primary),
+            );
+            owned |= self.model.sheet_placement_viewport(
+                ui,
+                session,
+                context.resources,
+                crate::modeling::PlacementViewport {
+                    scene: None,
+                    camera: self.camera,
+                    rect,
+                    basis: Default::default(),
+                    start_allowed: response.hovered()
+                        || response.dragged_by(egui::PointerButton::Primary),
+                    snap: Default::default(),
+                },
             );
             if self.model.operation_gizmo_active() {
                 owned |= self.operation_viewport(ui, &response, session, context.resources, rect);

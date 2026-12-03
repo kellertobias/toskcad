@@ -159,6 +159,7 @@ fn a_sheet_part_placed_by_an_assembly_keeps_its_records_and_flat_pattern() {
                 body: EntityId::new(),
             },
             stock: stock_id,
+            placement: None,
             base: SheetBase::Rectangle {
                 plane: PanelPlane::Xy,
                 origin: [length(0.), length(0.), length(0.)],

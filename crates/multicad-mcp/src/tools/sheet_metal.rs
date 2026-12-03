@@ -58,6 +58,13 @@ pub enum SheetPlaneArg {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct SheetPlacementArg {
+    /// Proper orthonormal rotation matrix, stored by row.
+    pub rotation: [[f64; 3]; 3],
+    pub translation_mm: [f64; 3],
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SheetPartArgs {
     pub expected_revision: u64,
     /// Sheet feature to edit; omit to create a new sheet Part.
@@ -86,6 +93,10 @@ pub struct SheetPartArgs {
     /// Sketch-region base: region index reported by inspect_sketch at expected_revision.
     #[serde(default)]
     pub region: Option<usize>,
+    /// Rigid pose applied to the authored base. Omit on edit to keep the
+    /// existing pose or supply the identity to reset it.
+    #[serde(default)]
+    pub placement: Option<SheetPlacementArg>,
     /// Put the material on the other side of the base face (default false).
     #[serde(default)]
     pub reverse: bool,
@@ -260,22 +271,37 @@ pub(super) fn set_sheet_part(host: &dyn Host, call: &Request, args: SheetPartArg
         return Err(stale(args.expected_revision, revision));
     }
     let edit = args.feature.as_deref().map(id).transpose()?;
+    let previous = edit
+        .map(|feature| model::read_sheet(&document, feature))
+        .transpose()?;
     let keep_base =
         edit.is_some() && args.plane.is_none() && args.sketch.is_none() && args.region.is_none();
-    let base = match edit {
-        Some(feature) if keep_base => model::read_sheet(&document, feature)?.base,
+    let base = match &previous {
+        Some(sheet) if keep_base => sheet.base.clone(),
         _ => base(&args, &document, revision, &evaluated, call)?,
     };
-    let output = match edit {
-        Some(feature) => model::read_sheet(&document, feature)?.output,
+    let output = match &previous {
+        Some(sheet) => sheet.output.clone(),
         None => BodyOutput {
             body: EntityId::new(),
         },
     };
+    let placement = args
+        .placement
+        .map(|pose| model::RigidPose {
+            rotation: pose.rotation,
+            translation_mm: pose.translation_mm,
+        })
+        .or_else(|| previous.as_ref().and_then(|sheet| sheet.placement));
+    // Keep forming and mounted hardware attached to the edited Part.
+    let (flanges, cutouts, fasteners) = previous
+        .map(|sheet| (sheet.flanges, sheet.cutouts, sheet.fasteners))
+        .unwrap_or_default();
     let sheet = SheetDefinition {
         output,
         stock: id(&args.stock)?,
         base,
+        placement,
         reverse: args.reverse,
         inside_radius: args
             .inside_radius
@@ -286,17 +312,10 @@ pub(super) fn set_sheet_part(host: &dyn Host, call: &Request, args: SheetPartArg
             value,
             unit: "ratio".into(),
         }),
-        flanges: vec![],
-        cutouts: vec![],
-        fasteners: vec![],
+        flanges,
+        cutouts,
+        fasteners,
     };
-    // An edit keeps the part's flanges and cutouts.
-    let mut sheet = sheet;
-    if let Some(feature) = edit {
-        let previous = model::read_sheet(&document, feature)?;
-        sheet.flanges = previous.flanges;
-        sheet.cutouts = previous.cutouts;
-    }
     let name = args.name.clone();
     let call_owned = call.clone();
     let (prepared, out) = with(host, move |target| {

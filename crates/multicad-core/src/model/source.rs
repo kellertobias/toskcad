@@ -1004,6 +1004,11 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
     }) {
         capabilities.insert(super::SURFACE_STRUCTURE_CAPABILITY.into());
     }
+    if saved_feature_matches(document, |type_id, data| {
+        type_id == super::SHEET_TYPE && data.get("placement").is_some_and(|v| !v.is_null())
+    }) {
+        capabilities.insert(super::SHEET_PLACEMENT_CAPABILITY.into());
+    }
     fn has_face_grip(value: &serde_json::Value) -> bool {
         match value {
             serde_json::Value::Object(fields) => {

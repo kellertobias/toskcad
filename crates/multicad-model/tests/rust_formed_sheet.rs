@@ -1250,6 +1250,7 @@ fn control_desk_reliefs_form_one_solid_and_develop_exactly() {
                 body: EntityId::new(),
             },
             stock: stock_id,
+            placement: None,
             base: SheetBase::Rectangle {
                 plane: PanelPlane::Xy,
                 origin: [length(0.), length(0.), length(0.)],

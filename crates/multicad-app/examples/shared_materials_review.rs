@@ -149,6 +149,7 @@ pub fn fixture() -> Result<Fixture, Error> {
                 body: EntityId::new(),
             },
             stock: stocks[1],
+            placement: None,
             base: SheetBase::Rectangle {
                 plane: PanelPlane::Xy,
                 origin: [140., 0., 0.].map(length),

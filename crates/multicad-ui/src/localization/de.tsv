@@ -798,6 +798,7 @@ Click the start, then the end of the section line	Zuerst den Anfang, dann das En
 Click the start, then the end of the section line on the page.	Zuerst den Anfang, dann das Ende der Schnittlinie auf dem Blatt anklicken.
 Click to edit this annotation	Zum Bearbeiten dieser Anmerkung anklicken
 Click to edit this corner · drag to resize	Klicken zum Bearbeiten der Ecke · Ziehen zum Ändern der Größe
+Click to enter a dimension, or drag to resize	Zum Eingeben eines Maßes klicken oder zum Ändern der Größe ziehen
 Click to place the first riser	Klicken, um die erste Steigung zu platzieren
 Click to set the walking direction	Klicken, um die Laufrichtung festzulegen
 Click two points in this view to add a finite section through them; it looks toward the left of the picked direction	Zwei Punkte in dieser Ansicht anklicken, um einen begrenzten Schnitt durch beide Punkte zu erzeugen. Die Blickrichtung zeigt nach links, bezogen auf die gewählte Richtung.
@@ -4797,6 +4798,7 @@ Select or drag either endpoint. Click empty space to move or rotate the whole me
 Drag Start to position the member. Drag Direction to turn it while keeping its length.	Start ziehen, um das Profil zu platzieren. Richtung ziehen, um es bei gleicher Länge zu drehen.
 Drag an axis to move the selected endpoint	Eine Achse ziehen, um den gewählten Endpunkt zu verschieben
 Drag to move or rotate the whole member	Ziehen, um das gesamte Profil zu verschieben oder zu drehen
+drag to place the sheet; choose Apply or press Enter to confirm	das Blech ziehen und mit „Übernehmen“ oder der Eingabetaste bestätigen
 Exact Move X	X-Position exakt eingeben
 Exact Move Y	Y-Position exakt eingeben
 Exact Move Z	Z-Position exakt eingeben

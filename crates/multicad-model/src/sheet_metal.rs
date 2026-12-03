@@ -174,7 +174,21 @@ pub(crate) fn build(
             };
             (base, roles(id, 4))
         }
-        ResolvedBase::Profile { profile: source } => profile(source.sketch, &source.region)?,
+        ResolvedBase::Profile {
+            profile: source,
+            placement,
+        } => {
+            let (mut base, origins) = profile(source.sketch, &source.region)?;
+            if let Some(placement) = placement {
+                let frame = SheetFrame {
+                    origin: base.frame.origin,
+                    u: base.frame.u,
+                    v: base.frame.v,
+                };
+                base.frame = plane(frame.placed(*placement).map_err(e)?);
+            }
+            (base, origins)
+        }
         ResolvedBase::Contour { frame, loops } => {
             let outer: Vec<_> = loops[0].edges.iter().map(curved).collect();
             let holes: Vec<Vec<_>> = loops[1..]
@@ -931,6 +945,7 @@ impl ConversionAnalysis {
                     body: EntityId::new(),
                 },
                 stock,
+                placement: None,
                 base: SheetBase::Contour {
                     frame,
                     loops,
