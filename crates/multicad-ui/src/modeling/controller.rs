@@ -1447,9 +1447,31 @@ impl ModelToolController {
         )
     }
 
+    pub(crate) fn begin_paneling_on(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        source: EntityId,
+        channel: Channel,
+    ) -> Result<(), String> {
+        let form = super::paneling::PanelingPanel::for_source(session.document(), source)?;
+        self.begin_form(
+            session,
+            resources,
+            channel,
+            ModelForm::Paneling(Box::new(form)),
+        )
+    }
+
     pub(crate) fn showing_paneling_2d(&self) -> bool {
         self.stock_editor.is_none()
             && matches!(&self.form, Some(ModelForm::Paneling(panel)) if panel.showing_2d())
+    }
+    pub(crate) fn attached_paneling_source(&self) -> Option<EntityId> {
+        match self.form.as_ref() {
+            Some(ModelForm::Paneling(panel)) => panel.attached_source(),
+            _ => None,
+        }
     }
     pub(crate) fn paneling_uses_explicit_apply(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Paneling(panel)) if panel.explicitly_applied())
@@ -2211,6 +2233,7 @@ impl ModelToolController {
                     | ModelRequest::ProfileConnection(_)
                     | ModelRequest::SheetFasteners(_)
                     | ModelRequest::Paneling(_)
+                    | ModelRequest::PanelingAttachment(_)
             ) || matches!(
                 request,
                 ModelRequest::Placement(command) if matches!(command.as_ref(), super::placement::PlacementCommand::Mesh { .. })
@@ -2462,6 +2485,13 @@ impl ModelToolController {
                     }
                     ModelRequest::SheetFasteners(command) => {
                         SceneProof::SheetFasteners { part: command.part }
+                    }
+                    ModelRequest::PanelingAttachment(command) => {
+                        let source = match command.as_ref() {
+                            model::PanelingAttachmentRequest::Save { source, .. }
+                            | model::PanelingAttachmentRequest::Remove { source, .. } => *source,
+                        };
+                        SceneProof::PanelingAttachment { source }
                     }
                     _ => SceneProof::Create,
                 };

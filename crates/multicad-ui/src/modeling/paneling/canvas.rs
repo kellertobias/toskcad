@@ -43,7 +43,11 @@ impl LayoutEditor {
             ui.add_space(10.);
             ui.strong(text("2D paneling layout"));
             if ui
-                .button(text("Fit to wall"))
+                .button(text(if self.attached_to_panel {
+                    "Fit to panel"
+                } else {
+                    "Fit to wall"
+                }))
                 .on_hover_text(text("Scroll to zoom. Hold Space and drag to pan."))
                 .clicked()
             {
@@ -53,7 +57,11 @@ impl LayoutEditor {
             if self.placing {
                 ui.label(text("Click to place a piece"));
             } else if self.layout.tiles.is_empty() {
-                ui.label(text("Use Add piece to begin laying out the wall"));
+                ui.label(text(if self.attached_to_panel {
+                    "Use Add piece to start the panel layout"
+                } else {
+                    "Use Add piece to begin laying out the wall"
+                }));
             }
         });
         ui.allocate_ui_with_layout(

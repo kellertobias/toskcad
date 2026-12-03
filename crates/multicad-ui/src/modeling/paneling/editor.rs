@@ -3,6 +3,7 @@ use multicad_core::model::{PanelingDraft, PanelingIssue, PanelingTile};
 
 pub(super) struct LayoutEditor {
     pub(super) layout: EditablePaneling,
+    pub(super) attached_to_panel: bool,
     pub(super) selected: Option<EntityId>,
     pub(super) placing: bool,
     pub(super) snap: bool,
@@ -20,6 +21,7 @@ impl LayoutEditor {
     pub(super) fn new(layout: EditablePaneling) -> Self {
         Self {
             layout,
+            attached_to_panel: false,
             selected: None,
             placing: false,
             snap: true,
@@ -142,12 +144,21 @@ impl LayoutEditor {
         if let Some(stock) = document.get(self.layout.input.stock) {
             ui.label(&stock.name);
         }
-        ui.weak(crate::localization::localized_format!(
-            "Wall {:.0} × {:.0} mm",
-            "Wand {:.0} × {:.0} mm",
-            wall[0],
-            wall[1]
-        ));
+        ui.weak(if self.attached_to_panel {
+            crate::localization::localized_format!(
+                "Panel outline {:.0} × {:.0} mm",
+                "Plattenumriss {:.0} × {:.0} mm",
+                wall[0],
+                wall[1]
+            )
+        } else {
+            crate::localization::localized_format!(
+                "Wall {:.0} × {:.0} mm",
+                "Wand {:.0} × {:.0} mm",
+                wall[0],
+                wall[1]
+            )
+        });
         controls::form_section(ui, "Pieces", None);
         if ui
             .add_enabled(
@@ -168,7 +179,11 @@ impl LayoutEditor {
             self.error = None;
         }
         if self.placing {
-            ui.label(text("Click the wall to place the lower-left corner. Trim the piece after positioning it."));
+            ui.label(text(if self.attached_to_panel {
+                "Click within the panel outline to place a piece. Trim after positioning it."
+            } else {
+                "Click the wall to place the lower-left corner. Trim the piece after positioning it."
+            }));
         }
         ui.checkbox(&mut self.snap, text("Snap to edges"));
         if ui.button(text("Use automatic layout")).clicked() {
@@ -231,7 +246,14 @@ impl LayoutEditor {
         controls::form_section(ui, "Piece position and size", None);
         let remove = ui
             .horizontal_wrapped(|ui| {
-                if ui.button(text("Trim to wall")).clicked() {
+                if ui
+                    .button(text(if self.attached_to_panel {
+                        "Trim to panel"
+                    } else {
+                        "Trim to wall"
+                    }))
+                    .clicked()
+                {
                     match self.layout.tiles[index].trim(wall) {
                         Ok(()) => {
                             self.malformed = Default::default();

@@ -532,6 +532,8 @@ pub struct CutRecord {
     pub cut: CutDimensions,
     /// Physical blank, installed cover and edge provenance for a layout piece.
     pub paneling: Option<model::PanelingPiece>,
+    /// Manufacturing tiles for an attached layout on this modeled panel.
+    pub paneling_tiles: Vec<model::PanelingPiece>,
     /// Banded edges by name ("u_start", ...), with thickness and allowance.
     pub bands: Vec<(&'static str, ResolvedBand)>,
     pub oversize_mm: f64,
@@ -757,6 +759,7 @@ impl Model {
         let parameters =
             multicad_core::parameters::evaluate(document).map_err(|e| error(None, e))?;
         let mut paneling = model::paneling_pieces(document).map_err(|e| error(None, e))?;
+        let mut attachments = model::paneling_attachments(document).map_err(|e| error(None, e))?;
         let mut stacks = std::collections::BTreeMap::new();
         for s in model::stacks(document) {
             for layer in model::read_stack(document, s.id)
@@ -795,6 +798,12 @@ impl Model {
             {
                 issues.push("The Part's stock assignment differs from its panel stock".into());
             }
+            let paneling_tiles = attachments.remove(&part).map_or_else(Vec::new, |layout| {
+                layout.pieces.unwrap_or_else(|| {
+                    issues.push("Review the stock layout after changing the panel or stock".into());
+                    Vec::new()
+                })
+            });
             let (carcass, role) = match source.source {
                 PanelSource::Carcass { carcass, role } => (Some(carcass), Some(role)),
                 _ => (None, None),
@@ -824,6 +833,7 @@ impl Model {
                 grain: panel.grain,
                 cut,
                 paneling: paneling.remove(&part),
+                paneling_tiles,
                 bands: ["u_start", "u_end", "v_start", "v_end"]
                     .into_iter()
                     .zip(panel.edges)

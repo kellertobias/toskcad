@@ -4561,6 +4561,18 @@ Choose a piece in the drawing to compare its cut size with the area it covers.	W
 Pieces	Teile
 Edit 2D layout	Verlegeplan bearbeiten
 Edit paneling layout	Verlegeplan öffnen
+Wall paneling	Wandbeplankung
+Define Paneling	Verlegeplan festlegen
+Select an existing panel	Vorhandene Platte auswählen
+Usage: paneling-existing (select a panel, then edit its stock layout in 2D)	Verwendung: paneling-existing (Platte auswählen und den Verlegeplan in 2D bearbeiten)
+Define or edit the stock layout of an existing panel.	Verlegeplan für eine vorhandene Platte festlegen oder bearbeiten.
+Remove paneling	Verlegeplan entfernen
+Apply removes the stock layout and keeps the modeled panel.	Anwenden entfernt den Verlegeplan und behält die modellierte Platte bei.
+The panel size or stock changed. Check the tile layout before applying it again.	Plattengröße oder Halbzeug wurden geändert. Prüfe den Verlegeplan vor dem Anwenden.
+Click within the panel outline to place a piece. Trim after positioning it.	Klicke in den Plattenumriss, um ein Stück zu platzieren. Schneide es anschließend zu.
+Trim to panel	An Platte zuschneiden
+Fit to panel	Platte einpassen
+Use Add piece to start the panel layout	Mit Stück hinzufügen beginnst du den Verlegeplan
 Start empty	Leer beginnen
 Back to 3D	Zur 3D-Ansicht
 Fit to wall	Wand einpassen

@@ -1605,10 +1605,14 @@ impl SketchEditor {
         }
         let label = self.model.label();
         let instances = self.model.candidate_instances();
-        let fit = !self.model.placement_active() && !self.model.scaling_active();
+        let paneling_source = self.model.attached_paneling_source();
+        let fit = !self.model.placement_active()
+            && !self.model.scaling_active()
+            && paneling_source.is_none();
         let outputs = self.model.apply(session, resources)?;
         self.accept_model_outputs(outputs, label, fit);
         self.tree_selection.extend(instances);
+        self.tree_selection.extend(paneling_source);
         Ok(())
     }
     fn accept_model_outputs(
@@ -2004,6 +2008,20 @@ impl SketchEditor {
                 .into();
         Ok(())
     }
+    fn begin_paneling_on(
+        &mut self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+        source_part: EntityId,
+        channel: Channel,
+    ) -> Result<(), String> {
+        self.finish()?;
+        self.model
+            .begin_paneling_on(session, resources, source_part, channel)?;
+        self.message = "2D paneling layout".into();
+        Ok(())
+    }
+
     pub fn begin_sheet(
         &mut self,
         session: &Session,
@@ -4320,9 +4338,13 @@ impl SketchEditor {
                                 feed.visible(),
                             );
                             let label=self.model.label();
-                            let fit = !self.model.placement_active() && !self.model.scaling_active();
+                            let paneling_source = self.model.attached_paneling_source();
+                            let fit = !self.model.placement_active() && !self.model.scaling_active() && paneling_source.is_none();
                             match self.model.show(ui,session,resources) {
-                                Ok(Some(crate::modeling::ModelToolOutcome::Applied(outputs)))=>self.accept_model_outputs(outputs,label,fit),
+                                Ok(Some(crate::modeling::ModelToolOutcome::Applied(outputs)))=>{
+                                    self.accept_model_outputs(outputs,label,fit);
+                                    self.tree_selection.extend(paneling_source);
+                                },
                                 Ok(Some(crate::modeling::ModelToolOutcome::Placed{parts,instances}))=>{self.accept_model_outputs(parts,label,fit);self.tree_selection.extend(instances);},
                                 Ok(Some(crate::modeling::ModelToolOutcome::Cancelled))=>{self.acquisition=None;self.message="Modeling cancelled · document unchanged".into();},
                                 Err(error)=>self.message=error,
@@ -4439,6 +4461,22 @@ impl SketchEditor {
                             let ready = self.primitive_ready();
                             if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit paneling layout"))).clicked()
                                 && let Err(error) = self.model.begin_paneling(session, resources, Some(group), Channel::Ui)
+                            {
+                                self.message = error;
+                            }
+                            if self.model_active() {return;}
+                        }
+                        if let [selection] = part_selection.as_slice()
+                            && let Some(part) = model::paneling_source(session.document(), *selection)
+                        {
+                            let label = if model::has_attached_paneling(session.document(), part) {
+                                "Edit paneling layout"
+                            } else {
+                                "Define Paneling"
+                            };
+                            if ui.add_enabled(self.primitive_ready(), egui::Button::new(crate::localization::text(label)))
+                                .clicked()
+                                && let Err(error) = self.begin_paneling_on(session, resources, part, Channel::Ui)
                             {
                                 self.message = error;
                             }

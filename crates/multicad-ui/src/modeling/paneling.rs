@@ -11,9 +11,9 @@ use multicad_core::{
     document::{Document, EntityId},
     materials::PanelEdgeProfile,
     model::{
-        self, EditablePaneling, PanelEdgeName, PanelPlane, PanelingEditId, PanelingError,
-        PanelingInput, PanelingPiece, PanelingPlan, PanelingRequest, PanelingSeamSide,
-        SavedPaneling,
+        self, EditablePaneling, PanelEdgeName, PanelPlane, PanelingAttachmentRequest,
+        PanelingEditId, PanelingError, PanelingInput, PanelingPiece, PanelingPlan, PanelingRequest,
+        PanelingSeamSide, SavedPaneling,
     },
 };
 mod canvas;
@@ -81,8 +81,17 @@ pub(super) struct PanelingPanel {
     selected: Option<usize>,
     editor: Option<LayoutEditor>,
     target: Option<PanelingEditId>,
+    attachment: Option<PanelingAttachment>,
     two_d: bool,
     open_error: Option<String>,
+}
+
+struct PanelingAttachment {
+    source: EntityId,
+    id: EntityId,
+    saved: bool,
+    stale: bool,
+    removing: bool,
 }
 
 impl PanelingPanel {
@@ -101,16 +110,63 @@ impl PanelingPanel {
             selected: None,
             editor: None,
             target: None,
+            attachment: None,
             two_d: false,
             open_error: None,
         }
     }
 
     pub(super) fn saved(saved: SavedPaneling) -> Self {
-        let input = &saved.layout.input;
+        let mut panel = Self::for_layout(saved.name, saved.layout);
+        panel.target = Some(saved.id);
+        panel
+    }
+
+    pub(super) fn for_source(document: &Document, source: EntityId) -> Result<Self, String> {
+        let name = document
+            .get(source)
+            .ok_or("The panel is missing")?
+            .name
+            .clone();
+        let saved =
+            model::attached_paneling_for(document, source).map_err(|error| error.to_string())?;
+        let (id, layout, saved, stale) = if let Some(record) = saved {
+            (record.id, record.layout, true, record.pieces.is_none())
+        } else {
+            let input = model::paneling_source_input(document, source)
+                .map_err(|error| error.to_string())?;
+            model::paneling_stock_cover(document, &input).map_err(|error| error.to_string())?;
+            let layout = EditablePaneling::automatic(document, &input).unwrap_or_else(|_| {
+                EditablePaneling {
+                    input,
+                    tiles: vec![],
+                }
+            });
+            (EntityId::new(), layout, false, false)
+        };
+        let mut panel = Self::for_layout(name, layout);
+        panel.attachment = Some(PanelingAttachment {
+            source,
+            id,
+            saved,
+            stale,
+            removing: false,
+        });
+        if let Some(editor) = &mut panel.editor {
+            editor.attached_to_panel = true;
+        }
+        Ok(panel)
+    }
+
+    pub(super) fn attached_source(&self) -> Option<EntityId> {
+        self.attachment.as_ref().map(|attachment| attachment.source)
+    }
+
+    fn for_layout(name: String, layout: EditablePaneling) -> Self {
+        let input = &layout.input;
         Self {
             stamp: FormStamp::new(),
-            name: saved.name,
+            name,
             stock: Some(input.stock),
             plane: input.plane,
             width: Measure::new(input.width_mm),
@@ -120,8 +176,9 @@ impl PanelingPanel {
             revision: None,
             plan: None,
             selected: None,
-            editor: Some(LayoutEditor::new(saved.layout)),
-            target: Some(saved.id),
+            editor: Some(LayoutEditor::new(layout)),
+            target: None,
+            attachment: None,
             two_d: true,
             open_error: None,
         }
@@ -137,6 +194,9 @@ impl PanelingPanel {
     }
 
     pub(super) fn has_valid_plan(&self) -> bool {
+        if self.removing() {
+            return true;
+        }
         if let Some(editor) = &self.editor {
             return editor.can_apply();
         }
@@ -187,13 +247,32 @@ impl PanelingPanel {
         &self,
         document: &Document,
         enabled: bool,
-    ) -> Result<PanelingRequest, String> {
+    ) -> Result<ModelRequest, String> {
         if !enabled {
             return Err("Native modeling is unavailable".into());
         }
         if let Some(editor) = &self.editor {
+            if let Some(attachment) = &self.attachment
+                && attachment.removing
+            {
+                return Ok(ModelRequest::PanelingAttachment(Box::new(
+                    PanelingAttachmentRequest::Remove {
+                        source: attachment.source,
+                        id: attachment.id,
+                    },
+                )));
+            }
             if !editor.can_apply() {
                 return Err("Finish the 2D layout before previewing it".into());
+            }
+            if let Some(attachment) = &self.attachment {
+                return Ok(ModelRequest::PanelingAttachment(Box::new(
+                    PanelingAttachmentRequest::Save {
+                        source: attachment.source,
+                        id: attachment.id,
+                        layout: editor.layout.clone(),
+                    },
+                )));
             }
             return PanelingRequest::edit_layout(
                 document,
@@ -201,12 +280,13 @@ impl PanelingPanel {
                 editor.layout.clone(),
                 self.target,
             )
+            .map(|request| ModelRequest::Paneling(Box::new(request)))
             .map_err(|error| error.to_string());
         }
-        Ok(PanelingRequest::new(
+        Ok(ModelRequest::Paneling(Box::new(PanelingRequest::new(
             self.name.clone(),
             self.plan(document).map_err(|error| error.message())?,
-        ))
+        ))))
     }
 
     pub(super) fn show(
@@ -363,7 +443,7 @@ impl PanelingPanel {
                     .ok()
                     .map(|request| ModelEvent::Preview {
                         stamp: self.stamp,
-                        request: ModelRequest::Paneling(Box::new(request)),
+                        request,
                     })
             }
             Some(FormAction::Apply) => Some(ModelEvent::Apply),
@@ -380,7 +460,13 @@ impl PanelingPanel {
     }
 
     pub(super) fn showing_2d(&self) -> bool {
-        self.two_d && self.editor.is_some()
+        self.two_d && self.editor.is_some() && !self.removing()
+    }
+
+    fn removing(&self) -> bool {
+        self.attachment
+            .as_ref()
+            .is_some_and(|attachment| attachment.removing)
     }
 
     pub(super) fn explicitly_applied(&self) -> bool {
@@ -405,6 +491,26 @@ impl PanelingPanel {
         enabled: bool,
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
+        if self.removing() {
+            controls::form_instruction(
+                ui,
+                "Apply removes the stock layout and keeps the modeled panel.",
+            );
+            return self.editor_actions(ui, document, enabled, preview, false);
+        }
+        if let Some(attachment) = &mut self.attachment {
+            if attachment.saved && ui.button(text("Remove paneling")).clicked() {
+                attachment.removing = true;
+                self.changed();
+                return Some(ModelEvent::Changed);
+            }
+            if attachment.stale {
+                controls::form_instruction(
+                    ui,
+                    "The panel size or stock changed. Check the tile layout before applying it again.",
+                );
+            }
+        }
         let editor = self.editor.as_mut().expect("manual layout");
         if ui
             .button(text(if self.two_d {
@@ -421,7 +527,18 @@ impl PanelingPanel {
         if changed {
             self.stamp.changed();
         }
-        let is_valid = editor.can_apply();
+        self.editor_actions(ui, document, enabled, preview, changed)
+    }
+
+    fn editor_actions(
+        &self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        enabled: bool,
+        preview: PreviewState<'_>,
+        changed: bool,
+    ) -> Option<ModelEvent> {
+        let is_valid = self.has_valid_plan();
         form::preview_status(ui, self.stamp, preview);
         match form::actions(ui, is_valid && enabled, changed, self.stamp, preview) {
             Some(FormAction::Preview) => {
@@ -429,7 +546,7 @@ impl PanelingPanel {
                     .ok()
                     .map(|request| ModelEvent::Preview {
                         stamp: self.stamp,
-                        request: ModelRequest::Paneling(Box::new(request)),
+                        request,
                     })
             }
             Some(FormAction::Apply) => Some(ModelEvent::Apply),

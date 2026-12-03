@@ -5,6 +5,8 @@ use crate::{modeling::ModelingTool, viewport::SceneFeed};
 use multicad_core::project_file::{ContentHash, ProjectResources};
 use std::collections::BTreeSet;
 
+const PICK_PANELING_SOURCE: &str = "Select an existing panel";
+
 pub(super) struct Acquisition {
     tool: ModelingTool,
     channel: Channel,
@@ -25,6 +27,9 @@ impl Acquisition {
         matches!(self.tool, ModelingTool::Extrude | ModelingTool::Revolve)
     }
     fn accepts(&self, document: &Document, id: EntityId) -> bool {
+        if self.tool == ModelingTool::AttachedPaneling {
+            return multicad_core::model::paneling_source(document, id).is_some();
+        }
         match document.get(id).map(|e| &e.data) {
             Some(EntityData::Sketch { .. }) => self.profiles(),
             Some(EntityData::Plane { .. }) => self.tool == ModelingTool::Split,
@@ -71,7 +76,10 @@ impl Acquisition {
         if self.profiles()
             || matches!(
                 self.tool,
-                ModelingTool::Align | ModelingTool::EdgeTreatment | ModelingTool::Advanced(_)
+                ModelingTool::Align
+                    | ModelingTool::EdgeTreatment
+                    | ModelingTool::AttachedPaneling
+                    | ModelingTool::Advanced(_)
             )
         {
             1
@@ -586,6 +594,8 @@ impl SketchEditor {
         self.acquisition = Some(acquisition);
         self.message = if let Some(notice) = notice.clone() {
             notice
+        } else if tool == ModelingTool::AttachedPaneling {
+            PICK_PANELING_SOURCE.into()
         } else if tool == ModelingTool::EdgeTreatment {
             "Fillet / Chamfer · select one Part definition, then its edges. Linked occurrences follow; Instance-only treatment is unsupported".into()
         } else {
@@ -623,7 +633,9 @@ impl SketchEditor {
             return true;
         };
         if selection.len() > a.maximum() || selection.iter().any(|id| !a.accepts(document, *id)) {
-            self.message = if a.tool == ModelingTool::EdgeTreatment {
+            self.message = if a.tool == ModelingTool::AttachedPaneling {
+                PICK_PANELING_SOURCE.into()
+            } else if a.tool == ModelingTool::EdgeTreatment {
                 "Choose one Part definition. Linked occurrences follow; a placed Instance cannot be treated independently".into()
             } else if a.profiles() {
                 "Select one sketch, then choose its closed areas".into()
@@ -795,6 +807,7 @@ impl SketchEditor {
                         | ModelingTool::Align
                         | ModelingTool::Scale
                         | ModelingTool::EdgeTreatment
+                        | ModelingTool::AttachedPaneling
                         | ModelingTool::Advanced(_)
                 ));
         if !ready {
@@ -807,6 +820,17 @@ impl SketchEditor {
             }
             ModelingTool::EdgeTreatment => {
                 self.begin_edge_treatment(session, resources, feed, a.channel)
+            }
+            ModelingTool::AttachedPaneling => {
+                let source = self
+                    .tree_selection
+                    .first()
+                    .and_then(|id| multicad_core::model::paneling_source(session.document(), *id));
+                source
+                    .ok_or_else(|| PICK_PANELING_SOURCE.into())
+                    .and_then(|source| {
+                        self.begin_paneling_on(session, resources, source, a.channel)
+                    })
             }
             ModelingTool::Scale => self.begin_scale(session, resources, feed, a.channel),
             ModelingTool::Move | ModelingTool::Copy => self.begin_placement(
@@ -1162,7 +1186,9 @@ impl SketchEditor {
             };
             ui.label(crate::localization::text(hint));
         }
-        if a.tool != ModelingTool::Boolean {
+        if a.tool == ModelingTool::AttachedPaneling {
+            ui.label(crate::localization::text(PICK_PANELING_SOURCE));
+        } else if a.tool != ModelingTool::Boolean {
             ui.label(if a.tool==ModelingTool::EdgeTreatment {"Select one Part definition in the tree or viewer, then its native edges. Linked occurrences follow; Instance-only treatment is unsupported."} else if a.profiles() { "Select a sketch in the tree, then choose one or more closed areas below or in the viewer. Or click planar model faces in the viewer (Shift, Command or Control adds)." } else { "Select objects in the tree or viewer. Shift-click adds or removes a target." });
         }
         if a.profiles() && !self.profile_faces.is_empty() {

@@ -22,7 +22,9 @@ mod manual;
 #[cfg(test)]
 mod tests;
 pub use manual::*;
+mod attached;
 mod authoring;
+pub use attached::*;
 pub use authoring::{
     PanelingEditId, SavedPaneling, is_paneling_group, is_paneling_piece, paneling_layout_for,
     requires_editable_paneling,
@@ -367,7 +369,7 @@ pub fn plan_paneling_detailed(
     })
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PanelingStock {
     physical: [f64; 2],
@@ -690,7 +692,8 @@ fn records(
 }
 
 pub(super) fn validate_paneling(document: &Document) -> Result<(), DocumentError> {
-    records(document).map(|_| ())
+    records(document)?;
+    attached::validate(document)
 }
 
 /// Manufacturing metadata for the matching original rectangular Parts.

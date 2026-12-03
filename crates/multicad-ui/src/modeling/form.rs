@@ -75,6 +75,7 @@ pub enum ModelRequest {
     CompoundCutout(Box<model::CompoundCutoutChange>),
     WoodBox(Box<model::WoodBoxChange>),
     Paneling(Box<model::PanelingRequest>),
+    PanelingAttachment(Box<model::PanelingAttachmentRequest>),
     Architecture(Box<ArchitectureCommand>),
     Cabinet(Box<CabinetCommand>),
     Joint(Box<JointCommand>),
@@ -328,6 +329,15 @@ impl ModelRequest {
             Self::Paneling(request) => {
                 return model::prepare_paneling(session, session.revision(), actor, request)
                     .map_err(|error| error.to_string());
+            }
+            Self::PanelingAttachment(request) => {
+                return model::prepare_paneling_attachment(
+                    session,
+                    session.revision(),
+                    actor,
+                    request,
+                )
+                .map_err(|error| error.to_string());
             }
             Self::CompoundCutout(change) => {
                 return model::prepare_compound_cutout(session, session.revision(), actor, change)
@@ -661,9 +671,7 @@ impl ModelForm {
             Self::WoodBox(panel) => panel
                 .request(document, capabilities.new_body)
                 .map(|change| ModelRequest::WoodBox(Box::new(change))),
-            Self::Paneling(panel) => panel
-                .request(document, capabilities.new_body)
-                .map(|request| ModelRequest::Paneling(Box::new(request))),
+            Self::Paneling(panel) => panel.request(document, capabilities.new_body),
             Self::CompoundCutout(panel) => panel
                 .request(document, capabilities.new_body)
                 .map(|change| ModelRequest::CompoundCutout(Box::new(change))),

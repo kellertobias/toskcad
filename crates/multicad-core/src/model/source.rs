@@ -941,6 +941,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::CARCASS_KIND,
                     super::WOOD_BOX_KIND,
                     super::PANELING_KIND,
+                    super::PANELING_ATTACHMENT_KIND,
                     super::STACK_KIND,
                     super::PANEL_JOINT_KIND,
                     super::MACHINING_KIND,

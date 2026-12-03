@@ -427,7 +427,9 @@ pub fn cut_list_schedule(
         "V start",
         "V end",
     ];
-    let paneling = records.iter().any(|r| r.paneling.is_some());
+    let paneling = records
+        .iter()
+        .any(|r| r.paneling.is_some() || !r.paneling_tiles.is_empty());
     let mut notes = vec![
         "Millimeters; length runs along the grain (the longer side when grain is free)".into(),
         "Core = finished - band thickness + band allowance per banded edge + oversize".into(),
@@ -462,45 +464,79 @@ pub fn cut_list_schedule(
         columns,
         rows: records
             .iter()
-            .map(|r| {
-                let mut cells = vec![
-                    r.name.clone(),
-                    role(r.role),
-                    r.stock_name.clone(),
-                    mm(r.cut.thickness_mm),
-                    mm(r.cut.finished_mm[0]),
-                    mm(r.cut.finished_mm[1]),
-                    mm(r.cut.core_mm[0]),
-                    mm(r.cut.core_mm[1]),
-                    if r.cut.grain_fixed { "fixed" } else { "free" }.into(),
-                    r.bands
-                        .iter()
-                        .map(|(edge, b)| format!("{edge} {}", mm(b.thickness_mm)))
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                    if r.fits_stock { "yes" } else { "no" }.into(),
-                    r.stack.map(|s| name(document, s)).unwrap_or_default(),
-                    r.issues.join("; "),
-                ];
-                if let Some(piece) = &r.paneling {
-                    let size = |u, v| format!("{} × {}", mm(u), mm(v));
-                    cells.extend([
-                        size(piece.cut_length_mm, piece.cut_width_mm),
-                        size(piece.cover_length_mm, piece.cover_width_mm),
-                    ]);
-                    cells.extend(piece.factory_edges.map(|edge| {
-                        match edge {
-                            Some(PanelEdgeProfile::Square) => "Factory square",
-                            Some(PanelEdgeProfile::Tongue) => "Factory tongue",
-                            Some(PanelEdgeProfile::Groove) => "Factory groove",
-                            None => "Cut square",
+            .flat_map(|r| {
+                let tiles = if r.paneling_tiles.is_empty() {
+                    vec![None]
+                } else {
+                    r.paneling_tiles.iter().map(Some).collect()
+                };
+                tiles.into_iter().map(move |tile| {
+                    let (panel_name, panel_role, finished, core) = if let Some(piece) = tile {
+                        (
+                            format!(
+                                "{} · Course {} · panel {}",
+                                r.name, piece.course, piece.position
+                            ),
+                            "Stock tile".into(),
+                            [piece.cover_length_mm, piece.cover_width_mm],
+                            [piece.cut_length_mm, piece.cut_width_mm],
+                        )
+                    } else {
+                        (
+                            r.name.clone(),
+                            role(r.role),
+                            r.cut.finished_mm,
+                            r.cut.core_mm,
+                        )
+                    };
+                    let mut cells = vec![
+                        panel_name,
+                        panel_role,
+                        r.stock_name.clone(),
+                        mm(r.cut.thickness_mm),
+                        mm(finished[0]),
+                        mm(finished[1]),
+                        mm(core[0]),
+                        mm(core[1]),
+                        if r.cut.grain_fixed { "fixed" } else { "free" }.into(),
+                        if tile.is_some() {
+                            String::new()
+                        } else {
+                            r.bands
+                                .iter()
+                                .map(|(edge, b)| format!("{edge} {}", mm(b.thickness_mm)))
+                                .collect::<Vec<_>>()
+                                .join("; ")
+                        },
+                        if tile.is_some() || r.fits_stock {
+                            "yes"
+                        } else {
+                            "no"
                         }
-                        .into()
-                    }));
-                } else if paneling {
-                    cells.extend(std::iter::repeat_n(String::new(), PANELING_COLUMNS.len()));
-                }
-                cells
+                        .into(),
+                        r.stack.map(|s| name(document, s)).unwrap_or_default(),
+                        r.issues.join("; "),
+                    ];
+                    if let Some(piece) = tile.or(r.paneling.as_ref()) {
+                        let size = |u, v| format!("{} × {}", mm(u), mm(v));
+                        cells.extend([
+                            size(piece.cut_length_mm, piece.cut_width_mm),
+                            size(piece.cover_length_mm, piece.cover_width_mm),
+                        ]);
+                        cells.extend(piece.factory_edges.map(|edge| {
+                            match edge {
+                                Some(PanelEdgeProfile::Square) => "Factory square",
+                                Some(PanelEdgeProfile::Tongue) => "Factory tongue",
+                                Some(PanelEdgeProfile::Groove) => "Factory groove",
+                                None => "Cut square",
+                            }
+                            .into()
+                        }));
+                    } else if paneling {
+                        cells.extend(std::iter::repeat_n(String::new(), PANELING_COLUMNS.len()));
+                    }
+                    cells
+                })
             })
             .collect(),
     })

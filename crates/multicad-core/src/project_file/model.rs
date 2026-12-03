@@ -669,6 +669,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::WOOD_BOX_CAPABILITY.into(),
         crate::model::PANELING_CAPABILITY.into(),
         crate::model::EDITABLE_PANELING_CAPABILITY.into(),
+        crate::model::PANELING_ATTACHMENT_CAPABILITY.into(),
         crate::model::CARCASS_CAPABILITY.into(),
         crate::model::CABINET_CAPABILITY.into(),
         crate::model::DOWEL_CAPABILITY.into(),

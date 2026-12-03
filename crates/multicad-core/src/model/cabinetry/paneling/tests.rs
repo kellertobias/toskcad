@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     commands::Channel,
     materials::LibraryDefinition,
-    model::{PanelShape, resolve_panel},
+    model::{PanelRequest, PanelShape, prepare_panel, prepare_panel_edit, resolve_panel},
     project_file::{self, ProjectFile},
 };
 use PanelEdgeProfile::{Groove, Square, Tongue};
@@ -67,6 +67,166 @@ fn osb_wall() -> (Document, EditablePaneling) {
             .to_vec(),
     };
     (document, layout)
+}
+
+#[test]
+fn attached_layout_round_trips_updates_and_removes_without_replacing_the_panel() {
+    let (document, stock) = stock(
+        [1800., 750.],
+        Some(PanelStockLayout {
+            cover_length_mm: 1790.,
+            cover_width_mm: 745.,
+            edges: [Groove, Tongue, Groove, Tongue],
+        }),
+    );
+    let actor = || Actor::local(Channel::Ui);
+    let mut session = Session::new(document).unwrap();
+    let request = PanelRequest::new(
+        "Large OSB panel",
+        PanelDefinition {
+            output: BodyOutput {
+                body: EntityId::new(),
+            },
+            source: PanelSource::Rectangle {
+                stock,
+                plane: PanelPlane::Xz,
+                origin: [10., 20., 30.].map(length),
+                length: length(3000.),
+                width: length(2000.),
+            },
+            grain: GrainAxis::Free,
+            edges: PanelEdges::default(),
+            oversize: None,
+        },
+    );
+    let prepared = prepare_panel(&session, 0, actor(), &request).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let source = request.body;
+    let before = session.document().clone();
+    assert_eq!(paneling_source(&before, source), Some(source));
+    assert_eq!(paneling_source(&before, request.feature), None);
+    let input = paneling_source_input(&before, source).unwrap();
+    assert_eq!(input.stock, stock);
+    assert_eq!(input.plane, PanelPlane::Xy);
+    assert_eq!(input.origin_mm, [0.; 3]);
+    assert_eq!([input.width_mm, input.height_mm], [3000., 2000.]);
+    let layout = EditablePaneling::automatic(&before, &input).unwrap();
+    let id = EntityId::new();
+    let save = PanelingAttachmentRequest::Save {
+        source,
+        id,
+        layout: layout.clone(),
+    };
+    let prepared = prepare_paneling_attachment(&session, 1, actor(), &save).unwrap();
+    assert!(prepared.outputs.is_empty());
+    assert_eq!(session.document(), &before);
+    session.commit(prepared.prepared).unwrap();
+    let applied = session.document().clone();
+    assert_eq!(applied.entities().count(), before.entities().count() + 1);
+    assert_eq!(applied.get(source), before.get(source));
+    assert_eq!(applied.get(request.feature), before.get(request.feature));
+    assert_eq!(applied.hierarchy(), before.hierarchy());
+    assert!(has_attached_paneling(&applied, source));
+    for tile in &layout.tiles {
+        assert!(applied.get(tile.body).is_none() && applied.get(tile.feature).is_none());
+    }
+    let saved = attached_paneling_for(&applied, source).unwrap().unwrap();
+    let pieces = saved.pieces.as_ref().unwrap();
+    assert_eq!(pieces.len(), 6);
+    assert_eq!(
+        pieces[0].factory_edges,
+        [Some(Groove), Some(Tongue), Some(Groove), Some(Tongue)]
+    );
+    assert_eq!(
+        [pieces[0].cut_length_mm, pieces[0].cut_width_mm],
+        [1800., 750.]
+    );
+    assert_eq!(saved.id, id);
+    assert_eq!(saved.layout, layout);
+    assert_eq!(paneling_attachments(&applied).unwrap()[&source], saved);
+    session.undo(2, actor()).unwrap();
+    assert_eq!(session.document(), &before);
+    session.redo(3, actor()).unwrap();
+    assert_eq!(session.document(), &applied);
+
+    let file = ProjectFile::new(applied.clone()).unwrap();
+    assert!(file.capabilities().contains(PANELING_ATTACHMENT_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(reopened.document, applied);
+    assert_eq!(
+        attached_paneling_for(&reopened.document, source).unwrap(),
+        Some(saved)
+    );
+
+    let mut stock_entity = applied.get(stock).unwrap().clone();
+    let Some(LibraryDefinition::Stock(mut specification)) =
+        crate::materials::read(&stock_entity).unwrap()
+    else {
+        panic!("panel stock")
+    };
+    specification.paneling.as_mut().unwrap().cover_length_mm -= 5.;
+    stock_entity = LibraryDefinition::Stock(specification)
+        .entity(stock, &stock_entity.name)
+        .unwrap();
+    let changed_stock = applied.edited(&[Mutation::Replace(stock_entity)]).unwrap();
+    validate_paneling(&changed_stock).unwrap();
+    let stale_stock = attached_paneling_for(&changed_stock, source)
+        .unwrap()
+        .unwrap();
+    assert!(stale_stock.pieces.is_none());
+    assert_eq!(stale_stock.layout, layout);
+
+    let mut session = Session::new(reopened.document).unwrap();
+    let mut panel = request.panel;
+    let PanelSource::Rectangle {
+        length: panel_length,
+        ..
+    } = &mut panel.source
+    else {
+        panic!("rectangular source")
+    };
+    *panel_length = length(3200.);
+    let prepared = prepare_panel_edit(&session, 0, actor(), request.feature, &panel).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let stale = attached_paneling_for(session.document(), source)
+        .unwrap()
+        .unwrap();
+    assert!(stale.pieces.is_none());
+    assert_eq!(stale.layout.input.width_mm, 3200.);
+    assert_eq!(stale.layout.tiles, layout.tiles);
+    assert!(prepare_paneling_attachment(&session, 1, actor(), &save).is_err());
+    let layout = EditablePaneling::automatic(session.document(), &stale.layout.input).unwrap();
+    let updated = PanelingAttachmentRequest::Save { source, id, layout };
+    let prepared = prepare_paneling_attachment(&session, 1, actor(), &updated).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let updated = session.document().clone();
+    let saved = attached_paneling_for(&updated, source).unwrap().unwrap();
+    assert_eq!(saved.id, id);
+    assert!(saved.pieces.is_some());
+    assert_eq!(read_panel(&updated, request.feature).unwrap(), panel);
+    let remove = PanelingAttachmentRequest::Remove { source, id };
+    let prepared = prepare_paneling_attachment(&session, 2, actor(), &remove).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    assert!(!has_attached_paneling(session.document(), source));
+    assert_eq!(
+        attached_paneling_for(session.document(), source).unwrap(),
+        None
+    );
+    assert_eq!(session.document().get(source), updated.get(source));
+    assert_eq!(
+        read_panel(session.document(), request.feature).unwrap(),
+        panel
+    );
+    session.undo(3, actor()).unwrap();
+    assert_eq!(session.document(), &updated);
 }
 
 #[test]
@@ -398,6 +558,7 @@ fn one_apply_preserves_rectangle_sources_cut_provenance_and_undo() {
     );
     let metadata = paneling_pieces(applied).unwrap();
     for (output, piece) in outputs.iter().zip(&plan.pieces) {
+        assert_eq!(paneling_source(applied, output.body), None);
         let panel = read_panel(applied, output.feature).unwrap();
         assert!(matches!(&panel.source, PanelSource::Rectangle { .. }));
         let resolved = resolve_panel(applied, session.parameters(), &panel).unwrap();
