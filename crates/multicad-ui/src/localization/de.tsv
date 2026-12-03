@@ -1076,7 +1076,7 @@ Down	Nach unten
 Draft	Formschräge
 Draft angle	Entformungsschräge
 Drafting	Zeichnen
-Drag a blue corner in the viewport to resize. Click a corner to type length and width.	Ziehe eine blaue Ecke im Ansichtsfenster zum Ändern der Größe. Klicke auf eine Ecke, um Länge und Breite einzugeben.
+Drag a blue corner to resize or click it to enter dimensions. Use the arrows and rings to place a new panel.	Ziehe eine blaue Ecke, um die Größe zu ändern, oder klicke darauf, um Maße einzugeben. Mit den Pfeilen und Ringen platzierst du eine neue Platte.
 Drag an axis to move the member or a ring to rotate it about its center.	Zum Verschieben des Profils eine Achse ziehen oder zum Drehen um seinen Mittelpunkt einen Ring ziehen.
 Drag the center for all axes, a square for one axis, or a planar handle for two axes. Hold Shift to step by the Scale setting.	In der Mitte ziehen, um alle Achsen zu skalieren, am Quadrat für eine Achse oder am Flächengriff für zwei Achsen. Mit der Umschalttaste gilt die eingestellte Skalierungsschrittweite.
 Drag the handles to place the mesh reference, then choose Apply	Platziere die Netzreferenz mit den Griffen und wähle anschließend Übernehmen
@@ -2389,7 +2389,8 @@ Panel joint	Plattenverbindung
 Panel pairs	Plattenpaare
 Panel stock / thickness / material	Plattenhalbzeug / Dicke / Material
 Panel stock sets the thickness.	Das Plattenmaterial bestimmt die Dicke.
-Panel · drag the corners or type Length and Width in the viewport; thickness comes from the stock	Platte · Eckpunkte ziehen oder Länge und Breite im 3D-Fenster eingeben. Die Dicke stammt aus dem Halbzeug.
+Panel · enter dimensions or drag the corners. Use the arrows and rings to place it.	Platte · Maße eingeben oder Eckpunkte ziehen. Mit den Pfeilen und Ringen platzierst du die Platte.
+Oriented in the viewport	Im Ansichtsfenster ausgerichtet
 Paper dimensions and note positions use millimeters. Changes remain a draft until Apply.	Papiermaße und Notizpositionen werden in Millimetern angegeben. Änderungen bleiben bis zum Übernehmen im Entwurf.
 Paper distance of the dimension line from the geometry	Abstand der Maßlinie von der Geometrie auf dem Blatt
 Paper position X / Y (mm)	Position auf dem Blatt X / Y (mm)

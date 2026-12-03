@@ -6,17 +6,19 @@ use super::{CabinetCommand, CabinetPanel, Kind, panel_stocks};
 use crate::{
     egui,
     modeling::{
+        PlacementViewport, TransformSnap,
         dimension::DimensionField,
         primitive::{
             PrimitiveViewportResult,
             corner_inputs::{CornerEdit, CornerField},
-            gizmo,
+            gizmo, pose,
         },
     },
 };
 use multicad_core::{
     commands::Session,
-    model::{self, PanelShape, PanelSource, ResolvedPrimitive},
+    document::Document,
+    model::{self, PanelShape, PanelSource, PrimitiveFrame, ResolvedPrimitive},
     sketch::Frame,
 };
 
@@ -41,14 +43,38 @@ impl CabinetPanel {
         let PanelShape::Box(shape) = resolved.shape else {
             return None;
         };
-        (shape.thickness_mm > 0.).then(|| ResolvedPrimitive::Box {
-            size_mm: [shape.length_mm, shape.width_mm, shape.thickness_mm],
-            frame: Frame {
+        let frame = if self.draft_basis.is_some() {
+            self.draft_frame(session.document())
+                .ok()?
+                .resolve(session.parameters())
+                .ok()?
+        } else {
+            Frame {
                 origin: shape.origin,
                 u: shape.u,
                 v: shape.v,
                 n: shape.normal(),
-            },
+            }
+        };
+        (shape.thickness_mm > 0.).then_some(ResolvedPrimitive::Box {
+            size_mm: [shape.length_mm, shape.width_mm, shape.thickness_mm],
+            frame,
+        })
+    }
+
+    fn draft_frame(&self, document: &Document) -> Result<PrimitiveFrame, String> {
+        let [u, v] = self.draft_basis.unwrap_or_else(|| {
+            let (u, v) = self.plane.axes();
+            [u, v]
+        });
+        Ok(PrimitiveFrame {
+            origin: [
+                self.origin[0].resolve(document)?,
+                self.origin[1].resolve(document)?,
+                self.origin[2].resolve(document)?,
+            ],
+            u,
+            v,
         })
     }
 
@@ -57,7 +83,7 @@ impl CabinetPanel {
     }
 
     pub(in crate::modeling) fn dragging(&self) -> bool {
-        self.resize.active()
+        self.resize.active() || self.pose.active()
     }
 
     #[cfg(test)]
@@ -114,6 +140,7 @@ impl CabinetPanel {
             let snap = self.resize.snap();
             self.resize = gizmo::ResizeGizmo::locked(LOCKED);
             self.resize.set_snap(snap);
+            self.pose = Default::default();
         }
         let Some(shape) = current.or_else(|| self.last_shape.clone()) else {
             return PrimitiveViewportResult::default();
@@ -124,12 +151,13 @@ impl CabinetPanel {
                 .interact_pos()
                 .is_some_and(|position| self.corner_inputs.contains_pointer(position))
         });
+        let start_allowed = start_allowed && !over_inputs;
         let gesture = self.resize.show(
             ui,
             &shape,
             camera,
             rect,
-            valid && start_allowed && !over_inputs,
+            valid && start_allowed && !self.pose.active(),
             guide || !valid,
         );
         if let Some(corner) = gesture.clicked_corner {
@@ -143,6 +171,44 @@ impl CabinetPanel {
             released: gesture.released,
             confirm: false,
         };
+        if valid && self.existing.is_none() {
+            let view = PlacementViewport {
+                scene: None,
+                camera,
+                rect,
+                basis: Default::default(),
+                start_allowed: start_allowed && !gesture.input_owned,
+                snap: self
+                    .resize
+                    .snap()
+                    .grid_mm()
+                    .map_or(TransformSnap::OFF, TransformSnap::grid),
+            };
+            match self.draft_frame(session.document()).and_then(|frame| {
+                self.pose
+                    .show(ui, &view, &frame, session.parameters())
+                    .map(|gesture| (frame, gesture))
+            }) {
+                Ok((before, gesture)) => {
+                    result.input_owned |= gesture.input_owned;
+                    result.released |= gesture.released;
+                    if let Some(frame) = gesture.changed {
+                        let basis_changed = [before.u, before.v] != [frame.u, frame.v];
+                        if basis_changed {
+                            let (u, v) = self.plane.axes();
+                            self.draft_basis =
+                                (frame.u != u || frame.v != v).then_some([frame.u, frame.v]);
+                        }
+                        result.changed |=
+                            basis_changed | pose::apply_origin(&mut self.origin, &before, &frame);
+                    }
+                }
+                Err(error) => {
+                    self.pose = Default::default();
+                    self.error = Some(error);
+                }
+            }
+        }
         if self.corner_inputs.active() {
             let anchor = if result.changed {
                 self.panel_shape(session).unwrap_or(shape)

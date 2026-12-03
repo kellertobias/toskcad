@@ -49,6 +49,8 @@ pub enum CabinetCommand {
         /// CAD-430: a position/orientation typed or picked in the
         /// inspector, applied with the panel edit in one step.
         placement: Option<Box<model::PanelPlacementRequest>>,
+        /// A new panel's viewport orientation and its reserved Move / rotate feature.
+        orientation: Option<([[f64; 3]; 2], EntityId)>,
     },
 }
 impl CabinetCommand {
@@ -84,18 +86,28 @@ impl CabinetCommand {
                 feature,
                 name,
                 panel,
+                orientation,
                 ..
-            } => model::prepare_panel(
-                session,
-                revision,
-                actor,
-                &PanelRequest {
+            } => {
+                let request = PanelRequest {
                     feature: *feature,
                     body: panel.output.body,
                     name: name.clone(),
                     panel: (**panel).clone(),
-                },
-            ),
+                };
+                if let Some((basis, placement_feature)) = orientation {
+                    model::prepare_panel_with_orientation(
+                        session,
+                        revision,
+                        actor,
+                        &request,
+                        *basis,
+                        *placement_feature,
+                    )
+                } else {
+                    model::prepare_panel(session, revision, actor, &request)
+                }
+            }
         }
         .map_err(|e| e.to_string())
     }
@@ -255,6 +267,9 @@ pub(super) struct CabinetPanel {
     link: DiagramLink,
     // Panel viewport draft (CAD-374).
     resize: super::primitive::gizmo::ResizeGizmo,
+    pose: super::primitive::pose::PoseGizmo,
+    draft_basis: Option<[[f64; 3]; 2]>,
+    placement_feature: EntityId,
     corner_inputs: super::primitive::corner_inputs::CornerInputs,
     last_shape: Option<model::ResolvedPrimitive>,
     // Point-to-point placement of the panel draft (CAD-375).
@@ -320,6 +335,9 @@ impl CabinetPanel {
             guide: None,
             link: DiagramLink::default(),
             resize: super::primitive::gizmo::ResizeGizmo::locked(viewport::LOCKED),
+            pose: Default::default(),
+            draft_basis: None,
+            placement_feature: EntityId::new(),
             corner_inputs: Default::default(),
             last_shape: None,
             point_pick: None,
@@ -614,6 +632,9 @@ impl CabinetPanel {
                 };
                 Ok(CabinetCommand::Panel {
                     placement,
+                    orientation: self
+                        .draft_basis
+                        .map(|basis| (basis, self.placement_feature)),
                     editing: self.existing.is_some(),
                     feature: self.feature,
                     name: self.name.clone(),
@@ -654,7 +675,7 @@ impl CabinetPanel {
                     ui,
                     "Stock and size",
                     Some(
-                        "Drag a blue corner in the viewport to resize. Click a corner to type length and width.",
+                        "Drag a blue corner to resize or click it to enter dimensions. Use the arrows and rings to place a new panel.",
                     ),
                 );
                 controls::form_instruction(ui, "Panel stock sets the thickness.");
@@ -1342,20 +1363,32 @@ impl CabinetPanel {
         }
         ui.label(crate::localization::text("Plane"));
         controls::inspector_combo(ui, "panel-plane")
-            .selected_text(match self.plane {
-                PanelPlane::Xy => "XY · thickness up",
-                PanelPlane::Xz => "XZ · thickness toward −Y",
-                PanelPlane::Yz => "YZ · thickness toward +X",
-            })
+            .selected_text(crate::localization::text(if self.draft_basis.is_some() {
+                "Oriented in the viewport"
+            } else {
+                match self.plane {
+                    PanelPlane::Xy => "XY · thickness up",
+                    PanelPlane::Xz => "XZ · thickness toward −Y",
+                    PanelPlane::Yz => "YZ · thickness toward +X",
+                }
+            }))
             .show_ui(ui, |ui| {
                 for (plane, label) in [
                     (PanelPlane::Xy, "XY · thickness up"),
                     (PanelPlane::Xz, "XZ · thickness toward −Y"),
                     (PanelPlane::Yz, "YZ · thickness toward +X"),
                 ] {
-                    changed |= ui
-                        .selectable_value(&mut self.plane, plane, crate::localization::text(label))
-                        .changed();
+                    if ui
+                        .selectable_label(
+                            self.draft_basis.is_none() && self.plane == plane,
+                            crate::localization::text(label),
+                        )
+                        .clicked()
+                    {
+                        changed |= self.plane != plane || self.draft_basis.is_some();
+                        self.plane = plane;
+                        self.draft_basis = None;
+                    }
                 }
             });
         changed |= self.show_origin(ui, "World position of the panel's minimum corner");

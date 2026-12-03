@@ -13,7 +13,7 @@ use multicad_core::{
 
 pub(super) mod corner_inputs;
 pub(super) mod gizmo;
-mod pose;
+pub(in crate::modeling) mod pose;
 
 #[derive(Default)]
 pub(super) struct PrimitiveViewportResult {
@@ -389,17 +389,9 @@ impl PrimitivePanel {
 
     fn pose_draft(&mut self, before: &PrimitiveFrame, frame: &PrimitiveFrame) -> bool {
         let basis = [frame.u, frame.v];
-        let mut changed = self.basis != basis;
+        let changed = self.basis != basis;
         self.basis = basis;
-        for (index, field) in self.origin.iter_mut().enumerate() {
-            if before.origin[index] != frame.origin[index]
-                && let Ok(replacement) = DimensionField::from_dimension(&frame.origin[index], "mm")
-            {
-                *field = replacement;
-                changed = true;
-            }
-        }
-        changed
+        changed | pose::apply_origin(&mut self.origin, before, frame)
     }
 
     fn resize_draft(&mut self, before: &ResolvedPrimitive, after: &ResolvedPrimitive) -> bool {

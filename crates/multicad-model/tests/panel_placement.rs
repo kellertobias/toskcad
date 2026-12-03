@@ -5,8 +5,9 @@
 //! later edits change in place. Values reflect Move / rotate made elsewhere,
 //! survive Undo/Redo and save/reopen, and joints follow.
 use multicad_core::{
-    commands::{Actor, Channel, Prepared, Session},
-    document::{Document, Entity, EntityData, EntityId},
+    commands::{Actor, Channel, Prepared, Request, Session},
+    constraint_sketch::Dimension,
+    document::{Document, Entity, EntityData, EntityId, Mutation},
     materials::*,
     model::{
         self, BodyInput, BodyOutput, GrainAxis, NumericTransform, PanelDefinition, PanelEdges,
@@ -17,7 +18,7 @@ use multicad_core::{
     parameters,
     project_file::{self, ProjectFile},
 };
-use multicad_model::{Compiler, Model};
+use multicad_model::{Compiler, GeometryBackend, Model};
 
 fn actor() -> Actor {
     Actor::local(Channel::Ui)
@@ -157,6 +158,112 @@ fn a_new_panel_reads_its_feature_placement() {
         bounds(f.s.document(), f.part),
         [[0; 3], mm([600., 400., 18.])]
     );
+}
+
+#[test]
+fn a_new_oriented_panel_keeps_its_authored_pivot_and_undoes_in_one_step() {
+    let mut f = fixture();
+    let offset = Entity::new(
+        "offset",
+        EntityData::Parameter {
+            expression: "200".into(),
+            unit: "mm".into(),
+            exposed: true,
+            inputs: vec![],
+        },
+    );
+    let offset_id = offset.id;
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Add panel offset".into(),
+        edits: vec![Mutation::Insert(offset)],
+    })
+    .unwrap();
+    let before = f.s.document().clone();
+    let revision = f.s.revision();
+    let origin = [
+        length(30.),
+        Dimension::Expression {
+            expression: parameters::BoundExpression::bind(&before, "=$offset", "mm", None).unwrap(),
+        },
+        length(50.),
+    ];
+    let request = PanelRequest::new(
+        "Oriented panel",
+        PanelDefinition {
+            output: BodyOutput {
+                body: EntityId::new(),
+            },
+            source: PanelSource::Rectangle {
+                stock: f.stock,
+                plane: PanelPlane::Xy,
+                origin: origin.clone(),
+                length: length(100.),
+                width: length(80.),
+            },
+            grain: GrainAxis::U,
+            edges: PanelEdges::default(),
+            oversize: None,
+        },
+    );
+    let transform = EntityId::new();
+    let (u, v) = PanelPlane::Xy.axes();
+    let flat =
+        model::prepare_panel_with_orientation(&f.s, revision, actor(), &request, [u, v], transform)
+            .unwrap();
+    assert_eq!(flat.outputs[0].feature, request.feature);
+    assert!(flat.prepared.document().get(transform).is_none());
+
+    let basis = [u, [0., 0.6, 0.8]];
+    let preview =
+        model::prepare_panel_with_orientation(&f.s, revision, actor(), &request, basis, transform)
+            .unwrap();
+    assert_eq!(preview.outputs.len(), 1);
+    assert_eq!(preview.outputs[0].body, request.body);
+    assert_eq!(preview.outputs[0].feature, transform);
+    assert_eq!(f.s.document(), &before);
+
+    let inspect = |document: &Document, y: f64| {
+        let native = Compiler::default()
+            .compile_with_backend(document, revision, GeometryBackend::Rust, None)
+            .unwrap();
+        assert_eq!(native.snapshot().bodies[&request.body], transform);
+        let solid = native.solid(transform).unwrap();
+        let bounds = solid.bounds().unwrap();
+        assert_eq!(mm(bounds.min), mm([30., y - 18. * 0.8, 50.]));
+        assert_eq!(
+            mm(bounds.max),
+            mm([130., y + 80. * 0.6, 50. + 80. * 0.8 + 18. * 0.6])
+        );
+        assert!((solid.volume_mm3().unwrap() - 100. * 80. * 18.).abs() < 1e-6);
+        let transform = model::read_transform(document, transform).unwrap();
+        assert_eq!(transform.input.producer, request.feature);
+        assert_eq!(transform.parameters.pivot, origin);
+        assert_eq!(transform.parameters.translation, [0.; 3].map(length));
+    };
+    inspect(preview.prepared.document(), 200.);
+    f.s.commit(preview.prepared).unwrap();
+    assert_eq!(f.s.revision(), revision + 1);
+    assert_eq!(
+        features(&f.s, request.body),
+        vec![request.feature, transform]
+    );
+    let applied = f.s.document().clone();
+    inspect(&applied, 200.);
+
+    let mut offset = applied.get(offset_id).unwrap().clone();
+    let EntityData::Parameter { expression, .. } = &mut offset.data else {
+        panic!("panel offset parameter")
+    };
+    *expression = "230".into();
+    let edited = applied.edited(&[Mutation::Replace(offset)]).unwrap();
+    inspect(&edited, 230.);
+
+    f.s.undo(f.s.revision(), actor()).unwrap();
+    assert_eq!(f.s.document(), &before);
+    f.s.redo(f.s.revision(), actor()).unwrap();
+    assert_eq!(f.s.document(), &applied);
 }
 
 #[test]

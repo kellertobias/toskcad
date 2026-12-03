@@ -1,4 +1,5 @@
 use super::super::gizmo::{Interaction, PlacementViewport};
+use super::DimensionField;
 use crate::egui;
 use multicad_core::{
     model::{NumericTransform, PrimitiveFrame},
@@ -6,23 +7,23 @@ use multicad_core::{
 };
 
 #[derive(Default)]
-pub(super) struct PoseGizmo {
+pub(in crate::modeling) struct PoseGizmo {
     interaction: Interaction,
     start: Option<PrimitiveFrame>,
 }
 
-pub(super) struct PoseGesture {
+pub(in crate::modeling) struct PoseGesture {
     pub input_owned: bool,
     pub released: bool,
     pub changed: Option<PrimitiveFrame>,
 }
 
 impl PoseGizmo {
-    pub(super) fn active(&self) -> bool {
+    pub(in crate::modeling) fn active(&self) -> bool {
         self.interaction.active()
     }
 
-    pub(super) fn show(
+    pub(in crate::modeling) fn show(
         &mut self,
         ui: &mut egui::Ui,
         view: &PlacementViewport<'_>,
@@ -63,6 +64,23 @@ impl PoseGizmo {
             changed: changed?,
         })
     }
+}
+
+pub(in crate::modeling) fn apply_origin(
+    origin: &mut [DimensionField; 3],
+    before: &PrimitiveFrame,
+    frame: &PrimitiveFrame,
+) -> bool {
+    let mut changed = false;
+    for (index, field) in origin.iter_mut().enumerate() {
+        if before.origin[index] != frame.origin[index]
+            && let Ok(replacement) = DimensionField::from_dimension(&frame.origin[index], "mm")
+        {
+            *field = replacement;
+            changed = true;
+        }
+    }
+    changed
 }
 
 fn changed_frame(

@@ -241,6 +241,58 @@ fn literal(transform: &NumericTransform) -> bool {
         .all(|d| matches!(d, Dimension::Literal { .. }))
 }
 
+/// Create a rectangle panel with the specified length and width directions.
+/// The panel keeps its authored origin and rotates about it in the same transaction.
+pub fn prepare_panel_with_orientation(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    request: &PanelRequest,
+    basis: [[f64; 3]; 2],
+    transform_feature: EntityId,
+) -> Result<ModelPrepared, CommandError> {
+    revision(session, expected_revision)?;
+    let PanelSource::Rectangle { plane, origin, .. } = &request.panel.source else {
+        return Err(error("Only rectangle panels support this orientation"));
+    };
+    let (u0, v0) = plane.axes();
+    let [u, v] = basis;
+    if near(u0, u) && near(v0, v) {
+        return prepare_panel(session, expected_revision, actor, request);
+    }
+    let mut parameters = numeric_transform(pose_between(([0.; 3], u0, v0), ([0.; 3], u, v))?)?;
+    parameters.pivot = origin.clone();
+    let created = prepare_panel(session, expected_revision, actor.clone(), request)?;
+    let stage = Session::new(created.prepared.document().clone())?;
+    let placed = crate::model::prepare_transform(
+        &stage,
+        stage.revision(),
+        actor.clone(),
+        &TransformRequest {
+            feature: transform_feature,
+            name: "Panel placement".into(),
+            input: BodyInput {
+                body: request.body,
+                producer: request.feature,
+            },
+            parameters,
+        },
+    )?;
+    let prepared = session.prepare(Request {
+        expected_revision,
+        actor,
+        label: "Create panel".into(),
+        edits: crate::model::extrude_boolean::delta(
+            session.document(),
+            placed.prepared.document(),
+        )?,
+    })?;
+    Ok(ModelPrepared {
+        prepared,
+        outputs: placed.outputs,
+    })
+}
+
 /// Edit a rectangle panel and place it, in one transaction: `panel` is the
 /// edited panel definition (its own plane and origin are replaced only when
 /// the placement stays in the panel feature) and `placement` the target.

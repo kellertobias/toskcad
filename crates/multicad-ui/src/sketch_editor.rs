@@ -1999,7 +1999,9 @@ impl SketchEditor {
         self.finish()?;
         self.model.begin_panel(session, resources, channel)?;
         self.frame_draft_envelope(session);
-        self.message = "Panel · drag the corners or type Length and Width in the viewport; thickness comes from the stock".into();
+        self.message =
+            "Panel · enter dimensions or drag the corners. Use the arrows and rings to place it."
+                .into();
         Ok(())
     }
     pub fn begin_sheet(

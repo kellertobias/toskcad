@@ -283,6 +283,261 @@ fn apply_rectangular_panel_draft(h: &mut Harness) -> (EntityId, model::PanelDefi
     (feature, model::read_panel(document, feature).unwrap())
 }
 
+fn panel_gizmo_camera(h: &mut Harness, target: [f32; 3]) {
+    h.app.current_mut().sketch.camera = crate::camera::Camera {
+        target,
+        scale: 0.55,
+        ..Default::default()
+    };
+    h.frame(vec![]);
+}
+
+fn drag_panel_gizmo(h: &mut Harness, rotation: bool) {
+    use egui::{Color32, Event, PointerButton, epaint::ColorMode};
+
+    h.frame(vec![Event::PointerGone]);
+    let sketch = &h.app.current().sketch;
+    let viewport = sketch.viewport_rect.unwrap();
+    let camera = sketch.camera;
+    let out = h.render(vec![]);
+    let (from, to) = if rotation {
+        let ring = out
+            .shapes
+            .iter()
+            .find_map(|clip| match &clip.shape {
+                egui::Shape::Path(path)
+                    if path.points.len() > 40
+                        && !path.closed
+                        && matches!(path.stroke.color, ColorMode::Solid(color)
+                            if color == Color32::from_rgb(52, 112, 211)) =>
+                {
+                    Some(&path.points)
+                }
+                _ => None,
+            })
+            .expect("painted blue Z rotation ring");
+        let steps = ring.len() - 1;
+        (ring[steps / 8], ring[3 * steps / 8])
+    } else {
+        let shaft = out
+            .shapes
+            .iter()
+            .find_map(|clip| match &clip.shape {
+                egui::Shape::LineSegment { points, stroke }
+                    if points[0].distance(points[1]) > 25.
+                        && stroke.color == Color32::from_rgb(194, 55, 61) =>
+                {
+                    Some(*points)
+                }
+                _ => None,
+            })
+            .expect("painted red X translation shaft");
+        let from = shaft[0].lerp(shaft[1], 0.90);
+        let project = |world| {
+            let [x, y, _] = camera.project(world, viewport);
+            egui::pos2(x, y)
+        };
+        (from, from + (project([100., 0., 0.]) - project([0.; 3])))
+    };
+    out.drop_without_applying_deltas();
+    assert!(viewport.contains(from) && viewport.contains(to));
+
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.frame(vec![Event::PointerMoved(from)]);
+    h.frame(vec![button(from, true)]);
+    for step in 1..=4 {
+        h.frame(vec![Event::PointerMoved(from.lerp(to, step as f32 / 4.))]);
+    }
+    h.frame(vec![button(to, false)]);
+}
+
+fn checked_panel_gizmo_scene(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scene> {
+    h.until("the native viewport placement preview", |app| {
+        let p = app.current();
+        p.sketch.model_can_apply(&p.session, &p.resources)
+    });
+    let p = h.app.current();
+    p.sketch
+        .model_for_tests()
+        .display_scene(&p.session, &p.resources)
+        .unwrap()
+}
+
+fn applied_panel_gizmo_scene(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scene> {
+    h.until("the applied native viewport placement", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    h.app.current().scene.visible().unwrap().clone()
+}
+
+fn assert_panel_gizmo_bounds(
+    scene: &crate::viewport::Scene,
+    part: EntityId,
+    expected: [[f64; 3]; 2],
+) {
+    let actual = scene.native_instance_bounds(part).unwrap();
+    assert!(
+        actual
+            .into_iter()
+            .flatten()
+            .zip(expected.into_iter().flatten())
+            .all(|(a, b)| (a - b).abs() < 1e-4),
+        "Expected native panel bounds {expected:?}, received {actual:?}"
+    );
+}
+
+#[test]
+fn panel_viewport_gizmo_sizes_moves_and_rotates_a_new_stock_panel_before_apply() {
+    let (session, stock) = panel_stock_session();
+    let mut h = open_rectangular_panel_draft(session.document());
+    panel_gizmo_camera(&mut h, [230., 200., 9.]);
+    h.type_into_field("Length (u)", "600");
+    h.type_into_field("Width (v)", "300");
+    h.click_label("Done");
+
+    let sized = checked_panel_gizmo_scene(&mut h);
+    let [panel] = sized.instances() else {
+        panic!("Expected one staged panel");
+    };
+    let part = panel.id;
+    assert_panel_gizmo_bounds(&sized, part, [[0., 0., 0.], [600., 300., 18.]]);
+
+    drag_panel_gizmo(&mut h, false);
+    let translated = checked_panel_gizmo_scene(&mut h);
+    assert_panel_gizmo_bounds(&translated, part, [[100., 0., 0.], [700., 300., 18.]]);
+    drag_panel_gizmo(&mut h, true);
+    let rotated = checked_panel_gizmo_scene(&mut h);
+    let finished = [[-200., 0., 0.], [100., 600., 18.]];
+    assert_panel_gizmo_bounds(&rotated, part, finished);
+    assert_eq!(h.app.current().session.document(), session.document());
+
+    let (feature, panel) = apply_rectangular_panel_draft(&mut h);
+    assert_eq!(panel.output.body, part);
+    assert!(matches!(
+        panel.source,
+        model::PanelSource::Rectangle { stock: chosen, length, width, .. }
+            if chosen == stock && length == model::length(600.) && width == model::length(300.)
+    ));
+    let where_now = placement(&h, part);
+    assert_eq!(where_now.facing, Some(PanelFacing::PosZ));
+    assert!((where_now.rotation_deg - 90.).abs() < 1e-4);
+    assert!((where_now.origin_mm[0] - 100.).abs() < 1e-4);
+    assert_eq!(
+        model::panel_feature(h.app.current().session.document(), part),
+        Some(feature)
+    );
+    let applied = applied_panel_gizmo_scene(&mut h);
+    assert_panel_gizmo_bounds(&applied, part, finished);
+    assert_eq!(
+        applied.native_instance_bounds(part),
+        rotated.native_instance_bounds(part)
+    );
+}
+
+#[test]
+fn panel_viewport_gizmo_moves_a_reopened_panel_with_its_later_bore() {
+    use multicad_core::project_file::{self, FileLimits, ProjectFile};
+
+    let (document, source, part) = panel_document();
+    let mut session = Session::new(document).unwrap();
+    let bore = model::prepare_machining(
+        &session,
+        session.revision(),
+        ui(),
+        "Blind bore",
+        &model::MachiningDefinition {
+            generated_by: None,
+            kind: model::MachiningKind::Drill {
+                holes: vec![[260., 110.].map(model::length)],
+                diameter: model::length(12.),
+                depth: Some(model::length(8.)),
+            },
+            face: model::MachiningFace::Top,
+            targets: vec![part],
+            suppressed: false,
+        },
+    )
+    .unwrap();
+    let cut = bore.model.outputs[0].feature;
+    session.commit(bore.model.prepared).unwrap();
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(session.document().clone()).unwrap(),
+        &mut bytes,
+        FileLimits::default(),
+    )
+    .unwrap();
+    let before = project_file::read(
+        &mut bytes.as_slice(),
+        FileLimits::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(&before, session.document());
+
+    let face_height = |scene: &crate::viewport::Scene, x, y| {
+        let hit = scene
+            .pick_face(crate::viewport::Ray::new([x, y, 50.], [0., 0., -1.]).unwrap())
+            .expect("a native face under the world-space bore probe");
+        assert_eq!(hit.instance, part);
+        hit.point_mm[2]
+    };
+    let mut h = Harness::new(before.clone());
+    let original = applied_panel_gizmo_scene(&mut h);
+    assert!((face_height(&original, 260., 110.) - 10.).abs() < 1e-5);
+    assert!((face_height(&original, 490., 160.) - 18.).abs() < 1e-5);
+    h.click_label("Common");
+    h.click_label("Panel 1");
+    h.click_label("Move / Copy");
+    panel_gizmo_camera(&mut h, [380., 200., 9.]);
+    drag_panel_gizmo(&mut h, false);
+    let translated = checked_panel_gizmo_scene(&mut h);
+    assert_panel_gizmo_bounds(&translated, part, [[100., 0., 0.], [700., 400., 18.]]);
+    assert!((face_height(&translated, 360., 110.) - 10.).abs() < 1e-5);
+    drag_panel_gizmo(&mut h, true);
+    let rotated = checked_panel_gizmo_scene(&mut h);
+    let finished = [[200., -100., 0.], [600., 500., 18.]];
+    assert_panel_gizmo_bounds(&rotated, part, finished);
+    let verify_bore = |scene| {
+        assert!((face_height(scene, 490., 160.) - 10.).abs() < 1e-5);
+        assert!((face_height(scene, 260., 110.) - 18.).abs() < 1e-5);
+    };
+    verify_bore(&rotated);
+    assert_eq!(h.app.current().session.document(), &before);
+
+    let revision = h.revision();
+    h.click_label("Apply");
+    applied(&mut h, "the Move of the bored panel", revision + 1);
+    let scene = applied_panel_gizmo_scene(&mut h);
+    assert_panel_gizmo_bounds(&scene, part, finished);
+    assert_eq!(
+        scene.native_instance_bounds(part),
+        rotated.native_instance_bounds(part)
+    );
+    verify_bore(&scene);
+    let document = h.app.current().session.document();
+    assert_eq!(document.get(source), before.get(source));
+    assert_eq!(document.get(cut), before.get(cut));
+    let producer = scene.source_producer(part).unwrap();
+    let moved = model::read_transform(document, producer).unwrap();
+    assert_eq!(
+        moved.input,
+        model::BodyInput {
+            body: part,
+            producer: cut
+        }
+    );
+}
+
 #[test]
 fn rectangular_panel_applies_from_four_basic_fields_with_optional_settings_closed() {
     let (session, stock_id) = panel_stock_session();
