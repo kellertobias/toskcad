@@ -329,7 +329,7 @@ impl SheetPanel {
             kept_base: None,
             kept_forming: (vec![], vec![]),
             kept_fasteners: vec![],
-            rows: Some(std::array::from_fn(|_| FlangeRow::new())),
+            rows: None,
             flange_order: [0, 1, 2, 3],
             selected: None,
             hover: None,
@@ -346,6 +346,11 @@ impl SheetPanel {
             link: DiagramLink::default(),
         }
     }
+    pub(super) fn set_profile(&mut self, profile: model::ProfileSource) {
+        self.kept_base = Some(SheetBase::Profile { profile });
+        self.edited();
+    }
+
     /// Open an applied sheet part for editing in place.
     pub fn existing(document: &Document, feature: EntityId) -> Result<Self, String> {
         let sheet = model::read_sheet(document, feature).map_err(|e| e.to_string())?;
@@ -379,7 +384,6 @@ impl SheetPanel {
         form.reverse = sheet.reverse;
         form.kept_forming = (sheet.flanges.clone(), sheet.cutouts.clone());
         form.kept_fasteners = sheet.fasteners.clone();
-        form.rows = None;
         if form.kept_base.is_none() {
             let mut rows: [FlangeRow; 4] = std::array::from_fn(|_| FlangeRow::new());
             let mut shown = true;
@@ -455,6 +459,7 @@ impl SheetPanel {
         form.feature = feature;
         form.body = sheet.output.body;
         form.flange_edit = Some(FlangeEdit { target, sheet });
+        form.rows = Some(std::array::from_fn(|_| FlangeRow::new()));
         Ok((feature, form))
     }
 
@@ -596,13 +601,10 @@ impl SheetPanel {
                 "Choose an open base edge in the viewport or in the diagram below.",
             );
         } else {
-            controls::form_intro(
-                ui,
-                "Stock and size",
-                Some(
-                    "The base face stays fixed. Set an inside radius or K-factor override only if this part needs different bend values.",
-                ),
-            );
+            controls::form_intro(ui, "Stock and size", None);
+            if self.existing.is_none() {
+                controls::form_instruction(ui, "Apply the flat base before adding flanges.");
+            }
             controls::form_instruction(
                 ui,
                 "Sheet stock sets thickness, inside radius and K-factor.",
@@ -651,14 +653,14 @@ impl SheetPanel {
                 .labelled_by(label.id)
                 .changed();
         }
-        controls::form_section(
-            ui,
-            "Flanges",
-            Some(
-                "Click a base edge in the diagram or viewport. The viewport shows the bend, leg and direction.",
-            ),
-        );
         if self.rows.is_some() {
+            controls::form_section(
+                ui,
+                "Flanges",
+                Some(
+                    "Click a base edge in the diagram or viewport. The viewport shows the bend, leg and direction.",
+                ),
+            );
             let review = self.review(document);
             if let Some(edge) = self.diagram(ui, review.as_ref()) {
                 changed |= self.pick_edge(edge);
@@ -726,7 +728,7 @@ impl SheetPanel {
                     );
                 }
             }
-        } else {
+        } else if !self.kept_forming.0.is_empty() {
             ui.small(crate::localization::localized_format!(
                 "{} flange(s) are kept as they are; edit them through MCP set_sheet_forming.",
                 "Unveränderte Laschen: {}. Bearbeitung über MCP set_sheet_forming.",
@@ -969,10 +971,22 @@ mod tests {
             .map(|e| e.message)
     }
 
+    fn existing_flat_sheet(s: &mut Session, name: &str) -> SheetPanel {
+        let draft = SheetPanel::new(s.document(), name.into());
+        let prepared = draft
+            .request(s.document(), true)
+            .unwrap()
+            .prepare(s, Actor::local(Channel::Ui))
+            .unwrap();
+        let feature = prepared.outputs[0].feature;
+        s.commit(prepared.prepared).unwrap();
+        SheetPanel::existing(s.document(), feature).unwrap()
+    }
+
     #[test]
     fn viewer_edge_clicks_and_inspector_rows_build_the_same_checked_sheet() {
-        let s = session();
-        let mut form = SheetPanel::new(s.document(), "Front panel".into());
+        let mut s = session();
+        let mut form = existing_flat_sheet(&mut s, "Front panel");
         assert!(form.edge_picking());
         // Hovering identifies edge 1 (v = 0) without changing anything.
         let edge1 = screen([100., 0., 0.]);
@@ -1008,7 +1022,7 @@ mod tests {
         assert!(texts.iter().any(|t| t == "90° down · R 2 mm"), "{texts:?}");
 
         // The same intent typed into the Inspector rows.
-        let mut typed = SheetPanel::new(s.document(), "Front panel".into());
+        let mut typed = SheetPanel::existing(s.document(), form.feature).unwrap();
         let row = &mut typed.rows.as_mut().unwrap()[0];
         row.on = true;
         row.down = true;
@@ -1031,8 +1045,8 @@ mod tests {
 
     #[test]
     fn neighboring_flanges_and_invalid_bends_are_diagnosed_on_their_edges() {
-        let s = session();
-        let mut form = SheetPanel::new(s.document(), "Tray".into());
+        let mut s = session();
+        let mut form = existing_flat_sheet(&mut s, "Tray");
         assert!(frame(&mut form, &s, screen([100., 0., 0.]), true).0);
         assert!(frame(&mut form, &s, screen([200., 50., 0.]), true).0);
         assert_eq!(form.selected, Some(1));

@@ -10,7 +10,11 @@ use crate::{
         dimension::DimensionField,
     },
 };
-use multicad_core::{document::Document, model::PanelPlane, parameters};
+use multicad_core::{
+    document::Document,
+    model::{PanelPlane, SheetBase},
+    parameters,
+};
 
 impl SheetPanel {
     /// Linked fields shown in the base section, in display order.
@@ -70,17 +74,26 @@ impl SheetPanel {
         let mut changed = false;
         let mut link = std::mem::take(&mut self.link);
         link.invalid = diagram::first_invalid(document, self.linked_fields());
-        if self.kept_base.is_some() {
+        if let Some(SheetBase::Profile { profile }) = &self.kept_base {
+            if let Some(sketch) = document.get(profile.sketch) {
+                ui.label(crate::localization::localized_format!(
+                    "Linked sketch: {}",
+                    "Verknüpfte Skizze: {}",
+                    sketch.name
+                ));
+            }
             ui.small(crate::localization::text(
-                "The base comes from a sketch region or a converted solid and is kept.",
+                "Edit the linked sketch to change the outline.",
             ));
+        } else if self.kept_base.is_some() {
+            ui.small(crate::localization::text("Base converted from a solid."));
         } else {
             changed |= link.field(
                 ui,
                 visual::LENGTH,
                 &mut self.length,
                 "sheet-length",
-                "Length (u)",
+                "Length",
                 "Base size along the plane's first axis",
             );
             changed |= link.field(
@@ -88,7 +101,7 @@ impl SheetPanel {
                 visual::WIDTH,
                 &mut self.width,
                 "sheet-width",
-                "Width (v)",
+                "Width",
                 "Base size along the plane's second axis",
             );
         }

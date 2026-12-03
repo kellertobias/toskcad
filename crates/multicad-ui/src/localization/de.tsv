@@ -297,6 +297,7 @@ Apply page	Blatt übernehmen
 Apply places the mesh reference	Übernehmen platziert die Netzreferenz
 Apply saved pose	Gespeicherte Stellung anwenden
 Apply text	Text übernehmen
+Apply the flat base before adding flanges.	Zuerst das flache Basisblech übernehmen, dann Blechlaschen hinzufügen.
 Apply them as one undoable step, discard them, or stay in Parameters.	Die Änderungen als einen rückgängig machbaren Schritt übernehmen, sie verwerfen oder in der Parametertabelle bleiben.
 Apply this change as one undoable transaction attributed to the client	Diese Änderung als einen rückgängig machbaren Vorgang übernehmen und dem Client zuordnen
 Apply will	Änderungen beim Übernehmen
@@ -365,8 +366,10 @@ Backspace	Rücktaste
 Banded edges	Bekantete Kanten
 Bands use true proportions. Select thin layers or coatings by their labeled row.	Die Schichten sind maßstäblich dargestellt. Dünne Schichten oder Beschichtungen über ihre beschriftete Zeile auswählen.
 Base above level	Fußpunkthöhe über Geschossniveau
+Base converted from a solid.	Das Basisblech wurde aus einem Volumenkörper erstellt.
 Base elevation	Wandfußhöhe
 Base sheet	Basisblech
+Base sheet · choose sheet stock for the selected sketch profile	Basisblech · Blechhalbzeug für das gewählte Skizzenprofil auswählen
 Base sheet · choose sheet stock and size in the Inspector	Basisblech · Blechhalbzeug und Größe im Inspektor wählen
 Base side	Basisseite
 Bathtub	Badewanne
@@ -897,6 +900,7 @@ Create a Level in Model / Architecture, then select it as the equipment Floor da
 Create a drawing first	Zuerst eine Zeichnung erstellen
 Create a drawing to add its first sheet.	Erstellen Sie eine Zeichnung für das erste Blatt.
 Create a finished Part or placed occurrence in Model first.	Erstellen Sie zuerst ein fertiges Bauteil oder eine platzierte Instanz im Modell.
+Create a flat sheet from dimensions or a selected closed sketch area. Requires native modeling, sheet stock from Project → Materials and no pending edits.	Ein flaches Blech mit Abmessungen oder aus einer gewählten geschlossenen Skizzenfläche erstellen. Erfordert native Modellierung, Blechhalbzeug unter Projekt → Materialien und keine ausstehenden Änderungen.
 Create a floor when the boundary walls close a room on this level. Clear this setting on a boundary wall to leave the room unfloored.	Wenn geschlossene Begrenzungswände auf diesem Geschoss einen Raum bilden, eine Bodenplatte erstellen. Für einen Raum ohne Boden diese Einstellung an einer Begrenzungswand deaktivieren.
 Create a material before defining a fence	Vor dem Festlegen eines Zauns ein Material erstellen.
 Create a new editable project	Ein neues bearbeitbares Projekt erstellen
@@ -1168,6 +1172,7 @@ Edit sketch	Skizze bearbeiten
 Edit symbol parameters	Symbolparameter bearbeiten
 Edit the boundary walls to change this automatic slab	Die umschließenden Wände bearbeiten, um diese automatisch erzeugte Decke zu ändern.
 Edit the complete hardware stack and every receiving cut together	Alle Befestigungsteile und Aufnahmebohrungen gemeinsam bearbeiten
+Edit the linked sketch to change the outline.	Die verknüpfte Skizze bearbeiten, um die Kontur zu ändern.
 Edit the operation and tool retention. Saved target and tool producer versions remain fixed; replacing tools is not available in this form.	Operation und Beibehaltung der Werkzeugkörper bearbeiten. Die gespeicherten Erzeugerversionen von Ziel- und Werkzeugkörper bleiben fest. Werkzeugkörper lassen sich hier nicht ersetzen.
 Edit the profile that drives this through-sheet cut.	Das Profil bearbeiten, das diesen durchgehenden Blechschnitt bestimmt.
 Edit this annotation	Diese Anmerkung bearbeiten
@@ -3181,6 +3186,7 @@ Select exactly one sketch point or spline pole	Genau einen Skizzenpunkt oder Spl
 Select it to edit, move to another wall or remove it in the Inspector.	Wählen Sie das Element aus, um es im Inspektor zu bearbeiten, an eine andere Wand zu verschieben oder zu entfernen.
 Select on the fresh canonical model; candidate and stale geometry cannot become end intent	Am aktuellen kanonischen Modell auswählen. Vorschaugeometrie und veraltete Geometrie eignen sich nicht als Endreferenz.
 Select one Part definition	Eine Bauteildefinition auswählen.
+Select one closed area of the sketch for the sheet base	Für das Basisblech eine geschlossene Fläche der Skizze auswählen.
 Select one current Part or Instance to align and finish pending edits	Ein aktuelles Bauteil oder eine Instanz zum Ausrichten auswählen und ausstehende Änderungen abschließen.
 Select one current Part or Instance to align; the target is chosen separately	Ein aktuelles Bauteil oder eine Instanz zum Ausrichten auswählen. Das Ziel separat auswählen.
 Select one current native Part definition and finish pending edits before treating its edges	Vor der Kantenbearbeitung eine aktuelle native Bauteildefinition auswählen und ausstehende Änderungen abschließen.
@@ -3191,6 +3197,7 @@ Select one or more closed profile areas	Mindestens eine geschlossene Profilfläc
 Select one or more explicit edges in the viewer before Preview	Vor der Vorschau in der Ansicht mindestens eine Kante ausdrücklich auswählen.
 Select one or more planar model faces	Mindestens eine ebene Modellfläche auswählen.
 Select one sheet-metal part in the model tree or viewport	Ein Blechteil im Modellbaum oder in der Ansicht auswählen.
+Select one sketch for the sheet base	Eine Skizze für das Basisblech auswählen.
 Select sheet drafting	Ein Zeichnungselement auf dem Blatt auswählen.
 Select sketch points or curves before previewing this operation	Vor der Vorschau dieser Operation Skizzenpunkte oder Kurven auswählen.
 Select source geometry in the viewport.	Wähle die Quellgeometrie im Ansichtsfenster.
@@ -3559,8 +3566,6 @@ The authored sketch coordinate frame is missing	Das definierte Skizzenkoordinate
 The axis uses the selected sketch's local U/V plane. Native Preview checks exact profiles and volumetric results before Apply.	Die Achse verwendet die lokale U/V-Ebene der ausgewählten Skizze. Vor der Übernahme prüft die native Vorschau die exakten Profile und Volumenkörper.
 The bar length each saw cut takes when cut lists nest members into bars.	Breite je Sägeschnitt, wenn die Zuschnittliste Profile auf Stangen verteilt.
 The bar length you buy, for the cut list. Each member's length comes from its drawn path or placement.	Einkaufslänge einer Stange für die Zuschnittliste. Die Länge jedes Profils ergibt sich aus dem gezeichneten Pfad oder seiner Platzierung.
-The base comes from a sketch region or a converted solid and is kept.	Die Basis stammt aus einem Skizzenbereich oder einem konvertierten Volumenkörper und bleibt erhalten.
-The base face stays fixed. Set an inside radius or K-factor override only if this part needs different bend values.	Die Grundfläche bleibt fest. Passe den Innenradius oder den K-Faktor an, wenn dieses Teil andere Biegewerte benötigt.
 The candidate omits owned editable symbol content	Im Entwurf fehlen bearbeitbare Inhalte, die zum Symbol gehören.
 The canonical source model is unavailable; the placement gesture was cancelled	Das kanonische Quellmodell ist nicht verfügbar. Die Platzierung wurde abgebrochen.
 The canonical source model is unavailable; the scale gesture was cancelled	Das kanonische Quellmodell ist nicht verfügbar. Die Skalierung wurde abgebrochen.
@@ -4012,6 +4017,7 @@ Update KiCad board	KiCad-Platine aktualisieren
 Update STEP	STEP aktualisieren
 Usage: dim [value [unit]]	Verwendung: dim [value [unit]]
 Usage: param <name> <unit> <expression>	Verwendung: param <name> <unit> <expression>
+Usage: sheet (choose sheet stock, enter dimensions or start with a selected closed sketch area, then Preview and Apply. For a rectangular base, use Add flange afterward.)	Verwendung: sheet (Blechhalbzeug wählen, Abmessungen eingeben oder mit einer gewählten geschlossenen Skizzenfläche beginnen. Vorschau erstellen und übernehmen. Bei einem rechteckigen Basisblech danach „Lasche abkanten“ verwenden.)
 Usage: start [xy|xz|yz]	Verwendung: start [xy|xz|yz]
 Use Edit gear pair to change this generated assembly or relationship	„Zahnradpaar bearbeiten“ verwenden, um diese erzeugte Baugruppe oder Beziehung zu ändern.
 Use Fold/Unfold in the Inspector to return to the 3D model.	Wählen Sie im Inspektor „Abwicklung“, um zum 3D-Modell zurückzukehren.

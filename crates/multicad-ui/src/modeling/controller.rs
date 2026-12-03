@@ -1238,15 +1238,34 @@ impl ModelToolController {
         resources: &ProjectResources,
         channel: Channel,
     ) -> Result<(), String> {
+        self.begin_sheet_base(session, resources, None, channel)
+    }
+    pub(crate) fn begin_sheet_from_profile(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        profile: model::ProfileSource,
+        channel: Channel,
+    ) -> Result<(), String> {
+        self.begin_sheet_base(session, resources, Some(profile), channel)
+    }
+    fn begin_sheet_base(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        profile: Option<model::ProfileSource>,
+        channel: Channel,
+    ) -> Result<(), String> {
         let name = GeneratedNames::new(session.document()).numbered("Sheet part", "");
+        let mut panel = super::sheet::SheetPanel::new(session.document(), name);
+        if let Some(profile) = profile {
+            panel.set_profile(profile);
+        }
         self.begin_form(
             session,
             resources,
             channel,
-            ModelForm::Sheet(Box::new(super::sheet::SheetPanel::new(
-                session.document(),
-                name,
-            ))),
+            ModelForm::Sheet(Box::new(panel)),
         )
     }
     pub(crate) fn begin_sheet_fasteners(

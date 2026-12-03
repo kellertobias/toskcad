@@ -549,6 +549,155 @@ fn set_stock_thickness(s: &mut Session, id: EntityId, thickness: f64) {
 }
 
 #[test]
+fn linked_l_sheet_rebuilds_then_flanges_the_same_native_edge_in_place() {
+    let mut f = fixture();
+    let model_at = |document: &Document, revision| {
+        Compiler::default()
+            .compile_with_backend(
+                document,
+                revision,
+                multicad_model::GeometryBackend::Rust,
+                None,
+            )
+            .unwrap()
+    };
+    let (sketch, edits) = Source::create(Datum::Xy, "L-shaped blank").unwrap();
+    insert(&mut f.s, edits);
+    let mut source = Source::read(f.s.document(), sketch).unwrap().0;
+    let points = [
+        [0., 0.],
+        [160., 0.],
+        [160., 60.],
+        [100., 60.],
+        [100., 110.],
+        [0., 110.],
+    ]
+    .map(|point| source.add_point(point));
+    for (i, (&a, &b)) in points.iter().zip(points.iter().cycle().skip(1)).enumerate() {
+        source.add_line(a, b);
+        // The region walk starts at the lowest authored curve ID. Fix the
+        // order so this test always chooses the fifth, uppermost edge.
+        source.sketch.curves.last_mut().unwrap().id = EntityId::from_uuid_bits(1 + i as u128);
+    }
+    let regions = sketch_regions::extract(&source);
+    let [region] = regions.regions.as_slice() else {
+        panic!("one closed blank expected");
+    };
+    near(region.outer.signed_area_mm2, 14_600.);
+    let profile = ProfileSource {
+        sketch,
+        region: region.intent(),
+    };
+    let edits = source.replace(f.s.document(), sketch).unwrap();
+    insert(&mut f.s, edits);
+    let request = SheetRequest::new(
+        "L-shaped sheet",
+        SheetDefinition {
+            output: BodyOutput {
+                body: EntityId::new(),
+            },
+            stock: f.steel,
+            base: SheetBase::Profile { profile },
+            reverse: false,
+            inside_radius: None,
+            k_factor: None,
+            flanges: vec![],
+            cutouts: vec![],
+            fasteners: vec![],
+        },
+    );
+    let feature = request.feature;
+    let part = request.body;
+    let flat = model::prepare_sheet(&f.s, f.s.revision(), actor(), &request).unwrap();
+    let native = model_at(flat.prepared.document(), f.s.revision() + 1);
+    let record = native
+        .sheet_metal(flat.prepared.document())
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(record.bends.is_empty());
+    near(record.flat_area_mm2, 14_600.);
+    f.s.commit(flat.prepared).unwrap();
+
+    for point in &mut source.sketch.points {
+        if points[4..].contains(&point.id) {
+            point.position_mm[1] = 130.;
+        }
+    }
+    let edits = source.replace(f.s.document(), sketch).unwrap();
+    insert(&mut f.s, edits);
+    let native = model_at(f.s.document(), f.s.revision());
+    let record = native.sheet_metal(f.s.document()).unwrap().pop().unwrap();
+    assert_eq!(record.part, part);
+    near(record.flat_area_mm2, 16_600.);
+    assert_eq!(record.flat_size_mm, [160., 130.]);
+    let base = &native.snapshot().sheet_layouts[&feature].base.outer;
+    assert_eq!(base.len(), 6);
+    assert!(matches!(
+        base[4],
+        multicad_kernel::CurvedEdge2d::Line {
+            a: [100., 130.],
+            b: [0., 130.]
+        }
+    ));
+
+    let mut formed = request.sheet.clone();
+    formed.flanges.push(model::Flange {
+        edge: 4,
+        kind: model::FlangeKind::Bend { angle: angle(90.) },
+        direction: model::BendDirection::Up,
+        length: length(18.),
+        inside_radius: None,
+        start_inset: Some(length(5.)),
+        end_inset: Some(length(7.)),
+        relief: None,
+    });
+    let edit = model::prepare_sheet_edit(&f.s, f.s.revision(), actor(), feature, &formed).unwrap();
+    assert_eq!(edit.outputs[0].feature, feature);
+    assert_eq!(edit.outputs[0].body, part);
+    let check_formed = |document: &Document, revision| {
+        assert_eq!(model::read_sheet(document, feature).unwrap(), formed);
+        let native = model_at(document, revision);
+        assert_eq!(native.snapshot().bodies[&part], feature);
+        let solid = native.solid(feature).unwrap();
+        assert!(solid.uses_rust_geometry());
+        assert_eq!(solid.solid_count().unwrap(), 1);
+        assert!(solid.bounds().unwrap().max[2] > 18.);
+        let mut records = native.sheet_metal(document).unwrap();
+        let record = records.pop().unwrap();
+        assert!(records.is_empty());
+        assert!(record.issues.is_empty(), "{:?}", record.issues);
+        let [bend] = record.bends.as_slice() else {
+            panic!("one bend expected");
+        };
+        assert_eq!(bend.edge, 4);
+        near(bend.length_mm, 88.);
+        near(bend.angle_deg, 90.);
+        let allowance = (1.5 + 0.42 * 1.5) * std::f64::consts::FRAC_PI_2;
+        near(bend.allowance_mm, allowance);
+        near(bend.line[0][0], 95.);
+        near(bend.line[1][0], 7.);
+        near(bend.line[0][1], 130. + allowance / 2.);
+        near(bend.line[1][1], 130. + allowance / 2.);
+        near(record.flat_area_mm2, 16_600. + 88. * (18. + allowance));
+        record
+    };
+    let preview = check_formed(edit.prepared.document(), f.s.revision() + 1);
+    f.s.commit(edit.prepared).unwrap();
+    let file = ProjectFile::new(f.s.document().clone()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(check_formed(&reopened.document, 0), preview);
+}
+
+#[test]
 fn sketch_region_sheet_keeps_openings_in_its_flat_pattern_and_reopens() {
     let mut f = fixture();
     let (sketch, edits) = Source::create(Datum::Xz, "Cover").unwrap();

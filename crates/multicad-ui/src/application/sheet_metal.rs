@@ -2,6 +2,9 @@
 use super::*;
 use crate::sheet_pattern::BackendFactory;
 
+#[cfg(test)]
+mod tests;
+
 impl Application {
     pub fn set_sheet_pattern_backends(&mut self, factory: BackendFactory) {
         self.sheet_pattern_backends = Some(factory);

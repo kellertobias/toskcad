@@ -147,6 +147,24 @@ mod tests {
         controller
             .begin_sheet(&session, &resources, Channel::Ui)
             .unwrap();
+        assert!(!controller.sheet_edge_picking());
+        assert!(!click(&mut controller, &session, [100., 0., 0.], true));
+        controller
+            .preview(&session, &resources, Channel::Ui)
+            .unwrap();
+        settle(&mut controller, &session, &resources);
+        let flat = controller.apply(&mut session, &resources).unwrap();
+        assert_eq!(flat.len(), 1);
+        assert!(
+            model::read_sheet(session.document(), flat[0].feature)
+                .unwrap()
+                .flanges
+                .is_empty()
+        );
+
+        controller
+            .begin_sheet_flange(&session, &resources, flat[0].body, Channel::Ui)
+            .unwrap();
         assert!(controller.sheet_edge_picking());
         assert!(!click(&mut controller, &session, [100., 0., 0.], false));
         assert!(click(&mut controller, &session, [100., 0., 0.], true));
@@ -157,7 +175,7 @@ mod tests {
         assert_eq!(controller.error(), None);
         assert!(controller.can_apply(&session, &resources));
         let created = controller.apply(&mut session, &resources).unwrap();
-        assert_eq!(created.len(), 1);
+        assert_eq!(created, flat);
         let records = Compiler::default()
             .compile(session.document(), session.revision())
             .unwrap()
@@ -203,12 +221,24 @@ mod tests {
             .begin_sheet(&session, &resources, Channel::Ui)
             .unwrap();
         assert_eq!(controller.label(), "Create sheet part");
-        assert!(click(&mut controller, &session, [100., 100., 0.], true));
         controller
             .preview(&session, &resources, Channel::Ui)
             .unwrap();
         settle(&mut controller, &session, &resources);
         let sheet = controller.apply(&mut session, &resources).unwrap()[0].clone();
+
+        controller
+            .begin_sheet_flange(&session, &resources, sheet.body, Channel::Ui)
+            .unwrap();
+        assert!(click(&mut controller, &session, [100., 100., 0.], true));
+        controller
+            .preview(&session, &resources, Channel::Ui)
+            .unwrap();
+        settle(&mut controller, &session, &resources);
+        assert_eq!(
+            controller.apply(&mut session, &resources).unwrap(),
+            std::slice::from_ref(&sheet)
+        );
 
         let fastener = MountingPattern {
             preset: HardwarePreset::Screw {

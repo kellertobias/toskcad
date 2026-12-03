@@ -773,22 +773,7 @@ impl SketchEditor {
         revision: u64,
     ) -> Result<(EntityId, Vec<multicad_core::sketch_regions::RegionIntent>), String> {
         let id = self.selected.ok_or("Select a sketch profile")?;
-        if self.pending_profile_pick.is_some_and(|(stamp, _)| {
-            stamp.sketch == id
-                && stamp.evaluation.document == document.id()
-                && stamp.evaluation.revision == revision
-        }) || self.queued_profile_clicks.iter().any(|click| {
-            click.sketch == id
-                && click.evaluation.document == document.id()
-                && click.evaluation.revision == revision
-        }) {
-            return Err("Wait for the current profile selection query".into());
-        }
-        let presentation = self
-            .sketch_evaluation
-            .current(id)
-            .filter(|p| p.evaluated.is_current(document, revision))
-            .ok_or("Wait for current valid sketch profiles")?;
+        let presentation = self.current_sketch_profile_presentation(document, revision, id)?;
         if self.profiles.selected().is_empty() {
             return Err("Select one or more closed profile areas".into());
         }
@@ -801,6 +786,28 @@ impl SketchEditor {
             return Err("A selected profile boundary changed; select it again".into());
         }
         Ok((id, self.profiles.selected().to_vec()))
+    }
+    fn current_sketch_profile_presentation(
+        &self,
+        document: &Document,
+        revision: u64,
+        id: EntityId,
+    ) -> Result<&crate::sketch_evaluation::SketchPresentation, String> {
+        if self.pending_profile_pick.is_some_and(|(stamp, _)| {
+            stamp.sketch == id
+                && stamp.evaluation.document == document.id()
+                && stamp.evaluation.revision == revision
+        }) || self.queued_profile_clicks.iter().any(|click| {
+            click.sketch == id
+                && click.evaluation.document == document.id()
+                && click.evaluation.revision == revision
+        }) {
+            return Err("Wait for the current profile selection query".into());
+        }
+        self.sketch_evaluation
+            .current(id)
+            .filter(|p| p.evaluated.is_current(document, revision))
+            .ok_or_else(|| "Wait for current valid sketch profiles".into())
     }
     pub fn set_model_backend(&mut self, backend: Box<dyn crate::viewport::SceneBackend>) {
         self.model.set_backend(backend);
@@ -2058,10 +2065,55 @@ impl SketchEditor {
                     .into(),
             );
         }
+        let profile = self.sheet_profile(session.document(), session.revision())?;
         self.finish()?;
-        self.model.begin_sheet(session, resources, channel)?;
-        self.message = "Base sheet · choose sheet stock and size in the Inspector".into();
+        self.message = if let Some(profile) = profile {
+            self.model
+                .begin_sheet_from_profile(session, resources, profile, channel)?;
+            "Base sheet · choose sheet stock for the selected sketch profile"
+        } else {
+            self.model.begin_sheet(session, resources, channel)?;
+            "Base sheet · choose sheet stock and size in the Inspector"
+        }
+        .into();
         Ok(())
+    }
+    fn sheet_profile(
+        &self,
+        document: &Document,
+        revision: u64,
+    ) -> Result<Option<multicad_core::model::ProfileSource>, String> {
+        let mut sketches = self.tree_selection.iter().copied().filter(|id| {
+            matches!(
+                document.get(*id).map(|entity| &entity.data),
+                Some(EntityData::Sketch { .. })
+            )
+        });
+        let Some(sketch) = sketches.next() else {
+            return Ok(None);
+        };
+        if sketches.next().is_some() {
+            return Err("Select one sketch for the sheet base".into());
+        }
+
+        let presentation = self.current_sketch_profile_presentation(document, revision, sketch)?;
+        let selected = if self.selected == Some(sketch) {
+            self.profiles.selected()
+        } else {
+            &[]
+        };
+        let region = match (selected, presentation.regions.regions.as_slice()) {
+            ([intent], _) => {
+                if presentation.regions.resolve(intent).is_none() {
+                    return Err("A selected profile boundary changed; select it again".into());
+                }
+                intent.clone()
+            }
+            ([], [region]) => region.intent(),
+            ([], []) => return Err("The selected sketch has no closed profile areas".into()),
+            _ => return Err("Select one closed area of the sketch for the sheet base".into()),
+        };
+        Ok(Some(multicad_core::model::ProfileSource { sketch, region }))
     }
     pub(crate) fn begin_sheet_fasteners(
         &mut self,

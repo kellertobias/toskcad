@@ -606,7 +606,7 @@ impl ModelingTool {
                 "Usage: cabinet (set outside width, floor-to-top height, depth and toe clearance, then add individual shelves and choose fixed joinery or System 32 support; Preview and Apply)"
             }
             Self::Sheet => {
-                "Usage: sheet (choose sheet stock, base size and edge flanges, hems or jogs, optionally override the inside radius and K-factor in the Inspector, then Preview and Apply)"
+                "Usage: sheet (choose sheet stock, enter dimensions or start with a selected closed sketch area, then Preview and Apply. For a rectangular base, use Add flange afterward.)"
             }
             Self::Fence => {
                 "Usage: fence (choose or define a post and infill construction, draw the run in the viewport, then Preview and Apply)"
@@ -730,7 +730,7 @@ impl ModelingTool {
             }
             Self::AttachedPaneling => "Define or edit the stock layout of an existing panel.",
             Self::Sheet => {
-                "Requires native modeling, sheet stock defined in Project → Materials and no pending edits. Sketch-region bases and solid conversion are available through MCP."
+                "Create a flat sheet from dimensions or a selected closed sketch area. Requires native modeling, sheet stock from Project → Materials and no pending edits."
             }
             Self::Fence => {
                 "Requires native modeling, project materials and no pending edits. Draw a flat open or closed run; Preview checks each post and infill member."
