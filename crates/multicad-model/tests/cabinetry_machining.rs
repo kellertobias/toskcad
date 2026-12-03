@@ -250,6 +250,102 @@ fn rust_drills_per_hole_diameters_and_blind_depths_with_a_through_default() {
 }
 
 #[test]
+fn positioned_grooves_cut_the_exact_diagonal_footprint_and_open_at_a_valid_edge() {
+    let mut f = fixture();
+    let design = |part, start: [f64; 2], end: [f64; 2], width, depth| MachiningDefinition {
+        generated_by: None,
+        kind: MachiningKind::PositionedGroove {
+            start: start.map(length),
+            end: end.map(length),
+            width: length(width),
+            depth: length(depth),
+        },
+        face: MachiningFace::Top,
+        targets: vec![part],
+        suppressed: false,
+    };
+    for (start, end, width, depth, detail) in [
+        ([100., 100.], [100., 100.], 10., 8., "distinct endpoints"),
+        ([100., 100.], [190., 220.], 0., 8., "positive width"),
+        ([0., 100.], [100., 200.], 10., 8., "full groove width"),
+        ([100., 100.], [190., 220.], 10., 18., "cut through"),
+    ] {
+        let definition = design(f.side.body, start, end, width, depth);
+        let error = resolve_machining(f.s.document(), f.s.parameters(), &definition, f.side.body)
+            .unwrap_err();
+        assert!(error.to_string().contains(detail), "{error}");
+    }
+
+    let diagonal = design(f.side.body, [100., 100.], [190., 220.], 10., 8.);
+    let open = design(f.other.body, [0., 70.], [120., 70.], 8., 4.);
+    let diagonal_outline = [[104., 97.], [194., 217.], [186., 223.], [96., 103.]];
+    let open_outline = [[0., 66.], [120., 66.], [120., 74.], [0., 74.]];
+    for (definition, part, footprint, size, depth) in [
+        (&diagonal, f.side.body, diagonal_outline, [150., 10.], 8.),
+        (&open, f.other.body, open_outline, [120., 8.], 4.),
+    ] {
+        let preview =
+            resolve_machining(f.s.document(), f.s.parameters(), definition, part).unwrap();
+        assert_eq!(preview.prisms.len(), 1);
+        let recess = &preview.recesses[0];
+        assert_eq!(recess.outline, footprint);
+        near(recess.size_mm[0], size[0]);
+        near(recess.size_mm[1], size[1]);
+        near(recess.depth_mm, depth);
+    }
+    let open_tool =
+        resolve_machining(f.s.document(), f.s.parameters(), &open, f.other.body).unwrap();
+    assert!(
+        open_tool.prisms[0]
+            .polygon
+            .iter()
+            .any(|point| point[1] < 0.)
+    );
+
+    let diagonal = machine(&mut f.s, "Diagonal groove", diagonal).operation;
+    let open = machine(&mut f.s, "Open end groove", open).operation;
+    let inspect = |document: &Document| {
+        let rust = Compiler::default()
+            .compile_with_backend(document, 0, GeometryBackend::Rust, None)
+            .unwrap();
+        let report = rust.machining(document).unwrap();
+        for (operation, part, z, area, depth, footprint) in [
+            (diagonal, f.side.body, 10., 150. * 10., 8., diagonal_outline),
+            (open, f.other.body, 114., 120. * 8., 4., open_outline),
+        ] {
+            let solid = rust.solid(rust.snapshot().bodies[&part]).unwrap();
+            assert!(solid.uses_rust_geometry());
+            assert_eq!(solid.solid_count().unwrap(), 1);
+            near(solid.volume_mm3().unwrap(), PANEL - area * depth);
+            assert!(solid.faces().unwrap().iter().any(|face| {
+                face.plane
+                    .is_some_and(|(point, normal)| (point[2] - z).abs() < 1e-6 && normal[2] > 0.99)
+                    && (face.area_mm2 - area).abs() < 1e-3
+            }));
+            let groove = report
+                .iter()
+                .find(|row| row.operation == operation)
+                .unwrap();
+            assert_eq!(groove.recesses[0].outline, footprint);
+            near(groove.removed_mm3, area * depth);
+        }
+    };
+    inspect(f.s.document());
+    let file = ProjectFile::new(f.s.document().clone()).unwrap();
+    assert!(file.capabilities().contains(POSITIONED_GROOVE_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    inspect(&reopened.document);
+}
+
+#[test]
 fn stopped_groove_and_angled_elongated_hole_keep_their_native_floors_and_save() {
     let mut f = fixture();
     let groove = |end_inset, part| MachiningDefinition {

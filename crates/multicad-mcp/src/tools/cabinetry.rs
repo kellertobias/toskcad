@@ -751,6 +751,7 @@ pub struct ShelfPinRowArg {
 pub enum MachiningKindArg {
     Groove,
     StoppedGroove,
+    PositionedGroove,
     Rabbet,
     Pocket,
     Drill,
@@ -806,6 +807,12 @@ pub struct MachiningArgs {
     /// Stopped groove: setback from the end edge along the cut. Omit for an open end.
     #[serde(default)]
     pub end_inset: Option<Quantity>,
+    /// Positioned groove: first centerline point in face coordinates (mm).
+    #[serde(default)]
+    pub start_point_mm: Option<[f64; 2]>,
+    /// Positioned groove: second centerline point in face coordinates (mm).
+    #[serde(default)]
+    pub end_point_mm: Option<[f64; 2]>,
     /// Elongated hole: overall length including the rounded ends.
     #[serde(default)]
     pub length: Option<Quantity>,
@@ -999,6 +1006,18 @@ pub(super) fn set_machining(host: &dyn Host, call: &Request, args: MachiningArgs
             depth: need(&args.depth, "a depth")?,
             start_inset: opt(&args.start_inset, d, e)?,
             end_inset: opt(&args.end_inset, d, e)?,
+        },
+        MachiningKindArg::PositionedGroove => MachiningKind::PositionedGroove {
+            start: args
+                .start_point_mm
+                .ok_or_else(|| ToolError::invalid("A positioned groove needs start_point_mm"))?
+                .map(length),
+            end: args
+                .end_point_mm
+                .ok_or_else(|| ToolError::invalid("A positioned groove needs end_point_mm"))?
+                .map(length),
+            width: need(&args.width, "a width")?,
+            depth: need(&args.depth, "a depth")?,
         },
         MachiningKindArg::Rabbet => MachiningKind::Rabbet {
             edge: edge()?,

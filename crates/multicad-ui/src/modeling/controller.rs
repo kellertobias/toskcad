@@ -1028,16 +1028,16 @@ impl ModelToolController {
         }
         changed
     }
-    /// A machining form places features on panel faces in the viewport.
-    pub fn machining_picking(&self) -> bool {
-        matches!(&self.form, Some(ModelForm::Machining(panel)) if panel.picking())
+    /// A machining form can show its cuts separately from active picking.
+    pub(crate) fn machining_overlay_visible(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Machining(panel)) if panel.overlay_visible())
     }
-    pub(crate) fn drill_coordinate_tool_active(&self) -> bool {
+    pub(crate) fn machining_coordinates_active(&self) -> bool {
         self.stock_editor.is_none()
             && matches!(&self.form, Some(ModelForm::Machining(panel)) if panel.coordinate_tool_active() && panel.picking())
     }
 
-    pub(crate) fn drill_coordinate_key(&mut self, switch_face: bool) -> bool {
+    pub(crate) fn machining_coordinate_key(&mut self, switch_face: bool) -> bool {
         let changed = match &mut self.form {
             Some(ModelForm::Machining(panel)) => panel.coordinate_key(switch_face),
             _ => false,

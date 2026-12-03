@@ -4,6 +4,7 @@
 //! face and draws the axes, offsets and cuts. An applied
 //! operation reopens with its targets fixed.
 mod drill_coordinates;
+mod groove_coordinates;
 #[cfg(test)]
 mod placement_tests;
 mod viewport;
@@ -14,6 +15,7 @@ use super::{
 };
 use crate::{controls, egui, wood_navigation::Preset};
 use drill_coordinates::{CoordinateEntry, Corner, DrillRow};
+use groove_coordinates::{GrooveMode, GroovePlacement, Location as GrooveLocation};
 use multicad_core::{
     commands::{Actor, Session},
     constraint_sketch::Dimension,
@@ -22,7 +24,7 @@ use multicad_core::{
         self, DrillHole, MachiningDefinition, MachiningFace, MachiningKind, ModelPrepared,
         PanelAxis, PanelEdgeName, RowEdge, SYSTEM32_PITCH_MM, ShelfPinRow, length,
     },
-    parameters::Unit,
+    parameters::{EvaluatedParameters, Unit},
 };
 
 /// The typed intent sent to native preview and Apply.
@@ -89,6 +91,11 @@ const EDGES: [(PanelEdgeName, &str); 4] = [
     (PanelEdgeName::VEnd, "Width end"),
 ];
 
+struct SavedGroovePoints {
+    coordinates: [[f64; 2]; 2],
+    dimensions: [[Dimension; 2]; 2],
+}
+
 pub(super) struct MachiningPanel {
     stamp: FormStamp,
     existing: Option<EntityId>,
@@ -106,6 +113,8 @@ pub(super) struct MachiningPanel {
     groove_insets: [DimensionField; 2],
     groove_end_pick: Option<usize>,
     groove_face: Option<(EntityId, MachiningFace)>,
+    groove_placement: GroovePlacement,
+    saved_groove_points: Option<SavedGroovePoints>,
     /// Face and boundary are separate picks for a new rabbet.
     rabbet_face: Option<(EntityId, MachiningFace)>,
     rabbet_edge_ready: bool,
@@ -119,7 +128,7 @@ pub(super) struct MachiningPanel {
     saved_drill_rows: Vec<(DrillRow, DrillHole)>,
     initial_hole: bool,
     coordinate_entry: CoordinateEntry,
-    drill_face_locked: bool,
+    coordinate_face_locked: bool,
     diameter: DimensionField,
     pattern: Option<EntityId>,
     at: [DimensionField; 2],
@@ -171,6 +180,8 @@ impl MachiningPanel {
             groove_insets: [field(20.), field(20.)],
             groove_end_pick: None,
             groove_face: None,
+            groove_placement: Default::default(),
+            saved_groove_points: None,
             rabbet_face: None,
             rabbet_edge_ready: false,
             through: false,
@@ -184,7 +195,7 @@ impl MachiningPanel {
             saved_drill_rows: Vec::new(),
             initial_hole: true,
             coordinate_entry: Default::default(),
-            drill_face_locked: false,
+            coordinate_face_locked: false,
             diameter: field(5.),
             pattern: None,
             at: [field(100.), field(100.)],
@@ -310,6 +321,29 @@ impl MachiningPanel {
                     }
                 }
             }
+            MachiningKind::PositionedGroove {
+                start,
+                end,
+                width,
+                depth,
+            } => {
+                form.kind = Kind::Groove;
+                form.groove_placement.mode = GrooveMode::Points;
+                let parameters = multicad_core::parameters::evaluate(document)
+                    .map_err(|error| error.to_string())?;
+                let mm =
+                    |dimension: &Dimension| dimension.value_in(Unit::Millimeter, Some(&parameters));
+                let points = [
+                    [mm(&start[0])?, mm(&start[1])?],
+                    [mm(&end[0])?, mm(&end[1])?],
+                ];
+                form.groove_placement.points = Some(points);
+                form.saved_groove_points = Some(SavedGroovePoints {
+                    coordinates: points,
+                    dimensions: [start.clone(), end.clone()],
+                });
+                (form.width, form.depth) = (of(width)?, of(depth)?);
+            }
             MachiningKind::Rabbet { edge, width, depth } => {
                 form.kind = Kind::Rabbet;
                 form.edge = *edge;
@@ -429,8 +463,9 @@ impl MachiningPanel {
             self.pin_inferred_targets.clear();
         }
         self.kind = kind;
-        self.drill_face_locked = false;
+        self.coordinate_face_locked = false;
         self.coordinate_entry = Default::default();
+        self.groove_placement = Default::default();
         self.rabbet_face = None;
         self.rabbet_edge_ready = false;
         self.groove_end_pick = None;
@@ -593,9 +628,15 @@ impl MachiningPanel {
         Ok(true)
     }
 
-    fn show_drill_coordinates(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+    fn show_coordinate_entry(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: egui::Id,
+        label: &'static str,
+        hint: &'static str,
+        action: &'static str,
+    ) -> (bool, bool) {
         use crate::localization::text;
-        let id = drill_coordinates::entry_id();
         let focused = ui.memory(|memory| memory.has_focus(id));
         let (switch_face, cycle_corner, confirm) = if focused {
             ui.input_mut(|input| {
@@ -630,7 +671,7 @@ impl MachiningPanel {
             self.coordinate_key(switch_face);
         }
         let corner = ui.label(text("Reference corner"));
-        controls::inspector_combo(ui, "drill-reference-corner")
+        controls::inspector_combo(ui, "machining-reference-corner")
             .selected_text(text(self.coordinate_entry.corner.label()))
             .show_ui(ui, |ui| {
                 for corner in Corner::ALL {
@@ -646,7 +687,7 @@ impl MachiningPanel {
             .on_hover_text(text(
                 "Tab cycles corners. Option+Tab switches between the top and bottom faces.",
             ));
-        let label = ui.label(text("Drill coordinates"));
+        let label = ui.label(text(label));
         let typed = ui
             .add(
                 egui::TextEdit::multiline(&mut self.coordinate_entry.text)
@@ -654,7 +695,7 @@ impl MachiningPanel {
                     .lock_focus(true)
                     .desired_rows(1)
                     .desired_width(controls::inspector_width(ui))
-                    .hint_text("X;Y;Z10;D6, X;Y"),
+                    .hint_text(hint),
             )
             .labelled_by(label.id)
             .changed();
@@ -664,22 +705,205 @@ impl MachiningPanel {
         let add = ui
             .add_enabled(
                 !self.coordinate_entry.text.trim().is_empty(),
-                egui::Button::new(text("Add centers")),
+                egui::Button::new(text(action)),
             )
             .clicked();
-        let mut changed = switch_face || typed;
-        if add || confirm {
-            match self.add_drill_coordinates(document) {
-                Ok(added) => changed |= added,
-                Err(error) => self.coordinate_entry.error = Some(error),
-            }
-        }
+        (switch_face || typed, add || confirm)
+    }
+
+    fn show_coordinate_error(&self, ui: &mut egui::Ui) {
         if let Some(error) = &self.coordinate_entry.error {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
                 crate::localization::feedback(error),
             );
         }
+    }
+
+    fn show_drill_coordinates(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        let (mut changed, confirm) = self.show_coordinate_entry(
+            ui,
+            drill_coordinates::entry_id(),
+            "Drill coordinates",
+            "X;Y;Z10;D6, X;Y",
+            "Add centers",
+        );
+        if confirm {
+            match self.add_drill_coordinates(document) {
+                Ok(added) => changed |= added,
+                Err(error) => self.coordinate_entry.error = Some(error),
+            }
+        }
+        self.show_coordinate_error(ui);
+        changed
+    }
+
+    fn groove_face_size(
+        &self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+    ) -> Result<[f64; 2], String> {
+        let part = *self
+            .targets
+            .first()
+            .ok_or("Choose at least one target panel")?;
+        let target = model::machining_panel_box(document, parameters, part)
+            .map_err(|error| error.to_string())?;
+        Ok([target.length_mm, target.width_mm])
+    }
+
+    fn positioned_groove(&self, document: &Document) -> Result<MachiningKind, String> {
+        if !self.coordinate_entry.text.trim().is_empty() {
+            return Err("Confirm the groove coordinates with Add groove".into());
+        }
+        let width = self.width.resolve(document)?;
+        let depth = self.depth.resolve(document)?;
+        let points = match self.groove_placement.mode {
+            GrooveMode::EdgeOffset => {
+                let extent = self
+                    .groove_placement
+                    .edge_extent
+                    .ok_or("Enter the groove offset and extent")?;
+                let parameters = multicad_core::parameters::evaluate(document)
+                    .map_err(|error| error.to_string())?;
+                let width_mm = width.value_in(Unit::Millimeter, Some(&parameters))?;
+                extent.points(
+                    self.groove_placement.edge,
+                    self.groove_face_size(document, &parameters)?,
+                    width_mm,
+                )
+            }
+            GrooveMode::Points => self
+                .groove_placement
+                .points
+                .ok_or("Pick or enter both ends of the groove")?,
+            GrooveMode::FaceDimensions => {
+                unreachable!("face dimensions use the full groove definition")
+            }
+        };
+        let [start, end] = self
+            .saved_groove_points
+            .as_ref()
+            .filter(|saved| saved.coordinates == points)
+            .map_or_else(
+                || points.map(|point| point.map(length)),
+                |saved| saved.dimensions.clone(),
+            );
+        Ok(MachiningKind::PositionedGroove {
+            start,
+            end,
+            width,
+            depth,
+        })
+    }
+
+    fn confirm_groove_coordinates(&mut self, document: &Document) -> Result<bool, String> {
+        if self.coordinate_entry.text.trim().is_empty() {
+            return Ok(false);
+        }
+        if self.targets.is_empty() {
+            return Err("Choose at least one target panel".into());
+        }
+        let mode = self.groove_placement.mode;
+        let input = groove_coordinates::parse(
+            &self.coordinate_entry.text,
+            mode,
+            self.coordinate_entry.corner,
+            self.along,
+        )
+        .ok_or(match mode {
+            GrooveMode::EdgeOffset => "Enter offset O and two of S, E and L. W and Z are optional.",
+            _ => "Enter X and Y with L, or two pairs of X and Y. W and Z are optional.",
+        })?;
+        match input.location {
+            GrooveLocation::Edge(extent) => self.groove_placement.edge_extent = Some(extent),
+            GrooveLocation::Points(points) => {
+                let parameters = multicad_core::parameters::evaluate(document)
+                    .map_err(|error| error.to_string())?;
+                let size = self.groove_face_size(document, &parameters)?;
+                self.groove_placement.points =
+                    Some(points.map(|point| self.coordinate_entry.to_face(point, size)));
+            }
+        }
+        self.groove_placement.first_point = None;
+        if let Some(width) = input.width {
+            self.width = field(width);
+        }
+        if let Some(depth) = input.depth {
+            self.depth = field(depth);
+        }
+        self.coordinate_entry.text.clear();
+        self.coordinate_entry.error = None;
+        Ok(true)
+    }
+
+    fn show_groove_placement(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        use crate::localization::text;
+        let previous = self.groove_placement.mode;
+        ui.label(text("Positioning"));
+        ui.horizontal_wrapped(|ui| {
+            for (mode, label) in [
+                (GrooveMode::FaceDimensions, "Face dimensions"),
+                (GrooveMode::EdgeOffset, "Edge offset"),
+                (GrooveMode::Points, "Points"),
+            ] {
+                ui.radio_value(&mut self.groove_placement.mode, mode, text(label));
+            }
+        });
+        let mode = self.groove_placement.mode;
+        let mut changed = previous != mode;
+        if changed {
+            self.groove_placement.first_point = None;
+            self.groove_face = None;
+            self.coordinate_face_locked = false;
+            self.coordinate_entry.text.clear();
+            self.coordinate_entry.error = None;
+            self.pick_note = None;
+        }
+        if mode == GrooveMode::FaceDimensions {
+            return changed;
+        }
+        let hint = if mode == GrooveMode::EdgeOffset {
+            let label = ui.label(text("Reference edge"));
+            let previous = self.groove_placement.edge;
+            let selected = EDGES
+                .iter()
+                .find(|(edge, _)| *edge == previous)
+                .map_or("Reference edge", |(_, label)| *label);
+            controls::inspector_combo(ui, "groove-reference-edge")
+                .selected_text(text(selected))
+                .show_ui(ui, |ui| {
+                    for (edge, label) in EDGES {
+                        ui.selectable_value(&mut self.groove_placement.edge, edge, text(label));
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            if self.groove_placement.edge != previous {
+                self.groove_placement.edge_extent = None;
+                changed = true;
+            }
+            ui.small(text("O is the offset from the reference edge. Enter any two of S (start), E (end), and L (length). W sets width and Z sets depth."));
+            "O40;S80;E320;Z4;W10"
+        } else {
+            ui.small(text("Pick two ends or enter two X and Y pairs. For one point and L (length), choose the direction below. W sets width and Z sets depth."));
+            "X;Y;L150;Z4;W10"
+        };
+        let (edited, confirm) = self.show_coordinate_entry(
+            ui,
+            egui::Id::new("wood-groove-coordinate-entry"),
+            "Groove coordinates",
+            hint,
+            "Add groove",
+        );
+        changed |= edited;
+        if confirm {
+            match self.confirm_groove_coordinates(document) {
+                Ok(added) => changed |= added,
+                Err(error) => self.coordinate_entry.error = Some(error),
+            }
+        }
+        self.show_coordinate_error(ui);
         changed
     }
     pub fn request(&self, document: &Document, enabled: bool) -> Result<MachiningCommand, String> {
@@ -707,6 +931,9 @@ impl MachiningPanel {
         }
         let r = |f: &DimensionField| f.resolve(document);
         let kind = match self.kind {
+            Kind::Groove if self.groove_placement.mode != GrooveMode::FaceDimensions => {
+                self.positioned_groove(document)?
+            }
             Kind::Groove => MachiningKind::Groove {
                 along: self.along,
                 offset: r(&self.offset)?,
@@ -910,8 +1137,9 @@ impl MachiningPanel {
         if previous_side != self.side {
             self.groove_face = None;
             self.groove_end_pick = None;
-            if self.kind == Kind::Drill {
-                self.drill_face_locked = matches!(self.side, Side::Top | Side::Bottom);
+            if self.kind == Kind::Drill || self.kind == Kind::Groove {
+                self.coordinate_face_locked = matches!(self.side, Side::Top | Side::Bottom);
+                self.groove_placement.first_point = None;
             }
         }
         if self.side == Side::Edge || self.kind == Kind::Rabbet {
@@ -951,32 +1179,42 @@ impl MachiningPanel {
         ui.separator();
         match self.kind {
             Kind::Groove | Kind::StoppedGroove => {
-                if self.kind == Kind::Groove {
+                let positioned = if self.kind == Kind::Groove {
+                    changed |= self.show_groove_placement(ui, document);
+                    self.groove_placement.mode != GrooveMode::FaceDimensions
+                } else {
+                    false
+                };
+                if self.kind == Kind::Groove && !positioned {
                     ui.small(crate::localization::text(
                         "The groove is open at both ends. Depth is measured into the face.",
                     ));
                 }
-                ui.horizontal(|ui| {
-                    changed |= ui
-                        .radio_value(
-                            &mut self.along,
-                            PanelAxis::U,
-                            crate::localization::text("Along length"),
-                        )
-                        .changed();
-                    changed |= ui
-                        .radio_value(
-                            &mut self.along,
-                            PanelAxis::V,
-                            crate::localization::text("Along width"),
-                        )
-                        .changed();
-                });
-                changed |= self.offset.show(
-                    ui,
-                    crate::localization::text("Offset"),
-                    crate::localization::text("From the start edge across the groove"),
-                );
+                if !positioned || self.groove_placement.mode == GrooveMode::Points {
+                    ui.horizontal(|ui| {
+                        changed |= ui
+                            .radio_value(
+                                &mut self.along,
+                                PanelAxis::U,
+                                crate::localization::text("Along length"),
+                            )
+                            .changed();
+                        changed |= ui
+                            .radio_value(
+                                &mut self.along,
+                                PanelAxis::V,
+                                crate::localization::text("Along width"),
+                            )
+                            .changed();
+                    });
+                }
+                if !positioned {
+                    changed |= self.offset.show(
+                        ui,
+                        crate::localization::text("Offset"),
+                        crate::localization::text("From the start edge across the groove"),
+                    );
+                }
                 changed |= self.width.show(
                     ui,
                     crate::localization::text("Width"),

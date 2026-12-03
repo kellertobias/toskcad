@@ -4728,3 +4728,22 @@ Tab cycles corners. Option+Tab switches between the top and bottom faces.	Tab we
 Confirm the drill coordinates with Add centers	Bohrkoordinaten mit „Bohrungsmittelpunkte hinzufügen“ bestätigen
 Sketch reference	Skizzenreferenz
 Object center	Objektmittelpunkt
+Positioning	Positionierung
+Face dimensions	Flächenmaße
+Edge offset	Kantenabstand
+Points	Punkte
+Reference edge	Bezugskante
+Groove coordinates	Nutkoordinaten
+Add groove	Nut übernehmen
+Confirm the groove coordinates with Add groove	Nutkoordinaten mit „Nut übernehmen“ bestätigen
+Enter the groove offset and extent	Kantenabstand und Länge der Nut eingeben
+Pick or enter both ends of the groove	Beide Endpunkte der Nut wählen oder eingeben
+Enter offset O and two of S, E and L. W and Z are optional.	Kantenabstand O und zwei der Werte S, E und L eingeben. W und Z sind optional.
+Enter X and Y with L, or two pairs of X and Y. W and Z are optional.	X und Y mit L oder zwei X/Y-Paare eingeben. W und Z sind optional.
+O is the offset from the reference edge. Enter any two of S (start), E (end), and L (length). W sets width and Z sets depth.	O ist der Abstand zur Bezugskante. Zwei der Werte S (Start), E (Ende) und L (Länge) eingeben. W gibt die Breite an, Z die Tiefe.
+Pick two ends or enter two X and Y pairs. For one point and L (length), choose the direction below. W sets width and Z sets depth.	Zwei Endpunkte wählen oder zwei X/Y-Paare eingeben. Bei einem Punkt und L (Länge) unten die Richtung wählen. W gibt die Breite an, Z die Tiefe.
+Choose the top or bottom face of the panel	Ober- oder Unterseite der Platte wählen
+Choose the panel that owns this groove	Die Platte dieser Nut wählen
+Pick the groove end on the same panel face	Das Nutende auf derselben Plattenfläche wählen
+Choose a straight panel boundary edge	Eine gerade Außenkante der Platte wählen
+Choose a groove end different from the start	Einen vom Startpunkt verschiedenen Endpunkt wählen

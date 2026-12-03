@@ -869,8 +869,8 @@ impl SketchEditor {
             || self.symbols.active()
     }
 
-    pub(crate) fn drill_viewport_owns_tab(&self, ctx: &egui::Context) -> bool {
-        if self.measurement.active() || !self.model.drill_coordinate_tool_active() {
+    pub(crate) fn machining_viewport_owns_tab(&self, ctx: &egui::Context) -> bool {
+        if self.measurement.active() || !self.model.machining_coordinates_active() {
             return false;
         }
         let pointer_over_viewport = ctx.input(|input| {
@@ -883,12 +883,14 @@ impl SketchEditor {
         });
         pointer_over_viewport
             || ctx
-                .data(|data| data.get_temp::<egui::Id>(egui::Id::new("wood-drill-viewport-id")))
+                .data(|data| {
+                    data.get_temp::<egui::Id>(egui::Id::new("machining-coordinate-viewport-id"))
+                })
                 .is_some_and(|viewport| ctx.memory(|memory| memory.has_focus(viewport)))
     }
 
-    pub(crate) fn drill_coordinate_key(&mut self, switch_face: bool) -> bool {
-        self.model.drill_coordinate_key(switch_face)
+    pub(crate) fn machining_coordinate_key(&mut self, switch_face: bool) -> bool {
+        self.model.machining_coordinate_key(switch_face)
     }
     pub(crate) fn primitive_form_active(&self) -> bool {
         self.model.primitive_form_active()
@@ -5240,14 +5242,14 @@ impl SketchEditor {
         Source::read_for_evaluation(doc, id, revision, self.evaluated.as_ref())
     }
 
-    fn drill_sketch_snap(
+    fn machining_sketch_snap(
         &self,
         session: &Session,
         rect: Rect,
         pointer: Option<Pos2>,
     ) -> Option<crate::modeling::SnapPoint> {
         use crate::modeling::{SnapPoint, nearest_snap_point};
-        if !self.geometry_snap || !self.model.drill_coordinate_tool_active() {
+        if !self.geometry_snap || !self.model.machining_coordinates_active() {
             return None;
         }
         let pointer = pointer?;
@@ -5344,9 +5346,12 @@ impl SketchEditor {
         self.refresh_overlay_visibility(session);
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         self.viewport_rect = Some(rect);
-        if self.model.drill_coordinate_tool_active() {
+        if self.model.machining_coordinates_active() {
             ui.ctx().data_mut(|data| {
-                data.insert_temp(egui::Id::new("wood-drill-viewport-id"), response.id);
+                data.insert_temp(
+                    egui::Id::new("machining-coordinate-viewport-id"),
+                    response.id,
+                );
             });
         }
         if developed_view {
@@ -5521,9 +5526,9 @@ impl SketchEditor {
             self.message = "Wall location picked · check the fit in the Inspector".into();
         }
         let cabinet_guide = self.model.cabinet_guide(session);
-        let drill_sketch_snap = self.drill_sketch_snap(session, rect, response.hover_pos());
+        let machining_sketch_snap = self.machining_sketch_snap(session, rect, response.hover_pos());
         if !self.measurement.active()
-            && self.model.machining_picking()
+            && self.model.machining_overlay_visible()
             && self.model.machining_viewport(
                 session,
                 crate::modeling::TerminationViewport {
@@ -5536,7 +5541,7 @@ impl SketchEditor {
                     painter: &overlay,
                     section: self.modeling_section(),
                 },
-                drill_sketch_snap,
+                machining_sketch_snap,
             )
         {
             self.message =

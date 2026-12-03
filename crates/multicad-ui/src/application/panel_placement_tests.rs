@@ -8,6 +8,7 @@ use multicad_core::{
     materials::{self, Grain, LibraryDefinition, ProfileShape, Stock, StockKind, prepare_library},
     model::{self, PanelFacing},
 };
+use multicad_precision::PortableMath as _;
 use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
@@ -1171,17 +1172,22 @@ fn selected_hex_wood_screw_transfers_one_editable_pilot_to_the_chosen_part() {
     volume(edited, 12.);
 }
 
-fn open_round_drill(document: Document) -> Harness {
+fn open_wood_machining(document: Document, tool: &str) -> Harness {
     let mut h = Harness::with_size(document, egui::vec2(1360., 1200.));
     h.click_label("Wood");
     h.click_label("Panel 1");
-    h.click_label("Drill");
+    h.click_label(tool);
+    h
+}
+
+fn open_round_drill(document: Document) -> Harness {
+    let mut h = open_wood_machining(document, "Drill");
     h.click_label("Round hole");
     h
 }
 
-fn paste_drill_coordinates(h: &mut Harness, value: &str) {
-    h.type_into_field("Drill coordinates", "");
+fn paste_machining_coordinates(h: &mut Harness, label: &str, value: &str) {
+    h.type_into_field(label, "");
     h.frame(vec![egui::Event::Paste(value.into())]);
 }
 
@@ -1204,8 +1210,8 @@ fn confirmed_drill_coordinates(h: &mut Harness) -> Vec<String> {
     values.lines().map(str::to_owned).collect()
 }
 
-fn native_drill_preview(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scene> {
-    h.until("the native Drill preview", |app| {
+fn native_machining_preview(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scene> {
+    h.until("the native Wood machining preview", |app| {
         let p = app.current();
         p.sketch.model_can_apply(&p.session, &p.resources)
     });
@@ -1216,11 +1222,11 @@ fn native_drill_preview(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scen
         .unwrap()
 }
 
-fn apply_native_drill(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scene> {
+fn apply_native_machining(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scene> {
     let revision = h.revision();
     h.click_label("Apply");
-    applied(h, "one Drill Apply", revision + 1);
-    h.until("the applied native Drill geometry", |app| {
+    applied(h, "one Wood machining Apply", revision + 1);
+    h.until("the applied native machining geometry", |app| {
         let p = app.current();
         p.scene
             .is_current(p.session.document().id(), p.session.revision())
@@ -1261,7 +1267,7 @@ fn assert_blind_drill_geometry(
 fn wood_drill_confirms_single_and_pasted_coordinate_sets_without_duplicate_centers() {
     let (document, _, part) = panel_document_with_size([1000., 1000.]);
     let mut h = open_round_drill(document.clone());
-    paste_drill_coordinates(&mut h, "800;800");
+    paste_machining_coordinates(&mut h, "Drill coordinates", "800;800");
     for corner in ["Lower right", "Upper right", "Upper left", "Lower left"] {
         h.key(egui::Key::Tab);
         assert!(h.ctx.text_edit_focused());
@@ -1271,13 +1277,13 @@ fn wood_drill_confirms_single_and_pasted_coordinate_sets_without_duplicate_cente
     assert_eq!(confirmed_drill_coordinates(&mut h), ["800, 800"]);
     assert_eq!(h.app.current().session.document(), &document);
 
-    paste_drill_coordinates(&mut h, "800;800, 850;850");
+    paste_machining_coordinates(&mut h, "Drill coordinates", "800;800, 850;850");
     h.key(egui::Key::Enter);
     assert_eq!(
         confirmed_drill_coordinates(&mut h),
         ["800, 800", "850, 850"]
     );
-    paste_drill_coordinates(&mut h, "800;800\n850;850");
+    paste_machining_coordinates(&mut h, "Drill coordinates", "800;800\n850;850");
     h.click_label("Add centers");
     assert_eq!(
         confirmed_drill_coordinates(&mut h),
@@ -1285,8 +1291,8 @@ fn wood_drill_confirms_single_and_pasted_coordinate_sets_without_duplicate_cente
     );
     assert_eq!(h.app.current().session.document(), &document);
 
-    let preview = native_drill_preview(&mut h);
-    let applied = apply_native_drill(&mut h);
+    let preview = native_machining_preview(&mut h);
+    let applied = apply_native_machining(&mut h);
     for scene in [&preview, &applied] {
         for at in [[800., 800.], [850., 850.]] {
             assert_blind_drill_geometry(scene, part, at, true, 8., 5.);
@@ -1302,7 +1308,11 @@ fn wood_drill_confirms_single_and_pasted_coordinate_sets_without_duplicate_cente
 fn wood_drill_paste_applies_each_holes_own_depth_and_diameter_in_one_edit() {
     let (document, _, part) = panel_document();
     let mut h = open_round_drill(document.clone());
-    paste_drill_coordinates(&mut h, "100;100;Z10;D6, 150;150;Z12;D8");
+    paste_machining_coordinates(
+        &mut h,
+        "Drill coordinates",
+        "100;100;Z10;D6, 150;150;Z12;D8",
+    );
     h.key(egui::Key::Enter);
     assert_eq!(
         confirmed_drill_coordinates(&mut h),
@@ -1310,8 +1320,8 @@ fn wood_drill_paste_applies_each_holes_own_depth_and_diameter_in_one_edit() {
     );
     assert_eq!(h.app.current().session.document(), &document);
 
-    let preview = native_drill_preview(&mut h);
-    let applied = apply_native_drill(&mut h);
+    let preview = native_machining_preview(&mut h);
+    let applied = apply_native_machining(&mut h);
     let expected = [([100., 100.], 10., 6.), ([150., 150.], 12., 8.)];
     for scene in [&preview, &applied] {
         for (center, depth, diameter) in expected {
@@ -1390,7 +1400,7 @@ fn wood_drill_tab_cycles_reference_corners_and_alt_tab_keeps_the_panel_for_botto
             "Tab should select {corner}"
         );
     }
-    paste_drill_coordinates(&mut h, "60;90");
+    paste_machining_coordinates(&mut h, "Drill coordinates", "60;90");
     h.click_label("Add centers");
     assert_eq!(confirmed_drill_coordinates(&mut h), ["540, 90"]);
 
@@ -1418,8 +1428,8 @@ fn wood_drill_tab_cycles_reference_corners_and_alt_tab_keeps_the_panel_for_botto
     assert_eq!(confirmed_drill_coordinates(&mut h), ["540, 90", "300, 200"]);
     assert_eq!(h.app.current().session.document(), &document);
 
-    let preview = native_drill_preview(&mut h);
-    let applied = apply_native_drill(&mut h);
+    let preview = native_machining_preview(&mut h);
+    let applied = apply_native_machining(&mut h);
     for scene in [&preview, &applied] {
         for at in [[540., 90.], [300., 200.]] {
             assert_blind_drill_geometry(scene, part, at, false, 8., 5.);
@@ -1434,6 +1444,267 @@ fn wood_drill_tab_cycles_reference_corners_and_alt_tab_keeps_the_panel_for_botto
         model::read_machining(document, *source).unwrap().face,
         model::MachiningFace::Bottom
     );
+}
+
+struct GrooveExpectation {
+    start: [f64; 2],
+    end: [f64; 2],
+    depth: f64,
+    width: f64,
+    face: model::MachiningFace,
+}
+
+impl GrooveExpectation {
+    fn length(&self) -> f64 {
+        (self.end[0] - self.start[0]).portable_hypot(self.end[1] - self.start[1])
+    }
+
+    fn point(&self, along: f64, across: f64) -> [f64; 2] {
+        let length = self.length();
+        let u = (self.end[0] - self.start[0]) / length;
+        let v = (self.end[1] - self.start[1]) / length;
+        [
+            self.start[0] + along * u - across * v,
+            self.start[1] + along * v + across * u,
+        ]
+    }
+
+    fn check_scene(&self, scene: &crate::viewport::Scene, part: EntityId) {
+        let (surface, inward) = if self.face == model::MachiningFace::Top {
+            (18., -1.)
+        } else {
+            (0., 1.)
+        };
+        let length = self.length();
+        let half_width = self.width / 2.;
+        let floor = surface + inward * self.depth;
+        let height = |[x, y]: [f64; 2], direction: f64| {
+            let ray =
+                crate::viewport::Ray::new([x, y, surface - direction * 40.], [0., 0., direction])
+                    .unwrap();
+            let hit = scene
+                .pick_face(ray)
+                .expect("native groove probe must hit the panel");
+            assert_eq!(hit.instance, part);
+            hit.point_mm[2]
+        };
+        for (along, across, expected) in [
+            (-0.5, 0., surface),
+            (0.5, 0., floor),
+            (length - 0.5, 0., floor),
+            (length + 0.5, 0., surface),
+            (length * 0.5, -half_width - 0.5, surface),
+            (length * 0.5, -half_width + 0.5, floor),
+            (length * 0.5, half_width - 0.5, floor),
+            (length * 0.5, half_width + 0.5, surface),
+        ] {
+            let point = self.point(along, across);
+            let actual = height(point, inward);
+            assert!(
+                (actual - expected).abs() < 1e-5,
+                "Groove probe at {point:?} expected Z {expected}, hit {actual}"
+            );
+        }
+        assert!(
+            (height(self.point(length * 0.5, 0.), -inward) - (18. - surface)).abs() < 1e-5,
+            "The opposite face must remain intact"
+        );
+    }
+
+    fn check_applied_record(&self, h: &Harness, part: EntityId) {
+        let document = h.app.current().session.document();
+        let compiled = multicad_model::Compiler::default()
+            .compile(document, h.revision())
+            .unwrap();
+        let records = compiled.machining(document).unwrap();
+        let [record] = records.as_slice() else {
+            panic!("Expected one applied machining operation");
+        };
+        assert_eq!(record.part, part);
+        assert_eq!(record.face, self.face);
+        let [recess] = record.recesses.as_slice() else {
+            panic!("Expected one native groove recess");
+        };
+        let length = self.length();
+        assert!((recess.depth_mm - self.depth).abs() < 1e-6);
+        assert!((record.removed_mm3 - length * self.width * self.depth).abs() < 1e-4);
+        assert_eq!(recess.outline.len(), 4);
+        for along in [0., length] {
+            for across in [-self.width / 2., self.width / 2.] {
+                let expected = self.point(along, across);
+                assert!(
+                    recess.outline.iter().any(|point| {
+                        (point[0] - expected[0]).portable_hypot(point[1] - expected[1]) < 1e-4
+                    }),
+                    "Missing exact groove corner {expected:?} in {:?}",
+                    recess.outline
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn wood_groove_edge_offset_accepts_equivalent_start_end_and_length_pairs() {
+    let (document, _, part) = panel_document();
+    let expected = GrooveExpectation {
+        start: [80., 355.],
+        end: [320., 355.],
+        depth: 4.,
+        width: 10.,
+        face: model::MachiningFace::Top,
+    };
+    for (index, input) in [
+        "O40;S80;E320;Z4;W10",
+        "O40;S80;L240;Z4;W10",
+        "O40;L240;E320;Z4;W10",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut h = open_wood_machining(document.clone(), "Groove");
+        h.click_label("Edge offset");
+        let camera = crate::camera::Camera {
+            yaw: crate::camera::Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            scale: 0.7,
+            target: [300., 200., 9.],
+            ..Default::default()
+        };
+        h.app.current_mut().sketch.camera = camera;
+        h.frame(vec![]);
+        let rect = h.app.current().sketch.viewport_rect.unwrap();
+        let [x, y, _] = camera.project([300., 400., 18.], rect);
+        let edge = egui::pos2(x, y);
+        h.frame(vec![egui::Event::PointerMoved(edge)]);
+        h.click_at(edge);
+        let out = h.render(vec![]);
+        assert!(
+            out.platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|(_, node)| node.role() == egui::accesskit::Role::ComboBox
+                    && node.value() == Some("Width end")),
+            "The native click must choose the far Width end edge"
+        );
+        out.drop_without_applying_deltas();
+        paste_machining_coordinates(&mut h, "Groove coordinates", input);
+        h.key(egui::Key::Enter);
+        assert_eq!(h.app.current().session.document(), &document, "{input}");
+        let preview = native_machining_preview(&mut h);
+        expected.check_scene(&preview, part);
+        let labels = h.texts();
+        for label in ["Start", "End", "240.0 × 10.0 mm · Depth 4.0 mm"] {
+            assert!(
+                labels.iter().any(|text| text == label),
+                "missing {label} for {input}"
+            );
+        }
+        if index == 2 {
+            let applied = apply_native_machining(&mut h);
+            expected.check_scene(&applied, part);
+            expected.check_applied_record(&h, part);
+        }
+    }
+}
+
+#[test]
+fn wood_groove_points_preview_and_apply_exact_centerline_extent() {
+    let (document, _, part) = panel_document();
+    for (input, end) in [
+        ("100;100;L150;Z4;W10", [250., 100.]),
+        ("100;100, 250;140;Z4;W10", [250., 140.]),
+    ] {
+        let mut h = open_wood_machining(document.clone(), "Groove");
+        h.click_label("Points");
+        paste_machining_coordinates(&mut h, "Groove coordinates", input);
+        h.click_label("Add groove");
+        assert_eq!(h.app.current().session.document(), &document, "{input}");
+        let expected = GrooveExpectation {
+            start: [100., 100.],
+            end,
+            depth: 4.,
+            width: 10.,
+            face: model::MachiningFace::Top,
+        };
+        expected.check_scene(&native_machining_preview(&mut h), part);
+        expected.check_scene(&apply_native_machining(&mut h), part);
+        expected.check_applied_record(&h, part);
+    }
+}
+
+#[test]
+fn wood_groove_points_use_tab_alt_tab_and_native_center_snap() {
+    use egui::accesskit::{Role, Toggled};
+
+    let (document, _, part) = panel_document();
+    let mut h = open_wood_machining(document.clone(), "Groove");
+    h.click_label("Points");
+    let top = crate::camera::Camera {
+        yaw: crate::camera::Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 0.7,
+        target: [300., 200., 9.],
+        ..Default::default()
+    };
+    h.app.current_mut().sketch.camera = top;
+    h.frame(vec![]);
+    let rect = h.app.current().sketch.viewport_rect.unwrap();
+    h.frame(vec![egui::Event::PointerMoved(rect.center())]);
+    assert!(h.texts().iter().any(|label| label == "Lower left"));
+    h.key(egui::Key::Tab);
+    assert!(h.texts().iter().any(|label| label == "Lower right"));
+    h.frame(vec![egui::Event::ModifiersChanged(egui::Modifiers::ALT)]);
+    for pressed in [true, false] {
+        h.frame(vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::ALT,
+        }]);
+    }
+    h.frame(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    let out = h.render(vec![]);
+    assert!(
+        out.platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .any(|(_, node)| node.role() == Role::RadioButton
+                && node.label() == Some("Bottom face")
+                && node.toggled() == Some(Toggled::True))
+    );
+    out.drop_without_applying_deltas();
+
+    let bottom = crate::camera::Camera {
+        pitch: -top.pitch,
+        ..top
+    };
+    h.app.current_mut().sketch.camera = bottom;
+    h.frame(vec![]);
+    let rect = h.app.current().sketch.viewport_rect.unwrap();
+    for world in [[307., 207., 0.], [470., 230., 0.]] {
+        let [x, y, _] = bottom.project(world, rect);
+        h.click_at(egui::pos2(x, y));
+    }
+    assert_eq!(h.app.current().session.document(), &document);
+
+    let expected = GrooveExpectation {
+        start: [300., 200.],
+        end: [470., 230.],
+        depth: 8.,
+        width: 6.,
+        face: model::MachiningFace::Bottom,
+    };
+    expected.check_scene(&native_machining_preview(&mut h), part);
+    expected.check_scene(&apply_native_machining(&mut h), part);
+    expected.check_applied_record(&h, part);
 }
 
 #[test]

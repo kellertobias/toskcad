@@ -2829,7 +2829,7 @@ impl Application {
             && !context.blocked
             && !context.text_input
             && !self.text_input_was_focused
-            && self.current().sketch.drill_viewport_owns_tab(ctx)
+            && self.current().sketch.machining_viewport_owns_tab(ctx)
         {
             let keys = ctx.input_mut(|input| {
                 if !input.focused || input.pointer.any_pressed() {
@@ -2853,7 +2853,9 @@ impl Application {
             });
             if !keys.is_empty() {
                 for switch_face in keys {
-                    self.current_mut().sketch.drill_coordinate_key(switch_face);
+                    self.current_mut()
+                        .sketch
+                        .machining_coordinate_key(switch_face);
                 }
                 ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
                 ctx.request_repaint();

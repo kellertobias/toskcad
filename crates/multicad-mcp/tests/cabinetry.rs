@@ -474,6 +474,54 @@ fn mcp_builds_stopped_machining_and_binds_an_elongated_hole_angle() {
 }
 
 #[test]
+fn mcp_cuts_a_positioned_groove_between_two_face_points() {
+    let host = Headless::with_geometry_backend(
+        Workspace::new(Document::new("Positioned groove").unwrap()).unwrap(),
+        None,
+        false,
+        multicad_model::GeometryBackend::Rust,
+    );
+    let run = |name, arguments| dispatch(&host, &call(), name, arguments);
+    let stock = run(
+        "create_panel_stock",
+        json!({ "expected_revision": 0, "name": "Ply 18", "material_name": "Birch",
+                "thickness_mm": 18, "sheet_length_mm": 2500, "sheet_width_mm": 1250 }),
+    )
+    .unwrap()["stock"]
+        .clone();
+    let part = run(
+        "create_panel",
+        json!({ "expected_revision": 1, "name": "Panel", "stock": stock, "plane": "xy",
+                "origin_mm": [0, 0, 0], "length": mm(600.), "width": mm(400.) }),
+    )
+    .unwrap()["part"]
+        .clone();
+    let mut groove = json!({
+        "expected_revision": 2, "name": "Diagonal groove", "kind": "positioned_groove",
+        "face": "top", "targets": [part],
+        "start_point_mm": [100, 100], "width": mm(10.), "depth": mm(8.),
+    });
+    let before = host.document();
+    let error = run("set_machining", groove.clone()).unwrap_err();
+    assert!(error.message.contains("end_point_mm"));
+    assert_eq!(host.document(), before);
+    groove["end_point_mm"] = json!([190, 220]);
+    let applied = run("set_machining", groove).unwrap();
+    assert_eq!(applied["revision"], 3);
+    assert_eq!(applied["cuts"].as_array().unwrap().len(), 1);
+
+    let list = run("cut_list", json!({})).unwrap();
+    let report = &list["machining"][0];
+    assert_eq!(report["operation"], applied["operation"]);
+    let recess = &report["recesses"][0];
+    assert_eq!(recess["kind"], "positioned groove");
+    assert!((recess["size_mm"][0].as_f64().unwrap() - 150.).abs() < 1e-9);
+    assert_eq!(recess["size_mm"][1].as_f64(), Some(10.));
+    assert_eq!(recess["depth_mm"].as_f64(), Some(8.));
+    assert!((report["removed_mm3"].as_f64().unwrap() - 150. * 10. * 8.).abs() < 1e-3);
+}
+
+#[test]
 fn mcp_machines_panels_with_grooves_holes_and_hardware() {
     let host = Headless::new(
         Workspace::new(Document::new("Machining").unwrap()).unwrap(),

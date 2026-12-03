@@ -33,6 +33,7 @@ pub const INSIDE_FACE_CAPABILITY: &str = "cabinetry.machining_inside.1";
 pub const BATTEN_DRILL_CAPABILITY: &str = "cabinetry.batten_drill.1";
 pub const DRILL_OVERRIDES_CAPABILITY: &str = "cabinetry.drill_overrides.1";
 pub const STOPPED_GROOVE_CAPABILITY: &str = "cabinetry.stopped_groove.1";
+pub const POSITIONED_GROOVE_CAPABILITY: &str = "cabinetry.positioned_groove.1";
 pub const ELONGATED_HOLE_CAPABILITY: &str = "cabinetry.elongated_hole.1";
 pub const MAX_TARGETS: usize = 64;
 pub const MAX_HOLES: usize = 256;
@@ -123,6 +124,14 @@ pub enum MachiningKind {
         start_inset: Option<Dimension>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         end_inset: Option<Dimension>,
+    },
+    /// A finite rectangular groove whose start and end are centerline points
+    /// in the selected face's u/v coordinates.
+    PositionedGroove {
+        start: [Dimension; 2],
+        end: [Dimension; 2],
+        width: Dimension,
+        depth: Dimension,
     },
     /// A rabbet along one edge.
     Rabbet {
@@ -303,6 +312,7 @@ impl MachiningDefinition {
             }
             MachiningKind::Groove { .. }
             | MachiningKind::StoppedGroove { .. }
+            | MachiningKind::PositionedGroove { .. }
             | MachiningKind::Rabbet { .. }
             | MachiningKind::Pocket { .. }
             | MachiningKind::ElongatedHole { .. }
@@ -379,6 +389,12 @@ impl MachiningDefinition {
                 .chain(start_inset)
                 .chain(end_inset)
                 .collect(),
+            MachiningKind::PositionedGroove {
+                start,
+                end,
+                width,
+                depth,
+            } => start.iter().chain(end).chain([width, depth]).collect(),
             MachiningKind::Rabbet { width, depth, .. } => vec![width, depth],
             MachiningKind::Pocket {
                 center,
@@ -468,6 +484,7 @@ impl MachiningDefinition {
         match self.kind {
             MachiningKind::Groove { .. } => "groove",
             MachiningKind::StoppedGroove { .. } => "stopped groove",
+            MachiningKind::PositionedGroove { .. } => "positioned groove",
             MachiningKind::Rabbet { .. } => "rabbet",
             MachiningKind::Pocket { .. } => "pocket",
             MachiningKind::Drill { .. } | MachiningKind::DrillWithOverrides { .. } => "drilling",
@@ -512,6 +529,7 @@ pub fn machining_capabilities(document: &Document) -> BTreeSet<String> {
         let capability = match data.pointer("/kind/kind").and_then(|v| v.as_str()) {
             Some("shelf_pins" | "cabinet_shelf_pins") => Some(SHELF_PIN_CAPABILITY),
             Some("stopped_groove") => Some(STOPPED_GROOVE_CAPABILITY),
+            Some("positioned_groove") => Some(POSITIONED_GROOVE_CAPABILITY),
             Some("elongated_hole") => Some(ELONGATED_HOLE_CAPABILITY),
             Some("drill_with_overrides") => Some(DRILL_OVERRIDES_CAPABILITY),
             _ => None,
@@ -960,6 +978,66 @@ impl Face {
             },
         ))
     }
+    fn positioned_groove_cut(
+        &self,
+        start: [f64; 2],
+        end: [f64; 2],
+        width: f64,
+        depth: f64,
+    ) -> Result<(CutPrism, ResolvedRecess), DocumentError> {
+        let delta = [end[0] - start[0], end[1] - start[1]];
+        let length = delta[0].portable_hypot(delta[1]);
+        if length <= TOL || width <= TOL {
+            return Err(invalid(
+                "The groove needs distinct endpoints and a positive width",
+            ));
+        }
+        let direction = delta.map(|v| v / length);
+        let across = [-direction[1] * width * 0.5, direction[0] * width * 0.5];
+        let corners = |a: [f64; 2], b: [f64; 2]| {
+            let side =
+                |point: [f64; 2], sign: f64| std::array::from_fn(|i| point[i] + sign * across[i]);
+            [side(a, -1.), side(b, -1.), side(b, 1.), side(a, 1.)]
+        };
+        let [a, b, c, d] = corners(start, end);
+        let outline = [a, b, c, d];
+        if outline
+            .iter()
+            .any(|p| (0..2).any(|axis| p[axis] < -TOL || p[axis] > self.size[axis] + TOL))
+        {
+            return Err(invalid(
+                "The full groove width must fit inside the receiving face",
+            ));
+        }
+        let on_boundary = |a: [f64; 2], b: [f64; 2]| {
+            (0..2).any(|axis| {
+                [0., self.size[axis]]
+                    .into_iter()
+                    .any(|edge| (a[axis] - edge).abs() <= TOL && (b[axis] - edge).abs() <= TOL)
+            })
+        };
+        // Extend an open end outside the panel for the Boolean. Keep the
+        // nominal endpoints in the preview and manufacturing receipt.
+        let tool_start = if on_boundary(a, d) {
+            std::array::from_fn(|i| start[i] - direction[i] * MARGIN_MM)
+        } else {
+            start
+        };
+        let tool_end = if on_boundary(b, c) {
+            std::array::from_fn(|i| end[i] + direction[i] * MARGIN_MM)
+        } else {
+            end
+        };
+        Ok((
+            self.prism(corners(tool_start, tool_end).to_vec(), None, depth),
+            ResolvedRecess {
+                kind: "positioned groove",
+                size_mm: [length, width],
+                depth_mm: depth,
+                outline: clamp_outline(&outline, self.size),
+            },
+        ))
+    }
     /// The world point at face coordinates `p`.
     pub fn point(&self, p: [f64; 2]) -> [f64; 3] {
         add(add(self.origin, self.a, p[0]), self.b, p[1])
@@ -1243,6 +1321,21 @@ pub fn resolve_machining_before(
                 mm(width)?,
                 blind(mm(depth)?, "stopped groove")?,
                 [start?, end?],
+            )?;
+            out.prisms.push(prism);
+            out.recesses.push(recess);
+        }
+        MachiningKind::PositionedGroove {
+            start,
+            end,
+            width,
+            depth,
+        } => {
+            let (prism, recess) = f.positioned_groove_cut(
+                [mm(&start[0])?, mm(&start[1])?],
+                [mm(&end[0])?, mm(&end[1])?],
+                mm(width)?,
+                blind(mm(depth)?, "groove")?,
             )?;
             out.prisms.push(prism);
             out.recesses.push(recess);

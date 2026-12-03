@@ -3,7 +3,7 @@
 //! click on a visible face adds that Part and places the hole,
 //! pocket, groove or shelf-pin row at the snapped face point. The Inspector
 //! fields are the same values, so either can edit them.
-use super::{Kind, MachiningPanel, Side, drill_coordinates::DrillRow, field};
+use super::{GrooveMode, Kind, MachiningPanel, Side, drill_coordinates::DrillRow, field};
 use crate::{
     egui,
     modeling::{
@@ -21,11 +21,13 @@ use multicad_core::{
     references::{AnalyticGeometry, ReferenceFrame},
     sketch::dot,
 };
+use multicad_precision::PortableMath as _;
 use std::collections::BTreeMap;
 
 /// Screen distance within which a click selects an existing hole.
 const SELECT_PX: f32 = 8.;
 const BOUNDARY_MM: f64 = 1e-4;
+const GROOVE_SAME_FACE: &str = "Pick the groove end on the same panel face";
 
 fn matching_plane(frame: &model::MachiningFaceFrame, plane: ReferenceFrame) -> bool {
     frame.local(plane.origin_mm).1.abs() <= BOUNDARY_MM
@@ -33,13 +35,72 @@ fn matching_plane(frame: &model::MachiningFaceFrame, plane: ReferenceFrame) -> b
         && dot(frame.inward, plane.v).abs() <= 1e-6
 }
 
+fn paint_positioned_groove(
+    view: &TerminationViewport<'_>,
+    frame: &model::MachiningFaceFrame,
+    groove: &model::ResolvedRecess,
+    color: egui::Color32,
+) {
+    let [start_left, end_left, end_right, start_right] = groove.outline.as_slice() else {
+        return;
+    };
+    let midpoint = |a: &[f64; 2], b: &[f64; 2]| [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+    let start = midpoint(start_left, start_right);
+    let end = midpoint(end_left, end_right);
+    let (a, b) = (
+        panel_face::on_screen(view, frame, start),
+        panel_face::on_screen(view, frame, end),
+    );
+    view.painter.extend(egui::Shape::dashed_line(
+        &[a, b],
+        egui::Stroke::new(1.0, color),
+        5.,
+        3.,
+    ));
+    for (point, label) in [(a, "Start"), (b, "End")] {
+        view.painter.circle_filled(point, 2.5, color);
+        if a.distance(b) >= 70. {
+            panel_face::label(
+                view,
+                point + egui::vec2(4., 7.),
+                crate::localization::text(label),
+                color,
+            );
+        }
+    }
+    let [length, width] = groove.size_mm;
+    let depth = groove.depth_mm;
+    panel_face::label(
+        view,
+        a + (b - a) * 0.5 + egui::vec2(4., -12.),
+        &crate::localization::localized_format!(
+            "{length:.1} × {width:.1} mm · Depth {depth:.1} mm",
+            "{length:.1} × {width:.1} mm · Tiefe {depth:.1} mm"
+        ),
+        color,
+    );
+}
+
 impl MachiningPanel {
     pub fn picking(&self) -> bool {
         self.place
     }
 
+    pub(in crate::modeling) fn overlay_visible(&self) -> bool {
+        self.picking() || self.positioned_groove_mode().is_some()
+    }
+
+    fn positioned_groove_mode(&self) -> Option<GrooveMode> {
+        let mode = self.groove_placement.mode;
+        (self.family == Some(Preset::Groove)
+            && self.kind == Kind::Groove
+            && mode != GrooveMode::FaceDimensions)
+            .then_some(mode)
+    }
+
     pub(in crate::modeling) fn coordinate_tool_active(&self) -> bool {
-        self.kind == Kind::Drill && self.family == Some(Preset::Drill)
+        (self.kind == Kind::Drill && self.family == Some(Preset::Drill))
+            || self.positioned_groove_mode().is_some()
     }
 
     pub(in crate::modeling) fn coordinate_key(&mut self, switch_face: bool) -> bool {
@@ -52,7 +113,12 @@ impl MachiningPanel {
             } else {
                 Side::Top
             };
-            self.drill_face_locked = true;
+            self.coordinate_face_locked = true;
+            if self.positioned_groove_mode().is_some()
+                && let Some((part, _)) = self.groove_face
+            {
+                self.groove_face = Some((part, self.coordinate_face()));
+            }
             self.hover = None;
             self.pick_note = None;
             self.error = None;
@@ -122,7 +188,32 @@ impl MachiningPanel {
             return true;
         }
         let native_hit = self.native_face(document, revision, &parameters, &view);
-        let reference_hit = self.drill_snap_to_selected(
+        if self.positioned_groove_mode() == Some(GrooveMode::EdgeOffset)
+            && let Some((part, face, edge)) =
+                self.positioned_boundary_edge(document, revision, &parameters, &view, native_hit)
+        {
+            if !view.clicked {
+                return false;
+            }
+            let previous_face = self.groove_face;
+            let Some(changed_target) = self.choose_positioned_groove_face(part, face) else {
+                return false;
+            };
+            let changed_edge = edge != self.groove_placement.edge;
+            if changed_target || changed_edge {
+                self.groove_placement.edge = edge;
+                self.groove_placement.edge_extent = None;
+                self.groove_placement.points = None;
+            }
+            self.pick_note = None;
+            let changed = changed_target || changed_edge || self.groove_face != previous_face;
+            if changed {
+                self.error = None;
+                self.stamp.changed();
+            }
+            return changed;
+        }
+        let reference_hit = self.coordinate_snap_to_selected(
             document,
             revision,
             &parameters,
@@ -148,7 +239,7 @@ impl MachiningPanel {
         };
         let snap = reference_hit
             .map(|(_, point)| (point, hit.at))
-            .or_else(|| self.drill_snap(&view, &hit, sketch_snap));
+            .or_else(|| self.coordinate_snap(&view, &hit, sketch_snap));
         let at = snap.map_or_else(|| self.snapped(&hit), |(_, at)| at);
         let entry_frame = self.reference_frame(hit.frame);
         let (entry_at, _) = entry_frame.local(hit.frame.point(at));
@@ -175,8 +266,23 @@ impl MachiningPanel {
             ));
         }
         let p = panel_face::on_screen(&view, &hit.frame, at);
+        if self.positioned_groove_mode() == Some(GrooveMode::Points)
+            && self.positioned_groove_face() == Some((hit.part, hit.face))
+            && let Some(start) = self.groove_placement.first_point
+        {
+            let start = panel_face::on_screen(&view, &hit.frame, start);
+            view.painter
+                .line_segment([start, p], egui::Stroke::new(1.5, highlight));
+        }
         // The feature the click would place, red where it would leave the face.
-        let problem = self.hover_problem(document, &parameters, &hit, at);
+        let problem = if self.positioned_groove_mode() == Some(GrooveMode::Points)
+            && self.groove_placement.first_point.is_some()
+            && self.positioned_groove_face() != Some((hit.part, hit.face))
+        {
+            Some(crate::localization::text(GROOVE_SAME_FACE).into())
+        } else {
+            self.hover_problem(document, &parameters, &hit, at)
+        };
         let color = if problem.is_some() {
             panel_face::INVALID
         } else {
@@ -239,24 +345,39 @@ impl MachiningPanel {
             panel_face::locate_in_box_matching(hit.instance, hit.point_mm, &target, |frame| {
                 matching_plane(frame, plane)
             })?;
-        if self.coordinate_tool_active() && self.drill_face_locked {
+        if self.coordinate_tool_active() && self.coordinate_face_locked {
             if !matches!(hit.face, MachiningFace::Top | MachiningFace::Bottom) {
-                return None;
+                return self.positioned_groove_mode().is_some().then_some(hit);
             }
-            let face = if self.side == Side::Bottom {
-                MachiningFace::Bottom
-            } else {
-                MachiningFace::Top
-            };
+            let face = self.coordinate_face();
             let frame = model::panel_face_frame(&target, face);
             return Some(FaceHit { face, frame, ..hit });
         }
         Some(hit)
     }
 
+    fn coordinate_face(&self) -> MachiningFace {
+        match self.side {
+            Side::Bottom => MachiningFace::Bottom,
+            Side::Edge => MachiningFace::Edge { edge: self.edge },
+            Side::Top | Side::Inside => MachiningFace::Top,
+        }
+    }
+
+    fn positioned_groove_face(&self) -> Option<(EntityId, MachiningFace)> {
+        self.groove_face.map(|(part, face)| {
+            let face = if self.coordinate_face_locked {
+                self.coordinate_face()
+            } else {
+                face
+            };
+            (part, face)
+        })
+    }
+
     /// A hovered reference can obscure the selected receiving panel. Only a
-    /// real snap on an exact current face can place a hole in this case.
-    fn drill_snap_to_selected(
+    /// real snap on an exact current face can place a point in this case.
+    fn coordinate_snap_to_selected(
         &self,
         document: &Document,
         revision: u64,
@@ -279,11 +400,7 @@ impl MachiningPanel {
             return None;
         }
         let target = self.target_box(document, parameters, *part)?;
-        let face = match self.side {
-            Side::Bottom => MachiningFace::Bottom,
-            Side::Edge => MachiningFace::Edge { edge: self.edge },
-            Side::Top | Side::Inside => MachiningFace::Top,
-        };
+        let face = self.coordinate_face();
         let frame = model::panel_face_frame(&target, face);
         let mut hit = FaceHit {
             part: *part,
@@ -291,7 +408,7 @@ impl MachiningPanel {
             frame,
             at: [0.; 2],
         };
-        let (point, at) = self.drill_snap(view, &hit, sketch_snap)?;
+        let (point, at) = self.coordinate_snap(view, &hit, sketch_snap)?;
         if !scene.topology_snapshot(*part)?.elements.iter().any(|e| {
             matches!(e.geometry, Some(AnalyticGeometry::Plane { frame: plane })
                 if matching_plane(&frame, plane))
@@ -325,7 +442,7 @@ impl MachiningPanel {
         }
     }
 
-    fn drill_snap(
+    fn coordinate_snap(
         &self,
         view: &TerminationViewport<'_>,
         hit: &FaceHit,
@@ -372,6 +489,50 @@ impl MachiningPanel {
         if !self.targets.contains(&part) {
             return None;
         }
+        Self::native_boundary_edge(document, revision, parameters, view, part, face)
+    }
+
+    fn positioned_boundary_edge(
+        &self,
+        document: &Document,
+        revision: u64,
+        parameters: &EvaluatedParameters,
+        view: &TerminationViewport<'_>,
+        hovered: Option<FaceHit>,
+    ) -> Option<(EntityId, MachiningFace, PanelEdgeName)> {
+        let part = self
+            .positioned_groove_face()
+            .map(|(part, _)| part)
+            .or(match self.targets.as_slice() {
+                [part] => Some(*part),
+                _ => None,
+            })
+            .or_else(|| hovered.map(|hit| hit.part))?;
+        let face = self
+            .positioned_groove_face()
+            .filter(|(receiver, _)| *receiver == part)
+            .map(|(_, face)| face)
+            .or_else(|| {
+                hovered
+                    .filter(|hit| {
+                        hit.part == part
+                            && matches!(hit.face, MachiningFace::Top | MachiningFace::Bottom)
+                    })
+                    .map(|hit| hit.face)
+            })
+            .unwrap_or_else(|| self.coordinate_face());
+        Self::native_boundary_edge(document, revision, parameters, view, part, face)
+            .map(|edge| (part, face, edge))
+    }
+
+    fn native_boundary_edge(
+        document: &Document,
+        revision: u64,
+        parameters: &EvaluatedParameters,
+        view: &TerminationViewport<'_>,
+        part: EntityId,
+        face: MachiningFace,
+    ) -> Option<PanelEdgeName> {
         let scene = view.scene?;
         if scene.stamp().document != document.id() || scene.stamp().revision != revision {
             return None;
@@ -597,7 +758,11 @@ impl MachiningPanel {
                         panel_face::circle(view, &r.frame, h.at, h.diameter_mm, tone(color));
                     }
                     for x in &r.recesses {
-                        panel_face::polygon(view, &r.frame, &x.outline, tone(panel_face::CUT));
+                        let color = tone(panel_face::CUT);
+                        panel_face::polygon(view, &r.frame, &x.outline, color);
+                        if self.positioned_groove_mode().is_some() {
+                            paint_positioned_groove(view, &r.frame, x, color);
+                        }
                     }
                 }
                 Err(error) => {
@@ -608,13 +773,33 @@ impl MachiningPanel {
                     };
                     if let Some(target) = self.target_box(document, parameters, part) {
                         let frame = model::panel_face_frame(&target, face);
-                        panel_face::outline(view, &frame, panel_face::INVALID);
-                        panel_face::label(
-                            view,
-                            panel_face::on_screen(view, &frame, [0., frame.size[1]]),
-                            &format!("{name}: {error}"),
-                            panel_face::INVALID,
-                        );
+                        if let Some(start) = self.groove_placement.first_point
+                            && self.positioned_groove_mode() == Some(GrooveMode::Points)
+                            && self.positioned_groove_face() == Some((part, face))
+                        {
+                            let color = if panel_face::faces_viewer(view, &frame) {
+                                panel_face::TARGET
+                            } else {
+                                panel_face::far_side(panel_face::TARGET)
+                            };
+                            panel_face::outline(view, &frame, color);
+                            let start = panel_face::on_screen(view, &frame, start);
+                            view.painter.circle_filled(start, 3.5, color);
+                            panel_face::label(
+                                view,
+                                start + egui::vec2(4., 7.),
+                                crate::localization::text("Start"),
+                                color,
+                            );
+                        } else {
+                            panel_face::outline(view, &frame, panel_face::INVALID);
+                            panel_face::label(
+                                view,
+                                panel_face::on_screen(view, &frame, [0., frame.size[1]]),
+                                &format!("{name}: {error}"),
+                                panel_face::INVALID,
+                            );
+                        }
                     }
                 }
             }
@@ -632,6 +817,9 @@ impl MachiningPanel {
         distance: impl Fn(&model::MachiningFaceFrame, [f64; 2]) -> f32,
     ) -> bool {
         self.pick_note = None;
+        if let Some(mode) = self.positioned_groove_mode() {
+            return self.click_positioned_groove(mode, hit, at);
+        }
         let drilling = matches!(self.kind, Kind::Drill | Kind::Hardware);
         if matches!(hit.face, MachiningFace::Edge { .. }) && !drilling {
             self.pick_note = Some(crate::localization::localized_format!(
@@ -776,6 +964,63 @@ impl MachiningPanel {
                     });
                 }
             }
+        }
+        true
+    }
+
+    fn choose_positioned_groove_face(
+        &mut self,
+        part: EntityId,
+        face: MachiningFace,
+    ) -> Option<bool> {
+        let side = match face {
+            MachiningFace::Top => Side::Top,
+            MachiningFace::Bottom => Side::Bottom,
+            _ => {
+                self.pick_note = Some("Choose the top or bottom face of the panel".into());
+                return None;
+            }
+        };
+        if self.existing.is_some() && self.targets.as_slice() != [part] {
+            self.pick_note = Some("Choose the panel that owns this groove".into());
+            return None;
+        }
+        let changed = self.targets.as_slice() != [part] || self.side != side;
+        self.targets.clear();
+        self.targets.push(part);
+        self.side = side;
+        self.groove_face = Some((part, face));
+        Some(changed)
+    }
+
+    fn click_positioned_groove(&mut self, mode: GrooveMode, hit: FaceHit, at: [f64; 2]) -> bool {
+        if self.groove_placement.first_point.is_some()
+            && self.positioned_groove_face() != Some((hit.part, hit.face))
+        {
+            self.pick_note = Some(GROOVE_SAME_FACE.into());
+            return false;
+        }
+        let Some(changed_target) = self.choose_positioned_groove_face(hit.part, hit.face) else {
+            return false;
+        };
+        if mode == GrooveMode::EdgeOffset {
+            if changed_target {
+                self.groove_placement.points = None;
+                self.groove_placement.edge_extent = None;
+            }
+            self.pick_note = Some("Choose a straight panel boundary edge".into());
+            return changed_target;
+        }
+        if let Some(start) = self.groove_placement.first_point {
+            if (start[0] - at[0]).portable_hypot(start[1] - at[1]) <= BOUNDARY_MM {
+                self.pick_note = Some("Choose a groove end different from the start".into());
+                return false;
+            }
+            self.groove_placement.points = Some([start, at]);
+            self.groove_placement.first_point = None;
+        } else {
+            self.groove_placement.points = None;
+            self.groove_placement.first_point = Some(at);
         }
         true
     }

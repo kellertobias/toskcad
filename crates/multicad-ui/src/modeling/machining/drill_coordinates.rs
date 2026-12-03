@@ -36,6 +36,17 @@ impl Corner {
             matches!(self, Self::UpperRight | Self::UpperLeft),
         ]
     }
+
+    pub(super) fn to_face(self, coordinates: [f64; 2], size: [f64; 2]) -> [f64; 2] {
+        let from_end = self.at_axis_ends();
+        std::array::from_fn(|i| {
+            if from_end[i] {
+                size[i] - coordinates[i]
+            } else {
+                coordinates[i]
+            }
+        })
+    }
 }
 
 #[derive(Default)]
@@ -61,14 +72,7 @@ impl CoordinateEntry {
     }
 
     pub(super) fn to_face(&self, coordinates: [f64; 2], size: [f64; 2]) -> [f64; 2] {
-        let from_end = self.corner.at_axis_ends();
-        std::array::from_fn(|i| {
-            if from_end[i] {
-                size[i] - coordinates[i]
-            } else {
-                coordinates[i]
-            }
-        })
+        self.corner.to_face(coordinates, size)
     }
 }
 
