@@ -4,7 +4,7 @@
 //! and reopened under their own capability.
 use multicad_core::{
     constraint_sketch::{
-        ConstraintKind, Dimension, Shape, ShapeKind, Sketch,
+        ConstraintKind, CurveKind, Dimension, Shape, ShapeKind, Sketch,
         binding::DimensionInput,
         shape_edit::{self, ShapeSize},
         source::{self, Source},
@@ -189,6 +189,45 @@ fn set_size_edits_the_existing_radius_and_every_chamfer_setback() {
             &literal(1.)
         )
         .is_err()
+    );
+}
+
+#[test]
+fn radius_edit_preserves_authored_coordinates_of_fixed_fillet_points() {
+    let (mut source, _, fillet, _) = treated();
+    let arc = source
+        .sketch
+        .curves
+        .iter()
+        .find(|curve| curve.id == fillet.curves[0])
+        .unwrap();
+    let CurveKind::Arc { start, .. } = arc.kind else {
+        panic!("expected fillet arc")
+    };
+    let fixed = source.add_constraint(ConstraintKind::Fix { point: start });
+    let document = Document::new("Fixed fillet contact").unwrap();
+    let resized = shape_edit::set_size(
+        &document,
+        &source,
+        fillet.id,
+        ShapeSize::Radius,
+        &literal(10.),
+    )
+    .unwrap();
+    assert_eq!(resized.sketch.points, source.sketch.points);
+    assert!(
+        resized
+            .sketch
+            .constraints
+            .iter()
+            .any(|constraint| constraint.id == fixed)
+    );
+    assert_eq!(
+        values(
+            &resized,
+            &shape_edit::corner_constraints(&resized.sketch, &fillet)
+        ),
+        [10.]
     );
 }
 

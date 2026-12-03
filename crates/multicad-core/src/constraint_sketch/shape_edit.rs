@@ -3,7 +3,7 @@
 //! Fix of the shape's anchor point. Nothing here solves: callers publish the
 //! returned source through the solver transaction, which refuses conflicts.
 use super::{
-    Constraint, ConstraintKind, CurveKind, Dimension, Shape, ShapeKind, Sketch,
+    Axis, Constraint, ConstraintKind, CurveKind, Dimension, Shape, ShapeKind, Sketch,
     binding::{DimensionInput, draft_dimension},
     source::Source,
 };
@@ -59,6 +59,33 @@ pub fn size_curve(shape: &Shape, size: ShapeSize) -> Option<EntityId> {
         ShapeSize::Height => shape.curves.get(1).copied(),
         _ => shape.curves.first().copied(),
     }
+}
+/// A rectangle side's original sharp endpoints, including corners replaced
+/// by a fillet or chamfer. The visible side still has its original curve ID.
+pub fn rectangle_side_endpoints(sketch: &Sketch, line: EntityId) -> Option<[EntityId; 2]> {
+    let CurveKind::Line { start, end } = sketch.curves.iter().find(|c| c.id == line)?.kind else {
+        return None;
+    };
+    Some([start, end].map(|contact| {
+        sketch
+            .curves
+            .iter()
+            .find_map(|curve| match curve.kind {
+                CurveKind::Line { start, end }
+                    if start == contact
+                        && curve.construction
+                        && sketch.is_corner_helper(curve.id)
+                        && sketch.constraints.iter().any(|constraint| {
+                            matches!(constraint.kind, ConstraintKind::Parallel { a, b }
+                                if [a, b] == [line, curve.id] || [b, a] == [line, curve.id])
+                        }) =>
+                {
+                    Some(end)
+                }
+                _ => None,
+            })
+            .unwrap_or(contact)
+    }))
 }
 fn matches_size(kind: &ConstraintKind, curve: EntityId, size: ShapeSize) -> bool {
     match (kind, size) {
@@ -165,6 +192,16 @@ pub fn size_constraint<'a>(
         return sketch.constraints.iter().find(|c| c.id == id);
     }
     let curve = size_curve(shape, size)?;
+    if shape.kind == ShapeKind::Rectangle
+        && let Some([start, end]) = rectangle_side_endpoints(sketch, curve)
+        && let Some(dimension) = sketch.constraints.iter().find(|c| {
+            !c.reference
+                && matches!(c.kind, ConstraintKind::Distance { a, b, axis: Axis::Direct, .. }
+                if [a, b] == [start, end] || [b, a] == [start, end])
+        })
+    {
+        return Some(dimension);
+    }
     sketch
         .constraints
         .iter()
@@ -173,15 +210,15 @@ pub fn size_constraint<'a>(
 /// The point that positions the shape: a rectangle's or line's first corner,
 /// a circle's or arc's center.
 pub fn anchor(sketch: &Sketch, shape: &Shape) -> Option<EntityId> {
+    if shape.kind == ShapeKind::Rectangle {
+        return rectangle_side_endpoints(sketch, *shape.curves.first()?).map(|ends| ends[0]);
+    }
     let curve = sketch
         .curves
         .iter()
         .find(|c| Some(c.id) == shape.curves.first().copied())?;
     match (&curve.kind, shape.kind) {
-        (
-            CurveKind::Line { start, .. },
-            ShapeKind::Rectangle | ShapeKind::Line | ShapeKind::Polyline,
-        ) => Some(*start),
+        (CurveKind::Line { start, .. }, ShapeKind::Line | ShapeKind::Polyline) => Some(*start),
         (CurveKind::Circle { center, .. }, ShapeKind::Circle)
         | (CurveKind::Arc { center, .. }, ShapeKind::Arc) => Some(*center),
         _ => None,
@@ -204,6 +241,11 @@ pub fn points(sketch: &Sketch, shape: &Shape) -> Vec<EntityId> {
             CurveKind::BSpline { poles, .. } => poles.clone(),
         };
         out.extend(refs.into_iter().filter(|p| seen.insert(*p)));
+        if shape.kind == ShapeKind::Rectangle
+            && let Some(ends) = rectangle_side_endpoints(sketch, *id)
+        {
+            out.extend(ends.into_iter().filter(|point| seen.insert(*point)));
+        }
     }
     out
 }
@@ -258,14 +300,27 @@ pub fn set_size(
                 value: 1.,
                 unit: "mm".into(),
             };
-            draft.add_constraint(match size {
-                ShapeSize::Diameter => ConstraintKind::Diameter { curve, dimension },
-                ShapeSize::Radius => ConstraintKind::Radius { curve, dimension },
+            let extent = rectangle_side_endpoints(&draft.sketch, curve).filter(|ends| {
+                draft.sketch.curves.iter().any(|c| {
+                    c.id == curve
+                        && matches!(c.kind, CurveKind::Line { start, end } if [start, end] != *ends)
+                })
+            });
+            let kind = match (size, extent) {
+                (ShapeSize::Diameter, _) => ConstraintKind::Diameter { curve, dimension },
+                (ShapeSize::Radius, _) => ConstraintKind::Radius { curve, dimension },
+                (ShapeSize::Width | ShapeSize::Height, Some([a, b])) => ConstraintKind::Distance {
+                    a,
+                    b,
+                    axis: Axis::Direct,
+                    dimension,
+                },
                 _ => ConstraintKind::Length {
                     line: curve,
                     dimension,
                 },
-            })
+            };
+            draft.add_constraint(kind)
         }
     };
     draft_dimension(document, &draft, constraint, input, false)

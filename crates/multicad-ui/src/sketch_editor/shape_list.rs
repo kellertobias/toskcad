@@ -5,7 +5,7 @@
 //! results) are listed one by one, never grouped by geometry.
 use super::*;
 use multicad_core::constraint_sketch::{
-    CurveKind, Dimension, Shape, ShapeKind, Sketch as SourceSketch,
+    ConstraintKind, CurveKind, Dimension, Shape, ShapeKind, Sketch as SourceSketch,
     binding::DimensionInput,
     shape_edit::{self, ShapeSize},
     source::Source,
@@ -200,6 +200,13 @@ pub(super) fn measured(solved: &SourceSketch, shape: &Shape, size: ShapeSize) ->
             .find(|p| p.id == id)
             .map(|p| p.position_mm)
     };
+    if shape.kind == ShapeKind::Rectangle
+        && !shape_edit::size_constraint(solved, shape, size)
+            .is_some_and(|constraint| matches!(constraint.kind, ConstraintKind::Length { .. }))
+    {
+        let [a, b] = shape_edit::rectangle_side_endpoints(solved, curve)?;
+        return Some(length(at(a)?, at(b)?));
+    }
     match &solved.curves.iter().find(|c| c.id == curve)?.kind {
         CurveKind::Line { start, end } => Some(length(at(*start)?, at(*end)?)),
         CurveKind::Circle { radius_mm, .. } if size == ShapeSize::Diameter => Some(2. * radius_mm),
@@ -579,9 +586,27 @@ impl SketchEditor {
                 {
                     return Err(format!("{} must be greater than 0 mm", size.label()));
                 }
-                (
+                let mut draft =
                     shape_edit::set_size(session.document(), &source, shape.id, size, &input)
-                        .map_err(|e| e.to_string())?,
+                        .map_err(|e| e.to_string())?;
+                if shape.kind == ShapeKind::Fillet
+                    && let Some(mut settled) = solved.cloned()
+                    && let Some(dimension) = shape_edit::corner_size(&draft.sketch, shape)
+                {
+                    let radius = dimension.value_in(
+                        multicad_core::parameters::Unit::Millimeter,
+                        Some(session.parameters()),
+                    )?;
+                    multicad_core::sketch_corner::seed_linear_fillet(
+                        &mut draft,
+                        shape,
+                        radius,
+                        Some(&mut settled),
+                    )
+                    .map_err(|error| error.to_string())?;
+                }
+                (
+                    draft,
                     format!("{} {}", shape.name, size.label().to_lowercase()),
                 )
             }

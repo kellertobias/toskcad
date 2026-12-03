@@ -17,7 +17,9 @@
 //! distance. Corners whose curves already meet tangentially (or turn back on
 //! each other) have no corner to treat and are refused.
 use crate::{
-    constraint_sketch::{Axis, ConstraintKind, Curve, CurveKind, Dimension, source::Source},
+    constraint_sketch::{
+        Axis, ConstraintKind, Curve, CurveKind, Dimension, Sketch, shape_edit, source::Source,
+    },
     document::{DocumentError, EntityId},
 };
 use multicad_precision::PortableMath as _;
@@ -397,6 +399,138 @@ fn fillet_geometry(edges: &[Edge; 2], r: f64) -> Option<(V, [V; 2], bool)> {
     best.map(|(_, q, t, clockwise)| (q, t, clockwise))
 }
 
+/// Seed a rebuilt line-line fillet on the same carriers. Scaling the center
+/// and contacts around the virtual sharp preserves exact tangency as the
+/// radius changes. The solver still checks the complete sketch.
+pub fn seed_linear_fillet(
+    source: &mut Source,
+    shape: &crate::constraint_sketch::Shape,
+    radius: f64,
+    solved: Option<&mut Sketch>,
+) -> Result<(), DocumentError> {
+    let sketch = solved.as_deref().unwrap_or(&source.sketch);
+    let [arc] = shape.curves.as_slice() else {
+        return Ok(());
+    };
+    let Some(CurveKind::Arc {
+        center, start, end, ..
+    }) = sketch
+        .curves
+        .iter()
+        .find(|curve| curve.id == *arc)
+        .map(|curve| &curve.kind)
+    else {
+        return Ok(());
+    };
+    let [a, b, center] = [*start, *end, *center];
+    if sketch.constraints.iter().any(|constraint| {
+        matches!(constraint.kind, ConstraintKind::Fix { point } if [a, b, center].contains(&point))
+    }) {
+        // A Fix uses its authored point as the target. Leave that seed intact.
+        return Ok(());
+    }
+    let [first, second] = shape.helpers.as_slice() else {
+        return Ok(());
+    };
+    let [Some((sharp, far_a)), Some((other_sharp, far_b))] = [
+        linear_fillet_support(sketch, *first, a),
+        linear_fillet_support(sketch, *second, b),
+    ] else {
+        return Ok(());
+    };
+    if sharp != other_sharp {
+        return Ok(());
+    }
+
+    let position = |id| {
+        sketch
+            .points
+            .iter()
+            .find(|point| point.id == id)
+            .map(|point| point.position_mm)
+    };
+    let [
+        Some(origin),
+        Some(tangent_a),
+        Some(tangent_b),
+        Some(before),
+        Some(limit_a),
+        Some(limit_b),
+    ] = [sharp, a, b, center, far_a, far_b].map(position)
+    else {
+        return Ok(());
+    };
+    let old_radius = norm(sub(tangent_a, before));
+    if old_radius <= MIN_LENGTH_MM {
+        return Ok(());
+    }
+    let ratio = radius / old_radius;
+    if !(MIN_LENGTH_MM..=MAX_SIZE_MM).contains(&radius) {
+        return Err(invalid(
+            "Fillet radius must be positive and within sketch limits",
+        ));
+    }
+    if [(tangent_a, limit_a), (tangent_b, limit_b)]
+        .into_iter()
+        .any(|(tangent, limit)| {
+            norm(sub(tangent, origin)) * ratio >= norm(sub(limit, origin)) - MIN_LENGTH_MM
+        })
+    {
+        // Authored guesses can lag behind solved dimensions and parameters.
+        // They are suitable for an initial seed, never for a refusal.
+        return if solved.is_some() {
+            Err(invalid(
+                "That fillet radius exceeds the available corner sides",
+            ))
+        } else {
+            Ok(())
+        };
+    }
+    let positions =
+        [tangent_a, tangent_b, before].map(|point| add(origin, scale(sub(point, origin), ratio)));
+    for sketch in std::iter::once(&mut source.sketch).chain(solved) {
+        for point in &mut sketch.points {
+            if let Some(index) = [a, b, center].iter().position(|id| *id == point.id) {
+                point.position_mm = positions[index];
+            }
+        }
+    }
+    Ok(())
+}
+
+fn linear_fillet_support(
+    sketch: &Sketch,
+    helper: EntityId,
+    contact: EntityId,
+) -> Option<(EntityId, EntityId)> {
+    let CurveKind::Line { start, end: sharp } =
+        sketch.curves.iter().find(|curve| curve.id == helper)?.kind
+    else {
+        return None;
+    };
+    if start != contact {
+        return None;
+    }
+    let carrier = sketch
+        .constraints
+        .iter()
+        .find_map(|constraint| match constraint.kind {
+            ConstraintKind::Parallel { a, b } if a == helper => Some(b),
+            ConstraintKind::Parallel { a, b } if b == helper => Some(a),
+            _ => None,
+        })?;
+    let CurveKind::Line { start, end } =
+        sketch.curves.iter().find(|curve| curve.id == carrier)?.kind
+    else {
+        return None;
+    };
+    if start == contact {
+        Some((sharp, end))
+    } else {
+        (end == contact).then_some((sharp, start))
+    }
+}
+
 pub fn corner_draft(
     source: &Source,
     corner: EntityId,
@@ -465,6 +599,31 @@ pub fn corner_draft(
     let ids = [proposed.add_point(points[0]), proposed.add_point(points[1])];
     let mut edge_ids = [EntityId::new(); 2];
     for (i, edge) in edges.iter().enumerate() {
+        let edge_id = source.sketch.curves[edge.index].id;
+        if source
+            .sketch
+            .shape_of(edge_id)
+            .is_some_and(|shape| shape.kind == crate::constraint_sketch::ShapeKind::Rectangle)
+            && let Some([a, b]) = shape_edit::rectangle_side_endpoints(&source.sketch, edge_id)
+            && matches!(source.sketch.curves[edge.index].kind,
+                CurveKind::Line { start, end } if [start, end] == [a, b])
+        {
+            // Width and height describe the rectangle at its virtual sharp
+            // corners. Preserve dimensions already driving the original side.
+            for constraint in &mut proposed.sketch.constraints {
+                if !constraint.reference
+                    && let ConstraintKind::Length { line, dimension } = &constraint.kind
+                    && *line == edge_id
+                {
+                    constraint.kind = ConstraintKind::Distance {
+                        a,
+                        b,
+                        axis: Axis::Direct,
+                        dimension: dimension.clone(),
+                    };
+                }
+            }
+        }
         let curve = &mut proposed.sketch.curves[edge.index];
         match &mut curve.kind {
             CurveKind::Line { start, end } | CurveKind::Arc { start, end, .. } => {

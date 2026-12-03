@@ -1,9 +1,9 @@
 //! Canonical dimension edits. Numerical solve/commit preparation belongs to the
 //! solver adapter; this layer never stores an evaluated value as formula source.
-use super::{Dimension, source::Source};
+use super::{ConstraintKind, Dimension, ShapeKind, source::Source};
 use crate::{
     document::{Document, DocumentError, EntityId},
-    parameters::BoundExpression,
+    parameters::{self, BoundExpression, Unit},
 };
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -32,12 +32,15 @@ pub fn draft_dimension(
 ) -> Result<Source, DocumentError> {
     source.validate()?;
     let mut source = source.clone();
-    let dimension = source
+    let target = source
         .sketch
         .constraints
         .iter_mut()
         .find(|c| c.id == constraint)
-        .and_then(|c| c.kind.dimension_mut())
+        .ok_or_else(|| DocumentError::Invalid("Choose a dimensional constraint".into()))?;
+    let dimension = target
+        .kind
+        .dimension_mut()
         .ok_or_else(|| DocumentError::Invalid("Choose a dimensional constraint".into()))?;
     *dimension = match input {
         DimensionInput::Literal { value, unit } => Dimension::Literal {
@@ -54,6 +57,30 @@ pub fn draft_dimension(
             .map_err(|e| DocumentError::Invalid(e.to_string()))?,
         },
     };
+    let fillet_radius = match &target.kind {
+        ConstraintKind::Radius { curve, dimension } if !target.reference => {
+            Some((*curve, dimension.clone()))
+        }
+        _ => None,
+    };
+    if let Some((curve, dimension)) = fillet_radius
+        && let Some(shape) = source.sketch.shape_of(curve)
+        && shape.kind == ShapeKind::Fillet
+    {
+        let parameters = if dimension.expression().is_some() {
+            Some(
+                parameters::evaluate(document)
+                    .map_err(|error| DocumentError::Invalid(error.to_string()))?,
+            )
+        } else {
+            None
+        };
+        let radius = dimension
+            .value_in(Unit::Millimeter, parameters.as_ref())
+            .map_err(DocumentError::Invalid)?;
+        let shape = shape.clone();
+        crate::sketch_corner::seed_linear_fillet(&mut source, &shape, radius, None)?;
+    }
     source.validate()?;
     Ok(source)
 }

@@ -310,10 +310,12 @@ impl SketchEditor {
         // A typed value commits on Enter or focus loss; a drag commits once
         // when it ends, so one change is one transaction.
         let typed = response.changed() && !response.dragged();
+        let committed = self.corner_session_size.unwrap_or(before);
         if (typed || response.drag_stopped())
-            && self.corner_size_mm != self.corner_session_size.unwrap_or(before)
+            && self.corner_size_mm != committed
+            && !self.resize_corner_session(session, tool)
         {
-            self.resize_corner_session(session, tool);
+            self.corner_size_mm = committed;
         }
         if !response.dragged() {
             self.corner_session_size = Some(self.corner_size_mm);
@@ -321,9 +323,9 @@ impl SketchEditor {
     }
     /// Set the fillets or chamfers of this tool session to the tool's size
     /// through their canonical dimensions, as one transaction (CAD-414).
-    fn resize_corner_session(&mut self, session: &mut Session, tool: DrawTool) {
+    fn resize_corner_session(&mut self, session: &mut Session, tool: DrawTool) -> bool {
         if self.corner_session.is_empty() {
-            return;
+            return true;
         }
         let result = (|| -> Result<usize, String> {
             let id = self.selected.ok_or("Select a sketch")?;
@@ -341,9 +343,45 @@ impl SketchEditor {
             };
             self.corner_session
                 .retain(|shape| source.sketch.shapes.iter().any(|s| s.id == *shape));
-            for shape in &self.corner_session {
-                source = shape_edit::set_size(session.document(), &source, *shape, size, &input)
+            let mut corners: Vec<_> = source
+                .sketch
+                .shapes
+                .iter()
+                .filter(|shape| self.corner_session.contains(&shape.id))
+                .cloned()
+                .collect();
+            let mut solved = None;
+            if tool == DrawTool::Fillet {
+                solved = self
+                    .read_solved_source(session.document(), id, session.revision())
+                    .ok()
+                    .map(|(source, _, _)| source.sketch);
+                let current_radius = |shape: &multicad_core::constraint_sketch::Shape| {
+                    shape_edit::corner_size(&source.sketch, shape)
+                        .and_then(|d| {
+                            d.value_in(
+                                multicad_core::parameters::Unit::Millimeter,
+                                Some(session.parameters()),
+                            )
+                            .ok()
+                        })
+                        .unwrap_or(self.corner_size_mm)
+                };
+                // Shrinking a neighbor opens space before a fillet grows into it.
+                corners.sort_by(|a, b| current_radius(b).total_cmp(&current_radius(a)));
+            }
+            for shape in &corners {
+                source = shape_edit::set_size(session.document(), &source, shape.id, size, &input)
                     .map_err(|e| e.to_string())?;
+                if let Some(settled) = solved.as_mut() {
+                    multicad_core::sketch_corner::seed_linear_fillet(
+                        &mut source,
+                        shape,
+                        self.corner_size_mm,
+                        Some(settled),
+                    )
+                    .map_err(|error| error.to_string())?;
+                }
             }
             let edit = multicad_solver::prepare_edit_with_report(
                 session,
@@ -364,6 +402,7 @@ impl SketchEditor {
             self.revision = session.revision();
             Ok(self.corner_session.len())
         })();
+        let applied = result.is_ok();
         self.message = match result {
             Ok(count) => format!(
                 "{} {} mm applied to {count} {} of this session · one Undo step",
@@ -381,6 +420,7 @@ impl SketchEditor {
             ),
             Err(error) => format!("{error}; nothing changed"),
         };
+        applied
     }
     /// Nearest corner shared by exactly two lines or arcs within 10 px of the pointer.
     fn hovered_corner(

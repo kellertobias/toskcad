@@ -114,8 +114,150 @@ fn typing_a_new_radius_in_the_active_fillet_tool_resizes_the_fillet_just_made() 
     );
 }
 
-/// AC1: every fillet of the session follows; an earlier session's fillet
-/// does not. Chamfer distances change on both sides.
+#[test]
+fn typed_rectangle_retains_its_corners_when_the_fillet_radius_changes() {
+    let mut s = SketchHarness::new();
+    s.tool(DrawTool::Rectangle);
+    s.h.frame(vec![egui::Event::Text("10;10".into())]);
+    s.h.key(egui::Key::Enter);
+    let upper_right = s.click_point([70., 70.]);
+    s.h.frame(vec![egui::Event::PointerMoved(upper_right)]);
+    s.h.frame(vec![egui::Event::Text("50".into())]);
+    s.h.key(egui::Key::Tab);
+    s.h.frame(vec![egui::Event::Text("50".into())]);
+    s.h.key(egui::Key::Enter);
+    s.settle();
+    let expected = [[10., 10.], [60., 10.], [60., 60.], [10., 60.]];
+    let written = s.source();
+    assert_eq!(written.sketch.shapes.len(), 1, "{}", s.message());
+    let rectangle = &written.sketch.shapes[0];
+    let sizes = [shape_edit::ShapeSize::Width, shape_edit::ShapeSize::Height];
+    let dimensions = sizes.map(|size| {
+        shape_edit::size_constraint(&written.sketch, rectangle, size)
+            .expect("typed driving dimension")
+            .id
+    });
+    let corners = expected.map(|position| {
+        written
+            .sketch
+            .points
+            .iter()
+            .find(|point| point.position_mm == position)
+            .unwrap_or_else(|| panic!("missing typed rectangle corner {position:?}"))
+            .id
+    });
+    let assert_geometry = |s: &mut SketchHarness, radius: f64| {
+        let fillet = s.corners(ShapeKind::Fillet).remove(0);
+        assert_eq!(s.size_of(&fillet), radius, "{}", s.message());
+        assert!((s.solved_radius(&fillet) - radius).abs() < 1e-6);
+        let current = s.source();
+        for (size, id) in sizes.into_iter().zip(dimensions) {
+            let dimension = shape_edit::size_constraint(&current.sketch, rectangle, size)
+                .expect("driving rectangle dimension");
+            assert_eq!(dimension.id, id);
+            assert!(matches!(
+                dimension.kind.dimension(),
+                Some(Dimension::Literal { value, .. }) if *value == 50.
+            ));
+        }
+        let sketch = &s.h.app.current().sketch;
+        let solved = sketch.solved_for_tests(sketch.selected.unwrap()).unwrap();
+        let at = |id| {
+            solved
+                .points
+                .iter()
+                .find(|p| p.id == id)
+                .unwrap()
+                .position_mm
+        };
+        let close = |a: [f64; 2], b: [f64; 2]| (0..2).all(|axis| (a[axis] - b[axis]).abs() < 1e-6);
+        for (corner, expected) in corners.into_iter().zip(expected) {
+            assert!(
+                close(at(corner), expected),
+                "corner {expected:?} moved to {:?}",
+                at(corner)
+            );
+        }
+        let arc = solved
+            .curves
+            .iter()
+            .find(|c| c.id == fillet.curves[0])
+            .unwrap();
+        let CurveKind::Arc { start, end, .. } = arc.kind else {
+            panic!("expected arc")
+        };
+        let contacts = [at(start), at(end)];
+        for expected in [[60. - radius, 10.], [60., 10. + radius]] {
+            assert!(contacts.iter().copied().any(|point| close(point, expected)));
+        }
+    };
+    s.tool(DrawTool::Fillet);
+    s.click([60., 10.], ZERO);
+    assert_geometry(&mut s, 2.);
+    let revision = s.h.revision();
+    s.type_beside("Fillet radius", "10");
+    assert_geometry(&mut s, 10.);
+    assert_eq!(s.h.revision(), revision + 1);
+    let saved = s.h.app.current().session.document().clone();
+    let sketch_id = s.h.app.current().sketch.selected.unwrap();
+    let name = saved.get(sketch_id).unwrap().name.clone();
+    s.type_beside("Fillet radius", "51");
+    assert_eq!(s.h.app.current().session.document(), &saved);
+    assert!(s.message().contains("exceeds the available corner sides"));
+    s.undo();
+    assert_geometry(&mut s, 2.);
+
+    use multicad_core::project_file;
+    let mut bytes = vec![];
+    project_file::write(
+        &project_file::ProjectFile::new(saved).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let opened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    let mut reopened = SketchHarness {
+        h: super::ui_harness::Harness::new(opened.project.document),
+    };
+    reopened.h.right_click_label(&name);
+    reopened.h.frame(vec![]);
+    reopened.h.click_label("Edit sketch");
+    assert_geometry(&mut reopened, 10.);
+}
+
+#[test]
+fn session_radius_shrinks_an_adjacent_fillet_before_growing_the_other_one() {
+    let mut s = SketchHarness::new();
+    s.draw(DrawTool::Rectangle, &["0", "0", "50", "50"]);
+    s.tool(DrawTool::Fillet);
+    s.click([50., 50.], ZERO);
+    s.type_beside("Fillet radius", "40");
+    s.undo();
+    s.click([50., 0.], ZERO);
+    let fillets = s.corners(ShapeKind::Fillet);
+    assert_eq!(
+        fillets
+            .iter()
+            .map(|shape| s.size_of(shape))
+            .collect::<Vec<_>>(),
+        [2., 40.]
+    );
+    let revision = s.h.revision();
+    s.type_beside("Fillet radius", "24");
+    assert_eq!(s.h.revision(), revision + 1, "{}", s.message());
+    for fillet in fillets {
+        assert_eq!(s.size_of(&fillet), 24.);
+        assert!((s.solved_radius(&fillet) - 24.).abs() < 1e-6);
+    }
+}
+
+/// Every fillet of the session follows; an earlier session's fillet does not.
+/// Chamfer distances change on both sides.
 #[test]
 fn a_new_size_resizes_this_sessions_treatments_only() {
     let mut s = SketchHarness::new();
