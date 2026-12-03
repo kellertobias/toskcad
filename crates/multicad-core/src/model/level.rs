@@ -62,7 +62,7 @@ pub struct SlabDefinition {
     /// Closed outline in world X/Y millimeters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outline: Vec<[Dimension; 2]>,
-    /// The sorted, distinct wall features whose inside faces define an automatic floor.
+    /// The sorted, distinct wall features whose outside faces define an automatic floor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub room_walls: Vec<EntityId>,
     /// Slab thickness override, or pedestal height.

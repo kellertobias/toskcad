@@ -67,8 +67,12 @@ impl WallEdge {
         }
     }
 
-    fn face(self, reverse: bool) -> Point {
-        let offset = if reverse { self.right } else { self.left };
+    fn face(self, reverse: bool, exterior: bool) -> Point {
+        let offset = if reverse == exterior {
+            self.left
+        } else {
+            self.right
+        };
         at(self.ends[usize::from(reverse)], self.normal, offset)
     }
 }
@@ -168,13 +172,13 @@ fn faces(edges: &[WallEdge]) -> Vec<Vec<usize>> {
     bounded
 }
 
-fn inside_faces(edges: &[WallEdge], walk: &[usize]) -> Option<Vec<Point>> {
+fn face_outline(edges: &[WallEdge], walk: &[usize], exterior: bool) -> Option<Vec<Point>> {
     let lines: Vec<_> = walk
         .iter()
         .map(|&half| {
             let edge = edges[half / 2];
             let reverse = half % 2 == 1;
-            let start = edge.face(reverse);
+            let start = edge.face(reverse, exterior);
             let span = subtract(
                 edge.ends[usize::from(!reverse)],
                 edge.ends[usize::from(reverse)],
@@ -190,7 +194,7 @@ fn inside_faces(edges: &[WallEdge], walk: &[usize]) -> Option<Vec<Point>> {
         let denominator = cross(da, db);
         if denominator.abs() < 1e-9 {
             // Collinear wall paths may have different face offsets. Keep the
-            // step between the two inside faces at their shared endpoint.
+            // step between the two wall faces at their shared endpoint.
             let before = if cross(subtract(b, previous_end), da).abs() > 1e-6 {
                 previous_end
             } else {
@@ -238,17 +242,17 @@ fn rooms(
         let Ok(resolved) = resolve_wall(document, parameters, &wall) else {
             continue;
         };
-        let Ok(plan) = resolved.plan() else { continue };
+        let Ok(plan) = resolved.physical_plan() else {
+            continue;
+        };
         if wall.closed {
-            if wall.automatic_slab
-                && let Some(boundary) = plan.holes.into_iter().next()
-            {
+            if wall.automatic_slab && !plan.holes.is_empty() {
                 rooms.insert(
                     Boundary {
                         level,
                         walls: vec![id],
                     },
-                    boundary.points,
+                    plan.outer.points,
                 );
             }
         } else {
@@ -276,7 +280,8 @@ fn rooms(
             level,
             walls: ids.into_iter().collect(),
         };
-        if let Some(outline) = inside_faces(&edges, &walk)
+        if face_outline(&edges, &walk, false).is_some()
+            && let Some(outline) = face_outline(&edges, &walk, true)
             && rooms.insert(boundary.clone(), outline).is_some()
         {
             ambiguous.insert(boundary);

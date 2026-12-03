@@ -100,15 +100,19 @@ pub(super) fn room_boundary(
         return Ok(source.path);
     }
     let parameters = multicad_core::parameters::evaluate(document).map_err(|e| e.to_string())?;
-    let plan = model::resolve_wall(document, &parameters, &source)
-        .and_then(|r| r.plan())
-        .map_err(|e| e.to_string())?;
+    let wall = model::resolve_wall(document, &parameters, &source).map_err(|e| e.to_string())?;
+    let plan = match boundary {
+        RoomBoundary::Outside => wall.physical_plan(),
+        _ => wall.plan(),
+    }
+    .map_err(|e| e.to_string())?;
     let points = match boundary {
         RoomBoundary::Outside => plan.outer.points,
         _ => plan
             .holes
-            .first()
-            .map(|h| h.points.clone())
+            .into_iter()
+            .next()
+            .map(|hole| hole.points)
             .ok_or("The room has no inside boundary")?,
     };
     Ok(points
@@ -369,7 +373,11 @@ impl ArchitecturePanel {
                 true,
             ),
             room: None,
-            room_boundary: RoomBoundary::Inside,
+            room_boundary: if kind == ArchitectureKind::Slab {
+                RoomBoundary::Outside
+            } else {
+                RoomBoundary::Inside
+            },
             targets: None,
             override_thickness: false,
             thickness: mm(200.)?,
@@ -1404,7 +1412,15 @@ mod tests {
         let shape = &native.snapshot().shapes[&feature];
         assert!((shape.bounds.min[2] - 2800.).abs() < 1e-6);
         assert!((shape.bounds.max[2] - 3000.).abs() < 1e-6);
-        assert!((shape.volume_mm3 - 3800. * 2800. * 200.).abs() < 1e-3);
+        assert_eq!(floor.room_boundary, RoomBoundary::Outside);
+        for (lo, hi, expected_lo, expected_hi) in [
+            (shape.bounds.min[0], shape.bounds.max[0], 5900., 10100.),
+            (shape.bounds.min[1], shape.bounds.max[1], -100., 3100.),
+        ] {
+            assert!((lo - expected_lo).abs() < 1e-6);
+            assert!((hi - expected_hi).abs() < 1e-6);
+        }
+        assert!((shape.volume_mm3 - 4200. * 3200. * 200.).abs() < 1e-3);
         assert_eq!(session.document(), &before);
         session.commit(prepared.prepared).unwrap();
 

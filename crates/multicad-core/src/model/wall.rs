@@ -858,6 +858,12 @@ impl ResolvedWall {
         let (left, right) = self.offsets();
         self.plan_region(left, right)
     }
+    /// The plan between the outermost material faces. Cavity-only bands at
+    /// the edges of a layered construction do not extend this outline.
+    pub fn physical_plan(&self) -> Result<WallPlan, DocumentError> {
+        let (left, right) = self.physical_face_offsets()?;
+        self.plan_region(left, right)
+    }
     /// Plan an exact material band using global offsets, so thin finish layers
     /// keep the same corner intersections and miter envelope as the full wall.
     pub fn plan_region(&self, left: f64, right: f64) -> Result<WallPlan, DocumentError> {
