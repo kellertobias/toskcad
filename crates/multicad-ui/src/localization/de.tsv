@@ -4463,8 +4463,9 @@ Duplicating a page copies the source page’s title block settings, including th
 New drawings and added pages use this default. To change the logo on an existing page, use Page setup.	Neue Zeichnungen und hinzugefügte Blätter übernehmen diese Vorgabe. Das Logo vorhandener Blätter lässt sich unter „Blatt einrichten“ ändern.
 Restore language, measurement units, scale step, workbench visibility and order, and the logo default for new pages.	Setzt Sprache, Maßeinheit, Skalierungsschritt, Sichtbarkeit und Reihenfolge der Arbeitsbereiche sowie die Logo-Voreinstellung neuer Blätter zurück.
 Start your model	Modellierung beginnen
-Start with a sketch on a plane, or choose a modeling tool from the ribbon.	Mit einer Skizze auf einer Ebene beginnen oder ein Modellierungswerkzeug im Menüband auswählen.
+Draw on a plane or start with a box.	Auf einer Ebene skizzieren oder mit einem Quader beginnen.
 Start a sketch	Skizze beginnen
+Create a box	Quader erstellen
 Select an object in the Model Tree or viewport to see its settings, or open a modeling tool.	Ein Objekt im Modellbaum oder im Ansichtsfenster auswählen, um seine Einstellungen zu sehen, oder ein Modellierungswerkzeug öffnen.
 No material definitions yet	Noch keine Materialdefinitionen
 No materials	Keine Materialien

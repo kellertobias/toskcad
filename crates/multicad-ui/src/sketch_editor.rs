@@ -3,6 +3,7 @@ use crate::{
     camera::Camera,
     icons::{self, Icon},
     navigation::{self, DisplayStyle},
+    registry::Command,
     sketch_plane::{PlaneChoice, PlaneContext, PlanePicker, PlanePreview},
     sketch_snap as snap,
 };
@@ -3962,8 +3963,8 @@ impl SketchEditor {
         sketch_mode: bool,
         feed: &mut crate::viewport::SceneFeed,
         resources: &multicad_core::project_file::ProjectResources,
-        can_start_sketch: Option<bool>,
-    ) -> bool {
+        model_start_enabled: Option<[bool; 2]>,
+    ) -> Option<Command> {
         self.architecture
             .set_world_context(self.model.stair_keeps_world_context());
         if self.architecture.enabled {
@@ -4860,7 +4861,7 @@ impl SketchEditor {
         if !paneling_2d && !developed_view && self.architecture.planar() {
             self.architecture.constrain(&mut self.camera);
         }
-        let mut start_sketch = false;
+        let mut model_start = None;
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::from_rgb(21, 27, 35)))
             .show(ui, |ui| {
@@ -4889,14 +4890,26 @@ impl SketchEditor {
                     && let Some(rect) = self.viewport_rect
                 {
                     model_loading_status(ui, feed, rect, scene.is_some());
-                } else if model_idle && !has_model_sources
-                    && let (Some(rect), Some(enabled)) = (self.viewport_rect, can_start_sketch)
+                } else if model_idle
+                    && !has_model_sources
+                    && let (Some(rect), Some([sketch_enabled, box_enabled])) =
+                        (self.viewport_rect, model_start_enabled)
                 {
-                    start_sketch = crate::controls::workspace_empty(
-                        ui, rect, "Start your model",
-                        "Start with a sketch on a plane, or choose a modeling tool from the ribbon.",
-                        Some(("Start a sketch", enabled)),
-                    );
+                    let commands = [
+                        Command::NewSketch,
+                        Command::Modeling(crate::modeling::ModelingTool::Box),
+                    ];
+                    model_start = crate::controls::workspace_empty_actions(
+                        ui,
+                        rect,
+                        "Start your model",
+                        "Draw on a plane or start with a box.",
+                        &[
+                            ("Start a sketch", sketch_enabled),
+                            ("Create a box", box_enabled),
+                        ],
+                    )
+                    .map(|index| commands[index]);
                 }
             });
         if !self.measurement.active() {
@@ -4967,7 +4980,7 @@ impl SketchEditor {
         {
             feed.note_quality(quality, ui.input(|i| i.time));
         }
-        start_sketch
+        model_start
     }
     fn read_sketch(
         &self,

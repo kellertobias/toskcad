@@ -3371,7 +3371,10 @@ impl Application {
                     let architecture = mode == Mode::Model
                         && self.registry.workspace(Mode::Model).tabs[self.tab].title
                             == "Architecture";
-                    let can_start_sketch = self.enabled(Command::NewSketch);
+                    let model_start_enabled = [
+                        self.enabled(Command::NewSketch),
+                        self.enabled(Command::Modeling(crate::modeling::ModelingTool::Box)),
+                    ];
                     let p = self.current_mut();
                     p.sketch.set_architecture_active(architecture, &p.session);
                     p.sketch.set_workspace_mode(mode);
@@ -3381,13 +3384,13 @@ impl Application {
                     );
                     let modeling_before = p.sketch.model_active();
                     let sketch_before = p.sketch.editing || p.sketch.picking;
-                    let start_sketch = p.sketch.show_project_with_start(
+                    let model_start = p.sketch.show_project_with_start(
                         ui,
                         &mut p.session,
                         sketch_mode,
                         &mut p.scene,
                         &p.resources,
-                        Some(can_start_sketch),
+                        Some(model_start_enabled),
                     );
                     let sheet_view_requested = p.sketch.take_sheet_view_request();
                     let prerequisite_model_requested = p.sketch.take_prerequisite_model_request();
@@ -3440,8 +3443,8 @@ impl Application {
                         self.execute(Command::Mode(Mode::Model), &[], Channel::Ui);
                         ctx.request_repaint();
                     }
-                    if start_sketch {
-                        self.execute(Command::NewSketch, &[], Channel::Ui);
+                    if let Some(command) = model_start {
+                        self.execute(command, &[], Channel::Ui);
                         ctx.request_repaint();
                     }
                     // CAD-413: remember the Model tool's repeatable settings

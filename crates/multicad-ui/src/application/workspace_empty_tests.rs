@@ -122,6 +122,79 @@ fn empty_model_opens_the_sketch_picker_and_a_populated_model_guides_selection() 
 }
 
 #[test]
+fn empty_model_starts_a_sketch_or_a_box_in_english_and_german() {
+    use crate::localization::Language;
+    for (language, sketch, box_action, apply) in [
+        (Language::English, "Start a sketch", "Create a box", "Apply"),
+        (
+            Language::German,
+            "Skizze beginnen",
+            "Quader erstellen",
+            "Übernehmen",
+        ),
+    ] {
+        for size in SIZES {
+            let source = Document::new("Starting choices").unwrap();
+            let mut h = Harness::with_size(source.clone(), size);
+            h.app.set_system_language(language);
+            assert_visible(&mut h, sketch);
+            assert_visible(&mut h, box_action);
+            start(&mut h, sketch, size);
+            assert!(h.app.current().sketch.picking);
+            assert_eq!(h.revision(), 0);
+            let camera = &mut h.app.current_mut().sketch.camera;
+            camera.target = [0.; 3];
+            camera.yaw = 0.;
+            camera.pitch = std::f32::consts::FRAC_PI_2;
+            camera.roll = 0.;
+            h.frame(vec![]);
+            let sketch_host = &h.app.current().sketch;
+            let point = sketch_host.camera.project(
+                [10., 10., 0.],
+                sketch_host.viewport_rect.expect("viewport drawn"),
+            );
+            h.click_at(egui::pos2(point[0], point[1]));
+            h.until("the first sketch", |app| app.current().sketch.editing);
+            assert_eq!(h.revision(), 1);
+            assert!(
+                h.app
+                    .current()
+                    .session
+                    .document()
+                    .entities()
+                    .any(|entity| { matches!(entity.data, EntityData::Sketch { .. }) })
+            );
+
+            let mut h = Harness::with_size(source.clone(), size);
+            h.app.set_system_language(language);
+            start(&mut h, box_action, size);
+            assert!(h.app.current().sketch.primitive_form_active());
+            assert_eq!(h.app.current().session.document(), &source);
+            h.until("the Box preview", |app| {
+                let p = app.current();
+                p.sketch.model_can_apply(&p.session, &p.resources)
+            });
+            h.click_label(apply);
+            h.until("the committed Box scene", |app| {
+                let p = app.current();
+                p.session.revision() == 1
+                    && p.scene
+                        .is_current(p.session.document().id(), p.session.revision())
+            });
+            let scene = h.app.current().scene.visible().unwrap();
+            assert_eq!(scene.instances().len(), 1);
+            let [min, max] = scene.world_bounds().unwrap();
+            assert_eq!(
+                std::array::from_fn(|axis| max[axis] - min[axis]),
+                [100., 60., 20.]
+            );
+            h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+            assert_eq!(h.app.current().session.document(), &source);
+        }
+    }
+}
+
+#[test]
 fn empty_materials_creates_a_shared_draft_and_existing_definitions_can_be_selected() {
     let mut populated = Document::new("Existing materials").unwrap();
     populated.insert(material()).unwrap();
