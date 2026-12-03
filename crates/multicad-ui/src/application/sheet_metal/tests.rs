@@ -538,3 +538,463 @@ fn linked_sheet_viewport_moves_and_rotates_its_native_outline_before_apply() {
     let record = native_sheet_record(&h);
     assert!((record.flat_area_mm2 - 12800.).abs() < 1e-6, "{record:?}");
 }
+
+const BENT_SHEET: &str = "Bent stock sheet";
+
+fn bent_stock_sheet() -> (Document, model::BodyInput) {
+    let (document, stock) = stock_document();
+    let mut session = Session::new(document).unwrap();
+    let sheet = model::SheetRequest::new(
+        BENT_SHEET,
+        model::SheetDefinition {
+            output: model::BodyOutput {
+                body: EntityId::new(),
+            },
+            stock,
+            base: SheetBase::Rectangle {
+                plane: model::PanelPlane::Xy,
+                origin: [0.; 3].map(model::length),
+                length: model::length(200.),
+                width: model::length(100.),
+            },
+            placement: None,
+            reverse: false,
+            inside_radius: None,
+            k_factor: None,
+            flanges: vec![model::Flange {
+                edge: 0,
+                kind: model::FlangeKind::Bend {
+                    angle: model::angle(90.),
+                },
+                direction: model::BendDirection::Up,
+                length: model::length(25.),
+                inside_radius: None,
+                start_inset: None,
+                end_inset: None,
+                relief: None,
+            }],
+            cutouts: vec![],
+            fasteners: vec![],
+        },
+    );
+    let source = model::BodyInput {
+        body: sheet.body,
+        producer: sheet.feature,
+    };
+    let prepared = model::prepare_sheet(&session, 0, Actor::local(Channel::Ui), &sheet).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    (session.document().clone(), source)
+}
+
+fn click_sheet_world(h: &mut Harness, point: [f32; 3]) {
+    let sketch = &h.app.current().sketch;
+    let viewport = sketch.viewport_rect.unwrap();
+    let [x, y, _] = sketch.camera.project(point, viewport);
+    let at = egui::pos2(x, y);
+    assert!(
+        viewport.contains(at),
+        "{point:?} projects outside {viewport:?}"
+    );
+    h.click_at(at);
+}
+
+fn begin_sheet_edge_join(
+    h: &mut Harness,
+    original: &model::BodyInput,
+    corners: [[f32; 2]; 2],
+) -> EntityId {
+    h.click_label("Add Sketch");
+    top_sheet_camera(h);
+    click_sheet_world(h, [100., 50., 2.]);
+    h.until("the sketch on the folded sheet base", |app| {
+        app.current().sketch.editing
+    });
+    let sketch = h.app.current().sketch.selected.unwrap();
+    let document = h.app.current().session.document();
+    let (_, support) = multicad_core::sketch_regions::supporting_face(document, sketch).unwrap();
+    assert_eq!(support.target, original.producer);
+    let name = document.get(sketch).unwrap().name.clone();
+    h.until("the current native face sketch", |app| {
+        app.current().sketch.solved_for_tests(sketch).is_some()
+    });
+
+    h.click_label("Rectangle");
+    // Use an integral projection so the two viewport picks author an exact
+    // rectangle in the sheet plane even past the visible stock boundary.
+    top_sheet_camera(h);
+    h.app.current_mut().sketch.camera.scale = 2.;
+    h.frame(vec![]);
+    let revision = h.revision();
+    for [x, y] in corners {
+        click_sheet_world(h, [x, y, 2.]);
+    }
+    h.until("the exact drawn extension profile", |app| {
+        app.current().session.revision() == revision + 1
+            && app
+                .current()
+                .sketch
+                .solved_for_tests(sketch)
+                .is_some_and(|solved| solved.curves.len() == 4)
+    });
+    h.click_label("Finish sketch");
+    h.click_label("Common");
+    h.click_label(&name);
+    open_sheet_edge_join(h);
+    sketch
+}
+
+fn open_sheet_edge_join(h: &mut Harness) {
+    h.click_label("Extrude");
+    h.click_label("New body");
+    h.click_label("Join / merge");
+    assert_sheet_join_controls(h);
+}
+
+fn assert_sheet_join_controls(h: &mut Harness) {
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label == "Sheet edge extension"),
+        "{labels:?}"
+    );
+    assert!(
+        !labels.iter().any(|label| label == "Distance"),
+        "{labels:?}"
+    );
+}
+
+fn unfolded(h: &Harness, part: EntityId) -> multicad_model::DevelopedPattern {
+    let document = h.app.current().session.document();
+    multicad_model::Compiler::default()
+        .compile(document, h.revision())
+        .unwrap()
+        .unfold(document, part)
+        .unwrap()
+}
+
+fn bent_sheet_height(scene: &Scene, part: EntityId, [x, y]: [f64; 2]) -> Option<f64> {
+    scene
+        .pick_face(crate::viewport::Ray::new([x, y, 100.], [0., 0., -1.]).unwrap())
+        .filter(|hit| hit.instance == part)
+        .map(|hit| hit.point_mm[2])
+}
+
+fn sheet_join_diagnostic(h: &mut Harness) -> String {
+    let labels = h.texts();
+    let sketch = &h.app.current().sketch;
+    let model = sketch.model_for_tests();
+    format!(
+        "preview error {:?}, pending {}, selected sketch {:?}, tool status {:?}, app message {:?}, labels {labels:?}",
+        model.error(),
+        model.pending(),
+        sketch.selected,
+        sketch.status_message(),
+        h.app.message,
+    )
+}
+
+fn wait_for_sheet_join_outcome(h: &mut Harness) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !sheet_preview_ready(&h.app) && h.app.current().sketch.model_for_tests().error().is_none()
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for Join: {}",
+            sheet_join_diagnostic(h)
+        );
+        h.frame(vec![]);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn folded_sheet_face_sketch_join_extends_the_same_part_and_its_reopened_flat_pattern() {
+    use multicad_core::{
+        manufacturing::PlanarEdge,
+        project_file::{self, FileLimits, ProjectFile},
+    };
+
+    let (document, original) = bent_stock_sheet();
+    let part = original.body;
+    let mut h = Harness::new(document);
+    let initial = current_scene(&mut h);
+    assert_eq!(bent_sheet_height(initial, part, [100., 110.]), None);
+    let initial_flat = unfolded(&h, part);
+    assert_eq!(initial_flat.bends.len(), 1);
+
+    let sketch = begin_sheet_edge_join(&mut h, &original, [[60., 80.], [140., 120.]]);
+    let before_join = h.app.current().session.document().clone();
+    let assert_folded = |scene: &Scene| {
+        assert_eq!(bent_sheet_height(scene, part, [100., 110.]), Some(2.));
+        assert_eq!(bent_sheet_height(scene, part, [100., 60.]), Some(2.));
+        assert_eq!(bent_sheet_height(scene, part, [40., 110.]), None);
+        assert_eq!(scene.instances().len(), 1);
+        let bounds = scene.native_instance_bounds(part).unwrap();
+        assert!((bounds[1][1] - 120.).abs() < 1e-5, "{bounds:?}");
+    };
+    wait_for_sheet_join_outcome(&mut h);
+    assert!(
+        sheet_preview_ready(&h.app),
+        "{}",
+        sheet_join_diagnostic(&mut h)
+    );
+    let preview = sheet_preview(&mut h);
+    assert_folded(&preview);
+    assert_eq!(h.app.current().session.document(), &before_join);
+    apply_sheet(&mut h);
+    let applied = current_scene(&mut h);
+    assert_folded(applied);
+    assert_eq!(
+        applied.native_instance_bounds(part),
+        preview.native_instance_bounds(part)
+    );
+
+    let document = h.app.current().session.document();
+    let feature = model::sheet_profile_head(document, part).unwrap();
+    assert_ne!(feature, original.producer);
+    let joined = model::read_sheet_profile_join(document, feature).unwrap();
+    assert_eq!(joined.input, original);
+    assert_eq!(joined.output.body, part);
+    assert_eq!(joined.profile.sketch, sketch);
+    assert_eq!(joined.face, model::CutoutFace::Base);
+    assert_eq!(document.get(sketch), before_join.get(sketch));
+    let flat = unfolded(&h, part);
+    assert_eq!(flat.bends, initial_flat.bends);
+    assert!(
+        (flat.area_mm2 - initial_flat.area_mm2 - 1600.).abs() < 1e-5,
+        "{flat:?}"
+    );
+    assert!(
+        flat.cut
+            .loops
+            .iter()
+            .flat_map(|outline| &outline.edges)
+            .any(|edge| {
+                matches!(edge, PlanarEdge::Line { a, b }
+            if (a[1] - 120.).abs() < 1e-5 && (b[1] - 120.).abs() < 1e-5
+                && ((a[0] - b[0]).abs() - 80.).abs() < 1e-5)
+            })
+    );
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("bent-sheet-extension.tcd");
+    project_file::write(
+        &ProjectFile::new(document.clone()).unwrap(),
+        &mut std::fs::File::create(&path).unwrap(),
+        FileLimits::default(),
+    )
+    .unwrap();
+    let reopened_document = project_file::read(
+        &mut std::fs::File::open(path).unwrap(),
+        FileLimits::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(&reopened_document, document);
+    let mut reopened = Harness::new(reopened_document);
+    assert_folded(current_scene(&mut reopened));
+    let reopened_flat = unfolded(&reopened, part);
+    assert_eq!(reopened_flat.cut, flat.cut);
+    assert_eq!(reopened_flat.bends, flat.bends);
+    reopened.click_label(BENT_SHEET);
+    reopened.click_label("Edit extension sketch");
+    reopened.until("the reopened extension sketch", |app| {
+        let editor = &app.current().sketch;
+        editor.editing && editor.selected == Some(sketch)
+    });
+}
+
+#[test]
+fn folded_sheet_face_sketch_join_explains_the_existing_bend_and_keeps_the_sketch_editable() {
+    let (document, original) = bent_stock_sheet();
+    let mut h = Harness::new(document);
+    let before_bounds = current_scene(&mut h).native_instance_bounds(original.body);
+    let sketch = begin_sheet_edge_join(&mut h, &original, [[60., -15.], [140., 25.]]);
+    let before_join = h.app.current().session.document().clone();
+    let reason =
+        |message: &str| message.contains("existing bend") || message.contains("free straight edge");
+    wait_for_sheet_join_outcome(&mut h);
+    assert!(
+        h.app
+            .current()
+            .sketch
+            .model_for_tests()
+            .error()
+            .is_some_and(reason),
+        "{}",
+        sheet_join_diagnostic(&mut h)
+    );
+    let labels = h.texts();
+    assert!(labels.iter().any(|label| reason(label)), "{labels:?}");
+    assert!(h.modeling());
+    assert!(!sheet_preview_ready(&h.app));
+    assert!(!h.app.enabled(Command::Apply));
+    assert_eq!(h.app.current().session.document(), &before_join);
+    assert_eq!(
+        model::sheet_profile_head(&before_join, original.body),
+        Some(original.producer)
+    );
+    assert_eq!(
+        current_scene(&mut h).native_instance_bounds(original.body),
+        before_bounds
+    );
+
+    let name = before_join.get(sketch).unwrap().name.clone();
+    h.click_label("Cancel");
+    h.right_click_label(&name);
+    h.click_label("Edit sketch");
+    h.until("the refused extension can still be corrected", |app| {
+        let editor = &app.current().sketch;
+        editor.editing && editor.selected == Some(sketch)
+    });
+    let document = h.app.current().session.document();
+    assert_eq!(document, &before_join);
+    assert_eq!(
+        h.app
+            .current()
+            .sketch
+            .canonical_source(document, sketch)
+            .sketch
+            .curves
+            .len(),
+        4
+    );
+}
+
+#[test]
+fn folded_sheet_face_sketch_join_extends_a_full_width_flange_from_its_authored_outline() {
+    let (document, original) = bent_stock_sheet();
+    let part = original.body;
+    let mut h = Harness::new(document);
+    let initial = current_scene(&mut h);
+    let face = *initial
+        .sheet_faces()
+        .iter()
+        .find(|face| face.part == part && face.face == (model::CutoutFace::Flange { index: 0 }))
+        .expect("the native planar flange leg frame");
+    let on_outer_face = |[u, v]: [f64; 2]| -> [f64; 3] {
+        std::array::from_fn(|i| {
+            face.origin_mm[i] + u * face.u[i] + v * face.v[i] + face.through_mm[i]
+        })
+    };
+    let thickness = face
+        .through_mm
+        .into_iter()
+        .map(|n| n * n)
+        .sum::<f64>()
+        .sqrt();
+    let outward = face.through_mm.map(|n| n / thickness);
+    let ray_at = |at| {
+        let surface = on_outer_face(at);
+        let start = std::array::from_fn(|i| surface[i] + outward[i] * 50.);
+        crate::viewport::Ray::new(start, outward.map(|n| -n)).unwrap()
+    };
+    assert!(initial.pick_face(ray_at([100., 35.])).is_none());
+    let before_flat = unfolded(&h, part);
+
+    h.click_label("Add Sketch");
+    let center = on_outer_face([100., 12.5]);
+    let mut camera = Camera {
+        target: center.map(|n| n as f32),
+        scale: 2.,
+        ..Default::default()
+    };
+    camera.look_from(outward.map(|n| n as f32));
+    h.app.current_mut().sketch.camera = camera;
+    h.frame(vec![]);
+    click_sheet_world(&mut h, center.map(|n| n as f32));
+    h.until("the attached flange sketch and native support", |app| {
+        let p = app.current();
+        p.sketch.editing
+            && p.scene
+                .references()
+                .is_some_and(|native| native.stamp.revision == p.session.revision())
+    });
+    let sketch = h.app.current().sketch.selected.unwrap();
+    let p = h.app.current();
+    let document = p.session.document();
+    let (_, support) = multicad_core::sketch_regions::supporting_face(document, sketch).unwrap();
+    assert_eq!(support.target, original.producer);
+    let name = document.get(sketch).unwrap().name.clone();
+    let (_, sketch_frame, _) = Source::read_for_evaluation(
+        document,
+        sketch,
+        p.session.revision(),
+        p.scene.references().map(|evaluation| &evaluation.report),
+    )
+    .unwrap();
+    // Both side edges are exactly coincident with part of the flange outline.
+    let args: Vec<_> = [[0., 10.], [200., 40.]]
+        .into_iter()
+        .flat_map(|corner| sketch_frame.coordinates(on_outer_face(corner)))
+        .map(|value| value.to_string())
+        .collect();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    h.app
+        .invoke(
+            Command::Draw(crate::sketch_editor::DrawTool::Rectangle),
+            &args,
+            Channel::Ui,
+        )
+        .unwrap();
+    h.until("the solved authored flange outline", |app| {
+        app.current()
+            .sketch
+            .solved_for_tests(sketch)
+            .is_some_and(|solved| solved.curves.len() == 4)
+    });
+    h.click_label("Finish sketch");
+    h.click_label("Common");
+    h.click_label(&name);
+    let labels = h.texts();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Profiles · 0 closed areas"),
+        "{labels:?}"
+    );
+    h.click_label("Extrude");
+    assert!(h.texts().iter().any(|label| label == "Join / merge"));
+    assert_sheet_join_controls(&mut h);
+    let before_join = h.app.current().session.document().clone();
+    wait_for_sheet_join_outcome(&mut h);
+    assert!(
+        sheet_preview_ready(&h.app),
+        "{}",
+        sheet_join_diagnostic(&mut h)
+    );
+    let assert_leg = |scene: &Scene| {
+        let hit = scene
+            .pick_face(ray_at([100., 35.]))
+            .expect("material past the old flange tip");
+        assert_eq!(hit.instance, part);
+        assert_eq!(scene.instances().len(), 1);
+        for (actual, expected) in hit.point_mm.into_iter().zip(on_outer_face([100., 35.])) {
+            assert!((actual - expected).abs() < 1e-5, "{actual} != {expected}");
+        }
+    };
+    let preview = sheet_preview(&mut h);
+    assert_leg(&preview);
+    assert_eq!(h.app.current().session.document(), &before_join);
+    apply_sheet(&mut h);
+    let applied = current_scene(&mut h);
+    assert_leg(applied);
+    assert_eq!(
+        applied.native_instance_bounds(part),
+        preview.native_instance_bounds(part)
+    );
+    let document = h.app.current().session.document();
+    let feature = model::sheet_profile_head(document, part).unwrap();
+    let joined = model::read_sheet_profile_join(document, feature).unwrap();
+    assert_eq!(joined.input, original);
+    assert_eq!(joined.output.body, part);
+    assert_eq!(joined.profile.sketch, sketch);
+    assert_eq!(joined.face, model::CutoutFace::Flange { index: 0 });
+    let flat = unfolded(&h, part);
+    assert_eq!(flat.bends, before_flat.bends);
+    assert!(
+        (flat.area_mm2 - before_flat.area_mm2 - 3000.).abs() < 1e-5,
+        "{flat:?}"
+    );
+}

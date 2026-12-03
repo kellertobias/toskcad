@@ -48,7 +48,7 @@ pub(super) fn build(
             .flanges
             .iter()
             .enumerate()
-            .find(|(_, f)| f.flange.edge == index)
+            .find(|(_, f)| f.base_edge == index)
         else {
             outer.push(SheetWebEdge {
                 ends: [web.points[0], web.points[1]],
@@ -403,7 +403,7 @@ fn folded_web(layout: &SheetLayout) -> Result<Vec<WebEdge>, String> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     let n = edges.len();
-    let flange = |index: usize| layout.flanges.iter().find(|f| f.flange.edge == index);
+    let flange = |index: usize| layout.flanges.iter().find(|f| f.base_edge == index);
     let direction = |index: usize| {
         let (a, b) = edges[index];
         let length = (b[0] - a[0]).portable_hypot(b[1] - a[1]);

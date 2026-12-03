@@ -751,7 +751,7 @@ impl ModelToolController {
         let mut panel = ExtrudePanel::default();
         panel.begin_request(request)?;
         let operations = OperationControls::new(session.document(), Some(sketch));
-        panel.set_through_sheet(operations.through_sheet());
+        panel.set_sheet_operation(operations.sheet_operation());
         self.begin_form(
             session,
             resources,
@@ -2340,6 +2340,7 @@ impl ModelToolController {
                     ModelRequest::CompoundCutout(_)
                     | ModelRequest::ProfileConnection(_)
                     | ModelRequest::SurfaceStructure(_)
+                    | ModelRequest::SheetProfileJoin { .. }
                     | ModelRequest::SheetProfileCut { .. } => {
                         SceneProof::edited(prepared.outputs.clone(), &[], vec![])
                     }
@@ -2455,6 +2456,7 @@ impl ModelToolController {
             sheet_development: match request {
                 ModelRequest::Sheet(command) if command.editing => Some(command.sheet.output.body),
                 ModelRequest::SheetProfileCut { definition, .. } => Some(definition.output.body),
+                ModelRequest::SheetProfileJoin { definition, .. } => Some(definition.output.body),
                 _ => None,
             },
             ..Default::default()
@@ -2518,6 +2520,7 @@ impl ModelToolController {
                     | ModelRequest::WoodBox(_)
                     | ModelRequest::SheetFasteners(_)
                     | ModelRequest::SheetProfileCut { .. }
+                    | ModelRequest::SheetProfileJoin { .. }
             ) || !matches!(execution, Execution::Create),
             aid: match request {
                 ModelRequest::FdmAid(command) => Some(command.request.feature),

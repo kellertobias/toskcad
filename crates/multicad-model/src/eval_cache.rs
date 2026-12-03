@@ -135,6 +135,7 @@ pub fn cacheable_type(type_id: &str) -> bool {
         model::MACHINING_CUT_TYPE,
         model::SHEET_TYPE,
         model::SHEET_PROFILE_CUT_TYPE,
+        model::SHEET_PROFILE_JOIN_TYPE,
         model::MEMBER_TYPE,
         model::HARDWARE_TYPE,
         model::PROFILE_CONNECTION_OUTPUT_TYPE,

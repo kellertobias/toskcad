@@ -1,23 +1,54 @@
 //! The cut discovery reply cannot authorize Apply. It only selects targets for
 //! a second, complete transaction evaluated on the original source Session.
 use super::*;
-use crate::modeling::extrude_operation::DiscoveryMode;
+use crate::modeling::extrude_operation::{DiscoveryMode, SheetExtrusion};
 use multicad_core::model::{AutomaticOperation, Operation};
 
 impl ModelToolController {
+    pub(crate) fn begin_sheet_extension(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        sketch: EntityId,
+        profile: multicad_core::sketch_regions::RegionIntent,
+        channel: Channel,
+    ) -> Result<(), String> {
+        self.begin(session, resources, sketch, vec![profile.clone()], channel)?;
+        self.operations
+            .as_mut()
+            .expect("opened extrusion controls")
+            .require_sheet_extension(profile);
+        self.operation_changed();
+        Ok(())
+    }
+
+    pub(crate) fn set_sheet_extension_profile(
+        &mut self,
+        sketch: EntityId,
+        profile: Option<multicad_core::sketch_regions::RegionIntent>,
+    ) {
+        if self
+            .operations
+            .as_mut()
+            .is_some_and(|controls| controls.set_sheet_extension_profile(sketch, profile))
+        {
+            self.operation_changed();
+        }
+    }
+
     pub(super) fn operation_changed(&mut self) {
-        let through_sheet = self
+        let sheet_operation = self
             .operations
             .as_ref()
-            .is_some_and(OperationControls::through_sheet);
-        if through_sheet {
+            .and_then(OperationControls::sheet_operation);
+        if sheet_operation.is_some() {
             self.operation.entry = None;
             self.operation.drag = None;
             self.operation.confirm = None;
             self.operation.touched = false;
         }
         if let Some(ModelForm::Extrude(panel)) = &mut self.form {
-            panel.set_through_sheet(through_sheet);
+            panel.set_sheet_operation(sheet_operation);
             panel.changed();
         }
         self.invalidate();
@@ -82,32 +113,61 @@ impl ModelToolController {
                 DiscoveryMode::Automatic,
             );
         }
+        if let Some(operation) = controls.sheet_operation() {
+            let target = controls.sheet_target.as_ref().map_err(Clone::clone)?;
+            let (feature, region) = match operation {
+                SheetExtrusion::Cut => {
+                    let [output] = extrusion.outputs.as_slice() else {
+                        return Err(
+                            "Choose one simple closed sketch region for a through-sheet cut".into(),
+                        );
+                    };
+                    (output.feature, &output.region)
+                }
+                SheetExtrusion::Join => {
+                    let feature = extrusion
+                        .outputs
+                        .first()
+                        .map(|output| output.feature)
+                        .ok_or("Select the sketch for the sheet edge extension")?;
+                    let region = controls.sheet_extension_profile.as_ref().ok_or(
+                        "Select the extension sketch in the model tree and draw one closed outline",
+                    )?;
+                    (feature, region)
+                }
+            };
+            let body = model::BodyOutput {
+                body: target.input.body,
+            };
+            let profile = model::ProfileSource {
+                sketch: extrusion.sketch,
+                region: region.clone(),
+            };
+            let request = match operation {
+                SheetExtrusion::Cut => ModelRequest::SheetProfileCut {
+                    feature,
+                    definition: Box::new(model::SheetProfileCutDefinition {
+                        input: target.input.clone(),
+                        output: body,
+                        profile,
+                        face: target.face,
+                    }),
+                },
+                SheetExtrusion::Join => ModelRequest::SheetProfileJoin {
+                    feature,
+                    definition: Box::new(model::SheetProfileJoinDefinition {
+                        input: target.input.clone(),
+                        output: body,
+                        profile,
+                        face: target.face,
+                    }),
+                },
+            };
+            return self.submit_final(session, resources, channel, form, &request);
+        }
         match controls.operation {
             Operation::NewBody => {
                 let request = self.new_body_request(extrusion, false);
-                self.submit_final(session, resources, channel, form, &request)
-            }
-            Operation::Cut if controls.through_sheet() => {
-                let target = controls.sheet_target.as_ref().map_err(Clone::clone)?;
-                let [output] = extrusion.outputs.as_slice() else {
-                    return Err(
-                        "Choose one simple closed sketch region for a through-sheet cut".into(),
-                    );
-                };
-                let request = ModelRequest::SheetProfileCut {
-                    feature: output.feature,
-                    definition: Box::new(model::SheetProfileCutDefinition {
-                        input: target.input.clone(),
-                        output: model::BodyOutput {
-                            body: target.input.body,
-                        },
-                        profile: model::ProfileSource {
-                            sketch: extrusion.sketch,
-                            region: output.region.clone(),
-                        },
-                        face: target.face,
-                    }),
-                };
                 self.submit_final(session, resources, channel, form, &request)
             }
             Operation::Cut => self.start_discovery(

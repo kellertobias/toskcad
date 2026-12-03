@@ -13,6 +13,10 @@ pub enum ProfileTarget {
         sketch: EntityId,
         regions: Vec<RegionIntent>,
     },
+    SheetExtension {
+        sketch: EntityId,
+        region: RegionIntent,
+    },
     Faces(Vec<FaceInput>),
 }
 
@@ -73,10 +77,17 @@ impl ModelToolController {
         let mut names = GeneratedNames::new(document);
         match self.form.as_mut() {
             Some(ModelForm::Extrude(panel)) => {
+                let extension = match &target {
+                    Some(ProfileTarget::SheetExtension { region, .. }) => Some(region.clone()),
+                    _ => None,
+                };
                 let request = target.map(|target| {
                     let mut request = match target {
                         ProfileTarget::Sketch { sketch, regions } => {
                             ExtrudeRequest::new(sketch, regions, Default::default())
+                        }
+                        ProfileTarget::SheetExtension { sketch, region } => {
+                            ExtrudeRequest::new(sketch, vec![region], Default::default())
                         }
                         ProfileTarget::Faces(faces) => {
                             ExtrudeRequest::from_faces(faces, Default::default())
@@ -90,34 +101,42 @@ impl ModelToolController {
                 let before = panel.profile_sketch();
                 let after = request.as_ref().map(|request| request.sketch);
                 panel.retarget(request, missing)?;
-                // Operation targets and the through-sheet mode depend on the
+                // Operation targets and the sheet mode depend on the
                 // profile sketch; keep the user's choices while it is the same.
                 if let Some(sketch) = after
-                    && before != Some(sketch)
+                    && (before != Some(sketch) || extension.is_some())
                 {
-                    let operations = OperationControls::new(
+                    let mut operations = OperationControls::new(
                         document,
                         (sketch != EntityId::nil()).then_some(sketch),
                     );
-                    panel.set_through_sheet(operations.through_sheet());
+                    if let Some(extension) = extension {
+                        operations.require_sheet_extension(extension);
+                    }
+                    panel.set_sheet_operation(operations.sheet_operation());
                     self.operations = Some(operations);
                 }
             }
             Some(ModelForm::Revolve(panel)) => {
-                let request = target.map(|target| {
-                    let mut request = match target {
-                        ProfileTarget::Sketch { sketch, regions } => {
-                            RevolveRequest::new(sketch, regions, Default::default())
+                let request = target
+                    .map(|target| -> Result<_, String> {
+                        let mut request = match target {
+                            ProfileTarget::Sketch { sketch, regions } => {
+                                RevolveRequest::new(sketch, regions, Default::default())
+                            }
+                            ProfileTarget::SheetExtension { .. } => {
+                                return Err("Use Extrude to join this sheet edge extension".into());
+                            }
+                            ProfileTarget::Faces(faces) => {
+                                RevolveRequest::from_faces(faces, Default::default())
+                            }
+                        };
+                        for output in &mut request.outputs {
+                            output.name = names.numbered("Revolved part", " feature");
                         }
-                        ProfileTarget::Faces(faces) => {
-                            RevolveRequest::from_faces(faces, Default::default())
-                        }
-                    };
-                    for output in &mut request.outputs {
-                        output.name = names.numbered("Revolved part", " feature");
-                    }
-                    request
-                });
+                        Ok(request)
+                    })
+                    .transpose()?;
                 panel.retarget(request, missing);
             }
             _ => return Err("Start Extrude or Revolve first".into()),

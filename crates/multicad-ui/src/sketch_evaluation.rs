@@ -4,14 +4,16 @@ use crate::viewport::SceneStamp;
 use multicad_core::{
     constraint_sketch::source::TYPE,
     document::{Document, EntityData, EntityId},
+    model::{read_sheet, sheet_feature},
     project_file::ContentHash,
     references::ReferenceReport,
     sketch::Geometry,
     sketch_regions::{
         AnalyticQueries, Extraction, PointLocation, Problem, RegionIntent, RegionQueries,
+        supporting_face,
     },
 };
-use multicad_solver::{Diagnostics, EvaluatedSketch, SketchStamp};
+use multicad_solver::{Diagnostics, EvaluatedSketch, InputError, SketchStamp};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -87,6 +89,9 @@ pub struct SketchPresentation {
     pub evaluated: Arc<EvaluatedSketch>,
     pub geometry: Arc<[Geometry]>,
     pub regions: Arc<Extraction>,
+    /// The complete authored regions of a face sketch on a bent sheet.
+    /// Ordinary picking and cut profiles continue to use the finite regions.
+    pub authored_sheet_regions: Option<Arc<Extraction>>,
     pub fills: Arc<[crate::sketch_region_fill::RegionFill]>,
 }
 #[derive(Clone, Debug)]
@@ -230,6 +235,20 @@ fn evaluate(job: &Job, cancelled: &dyn Fn() -> bool) -> Result<Batch, String> {
         Some(cancelled),
     )
     .map_err(|e| e.to_string())?;
+    let document = &job.source.document;
+    let bent_sheet_producers: BTreeSet<_> = document
+        .entities()
+        .filter_map(|entity| {
+            let EntityData::Part { features, .. } = &entity.data else {
+                return None;
+            };
+            let forming = sheet_feature(document, entity.id)?;
+            let sheet = read_sheet(document, forming).ok()?;
+            (!sheet.flanges.is_empty()).then_some(features)
+        })
+        .flatten()
+        .copied()
+        .collect();
     let mut sketches = BTreeMap::new();
     for (id, result) in batch.sketches {
         if cancelled() {
@@ -264,22 +283,17 @@ fn evaluate(job: &Job, cancelled: &dyn Fn() -> bool) -> Result<Batch, String> {
                     message: e.to_string(),
                     diagnostics: Some(Arc::new(evaluated.evaluation.diagnostics.clone())),
                 })?;
-                let regions = match evaluated
-                    .regions_with_queries_and_interrupt(queries.as_ref(), Some(cancelled))
-                {
-                    Ok(regions) => regions,
-                    Err(e) if cancelled() => {
-                        return Err(SketchFailure {
-                            source: e.source,
-                            message: e.to_string(),
-                            diagnostics: Some(Arc::new(evaluated.evaluation.diagnostics.clone())),
-                        });
-                    }
-                    // A valid solved sketch and current plane remain editable
-                    // while native support wires are unavailable or need repair.
-                    // Publish no selectable profiles and no fill in that case;
-                    // never substitute authored curves for manufacturing input.
-                    Err(e) => Extraction {
+                let publish_regions = |result: Result<Extraction, InputError>| match result {
+                    Ok(regions) => Ok(regions),
+                    Err(e) if cancelled() => Err(SketchFailure {
+                        source: e.source,
+                        message: e.to_string(),
+                        diagnostics: Some(Arc::new(evaluated.evaluation.diagnostics.clone())),
+                    }),
+                    // A failed region query leaves the solved sketch editable.
+                    // Keep the failure in the requested lane without substituting
+                    // geometry from the other lane.
+                    Err(e) => Ok(Extraction {
                         regions: vec![],
                         diagnostics: vec![multicad_core::sketch_regions::Diagnostic {
                             problem: Problem::QueryFailure,
@@ -287,12 +301,26 @@ fn evaluate(job: &Job, cancelled: &dyn Fn() -> bool) -> Result<Batch, String> {
                             at_mm: None,
                             message: e.to_string(),
                         }],
-                    },
+                    }),
                 };
+                let regions = publish_regions(
+                    evaluated.regions_with_queries_and_interrupt(queries.as_ref(), Some(cancelled)),
+                )?;
+                let authored_sheet_regions = supporting_face(document, id)
+                    .filter(|(_, link)| bent_sheet_producers.contains(&link.target))
+                    .map(|_| {
+                        publish_regions(evaluated.authored_regions_with_queries_and_interrupt(
+                            queries.as_ref(),
+                            Some(cancelled),
+                        ))
+                    })
+                    .transpose()?
+                    .map(Arc::new);
                 Ok(SketchPresentation {
                     stamp: job.stamp,
                     evaluated: Arc::new(evaluated),
                     geometry: geometry.into(),
+                    authored_sheet_regions,
                     fills: regions
                         .regions
                         .iter()

@@ -186,6 +186,8 @@ fn reversed(e: &CurvedEdge2d) -> CurvedEdge2d {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedFlange {
     pub flange: ResolvedFlange,
+    /// Index in the evaluated outline; the authored bend edge is unchanged.
+    pub(crate) base_edge: usize,
     pub start: [f64; 2],
     pub along: [f64; 2],
     pub outward: [f64; 2],

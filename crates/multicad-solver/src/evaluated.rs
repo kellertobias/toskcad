@@ -296,10 +296,10 @@ impl EvaluatedSketch {
         queries: &dyn sketch_regions::RegionQueries,
         interrupt: Option<&dyn Fn() -> bool>,
     ) -> Result<Extraction, InputError> {
-        let solved = self
-            .solved()
-            .ok_or_else(|| error(self.sketch, "Sketch has no current valid solved profiles"))?;
         if let Some(support) = &self.support {
+            let solved = self
+                .solved()
+                .ok_or_else(|| error(self.sketch, "Sketch has no current valid solved profiles"))?;
             let support = support.as_ref().map_err(|e| error(self.sketch, e))?;
             if support.document != self.stamp.document
                 || support.revision != self.stamp.revision
@@ -330,6 +330,20 @@ impl EvaluatedSketch {
                 .regions(&self.geometry()?, &construction, queries, interrupt)
                 .map_err(|e| error(self.sketch, e.message));
         }
+        self.authored_regions_with_queries_and_interrupt(queries, interrupt)
+    }
+
+    /// Closed regions formed by the solved authored curves and text. A
+    /// consumer that extends a folded sheet owns the support and material
+    /// checks and needs the profile on both sides of the old sheet edge.
+    pub fn authored_regions_with_queries_and_interrupt(
+        &self,
+        queries: &dyn sketch_regions::RegionQueries,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<Extraction, InputError> {
+        let solved = self
+            .solved()
+            .ok_or_else(|| error(self.sketch, "Sketch has no current valid solved profiles"))?;
         sketch_regions::extract_sketch_with_queries_and_interrupt(
             &solved.points,
             &solved.curves,
@@ -466,4 +480,74 @@ fn evaluate_checked(
                 })
         }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use multicad_core::{
+        document::EntityId,
+        manufacturing::{PlanarContours, PlanarEdge, PlanarLoop},
+        references::ReferenceFrame,
+        sketch::Datum,
+    };
+
+    #[test]
+    fn authored_sheet_extension_profile_retains_the_outline_beyond_finite_support() {
+        let document = Document::new("Extension outline").unwrap();
+        let (sketch, edits) = Source::create(Datum::Xy, "Folded-face sketch").unwrap();
+        let document = document.edited(&edits).unwrap();
+        let mut source = Source::read(&document, sketch).unwrap().0;
+        source.add_rectangle([5., 2.], [15., 8.]).unwrap();
+        let document = document
+            .edited(&source.replace(&document, sketch).unwrap())
+            .unwrap();
+        let mut evaluated = evaluate_document_sketch(&document, 0, sketch, None).unwrap();
+        let ordinary = evaluated.regions().unwrap();
+        assert_eq!(ordinary.regions.len(), 1);
+        assert!((ordinary.regions[0].area_mm2 - 60.).abs() < 1e-8);
+
+        let corners = [[0., 0.], [10., 0.], [10., 10.], [0., 10.]];
+        let boundary = PlanarLoop {
+            outer: true,
+            edges: corners
+                .into_iter()
+                .zip(corners.into_iter().cycle().skip(1))
+                .map(|(a, b)| PlanarEdge::Line { a, b })
+                .collect(),
+        };
+        evaluated.support = Some(Ok(sketch_regions::SketchSupport {
+            document: evaluated.stamp.document,
+            revision: evaluated.stamp.revision,
+            source_hash: evaluated.stamp.source_hash,
+            contours: PlanarContours {
+                frame: ReferenceFrame {
+                    origin_mm: evaluated.frame.origin,
+                    u: evaluated.frame.u,
+                    v: evaluated.frame.v,
+                },
+                loops: vec![boundary],
+            },
+            edges: vec![(0..4).map(|_| EntityId::new()).collect()],
+        }));
+
+        let finite = evaluated.regions().unwrap();
+        assert!(
+            finite
+                .regions
+                .iter()
+                .any(|region| region.contains([7., 5.]).unwrap())
+        );
+        assert!(
+            !finite
+                .regions
+                .iter()
+                .any(|region| region.contains([12., 5.]).unwrap())
+        );
+        let authored = evaluated
+            .authored_regions_with_queries_and_interrupt(&sketch_regions::AnalyticQueries, None)
+            .unwrap();
+        assert_eq!(authored, ordinary);
+        assert!(authored.regions[0].contains([12., 5.]).unwrap());
+    }
 }

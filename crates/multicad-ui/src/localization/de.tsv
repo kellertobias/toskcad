@@ -672,6 +672,7 @@ Choose one current Part definition; Instance-only edge treatment is unsupported	
 Choose one current exact result before Preview	Vor der Vorschau ein aktuelles, exaktes Ergebnis wählen
 Choose one existing pilot operation from the receiving part's history	Eine vorhandene Vorbohrung im Verlauf des aufnehmenden Bauteils wählen
 Choose one simple closed sketch region for a through-sheet cut	Einen einfachen geschlossenen Skizzenbereich für einen durchgehenden Blechschnitt wählen.
+Select the extension sketch in the model tree and draw one closed outline	Die Verlängerungsskizze im Modellbaum wählen und eine geschlossene Kontur zeichnen.
 Choose one splitting model or plane; the target field supports multiple bodies.	Ein Trennmodell oder eine Trennebene wählen. Im Zielfeld können mehrere Körper gewählt werden.
 Choose one splitting model or select Plane	Ein Trennmodell wählen oder Ebene auswählen.
 Choose or create a definition first	Zuerst eine Definition wählen oder erstellen
@@ -1155,6 +1156,7 @@ Edit applied feature	Übernommenes Formelement bearbeiten
 Edit both mating recipes together, or change their shared drive and layout	Beide miteinander kämmenden Definitionen gemeinsam bearbeiten oder ihren gemeinsamen Antrieb und ihre Anordnung ändern
 Edit custom connection hardware through its Screw connection editor so the complete receiving stack is validated	Eigene Befestigungsteile im Editor für Schraubverbindungen bearbeiten. Dort wird der vollständige Aufbau der Aufnahme geprüft.
 Edit cut sketch	Schnittskizze bearbeiten
+Edit extension sketch	Skizze der Blechverlängerung bearbeiten
 Edit exposed construction inputs	Freigegebene Konstruktionseingaben bearbeiten
 Edit extrusion operation	Extrusionsoperation bearbeiten
 Edit gear pair	Zahnradpaar bearbeiten
@@ -1177,6 +1179,7 @@ Edit the complete hardware stack and every receiving cut together	Alle Befestigu
 Edit the linked sketch to change the outline.	Die verknüpfte Skizze bearbeiten, um die Kontur zu ändern.
 Edit the operation and tool retention. Saved target and tool producer versions remain fixed; replacing tools is not available in this form.	Operation und Beibehaltung der Werkzeugkörper bearbeiten. Die gespeicherten Erzeugerversionen von Ziel- und Werkzeugkörper bleiben fest. Werkzeugkörper lassen sich hier nicht ersetzen.
 Edit the profile that drives this through-sheet cut.	Das Profil bearbeiten, das diesen durchgehenden Blechschnitt bestimmt.
+Edit the profile that drives this sheet edge extension.	Das Profil bearbeiten, das diese Blechverlängerung bestimmt.
 Edit this annotation	Diese Anmerkung bearbeiten
 Edit this generated connection through the Cabinet inspector	Diese erzeugte Verbindung im Schrankinspektor bearbeiten.
 Edit this linked model view	Diese verknüpfte Modellansicht bearbeiten
@@ -1356,6 +1359,8 @@ Extra length beyond the tenon width (0 = tight)	Längenzugabe zur Zapfenbreite (
 Extra mortise thickness beyond the tenon thickness	Dickenübermaß des Zapfenlochs gegenüber dem Zapfen
 Extrude	Extrudieren
 Extrude · through-sheet cut from the developed sketch; inspect its native preview	Extrudieren · Schnitt durch das Blech aus der Skizze auf der Abwicklung. Prüfen Sie die native Vorschau.
+Extrude · preview the sheet edge extension	Extrudieren · Blechverlängerung in der Vorschau prüfen.
+Use Extrude to join this sheet edge extension	Diese Blechverlängerung über Extrudieren verbinden.
 Extrusion controls changed; Preview the current cut	Die Extrusionseinstellungen haben sich geändert. Den aktuellen Schnitt in der Vorschau prüfen.
 Extrusion end selected · Preview validates its exact current geometry	Extrusionsende gewählt · Die Vorschau prüft die exakte aktuelle Geometrie
 Extrusion has no unique target coordinate frame	Die Extrusion hat kein eindeutiges Zielkoordinatensystem.
@@ -2884,7 +2889,7 @@ Repair reference	Referenz reparieren
 Repair source dependency root budget exceeded	Die Höchstzahl der Abhängigkeitswurzeln der Reparaturquelle wurde überschritten.
 Repair source geometry is unavailable	Die Quellgeometrie für die Reparatur ist nicht verfügbar.
 Repair source has no current display geometry	Für die Reparaturquelle liegt keine aktuelle Darstellungsgeometrie vor.
-Repair the sheet sketch's planar face attachment before cutting	Vor dem Schneiden die Befestigung der Blechskizze an ihrer ebenen Fläche reparieren.
+Repair the sheet sketch's planar face attachment	Die Befestigung der Blechskizze an ihrer ebenen Fläche reparieren.
 Repeat	Wiederholen
 Replace corners	Ecken ersetzen
 Replace entry face	Eintrittsfläche ersetzen
@@ -3272,6 +3277,7 @@ Sheet flange edge chosen · adjust it in the Inspector	Flanschkante ausgewählt 
 Sheet hatch	Schraffur
 Sheet line	Blattlinie
 Sheet metal	Blech
+Sheet edge extension	Blechkante erweitern
 Sheet stock sets thickness, inside radius and K-factor.	Das Blechmaterial bestimmt Dicke, Innenradius und K-Faktor.
 Sheet thickness	Blechdicke
 Shelf material / stock	Fachbodenmaterial / Rohmaterial
@@ -3350,9 +3356,11 @@ Sketch fillet	Skizzenradius
 Sketch is missing	Die Skizze fehlt.
 Sketch lines	Skizzenlinien
 Sketch missing	Skizze fehlt
-Sketch on a current sheet base or final flange leg before cutting	Vor dem Schneiden auf dem aktuellen Basisblech oder dem endgültigen Flanschschenkel skizzieren.
+Sketch on a current sheet base or final flange leg	Auf dem aktuellen Basisblech oder dem letzten geraden Flanschschenkel skizzieren.
+Select the sketch in the model tree. Use one closed outline that overlaps the face and extends past a free edge. The extension uses the sheet thickness and updates the flat pattern.	Die Skizze im Modellbaum wählen. Eine geschlossene Kontur verwenden, die die Fläche überlappt und über eine freie Kante hinausragt. Die Erweiterung verwendet die Blechdicke und aktualisiert die Abwicklung.
 Sketch on flat pattern	Skizze auf Abwicklung
-Sketch on the flat base or final flange leg to make a developed sheet cut	Auf dem ebenen Basisblech oder dem endgültigen Flanschschenkel skizzieren, um einen Schnitt in der Abwicklung zu erzeugen.
+Sketch on a flat base or final flange leg that can unfold	Auf einem abwickelbaren ebenen Basisblech oder letzten geraden Flanschschenkel skizzieren.
+Select the sketch for the sheet edge extension	Die Skizze für die Blechverlängerung wählen.
 Sketch plane	Skizzenebene
 Sketch ready. Choose Line or Rectangle; coordinates are millimeters.	Skizze bereit. „Linie“ oder „Rechteck“ wählen. Koordinaten werden in Millimetern eingegeben.
 Sketch reference context belongs to foreign or stale source	Der Skizzenreferenzkontext gehört zu einer anderen oder veralteten Quelle.

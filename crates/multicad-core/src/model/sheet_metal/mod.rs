@@ -14,6 +14,7 @@ mod edges;
 mod hardware;
 mod prepare;
 mod profile_cut;
+mod profile_join;
 mod resolve;
 pub use developed_sketch::{
     DEVELOPED_SHEET_SKETCH_CAPABILITY, DevelopedSheetSketch, developed_sheet_sketch,
@@ -23,6 +24,7 @@ pub use edges::*;
 pub use hardware::*;
 pub use prepare::*;
 pub use profile_cut::*;
+pub use profile_join::*;
 pub use resolve::*;
 
 use super::{
@@ -498,6 +500,11 @@ pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError
                 if definition.type_id == SHEET_PROFILE_CUT_TYPE =>
             {
                 read_sheet_profile_cut(document, entity.id)?;
+            }
+            EntityData::Feature { definition, .. }
+                if definition.type_id == SHEET_PROFILE_JOIN_TYPE =>
+            {
+                read_sheet_profile_join(document, entity.id)?;
             }
             EntityData::Sketch { inputs, .. } if inputs.iter().any(is_developed_sheet_link) => {
                 developed_sheet_sketch(document, entity.id)?;

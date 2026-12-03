@@ -112,7 +112,7 @@ fn coplanar(a: ReferenceFrame, b: ReferenceFrame) -> bool {
 
 /// Recognize a canonical face-attached sketch on a sheet. A sheet face that
 /// cannot be developed must fail explicitly instead of becoming a plain solid
-/// cut. Other sketch supports retain the ordinary Extrude workflow.
+/// operation. Other sketch supports retain the ordinary Extrude workflow.
 pub(crate) fn attached_sheet_face(
     document: &Document,
     sketch: EntityId,
@@ -146,7 +146,7 @@ pub(crate) fn attached_sheet_face(
         ..
     } = resolve(intent, &snapshot, scene.stamp().revision)
     else {
-        return Err("Repair the sheet sketch's planar face attachment before cutting".into());
+        return Err("Repair the sheet sketch's planar face attachment".into());
     };
     let element = snapshot
         .elements
@@ -158,7 +158,7 @@ pub(crate) fn attached_sheet_face(
     });
     let face = matches
         .next()
-        .ok_or("Sketch on the flat base or final flange leg to make a developed sheet cut")?;
+        .ok_or("Sketch on a flat base or final flange leg that can unfold")?;
     if matches.next().is_some() {
         return Err("The sketch support does not identify one developed sheet face".into());
     }

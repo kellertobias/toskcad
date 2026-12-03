@@ -76,7 +76,7 @@ impl SheetProfileCutDefinition {
         self.input.resolve_producer(document)?;
         if !compatible_producer(document, self.input.producer) {
             return Err(invalid(
-                "A sheet profile cut needs a sheet or an earlier sheet profile cut",
+                "A sheet profile cut needs a sheet or an earlier sheet profile feature",
             ));
         }
         if !matches!(
@@ -107,13 +107,15 @@ impl SheetProfileCutDefinition {
     }
 }
 
-fn compatible_producer(document: &Document, feature: EntityId) -> bool {
+pub(super) fn compatible_producer(document: &Document, feature: EntityId) -> bool {
     matches!(
         document.get(feature).map(|entity| &entity.data),
         Some(EntityData::Feature { definition, .. })
             if matches!(
                 (definition.type_id.as_str(), definition.schema_version),
-                (SHEET_TYPE, SHEET_SCHEMA) | (SHEET_PROFILE_CUT_TYPE, SHEET_PROFILE_CUT_SCHEMA)
+                (SHEET_TYPE, SHEET_SCHEMA)
+                    | (SHEET_PROFILE_CUT_TYPE, SHEET_PROFILE_CUT_SCHEMA)
+                    | (super::SHEET_PROFILE_JOIN_TYPE, super::SHEET_PROFILE_JOIN_SCHEMA)
             )
     )
 }
@@ -130,7 +132,7 @@ fn active_head(document: &Document, features: &[EntityId]) -> Option<EntityId> {
     })
 }
 
-/// The current canonical sheet or through-cut producer, if the Part has no
+/// The current canonical sheet or live profile producer, if the Part has no
 /// later incompatible feature. The native evaluator still proves its solid.
 pub fn sheet_profile_head(document: &Document, part: EntityId) -> Option<EntityId> {
     let EntityData::Part { features, .. } = &document.get(part)?.data else {
@@ -160,24 +162,41 @@ pub fn read_sheet_profile_cut(
         ));
     }
     source.validate_sources(document)?;
+    validate_profile_history(
+        document,
+        feature,
+        &source.input,
+        *suppressed,
+        "Sheet profile cut",
+    )?;
+    Ok(source)
+}
+
+pub(super) fn validate_profile_history(
+    document: &Document,
+    feature: EntityId,
+    input: &BodyInput,
+    suppressed: bool,
+    operation: &str,
+) -> Result<(), DocumentError> {
     let Some(EntityData::Part { features, .. }) =
-        document.get(source.output.body).map(|entity| &entity.data)
+        document.get(input.body).map(|entity| &entity.data)
     else {
-        return Err(invalid("Sheet profile cut output Part is missing"));
+        return Err(invalid(format!("{operation} output Part is missing")));
     };
     let position = features
         .iter()
         .position(|id| *id == feature)
-        .ok_or_else(|| invalid("Sheet profile cut is absent from its Part history"))?;
+        .ok_or_else(|| invalid(format!("{operation} is absent from its Part history")))?;
     let earlier = &features[..position];
-    if !earlier.contains(&source.input.producer)
-        || (!suppressed && active_head(document, earlier) != Some(source.input.producer))
+    if !earlier.contains(&input.producer)
+        || (!suppressed && active_head(document, earlier) != Some(input.producer))
     {
-        return Err(invalid(
-            "Sheet profile cut must follow its captured sheet producer",
-        ));
+        return Err(invalid(format!(
+            "{operation} must follow its captured sheet producer"
+        )));
     }
-    Ok(source)
+    Ok(())
 }
 
 /// Prepare a source-only continuation. Folded and developed geometry must
@@ -204,14 +223,6 @@ pub fn prepare_sheet_profile_cut(
             "The sheet's current producer changed; reopen Extrude Cut",
         ));
     }
-    let mut part = document
-        .get(body)
-        .cloned()
-        .ok_or_else(|| error("Sheet Part is missing"))?;
-    let EntityData::Part { features, .. } = &mut part.data else {
-        return Err(error("Choose a sheet-metal Part"));
-    };
-    features.push(feature);
     let mut cut = Entity::new(
         "Sheet profile cut",
         EntityData::Feature {
@@ -221,14 +232,45 @@ pub fn prepare_sheet_profile_cut(
         },
     );
     cut.id = feature;
+    prepare_profile_continuation(
+        session,
+        expected_revision,
+        actor,
+        body,
+        cut,
+        "Extrude cut through sheet",
+    )
+}
+
+pub(super) fn prepare_profile_continuation(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    body: EntityId,
+    feature: Entity,
+    label: &str,
+) -> Result<ModelPrepared, CommandError> {
+    let mut part = session
+        .document()
+        .get(body)
+        .cloned()
+        .ok_or_else(|| error("Sheet Part is missing"))?;
+    let EntityData::Part { features, .. } = &mut part.data else {
+        return Err(error("Choose a sheet-metal Part"));
+    };
+    let feature_id = feature.id;
+    features.push(feature_id);
     let prepared = session.prepare(Request {
         expected_revision,
         actor,
-        label: "Extrude cut through sheet".into(),
-        edits: vec![Mutation::Insert(cut), Mutation::Replace(part)],
+        label: label.into(),
+        edits: vec![Mutation::Insert(feature), Mutation::Replace(part)],
     })?;
     Ok(ModelPrepared {
         prepared,
-        outputs: vec![CreatedBody { feature, body }],
+        outputs: vec![CreatedBody {
+            feature: feature_id,
+            body,
+        }],
     })
 }

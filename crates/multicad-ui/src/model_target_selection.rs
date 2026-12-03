@@ -1000,6 +1000,12 @@ impl SketchEditor {
                 self.profile_form_feedback(session, resources, a.tool, target.as_ref(), &missing);
             }
         }
+        if a.tool == ModelingTool::Extrude
+            && let Some(crate::modeling::ProfileTarget::Sketch { sketch, .. }) = &target
+        {
+            let extension = self.authored_sheet_extension_profile(document, revision, *sketch);
+            self.model.set_sheet_extension_profile(*sketch, extension);
+        }
         self.acquisition = Some(a);
     }
     /// The profiles the current selection describes, or why there are none.
@@ -1038,6 +1044,16 @@ impl SketchEditor {
                 String::new(),
             ),
             Err(error) => {
+                if tool == ModelingTool::Extrude
+                    && let Some(sketch) = self.selected
+                    && let Some(region) =
+                        self.authored_sheet_extension_profile(document, revision, sketch)
+                {
+                    return (
+                        Some(ProfileTarget::SheetExtension { sketch, region }),
+                        String::new(),
+                    );
+                }
                 let unspecific = matches!(
                     error.as_str(),
                     "Select a sketch profile" | "Select one or more closed profile areas"
@@ -1076,6 +1092,13 @@ impl SketchEditor {
                     .flatten(),
                 format!("{} closed area(s)", regions.len()),
             ),
+            Some(ProfileTarget::SheetExtension { .. }) => {
+                if let Some(scene) = self.display_scene.as_deref() {
+                    let _ = self.model.set_extrusion_context(session, resources, scene);
+                }
+                self.message = "Extrude · preview the sheet edge extension".into();
+                return;
+            }
             Some(ProfileTarget::Faces(faces)) => (
                 self.profile_face_guide(),
                 format!("{} planar face(s)", faces.len()),
@@ -1228,9 +1251,9 @@ impl SketchEditor {
             .as_ref()
             .is_some_and(|a| self.tree_selection.len() >= a.minimum());
         let ready = if profiles {
-            self.profile_inputs(session.document(), session.revision())
-                .is_ok()
-                || self.profile_face_inputs(session.revision()).is_ok()
+            self.acquisition
+                .as_ref()
+                .is_some_and(|target| self.profile_target(session, target.tool).0.is_some())
         } else {
             enough && feed.is_current(session.document().id(), session.revision())
         };

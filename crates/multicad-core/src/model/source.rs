@@ -909,6 +909,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::PLATE_TYPE,
                     super::SHEET_TYPE,
                     super::SHEET_PROFILE_CUT_TYPE,
+                    super::SHEET_PROFILE_JOIN_TYPE,
                     super::HARDWARE_TYPE,
                 ]
                 .contains(&definition.type_id.as_str()) =>

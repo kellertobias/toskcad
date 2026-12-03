@@ -160,8 +160,15 @@ struct Profiles<'a> {
     queries: &'a dyn RegionQueries,
     body_heads: &'a BTreeMap<EntityId, EntityId>,
     policy: GeometryPolicy,
-    cache: BTreeMap<EntityId, (multicad_core::sketch::Frame, Extraction)>,
+    cache: BTreeMap<(EntityId, SketchRegionMode), (multicad_core::sketch::Frame, Extraction)>,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SketchRegionMode {
+    Supported,
+    Authored,
+}
+
 impl Profiles<'_> {
     fn get(
         &mut self,
@@ -172,7 +179,28 @@ impl Profiles<'_> {
         topologies: &BTreeMap<EntityId, TopologySnapshot>,
         interrupt: Option<&dyn Fn() -> bool>,
     ) -> Result<(CurvedProfile, Vec<Origin>), ModelError> {
-        if let std::collections::btree_map::Entry::Vacant(entry) = self.cache.entry(sketch) {
+        self.sketch_region(
+            (sketch, intent),
+            feature,
+            solids,
+            topologies,
+            interrupt,
+            SketchRegionMode::Supported,
+        )
+    }
+
+    fn sketch_region(
+        &mut self,
+        source: (EntityId, &RegionIntent),
+        feature: EntityId,
+        solids: &BTreeMap<EntityId, Solid>,
+        topologies: &BTreeMap<EntityId, TopologySnapshot>,
+        interrupt: Option<&dyn Fn() -> bool>,
+        mode: SketchRegionMode,
+    ) -> Result<(CurvedProfile, Vec<Origin>), ModelError> {
+        let (sketch, intent) = source;
+        let key = (sketch, mode);
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.cache.entry(key) {
             let mut report = self
                 .references
                 .get_or_insert_with(|| {
@@ -196,12 +224,18 @@ impl Profiles<'_> {
                 .context
                 .evaluate(sketch, Some(&report), interrupt)
                 .map_err(|e| error(e.source, e))?;
-            let regions = evaluated
-                .regions_with_queries_and_interrupt(self.queries, interrupt)
-                .map_err(|e| error(e.source, e))?;
+            let regions = match mode {
+                SketchRegionMode::Supported => {
+                    evaluated.regions_with_queries_and_interrupt(self.queries, interrupt)
+                }
+                SketchRegionMode::Authored => {
+                    evaluated.authored_regions_with_queries_and_interrupt(self.queries, interrupt)
+                }
+            }
+            .map_err(|e| error(e.source, e))?;
             entry.insert((evaluated.frame, regions));
         }
-        let (frame, regions) = &self.cache[&sketch];
+        let (frame, regions) = &self.cache[&key];
         let region = regions.resolve(intent).ok_or_else(|| {
             error(
                 Some(feature),
@@ -1558,6 +1592,42 @@ impl Compiler {
                         crate::sheet_metal::CutProfile {
                             geometry: profile,
                             developed: chart.is_some(),
+                            backend,
+                        },
+                        &origins,
+                        self.policy,
+                    )?;
+                    sheet_layouts.insert(id, layout);
+                    solid
+                }
+                (model::SHEET_PROFILE_JOIN_TYPE, model::SHEET_PROFILE_JOIN_SCHEMA) => {
+                    let source = model::read_sheet_profile_join(document, id)
+                        .map_err(|e| error(Some(id), e))?;
+                    let producer = source.input.producer;
+                    let (Some(prior), Some(sheet)) =
+                        (sheet_layouts.get(&producer), solids.get(&producer))
+                    else {
+                        return Err(error(
+                            Some(id),
+                            "The previous feature no longer produces a developable sheet",
+                        ));
+                    };
+                    let (profile, origins) = profiles.sketch_region(
+                        (source.profile.sketch, &source.profile.region),
+                        id,
+                        &solids,
+                        &topologies,
+                        interrupt,
+                        SketchRegionMode::Authored,
+                    )?;
+                    let (solid, layout) = crate::sheet_metal::build_profile_extension(
+                        prior,
+                        sheet,
+                        id,
+                        source.face,
+                        crate::sheet_metal::CutProfile {
+                            geometry: profile,
+                            developed: false,
                             backend,
                         },
                         &origins,

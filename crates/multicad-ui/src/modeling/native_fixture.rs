@@ -5,7 +5,7 @@ use multicad_core::{
     model::{EvaluationOptions, ModelEvaluationInfo},
     project_file::ProjectResources,
 };
-use multicad_model::{Compiler, ModelError, ModelSnapshot, Runtime};
+use multicad_model::{Compiler, GeometryBackend, ModelError, ModelSnapshot, Runtime};
 use std::sync::Arc;
 
 #[path = "../../../multicad-mcp/tests/support/screw_connection.rs"]
@@ -215,7 +215,20 @@ pub(crate) struct NativeBackend {
 impl NativeBackend {
     pub fn new() -> Self {
         Self {
-            runtime: Runtime::with_publisher(Compiler::default(), scene).unwrap(),
+            runtime: Runtime::with_model_and_snapshot_backend(
+                Compiler::default(),
+                GeometryBackend::default(),
+                |document, model, snapshot, generation| {
+                    let mut published = scene(document, snapshot, generation)?;
+                    if published.is_full_model() {
+                        Arc::get_mut(&mut published)
+                            .expect("new scene publication is unique")
+                            .set_sheet_faces(model.sheet_authoring_faces(document));
+                    }
+                    Ok(published)
+                },
+            )
+            .unwrap(),
             expected: None,
         }
     }

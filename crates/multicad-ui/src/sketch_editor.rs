@@ -1512,7 +1512,11 @@ impl SketchEditor {
             && !self.has_pending_edits()
             && !self.picking
             && (self.profile_inputs(document, revision).is_ok()
-                || self.profile_face_inputs(revision).is_ok())
+                || self.profile_face_inputs(revision).is_ok()
+                || self.selected.is_some_and(|sketch| {
+                    self.authored_sheet_extension_profile(document, revision, sketch)
+                        .is_some()
+                }))
     }
     pub fn begin_extrude(
         &mut self,
@@ -1540,6 +1544,26 @@ impl SketchEditor {
             channel,
         )
     }
+
+    pub(super) fn authored_sheet_extension_profile(
+        &self,
+        document: &Document,
+        revision: u64,
+        sketch: EntityId,
+    ) -> Option<multicad_core::sketch_regions::RegionIntent> {
+        if self.whole_sketch != Some(sketch) || !self.profiles.selected().is_empty() {
+            return None;
+        }
+        let current = self
+            .sketch_evaluation
+            .current(sketch)
+            .filter(|presentation| presentation.evaluated.is_current(document, revision))?;
+        let [region] = current.authored_sheet_regions.as_ref()?.regions.as_slice() else {
+            return None;
+        };
+        Some(region.intent())
+    }
+
     fn begin_profile_model(
         &mut self,
         session: &Session,
@@ -1556,7 +1580,28 @@ impl SketchEditor {
         if !self.profile_faces.is_empty() {
             return self.begin_face_profile_model(session, resources, tool, channel);
         }
-        let (sketch, profiles) = self.profile_inputs(session.document(), session.revision())?;
+        let document = session.document();
+        let revision = session.revision();
+        let (sketch, profiles) = match self.profile_inputs(document, revision) {
+            Ok(profiles) => profiles,
+            Err(error) if tool == crate::modeling::ModelingTool::Extrude => {
+                let Some((sketch, region)) = self.selected.and_then(|sketch| {
+                    self.authored_sheet_extension_profile(document, revision, sketch)
+                        .map(|region| (sketch, region))
+                }) else {
+                    return Err(error);
+                };
+                self.finish()?;
+                self.model
+                    .begin_sheet_extension(session, resources, sketch, region, channel)?;
+                if let Some(scene) = self.display_scene.as_deref() {
+                    let _ = self.model.set_extrusion_context(session, resources, scene);
+                }
+                self.message = "Extrude · preview the sheet edge extension".into();
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         let developed = developed_sheet::chart(session.document(), sketch).is_some();
         if developed && tool != crate::modeling::ModelingTool::Extrude {
             return Err("Developed sketches support Extrude Cut through sheet".into());
@@ -1567,6 +1612,12 @@ impl SketchEditor {
             crate::modeling::ModelingTool::Extrude => {
                 self.model
                     .begin(session, resources, sketch, profiles, channel)?;
+                let extension = self.authored_sheet_extension_profile(
+                    session.document(),
+                    session.revision(),
+                    sketch,
+                );
+                self.model.set_sheet_extension_profile(sketch, extension);
                 if let Some(scene) = self.display_scene.as_deref() {
                     let _ = self.model.set_extrusion_context(session, resources, scene);
                 }
@@ -4595,12 +4646,27 @@ impl SketchEditor {
                         if let Some(feature) = latest_feature
                             && Some(feature) != placement_feature
                         {
-                            if let Ok(cut) = multicad_core::model::read_sheet_profile_cut(session.document(), feature) {
+                            let document = session.document();
+                            let sheet_sketch = multicad_core::model::read_sheet_profile_cut(document, feature)
+                                .map(|cut| (
+                                    cut.profile.sketch,
+                                    "Edit cut sketch",
+                                    "Edit the profile that drives this through-sheet cut.",
+                                ))
+                                .or_else(|_| {
+                                    multicad_core::model::read_sheet_profile_join(document, feature)
+                                        .map(|join| (
+                                            join.profile.sketch,
+                                            "Edit extension sketch",
+                                            "Edit the profile that drives this sheet edge extension.",
+                                        ))
+                                });
+                            if let Ok((sketch, label, help)) = sheet_sketch {
                                 let ready = self.primitive_ready() && !self.editing && !self.picking;
-                                if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit cut sketch")))
-                                    .on_hover_text(crate::localization::text("Edit the profile that drives this through-sheet cut."))
+                                if ui.add_enabled(ready, egui::Button::new(crate::localization::text(label)))
+                                    .on_hover_text(crate::localization::text(help))
                                     .clicked()
-                                    && let Err(error) = self.open_at(session.document(), cut.profile.sketch, session.revision())
+                                    && let Err(error) = self.open_at(session.document(), sketch, session.revision())
                                 {
                                     self.message = error;
                                 }

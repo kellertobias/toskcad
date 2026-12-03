@@ -1,5 +1,6 @@
 use super::{
-    SheetLayout, channel, cross, dot, flat_contours, inset, polygon_edges, rebuild_rust_flat, scale,
+    PlaneFrame, SheetLayout, channel, cross, dot, flat_contours, inset, polygon_edges,
+    rebuild_rust_flat, scale,
 };
 use crate::{GeometryBackend, ModelError, error, sheet_forming::FlatFrame};
 use multicad_core::{document::EntityId, model::CutoutFace, references::Origin};
@@ -89,26 +90,13 @@ pub(crate) fn build_profile_cut(
         .map_err(failure)?;
         (outer, outline)
     } else {
-        let delta: [f64; 3] = std::array::from_fn(|i| profile.frame.origin[i] - frame.origin[i]);
-        let offset = dot(delta, normal);
-        let sketch_normal = profile.frame.normal();
-        let tolerance = policy.linear_tolerance_mm;
-        if dot(sketch_normal, normal).abs() < 1. - 1e-9
-            || (offset.abs() > tolerance && (offset - thickness).abs() > tolerance)
-        {
-            return Err(failure(
-                "Place the sketch directly on the flat base or final flange leg being cut".into(),
-            ));
-        }
-
-        let map = |p: [f64; 2]| {
-            let point = std::array::from_fn(|i| {
-                delta[i] + p[0] * profile.frame.u[i] + p[1] * profile.frame.v[i]
-            });
-            [dot(point, frame.u), dot(point, frame.v)]
-        };
-        let reflected = dot(sketch_normal, cross(frame.u, frame.v)) < 0.;
-        let outer = transform(&profile.outer, map, reflected).map_err(failure)?;
+        let outer = project_folded_profile(&profile, frame, normal, thickness, policy).map_err(
+            |message| {
+                failure(format!(
+                    "Place the sketch directly on the flat base or final flange leg being cut. {message}"
+                ))
+            },
+        )?;
         let outline =
             transform(&outer, |p| flat_frame.point(p), flat_frame.reflected()).map_err(failure)?;
         (outer, outline)
@@ -221,6 +209,35 @@ pub(crate) fn build_profile_cut(
             .map_err(|e| failure(format!("Flat development failed: {e}")))?,
     );
     Ok((cut, layout))
+}
+
+pub(super) fn project_folded_profile(
+    profile: &CurvedProfile,
+    frame: PlaneFrame,
+    normal: [f64; 3],
+    thickness: f64,
+    policy: GeometryPolicy,
+) -> Result<Vec<CurvedEdge2d>, String> {
+    let delta: [f64; 3] = std::array::from_fn(|i| profile.frame.origin[i] - frame.origin[i]);
+    let offset = dot(delta, normal);
+    let sketch_normal = profile.frame.normal();
+    let tolerance = policy.linear_tolerance_mm;
+    if dot(sketch_normal, normal).abs() < 1. - 1e-9
+        || (offset.abs() > tolerance && (offset - thickness).abs() > tolerance)
+    {
+        return Err("The sketch is no longer on either side of the sheet face".into());
+    }
+    let map = |p: [f64; 2]| {
+        let point = std::array::from_fn(|i| {
+            delta[i] + p[0] * profile.frame.u[i] + p[1] * profile.frame.v[i]
+        });
+        [dot(point, frame.u), dot(point, frame.v)]
+    };
+    transform(
+        &profile.outer,
+        map,
+        dot(sketch_normal, cross(frame.u, frame.v)) < 0.,
+    )
 }
 
 pub(super) fn transform(

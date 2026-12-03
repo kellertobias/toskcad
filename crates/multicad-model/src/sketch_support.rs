@@ -148,7 +148,7 @@ impl Sources<'_> {
             Some(EntityData::Feature { definition, .. })
                 if matches!(
                     definition.type_id.as_str(),
-                    model::SHEET_TYPE | model::SHEET_PROFILE_CUT_TYPE
+                    model::SHEET_TYPE | model::SHEET_PROFILE_CUT_TYPE | model::SHEET_PROFILE_JOIN_TYPE
                 )
         );
         let mut seen = BTreeSet::new();

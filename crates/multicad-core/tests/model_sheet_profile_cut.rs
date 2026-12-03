@@ -1,4 +1,4 @@
-//! Source-only sheet cut history. Native folded/developed geometry is tested
+//! Source-only live sheet profile history. Native folded/developed geometry is tested
 //! by the model compiler.
 use multicad_core::{
     commands::{Actor, Channel, Request, Session},
@@ -7,8 +7,8 @@ use multicad_core::{
     materials::{LibraryDefinition, Stock, StockKind, prepare_library},
     model::{
         self, BodyInput, BodyOutput, Cutout, CutoutFace, CutoutShape, PanelPlane, ProfileSource,
-        SHEET_PROFILE_CUT_CAPABILITY, SheetBase, SheetDefinition, SheetProfileCutDefinition,
-        SheetRequest, length,
+        SHEET_PROFILE_CUT_CAPABILITY, SHEET_PROFILE_JOIN_CAPABILITY, SheetBase, SheetDefinition,
+        SheetProfileCutDefinition, SheetProfileJoinDefinition, SheetRequest, length,
     },
     project_file::{self, ProjectFile},
     references::{
@@ -262,6 +262,134 @@ fn attached_profile_stays_live_without_a_cycle_through_save_reopen_and_undo() {
         Some(first)
     );
     session.undo(session.revision(), actor()).unwrap();
+    assert_eq!(session.document(), &original);
+}
+
+#[test]
+fn join_keeps_an_earlier_face_anchor_and_remains_a_producer_for_later_cuts() {
+    let (mut session, sheet, profile) = fixture();
+    let cut_feature = EntityId::new();
+    let mut cut = cut(&sheet, profile.clone());
+    let prepared =
+        model::prepare_sheet_profile_cut(&session, session.revision(), actor(), cut_feature, &cut)
+            .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let original = session.document().clone();
+    let join_feature = EntityId::new();
+    let join = SheetProfileJoinDefinition {
+        output: BodyOutput { body: sheet.body },
+        input: BodyInput {
+            body: sheet.body,
+            producer: cut_feature,
+        },
+        profile,
+        face: CutoutFace::Base,
+    };
+    let prepared = model::prepare_sheet_profile_join(
+        &session,
+        session.revision(),
+        actor(),
+        join_feature,
+        &join,
+    )
+    .unwrap();
+    assert_eq!(session.document(), &original);
+    assert_eq!(prepared.outputs[0].body, sheet.body);
+    let candidate = prepared.prepared.document();
+    assert_eq!(
+        model::sheet_profile_head(candidate, sheet.body),
+        Some(join_feature)
+    );
+    assert_eq!(
+        model::read_sheet_profile_join(candidate, join_feature).unwrap(),
+        join
+    );
+    assert_eq!(
+        sketch_regions::supporting_face(candidate, join.profile.sketch)
+            .unwrap()
+            .1
+            .target,
+        sheet.feature
+    );
+    let affected = candidate.affected([join.profile.sketch]).unwrap();
+    assert!(affected.contains(&join_feature) && !affected.contains(&sheet.feature));
+    session.commit(prepared.prepared).unwrap();
+
+    let later_cut = EntityId::new();
+    cut.input.producer = join_feature;
+    let prepared =
+        model::prepare_sheet_profile_cut(&session, session.revision(), actor(), later_cut, &cut)
+            .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let file = ProjectFile::new(session.document().clone()).unwrap();
+    assert!(file.capabilities().contains(SHEET_PROFILE_JOIN_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let opened = project_file::read(
+        &mut Cursor::new(bytes),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    let reopened = &opened.project.document;
+    assert_eq!(
+        model::read_sheet_profile_join(reopened, join_feature).unwrap(),
+        join
+    );
+    assert_eq!(
+        model::read_sheet_profile_cut(reopened, later_cut).unwrap(),
+        cut
+    );
+    assert_eq!(
+        model::read_sheet(reopened, sheet.feature).unwrap(),
+        sheet.sheet
+    );
+
+    session.undo(session.revision(), actor()).unwrap();
+    session.undo(session.revision(), actor()).unwrap();
+    assert_eq!(session.document(), &original);
+}
+
+#[test]
+fn sheet_join_refuses_a_foreign_sketch_or_missing_flange_without_changes() {
+    let (mut session, sheet, profile) = fixture();
+    let mut other = sheet.sheet.clone();
+    other.output.body = EntityId::new();
+    let other = SheetRequest::new("Other sheet", other);
+    let prepared = model::prepare_sheet(&session, session.revision(), actor(), &other).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let original = session.document().clone();
+    let revision = session.revision();
+    let mut join = SheetProfileJoinDefinition {
+        output: BodyOutput { body: other.body },
+        input: BodyInput {
+            body: other.body,
+            producer: other.feature,
+        },
+        profile,
+        face: CutoutFace::Base,
+    };
+    let feature = EntityId::new();
+    assert!(
+        model::prepare_sheet_profile_join(&session, revision, actor(), feature, &join)
+            .unwrap_err()
+            .message
+            .contains("same upstream sheet Part")
+    );
+
+    join.output.body = sheet.body;
+    join.input = BodyInput {
+        body: sheet.body,
+        producer: sheet.feature,
+    };
+    join.face = CutoutFace::Flange { index: 0 };
+    assert!(
+        model::prepare_sheet_profile_join(&session, revision, actor(), feature, &join)
+            .unwrap_err()
+            .message
+            .contains("flange no longer exists")
+    );
+    assert_eq!(session.revision(), revision);
     assert_eq!(session.document(), &original);
 }
 

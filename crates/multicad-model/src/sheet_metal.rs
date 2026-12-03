@@ -25,7 +25,9 @@ use multicad_precision::PortableMath as _;
 mod channel;
 mod inset;
 mod profile_cut;
+mod profile_extension;
 pub(crate) use profile_cut::{CutProfile, build_profile_cut};
+pub(crate) use profile_extension::build_profile_extension;
 
 const TOLERANCE_MM: f64 = 1e-3;
 
@@ -65,6 +67,7 @@ pub struct SheetLayout {
     /// Why a certified folded solid has no valid flat pattern.
     pub(crate) developed_refusal: Option<String>,
     rust_base_origins: Option<Vec<Origin>>,
+    has_profile_extension: bool,
 }
 impl SheetLayout {
     pub(crate) fn space(&self) -> SheetSpace {
@@ -224,6 +227,7 @@ pub(crate) fn build(
         developed: None,
         developed_refusal: None,
         rust_base_origins: None,
+        has_profile_extension: false,
     };
     if backend == GeometryBackend::Rust {
         if let Some(flange) = layout.flanges.first() {
@@ -482,6 +486,7 @@ fn place_flanges(
         }
         out.push(PlacedFlange {
             flange: f.clone(),
+            base_edge: f.edge,
             start: [
                 a[0] + along[0] * f.start_inset_mm,
                 a[1] + along[1] * f.start_inset_mm,
@@ -525,7 +530,7 @@ fn flat_solid(layout: &SheetLayout, policy: GeometryPolicy) -> Result<(Solid, f6
     }
     let mut outer = vec![];
     for (i, edge) in layout.base.outer.iter().enumerate() {
-        let Some(f) = layout.flanges.iter().find(|f| f.flange.edge == i) else {
+        let Some(f) = layout.flanges.iter().find(|f| f.base_edge == i) else {
             outer.push(edge.clone());
             continue;
         };

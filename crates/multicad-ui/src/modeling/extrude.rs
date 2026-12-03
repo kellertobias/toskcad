@@ -1,6 +1,7 @@
 use super::{
     FormStamp, PreviewState,
     dimension::DimensionField,
+    extrude_operation::SheetExtrusion,
     form::{self, FormAction as Action},
     termination::{EndCondition, EndPicker, EndSide, TerminationViewport},
 };
@@ -235,7 +236,7 @@ pub struct ExtrudePanel {
     draft: Option<Draft>,
     error: Option<String>,
     picking_available: bool,
-    through_sheet: bool,
+    sheet_operation: Option<SheetExtrusion>,
     /// Why a tool-first form has no profile yet (CAD-400). Preview and Apply
     /// refuse with this explanation until a valid profile set is picked.
     missing: Option<String>,
@@ -290,9 +291,11 @@ impl ExtrudePanel {
     pub(super) fn profile_sketch(&self) -> Option<EntityId> {
         self.draft.as_ref().map(|draft| draft.request.sketch)
     }
-    pub(super) fn set_through_sheet(&mut self, through_sheet: bool) {
-        self.through_sheet = through_sheet;
-        if through_sheet && let Some(draft) = &mut self.draft {
+    pub(super) fn set_sheet_operation(&mut self, operation: Option<SheetExtrusion>) {
+        self.sheet_operation = operation;
+        if operation.is_some()
+            && let Some(draft) = &mut self.draft
+        {
             draft.picker.cancel();
         }
     }
@@ -467,7 +470,7 @@ impl ExtrudePanel {
         {
             return Err(missing.clone());
         }
-        draft.request(document, capabilities, self.through_sheet)
+        draft.request(document, capabilities, self.sheet_operation.is_some())
     }
     pub fn show(
         &mut self,
@@ -479,11 +482,13 @@ impl ExtrudePanel {
         let draft = self.draft.as_mut()?;
         controls::inspector_layout(ui);
         crate::controls::inspector_tool_label(ui, "Extrude");
-        ui.label(crate::localization::localized_format!(
-            "{} selected profiles",
-            "Gewählte Profile: {}",
-            draft.request.outputs.len()
-        ));
+        if self.sheet_operation != Some(SheetExtrusion::Join) {
+            ui.label(crate::localization::localized_format!(
+                "{} selected profiles",
+                "Gewählte Profile: {}",
+                draft.request.outputs.len()
+            ));
+        }
         if draft.request.outputs.is_empty()
             && let Some(missing) = &self.missing
         {
@@ -492,11 +497,19 @@ impl ExtrudePanel {
         ui.small(crate::localization::text("Preview checks native solids. Apply changes the document only after that preview succeeds."));
         ui.separator();
         let mut changed = false;
-        if self.through_sheet {
-            ui.strong(crate::localization::text("Through sheet"));
-            ui.small(crate::localization::text(
-                "Cuts through the full thickness and updates the flat pattern.",
-            ));
+        if let Some(operation) = self.sheet_operation {
+            let (title, help) = match operation {
+                SheetExtrusion::Cut => (
+                    "Through sheet",
+                    "Cuts through the full thickness and updates the flat pattern.",
+                ),
+                SheetExtrusion::Join => (
+                    "Sheet edge extension",
+                    "Select the sketch in the model tree. Use one closed outline that overlaps the face and extends past a free edge. The extension uses the sheet thickness and updates the flat pattern.",
+                ),
+            };
+            ui.strong(crate::localization::text(title));
+            ui.small(crate::localization::text(help));
         } else {
             ui.add_enabled_ui(capabilities.direction, |ui| {
                 changed |= draft.elevation.show(
@@ -615,7 +628,7 @@ impl ExtrudePanel {
             );
         }
         form::preview_status(ui, draft.stamp, preview);
-        let validation = draft.request(document, capabilities, self.through_sheet);
+        let validation = draft.request(document, capabilities, self.sheet_operation.is_some());
         let valid = validation.is_ok();
         if let Err(error) = &validation {
             ui.colored_label(
@@ -654,7 +667,7 @@ impl ExtrudePanel {
         }
         match requested {
             Some(Action::Preview) => {
-                match draft.request(document, capabilities, self.through_sheet) {
+                match draft.request(document, capabilities, self.sheet_operation.is_some()) {
                     Ok(request) => {
                         draft.remember(&request);
                         self.error = None;
@@ -672,7 +685,7 @@ impl ExtrudePanel {
             Some(Action::Apply)
                 if preview.ready(draft.stamp)
                     && draft
-                        .request(document, capabilities, self.through_sheet)
+                        .request(document, capabilities, self.sheet_operation.is_some())
                         .is_ok() =>
             {
                 Some(ExtrudeEvent::Apply(draft.stamp))

@@ -15,6 +15,9 @@ const UNSUPPORTED: &str = "Rust formed sheet requires one full-length bend or tw
 /// Whether the sheet has one continuous cross-section: one plain bend, or
 /// two on opposite edges, each running the full edge without reliefs.
 pub(super) fn fits(layout: &SheetLayout) -> bool {
+    if layout.has_profile_extension {
+        return false;
+    }
     let plain = layout.flanges.iter().all(|flange| {
         let f = &flange.flange;
         f.start_inset_mm == 0.

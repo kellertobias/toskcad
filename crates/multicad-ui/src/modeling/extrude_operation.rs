@@ -13,19 +13,26 @@ use multicad_core::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-fn sheet_support(document: &Document, sketch: EntityId) -> bool {
-    let Some((_, link)) = multicad_core::sketch_regions::supporting_face(document, sketch) else {
-        return false;
-    };
-    document.entities().any(|entity| {
-        matches!(&entity.data, EntityData::Part { features, .. } if features.contains(&link.target))
-            && model::sheet_feature(document, entity.id).is_some()
+fn sheet_support(document: &Document, sketch: EntityId) -> Option<EntityId> {
+    let (_, link) = multicad_core::sketch_regions::supporting_face(document, sketch)?;
+    document.entities().find_map(|entity| {
+        if matches!(&entity.data, EntityData::Part { features, .. } if features.contains(&link.target)) {
+            model::sheet_feature(document, entity.id)
+        } else {
+            None
+        }
     })
 }
 
-pub(super) struct SheetCutTarget {
+pub(super) struct SheetProfileTarget {
     pub input: BodyInput,
     pub face: CutoutFace,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SheetExtrusion {
+    Cut,
+    Join,
 }
 
 pub(super) struct OperationControls {
@@ -42,7 +49,10 @@ pub(super) struct OperationControls {
     context_error: Option<String>,
     sheet_sketch: Option<EntityId>,
     developed: bool,
-    pub sheet_target: Result<SheetCutTarget, String>,
+    folded_extension: bool,
+    extension_only: bool,
+    pub sheet_target: Result<SheetProfileTarget, String>,
+    pub sheet_extension_profile: Option<multicad_core::sketch_regions::RegionIntent>,
     /// The operation the automatic default last set (CAD-404). The author's
     /// own choice of any other operation ends automatic mode for this form;
     /// distance and direction edits never change an explicit operation.
@@ -105,7 +115,11 @@ impl OperationControls {
         let developed = sketch.is_some_and(|id| {
             model::developed_sheet_sketch(document, id).is_ok_and(|chart| chart.is_some())
         });
-        let sheet_sketch = sketch.filter(|id| developed || sheet_support(document, *id));
+        let support = sketch.and_then(|id| sheet_support(document, id));
+        let sheet_sketch = sketch.filter(|_| developed || support.is_some());
+        let folded_extension = support
+            .and_then(|feature| model::read_sheet(document, feature).ok())
+            .is_some_and(|sheet| !sheet.flanges.is_empty());
         let names = document
             .entities()
             .filter(|entity| matches!(entity.data, EntityData::Part { .. }))
@@ -131,7 +145,10 @@ impl OperationControls {
             ),
             sheet_sketch,
             developed,
+            folded_extension,
+            extension_only: false,
             sheet_target: Err("Wait for the current sheet to resolve its sketch support".into()),
+            sheet_extension_profile: None,
             // Sheet sketches keep their dedicated through-sheet behaviour.
             automatic: (!developed && sheet_sketch.is_none()).then_some(Operation::NewBody),
             decision: None,
@@ -162,9 +179,8 @@ impl OperationControls {
                     {
                         (chart.part, chart.face)
                     } else {
-                        crate::sketch_plane::attached_sheet_face(document, sketch, scene)?.ok_or(
-                            "Sketch on a current sheet base or final flange leg before cutting",
-                        )?
+                        crate::sketch_plane::attached_sheet_face(document, sketch, scene)?
+                            .ok_or("Sketch on a current sheet base or final flange leg")?
                     };
                     let producer = scene
                         .source_producer(body)
@@ -172,7 +188,7 @@ impl OperationControls {
                             model::sheet_profile_head(document, body) == Some(*producer)
                         })
                         .ok_or("The sheet has later features that cannot be developed")?;
-                    Ok(SheetCutTarget {
+                    Ok(SheetProfileTarget {
                         input: BodyInput { body, producer },
                         face,
                     })
@@ -299,8 +315,38 @@ impl OperationControls {
     pub fn automatic_join(&self) -> bool {
         self.operation == Operation::Join && self.targets.is_empty()
     }
-    pub fn through_sheet(&self) -> bool {
-        self.operation == Operation::Cut && self.sheet_sketch.is_some()
+    pub fn sheet_operation(&self) -> Option<SheetExtrusion> {
+        self.sheet_sketch?;
+        match self.operation {
+            Operation::Cut => Some(SheetExtrusion::Cut),
+            Operation::Join if self.folded_extension && !self.developed => {
+                Some(SheetExtrusion::Join)
+            }
+            _ => None,
+        }
+    }
+    pub fn set_sheet_extension_profile(
+        &mut self,
+        sketch: EntityId,
+        profile: Option<multicad_core::sketch_regions::RegionIntent>,
+    ) -> bool {
+        if self.sheet_sketch != Some(sketch)
+            || !self.folded_extension
+            || self.developed
+            || self.sheet_extension_profile == profile
+        {
+            return false;
+        }
+        self.sheet_extension_profile = profile;
+        self.sheet_operation() == Some(SheetExtrusion::Join)
+    }
+    pub fn require_sheet_extension(
+        &mut self,
+        profile: multicad_core::sketch_regions::RegionIntent,
+    ) {
+        self.choose(Operation::Join);
+        self.sheet_extension_profile = Some(profile);
+        self.extension_only = true;
     }
     pub fn invalidate(&mut self) {
         self.fresh = false;
@@ -355,6 +401,10 @@ impl OperationControls {
             ui.small(crate::localization::text(
                 "The selected developed profile cuts through its sheet.",
             ));
+            return false;
+        }
+        if self.extension_only {
+            ui.strong(operation_label(Operation::Join));
             return false;
         }
         let automatic = self.automatic();
@@ -432,7 +482,7 @@ impl OperationControls {
             }
             return changed;
         }
-        if self.through_sheet() {
+        if self.sheet_operation().is_some() {
             if changed {
                 self.invalidate();
             }

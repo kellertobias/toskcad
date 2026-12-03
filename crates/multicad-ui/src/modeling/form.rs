@@ -88,6 +88,10 @@ pub enum ModelRequest {
         feature: multicad_core::document::EntityId,
         definition: Box<model::SheetProfileCutDefinition>,
     },
+    SheetProfileJoin {
+        feature: multicad_core::document::EntityId,
+        definition: Box<model::SheetProfileJoinDefinition>,
+    },
 }
 pub(super) struct ToolProof {
     pub input: BodyInput,
@@ -374,6 +378,16 @@ impl ModelRequest {
                 feature,
                 definition,
             } => model::prepare_sheet_profile_cut(
+                session,
+                session.revision(),
+                actor,
+                *feature,
+                definition,
+            ),
+            Self::SheetProfileJoin {
+                feature,
+                definition,
+            } => model::prepare_sheet_profile_join(
                 session,
                 session.revision(),
                 actor,
