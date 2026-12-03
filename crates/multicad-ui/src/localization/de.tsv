@@ -795,6 +795,8 @@ Click the start, then the end of the section line	Zuerst den Anfang, dann das En
 Click the start, then the end of the section line on the page.	Zuerst den Anfang, dann das Ende der Schnittlinie auf dem Blatt anklicken.
 Click to edit this annotation	Zum Bearbeiten dieser Anmerkung anklicken
 Click to edit this corner · drag to resize	Klicken zum Bearbeiten der Ecke · Ziehen zum Ändern der Größe
+Click to place the first riser	Klicken, um die erste Steigung zu platzieren
+Click to set the walking direction	Klicken, um die Laufrichtung festzulegen
 Click two points in this view to add a finite section through them; it looks toward the left of the picked direction	Zwei Punkte in dieser Ansicht anklicken, um einen begrenzten Schnitt durch beide Punkte zu erzeugen. Die Blickrichtung zeigt nach links, bezogen auf die gewählte Richtung.
 Clients run the same typed tools as headless MCP. Changes wait for review unless the client is trusted. File saves stay in the window; exports are unavailable.	Clients verwenden dieselben typisierten Werkzeuge wie MCP ohne Oberfläche. Änderungen warten auf Prüfung, sofern der Client nicht als vertrauenswürdig gilt. Das Fenster übernimmt das Speichern. Exporte sind nicht verfügbar.
 Clip the display; source geometry and exports stay unchanged	Darstellung beschneiden. Quellgeometrie und Exporte bleiben unverändert.
@@ -1459,6 +1461,7 @@ First hole above bottom	Erste Bohrung über dem Boden
 First hole center from the start edge along the row	Abstand des ersten Bohrungsmittelpunkts von der Startkante
 First hole x/y mm	Erste Bohrung x/y mm
 First point	Erster Punkt
+First riser	Erste Steigung
 Fit	Passung
 Fit class	Passungsklasse
 Fit group uses the complete physical profile (legacy source).	Die Passungsgruppe verwendet das vollständige physische Profil (ältere Quelle).
@@ -1599,6 +1602,7 @@ Hinge at end	Scharnier am Ende
 Hinge at start	Scharnier am Anfang
 Historical NBS 1959 dimensions; midpoint cone-parallel truncations. RH, one start, 1/8 and 1/4 only. NPTF and vanish/runout are unavailable.	Historische Maße nach NBS 1959. Mittlere, kegelparallele Abflachungen. Nur rechtsgängig und eingängig in 1/8 und 1/4. NPTF und auslaufende Gewindeenden sind nicht verfügbar.
 Historical context only; it is not an active automatic rule.	Historischer Kontext. Es wird keine automatische Regel angewendet.
+Hold Shift for free placement and direction	Umschalttaste für eine freie Position und Richtung gedrückt halten
 Hold Shift while dragging a Scale handle to step the multiplier applied to its starting factors. With a 10% step, a starting factor of 1.0 can become 0.9 or 1.1. Release Shift for continuous scaling.	Beim Ziehen eines Skalierungsgriffs die Umschalttaste halten, um den Multiplikator in Schritten zu ändern. Bei 10 % wird aus dem Ausgangsfaktor 1.0 zum Beispiel 0.9 oder 1.1. Ohne Umschalttaste lässt sich die Skalierung stufenlos ändern.
 Hold Shift while dragging a Scale handle to step the multiplier applied to its starting factors. With a 10% step, a starting factor of 1.0 can become 0.9, 1.0 or 1.1. Release Shift for continuous scaling.	Beim Ziehen eines Skalierungsgriffs die Umschalttaste halten, um den Multiplikator in Schritten zu ändern. Bei 10 % wird aus 1.0 zum Beispiel 0.9, 1.0 oder 1.1. Ohne Umschalttaste lässt sich die Skalierung stufenlos ändern.
 Hole center measured from the bottom panel top	Bohrungsmittelpunkt ab Oberseite der Bodenplatte
@@ -2582,6 +2586,7 @@ Preview an external reference first	Zuerst eine externe Referenz in der Vorschau
 Preview and Apply Ground floor to continue placing the stair.	Vorschau für das Erdgeschoss ausführen und übernehmen, um die Treppe weiter zu platzieren.
 Preview and Apply create the reusable definition. Save the project, set its name/description/preview in file metadata, then Add to Library.	Vorschau und Übernehmen erstellen die wiederverwendbare Definition. Speichern Sie das Projekt, legen Sie Name, Beschreibung und Vorschau in den Dateiangaben fest und wählen Sie „Zur Bibliothek hinzufügen“.
 Preview and Apply must use the same control channel	Vorschau und Übernehmen müssen über denselben Steuerkanal erfolgen.
+Preview and Apply the stair	Vorschau für die Treppe ausführen und übernehmen
 Preview and Apply to embed this immutable revision. Then use Library to place it.	Vorschau erstellen und die unveränderliche Revision übernehmen, um sie einzubetten. Anschließend über die Bibliothek platzieren.
 Preview checks native solids. Apply changes the document only after that preview succeeds.	Die Vorschau prüft die nativen Volumenkörper. Übernehmen ändert das Dokument erst nach einer erfolgreichen Prüfung.
 Preview checks the affected model. Height and reference overrides remain on their instances. Cancel leaves all walls unchanged.	Die Vorschau prüft das betroffene Modell. Eigene Höhen- und Bezugseinstellungen bleiben an den Instanzen erhalten. Abbrechen lässt alle Wände unverändert.
@@ -3386,6 +3391,7 @@ Stage at least one repair	Mindestens eine Reparatur vormerken.
 Stage replacement	Ersatz vormerken
 Staged reference repairs	Vorgemerkte Referenzreparaturen
 Stage…	Vormerken…
+Stair footprint overlaps a wall. Move it clear or hold Shift for free placement.	Der Treppengrundriss überschneidet eine Wand. Versetzen oder zur freien Platzierung die Umschalttaste halten.
 Stair · follow the placement steps in the Inspector	Treppe · Die Platzierungsschritte im Inspektor ausführen
 Stairs	Treppe
 Standard EN 10365 sizes with their root radii	Normgrößen nach EN 10365 mit ihren Ausrundungsradien
@@ -4146,6 +4152,7 @@ Waiting for current solved profiles…	Warten auf aktuell gelöste Profile …
 Waiting for the current native model…	Warten auf das aktuelle native Modell …
 Waiting for the native drawing preview…	Native Zeichnungsvorschau steht noch aus …
 Waiting to resolve this export.	Export wartet auf die Ermittlung des Ausgabeumfangs.
+Walking direction	Laufrichtung
 Wall	Wand
 Wall construction is missing	Der Wandaufbau fehlt.
 Wall edit changed its producer identity	Beim Bearbeiten der Wand hat sich die Identität des erzeugenden Formelements geändert.

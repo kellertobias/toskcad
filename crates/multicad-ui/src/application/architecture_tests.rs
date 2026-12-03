@@ -1,5 +1,360 @@
 use super::*;
 use crate::{architecture_navigation::Category, modeling::ModelingTool};
+
+#[test]
+fn stair_viewport_snaps_angles_and_wall_clearance_and_applies_its_drawn_footprint() {
+    use super::ui_harness::Harness;
+    use crate::camera::Camera;
+    use multicad_core::{model, parameters::Unit, sketch::Datum};
+    use multicad_model::Compiler;
+    use multicad_precision::PortableMath as _;
+
+    let actor = || Actor::local(Channel::Ui);
+    let mut session =
+        Session::new(Document::new("Stair placement beside a wall").unwrap()).unwrap();
+    let (level, prepared) = model::prepare_level(
+        &session,
+        0,
+        actor(),
+        "Ground",
+        &model::LevelDefinition {
+            elevation: model::length(0.),
+            height: model::length(3000.),
+            slab_thickness: model::length(200.),
+        },
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    let wall_type = model::NewType::new(
+        "Wall 200",
+        model::NewTypeKind::Wall(model::WallTypeDefinition {
+            thickness: model::length(200.),
+            height: model::length(2500.),
+            justification: model::Justification::Center,
+            material: None,
+        }),
+    );
+    let wall = model::WallRequest::new(
+        "Clearance wall",
+        model::WallDefinition {
+            automatic_slab: false,
+            layer_placement: None,
+            output: model::BodyOutput {
+                body: EntityId::new(),
+            },
+            wall_type: wall_type.id,
+            path: [[0., 0.], [8000., 0.]]
+                .map(|at| at.map(model::length))
+                .to_vec(),
+            closed: false,
+            level: Some(level),
+            base_z: model::length(0.),
+            thickness: None,
+            height: None,
+            justification: None,
+            openings: vec![],
+            cutouts: vec![],
+        },
+    );
+    let prepared = model::prepare_wall_change(
+        &session,
+        session.revision(),
+        actor(),
+        &[wall_type],
+        &model::WallChange::Create(&wall),
+    )
+    .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let source = session.document().clone();
+    let size = egui::vec2(1360., 860.);
+    let open = |document: &Document| {
+        let mut h = Harness::with_size(document.clone(), size);
+        h.click_label("Architecture");
+        h.click_label("3D");
+        assert!(h.app.current().sketch.architecture_recall().plan);
+        h.click_label("Stairs");
+        h.app.current_mut().sketch.camera = Camera {
+            roll: 0.,
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            target: [3600., 2200., 0.],
+            scale: 0.075,
+            perspective: false,
+        };
+        h.frame(vec![]);
+        h
+    };
+    let point = |h: &mut Harness, [x, y]: [f32; 2], shift, clicked| {
+        let project = h.app.current();
+        let rect = project.sketch.viewport_rect.unwrap();
+        let [x, y, _] = project.sketch.camera.project([x, y, 0.], rect);
+        let pos = egui::pos2(x, y);
+        assert!(rect.contains(pos), "stair pointer {pos:?} outside {rect:?}");
+        let modifiers = if shift {
+            egui::Modifiers::SHIFT
+        } else {
+            egui::Modifiers::NONE
+        };
+        if clicked {
+            for pressed in [true, false] {
+                let mut events = vec![
+                    egui::Event::ModifiersChanged(modifiers),
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers,
+                    },
+                ];
+                if shift && !pressed {
+                    // Shift was held on mouse release, even though it is up
+                    // when the same frame's event batch finishes.
+                    events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+                }
+                paint(&mut h.app, &h.ctx, size, events).drop_without_applying_deltas();
+            }
+        }
+        let live_modifiers = if clicked {
+            egui::Modifiers::NONE
+        } else {
+            modifiers
+        };
+        paint(
+            &mut h.app,
+            &h.ctx,
+            size,
+            vec![
+                egui::Event::ModifiersChanged(live_modifiers),
+                egui::Event::PointerMoved(pos),
+            ],
+        )
+    };
+    let length = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).portable_hypot(a[1] - b[1]);
+    let outline = |h: &Harness, output: egui::FullOutput| {
+        let project = h.app.current();
+        let camera = project.sketch.camera;
+        let rect = project.sketch.viewport_rect.unwrap();
+        let footprint = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Path(path)
+                    if path.points.len() == 5 && path.points.first() == path.points.last() =>
+                {
+                    Some(std::array::from_fn::<_, 4, _>(|index| {
+                        camera
+                            .on_plane(path.points[index], rect, Datum::Xy.frame())
+                            .unwrap()
+                    }))
+                }
+                _ => None,
+            })
+            .find(|points| {
+                (length(points[0], points[1]) - 4320.).abs() < 0.02
+                    && (length(points[1], points[2]) - 1000.).abs() < 0.02
+            })
+            .expect("the drawn 4320 × 1000 mm stair footprint");
+        output.drop_without_applying_deltas();
+        footprint
+    };
+    let close = |actual: f64, expected: f64| {
+        assert!(
+            (actual - expected).abs() < 0.02,
+            "{actual}, expected {expected}"
+        );
+    };
+    let position = |footprint: [[f64; 2]; 4], at: [f64; 2], degrees: f64| {
+        for axis in 0..2 {
+            close((footprint[0][axis] + footprint[3][axis]) * 0.5, at[axis]);
+        }
+        let [a, b, _, _] = footprint;
+        close(
+            (b[1] - a[1]).portable_atan2(b[0] - a[0]).to_degrees(),
+            degrees,
+        );
+    };
+    let apply = |h: &mut Harness,
+                 before: &Document,
+                 footprint: [[f64; 2]; 4],
+                 at: [f64; 2],
+                 degrees: f64| {
+        h.until("an applicable stair preview", |app| {
+            let p = app.current();
+            assert_eq!(p.sketch.model_for_tests().error(), None, "stair preview");
+            p.sketch.model_can_apply(&p.session, &p.resources)
+        });
+        assert_eq!(h.revision(), 0);
+        assert_eq!(h.app.current().session.document(), before);
+        h.click_label("Apply");
+        h.until("the applied stair", |app| {
+            app.current().session.revision() == 1
+        });
+        let document = h.app.current().session.document();
+        let feature = document
+            .entities()
+            .find(|entity| {
+                matches!(&entity.data, EntityData::Feature { definition, .. }
+                if definition.type_id == model::STAIR_TYPE)
+            })
+            .unwrap()
+            .id;
+        let stair = model::read_stair(document, feature).unwrap();
+        assert_eq!(stair.level, level);
+        close(stair.direction_deg, degrees);
+        for (coordinate, expected) in stair.start.iter().zip(at) {
+            close(
+                coordinate.value_in(Unit::Millimeter, None).unwrap(),
+                expected,
+            );
+        }
+        let compiled = Compiler::default().compile(document, h.revision()).unwrap();
+        assert_eq!(compiled.snapshot().bodies[&stair.output.body], feature);
+        let shape = &compiled.snapshot().shapes[&feature];
+        assert_eq!(shape.solid_count, 1);
+        for axis in 0..2 {
+            let coords = footprint.iter().map(|point| point[axis]);
+            close(
+                shape.bounds.min[axis],
+                coords.clone().fold(f64::INFINITY, f64::min),
+            );
+            close(
+                shape.bounds.max[axis],
+                coords.fold(f64::NEG_INFINITY, f64::max),
+            );
+        }
+        close(shape.bounds.min[2], 0.);
+        close(shape.bounds.max[2], 3000.);
+        let expected = 270. * (3000. / 16.) * 1000. * (1..=16).sum::<u32>() as f64;
+        assert!((shape.volume_mm3 - expected).abs() < 1e-2);
+    };
+
+    let mut h = open(&source);
+    for y in [640., 420.] {
+        let output = point(&mut h, [1500., y], false, false);
+        let footprint = outline(&h, output);
+        position(footprint, [1500., 600.], 0.);
+        close(footprint[0][1], 100.);
+    }
+    let output = point(&mut h, [1534., 423.], true, false);
+    position(outline(&h, output), [1534., 423.], 0.);
+    let picking_direction = |h: &mut Harness| {
+        h.texts()
+            .iter()
+            .any(|text| text.contains("Click to set the walking direction"))
+    };
+    point(&mut h, [1500., 420.], false, true).drop_without_applying_deltas();
+    point(&mut h, [1500., 420.], false, true).drop_without_applying_deltas();
+    assert!(
+        picking_direction(&mut h),
+        "clicking the same pointer after the first riser snaps does not set a direction"
+    );
+    let blocked = point(&mut h, [1500., -1000.], false, true);
+    assert!(blocked.shapes.iter().any(|entry| matches!(&entry.shape,
+        egui::Shape::Text(text) if text.galley.text().contains("Stair footprint overlaps a wall")
+    )));
+    blocked.drop_without_applying_deltas();
+    assert!(picking_direction(&mut h));
+    let output = point(&mut h, [2500., 637.], false, false);
+    let footprint = outline(&h, output);
+    position(footprint, [1500., 600.], 0.);
+    point(&mut h, [2500., 637.], false, true).drop_without_applying_deltas();
+    apply(&mut h, &source, footprint, [1500., 600.], 0.);
+
+    for (first, at, aim, shift, degrees) in [
+        ([2003., 2004.], [2000., 2000.], [3000., 2540.], false, 45.),
+        ([2003., 2004.], [2000., 2000.], [2140., 3000.], false, 90.),
+        (
+            [2033., 2237.],
+            [2033., 2237.],
+            [3033., 2737.],
+            true,
+            500_f64.portable_atan2(1000.).to_degrees(),
+        ),
+    ] {
+        let mut h = open(&source);
+        point(&mut h, first, shift, true).drop_without_applying_deltas();
+        let output = point(&mut h, aim, shift, false);
+        let footprint = outline(&h, output);
+        position(footprint, at, degrees);
+        point(&mut h, aim, shift, true).drop_without_applying_deltas();
+        apply(&mut h, &source, footprint, at, degrees);
+    }
+
+    let mut placed = Session::new(source.clone()).unwrap();
+    let translate_y = |y| model::NumericTransform {
+        translation: [0., y, 0.].map(model::length),
+        ..Default::default()
+    };
+    let move_wall = model::TransformRequest::new(
+        model::BodyInput {
+            body: wall.body,
+            producer: wall.feature,
+        },
+        translate_y(1500.),
+    );
+    let prepared =
+        model::prepare_transform(&placed, placed.revision(), actor(), &move_wall).unwrap();
+    placed.commit(prepared.prepared).unwrap();
+    let copy_wall = model::InstanceCopyRequest::new(
+        model::InstanceCopySource::Part {
+            source: model::BodyInput {
+                body: wall.body,
+                producer: move_wall.feature,
+            },
+        },
+        translate_y(1800.),
+    );
+    let prepared =
+        model::prepare_instance_copies(&placed, placed.revision(), actor(), &[copy_wall]).unwrap();
+    placed.commit(prepared.prepared).unwrap();
+
+    let mut h = open(placed.document());
+    let old_path = point(&mut h, [1500., 640.], false, false);
+    position(outline(&h, old_path), [1500., 640.], 0.);
+    for (hover_y, expected_y, wall_face_y) in [(2140., 2100., 1600.), (3940., 3900., 3400.)] {
+        let output = point(&mut h, [1500., hover_y], false, false);
+        let footprint = outline(&h, output);
+        position(footprint, [1500., expected_y], 0.);
+        close(footprint[0][1], wall_face_y);
+    }
+    assert_eq!(h.revision(), 0);
+    assert_eq!(h.app.current().session.document(), placed.document());
+
+    let mut boundary = model::read_wall(session.document(), wall.feature).unwrap();
+    boundary.closed = true;
+    boundary.path = [[2200., 0.], [4800., 0.], [4800., 6200.], [2200., 6200.]]
+        .map(|at| at.map(model::length))
+        .to_vec();
+    let prepared = model::prepare_wall_edit(
+        &session,
+        session.revision(),
+        actor(),
+        wall.feature,
+        &boundary,
+    )
+    .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let narrow = session.document();
+    let mut h = open(narrow);
+    let output = point(&mut h, [3500., 1500.], true, false);
+    let eastward = outline(&h, output);
+    position(eastward, [3500., 1500.], 0.);
+    assert!(
+        eastward[1][0] > 4900.,
+        "the default heading crosses the east wall"
+    );
+    let output = point(&mut h, [3500., 1500.], false, false);
+    position(outline(&h, output), [3500., 1500.], 90.);
+    point(&mut h, [3500., 1500.], false, true).drop_without_applying_deltas();
+    assert!(picking_direction(&mut h));
+    let output = point(&mut h, [3500., 2500.], false, false);
+    let footprint = outline(&h, output);
+    position(footprint, [3500., 1500.], 90.);
+    point(&mut h, [3500., 2500.], false, true).drop_without_applying_deltas();
+    apply(&mut h, narrow, footprint, [3500., 1500.], 90.);
+}
+
 #[test]
 fn saved_architecture_views_restore_known_world_and_missing_levels_without_changing_source() {
     use crate::{architecture_view::Recall, recent_projects::RecentView};

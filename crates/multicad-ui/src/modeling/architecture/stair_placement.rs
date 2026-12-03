@@ -2,6 +2,55 @@
 use super::*;
 use multicad_core::parameters::EvaluatedParameters;
 use multicad_precision::PortableMath as _;
+mod wall_clearance;
+pub(super) use wall_clearance::WallClearance;
+
+const WALL_SNAP_RADIUS_POINTS: f64 = 12.;
+const WALL_COLLISION: &str =
+    "Stair footprint overlaps a wall. Move it clear or hold Shift for free placement.";
+
+fn fit_start(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    walls: &WallClearance,
+    radius: f64,
+    definition: &mut StairDefinition,
+    resolved: &mut model::ResolvedStair,
+) -> Option<[f64; 2]> {
+    let offset = |stair: &model::ResolvedStair| {
+        let footprints: Vec<_> = stair
+            .pieces
+            .iter()
+            .map(model::StairPiece::plan_corners)
+            .collect();
+        walls.start_offset(
+            &footprints,
+            stair.walking_line[0],
+            radius,
+            stair.pieces[0].width_mm,
+        )
+    };
+    if let Some(offset) = offset(resolved) {
+        return Some(offset);
+    }
+
+    // Let the first riser be placed in a narrow space that only fits a
+    // different heading. The second click still chooses the final direction.
+    let nearest = (definition.direction_deg / 45.).round() * 45.;
+    let mut alternative = definition.clone();
+    for step in [0., 45., -45., 90., -90., 135., -135., 180.] {
+        alternative.direction_deg = (nearest + step + 180.).rem_euclid(360.) - 180.;
+        if alternative.direction_deg != definition.direction_deg
+            && let Ok(stair) = model::resolve_stair(document, parameters, &alternative)
+            && let Some(offset) = offset(&stair)
+        {
+            definition.direction_deg = alternative.direction_deg;
+            *resolved = stair;
+            return Some(offset);
+        }
+    }
+    None
+}
 
 impl ArchitecturePanel {
     pub(super) fn awaiting_stair_placement(&self) -> bool {
@@ -13,7 +62,7 @@ impl ArchitecturePanel {
     pub(super) fn stair_step(&self) -> &'static str {
         if !self.stair_placing {
             "Preview and Apply the stair"
-        } else if self.stair_anchor.is_some() {
+        } else if self.stair_start_pick.is_some() {
             "Click to set the walking direction"
         } else {
             "Click to place the first riser"
@@ -23,6 +72,7 @@ impl ArchitecturePanel {
     pub(super) fn stair_viewport(
         &mut self,
         document: &Document,
+        revision: u64,
         parameters: &EvaluatedParameters,
         view: TerminationViewport<'_>,
     ) -> bool {
@@ -39,42 +89,127 @@ impl ArchitecturePanel {
             v: [0., 1., 0.],
             n: [0., 0., 1.],
         };
+        let free = view.painter.ctx().input(|input| {
+            if view.clicked {
+                crate::selection_input::primary_click_modifiers(input, view.rect).shift
+            } else {
+                input.modifiers.shift
+            }
+        });
         let hit = view
             .pointer
             .filter(|point| view.rect.contains(*point))
-            .and_then(|point| view.camera.on_plane(point, view.rect, frame))
-            .map(|point| {
-                if self.stair_snap {
-                    point.map(|value| (value / 10.).round() * 10.)
-                } else {
-                    point
-                }
-            });
-        let mut changed = false;
+            .and_then(|point| view.camera.on_plane(point, view.rect, frame));
+        let Ok(mut definition) = self.stair(document) else {
+            return false;
+        };
+        let mut position = None;
+        let picking_start = self.stair_start_pick.is_none();
         if self.stair_placing
-            && view.clicked
-            && let Some(point) = hit
+            && let Some(raw) = hit
         {
-            if let Some(start) = self.stair_anchor {
-                let delta = [point[0] - start[0], point[1] - start[1]];
-                if delta[0].portable_hypot(delta[1]) > 1e-6 {
-                    self.direction_deg = delta[1].portable_atan2(delta[0]).to_degrees();
-                    self.stair_placing = false;
-                    self.stair_anchor = None;
-                    changed = true;
-                } else {
+            let point = if self.stair_snap && !free {
+                raw.map(|value| (value / 10.).round() * 10.)
+            } else {
+                raw
+            };
+            if let Some(picked) = self.stair_start_pick {
+                let delta = [point[0] - self.start[0], point[1] - self.start[1]];
+                let motion = [raw[0] - picked[0], raw[1] - picked[1]];
+                if motion[0].portable_hypot(motion[1]) > 1e-6
+                    && delta[0].portable_hypot(delta[1]) > 1e-6
+                {
+                    let angle = delta[1].portable_atan2(delta[0]).to_degrees();
+                    definition.direction_deg = if free {
+                        angle
+                    } else {
+                        (angle / 45.).round() * 45.
+                    };
+                    position = Some(self.start);
+                } else if view.clicked {
                     self.error = Some("Choose a direction away from the first riser".into());
                 }
             } else {
-                self.start = point;
-                self.stair_anchor = Some(point);
-                changed = true;
+                definition.start = point.map(length);
+                position = Some(point);
             }
         }
-        if changed {
-            self.stamp.changed();
-            self.error = None;
+        let Ok(mut resolved) = model::resolve_stair(document, parameters, &definition) else {
+            return false;
+        };
+        let mut blocked = false;
+        let mut changed = false;
+        if let Some(mut point) = position {
+            if !free {
+                let scene = view.scene.filter(|scene| {
+                    let stamp = scene.stamp();
+                    stamp.document == document.id() && stamp.revision == revision
+                });
+                let walls = self.stair_walls.get_or_insert_with(|| {
+                    WallClearance::new(document, parameters, revision, level, elevation, scene)
+                });
+                if walls.revision != revision
+                    || walls.level != level
+                    || walls.scene != scene.map(|scene| scene.stamp())
+                {
+                    *walls =
+                        WallClearance::new(document, parameters, revision, level, elevation, scene);
+                }
+                if picking_start {
+                    let radius = (WALL_SNAP_RADIUS_POINTS / f64::from(view.camera.scale)).min(250.);
+                    match fit_start(
+                        document,
+                        parameters,
+                        walls,
+                        radius,
+                        &mut definition,
+                        &mut resolved,
+                    ) {
+                        Some([0., 0.]) => {}
+                        Some([x, y]) => {
+                            point = [point[0] + x, point[1] + y];
+                            definition.start = point.map(length);
+                            let Ok(snapped) =
+                                model::resolve_stair(document, parameters, &definition)
+                            else {
+                                return false;
+                            };
+                            resolved = snapped;
+                        }
+                        None => blocked = true,
+                    }
+                } else {
+                    let footprints: Vec<_> = resolved
+                        .pieces
+                        .iter()
+                        .map(model::StairPiece::plan_corners)
+                        .collect();
+                    blocked = walls.intersects(&footprints, [0., 0.]);
+                }
+            }
+            if view.clicked {
+                if blocked {
+                    self.error = Some(WALL_COLLISION.into());
+                } else {
+                    if picking_start {
+                        self.start = point;
+                        self.stair_start_pick = hit;
+                    } else {
+                        self.stair_placing = false;
+                        self.stair_start_pick = None;
+                    }
+                    self.direction_deg = definition.direction_deg;
+                    self.stamp.changed();
+                    self.error = None;
+                    changed = true;
+                }
+            }
         }
+        let color = if blocked {
+            egui::Color32::LIGHT_RED
+        } else {
+            egui::Color32::from_rgb(230, 190, 95)
+        };
         if self.stair_placing {
             let level = document
                 .get(level)
@@ -82,28 +217,19 @@ impl ArchitecturePanel {
             view.painter.text(
                 view.rect.left_top() + egui::vec2(12., 12.),
                 egui::Align2::LEFT_TOP,
-                format!("{level} · {}", self.stair_step()),
+                format!(
+                    "{level} · {}",
+                    crate::localization::text(if blocked {
+                        WALL_COLLISION
+                    } else {
+                        self.stair_step()
+                    })
+                ),
                 egui::FontId::proportional(12.),
-                egui::Color32::from_rgb(230, 190, 95),
+                color,
             );
         }
-        let mut definition = match self.stair(document) {
-            Ok(value) => value,
-            Err(_) => return changed,
-        };
-        if self.stair_placing
-            && let Some(point) = hit
         {
-            if let Some(start) = self.stair_anchor {
-                let delta = [point[0] - start[0], point[1] - start[1]];
-                if delta[0].portable_hypot(delta[1]) > 1e-6 {
-                    definition.direction_deg = delta[1].portable_atan2(delta[0]).to_degrees();
-                }
-            } else {
-                definition.start = point.map(length);
-            }
-        }
-        if let Ok(resolved) = model::resolve_stair(document, parameters, &definition) {
             let project = |point: [f64; 2]| {
                 let pixel = view.camera.project(
                     [point[0] as f32, point[1] as f32, elevation as f32],
@@ -111,33 +237,15 @@ impl ArchitecturePanel {
                 );
                 egui::pos2(pixel[0], pixel[1])
             };
-            let stroke = egui::Stroke::new(1.5, egui::Color32::from_rgb(230, 190, 95));
+            let stroke = egui::Stroke::new(1.5, color);
             for piece in &resolved.pieces {
-                let low = piece
-                    .profile
-                    .iter()
-                    .map(|point| point[0])
-                    .fold(f64::INFINITY, f64::min);
-                let high = piece
-                    .profile
-                    .iter()
-                    .map(|point| point[0])
-                    .fold(f64::NEG_INFINITY, f64::max);
-                let side = [-piece.along[1], piece.along[0]];
-                let at = |along: f64, across: f64| {
-                    std::array::from_fn(|axis| {
-                        piece.origin[axis] + piece.along[axis] * along + side[axis] * across
-                    })
-                };
-                let corners = [
-                    at(low, 0.),
-                    at(high, 0.),
-                    at(high, piece.width_mm),
-                    at(low, piece.width_mm),
-                    at(low, 0.),
-                ];
+                let corners = piece.plan_corners();
                 view.painter.add(egui::Shape::line(
-                    corners.into_iter().map(project).collect(),
+                    corners
+                        .into_iter()
+                        .chain([corners[0]])
+                        .map(project)
+                        .collect(),
                     stroke,
                 ));
             }
@@ -146,7 +254,7 @@ impl ArchitecturePanel {
                 let end = project(segment[1]);
                 view.painter.arrow(start, end - start, stroke);
             }
-            if self.stair_anchor.is_some()
+            if self.stair_start_pick.is_some()
                 && let Some(segment) = resolved.walking_line.get(..2)
             {
                 let at = project([
@@ -156,7 +264,7 @@ impl ArchitecturePanel {
                 view.painter.text(
                     at + egui::vec2(6., -8.),
                     egui::Align2::LEFT_BOTTOM,
-                    "Walking direction",
+                    crate::localization::text("Walking direction"),
                     egui::FontId::proportional(11.),
                     stroke.color,
                 );
@@ -167,7 +275,7 @@ impl ArchitecturePanel {
                 view.painter.text(
                     point + egui::vec2(6., -6.),
                     egui::Align2::LEFT_BOTTOM,
-                    "First riser",
+                    crate::localization::text("First riser"),
                     egui::FontId::proportional(11.),
                     stroke.color,
                 );

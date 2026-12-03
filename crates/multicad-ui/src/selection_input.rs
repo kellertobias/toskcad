@@ -3,25 +3,30 @@
 use crate::egui;
 
 pub(crate) fn click_modifiers(ui: &egui::Ui, response: &egui::Response) -> egui::Modifiers {
-    ui.input(|input| {
-        if !input.pointer.button_clicked(egui::PointerButton::Primary) {
-            return input.modifiers;
-        }
-        input
-            .events
-            .iter()
-            .rev()
-            .find_map(|event| match event {
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    modifiers,
-                } if response.rect.contains(*pos) => Some(*modifiers),
-                _ => None,
-            })
-            .unwrap_or(input.modifiers)
-    })
+    ui.input(|input| primary_click_modifiers(input, response.rect))
+}
+
+pub(crate) fn primary_click_modifiers(
+    input: &egui::InputState,
+    rect: egui::Rect,
+) -> egui::Modifiers {
+    if !input.pointer.button_clicked(egui::PointerButton::Primary) {
+        return input.modifiers;
+    }
+    input
+        .events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers,
+            } if rect.contains(*pos) => Some(*modifiers),
+            _ => None,
+        })
+        .unwrap_or(input.modifiers)
 }
 
 #[cfg(test)]

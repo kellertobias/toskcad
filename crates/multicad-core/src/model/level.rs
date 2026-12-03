@@ -752,6 +752,29 @@ pub struct StairPiece {
     pub profile: Vec<[f64; 2]>,
     pub role: String,
 }
+impl StairPiece {
+    /// The four corners of this flight or landing's native sweep in plan.
+    pub fn plan_corners(&self) -> [[f64; 2]; 4] {
+        let (low, high) = self
+            .profile
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), point| {
+                (low.min(point[0]), high.max(point[0]))
+            });
+        let side = [-self.along[1], self.along[0]];
+        let at = |along: f64, across: f64| {
+            std::array::from_fn(|axis| {
+                self.origin[axis] + self.along[axis] * along + side[axis] * across
+            })
+        };
+        [
+            at(low, 0.),
+            at(high, 0.),
+            at(high, self.width_mm),
+            at(low, self.width_mm),
+        ]
+    }
+}
 /// Geometric stair measures. These are reported for review; they are not a
 /// building-code or accessibility approval.
 #[derive(Clone, Debug, PartialEq)]

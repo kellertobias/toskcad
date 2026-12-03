@@ -241,7 +241,7 @@ impl ArchitecturePanel {
         let mut changed = false;
         let base_changed = Self::level_combo(ui, "stair-level", levels, &mut self.level, None);
         if base_changed {
-            self.stair_anchor = None;
+            self.stair_start_pick = None;
             changed = true;
         }
         let evaluated = parameters::evaluate(document).ok();
@@ -280,10 +280,15 @@ impl ArchitecturePanel {
             .clicked()
         {
             self.stair_placing = !self.stair_placing;
-            self.stair_anchor = None;
+            self.stair_start_pick = None;
             changed = true;
         }
-        ui.strong(self.stair_step());
+        ui.strong(crate::localization::text(self.stair_step()));
+        if self.stair_placing {
+            ui.small(crate::localization::text(
+                "Hold Shift for free placement and direction",
+            ));
+        }
         self.paint_diagram(ui, document);
         ui.label(crate::localization::text("Form"));
         let choices: Vec<Choice<'_, model::StairForm>> = visual::FORMS

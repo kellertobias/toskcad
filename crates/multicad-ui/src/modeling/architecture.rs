@@ -264,8 +264,10 @@ pub(super) struct ArchitecturePanel {
     direction_deg: f64,
     stair_base_mode: StairBaseMode,
     stair_placing: bool,
-    stair_anchor: Option<[f64; 2]>,
+    /// Pointer hit before grid or wall snapping, until the direction is chosen.
+    stair_start_pick: Option<[f64; 2]>,
     stair_snap: bool,
+    stair_walls: Option<stair_placement::WallClearance>,
     width: DimensionField,
     risers: u32,
     going: DimensionField,
@@ -388,8 +390,9 @@ impl ArchitecturePanel {
             direction_deg: 0.,
             stair_base_mode: StairBaseMode::Select,
             stair_placing: false,
-            stair_anchor: None,
+            stair_start_pick: None,
             stair_snap: true,
+            stair_walls: None,
             width: mm(1000.)?,
             risers: 16,
             going: mm(270.)?,
@@ -591,7 +594,7 @@ impl ArchitecturePanel {
             };
         }
         if self.kind == ArchitectureKind::Stair {
-            return self.stair_viewport(document, parameters, view);
+            return self.stair_viewport(document, revision, parameters, view);
         }
         if self.kind == ArchitectureKind::Equipment {
             let changed = self.equipment.viewport(document, view);
