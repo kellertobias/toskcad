@@ -665,6 +665,208 @@ fn positioned_pockets_cut_rotated_sharp_and_analytic_rounded_floors_after_reopen
 }
 
 #[test]
+fn a_separate_rounded_pocket_keeps_a_previous_blind_or_through_bore() {
+    let f = fixture();
+    let part = f.side.body;
+    let pocket_area = 60. * 30. - (4. - PI) * 7_f64.powi(2);
+    let pocket = |center: [f64; 2]| MachiningDefinition {
+        generated_by: None,
+        suppressed: false,
+        face: MachiningFace::Top,
+        targets: vec![part],
+        kind: MachiningKind::PositionedPocket {
+            center: center.map(length),
+            size: [60., 30.].map(length),
+            direction: angle(30.),
+            radius: Some(length(7.)),
+            depth: length(6.),
+        },
+    };
+
+    for blind_depth in [Some(5.), None] {
+        let depth = blind_depth.unwrap_or(18.);
+        let mut session = Session::new(f.s.document().clone()).unwrap();
+        let drill_definition = MachiningDefinition {
+            generated_by: None,
+            suppressed: false,
+            face: MachiningFace::Top,
+            targets: vec![part],
+            kind: MachiningKind::Drill {
+                holes: vec![[450., 300.].map(length)],
+                diameter: length(8.),
+                depth: blind_depth.map(length),
+            },
+        };
+        let drill = machine(&mut session, "Existing drill", drill_definition.clone());
+        let drill_feature = drill.model.outputs[0].feature;
+        let drilled = session.document().clone();
+        let revision = session.revision();
+        let compiler = Compiler::default();
+        let bore_area = PI * 4_f64.powi(2);
+        let drilled_volume = PANEL - bore_area * depth;
+        near(volume(&compile(&session), part), drilled_volume);
+
+        let overlap_valid = prepare_machining(
+            &session,
+            revision,
+            actor(),
+            "Pocket over existing bore",
+            &pocket([450., 300.]),
+        )
+        .is_ok_and(|overlap| {
+            compiler
+                .compile(overlap.model.prepared.document(), revision + 1)
+                .is_ok()
+        });
+        assert!(
+            !overlap_valid,
+            "the overlapping preview must not apply as a full-depth pocket"
+        );
+        assert_eq!(session.document(), &drilled);
+        assert_eq!(session.revision(), revision);
+
+        let pocket_definition = pocket([150., 120.]);
+        let prepared = prepare_machining(
+            &session,
+            revision,
+            actor(),
+            "Separate rounded pocket",
+            &pocket_definition,
+        )
+        .unwrap();
+        let pocket_operation = prepared.operation;
+        let pocket_feature = prepared.model.outputs[0].feature;
+        let inspect = |document: &Document, revision| {
+            let model = compiler.compile(document, revision).unwrap();
+            let snapshot = model.snapshot();
+            assert_eq!(snapshot.bodies[&part], pocket_feature);
+            assert_eq!(snapshot.bodies[&f.other.body], f.other.feature);
+            near(volume(&model, f.other.body), PANEL);
+            assert_eq!(document.get(f.side.feature), drilled.get(f.side.feature));
+            assert_eq!(document.get(drill_feature), drilled.get(drill_feature));
+            assert_eq!(
+                read_machining(document, drill.operation).unwrap(),
+                drill_definition
+            );
+            assert_eq!(
+                read_machining(document, pocket_operation).unwrap(),
+                pocket_definition
+            );
+            assert_eq!(
+                read_machining_cut(document, pocket_feature).unwrap().input,
+                BodyInput {
+                    body: part,
+                    producer: drill_feature
+                }
+            );
+
+            let solid = model.solid(pocket_feature).unwrap();
+            assert!(solid.uses_rust_geometry());
+            assert_eq!(solid.solid_count().unwrap(), 1);
+            near(
+                solid.volume_mm3().unwrap(),
+                drilled_volume - pocket_area * 6.,
+            );
+            let faces = solid.faces().unwrap();
+            let cap_area = |z: f64, outward: f64| {
+                faces
+                    .iter()
+                    .filter(|face| {
+                        face.plane.is_some_and(|(point, normal)| {
+                            (point[2] - z).abs() < 1e-6 && normal[2] * outward > 0.99
+                        })
+                    })
+                    .map(|face| face.area_mm2)
+                    .sum::<f64>()
+            };
+            near(cap_area(18., 1.), 600. * 400. - bore_area - pocket_area);
+            near(cap_area(12., 1.), pocket_area);
+            if blind_depth.is_some() {
+                near(cap_area(13., 1.), bore_area);
+                near(cap_area(0., -1.), 600. * 400.);
+            } else {
+                near(cap_area(0., -1.), 600. * 400. - bore_area);
+            }
+
+            let topology = &snapshot.shapes[&pocket_feature].topology;
+            let has_arc = |at: [f64; 3], radius: f64| {
+                topology.elements.iter().any(|element| {
+                    matches!(element.geometry, Some(AnalyticGeometry::CircularArc { frame, radius_mm, .. })
+                        if (radius_mm - radius).abs() < 1e-6
+                        && frame.origin_mm.into_iter().zip(at).all(|(a, b)| (a - b).abs() < 1e-6))
+                })
+            };
+            assert!(has_arc([450., 300., 18.], 4.));
+            assert!(has_arc([450., 300., 18. - depth], 4.));
+            let (sin, cos) = 30_f64.to_radians().portable_sin_cos();
+            for [u, v] in [[-23., -8.], [-23., 8.], [23., -8.], [23., 8.]] {
+                assert!(has_arc(
+                    [150. + u * cos - v * sin, 120. + u * sin + v * cos, 12.],
+                    7.
+                ));
+            }
+
+            let cuts = model.cut_list(document).unwrap();
+            let panel = cuts.iter().find(|row| row.part == part).unwrap();
+            assert_eq!(panel.operations.len(), 2);
+            assert!(panel.operations.contains(&drill.operation));
+            assert!(panel.operations.contains(&pocket_operation));
+            let machining = model.machining(document).unwrap();
+            let bore = machining
+                .iter()
+                .find(|row| row.operation == drill.operation)
+                .unwrap();
+            let [hole] = bore.holes.as_slice() else {
+                panic!("one retained bore")
+            };
+            assert_eq!(hole.center, [450., 300., 18.]);
+            assert_eq!(hole.axis, [0., 0., -1.]);
+            assert_eq!(
+                (hole.diameter_mm, hole.depth_mm, hole.through),
+                (8., depth, blind_depth.is_none())
+            );
+            near(bore.removed_mm3, bore_area * depth);
+            let recess = machining
+                .iter()
+                .find(|row| row.operation == pocket_operation)
+                .unwrap();
+            let [pocket] = recess.recesses.as_slice() else {
+                panic!("one rounded pocket")
+            };
+            assert_eq!((pocket.size_mm, pocket.depth_mm), ([60., 30.], 6.));
+            let profile = pocket.positioned_pocket.as_ref().unwrap();
+            assert_eq!(profile.center, [150., 120.]);
+            assert_eq!(profile.radius_mm, 7.);
+            near(profile.direction_deg, 30.);
+            near(recess.removed_mm3, pocket_area * 6.);
+        };
+        inspect(prepared.model.prepared.document(), revision + 1);
+        assert_eq!(session.document(), &drilled);
+        session.commit(prepared.model.prepared).unwrap();
+        let applied = session.document().clone();
+        session.undo(session.revision(), actor()).unwrap();
+        assert_eq!(session.document(), &drilled);
+        near(volume(&compile(&session), part), drilled_volume);
+        session.redo(session.revision(), actor()).unwrap();
+        assert_eq!(session.document(), &applied);
+        inspect(session.document(), session.revision());
+
+        let file = ProjectFile::new(applied.clone()).unwrap();
+        let mut bytes = vec![];
+        project_file::write(&file, &mut bytes, Default::default()).unwrap();
+        let reopened = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project;
+        assert_eq!(reopened.document, applied);
+        inspect(&reopened.document, 0);
+    }
+}
+
+#[test]
 fn stopped_groove_and_angled_elongated_hole_keep_their_native_floors_and_save() {
     let mut f = fixture();
     let groove = |end_inset, part| MachiningDefinition {

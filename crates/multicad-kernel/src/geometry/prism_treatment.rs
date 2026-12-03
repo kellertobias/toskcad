@@ -121,7 +121,7 @@ fn reversed_seg(seg: Seg) -> Seg {
 }
 
 /// The authored name of a source face, with its attachment frame first.
-fn source_name(element: Option<&TopologyElement>) -> FaceName {
+pub(super) fn source_name(element: Option<&TopologyElement>) -> FaceName {
     let Some(element) = element else {
         return FaceName {
             origins: vec![],

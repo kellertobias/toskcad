@@ -161,6 +161,147 @@ impl Solid {
                 .and_then(|stack| stack.column_solid(body, feature)),
         )
     }
+
+    /// Certify a separate pocket on polygon stock that already owns circular
+    /// machining. The stock writer emits its analytic boundary in authored
+    /// face order. Keep the original names after checking the decoded faces.
+    pub(in crate::geometry) fn drilled_polygon_column(
+        &self,
+        tool: &Self,
+        operation: BooleanOperation,
+        policy: GeometryPolicy,
+    ) -> Option<Result<Option<Self>, GeometryError>> {
+        if operation != BooleanOperation::Subtract
+            || policy.boolean_fuzzy_mm != 0.
+            || policy != self.policy
+            || policy != tool.policy
+        {
+            return None;
+        }
+        let stock = self.polygon_prism()?;
+        if stock.bore_treatments.is_some()
+            || (stock.pockets.is_empty() && stock.prism.circular_holes().is_empty())
+        {
+            return None;
+        }
+        let (_, frame) = tool.normal_sweep_body()?;
+        let axis = stock.frame.normal();
+        if (dot(axis, frame.normal()).abs() - 1.).abs() > 1e-12 {
+            return None;
+        }
+        let chart = Chart::new(frame);
+        let extrusion = tool.sweep_extrusion(&chart, policy)?;
+        let start = chart.local(stock.frame.origin)[2];
+        let direction = if stock.reverse_sweep { -1. } else { 1. };
+        let end = start + direction * dot(axis, chart.n) * stock.prism.height().as_f64();
+        let [stock_low, stock_high] = [start.min(end), start.max(end)];
+        let [tool_low, tool_high] = extrusion.span;
+        let tolerance = policy.linear_tolerance_mm;
+        let minimum = policy.minimum_feature_mm;
+        let enters_low = tool_low <= stock_low + tolerance
+            && tool_high > stock_low + minimum
+            && tool_high < stock_high - minimum;
+        let enters_high = tool_high >= stock_high - tolerance
+            && tool_low < stock_high - minimum
+            && tool_low > stock_low + minimum;
+        if !enters_low && !enters_high {
+            return None;
+        }
+        // A machining cutter starts beyond the entry cap. Only its length
+        // inside the original stock contributes to the requested recess.
+        let penetration = tool_high.min(stock_high) - tool_low.max(stock_low);
+        let feature = self.rust_feature()?;
+        Some((|| {
+            let stock_volume = self.volume_mm3()?;
+            let expected_cut = tool.volume_mm3()? * (penetration / (tool_high - tool_low));
+            let volume_tolerance = 64. * f64::EPSILON * stock_volume + 1e-8 * expected_cut;
+            let text = self.rust_step_text(COLUMN)?;
+            let retained = Self::import_rust_brep(&text, feature, policy)?;
+            let solid = &retained
+                .imported_brep_body()
+                .ok_or_else(|| column_invalid("Drilled stock did not retain one boundary"))?
+                .solid;
+            let source_faces = stock.faces();
+            if solid.boundary().shells.len() != 1
+                || source_faces.len() != solid.faces().len()
+                || (stock_volume - solid.volume_mm3()).abs() > volume_tolerance
+            {
+                return Err(column_invalid(
+                    "The retained boundary differs from the drilled stock",
+                ));
+            }
+            let topology = self.topology_snapshot(feature, 0)?;
+            let mut names = Vec::with_capacity(source_faces.len());
+            for ((source, face), properties) in source_faces
+                .iter()
+                .zip(&solid.boundary().faces)
+                .zip(solid.faces())
+            {
+                let agrees = match (&face.surface, source.plane) {
+                    (Surface::Plane(frame), Some((origin, normal))) => {
+                        let offset = std::array::from_fn(|i| origin[i] - frame.origin[i]);
+                        let forward = face.same_sense != solid.boundary().shells[0].reversed;
+                        let orientation = if forward { 1. } else { -1. };
+                        dot(offset, frame.z).abs() <= tolerance
+                            && (orientation * dot(normal, frame.z) - 1.).abs() <= 1e-12
+                    }
+                    (Surface::Cylinder { frame, .. }, None) => {
+                        (dot(axis, frame.z).abs() - 1.).abs() <= 1e-12
+                    }
+                    _ => false,
+                };
+                let area_tolerance =
+                    64. * f64::EPSILON * source.area_mm2 + 16. * tolerance * source.area_mm2.sqrt();
+                if !agrees
+                    || (source.area_mm2 - properties.area_mm2).abs() > area_tolerance
+                    || source
+                        .center_mm
+                        .iter()
+                        .zip(properties.centroid_mm)
+                        .any(|(a, b)| {
+                            (a - b).abs() > 16. * tolerance + 64. * f64::EPSILON * a.abs()
+                        })
+                {
+                    return Err(column_invalid(
+                        "A retained face differs from its drilled source",
+                    ));
+                }
+                let element = topology.elements.iter().find(|element| {
+                    element.key.kind == TopologyKind::Face && element.key.ordinal == source.index
+                });
+                let element =
+                    element.ok_or_else(|| column_invalid("A drilled face has no source name"))?;
+                let mut name = super::super::prism_treatment::source_name(Some(element));
+                if let Some(AnalyticGeometry::Plane { frame }) = element.geometry {
+                    name.support = Some(frame);
+                }
+                names.push(name);
+            }
+            let target = Self::from_authored_brep(
+                solid.clone(),
+                feature,
+                AuthoredNaming { faces: names },
+                policy,
+            )?;
+            let body = target
+                .imported_brep_body()
+                .expect("authored retained boundary");
+            let stack = Stack::column(
+                body,
+                target.topology_snapshot(feature, 0)?,
+                extrusion,
+                operation,
+                chart,
+                policy,
+            )?;
+            if (-stack.volume() - expected_cut).abs() > volume_tolerance {
+                return Err(column_refused(
+                    "Keep the entire pocket inside the stock and clear of earlier bores",
+                ));
+            }
+            stack.column_solid(body, feature)
+        })())
+    }
 }
 
 impl Stack {
