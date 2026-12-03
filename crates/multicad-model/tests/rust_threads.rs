@@ -363,6 +363,89 @@ fn rust_6g_m6_matches_native_fitted_profile_mass_and_major_extent() {
 }
 
 #[test]
+fn applying_a_receiving_thread_cuts_only_the_selected_part_among_matching_blanks() {
+    let mut session = Session::new(Document::new("Several thread receivers").unwrap()).unwrap();
+    let selected_x = 25.;
+    // Two co-located blanks both fit the cutter. Only the explicit BodyInput
+    // can distinguish the receiver from its otherwise identical neighbor.
+    let blanks = [-25., selected_x, selected_x].map(|x| {
+        let frame = model::PrimitiveFrame {
+            origin: [x, 0., 0.].map(length),
+            ..Default::default()
+        };
+        let blank = PrimitiveRequest::new(
+            "Matching cylindrical blank",
+            PrimitiveParameters::Cylinder {
+                radius: length(5.),
+                height: length(6.6),
+                frame,
+            },
+        );
+        let prepared =
+            model::prepare_primitive(&session, session.revision(), actor(), &blank).unwrap();
+        session.commit(prepared.prepared).unwrap();
+        blank
+    });
+    let selected = &blanks[1];
+    let target = BodyInput {
+        body: selected.body,
+        producer: selected.feature,
+    };
+    let request = ThreadRequest::receiving(
+        "M6 × 1 6H",
+        ThreadMode::CutInternal,
+        target.clone(),
+        ThreadParameters {
+            major_diameter: length(6.),
+            pitch: length(1.),
+            length: length(6.6),
+            minimum_wall: length(1.),
+            fit: ThreadFit::Metric6HInternal,
+            frame: model::PrimitiveFrame {
+                origin: [selected_x, 0., 0.].map(length),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let original = rust(session.document(), session.revision());
+    let staged = model::prepare_thread(&session, session.revision(), actor(), &request).unwrap();
+    let preview = rust(staged.prepared.document(), session.revision() + 1);
+    assert!(session.document().get(request.feature).is_none());
+    session.commit(staged.prepared).unwrap();
+
+    let saved = model::read_thread(session.document(), request.feature).unwrap();
+    assert_eq!(saved.target, Some(target));
+    assert_eq!(saved.output.body, selected.body);
+    let applied = rust(session.document(), session.revision());
+    let mut expected = original.snapshot().bodies.clone();
+    expected.insert(selected.body, request.feature);
+    assert_eq!(preview.snapshot().bodies, expected);
+    assert_eq!(applied.snapshot().bodies, expected);
+    for stock in [&blanks[0], &blanks[2]] {
+        let old = &original.snapshot().shapes[&stock.feature];
+        let current = &applied.snapshot().shapes[&stock.feature];
+        assert_eq!(current.bounds, old.bounds);
+        assert_eq!(current.volume_mm3, old.volume_mm3);
+        assert_eq!(current.topology.elements, old.topology.elements);
+    }
+    let part = applied.solid(request.feature).unwrap();
+    assert!(part.uses_rust_geometry());
+    assert_eq!(part.solid_count().unwrap(), 1);
+    assert_eq!(
+        part.bounds().unwrap(),
+        original.snapshot().shapes[&selected.feature].bounds
+    );
+    assert!(part.volume_mm3().unwrap() < original.snapshot().shapes[&selected.feature].volume_mm3);
+    assert!(!part.rust_thread_contains([selected_x, 0., 3.]).unwrap());
+    assert!(
+        part.rust_thread_contains([selected_x + 4., 0., 3.])
+            .unwrap()
+    );
+}
+
+#[test]
 fn rust_internal_6h_matches_native_cut_and_keeps_the_cylinder_face_intents() {
     let mut session = Session::new(Document::new("Rust 6H receiver").unwrap()).unwrap();
     let stock = PrimitiveRequest::new(

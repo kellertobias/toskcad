@@ -795,6 +795,7 @@ Click the current model to capture this anchor	Das aktuelle Modell anklicken, um
 Click the first corner in the viewport first	Zuerst den ersten Eckpunkt im 3D-Fenster anklicken.
 Click the new corner position in the viewport; the neighbouring segment lengths update live.	Die neue Eckposition in der Ansicht anklicken. Die Längen der benachbarten Abschnitte werden sofort aktualisiert.
 Click the new position on the plane; Esc keeps the node where it is.	Die neue Position auf der Ebene anklicken. Esc behält die bisherige Knotenposition bei.
+Click the receiving Part in the model.	Das Aufnahmebauteil im Modell anklicken.
 Click the selected target in the span to remove	Zum Entfernen das gewählte Ziel im Abschnitt anklicken
 Click the start, then the end of the section line	Zuerst den Anfang, dann das Ende der Schnittlinie anklicken
 Click the start, then the end of the section line on the page.	Zuerst den Anfang, dann das Ende der Schnittlinie auf dem Blatt anklicken.
@@ -2754,6 +2755,8 @@ Rebuilding model…	Modell wird neu aufgebaut …
 Receivers remain explicit. Uncheck slabs outside this range.	Aufnehmende Bauteile bleiben ausdrücklich ausgewählt. Decken außerhalb des Bereichs abwählen.
 Receiving Part	Aufnahmebauteil
 Receiving Part has no active final producer	Für das Aufnahmebauteil ist kein abschließendes erzeugendes Feature aktiv.
+Receiving Part picking cancelled	Auswahl des Aufnahmebauteils abgebrochen
+Receiving Part selected	Aufnahmebauteil ausgewählt
 Receiving Parts	Aufnehmende Bauteile
 Receiving cuts	Aufnahmebohrungen
 Receiving definitions and upstream geometry stay fixed in an applied transfer. Create another transfer to add/remove receiving Parts.	Zieldefinitionen und vorgelagerte Geometrie bleiben nach dem Übernehmen der Übertragung fest. Erstellen Sie eine weitere Übertragung, um aufnehmende Bauteile hinzuzufügen oder zu entfernen.
@@ -4130,7 +4133,6 @@ Wait for accepted export jobs before replacing the output service	Bereits angeno
 Wait for accepted print jobs before replacing the print service	Bereits angenommene Druckaufträge abschließen lassen, bevor der Druckdienst ersetzt wird.
 Wait for at least two current native bodies and apply or cancel pending edits before Boolean modeling	Vor der booleschen Modellierung auf mindestens zwei aktuelle native Körper warten und ausstehende Änderungen übernehmen oder verwerfen.
 Wait for current native bodies before choosing body inputs	Vor der Auswahl von Körpern als Eingabe auf die aktuellen nativen Körper warten.
-Wait for current native bodies, then reopen Thread to choose a receiver.	Warten, bis die aktuellen nativen Körper verfügbar sind. Dann „Gewinde“ erneut öffnen und das Aufnahmeteil auswählen.
 Wait for current native geometry	Auf die aktuelle native Geometrie warten.
 Wait for current native geometry before picking an anchor	Vor der Auswahl eines Ankers auf die aktuelle native Geometrie warten.
 Wait for current native geometry before selecting edges	Vor der Kantenauswahl auf die aktuelle native Geometrie warten.
@@ -4610,6 +4612,7 @@ Use Add piece to begin laying out the wall	Mit „Teil hinzufügen“ die Wand b
 Add piece	Teil hinzufügen
 Cancel placement	Platzierung abbrechen
 Click the wall to place the lower-left corner. Trim the piece after positioning it.	Auf die Wand klicken, um die linke untere Ecke zu setzen. Das Teil nach dem Platzieren zuschneiden.
+Pick in the model	Im Modell auswählen
 Snap to edges	An Kanten einrasten
 Use automatic layout	Automatisch verlegen
 Selected piece	Ausgewähltes Teil

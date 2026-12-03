@@ -861,7 +861,7 @@ impl SketchEditor {
     ) -> bool {
         self.model.restore_tool_settings(settings)
     }
-    /// Whether a Model tool is mid-gesture: a handle drag or point pick that
+    /// Whether a Model tool is mid-gesture: a handle drag or viewport pick that
     /// Enter or a right-click must not end.
     pub(crate) fn model_gesture_active(&self) -> bool {
         self.model.gesture_active()
@@ -1718,6 +1718,9 @@ impl SketchEditor {
     }
     pub(crate) fn cancel_model_stock(&mut self) -> bool {
         self.model.cancel_stock_editor()
+    }
+    pub(crate) fn cancel_thread_receiver_pick(&mut self) -> bool {
+        self.model.cancel_thread_receiver_pick()
     }
     #[cfg(test)]
     pub(crate) fn primitive_envelope(&self, session: &Session) -> Option<[[f64; 3]; 8]> {
@@ -4871,6 +4874,7 @@ impl SketchEditor {
             && !self.model.scale_origin_picking()
             && !self.model.termination_picking()
             && !self.model.alignment_picking()
+            && !self.model.thread_receiver_picking()
             && self.model.screw_connection_picker().is_none()
             && self.model.profile_connection_picker().is_none()
             && !assembly_view
@@ -5475,6 +5479,7 @@ impl SketchEditor {
             .cloned();
         let scene = scene.filter(|_| !developed_view);
         let sketch_mode = sketch_mode && !self.measurement.active();
+        let thread_receiver_picking = self.model.thread_receiver_picking();
         let edge_face_picking = self.model.edge_treatment_pick_kind()
             == Some(multicad_core::references::TopologyKind::Face);
         self.refresh_overlay_visibility(session);
@@ -5642,6 +5647,31 @@ impl SketchEditor {
                 .highlight_reference(self.model.alignment_highlight());
         }
         if !self.measurement.active()
+            && thread_receiver_picking
+            && let Some(context) = &model_context
+        {
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if self.model.pick_thread_receiver(
+                ui,
+                session,
+                context.resources,
+                crate::modeling::TerminationViewport {
+                    scene: scene.as_deref().filter(|_| current),
+                    report: None,
+                    camera: self.camera,
+                    rect,
+                    pointer: response.interact_pointer_pos(),
+                    clicked: response.clicked(),
+                    painter: &overlay,
+                    section: self.modeling_section(),
+                },
+            ) {
+                self.message = "Receiving Part selected".into();
+            }
+        }
+        if !self.measurement.active()
             && self.model.opening_viewport(
                 session,
                 crate::modeling::TerminationViewport {
@@ -5779,6 +5809,7 @@ impl SketchEditor {
         let face_preselection = (current && !sketch_mode && !developed_view
             || developed_preselection)
             && !self.editing
+            && !thread_receiver_picking
             && !self.acquiring_profiles()
             && self
                 .selected
@@ -5823,6 +5854,7 @@ impl SketchEditor {
                 && !self.editing
                 && !self.picking
                 && !self.moving
+                && !thread_receiver_picking
                 && !self.model.sheet_edge_picking()
                 && !self.has_pending_edits()
                 && face_region.is_none();

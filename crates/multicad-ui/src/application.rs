@@ -3073,6 +3073,13 @@ impl Application {
                 ShortcutAction::Cancel => {
                     if self.current().sketch.measurement.active() {
                         self.close_measurement();
+                    } else if self.mode == Mode::Model
+                        && self.current_mut().sketch.cancel_thread_receiver_pick()
+                    {
+                        self.message = "Receiving Part picking cancelled".into();
+                        self.message_error = false;
+                        ctx.request_repaint();
+                        continue;
                     } else if self.mode == Mode::Sketch && self.current().sketch.picking {
                         self.execute(Command::AbortSketch, &[], Channel::Ui);
                         continue;
@@ -5731,6 +5738,9 @@ mod sketch_corner_tests;
 #[cfg(test)]
 #[path = "application/sketch_select_tests.rs"]
 mod sketch_select_tests;
+#[cfg(test)]
+#[path = "application/thread_receiving_pick_tests.rs"]
+mod thread_receiving_pick_tests;
 #[cfg(test)]
 #[path = "application/tool_enter_tests.rs"]
 mod tool_enter_tests;

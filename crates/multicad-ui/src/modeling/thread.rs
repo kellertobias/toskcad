@@ -26,6 +26,7 @@ pub(super) struct ThreadPanel {
     stamp: FormStamp,
     choices: Vec<BodyChoice>,
     target: Option<EntityId>,
+    picking_receiver: bool,
     mode: ThreadMode,
     family: ThreadFamily,
     fit: ThreadFit,
@@ -98,6 +99,7 @@ impl ThreadPanel {
             stamp: FormStamp::new(),
             choices,
             target,
+            picking_receiver: false,
             mode: request.mode,
             family: p.family,
             fit: p.fit,
@@ -162,6 +164,41 @@ impl ThreadPanel {
     }
     pub fn stamp(&self) -> FormStamp {
         self.stamp
+    }
+    pub(super) fn picking_receiver(&self) -> bool {
+        self.picking_receiver
+    }
+    pub(super) fn cancel_receiver_pick(&mut self) -> bool {
+        std::mem::take(&mut self.picking_receiver)
+    }
+    pub(super) fn receiving_part(&self) -> Option<EntityId> {
+        if self.mode == ThreadMode::NewExternal {
+            None
+        } else {
+            self.target
+        }
+    }
+    pub(super) fn pick_receiving_part(
+        &mut self,
+        hit: &crate::viewport::Hit,
+        choices: Vec<BodyChoice>,
+    ) -> bool {
+        if !self.picking_receiver
+            || !choices.iter().any(|choice| {
+                choice.input.body == hit.instance && choice.input.producer == hit.geometry
+            })
+        {
+            return false;
+        }
+        let changed = self.target != Some(hit.instance);
+        self.choices = choices;
+        self.target = Some(hit.instance);
+        self.picking_receiver = false;
+        if changed {
+            self.error = None;
+            self.stamp.changed();
+        }
+        true
     }
     pub fn label(&self) -> &'static str {
         "Thread"
@@ -1438,32 +1475,31 @@ impl ThreadPanel {
                 });
             if self.mode != ThreadMode::NewExternal {
                 ui.label(crate::localization::text("Receiving Part"));
-                let selected = self
+                if let Some(selected) = self
                     .choices
                     .iter()
                     .find(|c| Some(c.input.body) == self.target)
-                    .map_or("Choose…", |c| c.label.as_str());
-                controls::inspector_combo(ui, "thread-target")
-                    .selected_text(selected)
-                    .show_ui(ui, |ui| {
-                        for choice in &self.choices {
-                            changed |= ui
-                                .selectable_value(
-                                    &mut self.target,
-                                    Some(choice.input.body),
-                                    &choice.label,
-                                )
-                                .on_hover_text(&choice.path)
-                                .changed();
-                        }
-                    });
-                if self.choices.is_empty() {
+                {
+                    ui.label(&selected.label);
+                }
+                let button = if self.picking_receiver {
+                    "Cancel picking"
+                } else {
+                    "Pick in the model"
+                };
+                if ui.button(crate::localization::text(button)).clicked() {
+                    self.picking_receiver = !self.picking_receiver;
+                }
+                if self.picking_receiver {
                     ui.small(crate::localization::text(
-                        "Wait for current native bodies, then reopen Thread to choose a receiver.",
+                        "Click the receiving Part in the model.",
                     ));
                 }
             }
         });
+        if previous_mode != self.mode {
+            self.cancel_receiver_pick();
+        }
         if previous_mode != self.mode && (self.family.is_unified() || self.family.is_rounded()) {
             self.fit = Self::fit_for(self.family, self.mode);
         }
@@ -1676,15 +1712,22 @@ impl ThreadPanel {
                     }
                 }
             }
-            Err(error) => {
+            Err(error) if !self.picking_receiver => {
                 ui.colored_label(
                     egui::Color32::LIGHT_RED,
                     crate::localization::feedback(error),
                 );
             }
+            Err(_) => {}
         }
         form::preview_status(ui, self.stamp, preview);
-        let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
+        let action = form::actions(
+            ui,
+            validation.is_ok() && !self.picking_receiver,
+            changed,
+            self.stamp,
+            preview,
+        );
         if let Some(error) = &self.error {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,

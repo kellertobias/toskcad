@@ -191,9 +191,12 @@ impl ModelToolController {
             _ => None,
         }
     }
-    /// A handle drag or viewport point pick is in progress (CAD-413).
+    /// A handle drag or viewport pick is in progress (CAD-413).
     pub(crate) fn gesture_active(&self) -> bool {
-        self.transform_dragging() || self.placement_point_picking() || self.panel_point_picking()
+        self.transform_dragging()
+            || self.placement_point_picking()
+            || self.panel_point_picking()
+            || self.thread_receiver_picking()
     }
     /// The active form's repeatable settings, if it has any.
     pub(crate) fn tool_settings(&self) -> Option<ToolSettings> {
@@ -833,6 +836,57 @@ impl ModelToolController {
         }
         Ok(())
     }
+    pub(crate) fn thread_receiver_picking(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Thread(panel)) if panel.picking_receiver())
+    }
+
+    pub(crate) fn cancel_thread_receiver_pick(&mut self) -> bool {
+        match &mut self.form {
+            Some(ModelForm::Thread(panel)) => panel.cancel_receiver_pick(),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn pick_thread_receiver(
+        &mut self,
+        ui: &egui::Ui,
+        session: &Session,
+        resources: &ProjectResources,
+        view: super::TerminationViewport<'_>,
+    ) -> bool {
+        if !view.clicked || self.current(session, resources, false).is_err() {
+            return false;
+        }
+        let Some(scene) = view.scene.filter(|scene| scene.is_full_model()) else {
+            return false;
+        };
+        let Some(hit) = view
+            .pointer
+            .and_then(|pointer| view.camera.ray(pointer, view.rect))
+            .and_then(|ray| scene.pick_face_section(ray, view.section))
+        else {
+            return false;
+        };
+        let Ok(choices) =
+            super::body_choices::choices(session.document(), session.revision(), scene)
+        else {
+            return false;
+        };
+        let Some(ModelForm::Thread(panel)) = &mut self.form else {
+            return false;
+        };
+        let before = panel.stamp();
+        if !panel.pick_receiving_part(&hit, choices) {
+            return false;
+        }
+        let after = panel.stamp();
+        if before != after {
+            self.schedule_auto_preview(ui, after);
+        }
+        ui.ctx().request_repaint();
+        true
+    }
+
     pub fn begin_mechanical_part(
         &mut self,
         session: &Session,
@@ -2235,6 +2289,9 @@ impl ModelToolController {
         if self.stock_editor.is_some() {
             return Err("Save or cancel the stock definition first".into());
         }
+        if self.thread_receiver_picking() {
+            return Err("Click the receiving Part in the model.".into());
+        }
         self.stop_edge_treatment_picking();
         self.invalidate();
         self.observed_preview_form = self.stamp();
@@ -3020,6 +3077,11 @@ impl ModelToolController {
     }
 
     pub(crate) fn tool_highlight(&self, scene: &Scene) -> Option<crate::viewport::Selection> {
+        if let Some(ModelForm::Thread(panel)) = &self.form {
+            return panel
+                .receiving_part()
+                .map(|part| crate::viewport::Selection::Parts(Arc::new([part].into())));
+        }
         if let Some(ModelForm::WeldConnection(panel)) = &self.form {
             return panel.batten_pair().map(|pair| {
                 crate::viewport::Selection::Parts(Arc::new(pair.into_iter().collect()))
@@ -3057,6 +3119,7 @@ impl ModelToolController {
             || self.termination_picking()
             || self.alignment_picking()
             || self.fdm_aid_picking()
+            || self.thread_receiver_picking()
     }
 
     fn primitive_dimension_error(&self, session: &Session) -> Option<String> {
@@ -3109,7 +3172,7 @@ impl ModelToolController {
         resources: &ProjectResources,
         flush: bool,
     ) {
-        if self.gear_placement.active() {
+        if self.gear_placement.active() || self.thread_receiver_picking() {
             return;
         }
         if self.placement_interaction.active()
@@ -3489,6 +3552,7 @@ impl ModelToolController {
         if self.scale_origin_picking()
             || self.placement_point_picking()
             || self.panel_point_picking()
+            || self.thread_receiver_picking()
         {
             self.keyboard_confirm = None;
         }
@@ -3504,7 +3568,7 @@ impl ModelToolController {
                 Ok(None)
             }
             Some(ModelEvent::Changed) => {
-                if !self.preview_waits_for_input()
+                if (!self.preview_waits_for_input() || self.thread_receiver_picking())
                     && let Some(stamp) = self.stamp()
                 {
                     self.schedule_auto_preview(ui, stamp);
