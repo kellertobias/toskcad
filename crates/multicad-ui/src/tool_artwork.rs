@@ -194,6 +194,7 @@ pub fn description(tool: &str) -> Option<&'static str> {
         "draft" => {
             "Draft: tapers the selected faces by an angle about a neutral plane, measured against the pull direction (for example a mould release taper)."
         }
+        "sweep" => "Create a solid by moving a closed profile along a path.",
         "align" => {
             "Align: moves one object so a source frame, axis or position anchor matches a target anchor. It does not distribute rows of objects."
         }

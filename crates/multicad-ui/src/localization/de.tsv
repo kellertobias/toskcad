@@ -3451,7 +3451,8 @@ Surface Structure · choose planar faces and physical relief, then Preview	Oberf
 Surface cut output identities need refresh	Die Identitäten der Flächenschnittergebnisse müssen aktualisiert werden.
 Surface structure edit changed its producer identity	Beim Bearbeiten der Oberflächenstruktur hat sich die Identität des erzeugenden Formelements geändert.
 Swap battens	Kanthölzer tauschen
-Sweep	Am Pfad
+Sweep	Profil am Pfad
+Create a solid by moving a closed profile along a path.	Erzeugt einen Körper, indem ein geschlossenes Profil einem Pfad folgt.
 Swing	Öffnungsrichtung
 Switch	Schalter
 Switch profile while retaining the Part, selected edges and first bound dimension	Profil wechseln. Bauteil, gewählte Kanten und erstes gebundenes Maß beibehalten.

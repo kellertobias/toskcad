@@ -278,6 +278,45 @@ fn compact_ribbon_uses_only_its_tool_and_caption_rows() {
 }
 
 #[test]
+fn german_common_ribbon_keeps_primitives_whole_and_opens_sweep() {
+    use super::ui_harness::Harness;
+    for size in [egui::vec2(1024., 600.), egui::vec2(1360., 860.)] {
+        let document = Document::new("German Model tools").unwrap();
+        let mut h = Harness::with_size(document.clone(), size);
+        h.app
+            .set_system_language(crate::localization::Language::German);
+        let output = h.render(vec![]);
+        for (caption, maximum_rows) in [("Grundkörper", 1), ("Profil am Pfad", 2)] {
+            let (text, clip) = output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.text() == caption => {
+                        Some((text, clipped.clip_rect))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("Missing {caption} at {size:?}"));
+            assert!(!text.galley.elided, "{caption} at {size:?}");
+            assert!(
+                text.galley.rows.len() <= maximum_rows,
+                "{caption} at {size:?}"
+            );
+            assert!(clip.contains_rect(text.visual_bounding_rect()));
+        }
+        output.drop_without_applying_deltas();
+        h.click_label("Optionen für Grundkörper");
+        assert!(h.texts().iter().any(|label| label == "Quader"));
+        h.key(egui::Key::Escape);
+        h.click_label("Profil am Pfad");
+        assert_eq!(h.app.current().sketch.model_label(), "Sweep");
+        h.key(egui::Key::Escape);
+        assert!(!h.app.current().sketch.model_active());
+        assert_eq!(h.app.current().session.document(), &document);
+    }
+}
+
+#[test]
 fn project_tool_ribbons_keep_the_same_height_when_switching_tabs() {
     let mut app = Application::new(Box::new(Storage)).unwrap();
     app.pending_files.clear();

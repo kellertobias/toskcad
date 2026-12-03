@@ -593,13 +593,20 @@ fn menu_button(
     let response = if split {
         const ARROW_WIDTH: f32 = 18.;
         let default = registry.tool(tools[0]).expect("menu default");
+        // The primitive family's name needs the full label width in German.
+        // Put its menu arrow beside the icon, above the label.
+        let (arrow_top, label_inset) = if label == "Add Primitive" {
+            (13., 0.)
+        } else {
+            (45., ARROW_WIDTH)
+        };
         top_row(ui, |ui| {
             let (rect, slot) = ui.allocate_exact_size(
                 egui::vec2(tile_width, icons::TOOL_TILE.y),
                 egui::Sense::hover(),
             );
             let caret = egui::Rect::from_min_size(
-                rect.right_top() + egui::vec2(-ARROW_WIDTH, 45.),
+                rect.right_top() + egui::vec2(-ARROW_WIDTH, arrow_top),
                 egui::vec2(ARROW_WIDTH - 2., 21.),
             );
             let main = ui
@@ -618,7 +625,7 @@ fn menu_button(
                             hint(default.action, default.display_label()),
                         ),
                         tools.iter().any(is_selected),
-                        ARROW_WIDTH,
+                        label_inset,
                     )
                 })
                 .inner
