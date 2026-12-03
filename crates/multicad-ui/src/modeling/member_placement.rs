@@ -5,7 +5,7 @@ use super::gizmo::{
     math::{Point, add, axis_angle, dot, mul, plane_point, sub},
 };
 use super::placement::points;
-use crate::{egui, numeric_field::NumericField, preferences};
+use crate::{camera::Camera, egui, numeric_field::NumericField, preferences};
 use multicad_core::{
     model::{self, NumericTransform},
     parameters::EvaluatedParameters,
@@ -360,12 +360,7 @@ impl MemberPlacement {
         pose: Pose,
         references: MemberPlacementReferences,
     ) -> Result<PlacementEdit, String> {
-        let pixels = pose.points.map(|point| {
-            let [x, y, depth] = input.camera.project(point.map(|v| v as f32), input.rect);
-            let pixel = egui::pos2(x, y);
-            (input.rect.contains(pixel) && (!input.camera.perspective || depth > 0.1))
-                .then_some(pixel)
-        });
+        let pixels = Self::endpoint_pixels(input.rect, input.camera, pose.points);
         let (pointer, press, clicked, released, down) = ui.input(|events| {
             (
                 events.pointer.interact_pos(),
@@ -420,7 +415,7 @@ impl MemberPlacement {
             }
             ui.ctx().request_repaint();
         }
-        self.paint_markers(ui, input, pixels);
+        self.paint_markers(&ui.painter_at(input.rect), pixels);
 
         let endpoint = self.selection.endpoint();
         let rotation_reference = if endpoint.is_none() {
@@ -518,13 +513,29 @@ impl MemberPlacement {
         })
     }
 
-    fn paint_markers(
+    fn endpoint_pixels(
+        rect: egui::Rect,
+        camera: Camera,
+        points: [Point; 2],
+    ) -> [Option<egui::Pos2>; 2] {
+        points.map(|point| {
+            let [x, y, depth] = camera.project(point.map(|v| v as f32), rect);
+            let pixel = egui::pos2(x, y);
+            (rect.contains(pixel) && (!camera.perspective || depth > 0.1)).then_some(pixel)
+        })
+    }
+
+    pub(super) fn paint_passive_markers(
         &self,
-        ui: &egui::Ui,
-        input: &PlacementViewport<'_>,
-        pixels: [Option<egui::Pos2>; 2],
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        camera: Camera,
+        points: [Point; 2],
     ) {
-        let painter = ui.painter_at(input.rect);
+        self.paint_markers(painter, Self::endpoint_pixels(rect, camera, points));
+    }
+
+    fn paint_markers(&self, painter: &egui::Painter, pixels: [Option<egui::Pos2>; 2]) {
         let cyan = egui::Color32::from_rgb(112, 215, 242);
         if let [Some(a), Some(b)] = pixels {
             painter.line_segment([a, b], egui::Stroke::new(1.5, cyan));

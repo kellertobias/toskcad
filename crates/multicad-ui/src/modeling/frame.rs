@@ -18,7 +18,7 @@ use super::{
     member_placement::{MemberPlacement, Pose},
     value_entry::format_number,
 };
-use crate::{controls, egui};
+use crate::{camera::Camera, controls, egui};
 use multicad_core::{
     commands::{Actor, Session},
     document::{Document, EntityId},
@@ -163,6 +163,12 @@ struct CornerMenu {
     before: Option<JointOverride>,
 }
 
+#[derive(Default)]
+struct FrameViewportOverlay {
+    nodes: BTreeMap<EntityId, [f64; 3]>,
+    probe: Option<(EntityId, [f64; 3])>,
+}
+
 pub struct FramePanel {
     stamp: FormStamp,
     frame: EntityId,
@@ -193,6 +199,8 @@ pub struct FramePanel {
     temp_plane: Option<(Frame, String)>,
     /// The pointer's point in the world while drawing or moving.
     hover_world: Option<[f64; 3]>,
+    /// World-space presentation from the last interactive viewport pass.
+    viewport_overlay: FrameViewportOverlay,
     start: [DimensionField; 2],
     segment_length: DimensionField,
     segment_angle: DimensionField,
@@ -254,6 +262,7 @@ impl FramePanel {
             z_lock: false,
             temp_plane: None,
             hover_world: None,
+            viewport_overlay: FrameViewportOverlay::default(),
             start: [field(0., "mm")?, field(0., "mm")?],
             segment_length: field(1000., "mm")?,
             segment_angle: field(0., "deg")?,
@@ -354,6 +363,8 @@ impl FramePanel {
         self.drawing = false;
         self.moving = None;
         self.chain.clear();
+        self.hover_world = None;
+        self.viewport_overlay.probe = None;
         self.dismiss_corner_menu();
         Ok(())
     }
@@ -514,7 +525,12 @@ impl FramePanel {
             Ok(edit) => {
                 if let Some(after) = edit.pose {
                     match self.apply_placement(pose, after, session.parameters()) {
-                        Ok(()) => return (true, edit.owned),
+                        Ok(()) => {
+                            self.viewport_overlay.nodes = self
+                                .positions(&self.definition, session.parameters())
+                                .unwrap_or_default();
+                            return (true, edit.owned);
+                        }
                         Err(error) => self.error = Some(error),
                     }
                 }
@@ -986,6 +1002,7 @@ impl FramePanel {
             };
         }
         if self.moving.take().is_some() {
+            self.viewport_overlay.probe = None;
             return Some(false);
         }
         if !self.drawing && self.chain.is_empty() {
@@ -998,6 +1015,7 @@ impl FramePanel {
                 self.drawing = false;
                 self.chain.clear();
                 self.hover = None;
+                self.hover_world = None;
                 false
             }
         };
@@ -1109,14 +1127,19 @@ impl FramePanel {
     /// plane's normal.
     pub fn viewport(&mut self, session: &Session, view: TerminationViewport<'_>) -> bool {
         if self.direct_member.is_some() {
-            let nodes = self
-                .positions(&self.definition, session.parameters())
-                .unwrap_or_default();
+            self.viewport_overlay = FrameViewportOverlay {
+                nodes: self
+                    .positions(&self.definition, session.parameters())
+                    .unwrap_or_default(),
+                probe: None,
+            };
             self.refresh_report(session, None);
-            self.paint(&view, &nodes, None);
+            self.paint(view.painter, view.rect, view.camera, &self.viewport_overlay);
             return false;
         }
         if self.picking_face {
+            self.viewport_overlay = FrameViewportOverlay::default();
+            self.hover_world = None;
             if view.clicked && view.pointer.is_some_and(|p| view.rect.contains(p)) {
                 self.picking_face = false;
                 match Self::face_plane(session.document(), &view) {
@@ -1359,11 +1382,18 @@ impl FramePanel {
             None
         };
         self.refresh_report(session, probe);
-        let nodes_world = self
-            .positions(&self.definition, parameters)
-            .unwrap_or_default();
-        self.paint(&view, &nodes_world, probe);
-        changed |= self.corner_dropdown(&view, &nodes_world);
+        let overlay = FrameViewportOverlay {
+            nodes: if changed {
+                self.positions(&self.definition, parameters)
+                    .unwrap_or_default()
+            } else {
+                nodes_world
+            },
+            probe,
+        };
+        self.paint(view.painter, view.rect, view.camera, &overlay);
+        changed |= self.corner_dropdown(&view, &overlay.nodes);
+        self.viewport_overlay = overlay;
         changed
     }
     /// Arrow keys cycle the open corner dropdown, unless a field has the
@@ -1644,17 +1674,42 @@ impl FramePanel {
             }
         }
     }
+    /// Reproject the current shared draft into a pane that owns no Frame input.
+    pub(super) fn paint_passive_viewport(
+        &self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        camera: Camera,
+    ) {
+        if self.picking_face {
+            return;
+        }
+        let painter = painter.with_clip_rect(rect);
+        self.paint(&painter, rect, camera, &self.viewport_overlay);
+        if let Some(member) = self.direct_member.and_then(|id| self.definition.member(id))
+            && let (Some(&start), Some(&end)) = (
+                self.viewport_overlay.nodes.get(&member.start),
+                self.viewport_overlay.nodes.get(&member.end),
+            )
+        {
+            self.placement
+                .paint_passive_markers(&painter, rect, camera, [start, end]);
+        }
+    }
+
     fn paint(
         &self,
-        view: &TerminationViewport<'_>,
-        nodes: &BTreeMap<EntityId, [f64; 3]>,
-        probe: Option<(EntityId, [f64; 3])>,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        camera: Camera,
+        overlay: &FrameViewportOverlay,
     ) {
         let screen = |p: [f64; 3]| {
-            let s = view.camera.project(p.map(|v| v as f32), view.rect);
+            let s = camera.project(p.map(|v| v as f32), rect);
             egui::pos2(s[0], s[1])
         };
-        let at = |id: EntityId| match probe {
+        let FrameViewportOverlay { nodes, probe } = overlay;
+        let at = |id: EntityId| match *probe {
             Some((n, p)) if n == id => Some(p),
             _ => nodes.get(&id).copied(),
         };
@@ -1668,14 +1723,18 @@ impl FramePanel {
             1.,
             egui::Color32::from_rgba_unmultiplied(160, 200, 230, 150),
         );
-        for [a, b] in &self.sections {
+        let current_report = self
+            .report
+            .as_ref()
+            .is_some_and(|(key, _)| key.0 == self.stamp.revision);
+        for [a, b] in self.sections.iter().filter(|_| current_report) {
             for outline in [a, b] {
                 let points: Vec<egui::Pos2> = outline.iter().map(|p| screen(*p)).collect();
-                view.painter.add(egui::Shape::closed_line(points, section));
+                painter.add(egui::Shape::closed_line(points, section));
             }
             let step = (a.len() / 8).max(1);
             for (p, q) in a.iter().zip(b).step_by(step) {
-                view.painter.line_segment([screen(*p), screen(*q)], section);
+                painter.line_segment([screen(*p), screen(*q)], section);
             }
         }
         // The temporary plane's axes at its origin.
@@ -1683,8 +1742,7 @@ impl FramePanel {
             let o = screen(plane.origin);
             for axis in [plane.u, plane.v] {
                 let tip = screen(std::array::from_fn(|i| plane.origin[i] + axis[i] * 150.));
-                view.painter
-                    .line_segment([o, tip], egui::Stroke::new(1., accent));
+                painter.line_segment([o, tip], egui::Stroke::new(1., accent));
             }
         }
         for m in &self.definition.members {
@@ -1694,13 +1752,13 @@ impl FramePanel {
             let selected = self.selected_member == Some(m.id);
             let color = if selected { accent } else { line };
             let (sa, sb) = (screen(a), screen(b));
-            view.painter.line_segment(
+            painter.line_segment(
                 [sa, sb],
                 egui::Stroke::new(if selected { 3. } else { 2. }, color),
             );
             let l = distance3(a, b);
             let dir = (sb - sa).normalized();
-            view.painter.text(
+            painter.text(
                 sa + (sb - sa) / 2. + egui::vec2(-dir.y, dir.x) * 12.,
                 egui::Align2::CENTER_CENTER,
                 format!("{} mm", format_number(l.round())),
@@ -1712,19 +1770,17 @@ impl FramePanel {
             let Some(p) = at(*id) else { continue };
             let s = screen(p);
             let selected = self.selected_node == Some(*id);
-            view.painter.circle_filled(
+            painter.circle_filled(
                 s,
                 if selected { 5. } else { 3.5 },
                 if selected { accent } else { line },
             );
-            if let Some(joint) = self.joint(*id) {
+            if current_report && let Some(joint) = self.joint(*id) {
                 let (text, refused) = Self::badge(joint);
                 let pos = s + egui::vec2(10., -14.);
-                let galley = view
-                    .painter
-                    .layout_no_wrap(text, font.clone(), egui::Color32::WHITE);
+                let galley = painter.layout_no_wrap(text, font.clone(), egui::Color32::WHITE);
                 let rect = egui::Rect::from_min_size(pos, galley.size()).expand(3.);
-                view.painter.rect_filled(
+                painter.rect_filled(
                     rect,
                     3.,
                     if refused {
@@ -1733,7 +1789,7 @@ impl FramePanel {
                         egui::Color32::from_rgb(40, 60, 90)
                     },
                 );
-                view.painter.galley(pos, galley, egui::Color32::WHITE);
+                painter.galley(pos, galley, egui::Color32::WHITE);
             }
         }
         // The pending segment from the last chain node.
@@ -1741,8 +1797,7 @@ impl FramePanel {
             && let (Some(hover), Some((last, _))) = (self.hover_world, self.chain.last())
             && let Some(l) = at(*last)
         {
-            view.painter
-                .line_segment([screen(l), screen(hover)], egui::Stroke::new(1.5, accent));
+            painter.line_segment([screen(l), screen(hover)], egui::Stroke::new(1.5, accent));
             let length = distance3(l, hover);
             let text = if self.z_lock {
                 let rise = multicad_core::sketch::dot(
@@ -1753,7 +1808,7 @@ impl FramePanel {
             } else {
                 format!("{} mm", format_number(length.round()))
             };
-            view.painter.text(
+            painter.text(
                 screen(hover) + egui::vec2(12., 12.),
                 egui::Align2::LEFT_TOP,
                 text,
@@ -2774,6 +2829,99 @@ mod tests {
         s.commit(prepare_library(&s, 0, Actor::local(Channel::Ui), &[steel, stock]).unwrap())
             .unwrap();
         s
+    }
+
+    #[test]
+    fn passive_frame_view_reprojects_the_pending_segment_and_keeps_input_in_the_active_view() {
+        let session = session();
+        let mut panel = FramePanel::new(session.document(), "Frame".into()).unwrap();
+        panel.segment_length.text = "100".into();
+        panel
+            .add_segment(session.document(), session.parameters())
+            .unwrap();
+        panel.drawing = true;
+
+        let size = egui::vec2(400., 340.);
+        let primary = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let secondary = primary.translate(egui::vec2(size.x, 0.));
+        let input = |events| egui::RawInput {
+            screen_rect: Some(primary.union(secondary)),
+            events,
+            ..Default::default()
+        };
+        let primary_camera = Camera {
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            target: [50., 40., 0.],
+            scale: 2.,
+            ..Camera::default()
+        };
+        let secondary_camera = Camera {
+            yaw: Camera::PLAN_YAW + 0.6,
+            pitch: 0.6,
+            ..primary_camera
+        };
+        let screen = |camera: Camera, rect, point| {
+            let [x, y, _] = camera.project(point, rect);
+            egui::pos2(x, y)
+        };
+        let ctx = egui::Context::default();
+        ctx.run_ui(input(vec![]), |ui| {
+            let changed = panel.viewport(
+                &session,
+                TerminationViewport {
+                    scene: None,
+                    report: None,
+                    camera: primary_camera,
+                    rect: primary,
+                    pointer: Some(screen(primary_camera, primary, [100., 80., 0.])),
+                    clicked: false,
+                    painter: &ui.painter_at(primary),
+                    section: None,
+                },
+            );
+            assert!(!changed);
+        })
+        .drop_without_applying_deltas();
+        assert!(distance3(panel.hover_world.unwrap(), [100., 80., 0.]) < 1e-8);
+
+        let passive = |panel: &FramePanel, events| {
+            ctx.run_ui(input(events), |ui| {
+                panel.paint_passive_viewport(
+                    &ui.painter_at(secondary),
+                    secondary,
+                    secondary_camera,
+                );
+            })
+        };
+        let has_segment = |output: &egui::FullOutput, a, b| {
+            let screen = |p| screen(secondary_camera, secondary, p);
+            output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::LineSegment { points, .. }
+                    if points[0].distance(screen(a)) < 0.01 && points[1].distance(screen(b)) < 0.01)
+            })
+        };
+        let click = egui::Event::PointerButton {
+            pos: secondary.center(),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let source = panel.definition.clone();
+        let stamp = panel.stamp();
+        let output = passive(&panel, vec![click]);
+        assert!(has_segment(&output, [0., 0., 0.], [100., 0., 0.]));
+        assert!(has_segment(&output, [100., 0., 0.], [100., 80., 0.]));
+        output.drop_without_applying_deltas();
+        assert_eq!(panel.definition, source);
+        assert_eq!(panel.stamp(), stamp);
+
+        assert_eq!(panel.outline_key(OutlineKey::Cancel), Some(false));
+        let output = passive(&panel, vec![]);
+        assert!(has_segment(&output, [0., 0., 0.], [100., 0., 0.]));
+        assert!(!has_segment(&output, [100., 0., 0.], [100., 80., 0.]));
+        output.drop_without_applying_deltas();
+        assert_eq!(panel.definition, source);
     }
 
     #[test]

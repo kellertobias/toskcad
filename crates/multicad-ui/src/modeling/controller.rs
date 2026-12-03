@@ -1239,6 +1239,16 @@ impl ModelToolController {
         }
         changed
     }
+    pub(crate) fn paint_passive_frame_overlay(
+        &self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        camera: crate::camera::Camera,
+    ) {
+        if let Some(ModelForm::Frame(panel)) = &self.form {
+            panel.paint_passive_viewport(painter, rect, camera);
+        }
+    }
     pub(crate) fn member_placement_fit(
         &mut self,
         session: &Session,

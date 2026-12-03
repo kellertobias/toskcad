@@ -254,6 +254,7 @@ impl SketchEditor {
     fn paint_text(
         &self,
         painter: &egui::Painter,
+        passive: &[super::viewport_panes::PaneView],
         input: &draw_modes::ModePointer,
         text: &SketchText,
         color: Color32,
@@ -261,26 +262,30 @@ impl SketchEditor {
         let Ok(contours) = text.contours() else {
             return;
         };
+        let stroke = Stroke::new(1., color);
         for contour in contours {
             for pair in contour.samples(4).windows(2) {
-                if let Some(segment) = self.camera.segment(
-                    input.frame.point(pair[0]),
-                    input.frame.point(pair[1]),
-                    input.rect,
-                ) {
-                    painter.line_segment(segment, Stroke::new(1., color));
+                let [a, b] = [input.frame.point(pair[0]), input.frame.point(pair[1])];
+                if let Some(segment) = self.camera.segment(a, b, input.rect) {
+                    painter.line_segment(segment, stroke);
+                }
+                for pane in passive {
+                    pane.segment(a, b, stroke);
                 }
             }
         }
-        let anchor = self.camera.project(
-            input.frame.point(text.anchor_mm()).map(|v| v as f32),
-            input.rect,
-        );
-        painter.circle_stroke(Pos2::new(anchor[0], anchor[1]), 4., Stroke::new(1.5, color));
+        let world = input.frame.point(text.anchor_mm());
+        let anchor = self.camera.project(world.map(|v| v as f32), input.rect);
+        let stroke = Stroke::new(1.5, color);
+        painter.circle_stroke(Pos2::new(anchor[0], anchor[1]), 4., stroke);
+        for pane in passive {
+            pane.painter.circle_stroke(pane.project(world), 4., stroke);
+        }
     }
     pub(super) fn text_pointer(
         &mut self,
         painter: &egui::Painter,
+        passive: &[super::viewport_panes::PaneView],
         session: &mut Session,
         input: draw_modes::ModePointer,
     ) {
@@ -290,7 +295,7 @@ impl SketchEditor {
             .editing
             .and_then(|id| texts.iter().find(|t| t.id == id))
         {
-            self.paint_text(painter, &input, editing, SELECTED);
+            self.paint_text(painter, passive, &input, editing, SELECTED);
         }
         // A letter under the pointer is selected by a click, not overlaid.
         if let Some(hovered) = text_at(&texts, input.point) {
@@ -307,7 +312,7 @@ impl SketchEditor {
             id: self.draw_preview_id,
             style: style.clone(),
         };
-        self.paint_text(painter, &input, &ghost, Color32::LIGHT_YELLOW);
+        self.paint_text(painter, passive, &input, &ghost, Color32::LIGHT_YELLOW);
         if !input.clicked {
             return;
         }

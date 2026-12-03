@@ -129,6 +129,7 @@ mod trim_host;
 mod trim_host_tests;
 #[path = "sketch_trim_worker.rs"]
 mod trim_worker;
+mod viewport_panes;
 
 const MAX_PROFILE_CLICKS: usize = 32;
 #[derive(Clone, Copy)]
@@ -209,6 +210,7 @@ pub struct SketchEditor {
     show_inspector: bool,
     model_workspace: bool,
     motion_workspace: bool,
+    viewport_panes: viewport_panes::ViewportPanes,
     pub selected: Option<EntityId>,
     pub editing: bool,
     pub picking: bool,
@@ -460,6 +462,7 @@ impl Default for SketchEditor {
             creation_evaluation: None,
             fresh_sketch: None,
             viewport_rect: None,
+            viewport_panes: Default::default(),
             plane_picker: Default::default(),
             occurrence: None,
             display_scene: None,
@@ -2493,8 +2496,19 @@ impl SketchEditor {
         self.measure_pin_allowed = allowed;
     }
     pub(crate) fn set_workspace_mode(&mut self, mode: crate::registry::Mode) {
+        if !matches!(
+            mode,
+            crate::registry::Mode::Model | crate::registry::Mode::Sketch
+        ) {
+            self.viewport_panes.suspend(&mut self.camera);
+        }
         self.model_workspace = mode == crate::registry::Mode::Model;
         self.motion_workspace = mode == crate::registry::Mode::Motion;
+    }
+    #[cfg(test)]
+    pub(crate) fn viewport_panes_for_tests(&self) -> Vec<(Camera, Rect)> {
+        self.viewport_panes
+            .snapshot(self.camera, self.viewport_rect)
     }
     /// The canonical source of a sketch, face sketches included.
     #[cfg(test)]
@@ -3780,6 +3794,7 @@ impl SketchEditor {
     fn spline_pointer(
         &mut self,
         painter: &egui::Painter,
+        passive: &[viewport_panes::PaneView],
         session: &mut Session,
         input: SplinePointer,
     ) {
@@ -3799,21 +3814,29 @@ impl SketchEditor {
             input.point
         });
         for pair in positions.windows(2) {
-            if let Some(segment) = camera.segment(
-                input.frame.point(pair[0]),
-                input.frame.point(pair[1]),
-                input.rect,
+            let [a, b] = [input.frame.point(pair[0]), input.frame.point(pair[1])];
+            for (painter, camera, rect) in std::iter::once((painter, camera, input.rect)).chain(
+                passive
+                    .iter()
+                    .map(|pane| (&pane.painter, pane.camera, pane.rect)),
             ) {
-                painter.extend(egui::Shape::dashed_line(
-                    &segment,
-                    Stroke::new(0.8, Color32::from_gray(135)),
-                    4.,
-                    3.,
-                ));
+                if let Some(segment) = camera.segment(a, b, rect) {
+                    painter.extend(egui::Shape::dashed_line(
+                        &segment,
+                        Stroke::new(0.8, Color32::from_gray(135)),
+                        4.,
+                        3.,
+                    ));
+                }
             }
         }
         for (point, _) in &self.spline_poles {
-            painter.circle_stroke(project(*point), 3.5, Stroke::new(1., Color32::LIGHT_YELLOW));
+            let stroke = Stroke::new(1., Color32::LIGHT_YELLOW);
+            painter.circle_stroke(project(*point), 3.5, stroke);
+            for pane in passive {
+                pane.painter
+                    .circle_stroke(pane.project(input.frame.point(*point)), 3.5, stroke);
+            }
         }
         if let Ok(basis) =
             multicad_core::constraint_sketch::SplineBasis::open_uniform(3, positions.len())
@@ -3824,10 +3847,13 @@ impl SketchEditor {
                 basis,
             };
             for [a, b] in curve.segments() {
-                if let Some(segment) =
-                    camera.segment(input.frame.point(a), input.frame.point(b), input.rect)
-                {
-                    painter.line_segment(segment, Stroke::new(1.5, Color32::LIGHT_YELLOW));
+                let [a, b] = [input.frame.point(a), input.frame.point(b)];
+                let stroke = Stroke::new(1.5, Color32::LIGHT_YELLOW);
+                if let Some(segment) = camera.segment(a, b, input.rect) {
+                    painter.line_segment(segment, stroke);
+                }
+                for pane in passive {
+                    pane.segment(a, b, stroke);
                 }
             }
         }
@@ -5011,6 +5037,9 @@ impl SketchEditor {
         }
         let developed_view = self.developed_viewport.is_some();
         let paneling_2d = self.model.showing_paneling_2d();
+        if developed_view || paneling_2d || self.architecture.planar() {
+            self.viewport_panes.suspend(&mut self.camera);
+        }
         let model_bounds = scene.as_ref().and_then(|scene| scene.world_bounds());
         if !paneling_2d
             && !developed_view
@@ -5026,7 +5055,11 @@ impl SketchEditor {
                 .home_plan(model_bounds, self.viewport_rect.unwrap_or(Rect::NOTHING));
             self.initial_fit.settle();
         }
-        if !paneling_2d && !developed_view && std::mem::take(&mut self.home_requested) {
+        if !paneling_2d
+            && !developed_view
+            && !self.viewport_panes.is_split()
+            && std::mem::take(&mut self.home_requested)
+        {
             self.camera = if self.architecture.planar() {
                 self.architecture
                     .home_plan(model_bounds, self.viewport_rect.unwrap_or(Rect::NOTHING))
@@ -5058,6 +5091,7 @@ impl SketchEditor {
         });
         if !paneling_2d
             && !developed_view
+            && !self.viewport_panes.is_split()
             && !transfer_source_view
             && !anchor_view
             && let Some(camera) = self.initial_fit.update(
@@ -5108,6 +5142,7 @@ impl SketchEditor {
                 {
                     model_loading_status(ui, feed, rect, scene.is_some());
                 } else if model_idle
+                    && !self.viewport_panes.is_split()
                     && !has_model_sources
                     && let (Some(rect), Some([sketch_enabled, box_enabled])) =
                         (self.viewport_rect, model_start_enabled)
@@ -5192,8 +5227,7 @@ impl SketchEditor {
         if let (Some(scene), Some(rect)) = (&scene, self.viewport_rect)
             && !model_view
             && let Some(bounds) = scene.world_bounds()
-            && let Some(quality) =
-                crate::viewport::DisplayQuality::for_view(self.camera, rect, bounds)
+            && let Some(quality) = self.viewport_panes.quality(self.camera, rect, bounds)
         {
             feed.note_quality(quality, ui.input(|i| i.time));
         }
@@ -5483,7 +5517,30 @@ impl SketchEditor {
         let edge_face_picking = self.model.edge_treatment_pick_kind()
             == Some(multicad_core::references::TopologyKind::Face);
         self.refresh_overlay_visibility(session);
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let split_available = (self.model_workspace || sketch_mode)
+            && model_context.is_some()
+            && !developed_view
+            && !self.architecture.planar();
+        if split_available {
+            self.viewport_panes.layout_control(ui);
+        }
+        let viewport_panes::Canvas {
+            response,
+            slot,
+            passive,
+            outer,
+            changed_pane,
+        } = self.viewport_panes.allocate(
+            ui,
+            &mut self.camera,
+            split_available,
+            session.document().id(),
+            scene.as_ref().and_then(|scene| scene.world_bounds()),
+        );
+        let rect = response.rect;
+        if changed_pane {
+            self.inline.last_pointer = None;
+        }
         self.viewport_rect = Some(rect);
         if self.model.machining_coordinates_active() {
             ui.ctx().data_mut(|data| {
@@ -5525,11 +5582,14 @@ impl SketchEditor {
         {
             self.camera = crate::initial_fit::home(self.camera, Some(bounds), rect);
         }
+        let pan_fixed_view = developed_view
+            || self.architecture.planar()
+            || !passive.is_empty() && viewport_panes::fixed_axis(self.camera);
         crate::camera_gestures::navigate_with_plane(
             ui,
             &response,
             &mut self.camera,
-            developed_view || self.architecture.planar(),
+            pan_fixed_view,
         );
         if !developed_view && self.architecture.planar() {
             self.architecture.constrain(&mut self.camera);
@@ -5555,6 +5615,11 @@ impl SketchEditor {
             for [a, b] in crate::viewport::floor_grid(self.camera, rect, self.spacing) {
                 if let Some(segment) = self.camera.segment(a, b, rect) {
                     painter.line_segment(segment, Stroke::new(0.5, Color32::from_gray(47)));
+                }
+            }
+            for pane in &passive {
+                for [a, b] in crate::viewport::floor_grid(pane.camera, pane.rect, self.spacing) {
+                    pane.segment(a, b, Stroke::new(0.5, Color32::from_gray(47)));
                 }
             }
         }
@@ -5583,6 +5648,27 @@ impl SketchEditor {
                 }
             }
         }
+        let passive_native_axes: Vec<_> = passive
+            .iter()
+            .map(|pane| {
+                let native_axes = self.model_workspace
+                    && !sketch_mode
+                    && scene
+                        .as_ref()
+                        .is_some_and(|scene| !scene.instances().is_empty())
+                    && crate::viewport::native_origin_axes_available(
+                        ui.ctx(),
+                        pane.rect,
+                        pane.camera,
+                    );
+                if !native_axes {
+                    for (axis, [r, g, b]) in crate::viewport::ORIGIN_AXES {
+                        pane.segment([0.; 3], axis, Stroke::new(1., Color32::from_rgb(r, g, b)));
+                    }
+                }
+                native_axes
+            })
+            .collect();
         if self.measurement.active() {
             self.measurement.pointer(
                 session,
@@ -5895,14 +5981,28 @@ impl SketchEditor {
             if self.picking && sketch_mode && !self.measurement.active() {
                 solid.highlight_reference(self.plane_picker.hovered_face());
             }
-            solid.show(
+            solid.show_in_pane(
                 ui,
                 &response,
                 scene.clone(),
                 self.camera,
                 self.style,
                 selectable,
+                slot,
             );
+            let active_axes = solid.origin_axes;
+            for (pane, native_axes) in passive.iter().zip(passive_native_axes) {
+                solid.origin_axes = native_axes;
+                solid.paint_in_pane(
+                    &pane.painter,
+                    pane.rect,
+                    scene.clone(),
+                    pane.camera,
+                    self.style,
+                    pane.slot,
+                );
+            }
+            solid.origin_axes = active_axes;
             solid.filter = filter;
             if self.architecture.planar()
                 && let Some(Ok(plan)) = scene.architecture_plan()
@@ -5999,19 +6099,25 @@ impl SketchEditor {
                 );
             }
         }
-        if let Some(scene) = &scene {
-            if self.envelopes {
-                self.paint_envelopes(&painter, scene, rect);
+        for (painter, camera, rect) in std::iter::once((&painter, self.camera, rect)).chain(
+            passive
+                .iter()
+                .map(|pane| (&pane.painter, pane.camera, pane.rect)),
+        ) {
+            if let Some(scene) = &scene {
+                if self.envelopes {
+                    Self::paint_envelopes(painter, scene, rect, camera);
+                }
+                if self.guides {
+                    Self::paint_guides(painter, scene, rect, camera);
+                }
+                if !sketch_mode && !self.architecture.planar() {
+                    self.paint_weld_markers(painter, scene, rect, camera);
+                }
             }
-            if self.guides {
-                self.paint_guides(&painter, scene, rect);
+            if let Some(guide) = &cabinet_guide {
+                guide.paint(painter, camera, rect);
             }
-            if !sketch_mode && !self.architecture.planar() {
-                self.paint_weld_markers(&painter, scene, rect);
-            }
-        }
-        if let Some(guide) = &cabinet_guide {
-            guide.paint(&painter, self.camera, rect);
         }
         if !self.measurement.active()
             && self.model.sheet_edge_picking()
@@ -6319,6 +6425,20 @@ impl SketchEditor {
             scene.as_ref(),
             self.modeling_section(),
         );
+        for pane in &passive {
+            if !self.measurement.active() {
+                self.model
+                    .paint_passive_frame_overlay(&pane.painter, pane.rect, pane.camera);
+            }
+            self.measurement.paint(
+                &pane.painter,
+                pane.rect,
+                pane.camera,
+                session,
+                scene.as_ref(),
+                self.modeling_section(),
+            );
+        }
         self.assembly_clearance_paint(&painter, rect, session, scene.as_ref());
         if !developed_view
             && !self.measurement.active()
@@ -6504,6 +6624,11 @@ impl SketchEditor {
                         }
                         if selected || hovered {
                             fill.paint(&painter, self.camera, rect, frame, selected);
+                            if selected {
+                                for pane in &passive {
+                                    fill.paint(&pane.painter, pane.camera, pane.rect, frame, true);
+                                }
+                            }
                         }
                     }
                 }
@@ -6544,7 +6669,7 @@ impl SketchEditor {
                             .iter()
                             .any(|curve| curve.id == g.id() && curve.construction)
                     });
-                    let mut dash_offset = 0.;
+                    let mut dash_offsets = [0.; 4];
                     let selected = self.selected == Some(e.id);
                     let conflicted =
                         affected.contains(&g.id()) || conflicted_curves.contains(&g.id());
@@ -6574,19 +6699,28 @@ impl SketchEditor {
                         {
                             points.extend([a.map(|v| v as f32), b.map(|v| v as f32)]);
                         }
-                        if let Some(segment) = self.camera.segment(a, b, rect) {
-                            let stroke = Stroke::new(if selected { 2. } else { 1. }, color);
-                            if construction {
-                                painter.extend(egui::Shape::dashed_line_with_offset(
-                                    &segment,
-                                    stroke,
-                                    &[5.],
-                                    &[4.],
-                                    dash_offset,
-                                ));
-                                dash_offset = (dash_offset + segment[0].distance(segment[1])) % 9.;
-                            } else {
-                                painter.line_segment(segment, stroke);
+                        let stroke = Stroke::new(if selected { 2. } else { 1. }, color);
+                        for (slot, camera, rect, painter) in
+                            std::iter::once((slot, self.camera, rect, &painter)).chain(
+                                passive
+                                    .iter()
+                                    .map(|pane| (pane.slot, pane.camera, pane.rect, &pane.painter)),
+                            )
+                        {
+                            if let Some(segment) = camera.segment(a, b, rect) {
+                                if construction {
+                                    let offset = &mut dash_offsets[slot];
+                                    painter.extend(egui::Shape::dashed_line_with_offset(
+                                        &segment,
+                                        stroke,
+                                        &[5.],
+                                        &[4.],
+                                        *offset,
+                                    ));
+                                    *offset = (*offset + segment[0].distance(segment[1])) % 9.;
+                                } else {
+                                    painter.line_segment(segment, stroke);
+                                }
                             }
                         }
                     }
@@ -6596,7 +6730,8 @@ impl SketchEditor {
                     && let Some((source, _, _)) = constrained.as_ref()
                 {
                     for point in &source.sketch.points {
-                        let p = project(frame.point(point.position_mm), &self.camera);
+                        let world = frame.point(point.position_mm);
+                        let p = project(world, &self.camera);
                         let color = if self.constraints.selected(point.id) {
                             Color32::YELLOW
                         } else if !self.constraints.free(point.id) {
@@ -6605,6 +6740,9 @@ impl SketchEditor {
                             Color32::from_rgb(95, 175, 200)
                         };
                         painter.circle_filled(p, 2.5, color);
+                        for pane in &passive {
+                            pane.painter.circle_filled(pane.project(world), 2.5, color);
+                        }
                     }
                 }
             } else if let Some(retained) = self.sketch_evaluation.last_valid(e.id) {
@@ -6613,10 +6751,13 @@ impl SketchEditor {
                 let frame = self.display_frame(e.id, retained.evaluated.frame);
                 for geometry in retained.geometry.iter() {
                     for [a, b] in geometry.segments() {
-                        if let Some(segment) =
-                            self.camera.segment(frame.point(a), frame.point(b), rect)
-                        {
-                            painter.line_segment(segment, Stroke::new(1., Color32::from_gray(90)));
+                        let [a, b] = [frame.point(a), frame.point(b)];
+                        let stroke = Stroke::new(1., Color32::from_gray(90));
+                        if let Some(segment) = self.camera.segment(a, b, rect) {
+                            painter.line_segment(segment, stroke);
+                        }
+                        for pane in &passive {
+                            pane.segment(a, b, stroke);
                         }
                     }
                 }
@@ -6762,9 +6903,24 @@ impl SketchEditor {
                     },
                 ),
             );
+            for pane in &passive {
+                pane.painter.circle_stroke(
+                    pane.project(frame.point(p)),
+                    4.,
+                    Stroke::new(
+                        1.,
+                        if anchor.is_some() {
+                            Color32::YELLOW
+                        } else {
+                            Color32::WHITE
+                        },
+                    ),
+                );
+            }
             if tool.multi_point() {
                 self.mode_pointer(
                     &painter,
+                    &passive,
                     session,
                     tool,
                     draw_modes::ModePointer {
@@ -6779,6 +6935,7 @@ impl SketchEditor {
             } else if tool == DrawTool::Spline {
                 self.spline_pointer(
                     &painter,
+                    &passive,
                     session,
                     SplinePointer {
                         frame,
@@ -6842,10 +6999,13 @@ impl SketchEditor {
                         }
                     };
                     for [a, b] in ghost.segments() {
-                        if let Some(segment) =
-                            self.camera.segment(frame.point(a), frame.point(b), rect)
-                        {
-                            painter.line_segment(segment, Stroke::new(1., Color32::LIGHT_YELLOW));
+                        let [a, b] = [frame.point(a), frame.point(b)];
+                        let stroke = Stroke::new(1., Color32::LIGHT_YELLOW);
+                        if let Some(segment) = self.camera.segment(a, b, rect) {
+                            painter.line_segment(segment, stroke);
+                        }
+                        for pane in &passive {
+                            pane.segment(a, b, stroke);
                         }
                     }
                 }
@@ -6970,9 +7130,13 @@ impl SketchEditor {
                     },
                 };
                 for [a, b] in ghost.segments() {
-                    if let Some(segment) = self.camera.segment(frame.point(a), frame.point(b), rect)
-                    {
-                        painter.line_segment(segment, Stroke::new(1., Color32::LIGHT_YELLOW));
+                    let [a, b] = [frame.point(a), frame.point(b)];
+                    let stroke = Stroke::new(1., Color32::LIGHT_YELLOW);
+                    if let Some(segment) = self.camera.segment(a, b, rect) {
+                        painter.line_segment(segment, stroke);
+                    }
+                    for pane in &passive {
+                        pane.segment(a, b, stroke);
                     }
                 }
             }
@@ -7201,7 +7365,7 @@ impl SketchEditor {
                 Color32::from_gray(175),
             );
         }
-        if !developed_view && !self.architecture.planar() {
+        if !developed_view && !self.architecture.planar() && passive.is_empty() {
             egui::Area::new(ui.id().with("orientation"))
                 .movable(false)
                 .pivot(Align2::RIGHT_TOP)
@@ -7234,7 +7398,7 @@ impl SketchEditor {
         egui::Area::new(ui.id().with("camera-toolbar"))
             .movable(false)
             .pivot(Align2::RIGHT_BOTTOM)
-            .fixed_pos(rect.right_bottom() - Vec2::splat(12.))
+            .fixed_pos(outer.right_bottom() - Vec2::splat(12.))
             .show(ui.ctx(), |ui| {
                 let mut switch_architecture_view = false;
                 let actions = navigation::toolbar_for_model(
@@ -7294,13 +7458,24 @@ impl SketchEditor {
                 );
                 if switch_architecture_view {
                     let plan = !self.architecture.planar();
+                    if plan {
+                        self.viewport_panes.suspend(&mut self.camera);
+                    }
                     self.architecture.set_plan(plan, &mut self.camera);
                     if plan && !session.document().entities().any(|entity| matches!(entity.data, EntityData::Part { .. } | EntityData::Instance { .. })) {
                         self.camera.scale = 0.05;
                     }
                     ui.ctx().request_repaint();
                 }
-                if actions.home {
+                if self.viewport_panes.is_split() && (actions.home || self.home_requested) {
+                    self.home_requested = false;
+                    if let Some(bounds) = scene.as_ref().and_then(|scene| scene.world_bounds()) {
+                        self.camera.fit(&bounds_points(bounds), rect);
+                    } else {
+                        self.camera.fit(&points, rect);
+                    }
+                    ui.ctx().request_repaint();
+                } else if actions.home {
                     self.home_requested = true;
                     ui.ctx().request_repaint();
                 }
@@ -7353,12 +7528,17 @@ impl SketchEditor {
     }
     /// Dashed service-envelope boxes over the model. They follow the
     /// target's evaluated pose, so they stay visible while it is placed.
-    fn paint_envelopes(&self, painter: &egui::Painter, scene: &crate::viewport::Scene, rect: Rect) {
+    fn paint_envelopes(
+        painter: &egui::Painter,
+        scene: &crate::viewport::Scene,
+        rect: Rect,
+        camera: Camera,
+    ) {
         let stroke = Stroke::new(1.2, Color32::from_rgb(240, 170, 60));
         for corners in scene.envelope_boxes().values() {
             for k in 0..4 {
                 for (a, b) in [(k, (k + 1) % 4), (k + 4, (k + 1) % 4 + 4), (k, k + 4)] {
-                    if let Some(segment) = self.camera.segment(corners[a], corners[b], rect) {
+                    if let Some(segment) = camera.segment(corners[a], corners[b], rect) {
                         painter.extend(egui::Shape::dashed_line(&segment, stroke, 6., 4.));
                     }
                 }
@@ -7367,11 +7547,16 @@ impl SketchEditor {
     }
     /// Dashed drawing guide frames: plan cut planes, section lines and
     /// elevation directions authored in the model.
-    fn paint_guides(&self, painter: &egui::Painter, scene: &crate::viewport::Scene, rect: Rect) {
+    fn paint_guides(
+        painter: &egui::Painter,
+        scene: &crate::viewport::Scene,
+        rect: Rect,
+        camera: Camera,
+    ) {
         let stroke = Stroke::new(1.2, Color32::from_rgb(80, 200, 220));
         for corners in scene.guide_outlines().values().flatten() {
             for k in 0..4 {
-                if let Some(segment) = self.camera.segment(corners[k], corners[(k + 1) % 4], rect) {
+                if let Some(segment) = camera.segment(corners[k], corners[(k + 1) % 4], rect) {
                     painter.extend(egui::Shape::dashed_line(&segment, stroke, 10., 5.));
                 }
             }
@@ -7383,6 +7568,7 @@ impl SketchEditor {
         painter: &egui::Painter,
         scene: &crate::viewport::Scene,
         rect: Rect,
+        camera: Camera,
     ) {
         let tint = Color32::from_rgb(102, 225, 231);
         let backdrop = Color32::from_rgb(16, 39, 47);
@@ -7397,7 +7583,7 @@ impl SketchEditor {
             {
                 continue;
             }
-            let [x, y, depth] = self.camera.project(weld.position.map(|v| v as f32), rect);
+            let [x, y, depth] = camera.project(weld.position.map(|v| v as f32), rect);
             let at = Pos2::new(x, y);
             if depth < 0.1 || !rect.contains(at) {
                 continue;
@@ -7409,7 +7595,7 @@ impl SketchEditor {
                 [-nz, 0., nx]
             };
             let along = std::array::from_fn(|i| weld.position[i] + tangent[i] * 10.);
-            let [x2, y2, _] = self.camera.project(along.map(|v| v as f32), rect);
+            let [x2, y2, _] = camera.project(along.map(|v| v as f32), rect);
             let direction = (Pos2::new(x2, y2) - at).normalized();
             let stroke = Stroke::new(1.5, tint);
             painter.line_segment([at - direction * 6., at + direction * 6.], stroke);

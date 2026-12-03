@@ -7,6 +7,19 @@ use std::{
     task::{Context, Poll, Wake, Waker},
     time::Duration,
 };
+
+impl Renderer {
+    fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &Arc<Scene>,
+        view: View,
+    ) {
+        self.prepare_pane(device, queue, scene, view, 0, 0);
+    }
+}
+
 fn wait<T>(future: impl Future<Output = T>) -> T {
     struct Thread(std::thread::Thread);
     impl Wake for Thread {
@@ -39,6 +52,135 @@ fn solid_shader_validates_without_a_gpu() {
     .validate(&module)
     .expect("WGSL must validate with baseline GPU capabilities");
 }
+
+#[test]
+#[ignore = "Requires an available GPU; run explicitly on physical hardware"]
+fn gpu_keeps_four_prepared_views_independent_while_sharing_geometry() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter =
+        wait(instance.request_adapter(&Default::default())).expect("GPU adapter required");
+    let (device, queue) = wait(adapter.request_device(&Default::default())).unwrap();
+    let mut renderer = Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let id = EntityId::new();
+    let solid = Solid::box_named([110., 62., 32.], id, Default::default()).unwrap();
+    let mesh = solid.mesh(MeshOptions::default()).unwrap();
+    let geometry = Arc::new(
+        Geometry::new(
+            id,
+            mesh.vertices.as_chunks::<3>().0.to_vec(),
+            mesh.indices,
+            mesh.face_indices,
+            solid.topology_snapshot(id, 0).unwrap().elements,
+        )
+        .unwrap(),
+    );
+    let stamp = SceneStamp {
+        document: EntityId::new(),
+        revision: 0,
+        generation: 0,
+    };
+    let scene = Arc::new(
+        Scene::new(
+            stamp,
+            vec![geometry],
+            vec![Instance {
+                id,
+                geometry: id,
+                transform: Transform::default(),
+                color: [72, 152, 236, 255],
+            }],
+        )
+        .unwrap(),
+    );
+    let views = [
+        (-0.64, 0.62, true, None, true),
+        (0., 0., false, None, false),
+        (
+            std::f32::consts::FRAC_PI_2,
+            0.,
+            false,
+            Some(SectionPlane::new([1., 0., 0.], 55.).unwrap()),
+            true,
+        ),
+        (0., std::f32::consts::FRAC_PI_2, false, None, false),
+    ]
+    .map(|(yaw, pitch, perspective, section, origin_axes)| View {
+        camera: Camera {
+            target: [55., 31., 16.],
+            scale: 1.6,
+            yaw,
+            pitch,
+            perspective,
+            roll: 0.,
+        },
+        size: egui::vec2(256., 256.),
+        selection: None,
+        style: DisplayStyle::Filled,
+        section,
+        origin_axes,
+    });
+    let (color, depth, readback) = targets(&device);
+    let render = |renderer: &Renderer, slot| {
+        capture_pane(
+            &device,
+            &queue,
+            renderer,
+            &color,
+            &depth,
+            &readback,
+            (DisplayStyle::Filled, slot),
+        )
+    };
+
+    let isolated = views.each_ref().map(|view| {
+        renderer.prepare(&device, &queue, &scene, view.clone());
+        render(&renderer, 0)
+    });
+    for (i, image) in isolated.iter().enumerate() {
+        assert!(
+            image
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| pixel[2] > 70 && pixel[2] > pixel[1])
+                .count()
+                > 500,
+            "pane {i} must contain the projected solid"
+        );
+        assert!(isolated[..i].iter().all(|other| other != image));
+    }
+
+    // egui finishes every prepare before painting any callback.
+    for (slot, view) in views.iter().enumerate() {
+        renderer.prepare_pane(&device, &queue, &scene, view.clone(), slot, 1);
+    }
+    renderer.finish_prepare(1);
+    for (slot, expected) in isolated.iter().enumerate() {
+        assert_eq!(&render(&renderer, slot), expected, "pane {slot}");
+        assert!(Arc::ptr_eq(
+            renderer.panes[0].scene.as_ref().unwrap(),
+            renderer.panes[slot].scene.as_ref().unwrap(),
+        ));
+    }
+    assert_eq!(renderer.meshes.len(), 1);
+
+    let highlighted = View {
+        selection: Some(Selection::Part(id)),
+        ..views[3].clone()
+    };
+    renderer.prepare_pane(&device, &queue, &scene, highlighted, 3, 1);
+    assert!(Arc::ptr_eq(
+        &renderer.draws(0)[0].mesh,
+        &renderer.draws(3)[0].mesh,
+    ));
+    assert_ne!(render(&renderer, 3), isolated[3]);
+    assert_eq!(render(&renderer, 0), isolated[0]);
+
+    renderer.prepare_pane(&device, &queue, &scene, views[0].clone(), 0, 2);
+    renderer.finish_prepare(2);
+    assert!(renderer.panes[1..].iter().all(|pane| pane.scene.is_none()));
+}
+
 #[test]
 #[ignore = "Requires an available GPU; run explicitly on physical hardware"]
 fn gpu_renders_native_solids_with_depth_projection_highlight_and_cached_meshes() {
@@ -246,13 +388,13 @@ fn render_native_gpu(material_palette: bool) {
             },
         );
         assert_eq!(renderer.meshes.len(), 1);
-        assert_eq!(renderer.draws.len(), 1);
+        assert_eq!(renderer.draws(0).len(), 1);
         // Two instances plus one overlay record per extra face of an instance.
         let overlays = match &selection {
             Some(Selection::Faces(faces)) => faces.len() as u32 - 1,
             _ => 0,
         };
-        assert_eq!(renderer.draws[0].count, 2 + overlays);
+        assert_eq!(renderer.draws(0)[0].count, 2 + overlays);
         if let Some(buffer) = &first_buffer {
             assert_eq!(
                 buffer, &renderer.meshes[&id].vertices,
@@ -392,6 +534,18 @@ fn capture(
     readback: &wgpu::Buffer,
     style: DisplayStyle,
 ) -> Vec<u8> {
+    capture_pane(device, queue, renderer, color, depth, readback, (style, 0))
+}
+
+fn capture_pane(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &Renderer,
+    color: &wgpu::Texture,
+    depth: &wgpu::Texture,
+    readback: &wgpu::Buffer,
+    (style, slot): (DisplayStyle, usize),
+) -> Vec<u8> {
     let mut encoder = device.create_command_encoder(&Default::default());
     let view = color.create_view(&Default::default());
     let depth_view = depth.create_view(&Default::default());
@@ -419,7 +573,7 @@ fn capture(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        renderer.paint(&mut pass, style);
+        renderer.paint(&mut pass, style, slot);
     }
     encoder.copy_texture_to_buffer(
         color.as_image_copy(),
@@ -1168,8 +1322,8 @@ fn gpu_uploads_only_drawn_geometry_and_reuses_buffers_through_visibility_and_res
         renderer.meshes.keys().copied().collect::<Vec<_>>(),
         [shared]
     );
-    assert_eq!(renderer.draws.len(), 1);
-    assert_eq!(renderer.draws[0].count, 2);
+    assert_eq!(renderer.draws(0).len(), 1);
+    assert_eq!(renderer.draws(0)[0].count, 2);
     let shared_buffer = renderer.meshes[&shared].vertices.clone();
     let hidden_pixels = pixels(&renderer);
     assert!(
@@ -1208,7 +1362,7 @@ fn gpu_uploads_only_drawn_geometry_and_reuses_buffers_through_visibility_and_res
     let selected_pixels = pixels(&renderer);
     assert_ne!(selected_pixels, shown_pixels);
     let placements: Vec<_> = renderer
-        .draws
+        .draws(0)
         .iter()
         .map(|draw| draw.instances.clone())
         .collect();
@@ -1225,7 +1379,7 @@ fn gpu_uploads_only_drawn_geometry_and_reuses_buffers_through_visibility_and_res
     assert_eq!(renderer.meshes[&hidden].vertices, hidden_buffer);
     assert!(
         renderer
-            .draws
+            .draws(0)
             .iter()
             .zip(placements)
             .all(|(draw, previous)| draw.instances == previous)

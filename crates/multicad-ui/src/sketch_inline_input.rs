@@ -566,11 +566,14 @@ impl SketchEditor {
             let text = &mut self.inline.texts[i];
             // Unfocused fields let the pointer through: it always places.
             let interactive = request || focused == Some(i);
-            egui::Area::new(egui::Id::new(("sketch-inline-area", i)))
+            let mut area = egui::Area::new(egui::Id::new(("sketch-inline-area", i)))
                 .order(egui::Order::Foreground)
                 .interactable(interactive)
-                .fixed_pos(at)
-                .show(&ctx, |ui| {
+                .fixed_pos(at);
+            if self.viewport_panes.is_split() {
+                area = area.constrain_to(rect);
+            }
+            area.show(&ctx, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(field.label()).strong());

@@ -203,25 +203,28 @@ impl SketchEditor {
     pub(super) fn mode_pointer(
         &mut self,
         painter: &egui::Painter,
+        passive: &[super::viewport_panes::PaneView],
         session: &mut Session,
         tool: DrawTool,
         input: ModePointer,
     ) {
         if tool.corner() {
-            self.corner_pointer(painter, session, tool, input);
+            self.corner_pointer(painter, passive, session, tool, input);
             return;
         }
         if tool == DrawTool::Text {
-            self.text_pointer(painter, session, input);
+            self.text_pointer(painter, passive, session, input);
             return;
         }
         let clicks = self.mode_clicks();
         for [a, b] in mode_ghost(tool, &clicks, input.point) {
-            if let Some(segment) =
-                self.camera
-                    .segment(input.frame.point(a), input.frame.point(b), input.rect)
-            {
-                painter.line_segment(segment, Stroke::new(1., Color32::LIGHT_YELLOW));
+            let [a, b] = [input.frame.point(a), input.frame.point(b)];
+            let stroke = Stroke::new(1., Color32::LIGHT_YELLOW);
+            if let Some(segment) = self.camera.segment(a, b, input.rect) {
+                painter.line_segment(segment, stroke);
+            }
+            for pane in passive {
+                pane.segment(a, b, stroke);
             }
         }
         if !input.clicked {
@@ -453,6 +456,7 @@ impl SketchEditor {
     fn corner_pointer(
         &mut self,
         painter: &egui::Painter,
+        passive: &[super::viewport_panes::PaneView],
         session: &mut Session,
         tool: DrawTool,
         input: ModePointer,
@@ -465,14 +469,13 @@ impl SketchEditor {
             })
             .or_else(|| self.hovered_corner(session, &input));
         if let Some((_, position)) = hovered {
-            let p = self
-                .camera
-                .project(input.frame.point(position).map(|v| v as f32), input.rect);
-            painter.circle_stroke(
-                Pos2::new(p[0], p[1]),
-                7.,
-                Stroke::new(1.5, Color32::LIGHT_YELLOW),
-            );
+            let world = input.frame.point(position);
+            let p = self.camera.project(world.map(|v| v as f32), input.rect);
+            let stroke = Stroke::new(1.5, Color32::LIGHT_YELLOW);
+            painter.circle_stroke(Pos2::new(p[0], p[1]), 7., stroke);
+            for pane in passive {
+                pane.painter.circle_stroke(pane.project(world), 7., stroke);
+            }
         }
         if !input.clicked {
             return;

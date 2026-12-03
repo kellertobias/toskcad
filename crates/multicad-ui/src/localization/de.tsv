@@ -4837,3 +4837,12 @@ Select a move axis or rotation ring	Eine Verschiebeachse oder einen Drehring wä
 Enter a number in degrees or radians	Eine Zahl in Grad oder Bogenmaß eingeben
 Enter a finite angle	Einen endlichen Winkel eingeben
 This rotation has no absolute angle on the selected ring. Enter a signed change.	Für diesen Drehring gibt es keinen eindeutigen absoluten Winkel. Eine Änderung mit Vorzeichen eingeben.
+Viewport layout	Ansichtsaufteilung
+Single view	Eine Ansicht
+Two views	Zwei Ansichten
+Three views	Drei Ansichten
+Four views	Vier Ansichten
+Set view orientation	Ansicht ausrichten
+Side	Seite
+Rear	Hinten
+Orthographic	Orthogonal

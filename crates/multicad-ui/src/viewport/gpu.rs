@@ -62,10 +62,24 @@ struct Mesh {
 const DISPLAY_VERTEX_BYTES: usize = 32;
 const STOCK_VERTEX_BYTES: usize = 48;
 const SOLID_SHADER: &str = concat!(include_str!("solid.wgsl"), include_str!("stock.wgsl"));
+const CAMERA_BYTES: usize = 112;
+const PANE_COUNT: usize = 4;
 struct Draw {
-    geometry: EntityId,
+    mesh: Arc<Mesh>,
     instances: wgpu::Buffer,
     count: u32,
+}
+struct PreparedScene {
+    scene: Arc<Scene>,
+    selection: Option<Selection>,
+    draws: Vec<Draw>,
+}
+struct Pane {
+    uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    origin_axes: bool,
+    pass: Option<u64>,
+    scene: Option<Arc<PreparedScene>>,
 }
 pub(crate) const ORIGIN_AXES: [([f64; 3], [u8; 3]); 3] = [
     ([100., 0., 0.], [233, 91, 102]),
@@ -78,13 +92,8 @@ struct Renderer {
     stock_pipeline: wgpu::RenderPipeline,
     axes_pipeline: wgpu::RenderPipeline,
     axes_vertices: wgpu::Buffer,
-    origin_axes: bool,
-    uniform: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
-    meshes: BTreeMap<EntityId, Mesh>,
-    draws: Vec<Draw>,
-    scene: Option<Arc<Scene>>,
-    selection: Option<Selection>,
+    panes: [Pane; PANE_COUNT],
+    meshes: BTreeMap<EntityId, Arc<Mesh>>,
 }
 fn floats(bytes: &mut Vec<u8>, values: impl IntoIterator<Item = f32>) {
     for value in values {
@@ -124,12 +133,6 @@ impl Renderer {
             label: Some("ToskCAD solids"),
             source: wgpu::ShaderSource::Wgsl(SOLID_SHADER.into()),
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("CAD camera"),
-            size: 112,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("CAD camera layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -143,13 +146,30 @@ impl Renderer {
                 count: None,
             }],
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("CAD camera"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
+        // All callbacks prepare before any paint. A dedicated binding keeps
+        // later camera uploads from changing panes already prepared.
+        let panes = std::array::from_fn(|_| {
+            let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("CAD pane camera"),
+                size: CAMERA_BYTES as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("CAD pane camera"),
+                layout: &layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                }],
+            });
+            Pane {
+                uniform,
+                bind_group,
+                origin_axes: false,
+                pass: None,
+                scene: None,
+            }
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("CAD solids layout"),
@@ -268,21 +288,18 @@ impl Renderer {
             stock_pipeline,
             axes_pipeline,
             axes_vertices,
-            origin_axes: false,
-            uniform,
-            bind_group,
+            panes,
             meshes: BTreeMap::new(),
-            draws: vec![],
-            scene: None,
-            selection: None,
         }
     }
-    fn prepare(
+    fn prepare_pane(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &Arc<Scene>,
         view: View,
+        slot: usize,
+        pass: u64,
     ) {
         let View {
             camera,
@@ -292,10 +309,15 @@ impl Renderer {
             section,
             origin_axes,
         } = view;
-        self.origin_axes = origin_axes;
-        if !self.scene.as_ref().is_some_and(|s| Arc::ptr_eq(s, scene))
-            || self.selection != selection
-        {
+        let shared = self
+            .panes
+            .iter()
+            .filter_map(|pane| pane.scene.as_ref())
+            .find(|prepared| Arc::ptr_eq(&prepared.scene, scene) && prepared.selection == selection)
+            .cloned();
+        let prepared = if let Some(prepared) = shared {
+            prepared
+        } else {
             // Display-only elements (doors, windows) draw like instances at
             // their host's placement; their identity is their mesh identity.
             let element_meshes: BTreeMap<EntityId, &Arc<super::Geometry>> = scene
@@ -393,17 +415,18 @@ impl Renderer {
                 });
                 self.meshes.insert(
                     *id,
-                    Mesh {
+                    Arc::new(Mesh {
                         source: geometry.clone(),
                         vertices: buffer,
                         count: geometry.indices().len() as u32,
                         edges,
                         edge_count,
-                    },
+                    }),
                 );
             }
-            self.draws.clear();
+            let mut draws = Vec::with_capacity(groups.len());
             for (id, instances) in groups {
+                let mesh = self.meshes[&id].clone();
                 let mut bytes = Vec::with_capacity(instances.len() * 80);
                 let mut records = 0;
                 for instance in &instances {
@@ -467,8 +490,8 @@ impl Renderer {
                         records += 1;
                     }
                 }
-                self.draws.push(Draw {
-                    geometry: id,
+                draws.push(Draw {
+                    mesh,
                     count: records,
                     instances: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("CAD instance placements"),
@@ -477,9 +500,16 @@ impl Renderer {
                     }),
                 });
             }
-            self.scene = Some(scene.clone());
-            self.selection = selection;
-        }
+            Arc::new(PreparedScene {
+                scene: scene.clone(),
+                selection,
+                draws,
+            })
+        };
+        let pane = &mut self.panes[slot];
+        pane.scene = Some(prepared);
+        pane.pass = Some(pass);
+        pane.origin_axes = origin_axes;
         let [right, up, forward] = camera.basis();
         let distance = size.y.max(1.) / camera.scale * 2.;
         let mut near = 0.1;
@@ -532,7 +562,7 @@ impl Renderer {
                 far = far.max(farthest + 1.);
             }
         }
-        let mut bytes = Vec::with_capacity(112);
+        let mut bytes = Vec::with_capacity(CAMERA_BYTES);
         floats(&mut bytes, camera.target.into_iter().chain([0.]));
         floats(&mut bytes, right.into_iter().chain([0.]));
         floats(&mut bytes, up.into_iter().chain([0.]));
@@ -551,13 +581,28 @@ impl Renderer {
             ],
         );
         floats(&mut bytes, section.map_or([0.; 4], SectionPlane::uniform));
-        queue.write_buffer(&self.uniform, 0, &bytes);
+        queue.write_buffer(&pane.uniform, 0, &bytes);
     }
-    fn paint(&self, pass: &mut wgpu::RenderPass<'_>, style: DisplayStyle) {
-        pass.set_bind_group(0, &self.bind_group, &[]);
+    fn finish_prepare(&mut self, pass: u64) {
+        // Release draw buffers of panes closed since the previous pass.
+        for pane in &mut self.panes {
+            if pane.pass != Some(pass) {
+                pane.scene = None;
+            }
+        }
+    }
+    fn draws(&self, slot: usize) -> &[Draw] {
+        self.panes[slot]
+            .scene
+            .as_ref()
+            .map_or(&[], |scene| scene.draws.as_slice())
+    }
+    fn paint(&self, pass: &mut wgpu::RenderPass<'_>, style: DisplayStyle, slot: usize) {
+        let pane = &self.panes[slot];
+        pass.set_bind_group(0, &pane.bind_group, &[]);
         let mut patterned = None;
-        for draw in &self.draws {
-            let mesh = &self.meshes[&draw.geometry];
+        for draw in self.draws(slot) {
+            let mesh = &draw.mesh;
             if style != DisplayStyle::Wire || mesh.source.mesh_reference() {
                 let stock = mesh.source.has_stock_surfaces();
                 if patterned != Some(stock) {
@@ -581,8 +626,8 @@ impl Renderer {
                     2
                 }],
             );
-            for draw in &self.draws {
-                let mesh = &self.meshes[&draw.geometry];
+            for draw in self.draws(slot) {
+                let mesh = &draw.mesh;
                 if let Some(edges) = &mesh.edges {
                     pass.set_vertex_buffer(0, edges.slice(..));
                     pass.set_vertex_buffer(1, draw.instances.slice(..));
@@ -590,7 +635,7 @@ impl Renderer {
                 }
             }
         }
-        if self.origin_axes {
+        if pane.origin_axes {
             pass.set_pipeline(&self.axes_pipeline);
             pass.set_vertex_buffer(0, self.axes_vertices.slice(..));
             pass.draw(0..(ORIGIN_AXES.len() as u32 * 2), 0..1);
@@ -643,6 +688,8 @@ pub(super) struct View {
 struct Callback {
     scene: Arc<Scene>,
     view: View,
+    slot: usize,
+    pass: u64,
 }
 impl CallbackTrait for Callback {
     fn prepare(
@@ -658,7 +705,26 @@ impl CallbackTrait for Callback {
             let stamp = self.scene.stamp();
             trace::set(&mut upload, "revision", stamp.revision);
             trace::set(&mut upload, "generation", stamp.generation);
-            renderer.prepare(device, queue, &self.scene, self.view.clone());
+            renderer.prepare_pane(
+                device,
+                queue,
+                &self.scene,
+                self.view.clone(),
+                self.slot,
+                self.pass,
+            );
+        }
+        vec![]
+    }
+    fn finish_prepare(
+        &self,
+        _: &wgpu::Device,
+        _: &wgpu::Queue,
+        _: &mut wgpu::CommandEncoder,
+        resources: &mut CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        if let Some(renderer) = resources.get_mut::<Renderer>() {
+            renderer.finish_prepare(self.pass);
         }
         vec![]
     }
@@ -669,12 +735,12 @@ impl CallbackTrait for Callback {
         resources: &CallbackResources,
     ) {
         if let Some(renderer) = resources.get::<Renderer>() {
-            renderer.paint(pass, self.view.style);
+            renderer.paint(pass, self.view.style, self.slot);
         }
     }
 }
-/// One depth-enabled solid viewport per native window. Grid/tool overlays can
-/// follow this callback in painter order. Geometry buffers survive camera motion.
+/// A depth-enabled solid viewport in the default pane. Grid and tool overlays
+/// can follow in painter order. Geometry buffers survive camera motion.
 pub fn paint_scene(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -706,6 +772,8 @@ pub fn paint_scene_section(
             section,
             origin_axes: false,
         },
+        0,
+        true,
     );
 }
 
@@ -724,7 +792,7 @@ fn valid_view(rect: egui::Rect, camera: Camera) -> bool {
 
 #[cfg(test)]
 const PAINTED_SCENE: &str = "multicad.test.painted-scene";
-/// Test-only: the scene the 3D viewport painted in the latest pass.
+/// Test-only: the scene the active 3D viewport painted in the latest pass.
 #[cfg(test)]
 pub(crate) fn painted_scene(ctx: &egui::Context) -> Option<Arc<Scene>> {
     let pass = ctx.cumulative_pass_nr();
@@ -737,21 +805,28 @@ pub(super) fn paint_scene_view(
     rect: egui::Rect,
     scene: Arc<Scene>,
     view: View,
+    slot: usize,
+    active: bool,
 ) {
-    if !valid_view(rect, view.camera) {
+    if slot >= PANE_COUNT || !valid_view(rect, view.camera) {
         return;
     }
-    crate::preview_capture::record_viewport(painter.ctx(), rect);
-    #[cfg(test)]
-    {
-        let pass = painter.ctx().cumulative_pass_nr();
+    let pass = painter.ctx().cumulative_pass_nr();
+    if active {
+        crate::preview_capture::record_viewport(painter.ctx(), rect);
+        #[cfg(test)]
         painter.ctx().data_mut(|d| {
             d.insert_temp(egui::Id::new(PAINTED_SCENE), (scene.clone(), pass));
         });
     }
     painter.add(egui_wgpu::Callback::new_paint_callback(
         rect,
-        Callback { scene, view },
+        Callback {
+            scene,
+            view,
+            slot,
+            pass,
+        },
     ));
 }
 

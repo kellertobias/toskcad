@@ -15,7 +15,7 @@ use multicad_core::{
 const LENGTH: &str = "Segment length (mm)";
 const TURN: &str = "Turn from the previous member (deg, counterclockwise)";
 
-fn document() -> Document {
+pub(super) fn document() -> Document {
     let mut session = Session::new(Document::new("Frame tool").unwrap()).unwrap();
     let steel = Entity::new(
         "S235 steel",

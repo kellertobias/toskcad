@@ -5776,3 +5776,6 @@ mod view_roll_tests;
 #[cfg(test)]
 #[path = "application/viewport_focus_tests.rs"]
 mod viewport_focus_tests;
+#[cfg(test)]
+#[path = "application/viewport_pane_tests.rs"]
+mod viewport_pane_tests;

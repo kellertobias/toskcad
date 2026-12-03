@@ -430,16 +430,21 @@ impl Interaction {
         style: DisplayStyle,
         enabled: bool,
     ) {
-        let derived = self
-            .display_scene
-            .as_ref()
-            .filter(|display| {
-                display.stamp() == scene.stamp()
-                    && display.model_evaluation().map(|info| info.source_hash)
-                        == scene.model_evaluation().map(|info| info.source_hash)
-            })
-            .cloned();
-        let section = self.effective_section(derived.is_some());
+        self.show_in_pane(ui, response, scene, camera, style, enabled, 0);
+    }
+    /// Handle one interactive viewport and paint its assigned GPU pane.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn show_in_pane(
+        &mut self,
+        ui: &mut egui::Ui,
+        response: &egui::Response,
+        scene: Arc<Scene>,
+        camera: Camera,
+        style: DisplayStyle,
+        enabled: bool,
+        pane_slot: usize,
+    ) {
+        let section = self.effective_section(self.derived_scene(&scene).is_some());
         if self.last_stamp != Some(scene.stamp()) {
             if self.last_stamp.is_some_and(|old| {
                 old.document == scene.stamp().document && old.revision == scene.stamp().revision
@@ -528,6 +533,48 @@ impl Interaction {
             self.hovered = None;
             self.last_query = None;
         }
+        self.paint_pane(
+            ui.painter(),
+            response.rect,
+            scene,
+            camera,
+            style,
+            (pane_slot, true),
+        );
+    }
+
+    /// Paint the shared selection in a read-only projection of the current scene.
+    pub(crate) fn paint_in_pane(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        scene: Arc<Scene>,
+        camera: Camera,
+        style: DisplayStyle,
+        pane_slot: usize,
+    ) {
+        self.paint_pane(painter, rect, scene, camera, style, (pane_slot, false));
+    }
+
+    fn derived_scene(&self, scene: &Scene) -> Option<&Arc<Scene>> {
+        self.display_scene.as_ref().filter(|display| {
+            display.stamp() == scene.stamp()
+                && display.model_evaluation().map(|info| info.source_hash)
+                    == scene.model_evaluation().map(|info| info.source_hash)
+        })
+    }
+
+    fn paint_pane(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        scene: Arc<Scene>,
+        camera: Camera,
+        style: DisplayStyle,
+        (pane_slot, active): (usize, bool),
+    ) {
+        let derived = self.derived_scene(&scene);
+        let section = self.effective_section(derived.is_some());
         let hit = self.hovered.as_ref().or(self.selected.as_ref());
         let selection = hit.map(|h| match h.key.kind {
             TopologyKind::Face => {
@@ -581,30 +628,30 @@ impl Interaction {
                 Some(Selection::Parts(self.parts.clone()))
             };
         let bounds = scene.world_bounds();
-        let display = derived.clone().unwrap_or_else(|| scene.clone());
         paint_scene_view(
-            ui.painter(),
-            response.rect,
-            display,
+            painter,
+            rect,
+            derived.cloned().unwrap_or(scene),
             View {
                 camera,
-                size: response.rect.size(),
+                size: rect.size(),
                 selection: self.reference_highlight.clone().or(selection),
                 style,
                 section,
                 origin_axes: self.origin_axes,
             },
+            pane_slot,
+            active,
         );
         if derived.is_none() {
-            self.section
-                .overlay(ui.painter(), camera, response.rect, bounds);
+            self.section.overlay(painter, camera, rect, bounds);
         }
         if let Some(hit) = hit
             && hit.key.kind == TopologyKind::Vertex
             && section.is_none_or(|s| s.contains(hit.point_mm))
         {
-            let p = camera.project(hit.point_mm.map(|v| v as f32), response.rect);
-            ui.painter().circle_stroke(
+            let p = camera.project(hit.point_mm.map(|v| v as f32), rect);
+            painter.circle_stroke(
                 Pos2::new(p[0], p[1]),
                 4.,
                 Stroke::new(1.5, Color32::from_rgb(245, 184, 75)),
