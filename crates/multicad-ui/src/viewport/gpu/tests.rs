@@ -457,6 +457,163 @@ fn capture(
 
 #[test]
 #[ignore = "Requires an available GPU; run explicitly on physical hardware"]
+fn gpu_preserves_osb_instance_tint_and_distinguishes_faces_from_cut_edges() {
+    use crate::viewport::{StockSurface, StockSurfaces};
+    use multicad_core::materials::StockFrame;
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter =
+        wait(instance.request_adapter(&Default::default())).expect("GPU adapter required");
+    println!("Physical GPU check: {:?}", adapter.get_info());
+    let (device, queue) = wait(adapter.request_device(&Default::default())).unwrap();
+    let mut renderer = Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let (color, depth, readback) = targets(&device);
+    let id = EntityId::new();
+    let solid = Solid::box_named([100., 60., 18.], id, Default::default()).unwrap();
+    let mesh = solid.mesh(MeshOptions::default()).unwrap();
+    let geometry = Arc::new(
+        Geometry::new(
+            id,
+            mesh.vertices.as_chunks::<3>().0.to_vec(),
+            mesh.indices,
+            mesh.face_indices,
+            solid.topology_snapshot(id, 0).unwrap().elements,
+        )
+        .unwrap()
+        .with_stock_surfaces(StockSurfaces::Whole(StockSurface {
+            pattern: StockPattern::Osb,
+            frame: StockFrame {
+                origin_mm: [0.; 3],
+                axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+                thickness_mm: 18.,
+            },
+        })),
+    );
+    let stamp = SceneStamp {
+        document: EntityId::new(),
+        revision: 0,
+        generation: 0,
+    };
+    let instance_id = EntityId::new();
+    let size = egui::vec2(IMAGE_SIZE.width as f32, IMAGE_SIZE.height as f32);
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    let output_dir = std::env::var_os("MULTICAD_OSB_TEST_CAPTURE_DIR");
+    let scenes = [
+        ("neutral", [150, 170, 190, 255]),
+        ("cool", [55, 170, 250, 255]),
+    ]
+    .map(|(name, color)| {
+        let scene = Scene::new(
+            stamp,
+            vec![geometry.clone()],
+            vec![Instance {
+                id: instance_id,
+                geometry: id,
+                transform: Transform::default(),
+                color,
+            }],
+        )
+        .unwrap();
+        (name, Arc::new(scene))
+    });
+    let mut sample = |face, pitch, [a, b]: [[f32; 3]; 2]| {
+        let camera = Camera {
+            target: [50., 30., 9.],
+            yaw: Camera::PLAN_YAW,
+            pitch,
+            scale: 2.,
+            perspective: false,
+            roll: 0.,
+        };
+        let [ax, ay, _] = camera.project(a, rect);
+        let [bx, by, _] = camera.project(b, rect);
+        scenes.each_ref().map(|(name, scene)| {
+            renderer.prepare(
+                &device,
+                &queue,
+                scene,
+                View {
+                    camera,
+                    size,
+                    selection: None,
+                    style: DisplayStyle::Filled,
+                    section: None,
+                    origin_axes: false,
+                },
+            );
+            let pixels = capture(
+                &device,
+                &queue,
+                &renderer,
+                &color,
+                &depth,
+                &readback,
+                DisplayStyle::Filled,
+            );
+            if let Some(dir) = &output_dir {
+                let path = std::path::Path::new(dir).join(format!("osb-{face}-{name}.png"));
+                let mut encoder = png::Encoder::new(
+                    std::fs::File::create(path).unwrap(),
+                    IMAGE_SIZE.width,
+                    IMAGE_SIZE.height,
+                );
+                encoder.set_color(png::ColorType::Rgba);
+                encoder
+                    .write_header()
+                    .unwrap()
+                    .write_image_data(&pixels)
+                    .unwrap();
+            }
+            let mut rgb_total = [0.; 3];
+            let (mut count, mut luminance, mut squared_luminance) = (0., 0., 0.);
+            for y in ay.min(by) as usize..ay.max(by) as usize {
+                for x in ax.min(bx) as usize..ax.max(bx) as usize {
+                    let start = (y * IMAGE_SIZE.width as usize + x) * 4;
+                    let rgb = &pixels[start..start + 3];
+                    assert_ne!(rgb, &[0; 3], "background in {face} sample at {x},{y}");
+                    for (total, channel) in rgb_total.iter_mut().zip(rgb) {
+                        *total += f64::from(*channel);
+                    }
+                    let value = 0.2126 * f64::from(rgb[0])
+                        + 0.7152 * f64::from(rgb[1])
+                        + 0.0722 * f64::from(rgb[2]);
+                    luminance += value;
+                    squared_luminance += value * value;
+                    count += 1.;
+                }
+            }
+            let mean = luminance / count;
+            let variation = (squared_luminance / count - mean * mean).sqrt();
+            (rgb_total.map(|total| total / count), mean, variation)
+        })
+    };
+
+    // Sample the central areas of the +Z broad face and -Y cut edge head on.
+    let broad = sample(
+        "face",
+        std::f32::consts::FRAC_PI_2,
+        [[9., 8., 18.], [91., 52., 18.]],
+    );
+    let edge = sample("edge", 0., [[9., 0., 3.], [91., 0., 15.]]);
+    println!("OSB RGB, luminance, variation: face={broad:?}, edge={edge:?}");
+    for [(neutral, _, _), (cool, _, _)] in [&broad, &edge] {
+        assert!(neutral[0] - cool[0] > 30., "red tint difference too small");
+        assert!(cool[2] - neutral[2] > 10., "blue tint difference too small");
+    }
+    for ((_, face_light, face_variation), (_, edge_light, edge_variation)) in
+        broad.into_iter().zip(edge)
+    {
+        assert!(edge_light > face_light + 4., "cut edge must be paler");
+        assert!(edge_variation > 1., "cut edge lost its fine texture");
+        assert!(
+            face_variation > 2. * edge_variation,
+            "face lost strand contrast"
+        );
+    }
+}
+
+#[test]
+#[ignore = "Requires an available GPU; run explicitly on physical hardware"]
 fn distant_visible_edges_hide_the_rear_plate_in_both_projections() {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter =

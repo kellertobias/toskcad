@@ -164,7 +164,7 @@ fn diamond_plate(q: vec2<f32>, footprint: f32) -> vec3<f32> {
 
 fn stock_color(code: u32, p: vec3<f32>, n: vec3<f32>, fp: f32, base: vec3<f32>) -> vec3<f32> {
     let skin = (code & 8u) != 0u;
-    var color = base;
+    var color: vec3<f32>;
     switch code & 7u {
         case 1u: { color = warm_wood(p, n, fp); }
         case 2u: {
@@ -185,9 +185,15 @@ fn stock_color(code: u32, p: vec3<f32>, n: vec3<f32>, fp: f32, base: vec3<f32>) 
             let plate = diamond_plate(stock_project(p, n), fp);
             color = mix(plate, vec3(0.55, 0.60, 0.66), smoothstep(2.0, 7.0, fp));
         }
-        default: {}
+        default: { return base; }
     }
-    // Keep the selected material/appearance tint without hiding recognizable
-    // stock tones when a project uses the default neutral material color.
-    return color * (0.86 + base * 0.20);
+    // The default material color leaves the natural stock tones unchanged.
+    // Move each channel partway toward black or white so that even a
+    // saturated tint keeps the strand and cut-edge contrast visible.
+    let neutral = vec3(150.0, 170.0, 190.0) / 255.0;
+    let change = base - neutral;
+    let brighten = change >= vec3(0.0);
+    let input_range = select(neutral, 1.0 - neutral, brighten);
+    let stock_range = select(color, 1.0 - color, brighten);
+    return color + 0.62 * (change / input_range) * stock_range;
 }

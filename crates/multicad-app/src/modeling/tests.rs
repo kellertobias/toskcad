@@ -3081,6 +3081,176 @@ fn stock_frame_follows_native_rotation_scaled_copies_and_assembly_leaves() {
 }
 
 #[test]
+fn native_osb_panels_keep_their_distinct_material_tints_and_stock_frames_after_reopen() {
+    use multicad_core::{
+        document::Entity,
+        materials::{Grain, LibraryDefinition, MaterialStyle, Stock, StockKind, prepare_library},
+        project_file::{self, FileLimits, ProjectFile},
+    };
+
+    #[derive(Debug, PartialEq)]
+    struct PanelView {
+        bounds: [[f64; 3]; 2],
+        material_color: [u8; 4],
+        surface: viewport::StockSurface,
+        vertices: Vec<[f64; 3]>,
+        indices: Vec<u32>,
+        triangle_faces: Vec<u32>,
+    }
+
+    let actor = || Actor::local(Channel::Ui);
+    let mut session = Session::new(Document::new("Tinted OSB panels").unwrap()).unwrap();
+    let fixtures = [
+        ("Warm OSB", [205, 134, 64, 255], [0., 0., 0.]),
+        ("Cool OSB", [73, 139, 220, 255], [430., 0., 0.]),
+    ];
+    let mut panels = vec![];
+    for (name, color, origin) in fixtures {
+        let material = Entity::new(
+            name,
+            EntityData::Material {
+                density_kg_m3: None,
+                color_rgba: color,
+                section_hatch: None,
+            },
+        );
+        let stock = LibraryDefinition::Stock(Stock {
+            material: material.id,
+            paneling: None,
+            specification: StockKind::Panel {
+                thickness_mm: 22.,
+                length_mm: 1000.,
+                width_mm: 1000.,
+                grain: Grain::AlongLength,
+            },
+        })
+        .entity(EntityId::new(), format!("{name} stock"))
+        .unwrap();
+        let stock_id = stock.id;
+        let mut defaults = MaterialStyle::new(material.id);
+        defaults.stock_pattern = Some(StockPattern::Osb);
+        let defaults = LibraryDefinition::MaterialStyle(defaults)
+            .entity(EntityId::new(), format!("{name} appearance"))
+            .unwrap();
+        let prepared = prepare_library(
+            &session,
+            session.revision(),
+            actor(),
+            &[material, stock, defaults],
+        )
+        .unwrap();
+        session.commit(prepared).unwrap();
+
+        let panel = model::PanelRequest::new(
+            format!("{name} panel"),
+            model::PanelDefinition {
+                output: model::BodyOutput {
+                    body: EntityId::new(),
+                },
+                source: model::PanelSource::Rectangle {
+                    stock: stock_id,
+                    plane: model::PanelPlane::Xy,
+                    origin: origin.map(length),
+                    length: length(400.),
+                    width: length(240.),
+                },
+                grain: model::GrainAxis::U,
+                edges: model::PanelEdges::default(),
+                oversize: None,
+            },
+        );
+        let prepared = model::prepare_panel(&session, session.revision(), actor(), &panel).unwrap();
+        session.commit(prepared.prepared).unwrap();
+        panels.push((panel, color, origin));
+    }
+
+    let inspect = |document: &Document, revision| {
+        let model = Compiler::default().compile(document, revision).unwrap();
+        let snapshot = model.snapshot();
+        let render = scene(document, snapshot, 1).unwrap();
+        assert_eq!(render.instances().len(), 2);
+        panels
+            .iter()
+            .map(|(panel, color, origin)| {
+                let instance = render
+                    .instances()
+                    .iter()
+                    .find(|instance| instance.id == panel.body)
+                    .unwrap();
+                assert_eq!(instance.geometry, panel.feature);
+                assert_eq!(instance.color, *color);
+                let solid = &snapshot.shapes[&panel.feature];
+                assert_eq!(solid.solid_count, 1);
+                assert!((solid.volume_mm3 - 400. * 240. * 22.).abs() < 1e-6);
+                let bounds = render.native_instance_bounds(panel.body).unwrap();
+                assert_eq!(
+                    bounds,
+                    [
+                        *origin,
+                        [origin[0] + 400., origin[1] + 240., origin[2] + 22.]
+                    ]
+                );
+
+                let mesh = &render.geometries()[&instance.geometry];
+                let surface = mesh.stock_surface(mesh.triangle_faces()[0]).unwrap();
+                assert_eq!(surface.pattern, StockPattern::Osb);
+                assert_eq!(surface.frame.thickness_mm, 22.);
+                let [mut bottom, mut top, mut edge] = [false; 3];
+                for (triangle, &face) in mesh.indices().chunks_exact(3).zip(mesh.triangle_faces()) {
+                    assert_eq!(mesh.stock_surface(face), Some(surface));
+                    assert_eq!(mesh.face_color(face).unwrap_or(instance.color), *color);
+                    let local_z: [f64; 3] = std::array::from_fn(|i| {
+                        surface
+                            .frame
+                            .local_mm(mesh.vertices()[triangle[i] as usize])[2]
+                    });
+                    if local_z.iter().all(|z| z.abs() < 1e-6) {
+                        bottom = true;
+                    } else if local_z.iter().all(|z| (z - 22.).abs() < 1e-6) {
+                        top = true;
+                    } else {
+                        edge = true;
+                    }
+                }
+                assert!(
+                    bottom && top && edge,
+                    "OSB must retain both broad faces and cut edges"
+                );
+                PanelView {
+                    bounds,
+                    material_color: instance.color,
+                    surface,
+                    vertices: mesh.vertices().to_vec(),
+                    indices: mesh.indices().to_vec(),
+                    triangle_faces: mesh.triangle_faces().to_vec(),
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let before = inspect(session.document(), session.revision());
+    assert_ne!(before[0].material_color, before[1].material_color);
+    assert_eq!(before[0].surface.frame.axes, before[1].surface.frame.axes);
+    assert_eq!(before[0].indices.len(), before[1].indices.len());
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(session.document().clone()).unwrap(),
+        &mut bytes,
+        FileLimits::default(),
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        FileLimits::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(&reopened.document, session.document());
+    assert_eq!(inspect(&reopened.document, 0), before);
+}
+
+#[test]
 fn rust_model_worker_publishes_pickable_panel_and_isolates_preview_failures() {
     let (session, _, extrusion, body, cutter, _) = rust_panel::fixture(true, 28.);
     let factory = Backend::factory(GeometryBackend::Rust).unwrap();
