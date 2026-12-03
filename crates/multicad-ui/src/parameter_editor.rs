@@ -417,17 +417,22 @@ impl ParameterEditor {
         minimum: f32,
     ) {
         self.sync_preview(session);
-        ui.horizontal(|ui| {
-            ui.heading(crate::localization::text("Parameters"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let width = ui.available_width().min(240.);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(width, 28.),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| self.show_search(ui, width),
-                );
-            });
-        });
+        let heading_height = 28.;
+        ui.allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), heading_height),
+            egui::Layout::left_to_right(egui::Align::Min),
+            |ui| {
+                crate::controls::panel_heading(ui, crate::localization::text("Parameters"));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let width = ui.available_width().min(240.);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, heading_height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| self.show_search(ui, width),
+                    );
+                });
+            },
+        );
         let query = self.search.to_lowercase();
         let (visible, has_parameters, has_matches) = self.visible_rows(session.document(), &query);
         if !has_parameters {

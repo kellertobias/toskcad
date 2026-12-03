@@ -700,6 +700,51 @@ fn project_and_export_sidebars_share_one_width() {
     }
 }
 #[test]
+fn project_tab_content_starts_at_the_same_position() {
+    for size in [egui::vec2(1024., 600.), egui::vec2(1360., 860.)] {
+        let (mut app, _) = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::configure(&ctx);
+        let mut origins = vec![];
+        for (tab, label, top_panel) in [
+            ("General", "Project Details", "project-general-spacing"),
+            ("Parameters", "Parameters", "project-parameter-ribbon"),
+            ("Materials", "Materials and stock", "project-material-ribbon"),
+        ] {
+            click(&ctx, &mut app, size, tab);
+            let out = frame(&ctx, &mut app, size, vec![]);
+            let content_top = egui::PanelState::load(&ctx, egui::Id::new(top_panel))
+                .unwrap()
+                .outer_rect
+                .bottom();
+            let heading = out
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text)
+                        if text.galley.text() == label && text.pos.y >= content_top =>
+                    {
+                        assert!(clipped.clip_rect.contains_rect(text.visual_bounding_rect()));
+                        Some(text.pos)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("Missing heading {label} at {size:?}"));
+            origins.push((tab, heading));
+            out.drop_without_applying_deltas();
+        }
+        for (tab, origin) in &origins[1..] {
+            assert!(
+                origin.distance(origins[0].1) <= 0.5,
+                "{tab} heading at {size:?}: {origin:?} vs {:?}",
+                origins[0].1
+            );
+        }
+    }
+}
+
+#[test]
 fn project_tabs_share_ribbon_geometry_and_headline_typography() {
     let size = egui::vec2(1360., 860.);
     let (mut app, _) = app();

@@ -603,7 +603,7 @@ impl LibraryEditor {
                 .frame(
                     egui::Frame::new()
                         .fill(crate::theme::PANEL)
-                        .inner_margin(12),
+                        .inner_margin(crate::theme::SIDEBAR_MARGIN),
                 )
                 .show(ui, |ui| self.show_tree(ui, s, editable))
                 .inner;
@@ -611,7 +611,7 @@ impl LibraryEditor {
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::PANEL)
-                    .inner_margin(12),
+                    .inner_margin(crate::theme::SIDEBAR_MARGIN),
             )
             .show(ui, |ui| {
                 if let Some(draft) = &self.draft {

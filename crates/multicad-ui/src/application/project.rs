@@ -195,6 +195,13 @@ impl Application {
         }
         if self.tab == MATERIALS_TAB {
             self.project_ribbon(ui, MATERIALS_TAB, "project-material-ribbon");
+        } else {
+            // General has no tools here. Keep its content at the same origin
+            // as the other Project tabs.
+            egui::Panel::top("project-general-spacing")
+                .exact_size(project_ribbon_height())
+                .frame(egui::Frame::new().fill(crate::theme::PANEL))
+                .show(ui, |_| {});
         }
     }
 
@@ -397,9 +404,9 @@ impl Application {
         let project = self.current_mut();
         egui::Frame::new()
             .inner_margin(egui::Margin {
-                left: 16,
-                right: 16,
-                top: 12,
+                left: crate::theme::SIDEBAR_MARGIN,
+                right: crate::theme::SIDEBAR_MARGIN,
+                top: crate::theme::SIDEBAR_MARGIN,
                 bottom: 8,
             })
             .show(ui, |ui| {
