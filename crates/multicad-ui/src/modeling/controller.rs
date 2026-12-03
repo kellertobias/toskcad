@@ -2267,16 +2267,30 @@ impl ModelToolController {
                 (prepared, proof)
             }
             Execution::Edit { feature } => {
-                let prepared = request.prepare_edit(session, Actor::local(channel), feature)?;
+                let mut prepared = request.prepare_edit(session, Actor::local(channel), feature)?;
                 // A frame edit keeps its members' features and may add
                 // members (new features and Parts) or remove them (CAD-441).
                 let frame = matches!(request, ModelRequest::Frame(_));
-                if !frame
-                    && prepared
+                let opening = matches!(request, ModelRequest::Opening(_));
+                let wall_edit = opening || matches!(request, ModelRequest::Wall(_));
+                let document = prepared.prepared.document();
+                // Editing a room wall can also rebuild its automatic floor.
+                // Prove both native outputs while keeping the requested host fixed.
+                let anchor_missing = wall_edit
+                    && !prepared
                         .outputs
                         .iter()
-                        .any(|output| output.feature != feature)
-                {
+                        .any(|output| output.feature == feature);
+                let unexpected_producer = !frame
+                    && prepared.outputs.iter().any(|output| {
+                        output.feature != feature
+                            && !(wall_edit
+                                && model::read_slab(document, output.feature).is_ok_and(|slab| {
+                                    slab.room_walls.contains(&feature)
+                                        && slab.output.body == output.body
+                                }))
+                    });
+                if anchor_missing || unexpected_producer {
                     return Err("Feature edit changed its producer identity".into());
                 }
                 let removed = if frame {
@@ -2293,6 +2307,9 @@ impl ModelToolController {
                     vec![]
                 };
                 let proof = SceneProof::edited(prepared.outputs.clone(), &[], removed);
+                if opening {
+                    prepared.outputs.retain(|output| output.feature == feature);
+                }
                 (prepared, proof)
             }
             Execution::EditGroup { group } => {

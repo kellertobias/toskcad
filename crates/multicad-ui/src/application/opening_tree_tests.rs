@@ -167,6 +167,190 @@ fn apply(h: &mut Harness) {
     });
     ready(h, "the rebuilt walls");
 }
+
+#[test]
+fn german_door_on_closed_room_with_automatic_floor_previews_applies_and_reopens() {
+    use crate::localization::Language;
+    use multicad_core::project_file;
+    use multicad_model::Compiler;
+
+    let actor = || Actor::local(Channel::Ui);
+    let mut session = Session::new(Document::new("Tür im geschlossenen Raum").unwrap()).unwrap();
+    let (level, prepared) = model::prepare_level(
+        &session,
+        0,
+        actor(),
+        "Erdgeschoss",
+        &model::LevelDefinition {
+            elevation: length(0.),
+            height: length(3000.),
+            slab_thickness: length(200.),
+        },
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    let wall_type = NewType::new(
+        "Mauerwerk 200",
+        NewTypeKind::Wall(WallTypeDefinition {
+            thickness: length(200.),
+            height: length(2500.),
+            justification: Justification::Center,
+            material: None,
+        }),
+    );
+    let door_name = "Eingang 900";
+    let door_type = NewType::new(
+        door_name,
+        NewTypeKind::Opening(OpeningTypeDefinition {
+            kind: OpeningKind::Door {
+                hinge: Hinge::Start,
+                swing: Swing::Left,
+            },
+            width: length(900.),
+            height: length(2100.),
+            sill: length(0.),
+        }),
+    );
+    let door_type_id = door_type.id;
+    let room = WallRequest::new(
+        "Raumwand",
+        WallDefinition {
+            automatic_slab: true,
+            layer_placement: None,
+            output: BodyOutput {
+                body: EntityId::new(),
+            },
+            wall_type: wall_type.id,
+            path: [[0., 0.], [6000., 0.], [6000., 4000.], [0., 4000.]]
+                .map(|point| point.map(length))
+                .to_vec(),
+            closed: true,
+            level: Some(level),
+            base_z: length(0.),
+            thickness: None,
+            height: None,
+            justification: None,
+            openings: vec![],
+            cutouts: vec![],
+        },
+    );
+    let prepared = model::prepare_wall_change(
+        &session,
+        session.revision(),
+        actor(),
+        &[wall_type, door_type],
+        &WallChange::Create(&room),
+    )
+    .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let source = session.document().clone();
+    let floor = model::slabs(&source).next().unwrap().id;
+    let floor_source = model::read_slab(&source, floor).unwrap();
+    assert_eq!(floor_source.room_walls, [room.feature]);
+
+    let native_volumes = |document: &Document, revision| {
+        let compiled = Compiler::default().compile(document, revision).unwrap();
+        let snapshot = compiled.snapshot();
+        assert_eq!(snapshot.bodies.len(), 2);
+        assert_eq!(snapshot.bodies[&room.body], room.feature);
+        assert_eq!(snapshot.bodies[&floor_source.output.body], floor);
+        [room.feature, floor].map(|id| {
+            let shape = &snapshot.shapes[&id];
+            assert_eq!(shape.solid_count, 1);
+            shape.volume_mm3
+        })
+    };
+    let [wall_volume, floor_volume] = native_volumes(&source, 0);
+    let check_cut = |document: &Document, revision| {
+        let [wall, slab] = native_volumes(document, revision);
+        let expected = wall_volume - 900. * 2100. * 200.;
+        assert!(
+            (wall - expected).abs() < 1e-3,
+            "wall volume {wall}, expected {expected}"
+        );
+        assert!(
+            (slab - floor_volume).abs() < 1e-3,
+            "slab volume {slab}, expected {floor_volume}"
+        );
+        assert_eq!(model::read_slab(document, floor).unwrap(), floor_source);
+    };
+    let apply_german = |h: &mut Harness| {
+        let revision = h.revision();
+        let before = h.app.current().session.document().clone();
+        h.until("an applicable door preview", |app| {
+            let p = app.current();
+            assert_eq!(p.sketch.model_for_tests().error(), None, "door preview");
+            p.sketch.model_can_apply(&p.session, &p.resources)
+        });
+        assert_eq!(h.revision(), revision);
+        assert_eq!(h.app.current().session.document(), &before);
+        h.click_label("Übernehmen");
+        h.until("the applied door change", |app| {
+            app.current().session.revision() == revision + 1
+        });
+        ready(h, "the rebuilt room");
+    };
+
+    let mut h = Harness::new(source);
+    h.app.set_system_language(Language::German);
+    h.click_label("Architektur");
+    h.click_label("Tür");
+    h.type_into_field("Versatz entlang des Segments", "1000 mm");
+    apply_german(&mut h);
+    let placed = h.app.current().session.document().clone();
+    let placed_wall = model::read_wall(&placed, room.feature).unwrap();
+    let [door] = placed_wall.openings.as_slice() else {
+        panic!("expected one new door");
+    };
+    let id = door.id;
+    assert_eq!(door.opening_type, door_type_id);
+    assert_eq!(door.offset, length(1000.));
+    let host = model::opening_host(&placed, id).unwrap();
+    assert_eq!((host.wall, host.part), (room.feature, room.body));
+    check_cut(&placed, h.revision());
+
+    h.click_label(door_name);
+    h.click_label("door bearbeiten");
+    h.type_into_field("Versatz entlang des Segments", "1400 mm");
+    apply_german(&mut h);
+    let edited = h.app.current().session.document().clone();
+    let mut expected = placed_wall;
+    expected.openings[0].offset = length(1400.);
+    assert_eq!(model::read_wall(&edited, room.feature).unwrap(), expected);
+    check_cut(&edited, h.revision());
+
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    ready(&mut h, "the room after Undo");
+    assert_eq!(h.app.current().session.document(), &placed);
+    h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+    ready(&mut h, "the room after Redo");
+    assert_eq!(h.app.current().session.document(), &edited);
+
+    let mut bytes = vec![];
+    let project = project_file::ProjectFile::new(edited.clone()).unwrap();
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(reopened, edited);
+    check_cut(&reopened, 0);
+    let mut again = Harness::new(reopened);
+    again.app.set_system_language(Language::German);
+    assert_eq!(
+        children(&mut again, room.body),
+        [(id, "Door", Icon::Door, door_name.to_owned())]
+    );
+    again.click_label(door_name);
+    again.click_label("door bearbeiten");
+    assert!(again.modeling());
+    assert_eq!(again.revision(), 0);
+}
+
 /// Every painted line, flattened.
 fn lines(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::epaint::PathShape> {
     fn walk(shape: &egui::Shape, out: &mut Vec<egui::epaint::PathShape>) {

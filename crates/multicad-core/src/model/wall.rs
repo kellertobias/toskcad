@@ -1739,7 +1739,15 @@ fn prepare_wall_construction_change_inner(
     let wall_feature = output.feature;
     let mut outputs = vec![output];
     if wall.automatic_slab && wall.level.is_some() {
-        for slab in super::slabs(prepared.document()) {
+        for slab in super::slabs(prepared.document()).filter(|slab| {
+            matches!(
+                slab.data,
+                EntityData::Feature {
+                    suppressed: false,
+                    ..
+                }
+            )
+        }) {
             let source = super::read_slab(prepared.document(), slab.id)?;
             if source.room_walls.contains(&wall_feature) {
                 outputs.push(CreatedBody {
