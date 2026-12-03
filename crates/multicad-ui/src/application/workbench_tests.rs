@@ -143,7 +143,7 @@ fn wood_and_hardware_presets_route_and_cancel_without_replacing_pending_inputs()
         let mut app = app();
         app.mode = Mode::Model;
         let before = app.current().session.document().clone();
-        let command = action(&app, preset.id());
+        let command = app.registry.resolve(preset.id()).unwrap().action;
         app.invoke(command, &[], Channel::CommandLine).unwrap();
         let title = if preset == Preset::Hardware {
             "Mechanical"

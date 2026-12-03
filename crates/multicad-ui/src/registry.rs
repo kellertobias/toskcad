@@ -184,9 +184,7 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
         Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
             Some((Mode::Model, METAL_TITLE))
         }
-        Command::WoodPreset(crate::wood_navigation::Preset::Hardware) => {
-            Some((Mode::Model, "Mechanical"))
-        }
+        Command::Modeling(ModelingTool::MechanicalPart) => Some((Mode::Model, "Mechanical")),
         Command::WoodPreset(_)
         | Command::Modeling(
             ModelingTool::Panel
@@ -204,6 +202,14 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
         | Command::ArchitectureParent => Some((Mode::Model, "Architecture")),
         Command::Modeling(tool) if tool.is_architecture() => Some((Mode::Model, "Architecture")),
         _ => None,
+    }
+}
+fn visible_command(command: Command) -> Command {
+    match command {
+        Command::WoodPreset(crate::wood_navigation::Preset::Hardware) => {
+            Command::Modeling(ModelingTool::MechanicalPart)
+        }
+        _ => command,
     }
 }
 impl Default for Registry {
@@ -763,7 +769,6 @@ impl Default for Registry {
                             "thread",
                             "gear",
                             "mechanical-part",
-                            "wood-hardware",
                             "place-hardware",
                             "screw-connection",
                             "profile-member",
@@ -974,6 +979,7 @@ impl Registry {
     }
     /// Workspace and ribbon tab that offer `command`, for finder context.
     pub fn location(&self, command: Command) -> Option<(Mode, &'static str)> {
+        let command = visible_command(command);
         match command {
             Command::Mode(Mode::Export)
             | Command::Export(_)
@@ -1016,6 +1022,7 @@ impl Registry {
         command: Command,
         current: Option<usize>,
     ) -> Option<usize> {
+        let command = visible_command(command);
         let tabs = &self.workspace(mode).tabs;
         let offers = |tab: &RibbonTab| {
             tab.tools
@@ -1188,11 +1195,6 @@ mod tests {
                 assert_eq!(tool.action, Command::Modeling(ModelingTool::Gear));
             } else if *id == "mechanical-part" {
                 assert_eq!(tool.action, Command::Modeling(ModelingTool::MechanicalPart));
-            } else if *id == "wood-hardware" {
-                assert_eq!(
-                    tool.action,
-                    Command::WoodPreset(crate::wood_navigation::Preset::Hardware)
-                );
             } else if *id == "place-hardware" {
                 assert_eq!(tool.action, Command::Extension("place-hardware"));
             } else if *id == "screw-connection" {
@@ -1213,6 +1215,20 @@ mod tests {
             } else {
                 assert!(matches!(tool.action, Command::Assembly(_)));
             }
+        }
+        assert_eq!(
+            registry
+                .search("create screw")
+                .iter()
+                .map(|tool| tool.id)
+                .collect::<Vec<_>>(),
+            ["mechanical-part"]
+        );
+        for alias in ["wood-hardware", "screw-hardware"] {
+            assert_eq!(
+                registry.parse_line(alias).unwrap().0,
+                Command::Modeling(ModelingTool::MechanicalPart),
+            );
         }
     }
     #[test]

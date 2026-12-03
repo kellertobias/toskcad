@@ -139,7 +139,6 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
                 label: "Hardware",
                 entries: vec![
                     Entry::Tool("mechanical-part"),
-                    Entry::Tool("wood-hardware"),
                     Entry::Tool("place-hardware"),
                     Entry::Tool("screw-connection"),
                 ],
@@ -1652,7 +1651,6 @@ mod tests {
                     (Mode::Model, "Mechanical") => &[
                         "Hardware",
                         "Create hardware",
-                        "Create screw",
                         "Place hardware",
                         "Attach screw connection",
                     ],
@@ -1950,7 +1948,6 @@ mod tests {
                 ("Wood", "Pocket", "pocket"),
                 ("Wood", "Screw pilot", "wood-screw-pilot"),
                 ("Mechanical", "Create hardware", "mechanical-part"),
-                ("Mechanical", "Create screw", "wood-hardware"),
                 ("Mechanical", "Place hardware", "place-hardware"),
                 ("Mechanical", "Attach screw connection", "screw-connection"),
             ] {

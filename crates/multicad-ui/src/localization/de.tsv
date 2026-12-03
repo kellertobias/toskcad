@@ -915,6 +915,13 @@ Create assembly	Baugruppe anlegen
 Create copy	Kopie erstellen
 Create group	Gruppe erstellen
 Create hardware	Normteil erstellen
+Hardware family	Normteilfamilie
+Hardware family (fixed for an existing part)	Normteilfamilie (für vorhandenes Bauteil festgelegt)
+Plain washer	Unterlegscheibe
+Hex nut	Sechskantmutter
+Machine screw	Maschinenschraube
+Wood screw envelope	Hüllkörper für Holzschraube
+Bearing mounting envelope	Einbauhülle für Lager
 Create level above	Geschoss darüber anlegen
 Create level below	Geschoss darunter anlegen
 Connect aluminum profiles	Aluminiumprofile verbinden

@@ -458,21 +458,13 @@ impl MechanicalPartPanel {
         ui.small(crate::localization::text(
             "Custom parametric hardware. Sourced presets are available through Library.",
         ));
-        ui.label(crate::localization::text("Part name"));
-        let mut changed = ui
-            .add_enabled(
-                !self.editing,
-                crate::controls::inspector_text_edit(&mut self.request.name)
-                    .id(ui.make_persistent_id(("hardware_name", self.request.feature)))
-                    .desired_width(ui.available_width()),
-            )
-            .changed();
+        let mut changed = false;
         let mut selected = self.kind;
-        ui.label(if self.editing {
+        ui.label(crate::localization::text(if self.editing {
             "Hardware family (fixed for an existing part)"
         } else {
             "Hardware family"
-        });
+        }));
         let choices: Vec<Choice<'_, Kind>> = Kind::ALL
             .into_iter()
             .map(|kind| Choice {
@@ -493,6 +485,15 @@ impl MechanicalPartPanel {
             self.change_kind(selected);
             changed = true;
         }
+        ui.label(crate::localization::text("Part name"));
+        changed |= ui
+            .add_enabled(
+                !self.editing,
+                crate::controls::inspector_text_edit(&mut self.request.name)
+                    .id(ui.make_persistent_id(("hardware_name", self.request.feature)))
+                    .desired_width(ui.available_width()),
+            )
+            .changed();
         self.link.invalid = diagram::first_invalid(document, self.linked_fields());
         let schematic = self.schematic(document);
         let values: Vec<(Key, String)> = schematic

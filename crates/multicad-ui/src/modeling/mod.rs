@@ -451,7 +451,16 @@ impl ModelingTool {
                 "connect aluminum profiles",
             ],
             Self::Gear => &["spur-gear", "helical-gear", "herringbone-gear"],
-            Self::MechanicalPart => &["washer", "hex-nut", "bearing-envelope"],
+            Self::MechanicalPart => &[
+                "washer",
+                "hex-nut",
+                "bearing-envelope",
+                "machine screw",
+                "create screw",
+                "wood-hardware",
+                "screw-hardware",
+                "configure screw / hardware",
+            ],
             Self::Revolve => &["rev", "lathe"],
             Self::Boolean => &["combine", "body-operation"],
             Self::Split => &["split-body", "inside-outside"],
@@ -525,7 +534,7 @@ impl ModelingTool {
                 "Usage: profile-connection (choose connector family and two supported profile sites; Preview and Apply)"
             }
             Self::MechanicalPart => {
-                "Usage: mechanical-part (configure a washer, hex nut or bearing mounting envelope; Preview and Apply)"
+                "Usage: mechanical-part (choose a hardware family, configure dimensions, then Preview and Apply)"
             }
             Self::Gear => {
                 "Usage: gear (choose family, module system, teeth, bore and clearance in the Inspector; Preview and Apply)"
@@ -664,7 +673,7 @@ impl ModelingTool {
                 "Requires current native item Line 8 40 × 40 members. The connector and required hardware must match the selected grooves or end."
             }
             Self::MechanicalPart => {
-                "Requires native modeling and no pending edits. Generic washers, hex nuts and bearing mounting envelopes; no verified stocked catalog designation."
+                "Requires native modeling and no pending edits. Supports washers, hex nuts, machine screws, wood screw envelopes and bearing mounting envelopes."
             }
             Self::Gear => {
                 "Requires native modeling and no pending edits. Supports unshifted external spur, helical, continuous herringbone and gapped double-helical gears."

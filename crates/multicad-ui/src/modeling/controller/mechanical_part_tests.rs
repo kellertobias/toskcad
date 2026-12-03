@@ -505,24 +505,8 @@ fn painted_new_screw_selection_and_head_drive_choices_use_the_canonical_default(
     let mut s = Session::new(Document::new("Screw head choices").unwrap()).unwrap();
     let before = s.document().clone();
     let mut c = controller();
-    let request = model::MechanicalPartRequest::new(
-        "Hardware",
-        model::MechanicalPartParameters::Washer {
-            bore_diameter: length(3.2),
-            outside_diameter: length(7.),
-            thickness: length(0.5),
-            frame: Default::default(),
-        },
-    );
-    c.begin_form(
-        &s,
-        &Default::default(),
-        Channel::Ui,
-        ModelForm::MechanicalPart(Box::new(
-            MechanicalPartPanel::new(request, s.parameters().clone(), false).unwrap(),
-        )),
-    )
-    .unwrap();
+    c.begin_mechanical_part(&s, &Default::default(), Channel::Ui)
+        .unwrap();
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     screw_click(&ctx, &mut c, &mut s, "Plain washer");
@@ -556,8 +540,17 @@ fn painted_new_screw_selection_and_head_drive_choices_use_the_canonical_default(
     screw_click(&ctx, &mut c, &mut s, "External hex flats");
     screw_click(&ctx, &mut c, &mut s, "Hex socket");
     assert_eq!(read(&c, &s), model::default_machine_screw());
-    c.cancel();
+    screw_click(&ctx, &mut c, &mut s, "Preview");
+    wait(&mut c, &s);
+    assert!(c.can_apply(&s, &Default::default()), "{:?}", c.error());
     assert_eq!(s.document(), &before);
+    let output = c.apply(&mut s, &Default::default()).unwrap().remove(0);
+    assert_eq!(
+        model::read_mechanical_part(s.document(), output.feature)
+            .unwrap()
+            .parameters,
+        model::default_machine_screw()
+    );
 }
 
 #[test]

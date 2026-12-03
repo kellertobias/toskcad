@@ -56,6 +56,7 @@ impl Preset {
 pub fn tools() -> Vec<Tool> {
     Preset::ALL
         .into_iter()
+        .filter(|preset| *preset != Preset::Hardware)
         .map(|preset| Tool {
             id: preset.id(),
             label: preset.label(),
@@ -66,7 +67,7 @@ pub fn tools() -> Vec<Tool> {
                 Preset::Drill => &["drilling", "panel-drill"],
                 Preset::Groove => &["dado", "rabbet"],
                 Preset::Pocket => &["panel-pocket"],
-                Preset::Hardware => &["screw-hardware", "configure screw / hardware"],
+                Preset::Hardware => &[],
                 Preset::Screw => &["wood-screw", "pilot-hole", "wood screw with pilot hole"],
             },
         })
@@ -179,15 +180,15 @@ mod tests {
             assert!(registry.tool(id).is_some(), "{id}");
         }
         for preset in Preset::ALL {
-            let title = if preset == Preset::Hardware {
-                "Mechanical"
+            let (title, action) = if preset == Preset::Hardware {
+                (
+                    "Mechanical",
+                    Command::Modeling(ModelingTool::MechanicalPart),
+                )
             } else {
-                "Wood"
+                ("Wood", Command::WoodPreset(preset))
             };
-            assert_eq!(
-                registry.resolve(preset.id()).unwrap().action,
-                Command::WoodPreset(preset)
-            );
+            assert_eq!(registry.resolve(preset.id()).unwrap().action, action);
             assert_eq!(
                 registry.location(Command::WoodPreset(preset)),
                 Some((Mode::Model, title))
