@@ -4,7 +4,11 @@
 //! an invalid scene without changing the document.
 use multicad_core::{
     commands::{Actor, Channel},
-    document::Document,
+    document::{Document, Entity, EntityData, EntityId, Mutation},
+    materials::{
+        Appearance, Grain, HatchStyle, LibraryDefinition, LibraryRef, MaterialStyle, ProfileShape,
+        Resolver, Stock, StockAppearance, StockKind, StockPattern, material_style,
+    },
 };
 use multicad_mcp::{
     Headless, Workspace,
@@ -30,6 +34,131 @@ fn mm(v: f64) -> Value {
 #[test]
 fn rust_mcp_sets_appearance_and_scene_and_writes_the_blender_handoff() {
     render_handoff(GeometryBackend::Rust);
+}
+
+#[test]
+fn stock_appearance_command_updates_the_shared_material_and_preserves_legacy_records() {
+    let material = Entity::new(
+        "Shared wood",
+        EntityData::Material {
+            density_kg_m3: None,
+            color_rgba: [210, 180, 130, 255],
+            section_hatch: None,
+        },
+    );
+    let make_stock = |name, specification| {
+        LibraryDefinition::Stock(Stock {
+            material: material.id,
+            paneling: None,
+            specification,
+        })
+        .entity(EntityId::new(), name)
+        .unwrap()
+    };
+    let panel = make_stock(
+        "Panel stock",
+        StockKind::Panel {
+            thickness_mm: 18.,
+            length_mm: 2440.,
+            width_mm: 1220.,
+            grain: Grain::AlongLength,
+        },
+    );
+    let profile = make_stock(
+        "Profile stock",
+        StockKind::Profile {
+            designation: "Rectangular bar".into(),
+            length_mm: 2400.,
+            width_mm: 30.,
+            height_mm: 40.,
+            wall_mm: None,
+            shape: ProfileShape::Rectangular,
+            section: None,
+            corner_radius_mm: None,
+            web_mm: None,
+            standard_size: None,
+            saw_kerf_mm: None,
+        },
+    );
+    let legacy = [
+        (panel.id, StockPattern::Osb),
+        (profile.id, StockPattern::SolidWood),
+    ]
+    .map(|(stock, pattern)| {
+        LibraryDefinition::StockAppearance(StockAppearance { stock, pattern })
+            .entity(EntityId::new(), "Legacy stock appearance")
+            .unwrap()
+    });
+    let appearance = LibraryDefinition::Appearance(Appearance::default())
+        .entity(EntityId::new(), "Wood color")
+        .unwrap();
+    let hatch = LibraryDefinition::Hatch(HatchStyle::default())
+        .entity(EntityId::new(), "Wood section")
+        .unwrap();
+    let document = Document::new("Shared material appearance")
+        .unwrap()
+        .edited(&[
+            Mutation::Insert(material.clone()),
+            Mutation::Insert(panel.clone()),
+            Mutation::Insert(profile.clone()),
+            Mutation::Insert(appearance.clone()),
+            Mutation::Insert(hatch.clone()),
+            Mutation::Insert(legacy[0].clone()),
+            Mutation::Insert(legacy[1].clone()),
+        ])
+        .unwrap();
+    let style_id = EntityId::new();
+    let original_style = MaterialStyle {
+        appearance: Some(LibraryRef::capture(&document, appearance.id).unwrap()),
+        hatch: Some(LibraryRef::capture(&document, hatch.id).unwrap()),
+        ..MaterialStyle::new(material.id)
+    };
+    let document = document
+        .edited(&[Mutation::Insert(
+            LibraryDefinition::MaterialStyle(original_style.clone())
+                .entity(style_id, "Material defaults")
+                .unwrap(),
+        )])
+        .unwrap();
+    let resolver = Resolver::new(&document).unwrap();
+    assert_eq!(resolver.stock_pattern(panel.id), StockPattern::Osb);
+    assert_eq!(resolver.stock_pattern(profile.id), StockPattern::SolidWood);
+    let host = Headless::new(Workspace::new(document).unwrap(), None, false);
+
+    for (revision, stock, input, pattern) in [
+        (0, panel.id, "plywood", StockPattern::Plywood),
+        (1, profile.id, "material_color", StockPattern::MaterialColor),
+    ] {
+        let response = dispatch(
+            &host,
+            &call(),
+            "set_stock_appearance",
+            json!({ "expected_revision": revision, "stock": stock, "pattern": input }),
+        )
+        .unwrap();
+        assert_eq!(response["revision"], json!(revision + 1));
+        assert_eq!(response["stock"], json!(stock));
+        assert_eq!(response["material"], json!(material.id));
+        assert_eq!(response["appearance"], json!(style_id));
+        assert_eq!(response["pattern"], json!(pattern));
+
+        let document = host.document();
+        let resolver = Resolver::new(&document).unwrap();
+        assert_eq!(resolver.stock_pattern(panel.id), pattern);
+        assert_eq!(resolver.stock_pattern(profile.id), pattern);
+        let (id, style) = material_style(&document, material.id).unwrap().unwrap();
+        assert_eq!(id, style_id);
+        assert_eq!(
+            style,
+            MaterialStyle {
+                stock_pattern: Some(pattern),
+                ..original_style.clone()
+            }
+        );
+        for entity in [&material, &panel, &profile, &legacy[0], &legacy[1]] {
+            assert_eq!(document.get(entity.id), Some(entity));
+        }
+    }
 }
 
 fn render_handoff(backend: GeometryBackend) {

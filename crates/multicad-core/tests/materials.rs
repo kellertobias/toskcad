@@ -93,6 +93,7 @@ impl Fixture {
             material: material.id,
             appearance: Some(LibraryRef::capture(s.document(), appearance.id).unwrap()),
             hatch: Some(LibraryRef::capture(s.document(), hatch.id).unwrap()),
+            stock_pattern: None,
         })
         .entity(EntityId::new(), "Plywood defaults")
         .unwrap();

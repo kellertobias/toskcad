@@ -45,6 +45,13 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: &Draft) {
         };
         swatch(&painter, bounds, color);
         show_color(ui, color);
+        if let Some(pattern) = draft
+            .style
+            .as_ref()
+            .and_then(|(_, style)| style.stock_pattern)
+        {
+            show_pattern(ui, pattern);
+        }
         if let EntityData::Material {
             density_kg_m3: Some(density),
             ..
@@ -88,24 +95,29 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: &Draft) {
             });
             // Committed materials resolve canonically (linked appearance
             // included), exactly as the model view does.
-            let color = Resolver::new(document)
-                .and_then(|r| r.resolve_material(stock.material))
+            let resolver = Resolver::new(document).ok();
+            let color = resolver
+                .as_ref()
+                .and_then(|resolver| resolver.resolve_material(stock.material).ok())
                 .map(|p| p.appearance.color_rgba)
-                .ok()
                 .or_else(|| material.and_then(material_color))
                 .map_or(Color32::GRAY, to_color);
             stock_sample(ui, &painter, bounds, &stock, color);
             if let Some(material) = material {
                 ui.weak(&material.name);
             }
-            if let Some((_, appearance)) = draft.stock_appearance
-                && appearance.pattern != StockPattern::MaterialColor
-            {
-                let pattern = crate::localization::text(appearance.pattern.label());
-                ui.weak(crate::localization::localized_format!(
-                    "3D appearance: {pattern}",
-                    "3D-Darstellung: {pattern}"
-                ));
+            let pattern = draft
+                .style
+                .as_ref()
+                .filter(|(_, style)| style.material == stock.material)
+                .and_then(|(_, style)| style.stock_pattern)
+                .or_else(|| {
+                    resolver
+                        .as_ref()
+                        .map(|resolver| resolver.stock_pattern_for(draft.entity.id, stock.material))
+                });
+            if let Some(pattern) = pattern {
+                show_pattern(ui, pattern);
             }
         }
         _ => {
@@ -113,6 +125,16 @@ pub(super) fn show(ui: &mut egui::Ui, document: &Document, draft: &Draft) {
                 "Enter valid values to see the sample.",
             ));
         }
+    }
+}
+
+fn show_pattern(ui: &mut egui::Ui, pattern: StockPattern) {
+    if pattern != StockPattern::MaterialColor {
+        let pattern = crate::localization::text(pattern.label());
+        ui.weak(crate::localization::localized_format!(
+            "3D appearance: {pattern}",
+            "3D-Darstellung: {pattern}"
+        ));
     }
 }
 

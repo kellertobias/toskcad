@@ -64,6 +64,7 @@ pub fn fixture() -> Result<Fixture, Error> {
                 material,
                 appearance: None,
                 hatch: Some(LibraryRef::capture(session.document(), hatch.id)?),
+                stock_pattern: None,
             })
             .entity(EntityId::new(), "Shared material defaults")?,
         );

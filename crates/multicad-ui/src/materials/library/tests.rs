@@ -828,8 +828,15 @@ fn shared_stock_pattern_persists_without_changing_stock_or_native_cut_list() {
     let initial_cut_list = before_model.cut_list(&before).unwrap();
 
     let mut editor = editor(s);
-    editor.select(s, original_stock.clone());
-    set_stock_pattern(editor.draft.as_mut().unwrap(), s, StockPattern::Esb);
+    let material = stock_material(&original_stock).unwrap();
+    editor.select(s, s.document().get(material).unwrap().clone());
+    let (_, style) = editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .style
+        .get_or_insert_with(|| (EntityId::new(), MaterialStyle::new(material)));
+    style.stock_pattern = Some(StockPattern::Esb);
     preview(&mut editor, s).unwrap();
     assert_eq!(s.document(), &before);
     editor.apply(s, &Default::default(), Channel::Ui).unwrap();
@@ -855,7 +862,10 @@ fn shared_stock_pattern_persists_without_changing_stock_or_native_cut_list() {
     assert_eq!(after_shape.volume_mm3, before_shape.volume_mm3);
 
     let file = ProjectFile::new(s.document().clone()).unwrap();
-    assert!(file.capabilities().contains(STOCK_APPEARANCE_CAPABILITY));
+    assert!(
+        file.capabilities()
+            .contains(MATERIAL_STOCK_PATTERN_CAPABILITY)
+    );
     let mut bytes = vec![];
     project_file::write(&file, &mut bytes, Default::default()).unwrap();
     let opened = project_file::read(
@@ -897,13 +907,13 @@ fn stock_routes_to_its_material_color_which_drives_preview_swatch_and_model_and_
         texts.iter().any(|(t, _)| t == "#D2AD78"),
         "Birch color shown on stock"
     );
-    assert!(labels.iter().any(|l| l == "Edit material color: Birch"));
+    assert!(labels.iter().any(|l| l == "Edit material: Birch"));
     // A dirty stock draft cannot jump away and lose its edits.
     editor.draft.as_mut().unwrap().entity.name = "Renamed panel".into();
-    click_label(&ctx, &mut editor, s, size, "Edit material color: Birch");
+    click_label(&ctx, &mut editor, s, size, "Edit material: Birch");
     assert_eq!(editor.draft.as_ref().unwrap().entity.name, "Renamed panel");
     editor.discard(s);
-    click_label(&ctx, &mut editor, s, size, "Edit material color: Birch");
+    click_label(&ctx, &mut editor, s, size, "Edit material: Birch");
     assert_eq!(editor.draft.as_ref().unwrap().entity.id, birch);
     let (labels, texts, _) = render(&ctx, &mut editor, s, size, vec![]);
     assert!(texts.iter().any(|(t, _)| t == "Appearance color"));
@@ -993,6 +1003,7 @@ fn linked_appearance_overrides_are_named_and_shown_in_stock_color() {
             material,
             appearance: Some(LibraryRef::capture(s.document(), appearance).unwrap()),
             hatch: None,
+            stock_pattern: None,
         },
     ));
     apply(&mut editor, &mut s).unwrap();

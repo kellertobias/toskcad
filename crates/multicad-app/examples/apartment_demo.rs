@@ -386,6 +386,7 @@ pub fn build(output: &Path) -> Result<Scenario, Error> {
         material: masonry.id,
         appearance: None,
         hatch: Some(LibraryRef::capture(session.document(), hatch.id)?),
+        stock_pattern: None,
     })
     .entity(EntityId::new(), "Masonry defaults")?;
     let prepared = prepare_library(&session, session.revision(), actor(), &[style])?;

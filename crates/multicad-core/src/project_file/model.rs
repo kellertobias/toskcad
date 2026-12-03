@@ -433,6 +433,9 @@ impl ProjectFile {
         if crate::materials::requires_stock_appearance(&self.document) {
             required.insert(crate::materials::STOCK_APPEARANCE_CAPABILITY.into());
         }
+        if crate::materials::requires_material_stock_pattern(&self.document) {
+            required.insert(crate::materials::MATERIAL_STOCK_PATTERN_CAPABILITY.into());
+        }
         if crate::materials::requires_item_line_8_profile(&self.document) {
             required.insert(crate::materials::ITEM_LINE_8_PROFILE_CAPABILITY.into());
         }
@@ -557,6 +560,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::constraint_sketch::source::V3_CAPABILITY.into(),
         crate::materials::CAPABILITY.into(),
         crate::materials::STOCK_APPEARANCE_CAPABILITY.into(),
+        crate::materials::MATERIAL_STOCK_PATTERN_CAPABILITY.into(),
         crate::materials::ITEM_LINE_8_PROFILE_CAPABILITY.into(),
         crate::materials::SKETCH_PROFILE_CAPABILITY.into(),
         crate::materials::CORNER_RADIUS_PROFILE_CAPABILITY.into(),

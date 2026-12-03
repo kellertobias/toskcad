@@ -293,6 +293,7 @@ fn section_uses_material_hatch_in_paper_units_and_missing_links_cannot_use_old_r
         material: material.id,
         appearance: None,
         hatch: Some(LibraryRef::capture(f.s.document(), hatch.id).unwrap()),
+        stock_pattern: None,
     })
     .entity(EntityId::new(), "Defaults")
     .unwrap();
@@ -593,6 +594,7 @@ impl RangeFixture {
             material: material.id,
             appearance: None,
             hatch: Some(LibraryRef::capture(s.document(), hatch.id).unwrap()),
+            stock_pattern: None,
         })
         .entity(EntityId::new(), "Defaults")
         .unwrap();

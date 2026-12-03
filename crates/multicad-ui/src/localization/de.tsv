@@ -1171,7 +1171,6 @@ Edit the complete hardware stack and every receiving cut together	Alle Befestigu
 Edit the operation and tool retention. Saved target and tool producer versions remain fixed; replacing tools is not available in this form.	Operation und Beibehaltung der Werkzeugkörper bearbeiten. Die gespeicherten Erzeugerversionen von Ziel- und Werkzeugkörper bleiben fest. Werkzeugkörper lassen sich hier nicht ersetzen.
 Edit the profile that drives this through-sheet cut.	Das Profil bearbeiten, das diesen durchgehenden Blechschnitt bestimmt.
 Edit this annotation	Diese Anmerkung bearbeiten
-Edit this color on the material in Project → Materials.	Diese Farbe am Material unter Projekt → Materialien bearbeiten.
 Edit this generated connection through the Cabinet inspector	Diese erzeugte Verbindung im Schrankinspektor bearbeiten.
 Edit this linked model view	Diese verknüpfte Modellansicht bearbeiten
 Edit this model view	Diese Modellansicht bearbeiten
@@ -1835,7 +1834,11 @@ Material appearance needs repair; native preview will report the broken assignme
 Material appearance refers to an unknown native face	Die Materialdarstellung verweist auf eine unbekannte native Fläche.
 Material color	Materialfarbe
 Stock appearance	Halbzeugoptik
-Surface and cut-edge appearance in the 3D view.	Oberflächen und Schnittkanten in der 3D-Ansicht.
+Use saved stock appearances	Gespeicherte Halbzeugoptik verwenden
+Surface and cut-edge appearance for stock using this material in the 3D view.	Darstellung von Oberflächen und Schnittkanten für Halbzeug aus diesem Material in der 3D-Ansicht.
+Edit color and appearance on the material in Project → Materials.	Farbe und Optik am Material unter Projekt → Materialien bearbeiten.
+Stock uses the color and appearance of its manufacturing material.	Halbzeug übernimmt Farbe und Optik seines Fertigungsmaterials.
+Open the shared material to edit its color and stock appearance.	Das gemeinsam genutzte Material öffnen, um Farbe und Halbzeugoptik zu bearbeiten.
 Solid wood	Massivholz
 OSB	OSB
 ESB	ESB
@@ -2282,7 +2285,6 @@ Open the owning sketch before editing its reference	Vor dem Bearbeiten der Refer
 Open the print plate first	Zuerst die Druckplatte öffnen.
 Open the profile connection before picking an attachment	Vor dem Auswählen eines Anschlusspunkts die Profilverbindung öffnen.
 Open the section's sketch elements and dimensions	Skizzenelemente und Maße des Querschnitts öffnen
-Open the shared material; its color applies to every stock and part using it	Das gemeinsam genutzte Material öffnen. Seine Farbe gilt für alle Halbzeuge und Bauteile, die es verwenden.
 Open the sketch viewport before picking a span	Vor der Auswahl eines Kurvenabschnitts das Skizzenfenster öffnen.
 Open the stock editor first	Zuerst den Rohmaterial-Editor öffnen.
 Open this sketch for editing; double-clicking it does the same	Diese Skizze bearbeiten. Alternativ die Skizze doppelt anklicken.
@@ -4349,7 +4351,6 @@ Enter a value from 0 to 1	Einen Wert zwischen 0 und 1 eingeben.
 Correct the highlighted numbers before applying	Vor dem Übernehmen die markierten Zahlen korrigieren.
 Unnamed definition	Unbenannte Definition
 Apply creates this material and the stock together.	Beim Übernehmen werden dieses Material und das Halbzeug gemeinsam angelegt.
-Stock shows the color of its manufacturing material.	Das Halbzeug zeigt die Farbe seines Fertigungsmaterials.
 Enter a line width no greater than the spacing	Eine Linienbreite eingeben, die höchstens so groß ist wie der Abstand.
 Enter a process name with 1–256 bytes	Einen Verfahrensnamen mit 1–256 Byte eingeben.
 Enter a designation with 1–256 bytes	Eine Bezeichnung mit 1–256 Byte eingeben.

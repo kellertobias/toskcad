@@ -151,8 +151,9 @@ impl ToolStock {
 #[derive(Clone, PartialEq)]
 struct Draft {
     entity: Entity,
+    /// Settings for the edited material or the new material supplied with stock.
     style: Option<(EntityId, MaterialStyle)>,
-    stock_appearance: Option<(EntityId, StockAppearance)>,
+    has_saved_stock_appearances: bool,
     /// A new manufacturing material created together with a stock draft when
     /// the document has none yet (CAD-160). Committed in the same transaction.
     companion: Option<Entity>,
@@ -232,17 +233,19 @@ impl LibraryEditor {
         self.preview.clear();
         self.confirm_on_ready = None;
         self.reveal_category = Category::for_entity(&entity);
-        let style = if matches!(entity.data, EntityData::Material { .. }) {
+        let is_material = matches!(entity.data, EntityData::Material { .. });
+        let style = if is_material {
             material_style(s.document(), entity.id).ok().flatten()
         } else {
             None
         };
-        let stock_appearance = stock_material(&entity)
-            .and_then(|_| stock_appearance(s.document(), entity.id).ok().flatten());
+        let has_saved_stock_appearances = is_material
+            && Resolver::new(s.document())
+                .is_ok_and(|resolver| resolver.has_saved_stock_appearances(entity.id));
         self.draft = Some(Draft {
             entity,
             style,
-            stock_appearance,
+            has_saved_stock_appearances,
             companion: None,
             malformed_numbers: BTreeMap::new(),
         });
@@ -292,7 +295,7 @@ impl LibraryEditor {
         self.draft = Some(Draft {
             entity,
             style: None,
-            stock_appearance: None,
+            has_saved_stock_appearances: false,
             companion,
             malformed_numbers: BTreeMap::new(),
         });
@@ -319,25 +322,20 @@ impl LibraryEditor {
             return Err(problem);
         }
         let mut entities = Vec::new();
-        if let Some(material) = d
+        let companion = d
             .companion
             .as_ref()
-            .filter(|m| stock_material(&d.entity) == Some(m.id))
-        {
+            .filter(|m| stock_material(&d.entity) == Some(m.id));
+        if let Some(material) = companion {
             entities.push(material.clone());
         }
         entities.push(d.entity.clone());
-        if let Some((id, style)) = &d.style {
+        if let Some((id, style)) = &d.style
+            && (style.material == d.entity.id || companion.is_some_and(|m| m.id == style.material))
+        {
             entities.push(
                 LibraryDefinition::MaterialStyle(style.clone())
                     .entity(*id, "Material defaults")
-                    .map_err(|e| e.to_string())?,
-            );
-        }
-        if let Some((id, appearance)) = d.stock_appearance {
-            entities.push(
-                LibraryDefinition::StockAppearance(appearance)
-                    .entity(id, "Stock appearance")
                     .map_err(|e| e.to_string())?,
             );
         }
@@ -1018,7 +1016,7 @@ fn row_detail(
 }
 
 /// Edits a draft in place. Returns a committed material to open when the user
-/// follows a stock's "Edit material color" route (CAD-379).
+/// follows a stock's "Edit material" route (CAD-379).
 fn edit_draft(
     ui: &mut egui::Ui,
     s: &Session,
@@ -1071,6 +1069,7 @@ fn edit_draft(
         let mut rgb = [r, g, b];
         ui.push_id("material-color", |ui| rgb_fields(ui, &mut rgb));
         *color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
+        edit_material_pattern(ui, &mut d.style, d.entity.id, d.has_saved_stock_appearances);
         let users = s
             .document()
             .entities()
@@ -1113,15 +1112,11 @@ fn edit_draft(
         if changed || acknowledge {
             let capture =
                 |id: Option<EntityId>| id.and_then(|id| LibraryRef::capture(s.document(), id).ok());
-            let id = d.style.as_ref().map_or_else(EntityId::new, |v| v.0);
-            d.style = Some((
-                id,
-                MaterialStyle {
-                    material: d.entity.id,
-                    appearance: capture(appearance),
-                    hatch: capture(hatch),
-                },
-            ));
+            let (_, style) = d
+                .style
+                .get_or_insert_with(|| (EntityId::new(), MaterialStyle::new(d.entity.id)));
+            style.appearance = capture(appearance);
+            style.hatch = capture(hatch);
         }
     } else if let EntityData::Extension {
         definition: wire, ..
@@ -1205,9 +1200,9 @@ fn edit_draft(
                     ui,
                     "Material",
                     Some(if model_stock.is_some() {
-                        "Edit this color on the material in Project → Materials."
+                        "Edit color and appearance on the material in Project → Materials."
                     } else {
-                        "Stock shows the color of its manufacturing material."
+                        "Stock uses the color and appearance of its manufacturing material."
                     }),
                 );
                 let pending = d.companion.as_mut().filter(|m| m.id == stock.material);
@@ -1236,6 +1231,7 @@ fn edit_draft(
                         let mut rgb = [r, g, b];
                         ui.push_id("companion-color", |ui| rgb_fields(ui, &mut rgb));
                         *color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
+                        edit_material_pattern(ui, &mut d.style, material.id, false);
                     }
                 }
                 if has_existing || d.companion.is_none() {
@@ -1255,7 +1251,7 @@ fn edit_draft(
                     .get(stock.material)
                     .filter(|m| matches!(m.data, EntityData::Material { .. }))
                 {
-                    open = material_color_route(
+                    open = material_editor_route(
                         ui,
                         s,
                         material,
@@ -1284,35 +1280,6 @@ fn edit_draft(
                         stock.specification = stock_default(kind);
                         stock.paneling = None;
                         d.malformed_numbers.clear();
-                        if kind == 3 {
-                            set_stock_pattern(d, s, StockPattern::MaterialColor);
-                        }
-                    }
-                }
-                if !matches!(stock.specification, StockKind::Print { .. }) {
-                    let current = d
-                        .stock_appearance
-                        .map_or_else(StockPattern::default, |(_, a)| a.pattern);
-                    let mut pattern = current;
-                    let label = ui.label(crate::localization::text("Stock appearance"));
-                    controls::inspector_combo(ui, "stock-appearance")
-                        .selected_text(crate::localization::text(current.label()))
-                        .show_ui(ui, |ui| {
-                            for choice in StockPattern::ALL {
-                                ui.selectable_value(
-                                    &mut pattern,
-                                    choice,
-                                    crate::localization::text(choice.label()),
-                                );
-                            }
-                        })
-                        .response
-                        .labelled_by(label.id)
-                        .on_hover_text(crate::localization::text(
-                            "Surface and cut-edge appearance in the 3D view.",
-                        ));
-                    if pattern != current {
-                        set_stock_pattern(d, s, pattern);
                     }
                 }
                 ui.push_id(stock_index(&stock.specification), |ui| {
@@ -1341,19 +1308,40 @@ fn edit_draft(
     open
 }
 
-fn set_stock_pattern(draft: &mut Draft, session: &Session, pattern: StockPattern) {
-    let id = draft
-        .stock_appearance
-        .map_or_else(EntityId::new, |(id, _)| id);
-    draft.stock_appearance = (pattern != StockPattern::MaterialColor
-        || session.document().get(id).is_some())
-    .then_some((
-        id,
-        StockAppearance {
-            stock: draft.entity.id,
-            pattern,
-        },
-    ));
+fn edit_material_pattern(
+    ui: &mut egui::Ui,
+    style: &mut Option<(EntityId, MaterialStyle)>,
+    material: EntityId,
+    has_saved: bool,
+) {
+    use crate::localization::text;
+    let current = style
+        .as_ref()
+        .and_then(|(_, style)| style.stock_pattern)
+        .or_else(|| (!has_saved).then_some(StockPattern::MaterialColor));
+    let saved = text("Use saved stock appearances");
+    let mut pattern = current;
+    let label = ui.label(text("Stock appearance"));
+    controls::inspector_combo(ui, "material-stock-pattern")
+        .selected_text(current.map_or(saved, |pattern| text(pattern.label())))
+        .show_ui(ui, |ui| {
+            if has_saved {
+                ui.selectable_value(&mut pattern, None, saved);
+            }
+            for choice in StockPattern::ALL {
+                ui.selectable_value(&mut pattern, Some(choice), text(choice.label()));
+            }
+        })
+        .response
+        .labelled_by(label.id)
+        .on_hover_text(text(
+            "Surface and cut-edge appearance for stock using this material in the 3D view.",
+        ));
+    if pattern != current {
+        let (_, style) =
+            style.get_or_insert_with(|| (EntityId::new(), MaterialStyle::new(material)));
+        style.stock_pattern = pattern;
+    }
 }
 
 /// "Used by …" text explaining that a material color is shared.
@@ -1375,7 +1363,7 @@ fn shared_effect(stocks: usize, parts: usize) -> String {
 
 /// Shows a stock's material color (resolved canonically) and, in Project, a
 /// direct route to edit that material. Stock never stores its own color.
-fn material_color_route(
+fn material_editor_route(
     ui: &mut egui::Ui,
     s: &Session,
     material: &Entity,
@@ -1404,13 +1392,13 @@ fn material_color_route(
             .add_enabled(
                 can_open,
                 egui::Button::new(crate::localization::localized_format!(
-                    "Edit material color: {}",
-                    "Materialfarbe bearbeiten: {}",
+                    "Edit material: {}",
+                    "Material bearbeiten: {}",
                     material.name
                 )),
             )
             .on_hover_text(crate::localization::text(
-                "Open the shared material; its color applies to every stock and part using it",
+                "Open the shared material to edit its color and stock appearance.",
             ))
             .on_disabled_hover_text(crate::localization::text(
                 "Apply or discard this stock edit first",

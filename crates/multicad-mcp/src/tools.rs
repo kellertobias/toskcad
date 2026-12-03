@@ -685,8 +685,8 @@ tools! {
     "assign_appearance" => AssignAppearanceArgs, "Assign appearance", false,
         "Give one Part an appearance, or clear it, keeping the Part's Material, stock and hatch.",
         assign_appearance;
-    "set_stock_appearance" => StockAppearanceArgs, "Set stock appearance", false,
-        "Set the display pattern of shared panel, profile, or sheet stock. The native viewport shows the pattern on Parts using that stock. Manufacturing dimensions, geometry, material, and cut lists stay the same.",
+    "set_stock_appearance" => StockAppearanceArgs, "Set the stock material's appearance", false,
+        "Set the 3D display pattern of the material assigned to the given panel, profile, or sheet stock. The pattern applies to all supported stock using that material. Returns the material ID and its appearance record ID.",
         set_stock_appearance;
     "blender_handoff" => HandoffArgs, "Blender handoff", true,
         "Write a render scene's Parts as NAME.glb (glTF 2.0 in meters, assembly groups, shared instance meshes, appearances, the scene camera and KHR_lights_punctual lights) and NAME.render.json (scope, units, revision, lights in Blender units, excluded aids, notes) into the export folder, built from the current native model. MultiCAD does not render; Blender does.",

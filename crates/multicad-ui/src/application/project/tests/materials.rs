@@ -1,6 +1,10 @@
 use super::*;
 use multicad_core::materials::{LibraryDefinition, StockKind, read};
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 fn native_app() -> (Application, egui::Context, egui::Vec2) {
     let (mut app, _) = app();
@@ -19,7 +23,8 @@ fn native_app() -> (Application, egui::Context, egui::Vec2) {
 
 #[test]
 fn stock_drafts_keep_grouped_fields_help_and_fixed_actions_at_both_sizes() {
-    const MATERIAL_HELP: &str = "Stock shows the color of its manufacturing material.";
+    const MATERIAL_HELP: &str =
+        "Stock uses the color and appearance of its manufacturing material.";
     const CREATES_MATERIAL: &str = "Apply creates this material and the stock together.";
     let node = |out: &egui::FullOutput, label: &str| {
         let update = out.platform_output.accesskit_update.as_ref().unwrap();
@@ -351,6 +356,281 @@ fn project_buttons_create_shared_definitions_with_one_apply_each() {
     app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
     assert!(app.current().session.document().get(profile).is_some());
 }
+
+#[test]
+fn stock_appearance_is_shared_in_material_configuration_and_legacy_patterns_reopen() {
+    use multicad_core::{
+        materials::{Resolver, StockAppearance, StockPattern, stock_appearance},
+        project_file::{self, FileLimits, ProjectFile},
+    };
+
+    const MATERIAL: &str = "Shared finish";
+    const APPEARANCE: &str = "Stock appearance";
+    const STOCK_EDITOR: &str = "Edit material: Shared finish";
+    let size = egui::vec2(1360., 1800.);
+    let open = |document| {
+        let mut app = Application::with_document(Box::new(Storage), document).unwrap();
+        app.pending_files.clear();
+        app.set_model_backends(Arc::new(|| {
+            Box::new(crate::modeling::native_fixture::NativeBackend::new())
+        }));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::configure(&ctx);
+        click(&ctx, &mut app, size, "Materials");
+        (app, ctx)
+    };
+    let text_y = |out: &egui::FullOutput, label: &str| {
+        out.shapes.iter().find_map(|painted| match &painted.shape {
+            egui::Shape::Text(text)
+                if text.galley.text() == label
+                    && painted
+                        .clip_rect
+                        .expand(1.)
+                        .contains_rect(text.visual_bounding_rect()) =>
+            {
+                Some(text.pos.y)
+            }
+            _ => None,
+        })
+    };
+    let access_bounds = |out: &egui::FullOutput, label: &str, left_only| {
+        out.platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                let bounds = node.bounds()?;
+                if node.label() != Some(label)
+                    || node.is_disabled()
+                    || (left_only && bounds.x1 >= f64::from(size.x * 0.3))
+                {
+                    return None;
+                }
+                Some(egui::Rect::from_min_max(
+                    egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                    egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                ))
+            })
+    };
+    let press = |ctx: &egui::Context, app: &mut Application, label: &str, left_only| {
+        let out = frame(ctx, app, size, vec![]);
+        let rect = access_bounds(&out, label, left_only);
+        out.drop_without_applying_deltas();
+        click_center(
+            ctx,
+            app,
+            size,
+            rect.unwrap_or_else(|| panic!("missing {label} control"))
+                .center(),
+        );
+    };
+    let appearance_field = |out: &egui::FullOutput, expected: &str| {
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        let caption = nodes.iter().find_map(|(id, node)| {
+            (node.value() == Some(APPEARANCE) && node.role() == egui::accesskit::Role::Label)
+                .then_some(*id)
+        })?;
+        nodes.iter().find_map(|(_, node)| {
+            let bounds = node.bounds()?;
+            (node.role() == egui::accesskit::Role::ComboBox
+                && node.value() == Some(expected)
+                && node.labelled_by().contains(&caption))
+            .then(|| {
+                egui::pos2(
+                    ((bounds.x0 + bounds.x1) * 0.5) as f32,
+                    ((bounds.y0 + bounds.y1) * 0.5) as f32,
+                )
+            })
+        })
+    };
+    let apply = |ctx: &egui::Context, app: &mut Application| {
+        let previous = app.current().session.revision();
+        click(ctx, app, size, "Apply");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.current().session.revision() == previous {
+            assert!(
+                Instant::now() < deadline,
+                "material Apply timed out: {}",
+                app.message
+            );
+            frame(ctx, app, size, vec![]).drop_without_applying_deltas();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(app.current().session.revision(), previous + 1);
+    };
+
+    let material = Entity::new(
+        MATERIAL,
+        EntityData::Material {
+            density_kg_m3: None,
+            color_rgba: [142, 110, 82, 255],
+            section_hatch: None,
+        },
+    );
+    let mut document = Document::new("Shared material stock appearance").unwrap();
+    document.insert(material.clone()).unwrap();
+    let (mut app, ctx) = open(document.clone());
+    click(&ctx, &mut app, size, "New material");
+    let out = frame(&ctx, &mut app, size, vec![]);
+    assert!(appearance_field(&out, "Material color").is_some());
+    out.drop_without_applying_deltas();
+    click(&ctx, &mut app, size, "Discard");
+    assert_eq!(app.current().session.document(), &document);
+
+    for (action, dimension) in [
+        ("New panel stock", "Thickness"),
+        ("New profile stock", "Stock length"),
+    ] {
+        click(&ctx, &mut app, size, action);
+        let out = frame(&ctx, &mut app, size, vec![]);
+        assert!(text_y(&out, "Stock dimensions").is_some());
+        assert!(text_y(&out, dimension).is_some(), "{action}: {dimension}");
+        assert!(
+            text_y(&out, APPEARANCE).is_none(),
+            "{action} must use its associated material's appearance"
+        );
+        assert!(
+            out.platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .all(|(_, node)| node.label() != Some(APPEARANCE)
+                    && node.value() != Some(APPEARANCE))
+        );
+        out.drop_without_applying_deltas();
+        apply(&ctx, &mut app);
+    }
+    let created = app.current().session.document().clone();
+    let stocks = ["Panel", "Profile"].map(|kind| {
+        created
+            .entities()
+            .find_map(|entity| {
+                let Some(LibraryDefinition::Stock(stock)) = read(entity).unwrap() else {
+                    return None;
+                };
+                let expected = match stock.specification {
+                    StockKind::Panel { .. } => "Panel",
+                    StockKind::Profile { .. } => "Profile",
+                    _ => return None,
+                };
+                (expected == kind).then(|| {
+                    assert_eq!(stock.material, material.id);
+                    (entity.id, entity.name.clone())
+                })
+            })
+            .expect("created stock on the shared material")
+    });
+    assert_eq!(
+        created
+            .entities()
+            .filter(|entity| matches!(entity.data, EntityData::Material { .. }))
+            .count(),
+        1
+    );
+
+    // Both old records are authored on stocks under the same material.
+    // The .tcd opening path must preserve the differing patterns before any edit.
+    let mut legacy = created;
+    for ((id, _), pattern) in stocks.iter().zip([StockPattern::Osb, StockPattern::Esb]) {
+        legacy
+            .insert(
+                LibraryDefinition::StockAppearance(StockAppearance {
+                    stock: *id,
+                    pattern,
+                })
+                .entity(EntityId::new(), "Legacy stock appearance")
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(legacy.clone()).unwrap(),
+        &mut bytes,
+        FileLimits::default(),
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        FileLimits::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    let (mut app, ctx) = open(reopened.document);
+    assert_eq!(app.current().session.document(), &legacy);
+    for category in ["Panel stock", "Profile stock"] {
+        press(&ctx, &mut app, category, true);
+    }
+    let verify_samples = |app: &mut Application, expected: [StockPattern; 2]| {
+        for ((id, label), pattern) in stocks.iter().zip(expected) {
+            press(&ctx, app, label, true);
+            let out = frame(&ctx, app, size, vec![]);
+            if pattern == StockPattern::MaterialColor {
+                assert!(!out.shapes.iter().any(|painted| matches!(
+                    &painted.shape, egui::Shape::Text(text) if text.galley.text().starts_with("3D appearance:")
+                )));
+            } else {
+                let expected_label = format!("3D appearance: {}", pattern.label());
+                assert!(
+                    text_y(&out, expected_label.as_str()).is_some(),
+                    "{label} must show {expected_label}"
+                );
+            }
+            assert_eq!(
+                Resolver::new(app.current().session.document())
+                    .unwrap()
+                    .stock_pattern(*id),
+                pattern
+            );
+            out.drop_without_applying_deltas();
+        }
+    };
+    verify_samples(&mut app, [StockPattern::Osb, StockPattern::Esb]);
+
+    press(&ctx, &mut app, STOCK_EDITOR, false);
+    let out = frame(&ctx, &mut app, size, vec![]);
+    let section = text_y(&out, "Appearance and hatch").unwrap();
+    let color = text_y(&out, "Appearance color").unwrap();
+    let selector = appearance_field(&out, "Use saved stock appearances").unwrap();
+    assert!(color > section && selector.y > section);
+    out.drop_without_applying_deltas();
+    click_center(&ctx, &mut app, size, selector);
+    press(&ctx, &mut app, "Plywood", false);
+    assert_eq!(app.current().session.document(), &legacy);
+    apply(&ctx, &mut app);
+    verify_samples(&mut app, [StockPattern::Plywood; 2]);
+
+    press(&ctx, &mut app, STOCK_EDITOR, false);
+    let out = frame(&ctx, &mut app, size, vec![]);
+    let selector = appearance_field(&out, "Plywood").unwrap();
+    out.drop_without_applying_deltas();
+    click_center(&ctx, &mut app, size, selector);
+    press(&ctx, &mut app, "Material color", false);
+    apply(&ctx, &mut app);
+    verify_samples(&mut app, [StockPattern::MaterialColor; 2]);
+    for ((id, _), pattern) in stocks.iter().zip([StockPattern::Osb, StockPattern::Esb]) {
+        let (_, authored) = stock_appearance(app.current().session.document(), *id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(authored.pattern, pattern);
+    }
+
+    press(&ctx, &mut app, STOCK_EDITOR, false);
+    let out = frame(&ctx, &mut app, size, vec![]);
+    let selector = appearance_field(&out, "Material color").unwrap();
+    out.drop_without_applying_deltas();
+    click_center(&ctx, &mut app, size, selector);
+    press(&ctx, &mut app, "Use saved stock appearances", false);
+    apply(&ctx, &mut app);
+    verify_samples(&mut app, [StockPattern::Osb, StockPattern::Esb]);
+}
+
 #[test]
 fn project_material_draft_discard_is_neutral_and_cannot_be_hidden_by_mode_or_parameter_commands() {
     let (mut app, ctx, size) = native_app();

@@ -9,7 +9,7 @@ use crate::{
 use multicad_core::{
     document::EntityId,
     materials::{
-        self, Appearance, Assignment, LibraryDefinition, StockAppearance, StockKind, StockPattern,
+        self, Appearance, Assignment, LibraryDefinition, MaterialStyle, StockKind, StockPattern,
     },
     model::{self, Projection, RenderCamera, RenderDisplay, RenderLight, RenderScene},
 };
@@ -242,6 +242,7 @@ pub(super) fn assign_appearance(
 #[serde(deny_unknown_fields)]
 pub struct StockAppearanceArgs {
     pub expected_revision: u64,
+    /// Panel, profile, or sheet stock whose material owns the shared pattern.
     pub stock: String,
     /// material_color, solid_wood, osb, esb, mdf, plywood, metal_mesh, or diamond_plate.
     #[schemars(with = "String")]
@@ -268,13 +269,12 @@ pub(super) fn set_stock_appearance(
         if matches!(spec.specification, StockKind::Print { .. }) {
             return Err(ToolError::invalid("Choose panel, profile, or sheet stock"));
         }
-        let appearance =
-            materials::stock_appearance(document, stock)?.map_or_else(EntityId::new, |(id, _)| id);
-        let entity = LibraryDefinition::StockAppearance(StockAppearance {
-            stock,
-            pattern: args.pattern,
-        })
-        .entity(appearance, "Stock appearance")?;
+        let material = spec.material;
+        let (appearance, mut style) = materials::material_style(document, material)?
+            .unwrap_or_else(|| (EntityId::new(), MaterialStyle::new(material)));
+        style.stock_pattern = Some(args.pattern);
+        let entity =
+            LibraryDefinition::MaterialStyle(style).entity(appearance, "Material defaults")?;
         let prepared = materials::prepare_library(
             session,
             args.expected_revision,
@@ -283,7 +283,7 @@ pub(super) fn set_stock_appearance(
         )?;
         let revision = commit(target, &call, prepared)?;
         Ok(
-            json!({ "revision": revision, "stock": stock, "appearance": appearance, "pattern": args.pattern }),
+            json!({ "revision": revision, "stock": stock, "material": material, "appearance": appearance, "pattern": args.pattern }),
         )
     })?
 }

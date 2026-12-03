@@ -439,6 +439,7 @@ pub struct Stock {
 }
 
 pub const STOCK_APPEARANCE_CAPABILITY: &str = "materials.stock_appearance.1";
+pub const MATERIAL_STOCK_PATTERN_CAPABILITY: &str = "materials.material_stock_pattern.1";
 const STOCK_APPEARANCE_TYPE: &str = "materials.stock_appearance";
 
 /// Viewport appearance of stock. This is separate from manufacturing
@@ -542,6 +543,19 @@ pub struct MaterialStyle {
     pub material: EntityId,
     pub appearance: Option<LibraryRef>,
     pub hatch: Option<LibraryRef>,
+    /// An explicit shared pattern. An absent value preserves old stock appearances.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock_pattern: Option<StockPattern>,
+}
+impl MaterialStyle {
+    pub fn new(material: EntityId) -> Self {
+        Self {
+            material,
+            appearance: None,
+            hatch: None,
+            stock_pattern: None,
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -927,6 +941,13 @@ pub fn required_capability(document: &Document) -> bool {
 
 pub fn requires_stock_appearance(document: &Document) -> bool {
     any_library_data(document, STOCK_APPEARANCE_TYPE, |_| true)
+}
+
+pub fn requires_material_stock_pattern(document: &Document) -> bool {
+    any_library_data(document, "materials.material_style", |data| {
+        data.pointer("/value/stock_pattern")
+            .is_some_and(|pattern| !pattern.is_null())
+    })
 }
 
 /// Whether any profile stock, including stock inside a library symbol, has

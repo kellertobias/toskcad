@@ -2891,7 +2891,10 @@ fn cached_viewport_geometry_respects_face_colors_and_document() {
 fn stock_frame_follows_native_rotation_scaled_copies_and_assembly_leaves() {
     use multicad_core::{
         document::Entity,
-        materials::{Grain, LibraryDefinition, Stock, StockAppearance, StockKind, prepare_library},
+        materials::{
+            Grain, LibraryDefinition, MaterialStyle, Stock, StockAppearance, StockKind,
+            prepare_library,
+        },
     };
     let actor = || Actor::local(Channel::Ui);
     let mut session = Session::new(Document::new("Stock-frame test").unwrap()).unwrap();
@@ -2915,6 +2918,7 @@ fn stock_frame_follows_native_rotation_scaled_copies_and_assembly_leaves() {
     })
     .entity(EntityId::new(), "Shared solid wood")
     .unwrap();
+    let material_id = material.id;
     let stock_id = stock.id;
     let look = LibraryDefinition::StockAppearance(StockAppearance {
         stock: stock_id,
@@ -3048,6 +3052,32 @@ fn stock_frame_follows_native_rotation_scaled_copies_and_assembly_leaves() {
         placed.transform.vector(assembly_frame.axes[0]),
         [-1., 0., 0.],
     );
+
+    let mut defaults = MaterialStyle::new(material_id);
+    defaults.stock_pattern = Some(StockPattern::Plywood);
+    let appearance = LibraryDefinition::MaterialStyle(defaults)
+        .entity(EntityId::new(), "Pine appearance")
+        .unwrap();
+    let prepared = prepare_library(&session, session.revision(), actor(), &[appearance]).unwrap();
+    session.commit(prepared).unwrap();
+    let updated_scene = view(&session);
+    assert!(updated_scene.geometries().contains_key(&placed.geometry));
+    for (geometry, before) in rendered.geometries() {
+        let Some((&face, before_surface)) = before
+            .triangle_faces()
+            .first()
+            .and_then(|face| before.stock_surface(*face).map(|surface| (face, surface)))
+        else {
+            continue;
+        };
+        let after = &updated_scene.geometries()[geometry];
+        assert_eq!(before.vertices(), after.vertices());
+        assert_eq!(before.indices(), after.indices());
+        assert_eq!(before.triangle_faces(), after.triangle_faces());
+        let after = after.stock_surface(face).unwrap();
+        assert_eq!(after.pattern, StockPattern::Plywood);
+        assert_eq!(after.frame, before_surface.frame);
+    }
 }
 
 #[test]

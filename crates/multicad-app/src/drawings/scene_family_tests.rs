@@ -209,6 +209,7 @@ fn assign_hatched_material(session: &mut Session, bodies: &[EntityId]) {
         material: material.id,
         appearance: None,
         hatch: Some(LibraryRef::capture(session.document(), hatch.id).unwrap()),
+        stock_pattern: None,
     })
     .entity(EntityId::new(), "Defaults")
     .unwrap();

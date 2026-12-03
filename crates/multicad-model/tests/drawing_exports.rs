@@ -179,6 +179,7 @@ impl Fixture {
             material: material.id,
             appearance: None,
             hatch: Some(LibraryRef::capture(s.document(), hatch.id).unwrap()),
+            stock_pattern: None,
         })
         .entity(EntityId::new(), "Defaults")
         .unwrap();
