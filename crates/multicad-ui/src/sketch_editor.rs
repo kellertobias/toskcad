@@ -6251,6 +6251,20 @@ impl SketchEditor {
                     snap: Default::default(),
                 },
             );
+            owned |= self.model.gear_placement_viewport(
+                ui,
+                session,
+                context.resources,
+                crate::modeling::PlacementViewport {
+                    scene: None,
+                    camera: self.camera,
+                    rect,
+                    basis: Default::default(),
+                    start_allowed: response.hovered()
+                        || response.dragged_by(egui::PointerButton::Primary),
+                    snap: Default::default(),
+                },
+            );
             if self.model.operation_gizmo_active() {
                 owned |= self.operation_viewport(ui, &response, session, context.resources, rect);
             }

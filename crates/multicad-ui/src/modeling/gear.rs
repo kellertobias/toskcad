@@ -340,9 +340,7 @@ impl GearPanel {
             family: p.family,
             system: p.module_system,
             hand: p.hand,
-            plane: Datum::ALL
-                .into_iter()
-                .find(|d| d.frame().u == p.frame.u && d.frame().v == p.frame.v),
+            plane: Self::named_plane(&p.frame),
             parameters,
             stamp: FormStamp::new(),
             editing,
@@ -395,6 +393,59 @@ impl GearPanel {
                 .map(|r| ModelRequest::Gear(Box::new(r)))
         }
     }
+
+    fn named_plane(frame: &PrimitiveFrame) -> Option<Datum> {
+        Datum::ALL.into_iter().find(|datum| {
+            let basis = datum.frame();
+            basis.u == frame.u && basis.v == frame.v
+        })
+    }
+
+    fn frame(&self, document: &Document) -> Result<PrimitiveFrame, String> {
+        let basis = self.plane.map(Datum::frame);
+        let stored = &self.request.parameters.frame;
+        Ok(PrimitiveFrame {
+            origin: [
+                self.origin[0].resolve(document)?,
+                self.origin[1].resolve(document)?,
+                self.origin[2].resolve(document)?,
+            ],
+            u: basis.map_or(stored.u, |frame| frame.u),
+            v: basis.map_or(stored.v, |frame| frame.v),
+        })
+    }
+
+    pub(super) fn placement_frame(
+        &self,
+        document: &Document,
+    ) -> Result<Option<PrimitiveFrame>, String> {
+        if self.editing || self.pair.is_some() {
+            return Ok(None);
+        }
+        self.frame(document).map(Some)
+    }
+
+    pub(super) fn apply_placement_frame(
+        &mut self,
+        before: &PrimitiveFrame,
+        after: &PrimitiveFrame,
+    ) -> bool {
+        if self.editing || self.pair.is_some() {
+            return false;
+        }
+        let mut changed = super::primitive::pose::apply_origin(&mut self.origin, before, after);
+        if before.u != after.u || before.v != after.v {
+            self.request.parameters.frame.u = after.u;
+            self.request.parameters.frame.v = after.v;
+            self.plane = Self::named_plane(after);
+            changed = true;
+        }
+        if changed {
+            self.stamp.changed();
+        }
+        changed
+    }
+
     pub fn request(&self, document: &Document, enabled: bool) -> Result<GearRequest, String> {
         let request = self.authored_request(document, enabled)?;
         request
@@ -469,16 +520,7 @@ impl GearPanel {
         } else {
             None
         };
-        let basis = self.plane.map(Datum::frame);
-        p.frame = PrimitiveFrame {
-            origin: [
-                self.origin[0].resolve(document)?,
-                self.origin[1].resolve(document)?,
-                self.origin[2].resolve(document)?,
-            ],
-            u: basis.map_or(p.frame.u, |f| f.u),
-            v: basis.map_or(p.frame.v, |f| f.v),
-        };
+        p.frame = self.frame(document)?;
         Ok(request)
     }
     fn select_pitch_input(&mut self, input: GearPitchInput) {
@@ -1297,8 +1339,24 @@ impl GearPanel {
         } else {
             "Axis plane"
         });
+        let orientation = self.plane.map_or_else(
+            || {
+                if self.editing {
+                    crate::localization::localized_format!(
+                        "Stored orientation",
+                        "Gespeicherte Ausrichtung"
+                    )
+                } else {
+                    crate::localization::localized_format!(
+                        "Custom orientation",
+                        "Benutzerdefinierte Ausrichtung"
+                    )
+                }
+            },
+            |datum| datum.label().into(),
+        );
         controls::inspector_combo(ui, "gear-plane")
-            .selected_text(self.plane.map_or("Stored orientation", Datum::label))
+            .selected_text(orientation)
             .show_ui(ui, |ui| {
                 for datum in Datum::ALL {
                     changed |= ui
@@ -1421,6 +1479,85 @@ impl GearPanel {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use multicad_core::{
+        commands::Session,
+        constraint_sketch::Dimension,
+        document::{Entity, EntityData},
+        model::{self, GearParameters},
+        parameters::BoundExpression,
+    };
+
+    #[test]
+    fn standalone_gear_placement_updates_only_the_frame_and_keeps_reopened_source() {
+        let mut document = Document::new("Gear placement").unwrap();
+        document
+            .insert(Entity::new(
+                "height",
+                EntityData::Parameter {
+                    expression: "12 mm".into(),
+                    unit: "mm".into(),
+                    exposed: false,
+                    inputs: vec![],
+                },
+            ))
+            .unwrap();
+        let session = Session::new(document.clone()).unwrap();
+        let frame = PrimitiveFrame {
+            origin: [
+                model::length(0.),
+                model::length(0.),
+                Dimension::Expression {
+                    expression: BoundExpression::bind(&document, "=$height", "mm", None).unwrap(),
+                },
+            ],
+            ..Default::default()
+        };
+        let mut expected = GearRequest::new(
+            "Gear",
+            GearParameters {
+                frame: frame.clone(),
+                ..Default::default()
+            },
+        );
+        let mut panel =
+            GearPanel::new(expected.clone(), session.parameters().clone(), false).unwrap();
+        assert_eq!(
+            panel.placement_frame(&document).unwrap(),
+            Some(frame.clone())
+        );
+        let mut placed = frame.clone();
+        placed.origin[0] = model::length(35.);
+        placed.u = [0.6, 0.8, 0.];
+        placed.v = [0., 0., 1.];
+        let initial_stamp = panel.stamp();
+        assert!(panel.apply_placement_frame(&frame, &placed));
+        assert_ne!(panel.stamp(), initial_stamp);
+        assert_eq!(panel.plane, None);
+        expected.parameters.frame = placed.clone();
+        assert_eq!(panel.request(&document, true).unwrap(), expected);
+
+        let mut reopened =
+            GearPanel::new(expected.clone(), session.parameters().clone(), true).unwrap();
+        assert_eq!(reopened.placement_frame(&document).unwrap(), None);
+        assert!(!reopened.apply_placement_frame(&placed, &frame));
+        assert_eq!(reopened.request(&document, true).unwrap(), expected);
+
+        panel.plane = Some(Datum::Yz);
+        let named = panel.placement_frame(&document).unwrap().unwrap();
+        assert_eq!(named.origin, placed.origin);
+        assert_eq!(
+            [named.u, named.v],
+            [Datum::Yz.frame().u, Datum::Yz.frame().v]
+        );
+        panel.enable_pair();
+        assert_eq!(panel.placement_frame(&document).unwrap(), None);
+        assert!(!panel.apply_placement_frame(&named, &frame));
     }
 }
 

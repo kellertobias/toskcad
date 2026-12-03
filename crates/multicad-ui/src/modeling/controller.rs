@@ -160,6 +160,7 @@ pub struct ModelToolController {
     context_attempt: Option<SceneStamp>,
     context_notice: Option<String>,
     placement_interaction: super::gizmo::Interaction,
+    gear_placement: gear_placement::GearPlacement,
     scale_interaction: super::scale_gizmo::Interaction,
     scale_host_basis: Option<super::GizmoBasis>,
     operation: operation_interaction::OperationState,
@@ -2157,6 +2158,7 @@ impl ModelToolController {
         }
         self.preparation.cancel();
         self.placement_interaction = Default::default();
+        self.gear_placement = Default::default();
         self.scale_interaction = Default::default();
         self.scale_host_basis = None;
         self.keyboard_confirm = None;
@@ -2688,6 +2690,7 @@ impl ModelToolController {
                         .and_then(|aid| super::fdm_aid::placement_block(&scene, aid));
                     candidate.scene = Some(scene);
                     candidate.evaluated_scene = Some(evaluated);
+                    self.gear_placement.clear_preview();
                     self.error = None;
                 }
                 Err(error) => {
@@ -2893,6 +2896,12 @@ impl ModelToolController {
             }
             return Some(scene.clone());
         }
+        if self.error.is_none()
+            && self.current(session, resources, false).is_ok()
+            && let Some(view) = self.gear_placement.display(self.stamp())
+        {
+            return Some(view.clone());
+        }
         self.handoff
             .as_ref()
             .filter(|handoff| {
@@ -2905,20 +2914,24 @@ impl ModelToolController {
     /// The viewport may show checked geometry before canonical publication.
     /// Both views use solid bounds for camera Fit.
     pub(crate) fn owns_display_scene(&self, scene: &Arc<Scene>) -> bool {
-        self.candidate.as_ref().is_some_and(|candidate| {
-            candidate
-                .scene
-                .as_ref()
-                .is_some_and(|preview| Arc::ptr_eq(preview, scene))
-                || candidate
-                    .profile_hardware_view
-                    .get()
-                    .and_then(Option::as_ref)
+        self.gear_placement
+            .display(self.stamp())
+            .is_some_and(|view| Arc::ptr_eq(view, scene))
+            || self.candidate.as_ref().is_some_and(|candidate| {
+                candidate
+                    .scene
+                    .as_ref()
                     .is_some_and(|preview| Arc::ptr_eq(preview, scene))
-        }) || self
-            .handoff
-            .as_ref()
-            .is_some_and(|handoff| Arc::ptr_eq(&handoff.scene, scene))
+                    || candidate
+                        .profile_hardware_view
+                        .get()
+                        .and_then(Option::as_ref)
+                        .is_some_and(|preview| Arc::ptr_eq(preview, scene))
+            })
+            || self
+                .handoff
+                .as_ref()
+                .is_some_and(|handoff| Arc::ptr_eq(&handoff.scene, scene))
     }
     pub fn canonical_ready(&mut self, session: &Session) {
         if self.handoff.as_ref().is_some_and(|handoff| {
@@ -2929,6 +2942,7 @@ impl ModelToolController {
     }
     fn transform_dragging(&self) -> bool {
         self.placement_interaction.active()
+            || self.gear_placement.active()
             || self.scale_interaction.active()
             || matches!(&self.form, Some(ModelForm::Primitive(panel)) if panel.dragging())
             || matches!(&self.form, Some(ModelForm::Cabinet(form)) if form.dragging())
@@ -3061,6 +3075,7 @@ impl ModelToolController {
                 | ModelForm::Placement(_)
                 | ModelForm::Scale(_)
                 | ModelForm::Sheet(_)
+                | ModelForm::Gear(_)
                 | ModelForm::Revolve(_),
             ) => 0.075,
             Some(ModelForm::MechanicalPart(_) | ModelForm::Thread(_))
@@ -3094,6 +3109,9 @@ impl ModelToolController {
         resources: &ProjectResources,
         flush: bool,
     ) {
+        if self.gear_placement.active() {
+            return;
+        }
         if self.placement_interaction.active()
             && matches!(&self.form, Some(ModelForm::Placement(panel)) if panel.imported_mesh_bounds().is_some())
         {
@@ -3561,6 +3579,7 @@ mod face_inputs;
 mod profile_targets;
 pub use profile_targets::ProfileTarget;
 mod fdm;
+mod gear_placement;
 mod groups;
 mod legacy;
 mod operation_interaction;

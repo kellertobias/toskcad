@@ -47,6 +47,104 @@ fn near_point(actual: [f64; 3], expected: [f64; 3], tolerance: f64) {
 }
 
 #[test]
+fn standalone_spur_gear_reopens_with_its_authored_oblique_pose() {
+    use multicad_core::project_file::{self, FileLimits, ProjectFile};
+
+    let (mut session, mut request) = fixture();
+    let origin = [14.25, -23.5, 37.75];
+    let shaft = [4. / 9., -4. / 9., -7. / 9.];
+    let width = 7.25;
+    request.parameters.frame = PrimitiveFrame {
+        origin: origin.map(length),
+        u: [1. / 9., 8. / 9., -4. / 9.],
+        v: [8. / 9., 1. / 9., 4. / 9.],
+    };
+    request.parameters.module = length(1.75);
+    request.parameters.face_width = length(width);
+    request.parameters.bore_diameter = length(8.);
+    let staged = model::prepare_gear(&session, 0, actor(), &request).unwrap();
+    session.commit(staged.prepared).unwrap();
+
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(session.document().clone()).unwrap(),
+        &mut bytes,
+        FileLimits::default(),
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        FileLimits::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let feature = request.feature;
+    let source = model::read_gear(&reopened, feature).unwrap();
+    assert_eq!(source.output.body, request.body);
+    assert_eq!(source.parameters.family, GearFamily::Spur);
+    assert_eq!(source.parameters, request.parameters);
+
+    let compiler = Compiler {
+        omit_display: true,
+        ..Default::default()
+    };
+    let compile = |document: &Document, revision| {
+        compiler
+            .compile_with_backend(document, revision, GeometryBackend::Rust, None)
+            .unwrap()
+    };
+    let original = compile(session.document(), session.revision());
+    let readback = compile(&reopened, 0);
+    assert_eq!(readback.snapshot().bodies[&request.body], feature);
+    assert!(readback.snapshot().occurrences.is_empty());
+    let solid = readback.solid(feature).unwrap();
+    assert!(solid.uses_rust_geometry());
+    assert_eq!(solid.solid_count().unwrap(), 1);
+    let original_solid = original.solid(feature).unwrap();
+    near(
+        solid.volume_mm3().unwrap(),
+        original_solid.volume_mm3().unwrap(),
+        1e-9,
+    );
+    let bounds = solid.bounds().unwrap();
+    let original_bounds = original_solid.bounds().unwrap();
+    near_point(bounds.min, original_bounds.min, 1e-9);
+    near_point(bounds.max, original_bounds.max, 1e-9);
+    let topology = &readback.snapshot().shapes[&feature].topology;
+    assert_eq!(
+        topology.elements,
+        original.snapshot().shapes[&feature].topology.elements,
+    );
+    let end = std::array::from_fn(|i| origin[i] + width * shaft[i]);
+    let faces = solid.faces().unwrap();
+    for (role, point, normal) in [
+        ("gear/end.start", origin, shaft.map(|value| -value)),
+        ("gear/end.end", end, shaft),
+    ] {
+        let cap = topology
+            .elements
+            .iter()
+            .find(|element| {
+                element.key.kind == TopologyKind::Face
+                    && element
+                        .origins
+                        .iter()
+                        .any(|origin| origin.source == feature && origin.role == role)
+            })
+            .unwrap();
+        let face = faces
+            .iter()
+            .find(|face| face.index == cap.key.ordinal)
+            .unwrap();
+        let (plane_origin, plane_normal) = face.plane.unwrap();
+        near_point(plane_origin, point, 1e-9);
+        near_point(plane_normal, normal, 1e-9);
+    }
+}
+
+#[test]
 fn rust_helical_gears_keep_the_full_twist_and_survive_saved_edits() {
     use multicad_core::{
         drawings::{VectorCurve, VectorRole},

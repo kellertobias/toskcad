@@ -5700,6 +5700,9 @@ mod drawing_flow_tests;
 #[path = "application/frame_tests.rs"]
 mod frame_tests;
 #[cfg(test)]
+#[path = "application/gear_placement_tests.rs"]
+mod gear_placement_tests;
+#[cfg(test)]
 #[path = "application/inspector_tests.rs"]
 mod inspector_tests;
 #[cfg(test)]

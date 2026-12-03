@@ -4820,6 +4820,7 @@ Drag Start to position the member. Drag Direction to turn it while keeping its l
 Drag an axis to move the selected endpoint	Eine Achse ziehen, um den gewählten Endpunkt zu verschieben
 Drag to move or rotate the whole member	Ziehen, um das gesamte Profil zu verschieben oder zu drehen
 drag to place the sheet; choose Apply or press Enter to confirm	das Blech ziehen und mit „Übernehmen“ oder der Eingabetaste bestätigen
+drag to place the gear; choose Apply or press Enter to confirm	das Zahnrad ziehen und mit „Übernehmen“ oder der Eingabetaste bestätigen
 Exact Move X	X-Position exakt eingeben
 Exact Move Y	Y-Position exakt eingeben
 Exact Move Z	Z-Position exakt eingeben
