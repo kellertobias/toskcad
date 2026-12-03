@@ -4197,6 +4197,7 @@ Window start from the view origin (model mm)	Fensteranfang ab Ansichtsursprung (
 With no explicit targets, Join finds the one body the extrusion touches face-to-face or overlaps, including the body the sketch face belongs to.	Ohne ausdrückliche Zielauswahl sucht „Vereinen“ genau einen Körper, den die Extrusion flächig berührt oder überschneidet. Dazu kann auch der Körper gehören, auf dessen Fläche die Skizze liegt.
 With the Z lock on, click the node the member rises from	Bei aktiver Z-Sperre den Knoten anklicken, von dem das Profil nach oben verläuft.
 With the Z lock on, click the node the member rises from first	Bei aktiver Z-Sperre zuerst den Knoten anklicken, von dem das Profil nach oben verläuft.
+Without a selected destination, Apply uses a level at the stair’s top or creates one.	Ohne gewähltes Ziel verwendet Übernehmen ein Geschoss auf Höhe des oberen Treppenendes oder legt es an.
 Wood	Holz
 Wood Box	Holzkasten
 Wood Box · choose stock, outside dimensions and individual faces; Preview and Apply	Holzkasten · Rohmaterial, Außenmaße und einzelne Flächen wählen, dann Vorschau berechnen und übernehmen

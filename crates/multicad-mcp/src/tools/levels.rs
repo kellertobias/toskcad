@@ -233,7 +233,6 @@ pub(super) fn set_stair(host: &dyn Host, call: &Request, args: StairArgs) -> Too
         risers: args.risers,
         going: q(&args.going)?,
     };
-    let check = model::resolve_stair(&document, &evaluated, &stair)?.check;
     let (name, actor) = (args.name, call.actor.clone());
     let stair_owned = stair.clone();
     let prepared = with(host, move |target| {
@@ -253,6 +252,9 @@ pub(super) fn set_stair(host: &dyn Host, call: &Request, args: StairArgs) -> Too
         })
     })??;
     let feature = prepared.outputs[0].feature;
+    let candidate = prepared.prepared.document();
+    let source = model::read_stair(candidate, feature)?;
+    let check = model::resolve_stair(candidate, &evaluated, &source)?.check;
     let (committed, model) = checked(host, call, prepared.prepared, revision)?;
     let shape = &model.snapshot().shapes[&feature];
     Ok(json!({

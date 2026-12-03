@@ -509,7 +509,7 @@ tools! {
     "create_slab" => SlabArgs, "Create slab or pedestal", false,
         "Create a slab (top at the level, down by the slab thickness) or a pedestal (standing on the level, thickness = height) from a closed outline. Evaluated natively before commit.",
         create_slab;
-    "set_stair" => StairArgs, "Create or edit stair", false,
+    "set_stair" => StairArgs, "Create or edit a stair. A new stair uses or creates a level at its top when no destination is selected.", false,
         "Create a straight, quarter-turn or half-turn stair from a level to the next (or by its floor-to-floor height), or edit one by ID. Returns geometric riser/going/2R+G notes that are not a code approval. Evaluated natively before commit.",
         set_stair;
     "create_envelope" => EnvelopeArgs, "Add service envelope", false,

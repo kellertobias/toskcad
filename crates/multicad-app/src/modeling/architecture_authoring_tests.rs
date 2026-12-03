@@ -271,7 +271,13 @@ fn native_stair_workflow_continues_after_creating_a_missing_base_and_uses_the_se
         );
         let source = model::read_stair(session.document(), stair.feature).unwrap();
         assert_eq!(source.level, base);
-        assert_eq!(source.to_level.is_some(), !legacy);
+        let destination = source
+            .to_level
+            .expect("the applied stair has a destination");
+        assert_eq!(before.get(destination).is_none(), legacy);
+        let upper =
+            model::resolve_level(session.document(), session.parameters(), destination).unwrap();
+        assert_eq!(upper.elevation_mm, expected_rise);
         assert_eq!(source.start, [length(2000.), length(f64::from(start_y))]);
         assert!((source.direction_deg - 90.).abs() < 1e-9);
         assert_eq!(source.form, StairForm::HalfTurn { turn });

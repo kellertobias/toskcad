@@ -627,6 +627,178 @@ fn enter_confirms_visible_half_turn_stair_heading_and_keeps_a_blocked_draft_edit
 }
 
 #[test]
+fn applying_stairs_creates_or_reuses_the_destination_level_and_reopens_the_link() {
+    use super::ui_harness::Harness;
+    use crate::camera::Camera;
+    use multicad_core::{
+        model,
+        project_file::{self, FileLimits, ProjectFile},
+    };
+    use multicad_model::Compiler;
+    use std::fs::File;
+
+    let add_level = |session: &mut Session, name, elevation, height| {
+        let (id, prepared) = model::prepare_level(
+            session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            name,
+            &model::LevelDefinition {
+                elevation: model::length(elevation),
+                height: model::length(height),
+                slab_thickness: model::length(200.),
+            },
+        )
+        .unwrap();
+        session.commit(prepared).unwrap();
+        id
+    };
+
+    for existing in [false, true] {
+        let mut session =
+            Session::new(Document::new("Stair destination fixture").unwrap()).unwrap();
+        let base = add_level(&mut session, "Base", 500., 3100.);
+        let matching = existing.then(|| {
+            add_level(&mut session, "Other upper", 2200., 2500.);
+            add_level(&mut session, "Existing destination", 3600., 2700.)
+        });
+        let before = session.document().clone();
+        let mut h = Harness::new(before.clone());
+        h.click_label("Architecture");
+        h.click_label("3D");
+        h.click_label("Base · 500 mm");
+        assert_eq!(
+            h.app.current().sketch.architecture_recall().level,
+            Some(base)
+        );
+        h.click_label("Stairs");
+        h.app.current_mut().sketch.camera = Camera {
+            roll: 0.,
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            target: [3000., 2200., 500.],
+            scale: 0.075,
+            perspective: false,
+        };
+        h.frame(vec![]);
+        // Leave the To level selector in its automatic state.
+        for point in [[1500., 1800., 500.], [2500., 1800., 500.]] {
+            let sketch = &h.app.current().sketch;
+            let rect = sketch.viewport_rect.unwrap();
+            let [x, y, _] = sketch.camera.project(point, rect);
+            let pointer = egui::pos2(x, y);
+            assert!(rect.contains(pointer));
+            h.click_at(pointer);
+        }
+        h.until(
+            "an applicable stair preview with the destination level",
+            |app| {
+                let project = app.current();
+                project
+                    .sketch
+                    .model_can_apply(&project.session, &project.resources)
+            },
+        );
+        assert_eq!(h.revision(), 0);
+        assert_eq!(h.app.current().session.document(), &before);
+        h.click_label("Apply");
+        h.until("one stair placement transaction", |app| {
+            app.current().session.revision() == 1
+        });
+        let committed = h.app.current().session.document().clone();
+        let step = committed
+            .entities()
+            .find(|entity| {
+                matches!(&entity.data, EntityData::Feature { definition, .. }
+                if definition.type_id == model::STAIR_TYPE)
+            })
+            .expect("the committed stair feature");
+        let stair = model::read_stair(&committed, step.id).unwrap();
+        let destination = stair
+            .to_level
+            .expect("the committed stair's destination level");
+        assert_eq!(stair.level, base);
+        assert!(
+            step.references()
+                .iter()
+                .any(|link| link.target == destination && link.role == "to_level")
+        );
+        assert_eq!(
+            model::levels(&committed).count(),
+            if existing { 3 } else { 2 }
+        );
+        if let Some(matching) = matching {
+            assert_eq!(destination, matching);
+            assert_eq!(committed.get(matching), before.get(matching));
+        } else {
+            assert!(before.get(destination).is_none());
+        }
+        let resolved = model::resolve_level(
+            &committed,
+            h.app.current().session.parameters(),
+            destination,
+        )
+        .unwrap();
+        assert_eq!(resolved.elevation_mm, 3600.);
+        let label = format!("{} · 3600 mm", committed.get(destination).unwrap().name);
+        h.click_label(&label);
+        assert_eq!(
+            h.app.current().sketch.architecture_recall().level,
+            Some(destination)
+        );
+        assert_eq!(h.app.current().sketch.camera.target[2], 3600.);
+        assert_eq!(h.revision(), 1);
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("stairs.tcd");
+        project_file::write(
+            &ProjectFile::new(committed.clone()).unwrap(),
+            &mut File::create(&path).unwrap(),
+            FileLimits::default(),
+        )
+        .unwrap();
+        let reopened = project_file::read(
+            &mut File::open(&path).unwrap(),
+            FileLimits::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project;
+        let mut loaded = Harness::new(reopened.document);
+        let document = loaded.app.current().session.document();
+        assert_eq!(document, &committed);
+        assert_eq!(model::read_stair(document, step.id).unwrap(), stair);
+        let result = Compiler::default()
+            .compile(document, loaded.revision())
+            .unwrap();
+        let native = result.snapshot();
+        let solid = &native.shapes[&step.id];
+        assert_eq!(native.bodies[&stair.output.body], step.id);
+        assert_eq!(solid.solid_count, 1);
+        assert!((solid.bounds.min[2] - 500.).abs() < 1e-6);
+        assert!((solid.bounds.max[2] - 3600.).abs() < 1e-6);
+        loaded.click_label("Architecture");
+        loaded.click_label("3D");
+        loaded.click_label(&label);
+        assert_eq!(
+            loaded.app.current().sketch.architecture_recall().level,
+            Some(destination)
+        );
+
+        if !existing {
+            h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+            let after_undo = h.app.current().session.document();
+            assert_eq!(after_undo, &before);
+            assert!(after_undo.get(step.id).is_none() && after_undo.get(destination).is_none());
+            assert!(after_undo.get(base).is_some());
+
+            h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+            assert_eq!(h.app.current().session.document(), &committed);
+        }
+    }
+}
+
+#[test]
 fn saved_architecture_views_restore_known_world_and_missing_levels_without_changing_source() {
     use crate::{architecture_view::Recall, recent_projects::RecentView};
     let (session, levels, _, _) = crate::architecture_view::tests::building();

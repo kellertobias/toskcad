@@ -1074,6 +1074,7 @@ fn create(
     actor: Actor,
     label: &str,
     r: ArchitectureRequest,
+    mut edits: Vec<Mutation>,
 ) -> Result<ModelPrepared, CommandError> {
     revision(session, expected_revision)?;
     for id in [r.feature, r.body] {
@@ -1102,11 +1103,12 @@ fn create(
         },
     );
     body.id = r.body;
+    edits.extend([Mutation::Insert(feature), Mutation::Insert(body)]);
     let prepared = session.prepare_scoped(Request {
         expected_revision,
         actor,
         label: label.into(),
-        edits: vec![Mutation::Insert(feature), Mutation::Insert(body)],
+        edits,
     })?;
     Ok(ModelPrepared {
         prepared,
@@ -1173,6 +1175,7 @@ pub fn prepare_slab(
             inputs: slab.inputs(),
             material,
         },
+        vec![],
     )
 }
 pub fn prepare_slab_edit(
@@ -1204,6 +1207,50 @@ pub fn prepare_slab_edit(
         slab.output.body,
     )
 }
+/// Plan the default destination without committing it separately from the stair.
+fn automatic_stair_destination(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    base: EntityId,
+) -> Result<(EntityId, Option<Entity>), DocumentError> {
+    const MATCH_MM: f64 = 1e-6;
+    let lower = resolve_level(document, parameters, base)?;
+    let elevation = lower.elevation_mm + lower.height_mm;
+    let existing = levels(document)
+        .filter_map(|entity| {
+            let level = resolve_level(document, parameters, entity.id).ok()?;
+            let distance = (level.elevation_mm - elevation).abs();
+            (distance <= MATCH_MM && level.elevation_mm - lower.elevation_mm > 1.)
+                .then_some((distance, entity.id))
+        })
+        .min_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then_with(|| a_id.cmp(b_id)));
+    if let Some((_, id)) = existing {
+        return Ok((id, None));
+    }
+
+    let mut upper = read_level(document, base)?;
+    upper.elevation = length(elevation);
+    upper.validate()?;
+    let taken: BTreeSet<_> = document
+        .entities()
+        .map(|entity| entity.name.as_str())
+        .collect();
+    let name = (1..)
+        .map(|number| format!("Level {number}"))
+        .find(|name| !taken.contains(name.as_str()))
+        .expect("an unused level name");
+    let level = Entity::new(
+        name,
+        EntityData::Extension {
+            definition: definition(LEVEL_KIND, &upper)?,
+            inputs: upper.inputs(),
+        },
+    );
+    Ok((level.id, Some(level)))
+}
+
+/// Create a stair and link its destination in the same transaction. An
+/// omitted destination uses or creates a level at the base floor-to-floor height.
 pub fn prepare_stair(
     session: &Session,
     expected_revision: u64,
@@ -1213,8 +1260,15 @@ pub fn prepare_stair(
     material: Option<EntityId>,
 ) -> Result<ModelPrepared, CommandError> {
     stair.validate()?;
-    resolve_stair(session.document(), session.parameters(), stair)?;
-    create(
+    let mut stair = stair.clone();
+    let mut edits = Vec::new();
+    if stair.to_level.is_none() {
+        let (destination, new_level) =
+            automatic_stair_destination(session.document(), session.parameters(), stair.level)?;
+        stair.to_level = Some(destination);
+        edits.extend(new_level.map(Mutation::Insert));
+    }
+    let prepared = create(
         session,
         expected_revision,
         actor,
@@ -1223,11 +1277,14 @@ pub fn prepare_stair(
             feature: EntityId::new(),
             body: stair.output.body,
             name: name.into(),
-            definition: definition(STAIR_TYPE, stair)?,
+            definition: definition(STAIR_TYPE, &stair)?,
             inputs: stair.inputs(),
             material,
         },
-    )
+        edits,
+    )?;
+    resolve_stair(prepared.prepared.document(), session.parameters(), &stair)?;
+    Ok(prepared)
 }
 pub fn prepare_stair_edit(
     session: &Session,

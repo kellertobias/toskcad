@@ -265,7 +265,12 @@ impl ArchitecturePanel {
                 .to_level
                 .filter(|id| upper_levels.iter().any(|(upper, _)| upper == id));
         }
-        ui.label(crate::localization::text("To level"));
+        let destination_label = ui.label(crate::localization::text("To level"));
+        if self.feature.is_none() {
+            destination_label.on_hover_text(crate::localization::text(
+                "Without a selected destination, Apply uses a level at the stair’s top or creates one.",
+            ));
+        }
         changed |= Self::level_combo(
             ui,
             "stair-to-level",

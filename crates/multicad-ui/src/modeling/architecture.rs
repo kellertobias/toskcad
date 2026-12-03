@@ -1280,12 +1280,12 @@ mod tests {
             "the envelope box follows the rebuilt slab"
         );
 
-        // A floor plan guide on the level generates one linked view; a
-        // rerun from the reopened guide updates it instead of adding one.
+        // A floor plan guide generates a view for each linked level, including
+        // the stair destination. Rerunning updates the existing views.
         let guide =
             ArchitecturePanel::new(session.document(), "Plans".into(), ArchitectureKind::Guide)
                 .unwrap();
-        assert_eq!(guide.guide.levels.len(), 1);
+        assert_eq!(guide.guide.levels.len(), 2);
         let prepared = apply(&mut session, &guide);
         session.commit(prepared.prepared).unwrap();
         let guide_id = drawings::guides(session.document()).next().unwrap().id;
@@ -1301,7 +1301,7 @@ mod tests {
                 })
                 .sum::<usize>()
         };
-        assert_eq!(count(&session), 1);
+        assert_eq!(count(&session), 2);
         let mut rerun =
             ArchitecturePanel::new(session.document(), String::new(), ArchitectureKind::Guide)
                 .unwrap();
@@ -1310,7 +1310,7 @@ mod tests {
         rerun.guide.cut_height = mm(1100.).unwrap();
         let prepared = apply(&mut session, &rerun);
         session.commit(prepared.prepared).unwrap();
-        assert_eq!(count(&session), 1, "the rerun updates the linked view");
+        assert_eq!(count(&session), 2, "the rerun updates the linked views");
         rerun.guide.levels.clear();
         assert!(
             rerun
