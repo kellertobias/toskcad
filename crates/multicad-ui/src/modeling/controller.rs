@@ -21,7 +21,7 @@ use super::{
 };
 use crate::{
     egui,
-    viewport::{Scene, SceneBackend, SceneStamp, VisibilityFilter},
+    viewport::{Scene, SceneBackend, SceneStamp, SectionPlane, VisibilityFilter},
 };
 #[cfg(test)]
 use multicad_core::commands::Request;
@@ -38,6 +38,14 @@ use multicad_core::{
 use proof::SceneProof;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+#[derive(Clone, Copy)]
+pub(crate) struct MemberPlacementReferences {
+    pub geometry_snap: bool,
+    pub section: Option<SectionPlane>,
+    pub sketch_snap: Option<super::SnapPoint>,
+    pub excluded_part: Option<EntityId>,
+}
 
 struct Scope {
     /// Read-only source context remains bound to its originating session.
@@ -1188,15 +1196,27 @@ impl ModelToolController {
             _ => None,
         }
     }
+    pub(crate) fn member_placement_active(&self) -> bool {
+        match &self.form {
+            Some(ModelForm::Weldment(panel)) => panel.placement_active(),
+            Some(ModelForm::Frame(panel)) => panel.placement_active(),
+            _ => false,
+        }
+    }
     pub(crate) fn member_placement_viewport(
         &mut self,
         ui: &mut egui::Ui,
         session: &Session,
         input: super::PlacementViewport<'_>,
+        references: MemberPlacementReferences,
     ) -> bool {
         let (changed, owned) = match &mut self.form {
-            Some(ModelForm::Weldment(panel)) => panel.placement_viewport(ui, session, &input),
-            Some(ModelForm::Frame(panel)) => panel.placement_viewport(ui, session, &input),
+            Some(ModelForm::Weldment(panel)) => {
+                panel.placement_viewport(ui, session, &input, references)
+            }
+            Some(ModelForm::Frame(panel)) => {
+                panel.placement_viewport(ui, session, &input, references)
+            }
             _ => (false, false),
         };
         if changed {

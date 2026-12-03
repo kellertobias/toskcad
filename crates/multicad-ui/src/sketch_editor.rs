@@ -5242,14 +5242,14 @@ impl SketchEditor {
         Source::read_for_evaluation(doc, id, revision, self.evaluated.as_ref())
     }
 
-    fn machining_sketch_snap(
+    fn visible_solved_sketch_snap(
         &self,
         session: &Session,
         rect: Rect,
         pointer: Option<Pos2>,
     ) -> Option<crate::modeling::SnapPoint> {
         use crate::modeling::{SnapPoint, nearest_snap_point};
-        if !self.geometry_snap || !self.model.machining_coordinates_active() {
+        if !self.geometry_snap {
             return None;
         }
         let pointer = pointer?;
@@ -5526,7 +5526,11 @@ impl SketchEditor {
             self.message = "Wall location picked · check the fit in the Inspector".into();
         }
         let cabinet_guide = self.model.cabinet_guide(session);
-        let machining_sketch_snap = self.machining_sketch_snap(session, rect, response.hover_pos());
+        let machining_sketch_snap = if self.model.machining_coordinates_active() {
+            self.visible_solved_sketch_snap(session, rect, response.hover_pos())
+        } else {
+            None
+        };
         if !self.measurement.active()
             && self.model.machining_overlay_visible()
             && self.model.machining_viewport(
@@ -6058,19 +6062,39 @@ impl SketchEditor {
                     })
                     .map(|scene| scene.as_ref()),
             );
-            owned |= self.model.member_placement_viewport(
-                ui,
-                session,
-                crate::modeling::PlacementViewport {
-                    scene: None,
-                    camera: self.camera,
-                    rect,
-                    basis: Default::default(),
-                    start_allowed: response.hovered()
-                        || response.dragged_by(egui::PointerButton::Primary),
-                    snap: crate::modeling::TransformSnap::grid(self.spacing),
-                },
-            );
+            if self.model.member_placement_active() {
+                // This is the committed scene with tree visibility applied,
+                // before staged member geometry can replace the display.
+                let canonical_scene = self.display_scene.as_deref().filter(|_| {
+                    context
+                        .feed
+                        .is_current(session.document().id(), session.revision())
+                });
+                let references = crate::modeling::MemberPlacementReferences {
+                    geometry_snap: self.geometry_snap,
+                    section: self.modeling_section(),
+                    excluded_part: None,
+                    sketch_snap: self.visible_solved_sketch_snap(
+                        session,
+                        rect,
+                        response.interact_pointer_pos().or(response.hover_pos()),
+                    ),
+                };
+                owned |= self.model.member_placement_viewport(
+                    ui,
+                    session,
+                    crate::modeling::PlacementViewport {
+                        scene: canonical_scene,
+                        camera: self.camera,
+                        rect,
+                        basis: Default::default(),
+                        start_allowed: response.hovered()
+                            || response.dragged_by(egui::PointerButton::Primary),
+                        snap: crate::modeling::TransformSnap::grid(self.spacing),
+                    },
+                    references,
+                );
+            }
             owned |= self.model.primitive_viewport(
                 ui,
                 session,

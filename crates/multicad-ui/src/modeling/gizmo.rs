@@ -433,6 +433,29 @@ impl Interaction {
         parameters: &EvaluatedParameters,
         help: &str,
     ) -> Result<Gesture, String> {
+        self.show_handles(ui, input, source, parameters, help, false)
+    }
+
+    pub(super) fn show_translation_axes(
+        &mut self,
+        ui: &mut egui::Ui,
+        input: &PlacementViewport<'_>,
+        source: &NumericTransform,
+        parameters: &EvaluatedParameters,
+        help: &str,
+    ) -> Result<Gesture, String> {
+        self.show_handles(ui, input, source, parameters, help, true)
+    }
+
+    fn show_handles(
+        &mut self,
+        ui: &mut egui::Ui,
+        input: &PlacementViewport<'_>,
+        source: &NumericTransform,
+        parameters: &EvaluatedParameters,
+        help: &str,
+        axes_only: bool,
+    ) -> Result<Gesture, String> {
         input.basis.validate()?;
         if let Some(drag) = &self.drag
             && (drag.camera != input.camera || drag.rect != input.rect || drag.basis != input.basis)
@@ -508,7 +531,10 @@ impl Interaction {
         // against the frozen start frame, so translation cannot accumulate.
         let draw_origin = values.origin();
         let draw_basis = self.drag.as_ref().map_or(input.basis, |d| d.basis);
-        let geometry = shapes(input.camera, input.rect, draw_origin, draw_basis);
+        let mut geometry = shapes(input.camera, input.rect, draw_origin, draw_basis);
+        if axes_only {
+            geometry.retain(|shape| matches!(shape.handle, Handle::Axis(_)));
+        }
         let hit_pointer = if self.drag.is_none() && pressed {
             press.or(pointer)
         } else {

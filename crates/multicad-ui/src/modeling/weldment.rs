@@ -393,13 +393,16 @@ impl WeldmentPanel {
     pub(super) fn placement_dragging(&self) -> bool {
         self.path_kind == PathKind::Points && self.placement.dragging()
     }
+    pub(super) fn placement_active(&self) -> bool {
+        self.path_kind == PathKind::Points && self.stock.is_some()
+    }
     pub(super) fn placement_fit(
         &mut self,
         session: &Session,
         camera: crate::camera::Camera,
         rect: egui::Rect,
     ) -> Option<[[f64; 3]; 2]> {
-        if self.path_kind != PathKind::Points || self.stock.is_none() {
+        if !self.placement_active() {
             return None;
         }
         let pose = self
@@ -412,6 +415,7 @@ impl WeldmentPanel {
         ui: &mut egui::Ui,
         session: &Session,
         input: &PlacementViewport<'_>,
+        references: super::MemberPlacementReferences,
     ) -> (bool, bool) {
         let Some(stock) = self.stock.filter(|_| self.path_kind == PathKind::Points) else {
             return (false, false);
@@ -434,7 +438,14 @@ impl WeldmentPanel {
                 resolved.outline_world(start + resolved.length_mm()),
             );
         }
-        match self.placement.viewport(ui, input, parameters, pose) {
+        let references = super::MemberPlacementReferences {
+            excluded_part: self.existing.map(|_| self.body),
+            ..references
+        };
+        match self
+            .placement
+            .viewport(ui, input, parameters, pose, references)
+        {
             Ok(edit) => {
                 if let Some(after) = edit.pose {
                     self.apply_placement(pose, after);
@@ -593,6 +604,9 @@ impl WeldmentPanel {
             self.apply_placement(pose, after);
             changed = true;
         }
+        if self.path_kind == PathKind::Points && self.placement.use_point_fields() {
+            changed |= self.show_points(ui);
+        }
         self.paint_diagram(ui, document);
         ui.separator();
         let sketch_path = self.existing.is_some() && self.path.is_some();
@@ -657,11 +671,7 @@ impl WeldmentPanel {
                     )
                     .changed();
             }
-            PathKind::Points => {
-                if self.placement.use_point_fields() {
-                    changed |= self.show_points(ui);
-                }
-            }
+            PathKind::Points => {}
         }
         ui.separator();
         changed |= self.show_section_placement(ui);

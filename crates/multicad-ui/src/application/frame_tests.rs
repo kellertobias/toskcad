@@ -112,7 +112,7 @@ fn project_with_flat_stock() -> (Session, EntityId) {
 }
 
 #[test]
-fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
+fn wood_and_metal_members_share_direct_endpoint_and_rigid_placement() {
     use crate::{camera::Camera, wood_navigation::Preset};
     use multicad_core::sketch::dot;
     let add = |a: [f64; 3], b: [f64; 3]| std::array::from_fn(|i| a[i] + b[i]);
@@ -120,35 +120,15 @@ fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
     let mul = |a: [f64; 3], b: f64| a.map(|v| v * b);
     let (source, flat_id) = project_with_flat_stock();
 
-    for (command, frame) in [
-        (Command::WoodPreset(Preset::Batten), false),
-        (Command::Modeling(ModelingTool::Frame), true),
+    for (command, metal_stock) in [
+        (Command::WoodPreset(Preset::Batten), None),
+        (
+            Command::Modeling(ModelingTool::Frame),
+            Some("Flat bar 30×50 mm"),
+        ),
     ] {
         let mut h = Harness::new(source.document().clone());
-        h.app.invoke(command, &[], Channel::Ui).unwrap();
-        h.until("the member form", |app| app.current().sketch.model_active());
-        if frame {
-            let stock = h
-                .app
-                .current()
-                .session
-                .document()
-                .entities()
-                .find_map(|entity| {
-                    let LibraryDefinition::Stock(stock) =
-                        multicad_core::materials::read(entity).ok().flatten()?
-                    else {
-                        return None;
-                    };
-                    multicad_core::materials::profile_description(&stock.specification)
-                })
-                .unwrap();
-            if stock != "Flat bar 30×50 mm" {
-                h.click_label(&stock);
-                h.click_label("Flat bar 30×50 mm");
-            }
-            h.click_label("Place member in 3D");
-        }
+        open_direct_member(&mut h, command, metal_stock);
         let camera = Camera {
             yaw: -0.6,
             pitch: 0.6,
@@ -166,27 +146,11 @@ fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
             let [x, y, _] = camera.project(point.map(|n| n as f32), rect);
             egui::pos2(x, y)
         };
-        let drag = |h: &mut Harness, from: egui::Pos2, to: egui::Pos2| {
-            let button = |pos, pressed| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
-            h.frame(vec![egui::Event::PointerMoved(from)]);
-            h.frame(vec![button(from, true)]);
-            for step in 1..=5 {
-                h.frame(vec![egui::Event::PointerMoved(
-                    from + (to - from) * (step as f32 / 5.),
-                )]);
-            }
-            h.frame(vec![button(to, false)]);
-        };
         let [right, up, _] = camera.basis().map(|axis| axis.map(f64::from));
         let start = add(mul(right, 80.), mul(up, 40.));
         let end = add([1000., 0., 0.], add(mul(right, -120.), mul(up, 100.)));
-        drag(&mut h, pixel([0.; 3]), pixel(start));
-        drag(&mut h, pixel([1000., 0., 0.]), pixel(end));
+        drag_member_handle(&mut h, pixel([0.; 3]), pixel(start));
+        drag_member_handle(&mut h, pixel([1000., 0., 0.]), pixel(end));
         h.click_label("Start point, direction and length");
         assert!(h.texts().iter().any(|label| label == "Direction"));
         h.click_label("Point to point");
@@ -202,12 +166,7 @@ fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
         let span = sub(end, start);
         let span = mul(span, 650. / dot(span, span).sqrt());
         let midpoint = add(start, mul(span, 0.5));
-        h.click_label("Move / rotate member");
-        let texts = h.texts();
-        assert!(
-            texts.iter().any(|label| label.starts_with("Drag an axis")),
-            "{texts:?}"
-        );
+        select_whole_member_from_empty_viewport(&mut h);
         let camera = h.app.current().sketch.camera;
         let rect = h.app.current().sketch.viewport_rect.unwrap();
         let pixel = |point: [f64; 3]| {
@@ -215,14 +174,14 @@ fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
             egui::pos2(x, y)
         };
         let axis = 82. / f64::from(camera.scale);
-        drag(
+        drag_member_handle(
             &mut h,
             pixel(add(midpoint, [axis * 0.9, 0., 0.])),
             pixel(add(midpoint, [axis * 0.9 + 100., 0., 0.])),
         );
         let midpoint = add(midpoint, [100., 0., 0.]);
         let ring = axis * 0.74 * std::f64::consts::FRAC_1_SQRT_2;
-        drag(
+        drag_member_handle(
             &mut h,
             pixel(add(midpoint, [ring, ring, 0.])),
             pixel(add(midpoint, [-ring, ring, 0.])),
@@ -254,6 +213,227 @@ fn wood_and_metal_members_share_3d_endpoint_modes_and_rigid_placement() {
         assert!((record.measured_section_mm[0] - 30.).abs() < 1e-6);
         assert!((record.measured_section_mm[1] - 50.).abs() < 1e-6);
         assert!((record.volume_mm3 - 30. * 50. * 650.).abs() < 1e-3);
+    }
+}
+
+fn open_direct_member(h: &mut Harness, command: Command, metal_stock: Option<&str>) {
+    h.app.invoke(command, &[], Channel::Ui).unwrap();
+    h.until("the member form", |app| app.current().sketch.model_active());
+    if let Some(desired) = metal_stock {
+        let texts = h.texts();
+        if !texts.iter().any(|label| label == desired) {
+            let current = texts
+                .iter()
+                .find(|label| label.starts_with("Square tube") || label.starts_with("Flat bar"))
+                .expect("the selected square tube or flat bar stock");
+            h.click_label(current);
+            h.click_label(desired);
+        }
+        h.click_label("Place member in 3D");
+    }
+}
+
+fn drag_member_handle(h: &mut Harness, from: egui::Pos2, to: egui::Pos2) {
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.frame(vec![egui::Event::PointerMoved(from)]);
+    h.frame(vec![button(from, true)]);
+    for step in 1..=5 {
+        h.frame(vec![egui::Event::PointerMoved(
+            from + (to - from) * (step as f32 / 5.),
+        )]);
+    }
+    h.frame(vec![button(to, false)]);
+}
+
+fn select_whole_member_from_empty_viewport(h: &mut Harness) {
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    h.click_at(egui::pos2(viewport.center().x, viewport.bottom() - 90.));
+    let texts = h.texts();
+    assert!(
+        texts.iter().any(|label| label.starts_with("Drag an axis")),
+        "empty viewport space should select the whole member: {texts:?}"
+    );
+}
+
+const START_FIELDS: [&str; 3] = ["Start X", "Start Y", "Start Z"];
+const END_FIELDS: [&str; 3] = ["End X", "End Y", "End Z"];
+
+fn assert_member_endpoint_fields(h: &mut Harness, start: bool, expected: [f64; 3]) {
+    let out = h.render(vec![]);
+    let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+    let field_value = |caption: &str| {
+        nodes
+            .iter()
+            .find(|(_, field)| {
+                field.role() == egui::accesskit::Role::TextInput
+                    && field.labelled_by().iter().any(|label_id| {
+                        nodes.iter().any(|(id, node)| {
+                            id == label_id && node.label().or(node.value()) == Some(caption)
+                        })
+                    })
+            })
+            .and_then(|(_, field)| field.value())
+    };
+    let (selected, other) = if start {
+        (START_FIELDS, END_FIELDS)
+    } else {
+        (END_FIELDS, START_FIELDS)
+    };
+    for (caption, value) in selected.into_iter().zip(expected) {
+        let shown = field_value(caption).unwrap_or_else(|| panic!("missing {caption}"));
+        near(shown.parse().unwrap(), value);
+    }
+    for caption in other {
+        assert!(field_value(caption).is_none(), "unexpected {caption}");
+    }
+    out.drop_without_applying_deltas();
+}
+
+#[test]
+fn wood_and_metal_members_snap_both_endpoints_and_edit_each_independently() {
+    use crate::{camera::Camera, wood_navigation::Preset};
+
+    let (mut reference, flat_stock) = project_with_flat_stock();
+    let anchors = [[180.25, 145.5, 35.75], [830.75, -95.25, 70.5]];
+    let block_size = [115., 105., 35.];
+    for (name, origin) in [
+        ("Start reference", [180.25, 145.5, 0.75]),
+        ("End reference", [715.75, -200.25, 35.5]),
+    ] {
+        let block = model::PrimitiveRequest::new(
+            name,
+            model::PrimitiveParameters::Box {
+                size: block_size.map(model::length),
+                frame: model::PrimitiveFrame {
+                    origin: origin.map(model::length),
+                    ..Default::default()
+                },
+            },
+        );
+        let prepared = model::prepare_primitive(
+            &reference,
+            reference.revision(),
+            Actor::local(Channel::Ui),
+            &block,
+        )
+        .unwrap()
+        .prepared;
+        reference.commit(prepared).unwrap();
+    }
+    let tube_stock = reference
+        .document()
+        .entities()
+        .find(|entity| entity.name == "SHS 40×40×2")
+        .unwrap()
+        .id;
+
+    for (command, metal_stock, stock, section) in [
+        (
+            Command::WoodPreset(Preset::Batten),
+            None,
+            flat_stock,
+            [30., 50.],
+        ),
+        (
+            Command::Modeling(ModelingTool::Frame),
+            Some("Square tube 40×40×2 mm"),
+            tube_stock,
+            [40., 40.],
+        ),
+    ] {
+        let mut h = Harness::new(reference.document().clone());
+        settle_view(&mut h);
+        open_direct_member(&mut h, command, metal_stock);
+        h.app.current_mut().sketch.camera = Camera {
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            roll: 0.,
+            target: [500., 0., 0.],
+            scale: 0.48,
+            perspective: false,
+        };
+        h.frame(vec![]);
+        let texts = h.texts();
+        for former_switch in ["Adjust endpoints", "Move / rotate member"] {
+            assert!(!texts.iter().any(|label| label == former_switch));
+        }
+
+        // Release outside each block and away from the precise screen point.
+        // A free drag or face pick cannot land on the boxes' exact top Z.
+        for (initial, anchor, offset) in [
+            ([0.; 3], anchors[0], egui::vec2(-4., 3.)),
+            ([1000., 0., 0.], anchors[1], egui::vec2(4., -3.)),
+        ] {
+            let from = screen_of(&h, initial);
+            let to = screen_of(&h, anchor) + offset;
+            drag_member_handle(&mut h, from, to);
+        }
+        h.click_at(screen_of(&h, anchors[0]));
+        assert_member_endpoint_fields(&mut h, true, anchors[0]);
+        let mut start = anchors[0];
+        let camera_scale = h.app.current().sketch.camera.scale;
+        let y_axis = screen_of(&h, start) + egui::vec2(0., -82. * 0.9);
+        drag_member_handle(
+            &mut h,
+            y_axis,
+            y_axis + egui::vec2(6., -100. * camera_scale),
+        );
+        start[1] += 100.;
+        assert_member_endpoint_fields(&mut h, true, start);
+        h.click_at(screen_of(&h, anchors[1]));
+        assert_member_endpoint_fields(&mut h, false, anchors[1]);
+
+        h.click_at(screen_of(&h, start));
+        start[0] = 199.125;
+        h.type_into_field("Start X", "199.125");
+        assert_member_endpoint_fields(&mut h, true, start);
+
+        h.click_at(screen_of(&h, anchors[1]));
+        assert_member_endpoint_fields(&mut h, false, anchors[1]);
+        let mut end = anchors[1];
+        end[2] = 102.25;
+        h.type_into_field("End Z", "102.25");
+        assert_member_endpoint_fields(&mut h, false, end);
+        h.click_at(screen_of(&h, start));
+        assert_member_endpoint_fields(&mut h, true, start);
+
+        select_whole_member_from_empty_viewport(&mut h);
+        let texts = h.texts();
+        assert!(
+            START_FIELDS
+                .into_iter()
+                .chain(END_FIELDS)
+                .all(|label| !texts.iter().any(|text| text == label)),
+            "{texts:?}"
+        );
+        assert_eq!(h.app.current().session.document(), reference.document());
+        let revision = h.revision();
+        apply(&mut h);
+        assert_eq!(h.revision(), revision + 1);
+        let records = cut_list(h.app.current().session.document());
+        let [record] = records.as_slice() else {
+            panic!("one native member expected")
+        };
+        for (axis, (start, end)) in start.into_iter().zip(end).enumerate() {
+            let actual_start = record.path_start[axis];
+            let actual_end = actual_start + record.frame.axis[axis] * record.length_mm;
+            near(actual_start, start);
+            near(actual_end, end);
+        }
+        let length = end
+            .into_iter()
+            .zip(start)
+            .map(|(b, a)| (b - a).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        assert_eq!(record.stock, stock);
+        assert_eq!(record.section_mm, section);
+        near(record.length_mm, length);
     }
 }
 

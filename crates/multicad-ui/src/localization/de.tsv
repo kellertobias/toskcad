@@ -4776,3 +4776,18 @@ Pocket size along its length axis	Taschenmaß entlang der Längsachse
 Pocket size across its length axis	Taschenmaß quer zur Längsachse
 A sets the angle from the face length axis in degrees	A gibt den Winkel zur Längsachse der Fläche in Grad an
 R sets the corner radius. Use zero for sharp corners.	R gibt den Eckenradius an. Null ergibt scharfe Ecken.
+Start point, direction and length	Startpunkt, Richtung und Länge
+Start coordinates	Startkoordinaten
+End coordinates	Endkoordinaten
+Start X	Start X
+Start Y	Start Y
+Start Z	Start Z
+End X	Ende X
+End Y	Ende Y
+End Z	Ende Z
+World path start	Start des Pfads in Weltkoordinaten
+World path end	Ende des Pfads in Weltkoordinaten
+Select or drag either endpoint. Click empty space to move or rotate the whole member.	Einen Endpunkt wählen oder ziehen. In den freien Bereich klicken, um das gesamte Profil zu verschieben oder zu drehen.
+Drag Start to position the member. Drag Direction to turn it while keeping its length.	Start ziehen, um das Profil zu platzieren. Richtung ziehen, um es bei gleicher Länge zu drehen.
+Drag an axis to move the selected endpoint	Eine Achse ziehen, um den gewählten Endpunkt zu verschieben
+Drag to move or rotate the whole member	Ziehen, um das gesamte Profil zu verschieben oder zu drehen

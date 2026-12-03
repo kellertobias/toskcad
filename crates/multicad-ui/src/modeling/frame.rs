@@ -395,23 +395,8 @@ impl FramePanel {
             .definition
             .evaluate(parameters)
             .map_err(|error| error.to_string())?;
-        let mut next = self.definition.clone();
-        for (i, node) in [member.start, member.end].into_iter().enumerate() {
-            if distance3(before.points[i], after.points[i]) > 1e-8 {
-                let [u, v, w] = self
-                    .definition
-                    .plane_coordinates(&evaluated, after.points[i]);
-                next.set_node(
-                    node,
-                    NodePosition::Absolute {
-                        u: length(u),
-                        v: length(v),
-                        w: (w != 0.).then(|| length(w)),
-                    },
-                )
-                .map_err(|error| error.to_string())?;
-            }
-        }
+        let nodes = [member.start, member.end];
+        let mut draft = self.definition.clone();
         let delta = after.roll_deg - before.roll_deg;
         if delta != 0. {
             let previous = member
@@ -420,20 +405,76 @@ impl FramePanel {
                 .map(|value| value.value_in(Unit::Degree, Some(parameters)))
                 .transpose()?
                 .unwrap_or(0.);
-            next.members
+            draft
+                .members
                 .iter_mut()
                 .find(|member| member.id == id)
                 .expect("member retained")
                 .roll = Some(angle(previous + delta));
         }
-        next.evaluate(parameters)
-            .map_err(|error| error.to_string())?;
+        let same_point = |a: [f64; 3], b: [f64; 3]| {
+            let scale = a.into_iter().chain(b).map(f64::abs).fold(1., f64::max);
+            distance3(a, b) <= 1e-8 + 16. * f64::EPSILON * scale
+        };
+        let moved = std::array::from_fn(|i| !same_point(before.points[i], after.points[i]));
+        let linked = nodes.map(|id| {
+            draft.node(id).is_some_and(|node| {
+                matches!(
+                    node.position,
+                    NodePosition::Polar { .. } | NodePosition::Along { .. }
+                )
+            })
+        });
+        let place = |absolute: [bool; 2]| -> Result<FrameDefinition, String> {
+            let mut next = draft.clone();
+            for (i, node) in nodes.into_iter().enumerate() {
+                if absolute[i] {
+                    let [u, v, w] = draft.plane_coordinates(&evaluated, after.points[i]);
+                    next.set_node(
+                        node,
+                        NodePosition::Absolute {
+                            u: length(u),
+                            v: length(v),
+                            w: (w != 0.).then(|| length(w)),
+                        },
+                    )
+                    .map_err(|error| error.to_string())?;
+                }
+            }
+            let solved = next
+                .evaluate(parameters)
+                .map_err(|error| error.to_string())?;
+            if (0..2).any(|i| !same_point(solved.nodes[&nodes[i]], after.points[i])) {
+                return Err("The frame endpoints could not reach the requested positions".into());
+            }
+            Ok(next)
+        };
+        let next = match moved {
+            // A rigid translation may still satisfy one endpoint's Polar or
+            // Along definition. Keep the link when just one edit is enough.
+            [true, true] => [([true, false], linked[1]), ([false, true], linked[0])]
+                .into_iter()
+                .filter(|&(_, preserve_link)| preserve_link)
+                .find_map(|(positions, _)| place(positions).ok())
+                .map_or_else(|| place(moved), Ok),
+            _ => place(moved).or_else(|error| {
+                let fixed_link = (0..2).any(|i| !moved[i] && linked[i]);
+                if moved.contains(&true) && fixed_link {
+                    place([true, true])
+                } else {
+                    Err(error)
+                }
+            }),
+        }?;
         self.definition = next;
         self.changed();
         Ok(())
     }
+    pub(super) fn placement_active(&self) -> bool {
+        self.direct_member.is_some()
+    }
     pub(super) fn placement_dragging(&self) -> bool {
-        self.direct_member.is_some() && self.placement.dragging()
+        self.placement_active() && self.placement.dragging()
     }
     pub(super) fn placement_fit(
         &mut self,
@@ -451,13 +492,24 @@ impl FramePanel {
         ui: &mut egui::Ui,
         session: &Session,
         input: &PlacementViewport<'_>,
+        references: super::MemberPlacementReferences,
     ) -> (bool, bool) {
         let Ok(pose) = self.placement_pose(session.document(), session.parameters()) else {
             return (false, false);
         };
+        let document = session.document();
+        let excluded_part = self
+            .direct_member
+            .and_then(|member| model::frame_member_feature(document, self.frame, member))
+            .and_then(|feature| model::read_member(document, feature).ok())
+            .map(|member| member.output.body);
+        let references = super::MemberPlacementReferences {
+            excluded_part,
+            ..references
+        };
         match self
             .placement
-            .viewport(ui, input, session.parameters(), pose)
+            .viewport(ui, input, session.parameters(), pose, references)
         {
             Ok(edit) => {
                 if let Some(after) = edit.pose {
@@ -2722,6 +2774,109 @@ mod tests {
         s.commit(prepare_library(&s, 0, Actor::local(Channel::Ui), &[steel, stock]).unwrap())
             .unwrap();
         s
+    }
+
+    #[test]
+    fn direct_member_moves_keep_the_fixed_endpoint_and_preserve_links_that_still_fit() {
+        let session = session();
+        let document = session.document().clone();
+        let parameters = session.parameters();
+        let absolute = |u, v| NodePosition::Absolute {
+            u: length(u),
+            v: length(v),
+            w: None,
+        };
+        let mut panel = FramePanel::new(&document, "Frame".into()).unwrap();
+        let start = panel.definition.add_node(absolute(0., 0.));
+        let polar = NodePosition::Polar {
+            from: start,
+            length: length(100.),
+            angle: angle(0.),
+            rise: Some(length(20.)),
+        };
+        let end = panel.definition.add_node(polar.clone());
+        let member = panel.definition.add_member(start, end);
+        panel.begin_direct_member(Some(member)).unwrap();
+
+        let before = panel.placement_pose(&document, parameters).unwrap();
+        let shift = [30., -10., 15.];
+        let translated = Pose {
+            points: before
+                .points
+                .map(|point| std::array::from_fn(|axis| point[axis] + shift[axis])),
+            roll_deg: 30.,
+            ..before
+        };
+        panel
+            .apply_placement(before, translated, parameters)
+            .unwrap();
+        assert_eq!(panel.definition.node(end).unwrap().position, polar);
+        let placed = panel.placement_pose(&document, parameters).unwrap();
+        assert_eq!(placed.points, translated.points);
+        assert!((placed.roll_deg - translated.roll_deg).abs() < 1e-8);
+
+        let endpoint_edit = Pose {
+            points: [[60., -20., 25.], placed.points[1]],
+            ..placed
+        };
+        panel
+            .apply_placement(placed, endpoint_edit, parameters)
+            .unwrap();
+        assert!(matches!(
+            panel.definition.node(end).unwrap().position,
+            NodePosition::Absolute { .. }
+        ));
+        let placed = panel.placement_pose(&document, parameters).unwrap();
+        assert_eq!(placed.points, endpoint_edit.points);
+        assert_eq!(placed.roll_deg, endpoint_edit.roll_deg);
+
+        let mut panel = FramePanel::new(&document, "Station frame".into()).unwrap();
+        let start = panel.definition.add_node(absolute(0., 0.));
+        let offset = NodePosition::Polar {
+            from: start,
+            length: length(20.),
+            angle: angle(90.),
+            rise: None,
+        };
+        let support_start = panel.definition.add_node(offset.clone());
+        let support_end = panel.definition.add_node(absolute(200., 20.));
+        let support = panel.definition.add_member(support_start, support_end);
+        let end = panel
+            .definition
+            .add_station(support, length(80.), false)
+            .unwrap();
+        let member = panel.definition.add_member(start, end);
+        panel.begin_direct_member(Some(member)).unwrap();
+        let before = panel.placement_pose(&document, parameters).unwrap();
+        // Moving Start also shortens the station's supporting member below
+        // 80 mm, so the linked station cannot even be evaluated in this draft.
+        let endpoint_edit = Pose {
+            points: [[190., 30., 0.], before.points[1]],
+            ..before
+        };
+        panel
+            .apply_placement(before, endpoint_edit, parameters)
+            .unwrap();
+        let placed = panel.placement_pose(&document, parameters).unwrap();
+        for i in 0..2 {
+            assert!(distance3(placed.points[i], endpoint_edit.points[i]) < 1e-8);
+        }
+        assert_eq!(
+            panel.definition.node(support_start).unwrap().position,
+            offset
+        );
+        let draft = panel.definition.clone();
+        let collision = Pose {
+            points: [[200., 20., 0.], placed.points[1]],
+            ..placed
+        };
+        assert!(
+            panel
+                .apply_placement(placed, collision, parameters)
+                .is_err()
+        );
+        assert_eq!(panel.definition, draft);
+        assert_eq!(session.document(), &document);
     }
 
     #[test]

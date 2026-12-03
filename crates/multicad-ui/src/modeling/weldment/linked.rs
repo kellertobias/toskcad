@@ -7,6 +7,7 @@ use crate::{
     modeling::{
         diagram::{self, DiagramLink, Key},
         dimension::DimensionField,
+        member_placement::MemberSelection,
     },
 };
 use multicad_core::{
@@ -105,44 +106,49 @@ impl WeldmentPanel {
                 .find(|(k, _)| *k == key)
                 .map_or_else(String::new, |(_, v)| v.clone())
         };
-        link.diagram(ui, ("weldment", self.body), &schematic, 260., &value);
+        let painted = link.diagram(ui, ("weldment", self.body), &schematic, 260., &value);
+        if self.placement.use_point_fields() {
+            match painted.clicked {
+                Some(key) if key == visual::START[0] => {
+                    self.placement.select(MemberSelection::Start)
+                }
+                Some(key) if key == visual::END[0] => self.placement.select(MemberSelection::End),
+                _ => {}
+            }
+        }
         ui.small(crate::localization::text(
             "Stock section at the path anchor · click a callout to edit it",
         ));
         self.link = link;
     }
     pub(super) fn show_points(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::localization::text;
         let mut changed = false;
         let mut link = std::mem::take(&mut self.link);
-        let keys: Vec<Key> = visual::START.into_iter().chain(visual::END).collect();
-        let title = format!(
-            "Path points · {} → {}",
-            Self::point_text(&self.start),
-            Self::point_text(&self.end)
-        );
-        let reveal = link.reveals(&keys);
-        diagram::section(ui, "weld-points-section", &title, reveal, |ui| {
-            for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
-                changed |= link.field(
-                    ui,
-                    visual::START[i],
-                    &mut self.start[i],
-                    visual::START[i],
-                    &format!("Start {axis}"),
-                    "World path start",
-                );
+        let selected = self.placement.selection();
+        for (endpoint, keys, fields, help) in [
+            (
+                MemberSelection::Start,
+                visual::START,
+                &mut self.start,
+                "World path start",
+            ),
+            (
+                MemberSelection::End,
+                visual::END,
+                &mut self.end,
+                "World path end",
+            ),
+        ] {
+            if (selected == endpoint || link.reveals(&keys))
+                && let Some((_, title, labels)) = endpoint.coordinate_labels()
+            {
+                ui.strong(text(title));
+                for ((key, field), label) in keys.into_iter().zip(fields).zip(labels) {
+                    changed |= link.field(ui, key, field, key, text(label), text(help));
+                }
             }
-            for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
-                changed |= link.field(
-                    ui,
-                    visual::END[i],
-                    &mut self.end[i],
-                    visual::END[i],
-                    &format!("End {axis}"),
-                    "World path end",
-                );
-            }
-        });
+        }
         self.link = link;
         changed
     }
