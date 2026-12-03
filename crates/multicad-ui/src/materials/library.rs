@@ -7,6 +7,7 @@ use multicad_core::{
     materials::*,
 };
 use std::collections::BTreeMap;
+mod color;
 mod paneling;
 mod preview;
 mod sample;
@@ -1067,7 +1068,7 @@ fn edit_draft(
         ui.label(crate::localization::text("Appearance color"));
         let [r, g, b, alpha] = *color_rgba;
         let mut rgb = [r, g, b];
-        ui.push_id("material-color", |ui| rgb_fields(ui, &mut rgb));
+        ui.push_id("material-color", |ui| color::edit(ui, &mut rgb));
         *color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
         edit_material_pattern(ui, &mut d.style, d.entity.id, d.has_saved_stock_appearances);
         let users = s
@@ -1129,7 +1130,7 @@ fn edit_draft(
                 ui.label(crate::localization::text("Color"));
                 let [r, g, b, alpha] = a.color_rgba;
                 let mut rgb = [r, g, b];
-                rgb_fields(ui, &mut rgb);
+                color::edit(ui, &mut rgb);
                 a.color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
                 NumericField::new(crate::localization::text("Alpha"), "")
                     .id(ui.make_persistent_id("appearance-alpha"))
@@ -1156,7 +1157,7 @@ fn edit_draft(
                 sample::hatch_picker(ui, h);
                 ui.label(crate::localization::text("Hatch color"));
                 let mut rgb = h.color_rgb.unwrap_or([0; 3]);
-                if rgb_fields(ui, &mut rgb) {
+                if color::edit(ui, &mut rgb) {
                     h.color_rgb = Some(rgb);
                 }
                 if h.color_rgb.is_some()
@@ -1211,6 +1212,16 @@ fn edit_draft(
                     .entities()
                     .any(|e| matches!(e.data, EntityData::Material { .. }));
                 if let Some(material) = pending {
+                    controls::form_instruction(
+                        ui,
+                        "Apply creates this material and the stock together.",
+                    );
+                    if let EntityData::Material { color_rgba, .. } = &mut material.data {
+                        let [r, g, b, alpha] = *color_rgba;
+                        let mut rgb = [r, g, b];
+                        ui.push_id("companion-color", |ui| color::edit(ui, &mut rgb));
+                        *color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
+                    }
                     definition_text(
                         ui,
                         "Manufacturing material (new)",
@@ -1221,18 +1232,7 @@ fn edit_draft(
                         "Created together with this stock in one undoable edit",
                     ));
                     definition_name_error(ui, &material.name);
-                    controls::form_instruction(
-                        ui,
-                        "Apply creates this material and the stock together.",
-                    );
-                    if let EntityData::Material { color_rgba, .. } = &mut material.data {
-                        ui.label(crate::localization::text("Material color"));
-                        let [r, g, b, alpha] = *color_rgba;
-                        let mut rgb = [r, g, b];
-                        ui.push_id("companion-color", |ui| rgb_fields(ui, &mut rgb));
-                        *color_rgba = [rgb[0], rgb[1], rgb[2], alpha];
-                        edit_material_pattern(ui, &mut d.style, material.id, false);
-                    }
+                    edit_material_pattern(ui, &mut d.style, material.id, false);
                 }
                 if has_existing || d.companion.is_none() {
                     let mut material = Some(stock.material);
@@ -1491,60 +1491,6 @@ pub(super) fn choice(
         ));
     old != *value
 }
-fn rgb_fields(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
-    let before = *rgb;
-    let id = ui.id().with("rgb-mode");
-    let mut hex = ui
-        .ctx()
-        .data(|data| data.get_temp::<bool>(id))
-        .unwrap_or(false);
-    ui.horizontal_wrapped(|ui| {
-        ui.color_edit_button_srgb(rgb);
-        ui.selectable_value(&mut hex, false, crate::localization::text("RGB"));
-        ui.selectable_value(&mut hex, true, crate::localization::text("Hex"));
-    });
-    ui.ctx().data_mut(|data| data.insert_temp(id, hex));
-    if hex {
-        let field = id.with("hex-value");
-        let [r, g, b] = *rgb;
-        let mut value = ui
-            .ctx()
-            .data(|data| data.get_temp::<String>(field))
-            .unwrap_or_else(|| format!("#{r:02X}{g:02X}{b:02X}"));
-        let response = NumericField::new(crate::localization::text("Hex color"), "")
-            .id(field)
-            .hint("#RRGGBB")
-            .show(ui, &mut value)
-            .input;
-        let focused = response.has_focus();
-        let digits = value.trim();
-        let digits = digits.strip_prefix('#').unwrap_or(digits);
-        if let Some(packed) = (digits.len() == 6)
-            .then(|| u32::from_str_radix(digits, 16).ok())
-            .flatten()
-        {
-            let [_, r, g, b] = packed.to_be_bytes();
-            *rgb = [r, g, b];
-        } else if focused {
-            ui.small(crate::localization::text("Enter six hexadecimal digits."));
-        }
-        ui.ctx().data_mut(|data| {
-            if focused {
-                data.insert_temp(field, value);
-            } else {
-                data.remove::<String>(field);
-            }
-        });
-    } else {
-        ui.horizontal_wrapped(|ui| {
-            for (label, channel) in ["R", "G", "B"].into_iter().zip(rgb.iter_mut()) {
-                ui.add(egui::DragValue::new(channel).prefix(format!("{label} ")));
-            }
-        });
-    }
-    *rgb != before
-}
-
 fn number(
     ui: &mut egui::Ui,
     label: &'static str,

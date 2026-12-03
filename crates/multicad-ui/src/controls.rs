@@ -80,10 +80,12 @@ pub(crate) fn inspector_tool_label(ui: &mut egui::Ui, title: &str) {
     }
 }
 
+pub(crate) const INSPECTOR_TEXT_MARGIN: egui::Margin = egui::Margin::symmetric(4, 2);
+
 pub(crate) fn inspector_text_edit(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(text)
         .vertical_align(egui::Align::Center)
-        .margin(egui::Margin::symmetric(4, 2))
+        .margin(INSPECTOR_TEXT_MARGIN)
 }
 
 pub(crate) fn inspector_form_layout(ui: &mut egui::Ui) {

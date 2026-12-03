@@ -6,34 +6,261 @@ use std::time::{Duration, Instant};
 pub(super) mod shared_fixture;
 
 #[test]
-fn hex_color_editor_keeps_valid_rgb_when_switching_modes_or_typing_a_partial_value() {
-    let ctx = egui::Context::default();
-    let mut rgb = [12, 34, 56];
-    for (hex, input, expected) in [
-        (true, Some("#336699"), [51, 102, 153]),
-        (true, Some("#33"), [51, 102, 153]),
-        (false, None, [51, 102, 153]),
-        (true, None, [51, 102, 153]),
+fn hex_color_editor_keeps_the_last_valid_rgb_while_typing_a_partial_value() {
+    let mut picker = ColorPickerHarness::new(egui::vec2(320., 430.));
+    let output = picker.frame(vec![]);
+    let (_, swatch) = color_control(&output, egui::accesskit::Role::ColorWell, "Choose color");
+    let (hex, input) = color_control(&output, egui::accesskit::Role::TextInput, "Hex color");
+    assert_eq!(hex.value(), Some("#0C2238"));
+    assert!(
+        (swatch.height() - input.height()).abs() <= 1.,
+        "swatch and text edit should share a height: {swatch:?}, {input:?}"
+    );
+    assert!((swatch.center().y - input.center().y).abs() <= 1.);
+    assert!(swatch.right() <= input.left());
+    assert!(picker.screen.contains_rect(input));
+    assert!(!output.shapes.iter().any(|entry| matches!(
+        &entry.shape,
+        egui::Shape::Text(text) if ["RGB", "Hex", "Hex color"].contains(&text.galley.text())
+    )));
+    output.drop_without_applying_deltas();
+
+    picker.click(input.center());
+    assert!(picker.ctx.text_edit_focused());
+    for (draft, expected) in [
+        ("#336699", [51, 102, 153]),
+        ("#33", [51, 102, 153]),
+        ("#xyzxyz", [51, 102, 153]),
+        ("+23456", [51, 102, 153]),
     ] {
-        ctx.run_ui(egui::RawInput::default(), |ui| {
-            let mode = ui.id().with("rgb-mode");
-            let field = mode.with("hex-value");
-            ctx.data_mut(|data| {
-                data.insert_temp(mode, hex);
-                if let Some(value) = input {
-                    data.insert_temp(field, value.to_owned());
-                } else {
-                    data.remove::<String>(field);
-                }
-            });
-            if input.is_some() {
-                ctx.memory_mut(|memory| memory.request_focus(field));
-            }
-            rgb_fields(ui, &mut rgb);
-        })
-        .drop_without_applying_deltas();
-        assert_eq!(rgb, expected);
+        picker.replace_text(draft);
+        assert_eq!(picker.rgb, expected, "draft {draft}");
+        let output = picker.frame(vec![]);
+        let (hex, _) = color_control(&output, egui::accesskit::Role::TextInput, "Hex color");
+        assert_eq!(hex.value(), Some(draft));
+        output.drop_without_applying_deltas();
     }
+    picker.click(picker.screen.right_bottom() - egui::vec2(4., 4.));
+    let output = picker.frame(vec![]);
+    let (hex, _) = color_control(&output, egui::accesskit::Role::TextInput, "Hex color");
+    assert_eq!(hex.value(), Some("#336699"));
+    output.drop_without_applying_deltas();
+    assert_eq!(picker.rgb, [51, 102, 153]);
+}
+
+#[test]
+fn color_picker_popup_aligns_its_columns_and_updates_rgb_from_the_gradients() {
+    use egui::accesskit::Role;
+
+    for width in [320., 560.] {
+        let mut picker = ColorPickerHarness::new(egui::vec2(width, 430.));
+        let output = picker.frame(vec![]);
+        let (_, swatch) = color_control(&output, Role::ColorWell, "Choose color");
+        output.drop_without_applying_deltas();
+        picker.click(swatch.center());
+        // A newly opened popup gets a sizing pass before its final paint.
+        picker.frame(vec![]).drop_without_applying_deltas();
+        let output = picker.frame(vec![]);
+        assert_eq!(picker.rgb, [12, 34, 56]);
+
+        let gradients: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|entry| {
+                let egui::Shape::Mesh(mesh) = &entry.shape else {
+                    return None;
+                };
+                Some((mesh.calc_bounds(), entry.clip_rect))
+            })
+            .collect();
+        let (plane, plane_clip) = gradients
+            .iter()
+            .copied()
+            .find(|(rect, _)| rect.width() >= 80. && (rect.width() - rect.height()).abs() <= 1.)
+            .expect("a painted square saturation/value gradient");
+        let (hue, hue_clip) = gradients
+            .iter()
+            .copied()
+            .find(|(rect, _)| rect.height() >= 80. && rect.width() <= rect.height() * 0.3)
+            .expect("a painted vertical hue gradient");
+        for (rect, clip) in [(plane, plane_clip), (hue, hue_clip)] {
+            assert!(
+                clip.expand(1.).contains_rect(rect),
+                "clipped gradient {rect:?}"
+            );
+            assert!(picker.screen.contains_rect(rect), "gradient outside window");
+        }
+        assert!(plane.right() <= hue.left());
+        assert!((plane.top() - hue.top()).abs() <= 1.);
+        assert!((plane.bottom() - hue.bottom()).abs() <= 1.);
+        let (_, hue_control) = color_control(&output, Role::Slider, "Hue");
+        assert!(hue_control.expand(0.5).contains_rect(hue));
+        assert!(hue.expand(0.5).contains_rect(hue_control));
+
+        let nodes = &output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes;
+        let mut channels: Vec<_> = nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::SpinButton)
+            .map(|(_, node)| (color_control_rect(node), node.numeric_value().unwrap()))
+            .collect();
+        channels.sort_by(|(a, _), (b, _)| a.top().total_cmp(&b.top()));
+        assert_eq!(channels.len(), 3, "the right column has three RGB inputs");
+        for ((control, value), (label, expected)) in
+            channels.iter().zip([("R", 12.), ("G", 34.), ("B", 56.)])
+        {
+            assert_eq!(*value, expected);
+            assert!(hue.right() <= control.left());
+            assert!(picker.screen.contains_rect(*control));
+            assert!((control.left() - channels[0].0.left()).abs() <= 1.);
+            assert!((control.right() - channels[0].0.right()).abs() <= 1.);
+            assert!(
+                output
+                    .shapes
+                    .iter()
+                    .any(|entry| matches!(&entry.shape, egui::Shape::Text(text)
+                    if text.galley.text().split_whitespace().next() == Some(label)
+                                && entry.clip_rect.contains_rect(text.visual_bounding_rect())
+                                && control.contains(text.visual_bounding_rect().center())
+                        )),
+                "visibly labelled RGB input: {label}"
+            );
+        }
+        assert!(
+            channels
+                .windows(2)
+                .all(|rows| rows[0].0.bottom() <= rows[1].0.top())
+        );
+        let (_, copy) = color_control(&output, Role::Button, "Copy color");
+        assert!((copy.left() - channels[0].0.left()).abs() <= 1.);
+        assert!(copy.top() >= channels[2].0.bottom());
+        assert!(picker.screen.contains_rect(copy));
+        output.drop_without_applying_deltas();
+
+        picker.click(egui::pos2(hue.center().x, hue.top() + hue.height() * 0.2));
+        let changed_hue = picker.rgb;
+        assert!(changed_hue[1] > changed_hue[0] && changed_hue[0] > changed_hue[2]);
+        assert!((54..=58).contains(&changed_hue[1]), "hue preserves value");
+        picker.click(plane.left_top() + plane.size() * 0.25);
+        let [r, g, b] = picker.rgb;
+        assert!(
+            g > r && r > b,
+            "the saturation/value plane keeps the chosen hue"
+        );
+        assert!(
+            (185..=197).contains(&g),
+            "the plane's upper area increases value"
+        );
+        picker.click(picker.screen.right_bottom() - egui::vec2(4., 4.));
+        let output = picker.frame(vec![]);
+        let (hex, _) = color_control(&output, Role::TextInput, "Hex color");
+        assert_eq!(
+            hex.value(),
+            Some(format!("#{r:02X}{g:02X}{b:02X}").as_str())
+        );
+        assert!(
+            !output
+                .shapes
+                .iter()
+                .any(|entry| matches!(entry.shape, egui::Shape::Mesh(_)))
+        );
+        output.drop_without_applying_deltas();
+        assert_eq!(picker.rgb, [r, g, b], "closing preserves the chosen color");
+    }
+}
+
+struct ColorPickerHarness {
+    ctx: egui::Context,
+    screen: egui::Rect,
+    rgb: [u8; 3],
+}
+impl ColorPickerHarness {
+    fn new(size: egui::Vec2) -> Self {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::configure(&ctx);
+        Self {
+            ctx,
+            screen: egui::Rect::from_min_size(egui::Pos2::ZERO, size),
+            rgb: [12, 34, 56],
+        }
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+        let mut output = self.ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(self.screen),
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                color::edit(ui, &mut self.rgb);
+            },
+        );
+        output.textures_delta.clear();
+        output
+    }
+
+    fn click(&mut self, pos: egui::Pos2) {
+        for pressed in [true, false] {
+            self.frame(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ])
+            .drop_without_applying_deltas();
+        }
+    }
+
+    fn replace_text(&mut self, text: &str) {
+        for pressed in [true, false] {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            }])
+            .drop_without_applying_deltas();
+        }
+        self.frame(vec![egui::Event::Text(text.into())])
+            .drop_without_applying_deltas();
+    }
+}
+
+fn color_control<'a>(
+    output: &'a egui::FullOutput,
+    role: egui::accesskit::Role,
+    label: &str,
+) -> (&'a egui::accesskit::Node, egui::Rect) {
+    let nodes = &output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes;
+    let (_, control) = nodes
+        .iter()
+        .find(|(_, node)| node.role() == role && node.label() == Some(label))
+        .unwrap_or_else(|| panic!("missing {role:?} labelled {label}"));
+    (control, color_control_rect(control))
+}
+
+fn color_control_rect(node: &egui::accesskit::Node) -> egui::Rect {
+    let bounds = node.bounds().unwrap();
+    egui::Rect::from_min_max(
+        egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+        egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+    )
 }
 
 fn editor(s: &Session) -> LibraryEditor {
@@ -917,7 +1144,9 @@ fn stock_routes_to_its_material_color_which_drives_preview_swatch_and_model_and_
     assert_eq!(editor.draft.as_ref().unwrap().entity.id, birch);
     let (labels, texts, _) = render(&ctx, &mut editor, s, size, vec![]);
     assert!(texts.iter().any(|(t, _)| t == "Appearance color"));
-    assert!(labels.iter().any(|l| l == "Hex") && labels.iter().any(|l| l == "RGB"));
+    assert!(labels.iter().any(|l| l == "Choose color"));
+    assert!(labels.iter().any(|l| l == "Hex color"));
+    assert!(!labels.iter().any(|l| l == "RGB" || l == "Hex"));
     assert!(
         texts
             .iter()

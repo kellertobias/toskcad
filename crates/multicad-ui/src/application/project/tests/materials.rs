@@ -358,6 +358,167 @@ fn project_buttons_create_shared_definitions_with_one_apply_each() {
 }
 
 #[test]
+fn companion_material_color_has_an_inline_swatch_and_hex_input_for_panel_and_profile_stock() {
+    use egui::accesskit::{Action, Role};
+
+    fn paints_swatch(shape: &egui::Shape, center: egui::Pos2, color: egui::Color32) -> bool {
+        match shape {
+            egui::Shape::Rect(rect) => rect.fill == color && rect.rect.contains(center),
+            egui::Shape::Vec(children) => children
+                .iter()
+                .any(|shape| paints_swatch(shape, center, color)),
+            _ => false,
+        }
+    }
+
+    let bounds = |node: &egui::accesskit::Node| {
+        let b = node.bounds().unwrap();
+        egui::Rect::from_min_max(
+            egui::pos2(b.x0 as f32, b.y0 as f32),
+            egui::pos2(b.x1 as f32, b.y1 as f32),
+        )
+    };
+    let swatch_has_color = |out: &egui::FullOutput, swatch: egui::Rect| {
+        let center = swatch.center();
+        out.shapes.iter().any(|clip| {
+            clip.clip_rect.contains(center)
+                && paints_swatch(
+                    &clip.shape,
+                    center,
+                    egui::Color32::from_rgb(0x31, 0x6B, 0xA4),
+                )
+        })
+    };
+
+    for action in ["New panel stock", "New profile stock"] {
+        let document = Document::new(action).unwrap();
+        let mut app = Application::with_document(Box::new(Storage), document.clone()).unwrap();
+        app.pending_files.clear();
+        app.set_model_backends(Arc::new(|| {
+            Box::new(crate::modeling::native_fixture::NativeBackend::new())
+        }));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::configure(&ctx);
+        let size = egui::vec2(1360., 860.);
+        click(&ctx, &mut app, size, "Materials");
+        click(&ctx, &mut app, size, action);
+
+        let out = frame(&ctx, &mut app, size, vec![]);
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        let (_, hex) = nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::TextInput && node.label() == Some("Hex color"))
+            .unwrap_or_else(|| panic!("{action} must expose an editable Hex color input"));
+        let (_, swatch) = nodes
+            .iter()
+            .find(|(_, node)| {
+                matches!(node.role(), Role::Button | Role::ColorWell)
+                    && node.label() == Some("Choose color")
+            })
+            .unwrap_or_else(|| panic!("{action} must expose a Choose color swatch"));
+        assert!(!hex.is_disabled() && !hex.is_read_only());
+        assert!(!swatch.is_disabled() && swatch.supports_action(Action::Click));
+        assert!(
+            hex.labelled_by().is_empty(),
+            "the accessible name belongs to the field without a separate caption"
+        );
+        assert!(
+            !nodes.iter().any(|(_, node)| {
+                (node.role() == Role::Label
+                    && matches!(
+                        node.value(),
+                        Some("Material color" | "Hex color" | "Choose color")
+                    ))
+                    || matches!(node.label(), Some("RGB" | "Hex"))
+            }),
+            "{action} color row should have no caption or mode toggle"
+        );
+        let (hex, swatch) = (bounds(hex), bounds(swatch));
+        let material_name = nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == Role::Label && node.value() == Some("Manufacturing material (new)")
+            })
+            .map(|(_, node)| bounds(node))
+            .expect("manufacturing material name caption");
+        assert!(
+            (hex.center().y - swatch.center().y).abs() <= 0.5
+                && (swatch.right() <= hex.left() || hex.right() <= swatch.left()),
+            "{action} color controls must sit side by side on one centered row: {hex:?}, {swatch:?}"
+        );
+        assert!(material_name.top() >= hex.bottom());
+        assert!(!swatch_has_color(&out, swatch));
+        out.drop_without_applying_deltas();
+
+        click_center(&ctx, &mut app, size, hex.center());
+        assert!(
+            ctx.text_edit_focused(),
+            "{action} Hex color should take focus"
+        );
+        let select_all = [true, false]
+            .map(|pressed| egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            })
+            .to_vec();
+        frame(&ctx, &mut app, size, select_all).drop_without_applying_deltas();
+        frame(
+            &ctx,
+            &mut app,
+            size,
+            vec![egui::Event::Text("#316BA4".into())],
+        )
+        .drop_without_applying_deltas();
+
+        let out = frame(&ctx, &mut app, size, vec![]);
+        assert!(
+            swatch_has_color(&out, swatch),
+            "{action} swatch should paint the typed color before Apply"
+        );
+        assert!(
+            out.platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Hex color")
+                    && node.value() == Some("#316BA4"))
+        );
+        out.drop_without_applying_deltas();
+        assert_eq!(app.current().session.document(), &document);
+
+        click(&ctx, &mut app, size, "Apply");
+        let session = &app.current().session;
+        assert_eq!(session.revision(), 1);
+        let document = session.document();
+        let stock = document
+            .entities()
+            .find_map(|entity| match read(entity).unwrap() {
+                Some(LibraryDefinition::Stock(stock)) => Some(stock),
+                _ => None,
+            })
+            .expect("applied stock");
+        assert!(matches!(
+            (action, stock.specification),
+            ("New panel stock", StockKind::Panel { .. })
+                | ("New profile stock", StockKind::Profile { .. })
+        ));
+        assert!(matches!(
+            document.get(stock.material).unwrap().data,
+            EntityData::Material {
+                color_rgba: [0x31, 0x6B, 0xA4, 255],
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
 fn stock_appearance_is_shared_in_material_configuration_and_legacy_patterns_reopen() {
     use multicad_core::{
         materials::{Resolver, StockAppearance, StockPattern, stock_appearance},
