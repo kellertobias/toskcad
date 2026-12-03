@@ -1,9 +1,11 @@
 //! Display handles produce typed rigid-placement controls. They never edit a
 //! mesh or commit a document; the controller requires a complete native receipt.
 use multicad_precision::PortableMath as _;
+mod exact_entry;
 pub(crate) mod math;
 use crate::{camera::Camera, egui, viewport::Scene};
 use egui::{Color32, Pos2, Rect, Stroke};
+pub(crate) use exact_entry::exact_gizmo_entry_open;
 use math::*;
 use multicad_core::{model::NumericTransform, parameters::EvaluatedParameters};
 
@@ -91,6 +93,18 @@ impl Handle {
             Self::Rotate(1) => "Rotate Y",
             Self::Rotate(_) => "Rotate Z",
         }
+    }
+
+    fn exact_label(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Axis(0) => "Exact Move X",
+            Self::Axis(1) => "Exact Move Y",
+            Self::Axis(_) => "Exact Move Z",
+            Self::Rotate(0) => "Exact Rotate X",
+            Self::Rotate(1) => "Exact Rotate Y",
+            Self::Rotate(_) => "Exact Rotate Z",
+            Self::Plane(_) => return None,
+        })
     }
 }
 struct HandleShape {
@@ -394,10 +408,25 @@ impl Drag {
         }
     }
 }
+struct HandlePress {
+    handle: Handle,
+    at: Pos2,
+    source: NumericTransform,
+    camera: Camera,
+    rect: Rect,
+    basis: GizmoBasis,
+    snap: TransformSnap,
+}
+
 #[derive(Default)]
 pub(crate) struct Interaction {
     drag: Option<Drag>,
+    press: Option<HandlePress>,
+    exact: Option<exact_entry::ExactEntry>,
+    dismissing_button: Option<egui::PointerButton>,
+    exact_rotation_reference: Option<(Point, f64)>,
 }
+#[derive(Default)]
 pub(crate) struct Gesture {
     pub input_owned: bool,
     pub started: bool,
@@ -409,6 +438,13 @@ pub(crate) struct Gesture {
 impl Interaction {
     pub fn active(&self) -> bool {
         self.drag.is_some()
+            || self.press.is_some()
+            || self.exact.is_some()
+            || self.dismissing_button.is_some()
+    }
+
+    pub(crate) fn set_exact_rotation_reference(&mut self, reference: Option<(Point, f64)>) {
+        self.exact_rotation_reference = reference;
     }
     pub fn show(
         &mut self,
@@ -457,6 +493,15 @@ impl Interaction {
         axes_only: bool,
     ) -> Result<Gesture, String> {
         input.basis.validate()?;
+        if let Some(button) = self.dismissing_button {
+            if !ui.input(|events| events.pointer.button_down(button)) {
+                self.dismissing_button = None;
+            }
+            return Ok(Gesture {
+                input_owned: true,
+                ..Gesture::default()
+            });
+        }
         if let Some(drag) = &self.drag
             && (drag.camera != input.camera || drag.rect != input.rect || drag.basis != input.basis)
         {
@@ -524,7 +569,9 @@ impl Interaction {
             )
         });
         let values = Values::read(source, parameters)?;
-        if self.drag.is_some() && !down && !pressed && !released {
+        if (self.drag.is_some() || self.press.is_some()) && !down && !pressed && !released {
+            self.drag = None;
+            self.press = None;
             return Err("The pointer gesture was interrupted; the placement was cancelled".into());
         }
         // Paint at the current numeric pivot while solving every pointer delta
@@ -541,6 +588,7 @@ impl Interaction {
             pointer
         };
         let hovered = hit_pointer
+            .filter(|_| self.exact.is_none())
             .filter(|p| input.rect.contains(*p) && (input.start_allowed || self.drag.is_some()))
             .and_then(|p| {
                 geometry
@@ -552,14 +600,78 @@ impl Interaction {
             });
         let mut started = false;
         if self.drag.is_none()
+            && self.press.is_none()
+            && self.exact.is_none()
             && input.start_allowed
             && pressed
             && let (Some(handle), Some(pointer)) = (hovered, press.or(pointer))
         {
-            self.drag = Some(Drag::new(handle, source, parameters, input, pointer)?);
+            if handle.exact_label().is_some() {
+                self.press = Some(HandlePress {
+                    handle,
+                    at: pointer,
+                    source: source.clone(),
+                    camera: input.camera,
+                    rect: input.rect,
+                    basis: input.basis,
+                    snap: input.snap,
+                });
+            } else {
+                self.drag = Some(Drag::new(handle, source, parameters, input, pointer)?);
+            }
             started = true;
         }
-        let active = self.drag.as_ref().map(|d| d.handle);
+        let had_press = self.press.is_some();
+        if let Some(captured) = self.press.take() {
+            if captured.camera != input.camera
+                || captured.rect != input.rect
+                || captured.basis != input.basis
+                || captured.source != *source
+            {
+                return Err(
+                    "The view or transform coordinates changed; the placement gesture was cancelled"
+                        .into(),
+                );
+            }
+            const DRAG_THRESHOLD: f32 = 4.;
+            let moved = motion
+                .iter()
+                .copied()
+                .chain(pointer)
+                .any(|position| position.distance_sq(captured.at) > DRAG_THRESHOLD.powi(2));
+            if moved {
+                let frozen = PlacementViewport {
+                    snap: captured.snap,
+                    ..*input
+                };
+                self.drag = Some(Drag::new(
+                    captured.handle,
+                    &captured.source,
+                    parameters,
+                    &frozen,
+                    captured.at,
+                )?);
+            } else if released {
+                self.exact = Some(exact_entry::ExactEntry::new(
+                    ui,
+                    captured.handle,
+                    captured.source,
+                    captured.basis,
+                    captured.at,
+                    parameters,
+                    self.exact_rotation_reference,
+                ));
+                ui.ctx().request_repaint();
+            } else {
+                self.press = Some(captured);
+            }
+        }
+        let active = self
+            .drag
+            .as_ref()
+            .map(|drag| drag.handle)
+            .or_else(|| self.press.as_ref().map(|press| press.handle))
+            .or_else(|| self.exact.as_ref().map(exact_entry::ExactEntry::handle));
         let painter = ui.painter_at(input.rect);
         for shape in geometry {
             let highlighted = active == Some(shape.handle) || hovered == Some(shape.handle);
@@ -598,16 +710,26 @@ impl Interaction {
                 ));
             }
         }
-        if let Some(handle) = hovered {
+        if let Some(handle) = hovered.filter(|_| self.exact.is_none()) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             if let Some(pointer) = pointer {
+                let mut tooltip = format!("{} · {help}", handle.label());
+                if handle.exact_label().is_some() {
+                    tooltip.push('\n');
+                    tooltip.push_str(crate::localization::text("Click to enter an exact value"));
+                }
                 ui.interact(
                     Rect::from_center_size(pointer, egui::vec2(12., 12.)),
                     ui.id().with("placement-handle-tooltip"),
                     egui::Sense::hover(),
                 )
-                .on_hover_text(format!("{} · {help}", handle.label()));
+                .on_hover_text(tooltip);
             }
+        }
+        if let Some(mut gesture) = self.show_exact_entry(ui, input, source, parameters) {
+            gesture.started |= started;
+            gesture.released |= had_press && released;
+            return Ok(gesture);
         }
         let mut changed = None;
         if let Some(drag) = &mut self.drag
@@ -639,7 +761,7 @@ impl Interaction {
             paint_readout(&painter, input.rect, anchor + egui::vec2(18., 18.), text);
         }
         let moved = self.drag.as_ref().is_some_and(|d| d.changed);
-        let owned = self.drag.is_some();
+        let owned = self.drag.is_some() || had_press;
         let released = owned && released;
         if released {
             self.drag = None;
@@ -652,6 +774,43 @@ impl Interaction {
             moved,
             copy_modifier: alt,
         })
+    }
+
+    fn show_exact_entry(
+        &mut self,
+        ui: &mut egui::Ui,
+        input: &PlacementViewport<'_>,
+        source: &NumericTransform,
+        parameters: &EvaluatedParameters,
+    ) -> Option<Gesture> {
+        let outcome =
+            self.exact
+                .as_mut()?
+                .show(ui, input, source, parameters, self.exact_rotation_reference);
+        let mut gesture = Gesture {
+            input_owned: true,
+            ..Gesture::default()
+        };
+        match outcome {
+            exact_entry::Outcome::Editing => return Some(gesture),
+            exact_entry::Outcome::Dismissed(button) => {
+                self.dismissing_button =
+                    button.filter(|&button| ui.input(|events| events.pointer.button_down(button)));
+            }
+            exact_entry::Outcome::Staged(transform) if *transform != *source => {
+                gesture.started = true;
+                gesture.changed = Some(*transform);
+                gesture.released = true;
+                gesture.moved = true;
+            }
+            exact_entry::Outcome::Staged(_) => {}
+        }
+        self.exact
+            .take()
+            .expect("active exact entry")
+            .close(ui.ctx());
+        ui.ctx().request_repaint();
+        Some(gesture)
     }
 }
 

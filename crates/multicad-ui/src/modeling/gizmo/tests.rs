@@ -249,7 +249,7 @@ fn actual_plane_drag_and_rotation_ring_have_geometric_pointer_solutions() {
         Modifiers::NONE,
     );
     assert!(matches!(
-        interaction.drag.as_ref().unwrap().handle,
+        interaction.press.as_ref().unwrap().handle,
         Handle::Rotate(2)
     ));
     let output = frame(

@@ -2696,6 +2696,7 @@ impl Application {
                 || self.shortcut_help
                 || self.current().exchange.drawing_pdf_open()
                 || self.current().exchange.panel_cut_list_open()
+                || crate::modeling::exact_gizmo_entry_open(ctx)
                 || egui::Popup::is_any_open(ctx),
         }
     }
@@ -2748,7 +2749,8 @@ impl Application {
         let shell_interaction = shell_interaction
             || self.current().exchange.drawing_pdf_open()
             || self.current().exchange.panel_cut_list_open();
-        if !shell_interaction || self.settings_open {
+        let exact_gizmo_entry = crate::modeling::exact_gizmo_entry_open(ctx);
+        if (!shell_interaction && !exact_gizmo_entry) || self.settings_open {
             crate::controls::dismiss_inspector_help(
                 ctx,
                 self.settings_open.then(settings::window_layer),
@@ -2757,7 +2759,8 @@ impl Application {
         // egui clears keyboard focus for Escape before this application pass.
         // Remember text ownership so that same key cannot also cancel a tool.
         if (shell_interaction
-            || (self.render_preview.is_none()
+            || (!exact_gizmo_entry
+                && self.render_preview.is_none()
                 && !self.current().sketch.symbol_library_active()
                 && (ctx.text_edit_focused() || self.text_input_was_focused)))
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))

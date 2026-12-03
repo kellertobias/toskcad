@@ -1,4 +1,7 @@
-use super::super::gizmo::{Interaction, PlacementViewport};
+use super::super::gizmo::{
+    Interaction, PlacementViewport,
+    math::{axis_angle, cross},
+};
 use super::DimensionField;
 use crate::egui;
 use multicad_core::{
@@ -34,6 +37,12 @@ impl PoseGizmo {
             translation: frame.origin.clone(),
             ..Default::default()
         };
+        // The drag transform starts at identity. The exact editor reads the
+        // primitive's actual orientation while its result stays incremental.
+        let basis = [frame.u, frame.v, cross(frame.u, frame.v)];
+        let rotation = std::array::from_fn(|row| basis.map(|axis| axis[row]));
+        self.interaction
+            .set_exact_rotation_reference(Some(axis_angle(rotation)?));
         let gesture = self.interaction.show_with_help(
             ui,
             view,

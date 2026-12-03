@@ -297,8 +297,39 @@ fn panel_gizmo_camera(h: &mut Harness, target: [f32; 3]) {
     h.frame(vec![]);
 }
 
+fn painted_panel_gizmo_shaft(out: &egui::FullOutput, color: egui::Color32) -> [egui::Pos2; 2] {
+    out.shapes
+        .iter()
+        .find_map(|clip| match &clip.shape {
+            egui::Shape::LineSegment { points, stroke }
+                if points[0].distance(points[1]) > 25. && stroke.color == color =>
+            {
+                Some(*points)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("painted translation shaft with color {color:?}"))
+}
+
+fn painted_panel_gizmo_z_ring(out: &egui::FullOutput) -> &[egui::Pos2] {
+    out.shapes
+        .iter()
+        .find_map(|clip| match &clip.shape {
+            egui::Shape::Path(path)
+                if path.points.len() > 40
+                    && !path.closed
+                    && matches!(path.stroke.color, egui::epaint::ColorMode::Solid(color)
+                        if color == egui::Color32::from_rgb(52, 112, 211)) =>
+            {
+                Some(path.points.as_slice())
+            }
+            _ => None,
+        })
+        .expect("painted blue Z rotation ring")
+}
+
 fn drag_panel_gizmo(h: &mut Harness, rotation: bool) {
-    use egui::{Color32, Event, PointerButton, epaint::ColorMode};
+    use egui::{Color32, Event, PointerButton};
 
     h.frame(vec![Event::PointerGone]);
     let sketch = &h.app.current().sketch;
@@ -306,37 +337,11 @@ fn drag_panel_gizmo(h: &mut Harness, rotation: bool) {
     let camera = sketch.camera;
     let out = h.render(vec![]);
     let (from, to) = if rotation {
-        let ring = out
-            .shapes
-            .iter()
-            .find_map(|clip| match &clip.shape {
-                egui::Shape::Path(path)
-                    if path.points.len() > 40
-                        && !path.closed
-                        && matches!(path.stroke.color, ColorMode::Solid(color)
-                            if color == Color32::from_rgb(52, 112, 211)) =>
-                {
-                    Some(&path.points)
-                }
-                _ => None,
-            })
-            .expect("painted blue Z rotation ring");
+        let ring = painted_panel_gizmo_z_ring(&out);
         let steps = ring.len() - 1;
         (ring[steps / 8], ring[3 * steps / 8])
     } else {
-        let shaft = out
-            .shapes
-            .iter()
-            .find_map(|clip| match &clip.shape {
-                egui::Shape::LineSegment { points, stroke }
-                    if points[0].distance(points[1]) > 25.
-                        && stroke.color == Color32::from_rgb(194, 55, 61) =>
-                {
-                    Some(*points)
-                }
-                _ => None,
-            })
-            .expect("painted red X translation shaft");
+        let shaft = painted_panel_gizmo_shaft(&out, Color32::from_rgb(194, 55, 61));
         let from = shaft[0].lerp(shaft[1], 0.90);
         let project = |world| {
             let [x, y, _] = camera.project(world, viewport);
@@ -395,6 +400,141 @@ fn assert_panel_gizmo_bounds(
             .zip(expected.into_iter().flatten())
             .all(|(a, b)| (a - b).abs() < 1e-4),
         "Expected native panel bounds {expected:?}, received {actual:?}"
+    );
+}
+
+#[test]
+fn move_gizmo_handle_clicks_stage_exact_world_coordinates_and_rotation() {
+    use crate::camera::Camera;
+    use egui::Color32;
+
+    let (before, source, part) = panel_document();
+    let mut h = Harness::new(before.clone());
+    let original = applied_panel_gizmo_scene(&mut h);
+    assert_panel_gizmo_bounds(&original, part, [[0., 0., 0.], [600., 400., 18.]]);
+    h.click_label("Common");
+    h.click_label("Panel 1");
+    h.click_label("Move / Copy");
+    panel_gizmo_camera(&mut h, [170., 200., 9.]);
+
+    let stage_axis = |h: &mut Harness, color, caption, input| {
+        h.frame(vec![egui::Event::PointerGone]);
+        let out = h.render(vec![]);
+        let [start, end] = painted_panel_gizmo_shaft(&out, color);
+        out.drop_without_applying_deltas();
+        h.click_at(start.lerp(end, 0.9));
+        h.type_into_field_and_enter(caption, input);
+    };
+    let red = Color32::from_rgb(194, 55, 61);
+    for (input, x) in [("30", 30.), ("50", 50.), ("+10", 60.), ("-5", 55.)] {
+        stage_axis(&mut h, red, "Exact Move X", input);
+        let scene = checked_panel_gizmo_scene(&mut h);
+        // The default pivot is the panel center. The exact coordinate is the
+        // shown world anchor, so only the difference from 300 translates X.
+        assert_panel_gizmo_bounds(&scene, part, [[x - 300., 0., 0.], [x + 300., 400., 18.]]);
+    }
+    stage_axis(
+        &mut h,
+        Color32::from_rgb(39, 146, 88),
+        "Exact Move Y",
+        "+20",
+    );
+    let shifted_y = checked_panel_gizmo_scene(&mut h);
+    assert_panel_gizmo_bounds(&shifted_y, part, [[-245., 20., 0.], [355., 420., 18.]]);
+    stage_axis(
+        &mut h,
+        Color32::from_rgb(52, 112, 211),
+        "Exact Move Z",
+        "24",
+    );
+    let translated = checked_panel_gizmo_scene(&mut h);
+    assert_panel_gizmo_bounds(&translated, part, [[-245., 20., 15.], [355., 420., 33.]]);
+
+    h.app.current_mut().sketch.camera = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        target: [55., 220., 24.],
+        ..h.app.current().sketch.camera
+    };
+    let click_ring = |h: &mut Harness| {
+        h.frame(vec![egui::Event::PointerGone]);
+        let out = h.render(vec![]);
+        let ring = painted_panel_gizmo_z_ring(&out);
+        let diagonal = ring[(ring.len() - 1) / 8];
+        out.drop_without_applying_deltas();
+        h.click_at(diagonal);
+    };
+    click_ring(&mut h);
+    h.type_into_field_and_enter("Exact Rotate Z", "90");
+    let quarter_turn = checked_panel_gizmo_scene(&mut h);
+    assert_panel_gizmo_bounds(&quarter_turn, part, [[-145., -80., 15.], [255., 520., 33.]]);
+    click_ring(&mut h);
+    h.type_into_field_and_enter("Exact Rotate Z", "+45");
+    let positive_delta = checked_panel_gizmo_scene(&mut h);
+    let half_extent = 500. * std::f64::consts::FRAC_1_SQRT_2;
+    assert_panel_gizmo_bounds(
+        &positive_delta,
+        part,
+        [
+            [55. - half_extent, 220. - half_extent, 15.],
+            [55. + half_extent, 220. + half_extent, 33.],
+        ],
+    );
+
+    click_ring(&mut h);
+    h.type_into_field_and_enter("Exact Rotate Z", "-15");
+    let rotated = checked_panel_gizmo_scene(&mut h);
+    let (sin, cos) = 120_f64.to_radians().portable_sin_cos();
+    let half_x = 300. * cos.abs() + 200. * sin.abs();
+    let half_y = 300. * sin.abs() + 200. * cos.abs();
+    let expected = [
+        [55. - half_x, 220. - half_y, 15.],
+        [55. + half_x, 220. + half_y, 33.],
+    ];
+    assert_panel_gizmo_bounds(&rotated, part, expected);
+
+    click_ring(&mut h);
+    h.type_into_field("Exact Rotate Z", "180");
+    h.key(egui::Key::Escape);
+    assert!(!h.texts().iter().any(|label| label == "Exact Rotate Z"));
+    let after_escape = checked_panel_gizmo_scene(&mut h);
+    assert_eq!(
+        after_escape.native_instance_bounds(part),
+        rotated.native_instance_bounds(part)
+    );
+    assert_eq!(h.app.current().session.document(), &before);
+
+    let revision = h.revision();
+    h.click_label("Apply");
+    applied(&mut h, "one exact gizmo Move Apply", revision + 1);
+    let current = applied_panel_gizmo_scene(&mut h);
+    assert_eq!(
+        current.native_instance_bounds(part),
+        rotated.native_instance_bounds(part)
+    );
+    let document = h.app.current().session.document();
+    assert_eq!(document.get(source), before.get(source));
+    let moved = model::read_transform(document, current.source_producer(part).unwrap()).unwrap();
+    assert_eq!(
+        moved.parameters.translation,
+        [-245., 20., 15.].map(model::length)
+    );
+    let angle = moved
+        .parameters
+        .angle
+        .value_in(multicad_core::parameters::Unit::Degree, None)
+        .unwrap();
+    assert!(
+        (angle - 120.).abs() < 1e-8,
+        "the authored rotation was {angle} degrees"
+    );
+
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    let restored = applied_panel_gizmo_scene(&mut h);
+    assert_eq!(h.app.current().session.document(), &before);
+    assert_eq!(
+        restored.native_instance_bounds(part),
+        original.native_instance_bounds(part)
     );
 }
 

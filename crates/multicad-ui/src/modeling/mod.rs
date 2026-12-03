@@ -82,6 +82,7 @@ pub use edge_treatment::EdgeTreatmentCommand;
 pub use extrude::{ExtrudeCapabilities, ExtrudeEvent, ExtrudePanel};
 pub use form::ModelRequest;
 pub use gear::GearPairCommand;
+pub(crate) use gizmo::exact_gizmo_entry_open;
 pub use gizmo::{GizmoBasis, PlacementViewport, TransformSnap};
 use multicad_core::document::EntityId;
 pub use object_basis::{ObjectGizmoBasis, object_gizmo_basis};

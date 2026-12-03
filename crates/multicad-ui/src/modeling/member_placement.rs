@@ -2,7 +2,7 @@
 use super::controller::MemberPlacementReferences;
 use super::gizmo::{
     Interaction, PlacementViewport,
-    math::{Point, add, dot, mul, plane_point, sub},
+    math::{Point, add, axis_angle, dot, mul, plane_point, sub},
 };
 use super::placement::points;
 use crate::{egui, numeric_field::NumericField, preferences};
@@ -37,6 +37,27 @@ impl Pose {
     fn section_reference(self) -> Option<Point> {
         self.reference
             .map(|[u, normal]| model::frame_section_reference(self.axis(), u, normal))
+    }
+    /// Orientation from the unturned member along its drawing plane's U.
+    fn rotation_reference(self) -> Result<(Point, f64), String> {
+        let reference_axis = self.reference.map_or([1., 0., 0.], |[u, _]| u);
+        let reference_height = self
+            .reference
+            .map(|[u, normal]| model::frame_section_reference(reference_axis, u, normal));
+        let original = model::member_frame(reference_axis, reference_height, 0.);
+        let current = model::member_frame(
+            self.axis(),
+            self.section_reference(),
+            self.roll_deg.to_radians(),
+        );
+        let rotation = std::array::from_fn(|row| {
+            std::array::from_fn(|column| {
+                current.x[row] * original.x[column]
+                    + current.y[row] * original.y[column]
+                    + current.axis[row] * original.axis[column]
+            })
+        });
+        axis_angle(rotation)
     }
     fn moved_end(mut self, end: usize, target: Point, fixed_length: bool) -> Self {
         if !fixed_length {
@@ -402,6 +423,12 @@ impl MemberPlacement {
         self.paint_markers(ui, input, pixels);
 
         let endpoint = self.selection.endpoint();
+        let rotation_reference = if endpoint.is_none() {
+            Some(pose.rotation_reference()?)
+        } else {
+            None
+        };
+        self.gizmo.set_exact_rotation_reference(rotation_reference);
         let numeric = self.gizmo_drag.as_ref().map_or_else(
             || NumericTransform {
                 pivot: endpoint
@@ -617,6 +644,37 @@ impl MemberPlacement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_ring_angles_start_from_the_members_actual_frame_orientation() {
+        let parameters = multicad_core::parameters::evaluate(
+            &multicad_core::document::Document::new("Member ring reference").unwrap(),
+        )
+        .unwrap();
+        for (start_axis, reference) in [
+            ([1., 0., 0.], None),
+            ([0., 1., 0.], Some([[0., 1., 0.], [0., 0., 1.]])),
+        ] {
+            let pose = Pose {
+                points: [[0.; 3], start_axis.map(|value| value * 1000.)],
+                roll_deg: 0.,
+                reference,
+            };
+            assert_eq!(pose.rotation_reference().unwrap().1, 0.);
+            let rotated = pose
+                .transformed(
+                    &NumericTransform {
+                        angle: model::angle(45.),
+                        axis: [0., 0., 1.],
+                        ..Default::default()
+                    },
+                    &parameters,
+                )
+                .unwrap();
+            let (axis, degrees) = rotated.rotation_reference().unwrap();
+            assert!((axis[2] * degrees - 45.).abs() < 1e-8);
+        }
+    }
 
     #[test]
     fn a_rigid_turn_keeps_the_section_axes_when_a_frame_member_becomes_vertical() {

@@ -4791,3 +4791,16 @@ Select or drag either endpoint. Click empty space to move or rotate the whole me
 Drag Start to position the member. Drag Direction to turn it while keeping its length.	Start ziehen, um das Profil zu platzieren. Richtung ziehen, um es bei gleicher Länge zu drehen.
 Drag an axis to move the selected endpoint	Eine Achse ziehen, um den gewählten Endpunkt zu verschieben
 Drag to move or rotate the whole member	Ziehen, um das gesamte Profil zu verschieben oder zu drehen
+Exact Move X	X-Position exakt eingeben
+Exact Move Y	Y-Position exakt eingeben
+Exact Move Z	Z-Position exakt eingeben
+Exact Rotate X	X-Winkel exakt eingeben
+Exact Rotate Y	Y-Winkel exakt eingeben
+Exact Rotate Z	Z-Winkel exakt eingeben
+Stage	Übernehmen
+Click to enter an exact value	Klicken, um einen exakten Wert einzugeben
+Enter a value to set it. Add a plus or minus to adjust it.	Eine Zahl setzt den Wert. Mit Plus oder Minus wird der aktuelle Wert geändert.
+Select a move axis or rotation ring	Eine Verschiebeachse oder einen Drehring wählen
+Enter a number in degrees or radians	Eine Zahl in Grad oder Bogenmaß eingeben
+Enter a finite angle	Einen endlichen Winkel eingeben
+This rotation has no absolute angle on the selected ring. Enter a signed change.	Für diesen Drehring gibt es keinen eindeutigen absoluten Winkel. Eine Änderung mit Vorzeichen eingeben.
