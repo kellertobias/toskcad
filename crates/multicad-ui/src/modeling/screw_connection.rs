@@ -123,6 +123,7 @@ pub(super) struct ScrewConnectionPanel {
     connection: EntityId,
     name: String,
     mode: ScrewConnectionMode,
+    wood_entry: bool,
     axis_id: EntityId,
     pub(super) axis: Option<ScrewConnectionAxisRequest>,
     pub(super) hardware: Vec<ScrewConnectionHardwareRequest>,
@@ -220,6 +221,9 @@ fn generated(role: ScrewConnectionHardwareRole) -> Option<ScrewConnectionHardwar
     })
 }
 
+const WOOD_PILOT_DIAMETER_MM: f64 = 4.;
+const WOOD_PILOT_DEPTH_MM: f64 = 14.;
+
 fn default_receiver_cut(mode: ScrewConnectionMode) -> ConnectionReceiverCut {
     match mode {
         ScrewConnectionMode::TappedReceiver => ConnectionReceiverCut::Tapped {
@@ -238,7 +242,7 @@ fn default_receiver_cut(mode: ScrewConnectionMode) -> ConnectionReceiverCut {
         },
         ScrewConnectionMode::DirectWood | ScrewConnectionMode::HangerBolt => {
             ConnectionReceiverCut::Round {
-                diameter: length(4.),
+                diameter: length(WOOD_PILOT_DIAMETER_MM),
             }
         }
         ScrewConnectionMode::WoodInsert => ConnectionReceiverCut::Round {
@@ -254,6 +258,7 @@ impl ScrewConnectionPanel {
             connection: EntityId::new(),
             name: "Screw connection".into(),
             mode: ScrewConnectionMode::ThroughNut,
+            wood_entry: false,
             axis_id: EntityId::new(),
             axis: None,
             hardware: [
@@ -301,6 +306,7 @@ impl ScrewConnectionPanel {
     pub fn wood(document: &Document, name: String, selection: &[EntityId]) -> Result<Self, String> {
         let mut panel = Self::new(document)?;
         panel.select_mode(ScrewConnectionMode::DirectWood);
+        panel.wood_entry = true;
         panel.name = name;
         panel.section = true;
         let choices = panel
@@ -331,6 +337,7 @@ impl ScrewConnectionPanel {
         panel.connection = request.connection;
         panel.name = request.name;
         panel.mode = request.mode;
+        panel.wood_entry = editing && panel.is_direct_wood();
         panel.axis_id = request.axis.id;
         panel.axis = Some(request.axis);
         panel.hardware = request.hardware;
@@ -607,7 +614,7 @@ impl ScrewConnectionPanel {
                 },
                 extent: if pilot {
                     ConnectionReceiverExtent::Blind {
-                        depth: length(14.),
+                        depth: length(WOOD_PILOT_DEPTH_MM),
                         floor: length(1.),
                     }
                 } else {
@@ -768,17 +775,7 @@ impl ScrewConnectionPanel {
         )))
     }
 
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        document: &Document,
-        enabled: bool,
-        preview: PreviewState<'_>,
-    ) -> Option<ModelEvent> {
-        controls::inspector_layout(ui);
-        self.fields.start();
-        crate::controls::inspector_tool_label(ui, self.inspector_title());
-        form::preview_status(ui, self.stamp, preview);
+    fn show_identity(&mut self, ui: &mut egui::Ui) -> bool {
         ui.label(crate::localization::text("Connection name"));
         let mut changed = ui
             .add(
@@ -799,36 +796,10 @@ impl ScrewConnectionPanel {
             self.select_mode(selected_mode);
             changed = true;
         }
-        ui.small(crate::localization::text("One connection owns its hardware and receiving cuts. Preview changes no source; Apply commits them together."));
-        if self.library.active() {
-            if let Some((role, definition)) = self.library.show(ui) {
-                match self.use_definition(document, role, definition) {
-                    Ok(()) => changed = true,
-                    Err(error) => self.error = Some(error),
-                }
-            }
-            changed |= !self.library.active();
-            if !self.library.active() {
-                self.pending_roles.clear();
-            }
-            if changed {
-                self.stamp = FormStamp::new();
-            }
-            return match form::actions(ui, false, changed, self.stamp, preview) {
-                Some(FormAction::Cancel) => Some(ModelEvent::Cancel),
-                _ => changed.then_some(ModelEvent::Changed),
-            };
-        }
-        self.show_axis(ui, document, &mut changed);
-        if self.is_direct_wood() {
-            self.show_receivers(ui, document, &mut changed);
-            self.show_hardware(ui, document, &mut changed);
-        } else {
-            self.show_grip(ui, document, &mut changed);
-            self.show_hardware(ui, document, &mut changed);
-            self.show_receivers(ui, document, &mut changed);
-        }
+        changed
+    }
 
+    fn show_limits(&mut self, ui: &mut egui::Ui, document: &Document) {
         self.fields.dimension(
             ui,
             document,
@@ -843,17 +814,9 @@ impl ScrewConnectionPanel {
             ("bottom", "Blind tip clearance", "mm"),
             &mut self.parameters.blind_tip_clearance,
         );
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(
-                &mut self.section,
-                crate::localization::text("Section through axis"),
-            );
-            ui.checkbox(
-                &mut self.explode,
-                crate::localization::text("Exploded stack"),
-            );
-        });
-        ui.small(crate::localization::text("Section and exploded display are inspection views. Native checks use the complete unshifted connection."));
+    }
+
+    fn show_review(&self, ui: &mut egui::Ui) {
         if let Some(review) = &self.review {
             ui.separator();
             ui.strong(crate::localization::text("Native connection checks"));
@@ -884,6 +847,76 @@ impl ScrewConnectionPanel {
                 review.blind_tip_clearance_mm
             ));
             ui.small(&review.scope);
+        }
+    }
+
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        enabled: bool,
+        preview: PreviewState<'_>,
+    ) -> Option<ModelEvent> {
+        use crate::localization::text;
+        controls::inspector_layout(ui);
+        self.fields.start();
+        crate::controls::inspector_tool_label(ui, self.inspector_title());
+        form::preview_status(ui, self.stamp, preview);
+        let mut changed = false;
+        let wood_entry = self.wood_entry && self.is_direct_wood();
+        if wood_entry {
+            ui.small(text(
+                "Place a wood screw and drill its pilot hole in one step.",
+            ));
+        } else {
+            changed |= self.show_identity(ui);
+            ui.small(text("One connection owns its hardware and receiving cuts. Preview changes no source; Apply commits them together."));
+        }
+        if self.library.active() {
+            if let Some((role, definition)) = self.library.show(ui) {
+                match self.use_definition(document, role, definition) {
+                    Ok(()) => changed = true,
+                    Err(error) => self.error = Some(error),
+                }
+            }
+            changed |= !self.library.active();
+            if !self.library.active() {
+                self.pending_roles.clear();
+            }
+            if changed {
+                self.stamp = FormStamp::new();
+            }
+            return match form::actions(ui, false, changed, self.stamp, preview) {
+                Some(FormAction::Cancel) => Some(ModelEvent::Cancel),
+                _ => changed.then_some(ModelEvent::Changed),
+            };
+        }
+        self.show_axis(ui, document, &mut changed);
+        if self.is_direct_wood() {
+            self.show_receivers(ui, document, &mut changed);
+            ui.checkbox(&mut self.section, text("Section through axis"));
+            egui::CollapsingHeader::new(text("Screw details"))
+                .id_salt((self.connection, "wood-screw-details"))
+                .show(ui, |ui| {
+                    if wood_entry {
+                        changed |= self.show_identity(ui);
+                    }
+                    self.show_hardware(ui, document, &mut changed);
+                    self.show_limits(ui, document);
+                    ui.checkbox(&mut self.explode, text("Exploded stack"));
+                    self.show_review(ui);
+                });
+        } else {
+            self.show_grip(ui, document, &mut changed);
+            self.show_hardware(ui, document, &mut changed);
+            self.show_receivers(ui, document, &mut changed);
+            self.show_limits(ui, document);
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut self.section, text("Section through axis"));
+                ui.checkbox(&mut self.explode, text("Exploded stack"));
+            });
+            ui.small(text("Section and exploded display are inspection views. Native checks use the complete unshifted connection."));
+            self.show_review(ui);
         }
 
         if self.editing {

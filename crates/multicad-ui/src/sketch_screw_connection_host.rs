@@ -231,12 +231,30 @@ impl SketchEditor {
             return;
         }
         let color = egui::Color32::from_rgb(245, 190, 70);
-        painter.arrow(origin, end - origin, egui::Stroke::new(2., color));
-        painter.circle_stroke(origin, 5., egui::Stroke::new(2., color));
+        let stroke = egui::Stroke::new(2., color);
+        let wood = self.model.wood_preset() == Some(crate::wood_navigation::Preset::Screw);
+        let end_on = wood && (end - origin).length_sq() < 36.;
+        if end_on {
+            for axis in [egui::vec2(8., 0.), egui::vec2(0., 8.)] {
+                painter.line_segment([origin - axis, origin + axis], stroke);
+            }
+        } else {
+            painter.arrow(origin, end - origin, stroke);
+        }
+        painter.circle_stroke(origin, 5., stroke);
+        let label = if wood {
+            crate::localization::localized_format!("Screw axis", "Schraubenachse")
+        } else {
+            "Connection +axis".into()
+        };
         painter.text(
-            end,
+            if end_on {
+                origin + egui::vec2(9., -5.)
+            } else {
+                end
+            },
             egui::Align2::LEFT_BOTTOM,
-            "Connection +axis",
+            label,
             egui::FontId::proportional(12.),
             color,
         );

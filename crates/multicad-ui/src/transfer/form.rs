@@ -456,9 +456,43 @@ impl Form {
             }
         }
     }
-    pub fn show(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
-        self.fields.start();
+    fn show_source_settings(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
+        if self.wood_pilot {
+            controls::form_section(ui, "Screw axis", None);
+            let Some(source) = &self.source else {
+                return false;
+            };
+            let shown = self
+                .choices
+                .iter()
+                .find(|choice| choice.path == source.path)
+                .unwrap_or(source);
+            let name = selected_name(ui, shown);
+            ui.label(crate::localization::localized_format!(
+                "Screw · {name}",
+                "Schraube · {name}"
+            ))
+            .on_hover_text(&shown.help);
+            if self.captures.is_empty() || self.pick == Some(TransferLane::Source) {
+                if self.captures.is_empty() {
+                    controls::form_instruction(
+                        ui,
+                        "Select a circular rim or the cylindrical screw shank to locate the pilot axis.",
+                    );
+                }
+                return self.show_source_references(ui);
+            }
+            ui.small(crate::localization::text("Screw axis captured"));
+            return controls::inspector_collapsing(
+                ui,
+                ("wood-pilot-axis", self.group.to_string()),
+                crate::localization::text("Screw axis details"),
+                |ui| self.show_source_references(ui),
+            )
+            .body_returned
+            .unwrap_or(false);
+        }
         controls::form_section(
             ui,
             "Source",
@@ -467,16 +501,14 @@ impl Form {
             ),
         );
         let mut source = self.source.as_ref().map(|c| c.path.clone());
-        if !self.wood_pilot
-            && choose(
-                ui,
-                "transfer-source",
-                "Source occurrence",
-                &mut source,
-                &self.choices.iter().collect::<Vec<_>>(),
-                self.source.as_ref().map(|source| source.label.clone()),
-            )
-            && let Some(path) = source
+        if choose(
+            ui,
+            "transfer-source",
+            "Source occurrence",
+            &mut source,
+            &self.choices.iter().collect::<Vec<_>>(),
+            self.source.as_ref().map(|source| source.label.clone()),
+        ) && let Some(path) = source
         {
             if let Err(e) = self.set_occurrence(TransferLane::Source, path) {
                 self.fields.error = Some(e);
@@ -484,17 +516,8 @@ impl Form {
             changed = true;
         }
         let old = self.mode;
-        if self.wood_pilot {
-            if let Some(source) = &self.source {
-                ui.label(crate::localization::localized_format!(
-                    "Screw · {}",
-                    "Schraube · {}",
-                    source.label
-                ));
-            }
-        } else {
-            ui.label(crate::localization::text("Source geometry"));
-            controls::inspector_combo(ui, "transfer-mode")
+        ui.label(crate::localization::text("Source geometry"));
+        controls::inspector_combo(ui, "transfer-mode")
             .selected_text(crate::localization::text(self.mode.label()))
             .show_ui(ui, |ui| {
                 for mode in [
@@ -510,7 +533,6 @@ impl Form {
                     }
                 }
             }).response.on_hover_text(crate::localization::text("Choose individual circular features, all circular holes on a face, or the face's closed outer boundary."));
-        }
         if self.mode != old {
             self.captures.clear();
             self.replace_capture = None;
@@ -528,6 +550,15 @@ impl Form {
         } else if self.mode == SourceMode::FaceBoundary {
             ui.small(crate::localization::text("Transfer the face’s outer outline. Nonzero clearance supports circles and strictly convex line outlines; native Preview checks support."));
         }
+        changed |= self.show_source_references(ui);
+        if self.source.is_some() && self.mode != SourceMode::FaceBoundary {
+            controls::form_instruction(ui, "Choose unthreaded geometry for the cut.");
+        }
+        changed
+    }
+
+    fn show_source_references(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
         if self.source.is_some() && ui
             .button(crate::localization::text(if self.pick == Some(TransferLane::Source) {
                 "Finish source selection"
@@ -536,7 +567,11 @@ impl Form {
             } else {
                 "Select source geometry"
             }))
-            .on_hover_text(crate::localization::text("Pick exact source geometry in the selected Part. Circles supply hole centers; face modes supply a hole pattern or outer outline."))
+            .on_hover_text(crate::localization::text(if self.wood_pilot {
+                "Select a circular rim or the cylindrical screw shank to locate the pilot axis."
+            } else {
+                "Pick exact source geometry in the selected Part. Circles supply hole centers; face modes supply a hole pattern or outer outline."
+            }))
             .clicked()
         {
             self.pick = if self.pick == Some(TransferLane::Source) {
@@ -581,19 +616,16 @@ impl Form {
             }
             changed = true;
         }
-        if self.wood_pilot && self.captures.is_empty() {
-            controls::form_instruction(
-                ui,
-                "Select a circular rim or the cylindrical screw shank to locate the pilot axis.",
-            );
-        } else if self.source.is_some() && !self.wood_pilot && self.mode != SourceMode::FaceBoundary
-        {
-            controls::form_instruction(ui, "Choose unthreaded geometry for the cut.");
-        }
+        changed
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        self.fields.start();
+        let mut changed = self.show_source_settings(ui);
         controls::form_section(
             ui,
             "Receiving Parts",
-            Some(
+            (!self.wood_pilot).then_some(
                 "Pick a planar face on each receiving Part. Cut direction follows that face's normal unless you reverse it.",
             ),
         );
@@ -637,62 +669,28 @@ impl Form {
                     self.replace_capture = None;
                     changed = true;
                 }
-                ui.horizontal_wrapped(|ui| {
-                    if icons::mini_button(ui, Icon::ArrowUp, "Move receiving row up").clicked()
-                        && index > 0
-                    {
-                        reorder = Some((index, index - 1));
-                    }
-                    if icons::mini_button(ui, Icon::ArrowDown, "Move receiving row down").clicked()
-                    {
-                        reorder = Some((index, index + 1));
-                    }
-                    if !self.editing
-                        && icons::mini_button(ui, Icon::Trash, "Remove receiving Part").clicked()
-                    {
-                        remove = Some(index);
-                    }
-                });
-                if target.input.is_some() && target.face.is_none() {
+                if !self.wood_pilot {
+                    receiving_row_actions(ui, index, self.editing, &mut reorder, &mut remove);
+                }
+                if !self.wood_pilot && target.input.is_some() && target.face.is_none() {
                     controls::form_instruction(ui, "Select a receiving planar face.");
                 }
                 if let Some(input) = &target.input {
-                    if show_shared_part_effect {
-                        show_shared_part_effect = false;
-                        ui.colored_label(
-                            egui::Color32::LIGHT_YELLOW,
-                            egui::RichText::new(crate::localization::text(
-                                "Cuts edit each Part definition. Every copy of that Part receives the same local cuts.",
-                            ))
-                            .size(13.),
-                        );
+                    if !self.wood_pilot {
+                        receiving_context(ui, document, input, &mut show_shared_part_effect);
                     }
-                    if let Ok(properties) = materials::resolve(document, input.body) {
-                        ui.small(crate::localization::localized_format!("Material: {}", "Material: {}",
-                            properties
-                                .material
-                                .and_then(|id| document.get(id))
-                                .map_or("Unassigned", |e| e.name.as_str())
-                        ));
-                    }
-                    if ui
-                        .button(crate::localization::text(if self.pick == Some(lane) {
-                            "Picking receiving face…"
-                        } else if target.face.is_some() {
-                            "Reselect receiving face"
-                        } else {
-                            "Select receiving face"
-                        }))
-                        .on_hover_text(crate::localization::text("Choose the receiving planar face before the transferred cuts. Configure cut direction and depth below."))
-                        .clicked()
-                    {
+                    let picking = self.pick == Some(lane);
+                    let has_face = target.face.is_some();
+                    if self.wood_pilot && has_face && !picking {
+                        ui.small(crate::localization::text("Receiving face selected"));
+                    } else if choose_receiving_face(ui, picking, has_face) {
                         self.pick = Some(lane);
                         self.replace_capture = None;
                     }
                 }
                 controls::form_section(
                     ui,
-                    "Cut settings",
+                    if self.wood_pilot { "Pilot hole" } else { "Cut settings" },
                     (!self.wood_pilot && self.mode != SourceMode::FaceBoundary).then_some(
                         "For a circular cut, the final diameter is the source or override diameter plus twice the radial clearance.",
                     ),
@@ -753,28 +751,35 @@ impl Form {
                         if self.wood_pilot { "Pilot depth" } else { "Blind cut depth" },
                         depth,
                     );
+                } else if self.wood_pilot {
+                    ui.small(crate::localization::text("Through receiving body"));
                 }
-                ui.label(crate::localization::text("Cut direction"));
-                controls::inspector_combo(ui, "cut-direction")
-                    .selected_text(crate::localization::text(if target.parameters.reverse {
-                        "Opposite face normal (−)"
-                    } else {
-                        "Along face normal (+)"
-                    }))
-                    .show_ui(ui, |ui| {
-                        for (reverse, label) in [
-                            (true, "Opposite face normal (−)"),
-                            (false, "Along face normal (+)"),
-                        ] {
-                            if ui
-                                .selectable_value(&mut target.parameters.reverse, reverse, crate::localization::text(label))
-                                .clicked()
-                            {
-                                changed = true;
-                                ui.close();
+                if self.wood_pilot {
+                    controls::inspector_collapsing(
+                        ui,
+                        "wood-pilot-receiving-details",
+                        crate::localization::text("Receiving details"),
+                        |ui| {
+                            if let Some(input) = &target.input {
+                                receiving_context(ui, document, input, &mut show_shared_part_effect);
+                                if target.face.is_some()
+                                    && self.pick != Some(lane)
+                                    && choose_receiving_face(ui, false, true)
+                                {
+                                    self.pick = Some(lane);
+                                    self.replace_capture = None;
+                                }
+                            }
+                            changed |= show_cut_direction(ui, &mut target.parameters.reverse);
+                            receiving_row_actions(ui, index, self.editing, &mut reorder, &mut remove);
+                            if self.editing {
+                                ui.small(crate::localization::text("Receiving definitions and upstream geometry stay fixed in an applied transfer. Create another transfer to add/remove receiving Parts."));
                             }
                         }
-                    });
+                    );
+                } else {
+                    changed |= show_cut_direction(ui, &mut target.parameters.reverse);
+                }
                 ui.separator();
             });
         }
@@ -800,7 +805,7 @@ impl Form {
             self.add_target();
             changed = true;
         }
-        if self.editing {
+        if self.editing && !self.wood_pilot {
             ui.small(crate::localization::text("Receiving definitions and upstream geometry stay fixed in an applied transfer. Create another transfer to add/remove receiving Parts."));
         }
         if !self.wood_pilot {
@@ -822,6 +827,93 @@ impl Form {
         changed
     }
 }
+
+fn receiving_row_actions(
+    ui: &mut egui::Ui,
+    index: usize,
+    editing: bool,
+    reorder: &mut Option<(usize, usize)>,
+    remove: &mut Option<usize>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        if icons::mini_button(ui, Icon::ArrowUp, "Move receiving row up").clicked() && index > 0 {
+            *reorder = Some((index, index - 1));
+        }
+        if icons::mini_button(ui, Icon::ArrowDown, "Move receiving row down").clicked() {
+            *reorder = Some((index, index + 1));
+        }
+        if !editing && icons::mini_button(ui, Icon::Trash, "Remove receiving Part").clicked() {
+            *remove = Some(index);
+        }
+    });
+}
+
+fn receiving_context(
+    ui: &mut egui::Ui,
+    document: &Document,
+    input: &BodyInput,
+    show_shared_part_effect: &mut bool,
+) {
+    if std::mem::take(show_shared_part_effect) {
+        ui.colored_label(
+            egui::Color32::LIGHT_YELLOW,
+            egui::RichText::new(crate::localization::text(
+                "Cuts edit each Part definition. Every copy of that Part receives the same local cuts.",
+            ))
+            .size(13.),
+        );
+    }
+    if let Ok(properties) = materials::resolve(document, input.body) {
+        ui.small(crate::localization::localized_format!(
+            "Material: {}",
+            "Material: {}",
+            properties
+                .material
+                .and_then(|id| document.get(id))
+                .map_or("Unassigned", |e| e.name.as_str())
+        ));
+    }
+}
+
+fn choose_receiving_face(ui: &mut egui::Ui, picking: bool, has_face: bool) -> bool {
+    let label = if picking {
+        "Picking receiving face…"
+    } else if has_face {
+        "Reselect receiving face"
+    } else {
+        "Select receiving face"
+    };
+    ui.button(crate::localization::text(label))
+        .on_hover_text(crate::localization::text("Choose the receiving planar face before the transferred cuts. Configure cut direction and depth below."))
+        .clicked()
+}
+
+fn show_cut_direction(ui: &mut egui::Ui, reverse: &mut bool) -> bool {
+    let mut changed = false;
+    ui.label(crate::localization::text("Cut direction"));
+    controls::inspector_combo(ui, "cut-direction")
+        .selected_text(crate::localization::text(if *reverse {
+            "Opposite face normal (−)"
+        } else {
+            "Along face normal (+)"
+        }))
+        .show_ui(ui, |ui| {
+            for (value, label) in [
+                (true, "Opposite face normal (−)"),
+                (false, "Along face normal (+)"),
+            ] {
+                if ui
+                    .selectable_value(reverse, value, crate::localization::text(label))
+                    .clicked()
+                {
+                    changed = true;
+                    ui.close();
+                }
+            }
+        });
+    changed
+}
+
 fn choose(
     ui: &mut egui::Ui,
     id: &str,

@@ -2,30 +2,41 @@ use super::*;
 
 impl ScrewConnectionPanel {
     pub(super) fn show_axis(&mut self, ui: &mut egui::Ui, document: &Document, changed: &mut bool) {
+        use crate::localization::text;
+        let direct_wood = self.is_direct_wood();
         ui.separator();
-        ui.strong(crate::localization::text("Receiving face and axis"));
+        ui.strong(text(if direct_wood {
+            "Receiving wood and screw axis"
+        } else {
+            "Receiving face and axis"
+        }));
         let selected = self.choices.get(self.choice);
-        controls::inspector_combo(ui, (self.connection, "receiver-choice"))
+        let label = direct_wood.then(|| ui.label(text("Receiving wood part")));
+        let receiver = controls::inspector_combo(ui, (self.connection, "receiver-choice"))
             .selected_text(selected.map_or_else(
-                || "Choose a receiving occurrence".into(),
+                || text("Choose a receiving occurrence").into(),
                 |choice| occurrence_name(document, choice),
             ))
             .show_ui(ui, |ui| {
                 for (index, choice) in self.choices.iter().enumerate() {
                     ui.selectable_value(&mut self.choice, index, occurrence_name(document, choice));
                 }
-            });
+            })
+            .response;
+        if let Some(label) = label {
+            receiver.labelled_by(label.id);
+        }
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
                     !self.choices.is_empty(),
-                    egui::Button::new(if self.axis.is_some() {
+                    egui::Button::new(text(if self.axis.is_some() {
                         "Replace entry face"
-                    } else if self.is_direct_wood() {
+                    } else if direct_wood {
                         "Pick insertion point"
                     } else {
                         "Pick entry face / axis"
-                    }),
+                    })),
                 )
                 .clicked()
                 && let Some(choice) = self.choices.get(self.choice)
@@ -50,7 +61,7 @@ impl ScrewConnectionPanel {
             }
         });
         if let Some(pick) = &self.pick {
-            ui.label(match pick.kind {
+            ui.label(text(match pick.kind {
                 ScrewConnectionPickKind::EntryAxis => {
                     "Click the insertion point on a planar receiving face in the viewer."
                 }
@@ -60,15 +71,17 @@ impl ScrewConnectionPanel {
                 ScrewConnectionPickKind::GripEnd => {
                     "Click the far face of the clamped clearance stack to derive grip."
                 }
-            });
+            }));
         }
-        let direct_wood = self.is_direct_wood();
         if let Some(axis) = &mut self.axis {
             ui.small(crate::localization::localized_format!(
                 "Entry face selected · {}",
                 "Eintrittsfläche ausgewählt · {}",
                 part_name(document, axis.source.receiver.body)
             ));
+            if direct_wood {
+                ui.small(text("The selected face sets the screw direction."));
+            }
             let mut adjustments = |ui: &mut egui::Ui| {
                 for (index, key, label) in [
                     (0, "axis-u", "Axis U offset"),
@@ -98,7 +111,7 @@ impl ScrewConnectionPanel {
                     .changed();
             };
             if direct_wood {
-                ui.collapsing("Axis offsets and rotation", adjustments);
+                ui.collapsing(text("Axis offsets and rotation"), adjustments);
             } else {
                 adjustments(ui);
             }
@@ -183,11 +196,11 @@ impl ScrewConnectionPanel {
     ) {
         ui.separator();
         let direct_wood = self.is_direct_wood();
-        ui.strong(if direct_wood {
+        ui.strong(crate::localization::text(if direct_wood {
             "Screw dimensions"
         } else {
             "Hardware stack"
-        });
+        }));
         if !direct_wood {
             ui.small(crate::localization::text(
                 "Stations follow each role. Up and Down reorder washers within the same role.",
@@ -485,17 +498,35 @@ impl ScrewConnectionPanel {
         document: &Document,
         changed: &mut bool,
     ) {
+        use crate::localization::text;
         ui.separator();
-        ui.strong(crate::localization::text("Receiving cuts"));
         let direct_wood = self.is_direct_wood();
         if direct_wood {
-            ui.small(crate::localization::text("One blind pilot and an optional counterbore. Clamped clearance cuts require a separate operation."));
-        } else if ui
-            .add_enabled(
-                self.axis.is_some() && !self.choices.is_empty() && self.receivers.len() < 16,
-                egui::Button::new(crate::localization::text("Pick additional receiver face")),
-            )
-            .clicked()
+            if self.receivers.is_empty() {
+                ui.strong(text("Pilot hole"));
+                ui.small(crate::localization::localized_format!(
+                    "Default pilot hole · Ø{:.0} mm × {:.0} mm deep",
+                    "Standard-Vorbohrung · Ø{:.0} mm × {:.0} mm tief",
+                    WOOD_PILOT_DIAMETER_MM,
+                    WOOD_PILOT_DEPTH_MM
+                ));
+                ui.collapsing(text("Additional receiving cuts"), |ui| {
+                    ui.small(text(
+                        "Pick an insertion point to set an optional counterbore.",
+                    ));
+                });
+                return;
+            }
+        } else {
+            ui.strong(text("Receiving cuts"));
+        }
+        if !direct_wood
+            && ui
+                .add_enabled(
+                    self.axis.is_some() && !self.choices.is_empty() && self.receivers.len() < 16,
+                    egui::Button::new(crate::localization::text("Pick additional receiver face")),
+                )
+                .clicked()
             && let Some(choice) = self.choices.get(self.choice)
         {
             self.pick = Some(ScrewConnectionPick {
@@ -525,48 +556,25 @@ impl ScrewConnectionPanel {
                         } else {
                             "Clearance hole"
                         };
-                        ui.strong(format!("{cut} · {name}"));
+                        ui.strong(format!("{} · {name}", text(cut)));
                     } else {
                         ui.strong(format!("{} · {name}", index + 1));
                     }
                     if self.focus == Some(ConnectionPanelFocus::Receiver(receiver.feature)) {
                         ui.small(crate::localization::text("Selected in preview"));
                     }
-                    ui.small(crate::localization::text(
-                        "Uses the selected receiving geometry",
-                    ));
-                    if ui
-                        .button(crate::localization::text("Remove receiver"))
-                        .clicked()
-                    {
-                        remove = Some(index);
-                    }
-                    if receiver.source.entry_reference.is_some() {
-                        ui.small(crate::localization::text("Receiving entry face selected"));
-                        if let Some(station) = self.entry_review.get(&receiver.feature) {
-                            ui.label(crate::localization::localized_format!(
-                                "Native Preview entry: {station:.3} mm along axis",
-                                "Eintritt laut nativer Vorschau: {station:.3} mm entlang der Achse"
-                            ));
-                        } else {
-                            ui.small(crate::localization::text(
-                                "Preview resolves the entry from the current receiving geometry.",
-                            ));
+                    let checked_entry = self.entry_review.get(&receiver.feature).copied();
+                    if !direct_wood {
+                        ui.small(text("Uses the selected receiving geometry"));
+                        if ui.button(text("Remove receiver")).clicked() {
+                            remove = Some(index);
                         }
-                        if ui
-                            .button(crate::localization::text("Use explicit cut station"))
-                            .clicked()
-                        {
-                            receiver.source.entry_reference = None;
-                            *changed = true;
-                        }
-                    } else {
-                        self.fields.dimension(
+                        *changed |= show_receiver_entry(
                             ui,
                             document,
-                            receiver.feature,
-                            ("station", "Cut start along axis", "mm"),
-                            &mut receiver.source.station,
+                            &mut self.fields,
+                            receiver,
+                            checked_entry,
                         );
                     }
                     let mut tapped =
@@ -675,84 +683,49 @@ impl ScrewConnectionPanel {
                             depth,
                         );
                     }
-                    let mut limits = |ui: &mut egui::Ui| {
-                        if let ConnectionReceiverExtent::Blind { floor, .. } =
-                            &mut receiver.source.extent
-                        {
-                            self.fields.dimension(
+                    let seat_included = match &receiver.source.seat {
+                        Some(ConnectionReceiverSeat::Counterbore { .. }) => {
+                            Some("Counterbore included")
+                        }
+                        Some(ConnectionReceiverSeat::Countersink { .. }) => {
+                            Some("Countersink included")
+                        }
+                        None => None,
+                    };
+                    if direct_wood && let Some(label) = seat_included {
+                        ui.small(text(label));
+                    }
+                    if direct_wood {
+                        ui.collapsing(text("Additional receiving cuts"), |ui| {
+                            *changed |= show_receiver_seat(
                                 ui,
                                 document,
-                                receiver.feature,
-                                ("floor", "Minimum remaining floor", "mm"),
-                                floor,
+                                &mut self.fields,
+                                receiver,
+                                direct_wood,
                             );
-                        }
-                        self.fields.dimension(
-                            ui,
-                            document,
-                            receiver.feature,
-                            ("wall", "Minimum receiving wall", "mm"),
-                            &mut receiver.source.minimum_wall,
-                        );
-                    };
-                    if direct_wood {
-                        ui.collapsing("Minimum wall and floor", limits);
-                    } else {
-                        limits(ui);
-                    }
-                    let mut seat = match &receiver.source.seat {
-                        None => 0,
-                        Some(ConnectionReceiverSeat::Counterbore { .. }) => 1,
-                        Some(ConnectionReceiverSeat::Countersink { .. }) => 2,
-                    };
-                    let previous = seat;
-                    controls::inspector_combo(ui, (receiver.feature, "seat"))
-                        .selected_text(["No head seat", "Counterbore", "Countersink"][seat])
-                        .show_ui(ui, |ui| {
-                            for (value, label) in ["No head seat", "Counterbore", "Countersink"]
-                                .into_iter()
-                                .enumerate()
-                                .filter(|(value, _)| !direct_wood || *value != 2)
-                            {
-                                ui.selectable_value(
-                                    &mut seat,
-                                    value,
-                                    crate::localization::text(label),
+                            ui.collapsing(text("Receiving details"), |ui| {
+                                *changed |= show_receiver_entry(
+                                    ui,
+                                    document,
+                                    &mut self.fields,
+                                    receiver,
+                                    checked_entry,
                                 );
-                            }
+                                show_receiver_limits(ui, document, &mut self.fields, receiver);
+                                if ui.button(text("Remove receiver")).clicked() {
+                                    remove = Some(index);
+                                }
+                            });
                         });
-                    if previous != seat {
-                        receiver.source.seat = match seat {
-                            1 => Some(ConnectionReceiverSeat::Counterbore {
-                                diameter: length(if direct_wood { 12. } else { 6. }),
-                                depth: length(if direct_wood { 1. } else { 3.4 }),
-                            }),
-                            2 => Some(ConnectionReceiverSeat::Countersink {
-                                diameter: length(6.6),
-                                depth: length(1.6),
-                            }),
-                            _ => None,
-                        };
-                        *changed = true;
-                    }
-                    if let Some(
-                        ConnectionReceiverSeat::Counterbore { diameter, depth }
-                        | ConnectionReceiverSeat::Countersink { diameter, depth },
-                    ) = &mut receiver.source.seat
-                    {
-                        self.fields.dimension(
+                    } else {
+                        show_receiver_limits(ui, document, &mut self.fields, receiver);
+                        *changed |= show_receiver_seat(
                             ui,
                             document,
-                            receiver.feature,
-                            ("seat-diameter", "Seat diameter", "mm"),
-                            diameter,
-                        );
-                        self.fields.dimension(
-                            ui,
-                            document,
-                            receiver.feature,
-                            ("seat-depth", "Seat depth", "mm"),
-                            depth,
+                            &mut self.fields,
+                            receiver,
+                            direct_wood,
                         );
                     }
                 })
@@ -771,6 +744,129 @@ impl ScrewConnectionPanel {
             *changed = true;
         }
     }
+}
+
+fn show_receiver_entry(
+    ui: &mut egui::Ui,
+    document: &Document,
+    fields: &mut fields::Fields,
+    receiver: &mut ConnectionReceiverRequest,
+    checked_entry: Option<f64>,
+) -> bool {
+    use crate::localization::text;
+    if receiver.source.entry_reference.is_none() {
+        fields.dimension(
+            ui,
+            document,
+            receiver.feature,
+            ("station", "Cut start along axis", "mm"),
+            &mut receiver.source.station,
+        );
+        return false;
+    }
+    ui.small(text("Receiving entry face selected"));
+    if let Some(station) = checked_entry {
+        ui.label(crate::localization::localized_format!(
+            "Native Preview entry: {station:.3} mm along axis",
+            "Eintritt laut nativer Vorschau: {station:.3} mm entlang der Achse"
+        ));
+    } else {
+        ui.small(text(
+            "Preview resolves the entry from the current receiving geometry.",
+        ));
+    }
+    let explicit = ui.button(text("Use explicit cut station")).clicked();
+    if explicit {
+        receiver.source.entry_reference = None;
+    }
+    explicit
+}
+
+fn show_receiver_limits(
+    ui: &mut egui::Ui,
+    document: &Document,
+    fields: &mut fields::Fields,
+    receiver: &mut ConnectionReceiverRequest,
+) {
+    if let ConnectionReceiverExtent::Blind { floor, .. } = &mut receiver.source.extent {
+        fields.dimension(
+            ui,
+            document,
+            receiver.feature,
+            ("floor", "Minimum remaining floor", "mm"),
+            floor,
+        );
+    }
+    fields.dimension(
+        ui,
+        document,
+        receiver.feature,
+        ("wall", "Minimum receiving wall", "mm"),
+        &mut receiver.source.minimum_wall,
+    );
+}
+
+fn show_receiver_seat(
+    ui: &mut egui::Ui,
+    document: &Document,
+    fields: &mut fields::Fields,
+    receiver: &mut ConnectionReceiverRequest,
+    direct_wood: bool,
+) -> bool {
+    use crate::localization::text;
+    let mut seat = match &receiver.source.seat {
+        None => 0,
+        Some(ConnectionReceiverSeat::Counterbore { .. }) => 1,
+        Some(ConnectionReceiverSeat::Countersink { .. }) => 2,
+    };
+    let previous = seat;
+    let options = ["No head seat", "Counterbore", "Countersink"];
+    controls::inspector_combo(ui, (receiver.feature, "seat"))
+        .selected_text(text(options[seat]))
+        .show_ui(ui, |ui| {
+            for (value, label) in
+                options
+                    .into_iter()
+                    .enumerate()
+                    .take(if direct_wood { 2 } else { 3 })
+            {
+                ui.selectable_value(&mut seat, value, text(label));
+            }
+        });
+    if previous != seat {
+        receiver.source.seat = match seat {
+            1 => Some(ConnectionReceiverSeat::Counterbore {
+                diameter: length(if direct_wood { 12. } else { 6. }),
+                depth: length(if direct_wood { 1. } else { 3.4 }),
+            }),
+            2 => Some(ConnectionReceiverSeat::Countersink {
+                diameter: length(6.6),
+                depth: length(1.6),
+            }),
+            _ => None,
+        };
+    }
+    if let Some(
+        ConnectionReceiverSeat::Counterbore { diameter, depth }
+        | ConnectionReceiverSeat::Countersink { diameter, depth },
+    ) = &mut receiver.source.seat
+    {
+        fields.dimension(
+            ui,
+            document,
+            receiver.feature,
+            ("seat-diameter", "Seat diameter", "mm"),
+            diameter,
+        );
+        fields.dimension(
+            ui,
+            document,
+            receiver.feature,
+            ("seat-depth", "Seat depth", "mm"),
+            depth,
+        );
+    }
+    previous != seat
 }
 
 fn show_thread(

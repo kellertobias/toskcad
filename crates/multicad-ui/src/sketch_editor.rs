@@ -5586,6 +5586,13 @@ impl SketchEditor {
         {
             self.assembly_viewport(&response, session, context.resources, context.feed, rect);
             self.transfer_viewport(&response, session, context.resources, rect);
+            self.paint_wood_pilot_guides(
+                session,
+                context.resources,
+                scene.as_deref(),
+                &painter,
+                rect,
+            );
             self.connection_viewport(
                 &response,
                 session,

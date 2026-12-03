@@ -333,4 +333,64 @@ impl SketchEditor {
             Err(error) => self.message = error,
         }
     }
+
+    pub(super) fn paint_wood_pilot_guides(
+        &self,
+        session: &Session,
+        resources: &ProjectResources,
+        presented: Option<&Scene>,
+        painter: &egui::Painter,
+        rect: Rect,
+    ) {
+        let Some(presented) = presented else { return };
+        let project = |point: [f64; 3]| {
+            let [x, y, _] = self.camera.project(point.map(|value| value as f32), rect);
+            egui::pos2(x, y)
+        };
+        let color = egui::Color32::from_rgb(82, 205, 235);
+        let stroke = egui::Stroke::new(1.75, color);
+        let painter = painter.with_clip_rect(rect);
+        for guide in self
+            .transfer
+            .wood_pilot_guides(session, resources, presented)
+        {
+            let frame = guide.rim;
+            let center = project(frame.origin_mm);
+            let normal = frame.normal();
+            let half = (guide.radius_mm * 2.).max(12.);
+            let ends = [-half, half]
+                .map(|s| project(std::array::from_fn(|i| frame.origin_mm[i] + s * normal[i])));
+            let ring: Vec<_> = (0..=32)
+                .map(|step| {
+                    let (sin, cos) =
+                        (std::f64::consts::TAU * f64::from(step) / 32.).portable_sin_cos();
+                    project(std::array::from_fn(|i| {
+                        frame.origin_mm[i] + guide.radius_mm * (cos * frame.u[i] + sin * frame.v[i])
+                    }))
+                })
+                .collect();
+            if !center.is_finite() || ends.iter().chain(&ring).any(|p| !p.is_finite()) {
+                continue;
+            }
+            painter.add(egui::Shape::line(ring, stroke));
+            if (ends[0] - ends[1]).length_sq() < 36. {
+                for axis in [egui::vec2(6., 0.), egui::vec2(0., 6.)] {
+                    painter.line_segment([center - axis, center + axis], stroke);
+                }
+            } else {
+                painter.line_segment(ends, stroke);
+            }
+            let receiver = &guide.receiver;
+            painter.text(
+                center + egui::vec2(9., -6.),
+                egui::Align2::LEFT_BOTTOM,
+                crate::localization::localized_format!(
+                    "Screw axis · pilot hole in {receiver}",
+                    "Schraubenachse · Vorbohrung in {receiver}"
+                ),
+                egui::FontId::proportional(12.),
+                color,
+            );
+        }
+    }
 }

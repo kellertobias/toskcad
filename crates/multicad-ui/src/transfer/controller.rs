@@ -13,9 +13,11 @@ use multicad_core::{
     document::{Document, EntityId},
     model::{self, CreatedBody, OccurrencePath},
     project_file::{ContentHash, ProjectResources},
-    references::{self, AnalyticGeometry, GeometryIntent, Resolution, TopologyKind},
+    references::{
+        self, AnalyticGeometry, GeometryIntent, ReferenceFrame, Resolution, TopologyKind,
+    },
 };
-use std::sync::Arc;
+use std::{cell::OnceCell, sync::Arc};
 struct Scope {
     guard: Prepared,
     source: ContentHash,
@@ -36,6 +38,12 @@ struct Candidate {
     outputs: Vec<CreatedBody>,
     pending: bool,
     scene: Option<Arc<Scene>>,
+    wood_pilot_guides: OnceCell<Vec<WoodPilotGuide>>,
+}
+pub(crate) struct WoodPilotGuide {
+    pub rim: ReferenceFrame,
+    pub radius_mm: f64,
+    pub receiver: String,
 }
 struct Handoff {
     document: EntityId,
@@ -491,6 +499,7 @@ impl TransferController {
             outputs: prepared.outputs,
             pending: submitted.is_ok(),
             scene: None,
+            wood_pilot_guides: OnceCell::new(),
         });
         submitted?;
         self.error = None;
@@ -664,6 +673,28 @@ impl TransferController {
                     && session.validate_preview(&c.prepared).is_ok()
             })
     }
+    pub(crate) fn wood_pilot_guides(
+        &self,
+        session: &Session,
+        resources: &ProjectResources,
+        presented: &Scene,
+    ) -> &[WoodPilotGuide] {
+        let (Some(form), Some(candidate)) = (&self.form, &self.candidate) else {
+            return &[];
+        };
+        if !form.wood_pilot
+            || !candidate
+                .scene
+                .as_deref()
+                .is_some_and(|checked| std::ptr::eq(presented, checked))
+            || !self.can_apply(session, resources)
+        {
+            return &[];
+        }
+        candidate.wood_pilot_guides.get_or_init(|| {
+            checked_wood_pilot_guides(candidate.prepared.document(), presented, form.group)
+        })
+    }
     pub fn apply(
         &mut self,
         session: &mut Session,
@@ -747,6 +778,12 @@ impl TransferController {
                 "Transfer features"
             },
         );
+        if form.wood_pilot {
+            crate::controls::form_instruction(
+                ui,
+                "The existing screw’s axis positions pilot holes in the selected wood parts.",
+            );
+        }
         let empty = form.choices.is_empty();
         let pristine = !form.editing && form.version == 0 && form.source.is_none();
         let current = self.current(session, resources).is_ok();
@@ -933,6 +970,82 @@ impl TransferController {
         Ok(None)
     }
 }
+
+fn checked_wood_pilot_guides(
+    document: &Document,
+    scene: &Scene,
+    group: EntityId,
+) -> Vec<WoodPilotGuide> {
+    let Ok((transfer, captures)) = model::read_transfer(document, group) else {
+        return vec![];
+    };
+    let model::TransferSelection::WoodScrewPilot { reference } = transfer.source.selection else {
+        return vec![];
+    };
+    let Some(occurrences) = scene.assembly_evaluation() else {
+        return vec![];
+    };
+    transfer
+        .targets
+        .iter()
+        .filter_map(|target| {
+            let leaf = occurrences
+                .leaves
+                .iter()
+                .find(|leaf| leaf.path == target.path && leaf.component == target.input.body)?;
+            let capture = captures
+                .iter()
+                .find(|capture| capture.intent.id == target.face)?;
+            let upstream = scene.geometry_snapshot(target.input.producer)?;
+            let Resolution::Resolved { key, .. } =
+                references::resolve(&capture.intent, &upstream, scene.stamp().revision)
+            else {
+                return None;
+            };
+            let receiving = upstream
+                .elements
+                .iter()
+                .find(|element| element.key == key)?;
+            let current = scene.geometry_snapshot(leaf.producer)?;
+            let pilot_role = format!(
+                "transfer/{}/capture/{reference}/wood-screw-pilot",
+                target.id
+            );
+            // The mouth belongs to both the named cut and the retained entry
+            // face. Read it on the final producer so intervening moves follow.
+            let mut rims = current.elements.iter().filter_map(|element| {
+                let origins = || element.origins.iter().chain(&element.boundary);
+                if !origins()
+                    .any(|origin| origin.source == target.feature && origin.role == pilot_role)
+                    || !origins().any(|origin| receiving.origins.contains(origin))
+                {
+                    return None;
+                }
+                let AnalyticGeometry::CircularArc {
+                    frame,
+                    radius_mm,
+                    sweep_rad,
+                    ..
+                } = element.geometry?
+                else {
+                    return None;
+                };
+                ((sweep_rad.abs() - std::f64::consts::TAU).abs() <= 1e-9)
+                    .then_some((frame, radius_mm))
+            });
+            let (frame, radius_mm) = rims.next()?;
+            if rims.next().is_some() {
+                return None;
+            }
+            Some(WoodPilotGuide {
+                rim: leaf.pose.frame(frame),
+                radius_mm,
+                receiver: document.get(target.input.body)?.name.clone(),
+            })
+        })
+        .collect()
+}
+
 fn current_scene(session: &Session, scene: &Scene) -> bool {
     scene.is_full_model()
         && scene.stamp().document == session.document().id()

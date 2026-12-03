@@ -4747,3 +4747,20 @@ Choose the panel that owns this groove	Die Platte dieser Nut wählen
 Pick the groove end on the same panel face	Das Nutende auf derselben Plattenfläche wählen
 Choose a straight panel boundary edge	Eine gerade Außenkante der Platte wählen
 Choose a groove end different from the start	Einen vom Startpunkt verschiedenen Endpunkt wählen
+Place a wood screw and drill its pilot hole in one step.	Holzschraube und Vorbohrung in einem Schritt erstellen.
+Receiving wood and screw axis	Aufnehmendes Holzbauteil und Schraubenachse
+Receiving wood part	Aufnehmendes Holzbauteil
+The selected face sets the screw direction.	Die gewählte Fläche legt die Schraubenrichtung fest.
+Additional receiving cuts	Zusätzliche Schnitte am Holzbauteil
+Screw details	Schraubendetails
+Screw dimensions	Schraubenmaße
+Pick an insertion point to set an optional counterbore.	Einen Einsetzpunkt wählen, um eine optionale Zylindersenkung festzulegen.
+Counterbore included	Mit Zylindersenkung
+Countersink included	Mit Kegelsenkung
+The existing screw’s axis positions pilot holes in the selected wood parts.	Die Achse der vorhandenen Schraube legt die Vorbohrungen in den ausgewählten Holzbauteilen fest.
+Screw axis	Schraubenachse
+Screw axis captured	Schraubenachse erfasst
+Screw axis details	Details zur Schraubenachse
+Receiving details	Details zum aufnehmenden Bauteil
+Receiving face selected	Aufnehmende Fläche gewählt
+Axis offsets and rotation	Achsversatz und Drehung

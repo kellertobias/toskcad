@@ -879,10 +879,85 @@ fn wood_screw_placement_applies_and_reopens_a_linked_native_pilot() {
     use multicad_core::project_file::{self, FileLimits, ProjectFile};
 
     let (before, _, part) = panel_document();
+    let visible_inspector_text = |h: &mut Harness| {
+        let viewport = h.app.current().sketch.viewport_rect.unwrap();
+        let out = h.render(vec![]);
+        let visible = out
+            .shapes
+            .iter()
+            .filter_map(|clip| {
+                let egui::Shape::Text(text) = &clip.shape else {
+                    return None;
+                };
+                let bounds = text.visual_bounding_rect();
+                (bounds.left() >= viewport.right()
+                    && clip.clip_rect.expand(1.).contains_rect(bounds))
+                .then(|| text.galley.text().to_owned())
+            })
+            .collect::<Vec<_>>();
+        out.drop_without_applying_deltas();
+        visible
+    };
+    let checked_scene = |h: &Harness| {
+        let p = h.app.current();
+        p.sketch
+            .model_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .unwrap()
+    };
+    let check_cut = |scene: &crate::viewport::Scene, depth: f64, seat_depth: f64| {
+        let visible = scene.visible_subset(&[part].into()).unwrap();
+        for (radius, z, direction, expected) in [
+            (0., 40., -1., 18. - depth),
+            (1.5, 40., -1., 18. - depth),
+            (2.5, 40., -1., 18. - seat_depth),
+            (5.5, 40., -1., 18. - seat_depth),
+            (6.5, 40., -1., 18.),
+            (0., -30., 1., 0.),
+        ] {
+            let ray =
+                crate::viewport::Ray::new([300. + radius, 200., z], [0., 0., direction]).unwrap();
+            let hit = visible
+                .pick_face(ray)
+                .expect("native wood surface under the pilot probe");
+            assert_eq!(hit.instance, part);
+            assert!(
+                (hit.point_mm[2] - expected).abs() < 1e-5,
+                "Pilot probe at radius {radius} expected Z {expected}, hit {:?}",
+                hit.point_mm
+            );
+        }
+    };
+
     let mut h = Harness::new(before.clone());
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
     h.click_label("Wood");
     h.click_label("Panel 1");
     h.click_label("Screw pilot");
+    let first_view = visible_inspector_text(&mut h);
+    for label in [
+        "Place a wood screw and drill its pilot hole in one step.",
+        "Receiving wood and screw axis",
+        "Panel 1",
+        "Pick insertion point",
+        "Default pilot hole · Ø4 mm × 14 mm deep",
+        "Additional receiving cuts",
+        "Screw details",
+    ] {
+        assert!(
+            first_view.iter().any(|text| text == label),
+            "{label} in {first_view:?}"
+        );
+    }
+    let starts_collapsed = |texts: &[String]| {
+        for details in ["No head seat", "Seat diameter", "Screw dimensions"] {
+            assert!(
+                !texts.iter().any(|text| text == details),
+                "{details} in {texts:?}"
+            );
+        }
+    };
+    starts_collapsed(&h.texts());
     h.click_label("Pick insertion point");
     h.frame(vec![]);
     let camera = crate::camera::Camera {
@@ -897,20 +972,33 @@ fn wood_screw_placement_applies_and_reopens_a_linked_native_pilot() {
     let rect = h.app.current().sketch.viewport_rect.unwrap();
     let [x, y, _] = camera.project([300., 200., 18.], rect);
     h.click_at(egui::pos2(x, y));
-    assert!(
-        h.texts()
+    let labels = visible_inspector_text(&mut h);
+    for label in ["Pilot hole · Panel 1", "Pilot diameter", "Pilot depth"] {
+        assert!(
+            labels.iter().any(|text| text == label),
+            "{label} in {labels:?}"
+        );
+    }
+    starts_collapsed(&h.texts());
+    let out = h.render(vec![]);
+    let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+    for (label, value) in [("Pilot diameter", "4"), ("Pilot depth", "14")] {
+        let (caption, _) = nodes
             .iter()
-            .any(|label| label == "Pilot hole · Panel 1")
-    );
-    let labels = h.texts();
-    assert!(
-        labels.iter().any(|label| label == "Pilot diameter"),
-        "{labels:?}"
-    );
-    assert!(
-        labels.iter().any(|label| label == "Pilot depth"),
-        "{labels:?}"
-    );
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::Label && node.value() == Some(label)
+            })
+            .unwrap();
+        assert!(
+            nodes.iter().any(|(_, node)| {
+                node.role() == egui::accesskit::Role::TextInput
+                    && node.labelled_by().contains(caption)
+                    && node.value() == Some(value)
+            }),
+            "{label} should default to {value} mm"
+        );
+    }
+    out.drop_without_applying_deltas();
     let can_apply = |app: &Application| {
         let project = app.current();
         project
@@ -919,6 +1007,15 @@ fn wood_screw_placement_applies_and_reopens_a_linked_native_pilot() {
     };
     h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
     h.until("the checked wood screw and pilot preview", can_apply);
+    assert!(h.texts().iter().any(|label| label == "Screw axis"));
+    let standard = checked_scene(&h);
+    assert!(
+        standard
+            .reference_instances()
+            .iter()
+            .any(|instance| instance.id != part)
+    );
+    check_cut(&standard, 14., 0.);
     assert_eq!(h.app.current().session.document(), &before);
     h.click_label("Apply");
     let current_scene = |app: &Application| {
@@ -927,6 +1024,7 @@ fn wood_screw_placement_applies_and_reopens_a_linked_native_pilot() {
             .is_current(p.session.document().id(), p.session.revision())
     };
     h.until("the attached screw and cut", current_scene);
+    check_cut(h.app.current().scene.visible().unwrap(), 14., 0.);
 
     let document = h.app.current().session.document().clone();
     let connection = document
@@ -989,7 +1087,11 @@ fn wood_screw_placement_applies_and_reopens_a_linked_native_pilot() {
     h.until("the restored screw and pilot cut", current_scene);
     h.click_label("Panel 1");
     h.click_label("Edit screw connection");
-    h.type_into_field_and_enter("Pilot depth", "15");
+    h.click_label("Screw details");
+    assert!(h.texts().iter().any(|label| label == "Screw dimensions"));
+    h.click_label("Screw details");
+    h.type_into_field("Pilot depth", "15");
+    h.click_label("Additional receiving cuts");
     h.click_label("No head seat");
     h.click_label("Counterbore");
     h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
@@ -1001,8 +1103,11 @@ fn wood_screw_placement_applies_and_reopens_a_linked_native_pilot() {
         );
         can_apply(app)
     });
+    check_cut(&checked_scene(&h), 15., 1.);
+    assert_eq!(h.app.current().session.document(), &document);
     h.click_label("Apply");
     h.until("the deeper pilot with the same feature ID", current_scene);
+    check_cut(h.app.current().scene.visible().unwrap(), 15., 1.);
 
     let project = ProjectFile::new(h.app.current().session.document().clone()).unwrap();
     let limits = FileLimits::default();
@@ -1048,10 +1153,19 @@ fn selected_hex_wood_screw_transfers_one_editable_pilot_to_the_chosen_part() {
     h.click_label("Placed hex wood screw");
     h.click_label("Create or edit pilot holes");
     let labels = h.texts();
-    assert!(
-        labels.iter().any(|label| label == "Circular reference 1"),
-        "{labels:?}"
-    );
+    let pilot_guide = "Screw axis · pilot hole in Panel 1";
+    assert!(!labels.iter().any(|label| label == pilot_guide));
+    for text in [
+        "The existing screw’s axis positions pilot holes in the selected wood parts.",
+        "Screw axis captured",
+        "Screw axis details",
+    ] {
+        assert!(
+            labels.iter().any(|label| label == text),
+            "{text} in {labels:?}"
+        );
+    }
+    assert!(!labels.iter().any(|label| label == "Circular reference 1"));
     h.click_label("Choose Part occurrence…");
     let digest =
         multicad_core::project_file::ContentHash::of(receiver.to_string().as_bytes()).to_string();
@@ -1087,6 +1201,8 @@ fn selected_hex_wood_screw_transfers_one_editable_pilot_to_the_chosen_part() {
         labels.iter().any(|label| label == "Pilot depth"),
         "{labels:?}"
     );
+    assert!(labels.iter().any(|label| label == "Receiving details"));
+    assert!(!labels.iter().any(|label| label == "Cut direction"));
     h.type_into_field_and_enter("Pilot depth", "10");
     let validate = |h: &mut Harness| {
         h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
@@ -1097,6 +1213,12 @@ fn selected_hex_wood_screw_transfers_one_editable_pilot_to_the_chosen_part() {
     };
     validate(&mut h);
     assert_eq!(h.app.current().session.document(), &before);
+
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label == pilot_guide),
+        "{labels:?}"
+    );
 
     let apply = |h: &mut Harness| {
         h.click_label("Apply");
