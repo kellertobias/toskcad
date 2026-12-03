@@ -255,7 +255,9 @@ fn native_stair_workflow_continues_after_creating_a_missing_base_and_uses_the_se
             .id;
         click_control(&ctx, &mut controller, &mut session, label);
         let before = session.document().clone();
-        for point in [[2000., 1000., 0.], [2000., 2000., 0.]] {
+        // Keep both handed footprints clear of the wall while testing level setup.
+        let start_y = 1800.;
+        for point in [[2000., start_y, 0.], [2000., start_y + 1000., 0.]] {
             plan_click(&ctx, &mut controller, &session, None, point, false);
         }
         let candidate = preview(&mut controller, &session);
@@ -270,7 +272,7 @@ fn native_stair_workflow_continues_after_creating_a_missing_base_and_uses_the_se
         let source = model::read_stair(session.document(), stair.feature).unwrap();
         assert_eq!(source.level, base);
         assert_eq!(source.to_level.is_some(), !legacy);
-        assert_eq!(source.start, [length(2000.), length(1000.)]);
+        assert_eq!(source.start, [length(2000.), length(f64::from(start_y))]);
         assert!((source.direction_deg - 90.).abs() < 1e-9);
         assert_eq!(source.form, StairForm::HalfTurn { turn });
         let resolved =
