@@ -1208,6 +1208,7 @@ End mortise depth	Frästiefe an der Stirnkante
 End mortise play	Zapfenlochspiel an der Stirnkante
 End receiving depth	Aufnahmetiefe an der Stirnkante
 End the tool and discard only uncommitted clicks; committed geometry stays and Undo removes it	Werkzeug beenden und nur nicht übernommene Klicks verwerfen. Übernommene Geometrie bleibt erhalten und lässt sich rückgängig machen.
+Enter applies the direction shown. Hold Shift for free placement and direction.	Die Eingabetaste übernimmt die angezeigte Richtung. Umschalttaste für eine freie Position und Richtung gedrückt halten.
 Enter a body name with 1–1000 bytes	Einen Körpernamen mit 1–1000 Byte eingeben.
 Enter a command	Einen Befehl eingeben
 Enter a command: params, param, start, rect, apply, undo, save	Befehl eingeben: params, param, start, rect, apply, undo, save

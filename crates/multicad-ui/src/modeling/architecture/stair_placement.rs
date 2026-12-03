@@ -9,6 +9,12 @@ const WALL_SNAP_RADIUS_POINTS: f64 = 12.;
 const WALL_COLLISION: &str =
     "Stair footprint overlaps a wall. Move it clear or hold Shift for free placement.";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum StairEnter {
+    Direction { free: bool },
+    Apply,
+}
+
 fn fit_start(
     document: &Document,
     parameters: &EvaluatedParameters,
@@ -53,6 +59,30 @@ fn fit_start(
 }
 
 impl ArchitecturePanel {
+    pub(in crate::modeling) fn uses_stair_enter(&self) -> bool {
+        self.kind == ArchitectureKind::Stair && !self.stair_base_draft()
+    }
+
+    pub(in crate::modeling) fn queue_stair_enter(&mut self, free: bool) {
+        if self.level.is_none() {
+            self.error = Some("Choose a base level for the stair".into());
+        } else if !self.stair_placing {
+            self.stair_enter = Some(StairEnter::Apply);
+        } else if self.stair_start_pick.is_some() {
+            self.stair_enter = Some(StairEnter::Direction { free });
+        } else {
+            self.error = Some(self.stair_step().into());
+        }
+    }
+
+    pub(in crate::modeling) fn take_stair_apply(&mut self, enabled: bool) -> bool {
+        let requested = self.stair_enter == Some(StairEnter::Apply);
+        if requested || !enabled {
+            self.stair_enter = None;
+        }
+        enabled && requested
+    }
+
     pub(super) fn awaiting_stair_placement(&self) -> bool {
         self.kind == ArchitectureKind::Stair
             && !self.stair_base_draft()
@@ -76,11 +106,27 @@ impl ArchitecturePanel {
         parameters: &EvaluatedParameters,
         view: TerminationViewport<'_>,
     ) -> bool {
+        let keyboard_free = if let Some(StairEnter::Direction { free }) = self.stair_enter {
+            self.stair_enter = None;
+            Some(free)
+        } else {
+            None
+        };
+        let confirm = keyboard_free.is_some();
         let Some(level) = self.level.filter(|_| !self.stair_base_draft()) else {
+            if confirm {
+                self.error = Some("Choose a base level for the stair".into());
+            }
             return false;
         };
-        let Ok(resolved_level) = model::resolve_level(document, parameters, level) else {
-            return false;
+        let resolved_level = match model::resolve_level(document, parameters, level) {
+            Ok(value) => value,
+            Err(error) => {
+                if confirm {
+                    self.error = Some(error.to_string());
+                }
+                return false;
+            }
         };
         let elevation = resolved_level.elevation_mm;
         let frame = multicad_core::sketch::Frame {
@@ -89,19 +135,27 @@ impl ArchitecturePanel {
             v: [0., 1., 0.],
             n: [0., 0., 1.],
         };
-        let free = view.painter.ctx().input(|input| {
-            if view.clicked {
-                crate::selection_input::primary_click_modifiers(input, view.rect).shift
-            } else {
-                input.modifiers.shift
-            }
+        let free = keyboard_free.unwrap_or_else(|| {
+            view.painter.ctx().input(|input| {
+                if view.clicked {
+                    crate::selection_input::primary_click_modifiers(input, view.rect).shift
+                } else {
+                    input.modifiers.shift
+                }
+            })
         });
         let hit = view
             .pointer
             .filter(|point| view.rect.contains(*point))
             .and_then(|point| view.camera.on_plane(point, view.rect, frame));
-        let Ok(mut definition) = self.stair(document) else {
-            return false;
+        let mut definition = match self.stair(document) {
+            Ok(value) => value,
+            Err(error) => {
+                if confirm {
+                    self.error = Some(error);
+                }
+                return false;
+            }
         };
         let mut position = None;
         let picking_start = self.stair_start_pick.is_none();
@@ -134,8 +188,19 @@ impl ArchitecturePanel {
                 position = Some(point);
             }
         }
-        let Ok(mut resolved) = model::resolve_stair(document, parameters, &definition) else {
-            return false;
+        if confirm && position.is_none() {
+            // A stationary pointer or a pointer outside the canvas leaves
+            // the provisional heading visible and ready to choose.
+            position = Some(self.start);
+        }
+        let mut resolved = match model::resolve_stair(document, parameters, &definition) {
+            Ok(value) => value,
+            Err(error) => {
+                if confirm {
+                    self.error = Some(error.to_string());
+                }
+                return false;
+            }
         };
         let mut blocked = false;
         let mut changed = false;
@@ -187,7 +252,7 @@ impl ArchitecturePanel {
                     blocked = walls.intersects(&footprints, [0., 0.]);
                 }
             }
-            if view.clicked {
+            if view.clicked || confirm {
                 if blocked {
                     self.error = Some(WALL_COLLISION.into());
                 } else {
@@ -197,6 +262,9 @@ impl ArchitecturePanel {
                     } else {
                         self.stair_placing = false;
                         self.stair_start_pick = None;
+                        if confirm {
+                            self.stair_enter = Some(StairEnter::Apply);
+                        }
                     }
                     self.direction_deg = definition.direction_deg;
                     self.stamp.changed();

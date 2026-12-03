@@ -2866,6 +2866,7 @@ impl Application {
                 }
             }
         }
+        let stair_enter = self.mode == Mode::Model && self.current().sketch.uses_stair_enter();
         if self.mode == Mode::Model
             && !context.blocked
             && !context.text_input
@@ -2875,7 +2876,7 @@ impl Application {
             && !crate::controls::inspector_help_focused(ctx)
             && !crate::modeling::continuity_focused(ctx)
             && !crate::modeling::diagram::choice_grid_focused(ctx)
-            && ctx.input_mut(|input| {
+            && let Some(modifiers) = ctx.input_mut(|input| {
                 if !input.focused
                     || input.pointer.any_pressed()
                     || input
@@ -2883,25 +2884,32 @@ impl Application {
                         .iter()
                         .any(|event| matches!(event, egui::Event::Text(_) | egui::Event::Paste(_)))
                 {
-                    return false;
+                    return None;
                 }
-                let len = input.events.len();
-                input.events.retain(|event| {
-                    !matches!(
-                        event,
-                        egui::Event::Key {
-                            key: egui::Key::Enter,
-                            modifiers: egui::Modifiers::NONE,
-                            pressed: true,
-                            repeat: false,
-                            ..
-                        }
-                    )
+                let mut pressed = None;
+                input.events.retain(|event| match event {
+                    egui::Event::Key {
+                        key: egui::Key::Enter,
+                        modifiers,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    } if *modifiers == egui::Modifiers::NONE
+                        || stair_enter && *modifiers == egui::Modifiers::SHIFT =>
+                    {
+                        pressed.get_or_insert(*modifiers);
+                        false
+                    }
+                    _ => true,
                 });
-                len != input.events.len()
+                pressed
             })
         {
-            self.end_model_tool();
+            if stair_enter {
+                self.current_mut().sketch.queue_stair_enter(modifiers.shift);
+            } else {
+                self.end_model_tool();
+            }
             ctx.request_repaint();
         }
         let frame = self

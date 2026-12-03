@@ -2825,6 +2825,36 @@ impl ModelToolController {
             || matches!(&self.form, Some(ModelForm::Cabinet(form)) if form.dragging())
     }
 
+    pub(crate) fn uses_stair_enter(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.uses_stair_enter())
+    }
+
+    pub(crate) fn queue_stair_enter(&mut self, free: bool) {
+        if let Some(ModelForm::Architecture(panel)) = self.form.as_mut()
+            && panel.uses_stair_enter()
+        {
+            panel.queue_stair_enter(free);
+        }
+    }
+
+    pub(crate) fn confirm_requested_stair(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        enabled: bool,
+    ) {
+        let requested = match self.form.as_mut() {
+            Some(ModelForm::Architecture(panel)) => panel.take_stair_apply(enabled),
+            _ => false,
+        };
+        if requested
+            && !self.arm_confirmation(session, resources)
+            && self.preview(session, resources, Channel::Ui).is_ok()
+        {
+            self.arm_confirmation(session, resources);
+        }
+    }
+
     pub(crate) fn arm_confirmation(
         &mut self,
         session: &Session,

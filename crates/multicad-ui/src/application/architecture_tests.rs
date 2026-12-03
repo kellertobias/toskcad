@@ -1,14 +1,8 @@
 use super::*;
 use crate::{architecture_navigation::Category, modeling::ModelingTool};
 
-#[test]
-fn stair_viewport_snaps_angles_and_wall_clearance_and_applies_its_drawn_footprint() {
-    use super::ui_harness::Harness;
-    use crate::camera::Camera;
-    use multicad_core::{model, parameters::Unit, sketch::Datum};
-    use multicad_model::Compiler;
-    use multicad_precision::PortableMath as _;
-
+fn stair_wall_fixture() -> (Session, EntityId, multicad_core::model::WallRequest) {
+    use multicad_core::model;
     let actor = || Actor::local(Channel::Ui);
     let mut session =
         Session::new(Document::new("Stair placement beside a wall").unwrap()).unwrap();
@@ -65,6 +59,19 @@ fn stair_viewport_snaps_angles_and_wall_clearance_and_applies_its_drawn_footprin
     )
     .unwrap();
     session.commit(prepared.prepared).unwrap();
+    (session, level, wall)
+}
+
+#[test]
+fn stair_viewport_snaps_angles_and_wall_clearance_and_applies_its_drawn_footprint() {
+    use super::ui_harness::Harness;
+    use crate::camera::Camera;
+    use multicad_core::{model, parameters::Unit, sketch::Datum};
+    use multicad_model::Compiler;
+    use multicad_precision::PortableMath as _;
+
+    let (mut session, level, wall) = stair_wall_fixture();
+    let actor = || Actor::local(Channel::Ui);
     let source = session.document().clone();
     let size = egui::vec2(1360., 860.);
     let open = |document: &Document| {
@@ -353,6 +360,270 @@ fn stair_viewport_snaps_angles_and_wall_clearance_and_applies_its_drawn_footprin
     position(footprint, [3500., 1500.], 90.);
     point(&mut h, [3500., 2500.], false, true).drop_without_applying_deltas();
     apply(&mut h, narrow, footprint, [3500., 1500.], 90.);
+}
+
+#[test]
+fn enter_confirms_visible_half_turn_stair_heading_and_keeps_a_blocked_draft_editable() {
+    use super::ui_harness::Harness;
+    use crate::camera::Camera;
+    use multicad_core::{model, sketch::Datum};
+    use multicad_model::Compiler;
+    use multicad_precision::PortableMath as _;
+
+    let (session, level, _) = stair_wall_fixture();
+    let source = session.document();
+    let start = [1500., 2000.];
+    let open = || {
+        let mut h = Harness::new(source.clone());
+        h.click_label("Architecture");
+        h.click_label("3D");
+        assert!(h.app.current().sketch.architecture_recall().plan);
+        h.click_label("Stairs");
+        h.app.current_mut().sketch.camera = Camera {
+            roll: 0.,
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            target: [3600., 2200., 0.],
+            scale: 0.075,
+            perspective: false,
+        };
+        h.frame(vec![]);
+        h
+    };
+    let screen = |h: &Harness, [x, y]: [f32; 2]| {
+        let sketch = &h.app.current().sketch;
+        let rect = sketch.viewport_rect.unwrap();
+        let [x, y, _] = sketch.camera.project([x, y, 0.], rect);
+        let pos = egui::pos2(x, y);
+        assert!(rect.contains(pos), "stair pointer {pos:?} outside {rect:?}");
+        pos
+    };
+    let click = |h: &mut Harness, point| h.click_at(screen(h, point));
+    let hover = |h: &mut Harness, point| h.frame(vec![egui::Event::PointerMoved(screen(h, point))]);
+    let half_tile = |h: &mut Harness| {
+        let out = h.render(vec![]);
+        let result = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .and_then(|tree| {
+                tree.nodes.iter().find_map(|(_, node)| {
+                    if node.role() != egui::accesskit::Role::Button
+                        || node.label() != Some("Half turn right")
+                    {
+                        return None;
+                    }
+                    let bounds = node.bounds()?;
+                    Some((
+                        egui::pos2(
+                            ((bounds.x0 + bounds.x1) * 0.5) as f32,
+                            ((bounds.y0 + bounds.y1) * 0.5) as f32,
+                        ),
+                        node.toggled(),
+                    ))
+                })
+            });
+        out.drop_without_applying_deltas();
+        result.expect("the Half turn right choice in the stair inspector")
+    };
+    let pick_start = |h: &mut Harness| {
+        let mut tile = half_tile(h);
+        for _ in 0..8 {
+            if (270. ..=585.).contains(&tile.0.y) {
+                h.click_at(tile.0);
+                tile = half_tile(h);
+                if tile.1 == Some(egui::accesskit::Toggled::True) {
+                    break;
+                }
+            }
+            h.frame(vec![
+                egui::Event::PointerMoved(egui::pos2(tile.0.x, 450.)),
+                egui::Event::MouseWheel {
+                    phase: egui::TouchPhase::Move,
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0., if tile.0.y < 270. { 130. } else { -130. }),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+            for _ in 0..8 {
+                h.frame(vec![]);
+            }
+            tile = half_tile(h);
+        }
+        assert_eq!(
+            tile.1,
+            Some(egui::accesskit::Toggled::True),
+            "Half turn right must be selected at {:?}",
+            tile.0
+        );
+        click(h, start);
+        assert!(
+            h.texts()
+                .iter()
+                .any(|text| text.contains("Click to set the walking direction"))
+        );
+        assert_eq!(h.revision(), 0);
+    };
+    let painted_heading = |h: &mut Harness| {
+        let camera = h.app.current().sketch.camera;
+        let rect = h.app.current().sketch.viewport_rect.unwrap();
+        let out = h.render(vec![]);
+        let mut lengths = vec![];
+        let heading = out.shapes.iter().find_map(|entry| {
+            let egui::Shape::Path(path) = &entry.shape else {
+                return None;
+            };
+            if path.points.len() != 5 || path.points.first() != path.points.last() {
+                return None;
+            }
+            let [a, b] = [path.points[0], path.points[1]]
+                .map(|p| camera.on_plane(p, rect, Datum::Xy.frame()).unwrap());
+            let delta = [b[0] - a[0], b[1] - a[1]];
+            let length = delta[0].portable_hypot(delta[1]);
+            lengths.push(length);
+            // The first flight includes the 1000 mm landing. Its edge is
+            // seven 270 mm treads plus that landing, distinct from both other pieces.
+            ((length - 2890.).abs() < 0.02).then(|| delta[1].portable_atan2(delta[0]).to_degrees())
+        });
+        out.drop_without_applying_deltas();
+        heading.unwrap_or_else(|| {
+            panic!("the painted first flight of the half-turn stair among {lengths:?}")
+        })
+    };
+    let verify = |h: &mut Harness, expected: f64| {
+        h.until("the applied half-turn stair", |app| {
+            app.current().session.revision() == 1
+        });
+        assert!(!h.modeling());
+        let document = h.app.current().session.document();
+        let stairs: Vec<_> = document
+            .entities()
+            .filter(|entity| {
+                matches!(&entity.data, EntityData::Feature { definition, .. }
+                if definition.type_id == model::STAIR_TYPE)
+            })
+            .collect();
+        assert_eq!(stairs.len(), 1);
+        let feature = stairs[0].id;
+        let stair = model::read_stair(document, feature).unwrap();
+        assert_eq!(stair.level, level);
+        assert_eq!(
+            stair.form,
+            model::StairForm::HalfTurn {
+                turn: model::Turn::Right
+            }
+        );
+        assert_eq!(
+            stair.start,
+            start.map(|value| model::length(f64::from(value)))
+        );
+        assert!(
+            (stair.direction_deg - expected).abs() < 0.02,
+            "{} instead of {expected}",
+            stair.direction_deg
+        );
+        let compiled = Compiler::default().compile(document, h.revision()).unwrap();
+        let snapshot = compiled.snapshot();
+        assert_eq!(snapshot.bodies[&stair.output.body], feature);
+        let solid = &snapshot.shapes[&feature];
+        assert_eq!(solid.solid_count, 1);
+        assert!((solid.volume_mm3 - 9_480_000_000.).abs() < 0.02);
+    };
+
+    let mut h = open();
+    h.key(egui::Key::Enter);
+    assert!(h.modeling());
+    assert_eq!(h.app.current().session.document(), source);
+    assert!(
+        h.texts()
+            .iter()
+            .any(|text| text.contains("Click to place the first riser"))
+    );
+    pick_start(&mut h);
+    let shown = painted_heading(&mut h);
+    assert!(shown.abs() < 0.02);
+    h.click_label("Measure");
+    assert!(h.app.current().sketch.measurement.active());
+    hover(&mut h, start);
+    h.key(egui::Key::Enter);
+    assert!(h.app.current().sketch.measurement.active());
+    assert_eq!(h.revision(), 0);
+    assert_eq!(h.app.current().session.document(), source);
+    h.click_label("Measure");
+    assert!(!h.app.current().sketch.measurement.active());
+    assert!(h.modeling());
+    assert_eq!(h.revision(), 0);
+    assert_eq!(h.app.current().session.document(), source);
+    assert!(
+        h.texts()
+            .iter()
+            .any(|text| text.contains("Click to set the walking direction"))
+    );
+    hover(&mut h, start);
+    h.key(egui::Key::Enter);
+    verify(&mut h, shown);
+
+    let mut h = open();
+    pick_start(&mut h);
+    hover(&mut h, [1500., 600.]);
+    h.key(egui::Key::Enter);
+    assert!(h.modeling());
+    assert_eq!(h.revision(), 0);
+    assert_eq!(h.app.current().session.document(), source);
+    assert!(
+        h.texts()
+            .iter()
+            .any(|text| text.contains("Stair footprint overlaps a wall"))
+    );
+
+    hover(&mut h, [1500., 2900.]);
+    assert!((painted_heading(&mut h) - 90.).abs() < 0.02);
+    let northeast = screen(&h, [2400., 2900.]);
+    let enter = |pressed, modifiers| egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    h.frame(vec![
+        egui::Event::PointerMoved(northeast),
+        enter(true, egui::Modifiers::NONE),
+    ]);
+    h.frame(vec![enter(false, egui::Modifiers::NONE)]);
+    verify(&mut h, 45.);
+
+    let mut h = open();
+    pick_start(&mut h);
+    let free_heading = screen(&h, [2500., 2500.]);
+    h.frame(vec![
+        egui::Event::ModifiersChanged(egui::Modifiers::SHIFT),
+        egui::Event::PointerMoved(free_heading),
+    ]);
+    let shown = painted_heading(&mut h);
+    assert!((shown - 500_f64.portable_atan2(1000.).to_degrees()).abs() < 0.02);
+    h.frame(vec![enter(true, egui::Modifiers::SHIFT)]);
+    h.frame(vec![
+        enter(false, egui::Modifiers::SHIFT),
+        egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+    ]);
+    verify(&mut h, shown);
+
+    let mut h = open();
+    pick_start(&mut h);
+    hover(&mut h, [1500., 2900.]);
+    let shown = painted_heading(&mut h);
+    assert!((shown - 90.).abs() < 0.02);
+    click(&mut h, [1500., 2900.]);
+    h.until("the second-click stair preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    });
+    assert_eq!(h.revision(), 0);
+    h.click_label("Apply");
+    verify(&mut h, shown);
 }
 
 #[test]

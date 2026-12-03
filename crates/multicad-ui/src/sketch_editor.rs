@@ -1403,6 +1403,16 @@ impl SketchEditor {
         self.model.operation_entry_active()
     }
 
+    pub(crate) fn uses_stair_enter(&self) -> bool {
+        self.model.uses_stair_enter()
+    }
+
+    pub(crate) fn queue_stair_enter(&mut self, free: bool) {
+        if !self.measurement.active() {
+            self.model.queue_stair_enter(free);
+        }
+    }
+
     pub(crate) fn arm_model_confirmation(
         &mut self,
         session: &Session,
@@ -1416,6 +1426,8 @@ impl SketchEditor {
         session: &mut Session,
         resources: &multicad_core::project_file::ProjectResources,
     ) -> Result<bool, String> {
+        self.model
+            .confirm_requested_stair(session, resources, !self.measurement.active());
         if !self.model.confirmation_ready(session, resources) {
             return Ok(false);
         }
