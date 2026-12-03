@@ -12,9 +12,9 @@ use multicad_core::{
     document::{Document, Entity, EntityData, EntityId},
     materials::{self, Grain, LibraryDefinition, PanelEdgeProfile, Stock, StockKind},
     model::{
-        self, Back, Band, BodyOutput, CarcassDefinition, CarcassRequest, Construction, GrainAxis,
-        HardwareHole, HardwarePatternDefinition, MachiningDefinition, MachiningFace, MachiningKind,
-        MaterialAllowance, PanelAxis, PanelDefinition, PanelEdgeName, PanelEdges,
+        self, Back, Band, BodyOutput, CarcassDefinition, CarcassRequest, Construction, DrillHole,
+        GrainAxis, HardwareHole, HardwarePatternDefinition, MachiningDefinition, MachiningFace,
+        MachiningKind, MaterialAllowance, PanelAxis, PanelDefinition, PanelEdgeName, PanelEdges,
         PanelJointDefinition, PanelJointKind, PanelJointPair, PanelPlane, PanelRequest,
         PanelSource, ShelfLayout, Shelves, angle, length,
     },
@@ -824,6 +824,9 @@ pub struct MachiningArgs {
     /// Drilling: hole centers in face coordinates (mm).
     #[serde(default)]
     pub holes_mm: Vec<[f64; 2]>,
+    /// Round drilling with per-hole dimensions. Supply either this list or `holes_mm`.
+    #[serde(default)]
+    pub drill_holes: Vec<DrillHoleArg>,
     #[serde(default)]
     pub diameter: Option<Quantity>,
     /// Hardware: pattern ID, placement and 0–3 quarter turns.
@@ -836,6 +839,17 @@ pub struct MachiningArgs {
     /// Keep the operation and its cuts but remove no material (default false).
     #[serde(default)]
     pub suppressed: bool,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DrillHoleArg {
+    pub at_mm: [f64; 2],
+    /// Blind depth. Omit to use the operation depth or through setting.
+    #[serde(default)]
+    pub depth: Option<Quantity>,
+    /// Omit to use the operation diameter.
+    #[serde(default)]
+    pub diameter: Option<Quantity>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -946,6 +960,14 @@ pub(super) fn set_hardware_pattern(
 pub(super) fn set_machining(host: &dyn Host, call: &Request, args: MachiningArgs) -> ToolResult {
     let (document, revision, evaluated) = snapshot(host)?;
     stale(revision, args.expected_revision)?;
+    if !args.drill_holes.is_empty() {
+        if !matches!(args.kind, MachiningKindArg::Drill) {
+            return Err(ToolError::invalid("drill_holes requires the drill kind"));
+        }
+        if !args.holes_mm.is_empty() {
+            return Err(ToolError::invalid("Supply drill_holes or holes_mm"));
+        }
+    }
     let (d, e) = (&document, &evaluated);
     let need = |v: &Option<Quantity>, what: &str| {
         v.as_ref()
@@ -994,6 +1016,23 @@ pub(super) fn set_machining(host: &dyn Host, call: &Request, args: MachiningArgs
                 .map(length),
             depth: need(&args.depth, "a depth")?,
         },
+        MachiningKindArg::Drill if !args.drill_holes.is_empty() => {
+            MachiningKind::DrillWithOverrides {
+                holes: args
+                    .drill_holes
+                    .iter()
+                    .map(|hole| {
+                        Ok(DrillHole {
+                            at: hole.at_mm.map(length),
+                            depth: opt(&hole.depth, d, e)?,
+                            diameter: opt(&hole.diameter, d, e)?,
+                        })
+                    })
+                    .collect::<Result<_, ToolError>>()?,
+                diameter: need(&args.diameter, "a diameter")?,
+                depth: opt(&args.depth, d, e)?,
+            }
+        }
         MachiningKindArg::Drill => MachiningKind::Drill {
             holes: args.holes_mm.iter().map(|h| h.map(length)).collect(),
             diameter: need(&args.diameter, "a diameter")?,

@@ -4716,3 +4716,15 @@ Turned off the principal directions	Schräg ausgerichtet
 −X · face left	−X · Fläche nach links
 World position of the panel's origin corner, where the panel is now	Aktuelle Position der Bezugsecke der Platte in Weltkoordinaten
 Turn of the panel about its face direction, counter-clockwise looking at the face	Drehung gegen den Uhrzeigersinn beim Blick auf die Plattenfläche
+Reference corner	Bezugsecke
+Lower left	Unten links
+Lower right	Unten rechts
+Upper right	Oben rechts
+Upper left	Oben links
+Drill coordinates	Bohrkoordinaten
+Hole centers	Bohrungsmittelpunkte
+Add centers	Bohrungsmittelpunkte hinzufügen
+Tab cycles corners. Option+Tab switches between the top and bottom faces.	Tab wechselt die Bezugsecke. Wahl+Tab wechselt zwischen Ober- und Unterseite.
+Confirm the drill coordinates with Add centers	Bohrkoordinaten mit „Bohrungsmittelpunkte hinzufügen“ bestätigen
+Sketch reference	Skizzenreferenz
+Object center	Objektmittelpunkt

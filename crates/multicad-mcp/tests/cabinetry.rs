@@ -554,6 +554,67 @@ fn mcp_machines_panels_with_grooves_holes_and_hardware() {
 }
 
 #[test]
+fn mcp_drills_individual_dimensions_in_one_operation() {
+    let host = Headless::with_geometry_backend(
+        Workspace::new(Document::new("Individual drill dimensions").unwrap()).unwrap(),
+        None,
+        false,
+        multicad_model::GeometryBackend::Rust,
+    );
+    let run = |name, arguments| dispatch(&host, &call(), name, arguments);
+    let stock = run(
+        "create_panel_stock",
+        json!({ "expected_revision": 0, "name": "Ply 18", "material_name": "Birch",
+                "thickness_mm": 18, "sheet_length_mm": 2500, "sheet_width_mm": 1250 }),
+    )
+    .unwrap()["stock"]
+        .clone();
+    let part = run(
+        "create_panel",
+        json!({ "expected_revision": 1, "name": "Panel", "stock": stock, "plane": "xy",
+                "origin_mm": [0, 0, 0], "length": mm(600.), "width": mm(400.) }),
+    )
+    .unwrap()["part"]
+        .clone();
+    let drills = json!({
+        "expected_revision": 2, "kind": "drill", "face": "top", "targets": [part],
+        "name": "Three drill centers",
+        "diameter": mm(5.),
+        "drill_holes": [
+            { "at_mm": [100, 100], "depth": mm(10.), "diameter": mm(6.) },
+            { "at_mm": [150, 150], "depth": mm(12.), "diameter": mm(8.) },
+            { "at_mm": [200, 200] },
+        ],
+    });
+    let before = host.document();
+    let mut conflicting = drills.clone();
+    conflicting["holes_mm"] = json!([[250, 250]]);
+    let error = run("set_machining", conflicting).unwrap_err();
+    assert!(error.message.contains("Supply drill_holes or holes_mm"));
+    assert_eq!(host.document(), before);
+
+    let applied = run("set_machining", drills).unwrap();
+    assert_eq!(applied["revision"], 3);
+    assert_eq!(applied["cuts"].as_array().unwrap().len(), 1);
+    let list = run("cut_list", json!({})).unwrap();
+    let reports = list["machining"].as_array().unwrap();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0]["operation"], applied["operation"]);
+    let holes = reports[0]["holes"].as_array().unwrap();
+    assert_eq!(holes.len(), 3);
+    for (hole, (at, diameter, depth, through)) in holes.iter().zip([
+        ([100., 100.], 6., 10., false),
+        ([150., 150.], 8., 12., false),
+        ([200., 200.], 5., 18., true),
+    ]) {
+        assert_eq!(hole["face_mm"], json!(at));
+        assert_eq!(hole["diameter_mm"].as_f64(), Some(diameter));
+        assert_eq!(hole["depth_mm"].as_f64(), Some(depth));
+        assert_eq!(hole["through"].as_bool(), Some(through));
+    }
+}
+
+#[test]
 fn mcp_drills_system32_rows_on_both_carcass_sides() {
     let host = Headless::new(
         Workspace::new(Document::new("System 32").unwrap()).unwrap(),

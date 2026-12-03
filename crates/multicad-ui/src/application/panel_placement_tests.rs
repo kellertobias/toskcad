@@ -234,6 +234,10 @@ fn panel_stock_session() -> (Session, EntityId) {
 
 /// One 600 × 400 panel of 18 mm stock on XY at the origin.
 fn panel_document() -> (Document, EntityId, EntityId) {
+    panel_document_with_size([600., 400.])
+}
+
+fn panel_document_with_size([length, width]: [f64; 2]) -> (Document, EntityId, EntityId) {
     let (mut s, stock_id) = panel_stock_session();
     let request = model::PanelRequest::new(
         "Panel 1",
@@ -245,8 +249,8 @@ fn panel_document() -> (Document, EntityId, EntityId) {
                 stock: stock_id,
                 plane: model::PanelPlane::Xy,
                 origin: [0., 0., 0.].map(model::length),
-                length: model::length(600.),
-                width: model::length(400.),
+                length: model::length(length),
+                width: model::length(width),
             },
             grain: model::GrainAxis::U,
             edges: Default::default(),
@@ -1165,6 +1169,271 @@ fn selected_hex_wood_screw_transfers_one_editable_pilot_to_the_chosen_part() {
         1
     );
     volume(edited, 12.);
+}
+
+fn open_round_drill(document: Document) -> Harness {
+    let mut h = Harness::with_size(document, egui::vec2(1360., 1200.));
+    h.click_label("Wood");
+    h.click_label("Panel 1");
+    h.click_label("Drill");
+    h.click_label("Round hole");
+    h
+}
+
+fn paste_drill_coordinates(h: &mut Harness, value: &str) {
+    h.type_into_field("Drill coordinates", "");
+    h.frame(vec![egui::Event::Paste(value.into())]);
+}
+
+fn confirmed_drill_coordinates(h: &mut Harness) -> Vec<String> {
+    let out = h.render(vec![]);
+    let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+    let values = nodes
+        .iter()
+        .filter(|(_, field)| field.role() == egui::accesskit::Role::MultilineTextInput)
+        .find(|(_, field)| {
+            field.labelled_by().iter().any(|label| {
+                nodes.iter().any(|(id, node)| {
+                    id == label && node.label().or(node.value()) == Some("Hole centers")
+                })
+            })
+        })
+        .and_then(|(_, field)| field.value().map(str::to_owned))
+        .expect("the accessible Hole centers list");
+    out.drop_without_applying_deltas();
+    values.lines().map(str::to_owned).collect()
+}
+
+fn native_drill_preview(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scene> {
+    h.until("the native Drill preview", |app| {
+        let p = app.current();
+        p.sketch.model_can_apply(&p.session, &p.resources)
+    });
+    let p = h.app.current();
+    p.sketch
+        .model_for_tests()
+        .display_scene(&p.session, &p.resources)
+        .unwrap()
+}
+
+fn apply_native_drill(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scene> {
+    let revision = h.revision();
+    h.click_label("Apply");
+    applied(h, "one Drill Apply", revision + 1);
+    h.until("the applied native Drill geometry", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    h.app.current().scene.visible().unwrap().clone()
+}
+
+fn assert_blind_drill_geometry(
+    scene: &crate::viewport::Scene,
+    part: EntityId,
+    [x, y]: [f64; 2],
+    from_top: bool,
+    depth: f64,
+    diameter: f64,
+) {
+    let (face, inward) = if from_top { (18., -1.) } else { (0., 1.) };
+    let floor = face + inward * depth;
+    for (offset, start_z, direction, expected_z) in [
+        (0., face - 30. * inward, inward, floor),
+        (diameter / 2. - 0.4, face - 30. * inward, inward, floor),
+        (diameter / 2. + 0.4, face - 30. * inward, inward, face),
+        (0., face + 40. * inward, -inward, 18. - face),
+    ] {
+        let ray = crate::viewport::Ray::new([x + offset, y, start_z], [0., 0., direction]).unwrap();
+        let hit = scene
+            .pick_face(ray)
+            .expect("native panel face at drill probe");
+        assert_eq!(hit.instance, part);
+        assert!(
+            (hit.point_mm[2] - expected_z).abs() < 1e-5,
+            "Drill at ({x}, {y}), radius probe {offset}: expected Z {expected_z}, hit {:?}",
+            hit.point_mm
+        );
+    }
+}
+
+#[test]
+fn wood_drill_confirms_single_and_pasted_coordinate_sets_without_duplicate_centers() {
+    let (document, _, part) = panel_document_with_size([1000., 1000.]);
+    let mut h = open_round_drill(document.clone());
+    paste_drill_coordinates(&mut h, "800;800");
+    for corner in ["Lower right", "Upper right", "Upper left", "Lower left"] {
+        h.key(egui::Key::Tab);
+        assert!(h.ctx.text_edit_focused());
+        assert!(h.texts().iter().any(|label| label == corner));
+    }
+    h.key(egui::Key::Enter);
+    assert_eq!(confirmed_drill_coordinates(&mut h), ["800, 800"]);
+    assert_eq!(h.app.current().session.document(), &document);
+
+    paste_drill_coordinates(&mut h, "800;800, 850;850");
+    h.key(egui::Key::Enter);
+    assert_eq!(
+        confirmed_drill_coordinates(&mut h),
+        ["800, 800", "850, 850"]
+    );
+    paste_drill_coordinates(&mut h, "800;800\n850;850");
+    h.click_label("Add centers");
+    assert_eq!(
+        confirmed_drill_coordinates(&mut h),
+        ["800, 800", "850, 850"]
+    );
+    assert_eq!(h.app.current().session.document(), &document);
+
+    let preview = native_drill_preview(&mut h);
+    let applied = apply_native_drill(&mut h);
+    for scene in [&preview, &applied] {
+        for at in [[800., 800.], [850., 850.]] {
+            assert_blind_drill_geometry(scene, part, at, true, 8., 5.);
+        }
+    }
+    assert_eq!(
+        model::machinings_of(h.app.current().session.document(), part).len(),
+        1
+    );
+}
+
+#[test]
+fn wood_drill_paste_applies_each_holes_own_depth_and_diameter_in_one_edit() {
+    let (document, _, part) = panel_document();
+    let mut h = open_round_drill(document.clone());
+    paste_drill_coordinates(&mut h, "100;100;Z10;D6, 150;150;Z12;D8");
+    h.key(egui::Key::Enter);
+    assert_eq!(
+        confirmed_drill_coordinates(&mut h),
+        ["100;100;Z10;D6", "150;150;Z12;D8"]
+    );
+    assert_eq!(h.app.current().session.document(), &document);
+
+    let preview = native_drill_preview(&mut h);
+    let applied = apply_native_drill(&mut h);
+    let expected = [([100., 100.], 10., 6.), ([150., 150.], 12., 8.)];
+    for scene in [&preview, &applied] {
+        for (center, depth, diameter) in expected {
+            assert_blind_drill_geometry(scene, part, center, true, depth, diameter);
+        }
+    }
+    let document = h.app.current().session.document();
+    let compiled = multicad_model::Compiler::default()
+        .compile(document, h.revision())
+        .unwrap();
+    let records = compiled.machining(document).unwrap();
+    let [drill] = records.as_slice() else {
+        panic!("one native drilling operation for the pasted set");
+    };
+    assert_eq!(drill.part, part);
+    assert_eq!(drill.face, model::MachiningFace::Top);
+    assert_eq!(drill.holes.len(), 2);
+    for (hole, (at, depth, diameter)) in drill.holes.iter().zip(expected) {
+        assert_eq!(hole.at, at);
+        assert_eq!(hole.center, [at[0], at[1], 18.]);
+        assert_eq!((hole.depth_mm, hole.diameter_mm), (depth, diameter));
+    }
+}
+
+#[test]
+fn wood_drill_tab_cycles_reference_corners_and_alt_tab_keeps_the_panel_for_bottom_snap() {
+    use egui::accesskit::{Role, Toggled};
+
+    let selected_face = |h: &mut Harness, face| {
+        let out = h.render(vec![]);
+        let selected = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .any(|(_, node)| {
+                node.role() == Role::RadioButton
+                    && node.label() == Some(face)
+                    && node.toggled() == Some(Toggled::True)
+            });
+        out.drop_without_applying_deltas();
+        assert!(selected, "{face} must be the current drilling face");
+    };
+    let screen = |h: &mut Harness, camera: crate::camera::Camera, world| {
+        h.app.current_mut().sketch.camera = camera;
+        h.frame(vec![]);
+        let rect = h.app.current().sketch.viewport_rect.unwrap();
+        let [x, y, _] = camera.project(world, rect);
+        egui::pos2(x, y)
+    };
+    let (document, _, part) = panel_document();
+    let mut h = open_round_drill(document.clone());
+    let top = crate::camera::Camera {
+        yaw: crate::camera::Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 0.7,
+        target: [300., 200., 9.],
+        ..Default::default()
+    };
+    let at = screen(&mut h, top, [300., 200., 18.]);
+    h.frame(vec![egui::Event::PointerMoved(at)]);
+    selected_face(&mut h, "Top face");
+    assert!(h.texts().iter().any(|label| label == "Lower left"));
+    for corner in [
+        "Lower right",
+        "Upper right",
+        "Upper left",
+        "Lower left",
+        "Lower right",
+    ] {
+        h.key(egui::Key::Tab);
+        assert!(
+            h.texts().iter().any(|label| label == corner),
+            "Tab should select {corner}"
+        );
+    }
+    paste_drill_coordinates(&mut h, "60;90");
+    h.click_label("Add centers");
+    assert_eq!(confirmed_drill_coordinates(&mut h), ["540, 90"]);
+
+    h.frame(vec![egui::Event::PointerMoved(at)]);
+    h.frame(vec![egui::Event::ModifiersChanged(egui::Modifiers::ALT)]);
+    for pressed in [true, false] {
+        h.frame(vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::ALT,
+        }]);
+    }
+    h.frame(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    selected_face(&mut h, "Bottom face");
+    assert_eq!(confirmed_drill_coordinates(&mut h), ["540, 90"]);
+
+    let bottom = crate::camera::Camera {
+        pitch: -top.pitch,
+        ..top
+    };
+    let near_center = screen(&mut h, bottom, [298., 203., 0.]);
+    h.click_at(near_center);
+    assert_eq!(confirmed_drill_coordinates(&mut h), ["540, 90", "300, 200"]);
+    assert_eq!(h.app.current().session.document(), &document);
+
+    let preview = native_drill_preview(&mut h);
+    let applied = apply_native_drill(&mut h);
+    for scene in [&preview, &applied] {
+        for at in [[540., 90.], [300., 200.]] {
+            assert_blind_drill_geometry(scene, part, at, false, 8., 5.);
+        }
+    }
+    let document = h.app.current().session.document();
+    let operations = model::machinings_of(document, part);
+    let [source] = operations.as_slice() else {
+        panic!("one drilling operation on the original panel");
+    };
+    assert_eq!(
+        model::read_machining(document, *source).unwrap().face,
+        model::MachiningFace::Bottom
+    );
 }
 
 #[test]

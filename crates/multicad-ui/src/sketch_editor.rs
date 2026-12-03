@@ -868,6 +868,28 @@ impl SketchEditor {
             || self.transfer.active()
             || self.symbols.active()
     }
+
+    pub(crate) fn drill_viewport_owns_tab(&self, ctx: &egui::Context) -> bool {
+        if self.measurement.active() || !self.model.drill_coordinate_tool_active() {
+            return false;
+        }
+        let pointer_over_viewport = ctx.input(|input| {
+            self.viewport_rect.is_some_and(|rect| {
+                input
+                    .pointer
+                    .hover_pos()
+                    .is_some_and(|pos| rect.contains(pos))
+            })
+        });
+        pointer_over_viewport
+            || ctx
+                .data(|data| data.get_temp::<egui::Id>(egui::Id::new("wood-drill-viewport-id")))
+                .is_some_and(|viewport| ctx.memory(|memory| memory.has_focus(viewport)))
+    }
+
+    pub(crate) fn drill_coordinate_key(&mut self, switch_face: bool) -> bool {
+        self.model.drill_coordinate_key(switch_face)
+    }
     pub(crate) fn primitive_form_active(&self) -> bool {
         self.model.primitive_form_active()
     }
@@ -5217,6 +5239,75 @@ impl SketchEditor {
     ) -> Result<(Source, Frame, EntityId), multicad_core::document::DocumentError> {
         Source::read_for_evaluation(doc, id, revision, self.evaluated.as_ref())
     }
+
+    fn drill_sketch_snap(
+        &self,
+        session: &Session,
+        rect: Rect,
+        pointer: Option<Pos2>,
+    ) -> Option<crate::modeling::SnapPoint> {
+        use crate::modeling::{SnapPoint, nearest_snap_point};
+        if !self.geometry_snap || !self.model.drill_coordinate_tool_active() {
+            return None;
+        }
+        let pointer = pointer?;
+        let document = session.document();
+        let source = session.source_hash().ok()?;
+        let candidates: Vec<_> = document
+            .entities()
+            .filter(|entity| {
+                matches!(entity.data, EntityData::Sketch { .. })
+                    && self.overlay_visible(entity.id)
+                    && (self.tree.show_sources()
+                        || !self.solid_source_sketches.contains(&entity.id))
+                    && developed_sheet::chart(document, entity.id).is_none()
+            })
+            .filter_map(|entity| {
+                let sketch = self.sketch_evaluation.current(entity.id)?;
+                if sketch.stamp.document != document.id()
+                    || sketch.stamp.revision != session.revision()
+                    || sketch.stamp.source_hash != source
+                {
+                    return None;
+                }
+                let frame = self.display_frame(entity.id, sketch.evaluated.frame);
+                let raw = self.camera.on_plane(pointer, rect, frame)?;
+                let project = |at| {
+                    let [x, y, depth] =
+                        self.camera.project(frame.point(at).map(|p| p as f32), rect);
+                    (x.is_finite() && y.is_finite() && (!self.camera.perspective || depth > 0.1))
+                        .then_some([x, y])
+                };
+                let geometry = snap::SnapGeometry::from_sketch(sketch.evaluated.solved()?);
+                let target = snap::resolve(
+                    &geometry,
+                    &[],
+                    &snap::Query {
+                        pointer_mm: raw,
+                        pointer_px: [pointer.x, pointer.y],
+                        to_screen: &project,
+                        from: None,
+                    },
+                    None,
+                )?;
+                let canonical = frame.point(target.position);
+                if self
+                    .modeling_section()
+                    .is_some_and(|plane| !plane.contains(canonical))
+                {
+                    return None;
+                }
+                Some(SnapPoint {
+                    owner: Some(entity.id),
+                    canonical,
+                    shown: canonical,
+                    label: "Sketch reference",
+                })
+            })
+            .collect();
+        nearest_snap_point(self.camera, rect, pointer, &candidates).map(|(point, _)| point)
+    }
+
     #[cfg(test)]
     fn canvas(
         &mut self,
@@ -5253,6 +5344,11 @@ impl SketchEditor {
         self.refresh_overlay_visibility(session);
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         self.viewport_rect = Some(rect);
+        if self.model.drill_coordinate_tool_active() {
+            ui.ctx().data_mut(|data| {
+                data.insert_temp(egui::Id::new("wood-drill-viewport-id"), response.id);
+            });
+        }
         if developed_view {
             // Flat patterns read in plan: +X right, +Y up, seen from above.
             self.camera.yaw = Camera::PLAN_YAW;
@@ -5425,6 +5521,7 @@ impl SketchEditor {
             self.message = "Wall location picked · check the fit in the Inspector".into();
         }
         let cabinet_guide = self.model.cabinet_guide(session);
+        let drill_sketch_snap = self.drill_sketch_snap(session, rect, response.hover_pos());
         if !self.measurement.active()
             && self.model.machining_picking()
             && self.model.machining_viewport(
@@ -5439,6 +5536,7 @@ impl SketchEditor {
                     painter: &overlay,
                     section: self.modeling_section(),
                 },
+                drill_sketch_snap,
             )
         {
             self.message =

@@ -2825,6 +2825,40 @@ impl Application {
         {
             context.text_input = true;
         }
+        if self.mode == Mode::Model
+            && !context.blocked
+            && !context.text_input
+            && !self.text_input_was_focused
+            && self.current().sketch.drill_viewport_owns_tab(ctx)
+        {
+            let keys = ctx.input_mut(|input| {
+                if !input.focused || input.pointer.any_pressed() {
+                    return Vec::new();
+                }
+                let mut keys = Vec::new();
+                input.events.retain(|event| match event {
+                    egui::Event::Key {
+                        key: egui::Key::Tab,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                        ..
+                    } if matches!(*modifiers, egui::Modifiers::NONE | egui::Modifiers::ALT) => {
+                        keys.push(modifiers.alt);
+                        false
+                    }
+                    _ => true,
+                });
+                keys
+            });
+            if !keys.is_empty() {
+                for switch_face in keys {
+                    self.current_mut().sketch.drill_coordinate_key(switch_face);
+                }
+                ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+                ctx.request_repaint();
+            }
+        }
         // While a wall, fence or slab path is drawn, Enter finishes the path,
         // Escape cancels only the drawing and Backspace removes the last
         // corner; none of them applies or discards the whole form.

@@ -153,6 +153,103 @@ fn machine(s: &mut Session, name: &str, def: MachiningDefinition) -> MachiningPr
 }
 
 #[test]
+fn rust_drills_per_hole_diameters_and_blind_depths_with_a_through_default() {
+    let mut f = fixture();
+    let before = f.s.document().clone();
+    let revision = f.s.revision();
+    let machining = MachiningDefinition {
+        generated_by: None,
+        face: MachiningFace::Top,
+        targets: vec![f.side.body],
+        suppressed: false,
+        kind: MachiningKind::DrillWithOverrides {
+            holes: vec![
+                DrillHole {
+                    at: [100., 100.].map(length),
+                    depth: Some(bound(&f.s, "=$groove_offset / 2")),
+                    diameter: Some(length(6.)),
+                },
+                DrillHole {
+                    at: [150., 150.].map(length),
+                    depth: Some(length(12.)),
+                    diameter: Some(length(8.)),
+                },
+                DrillHole {
+                    at: [200., 200.].map(length),
+                    depth: None,
+                    diameter: None,
+                },
+            ],
+            diameter: length(5.),
+            depth: None,
+        },
+    };
+    let prepared =
+        prepare_machining(&f.s, revision, actor(), "Mixed-depth drilling", &machining).unwrap();
+    assert_eq!(f.s.document(), &before);
+    let cut = prepared.model.outputs[0].feature;
+    let operation = prepared.operation;
+    let inspect = |document: &Document| {
+        let native = Compiler::default()
+            .compile_with_backend(document, revision, GeometryBackend::Rust, None)
+            .unwrap();
+        assert_eq!(native.snapshot().bodies[&f.side.body], cut);
+        let solid = native.solid(cut).unwrap();
+        assert!(solid.uses_rust_geometry());
+        let removed = PI * (3_f64.powi(2) * 10. + 4_f64.powi(2) * 12. + 2.5_f64.powi(2) * 18.);
+        near(solid.volume_mm3().unwrap(), PANEL - removed);
+        let faces = solid.faces().unwrap();
+        for (z, radius) in [(8., 3_f64), (6., 4_f64)] {
+            assert!(faces.iter().any(|face| {
+                face.plane
+                    .is_some_and(|(point, normal)| (point[2] - z).abs() < 1e-6 && normal[2] > 0.99)
+                    && (face.area_mm2 - PI * radius.powi(2)).abs() < 1e-3
+            }));
+        }
+        let report = native.machining(document).unwrap();
+        assert_eq!(report.len(), 1);
+        assert_eq!(report[0].operation, operation);
+        assert_eq!(report[0].face, MachiningFace::Top);
+        let holes: Vec<_> = report[0]
+            .holes
+            .iter()
+            .map(|hole| (hole.at, hole.diameter_mm, hole.depth_mm, hole.through))
+            .collect();
+        assert_eq!(
+            holes,
+            [
+                ([100., 100.], 6., 10., false),
+                ([150., 150.], 8., 12., false),
+                ([200., 200.], 5., 18., true)
+            ]
+        );
+        near(report[0].removed_mm3, removed);
+    };
+    inspect(prepared.model.prepared.document());
+    f.s.commit(prepared.model.prepared).unwrap();
+    assert_eq!(f.s.revision(), revision + 1);
+
+    let file = ProjectFile::new(f.s.document().clone()).unwrap();
+    assert!(file.capabilities().contains(DRILL_OVERRIDES_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(
+        read_machining(&reopened.document, operation).unwrap(),
+        machining
+    );
+    inspect(&reopened.document);
+    f.s.undo(f.s.revision(), actor()).unwrap();
+    assert_eq!(f.s.document(), &before);
+}
+
+#[test]
 fn stopped_groove_and_angled_elongated_hole_keep_their_native_floors_and_save() {
     let mut f = fixture();
     let groove = |end_inset, part| MachiningDefinition {

@@ -1032,14 +1032,45 @@ impl ModelToolController {
     pub fn machining_picking(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Machining(panel)) if panel.picking())
     }
-    pub fn machining_viewport(
+    pub(crate) fn drill_coordinate_tool_active(&self) -> bool {
+        self.stock_editor.is_none()
+            && matches!(&self.form, Some(ModelForm::Machining(panel)) if panel.coordinate_tool_active() && panel.picking())
+    }
+
+    pub(crate) fn drill_coordinate_key(&mut self, switch_face: bool) -> bool {
+        let changed = match &mut self.form {
+            Some(ModelForm::Machining(panel)) => panel.coordinate_key(switch_face),
+            _ => false,
+        };
+        if changed && switch_face {
+            self.invalidate();
+        }
+        changed
+    }
+
+    pub(crate) fn machining_viewport(
         &mut self,
         session: &Session,
         view: super::TerminationViewport<'_>,
+        sketch_snap: Option<super::placement::points::SnapPoint>,
     ) -> bool {
         let changed = match self.form.as_mut() {
             Some(ModelForm::Machining(panel)) => {
-                panel.viewport(session.document(), session.revision(), view)
+                let view = if panel.coordinate_tool_active() {
+                    let source = session.source_hash().ok();
+                    super::TerminationViewport {
+                        scene: view.scene.filter(|scene| {
+                            scene.is_full_model()
+                                && scene.model_evaluation().is_some_and(|evaluation| {
+                                    source == Some(evaluation.source_hash)
+                                })
+                        }),
+                        ..view
+                    }
+                } else {
+                    view
+                };
+                panel.viewport_with_snap(session.document(), session.revision(), view, sketch_snap)
             }
             _ => false,
         };

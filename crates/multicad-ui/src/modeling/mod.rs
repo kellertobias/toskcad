@@ -89,6 +89,7 @@ pub use operation_guide::{GuideLine, ProfileGuide, anchor as profile_anchor};
 pub(crate) use panel_face::{
     seeded_message, selected_drill_targets, selected_panels, selected_part, with_opposite_sides,
 };
+pub(crate) use placement::points::{SnapPoint, nearest as nearest_snap_point};
 pub use placement::{PlacementCommand, PlacementMode};
 pub(crate) use profile_connection::{ProfileConnectorPick, profile_cap_frame};
 pub use scale_gizmo::ScaleViewport;

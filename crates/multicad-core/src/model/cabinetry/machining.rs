@@ -31,6 +31,7 @@ pub const SHELF_PIN_CAPABILITY: &str = "cabinetry.shelf_pins.1";
 pub const INSIDE_FACE_CAPABILITY: &str = "cabinetry.machining_inside.1";
 /// A machining feature that drills a rectangular profile member.
 pub const BATTEN_DRILL_CAPABILITY: &str = "cabinetry.batten_drill.1";
+pub const DRILL_OVERRIDES_CAPABILITY: &str = "cabinetry.drill_overrides.1";
 pub const STOPPED_GROOVE_CAPABILITY: &str = "cabinetry.stopped_groove.1";
 pub const ELONGATED_HOLE_CAPABILITY: &str = "cabinetry.elongated_hole.1";
 pub const MAX_TARGETS: usize = 64;
@@ -89,6 +90,16 @@ pub struct ShelfPinRow {
     pub from: RowEdge,
     pub offset: Dimension,
 }
+/// A circular hole with optional overrides for the operation's shared dimensions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrillHole {
+    pub at: [Dimension; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<Dimension>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diameter: Option<Dimension>,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MachiningKind {
@@ -132,6 +143,13 @@ pub enum MachiningKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         depth: Option<Dimension>,
     },
+    /// Round holes on one face with optional per-hole depth and diameter.
+    DrillWithOverrides {
+        holes: Vec<DrillHole>,
+        diameter: Dimension,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        depth: Option<Dimension>,
+    },
     /// A blind, rounded-end hole. Direction is measured from +u toward +v.
     ElongatedHole {
         center: [Dimension; 2],
@@ -163,6 +181,11 @@ pub enum MachiningKind {
         #[serde(default)]
         quarter_turns: u8,
     },
+}
+impl MachiningKind {
+    fn is_drill(&self) -> bool {
+        matches!(self, Self::Drill { .. } | Self::DrillWithOverrides { .. })
+    }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -314,6 +337,11 @@ impl MachiningDefinition {
             MachiningKind::Drill { holes, .. } if holes.is_empty() || holes.len() > MAX_HOLES => {
                 return Err(invalid(format!("A drilling needs 1–{MAX_HOLES} holes")));
             }
+            MachiningKind::DrillWithOverrides { holes, .. }
+                if holes.is_empty() || holes.len() > MAX_HOLES =>
+            {
+                return Err(invalid(format!("A drilling needs 1–{MAX_HOLES} holes")));
+            }
             MachiningKind::Hardware {
                 pattern,
                 quarter_turns,
@@ -367,6 +395,16 @@ impl MachiningDefinition {
                 .chain([diameter])
                 .chain(depth)
                 .collect(),
+            MachiningKind::DrillWithOverrides {
+                holes,
+                diameter,
+                depth,
+            } => holes
+                .iter()
+                .flat_map(|hole| hole.at.iter().chain(&hole.depth).chain(&hole.diameter))
+                .chain([diameter])
+                .chain(depth)
+                .collect(),
             MachiningKind::ElongatedHole {
                 center,
                 length,
@@ -403,7 +441,7 @@ impl MachiningDefinition {
         for (i, part) in self.targets.iter().enumerate() {
             let feature = panel_feature(document, *part)
                 .or_else(|| {
-                    if matches!(self.kind, MachiningKind::Drill { .. }) {
+                    if self.kind.is_drill() {
                         model::member_feature(document, *part)
                     } else {
                         None
@@ -432,7 +470,7 @@ impl MachiningDefinition {
             MachiningKind::StoppedGroove { .. } => "stopped groove",
             MachiningKind::Rabbet { .. } => "rabbet",
             MachiningKind::Pocket { .. } => "pocket",
-            MachiningKind::Drill { .. } => "drilling",
+            MachiningKind::Drill { .. } | MachiningKind::DrillWithOverrides { .. } => "drilling",
             MachiningKind::ElongatedHole { .. } => "elongated hole",
             MachiningKind::ShelfPins { .. } => "shelf pins",
             MachiningKind::CabinetShelfPins => "shelf pins",
@@ -462,7 +500,7 @@ pub fn machinings(document: &Document) -> impl Iterator<Item = &Entity> {
     document.entities().filter(|e| is_kind(e, MACHINING_KIND))
 }
 /// The file capabilities that machining features added after
-/// `cabinetry.machining.1` need: shelf-pin rows, the `inside` face and batten drilling.
+/// `cabinetry.machining.1` need.
 /// Read from the stored JSON so an unreadable operation still declares them.
 pub fn machining_capabilities(document: &Document) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -475,6 +513,7 @@ pub fn machining_capabilities(document: &Document) -> BTreeSet<String> {
             Some("shelf_pins" | "cabinet_shelf_pins") => Some(SHELF_PIN_CAPABILITY),
             Some("stopped_groove") => Some(STOPPED_GROOVE_CAPABILITY),
             Some("elongated_hole") => Some(ELONGATED_HOLE_CAPABILITY),
+            Some("drill_with_overrides") => Some(DRILL_OVERRIDES_CAPABILITY),
             _ => None,
         };
         if let Some(capability) = capability {
@@ -1096,9 +1135,7 @@ pub fn resolve_machining_before(
     let name = document
         .get(target)
         .map_or("A panel".into(), |e| e.name.clone());
-    let b = if matches!(machining.kind, MachiningKind::Drill { .. })
-        && machining.face != MachiningFace::Inside
-    {
+    let b = if machining.kind.is_drill() && machining.face != MachiningFace::Inside {
         drill_target_box_before(document, parameters, target, before)?
     } else {
         machining_panel_box_before(document, parameters, target, before)?
@@ -1278,6 +1315,18 @@ pub fn resolve_machining_before(
             let depth = depth.as_ref().map(mm).transpose()?;
             for h in holes {
                 drill(&mut out, [mm(&h[0])?, mm(&h[1])?], dia, depth)?;
+            }
+        }
+        MachiningKind::DrillWithOverrides {
+            holes,
+            diameter,
+            depth,
+        } => {
+            for hole in holes {
+                let at = [mm(&hole.at[0])?, mm(&hole.at[1])?];
+                let diameter = mm(hole.diameter.as_ref().unwrap_or(diameter))?;
+                let depth = hole.depth.as_ref().or(depth.as_ref()).map(mm).transpose()?;
+                drill(&mut out, at, diameter, depth)?;
             }
         }
         MachiningKind::ElongatedHole {

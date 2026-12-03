@@ -680,6 +680,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::MACHINING_CAPABILITY.into(),
         crate::model::MACHINING_CUT_CAPABILITY.into(),
         crate::model::BATTEN_DRILL_CAPABILITY.into(),
+        crate::model::DRILL_OVERRIDES_CAPABILITY.into(),
         crate::model::STOPPED_GROOVE_CAPABILITY.into(),
         crate::model::ELONGATED_HOLE_CAPABILITY.into(),
         crate::model::LOOSE_TENON_CAPABILITY.into(),

@@ -3,6 +3,7 @@
 //! Positions are face coordinates; the viewport places them on the visible
 //! face and draws the axes, offsets and cuts. An applied
 //! operation reopens with its targets fixed.
+mod drill_coordinates;
 #[cfg(test)]
 mod placement_tests;
 mod viewport;
@@ -12,13 +13,16 @@ use super::{
     form::{self, FormAction, ModelEvent, ModelRequest},
 };
 use crate::{controls, egui, wood_navigation::Preset};
+use drill_coordinates::{CoordinateEntry, Corner, DrillRow};
 use multicad_core::{
     commands::{Actor, Session},
+    constraint_sketch::Dimension,
     document::{Document, EntityId},
     model::{
-        self, MachiningDefinition, MachiningFace, MachiningKind, ModelPrepared, PanelAxis,
-        PanelEdgeName, RowEdge, SYSTEM32_PITCH_MM, ShelfPinRow, length,
+        self, DrillHole, MachiningDefinition, MachiningFace, MachiningKind, ModelPrepared,
+        PanelAxis, PanelEdgeName, RowEdge, SYSTEM32_PITCH_MM, ShelfPinRow, length,
     },
+    parameters::Unit,
 };
 
 /// The typed intent sent to native preview and Apply.
@@ -112,7 +116,10 @@ pub(super) struct MachiningPanel {
     slot_depth: DimensionField,
     slot_direction: DimensionField,
     holes: String,
+    saved_drill_rows: Vec<(DrillRow, DrillHole)>,
     initial_hole: bool,
+    coordinate_entry: CoordinateEntry,
+    drill_face_locked: bool,
     diameter: DimensionField,
     pattern: Option<EntityId>,
     at: [DimensionField; 2],
@@ -145,14 +152,6 @@ fn field(v: f64) -> DimensionField {
 fn of(d: &multicad_core::constraint_sketch::Dimension) -> Result<DimensionField, String> {
     DimensionField::from_dimension(d, "mm")
 }
-fn text(d: &multicad_core::constraint_sketch::Dimension) -> String {
-    match d {
-        multicad_core::constraint_sketch::Dimension::Literal { value, .. } => value.to_string(),
-        multicad_core::constraint_sketch::Dimension::Expression { expression } => {
-            expression.text.clone()
-        }
-    }
-}
 impl MachiningPanel {
     pub fn new(name: String) -> Self {
         Self {
@@ -182,7 +181,10 @@ impl MachiningPanel {
             slot_direction: DimensionField::from_dimension(&model::angle(0.), "deg")
                 .expect("literal angle"),
             holes: "100, 50".into(),
+            saved_drill_rows: Vec::new(),
             initial_hole: true,
+            coordinate_entry: Default::default(),
+            drill_face_locked: false,
             diameter: field(5.),
             pattern: None,
             at: [field(100.), field(100.)],
@@ -328,19 +330,21 @@ impl MachiningPanel {
                 holes,
                 diameter,
                 depth,
-            } => {
-                form.kind = Kind::Drill;
-                form.holes = holes
-                    .iter()
-                    .map(|[u, v]| format!("{}, {}", text(u), text(v)))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                form.diameter = of(diameter)?;
-                form.through = depth.is_none();
-                if let Some(d) = depth {
-                    form.depth = of(d)?;
-                }
-            }
+            } => form.load_drill_rows(
+                document,
+                holes.iter().map(|at| DrillHole {
+                    at: at.clone(),
+                    depth: None,
+                    diameter: None,
+                }),
+                diameter,
+                depth.as_ref(),
+            )?,
+            MachiningKind::DrillWithOverrides {
+                holes,
+                diameter,
+                depth,
+            } => form.load_drill_rows(document, holes.iter().cloned(), diameter, depth.as_ref())?,
             MachiningKind::ElongatedHole {
                 center,
                 length,
@@ -425,6 +429,8 @@ impl MachiningPanel {
             self.pin_inferred_targets.clear();
         }
         self.kind = kind;
+        self.drill_face_locked = false;
+        self.coordinate_entry = Default::default();
         self.rabbet_face = None;
         self.rabbet_edge_ready = false;
         self.groove_end_pick = None;
@@ -445,33 +451,236 @@ impl MachiningPanel {
             self.family.map_or("Machining", Preset::label)
         }
     }
-    fn hole_list(&self) -> Result<Vec<[multicad_core::constraint_sketch::Dimension; 2]>, String> {
-        if self.holes.trim().is_empty() {
+    fn drill_rows(&self) -> Result<Vec<DrillRow>, String> {
+        drill_coordinates::parse_list(&self.holes)
+    }
+
+    fn load_drill_rows(
+        &mut self,
+        document: &Document,
+        holes: impl IntoIterator<Item = DrillHole>,
+        diameter: &Dimension,
+        depth: Option<&Dimension>,
+    ) -> Result<(), String> {
+        let parameters =
+            multicad_core::parameters::evaluate(document).map_err(|error| error.to_string())?;
+        let mm = |dimension: &Dimension| dimension.value_in(Unit::Millimeter, Some(&parameters));
+        let mut rows = vec![];
+        for hole in holes {
+            let row = DrillRow {
+                at: [mm(&hole.at[0])?, mm(&hole.at[1])?],
+                depth: hole.depth.as_ref().map(mm).transpose()?,
+                diameter: hole.diameter.as_ref().map(mm).transpose()?,
+            };
+            self.saved_drill_rows.push((row, hole));
+            rows.push(row);
+        }
+        self.store_drill_rows(&rows);
+        self.kind = Kind::Drill;
+        self.diameter = of(diameter)?;
+        self.through = depth.is_none();
+        if let Some(depth) = depth {
+            self.depth = of(depth)?;
+        }
+        Ok(())
+    }
+
+    fn store_drill_rows(&mut self, rows: &[DrillRow]) {
+        self.initial_hole = false;
+        self.holes = rows
+            .iter()
+            .map(|row| row.text())
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+
+    fn drill_kind(&self, document: &Document) -> Result<MachiningKind, String> {
+        if !self.coordinate_entry.text.trim().is_empty() {
+            return Err("Confirm the drill coordinates with Add centers".into());
+        }
+        let holes: Vec<_> = self
+            .drill_rows()?
+            .into_iter()
+            .map(|row| {
+                self.saved_drill_rows
+                    .iter()
+                    .find(|(saved, _)| *saved == row)
+                    .map_or_else(
+                        || DrillHole {
+                            at: row.at.map(length),
+                            diameter: row.diameter.map(length),
+                            depth: row.depth.map(length),
+                        },
+                        |(_, source)| source.clone(),
+                    )
+            })
+            .collect();
+        if holes.is_empty() {
             return Err("Place a hole on a face or enter its coordinates".into());
         }
-        self.holes
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .enumerate()
-            .map(|(i, line)| {
-                let invalid = || {
-                    crate::localization::localized_format!(
-                        "Hole line {} must be \"u, v\" in millimeters",
-                        "Zeile {} der Bohrungsliste muss „u, v“ in Millimetern angeben.",
-                        i + 1
-                    )
-                };
-                let v: Vec<f64> = line
-                    .split(',')
-                    .map(|p| p.trim().parse::<f64>())
-                    .collect::<Result<_, _>>()
-                    .map_err(|_| invalid())?;
-                match v.as_slice() {
-                    [u, w] => Ok([length(*u), length(*w)]),
-                    _ => Err(invalid()),
+        let diameter = self.diameter.resolve(document)?;
+        let depth = (!self.through)
+            .then(|| self.depth.resolve(document))
+            .transpose()?;
+        if holes
+            .iter()
+            .any(|hole| hole.diameter.is_some() || hole.depth.is_some())
+        {
+            Ok(MachiningKind::DrillWithOverrides {
+                holes,
+                diameter,
+                depth,
+            })
+        } else {
+            Ok(MachiningKind::Drill {
+                holes: holes.into_iter().map(|hole| hole.at).collect(),
+                diameter,
+                depth,
+            })
+        }
+    }
+
+    fn add_drill_coordinates(&mut self, document: &Document) -> Result<bool, String> {
+        let entered = drill_coordinates::parse_entry(&self.coordinate_entry.text)?;
+        if entered.is_empty() {
+            return Ok(false);
+        }
+        let part = *self
+            .targets
+            .first()
+            .ok_or("Choose a target panel or batten")?;
+        let parameters =
+            multicad_core::parameters::evaluate(document).map_err(|error| error.to_string())?;
+        let target = model::drill_target_box(document, &parameters, part)
+            .map_err(|error| error.to_string())?;
+        let face = match self.side {
+            Side::Bottom => MachiningFace::Bottom,
+            Side::Edge => MachiningFace::Edge { edge: self.edge },
+            Side::Top | Side::Inside => MachiningFace::Top,
+        };
+        let frame = model::panel_face_frame(&target, face);
+        let mut rows = if self.initial_hole {
+            Vec::new()
+        } else {
+            self.drill_rows()?
+        };
+        for mut row in entered {
+            row.at = self.coordinate_entry.to_face(row.at, frame.size);
+            if let Some(existing) = rows.iter_mut().find(|existing| {
+                existing
+                    .at
+                    .into_iter()
+                    .zip(row.at)
+                    .all(|(a, b)| (a - b).abs() <= 1e-8)
+            }) {
+                existing.depth = row.depth.or(existing.depth);
+                existing.diameter = row.diameter.or(existing.diameter);
+            } else {
+                rows.push(row);
+            }
+        }
+        if rows.len() > model::MAX_HOLES {
+            return Err(crate::localization::localized_format!(
+                "A drill operation can have up to {} hole centers",
+                "Eine Bohroperation kann bis zu {} Bohrungsmittelpunkte enthalten",
+                model::MAX_HOLES
+            ));
+        }
+        self.store_drill_rows(&rows);
+        self.selected_hole = None;
+        self.coordinate_entry.text.clear();
+        self.coordinate_entry.error = None;
+        Ok(true)
+    }
+
+    fn show_drill_coordinates(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        use crate::localization::text;
+        let id = drill_coordinates::entry_id();
+        let focused = ui.memory(|memory| memory.has_focus(id));
+        let (switch_face, cycle_corner, confirm) = if focused {
+            ui.input_mut(|input| {
+                let mut actions = (false, false, false);
+                input.events.retain(|event| {
+                    let egui::Event::Key {
+                        key,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                        ..
+                    } = event
+                    else {
+                        return true;
+                    };
+                    let action = match (*key, *modifiers) {
+                        (egui::Key::Tab, egui::Modifiers::ALT) => &mut actions.0,
+                        (egui::Key::Tab, egui::Modifiers::NONE) => &mut actions.1,
+                        (egui::Key::Enter, egui::Modifiers::NONE) => &mut actions.2,
+                        _ => return true,
+                    };
+                    *action = true;
+                    false
+                });
+                actions
+            })
+        } else {
+            (false, false, false)
+        };
+        if switch_face || cycle_corner {
+            ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+            self.coordinate_key(switch_face);
+        }
+        let corner = ui.label(text("Reference corner"));
+        controls::inspector_combo(ui, "drill-reference-corner")
+            .selected_text(text(self.coordinate_entry.corner.label()))
+            .show_ui(ui, |ui| {
+                for corner in Corner::ALL {
+                    ui.selectable_value(
+                        &mut self.coordinate_entry.corner,
+                        corner,
+                        text(corner.label()),
+                    );
                 }
             })
-            .collect()
+            .response
+            .labelled_by(corner.id)
+            .on_hover_text(text(
+                "Tab cycles corners. Option+Tab switches between the top and bottom faces.",
+            ));
+        let label = ui.label(text("Drill coordinates"));
+        let typed = ui
+            .add(
+                egui::TextEdit::multiline(&mut self.coordinate_entry.text)
+                    .id(id)
+                    .lock_focus(true)
+                    .desired_rows(1)
+                    .desired_width(controls::inspector_width(ui))
+                    .hint_text("X;Y;Z10;D6, X;Y"),
+            )
+            .labelled_by(label.id)
+            .changed();
+        if typed {
+            self.coordinate_entry.error = None;
+        }
+        let add = ui
+            .add_enabled(
+                !self.coordinate_entry.text.trim().is_empty(),
+                egui::Button::new(text("Add centers")),
+            )
+            .clicked();
+        let mut changed = switch_face || typed;
+        if add || confirm {
+            match self.add_drill_coordinates(document) {
+                Ok(added) => changed |= added,
+                Err(error) => self.coordinate_entry.error = Some(error),
+            }
+        }
+        if let Some(error) = &self.coordinate_entry.error {
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
+        }
+        changed
     }
     pub fn request(&self, document: &Document, enabled: bool) -> Result<MachiningCommand, String> {
         if !enabled {
@@ -526,11 +735,7 @@ impl MachiningPanel {
                 size: [r(&self.size[0])?, r(&self.size[1])?],
                 depth: r(&self.depth)?,
             },
-            Kind::Drill => MachiningKind::Drill {
-                holes: self.hole_list()?,
-                diameter: r(&self.diameter)?,
-                depth: (!self.through).then(|| r(&self.depth)).transpose()?,
-            },
+            Kind::Drill => self.drill_kind(document)?,
             Kind::ElongatedHole => MachiningKind::ElongatedHole {
                 center: [r(&self.center[0])?, r(&self.center[1])?],
                 length: r(&self.slot_size[0])?,
@@ -705,6 +910,9 @@ impl MachiningPanel {
         if previous_side != self.side {
             self.groove_face = None;
             self.groove_end_pick = None;
+            if self.kind == Kind::Drill {
+                self.drill_face_locked = matches!(self.side, Side::Top | Side::Bottom);
+            }
         }
         if self.side == Side::Edge || self.kind == Kind::Rabbet {
             controls::inspector_combo(ui, "machining-edge")
@@ -868,15 +1076,15 @@ impl MachiningPanel {
                 );
             }
             Kind::Drill => {
-                ui.label(crate::localization::text(
-                    "Hole centers (u, v in mm, one per line)",
-                ));
+                changed |= self.show_drill_coordinates(ui, document);
+                let label = ui.label(crate::localization::text("Hole centers"));
                 let edited = ui
                     .add(
                         egui::TextEdit::multiline(&mut self.holes)
                             .desired_rows(3)
                             .desired_width(ui.available_width()),
                     )
+                    .labelled_by(label.id)
                     .changed();
                 changed |= edited;
                 if edited {
