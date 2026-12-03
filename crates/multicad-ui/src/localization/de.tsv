@@ -1546,6 +1546,14 @@ Gear Part is missing	Das Zahnradbauteil fehlt.
 Gear diagram	Verzahnungsdiagramm
 Gear dimensions	Verzahnungsmaße
 Gear family	Zahnradtyp
+Bevel	Kegelrad
+Double-helical (center gap)	Doppelschrägverzahnt (Mittelnut)
+Helical	Schrägverzahnt
+Herringbone (continuous center)	Pfeilverzahnt (durchgehende Mitte)
+Internal ring	Innenverzahnter Zahnkranz
+Rack	Zahnstange
+Spur	Geradverzahnt
+Worm gearing	Schneckengetriebe
 Gear pair is missing	Das Zahnradpaar fehlt.
 Gear pair preview requires source-bound physical occurrence evidence	Die Vorschau des Zahnradpaars benötigt einen Geometrienachweis der physischen Instanzen mit Quellbezug.
 Gear · configure its profile and axis	Zahnrad · Profil und Achse einstellen

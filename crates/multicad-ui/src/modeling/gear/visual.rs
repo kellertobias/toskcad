@@ -468,3 +468,108 @@ pub(super) fn art(family: GearFamily) -> Diagram {
         .retain(|m| !matches!(m, super::super::diagram::Mark::Note { .. }));
     d
 }
+
+/// Compact family illustrations for the selector. The external gears use
+/// solid, enlarged flank traces so their tooth directions read at row size.
+pub(super) fn family_thumbnail(family: GearFamily) -> Diagram {
+    match family {
+        GearFamily::Spur
+        | GearFamily::Helical
+        | GearFamily::Herringbone
+        | GearFamily::DoubleHelical => cylindrical_thumbnail(family),
+        GearFamily::InternalRing => Diagram::new()
+            .circle([0., 0.], 16.8, Line::Outline, false)
+            .path(&tooth_ring(12, 12., 1.9, true), true, Line::Outline),
+        GearFamily::Rack => art(family),
+        GearFamily::Bevel => bevel_thumbnail(),
+        GearFamily::Worm => worm_thumbnail(),
+    }
+}
+
+fn cylindrical_thumbnail(family: GearFamily) -> Diagram {
+    let front = tooth_ring(10, 11., 1.6, false)
+        .into_iter()
+        .map(|[x, y]| [x - 18., y])
+        .collect::<Vec<_>>();
+    let mut d = Diagram::new()
+        .circle([-18., 0.], 9., Line::Outline, true)
+        .path(&front, true, Line::Outline)
+        .circle([-18., 0.], 3.8, Line::Outline, false);
+
+    const LEFT: f32 = -1.;
+    const RIGHT: f32 = 29.;
+    const HALF_HEIGHT: f32 = 12.5;
+    const GAP_LEFT: f32 = 10.5;
+    const GAP_RIGHT: f32 = 17.5;
+    d = if family == GearFamily::DoubleHelical {
+        d.rect(GAP_LEFT, -4.5, GAP_RIGHT, 4.5)
+            .rect(LEFT, -HALF_HEIGHT, GAP_LEFT, HALF_HEIGHT)
+            .rect(GAP_RIGHT, -HALF_HEIGHT, RIGHT, HALF_HEIGHT)
+    } else {
+        d.rect(LEFT, -HALF_HEIGHT, RIGHT, HALF_HEIGHT)
+    };
+
+    for y in [-8., -4., 0., 4., 8.] {
+        d = match family {
+            GearFamily::Spur => d.line([LEFT, y], [RIGHT, y], Line::Outline),
+            GearFamily::Helical => d.line([LEFT, y - 4.], [RIGHT, y + 4.], Line::Outline),
+            GearFamily::Herringbone => d.path(
+                &[[LEFT, y - 2.], [14., y + 2.], [RIGHT, y - 2.]],
+                false,
+                Line::Outline,
+            ),
+            GearFamily::DoubleHelical => d
+                .line([LEFT, y - 2.], [GAP_LEFT, y + 2.], Line::Outline)
+                .line([GAP_RIGHT, y + 2.], [RIGHT, y - 2.], Line::Outline),
+            _ => unreachable!("cylindrical thumbnails use external gears"),
+        };
+    }
+    d
+}
+
+fn bevel_thumbnail() -> Diagram {
+    // The wedge-shaped tooth band flares from the small toe to the wide heel.
+    let mut d = Diagram::new().solid(&[
+        [-19., -6.],
+        [13., -15.],
+        [19., -10.],
+        [19., 10.],
+        [13., 15.],
+        [-19., 6.],
+    ]);
+    for fraction in [-0.75, -0.375, 0., 0.375, 0.75] {
+        d = d.line([-19., 6. * fraction], [10., 14. * fraction], Line::Outline);
+    }
+    d.path(
+        &[
+            [13., -15.],
+            [17., -10.],
+            [19., 0.],
+            [17., 10.],
+            [13., 15.],
+            [9., 10.],
+            [7., 0.],
+            [9., -10.],
+        ],
+        true,
+        Line::Outline,
+    )
+}
+
+fn worm_thumbnail() -> Diagram {
+    const START: f32 = -20.;
+    const END: f32 = 20.;
+    let mut crest = vec![[START, 6.]];
+    let mut d = Diagram::new()
+        .rect(-28., -3., START, 3.)
+        .rect(END, -3., 28., 3.)
+        .rect(START, -6., END, 6.);
+    for thread in 0..5 {
+        let x = START + 8. * thread as f32;
+        crest.extend([[x + 2., 10.], [x + 5., 10.], [x + 7., 6.], [x + 8., 6.]]);
+        d = d.line([x + 2., -10.], [x + 5., 10.], Line::Outline);
+    }
+    let underside = crest.iter().map(|&[x, y]| [x, -y]).collect::<Vec<_>>();
+    d.path(&crest, false, Line::Outline)
+        .path(&underside, false, Line::Outline)
+}

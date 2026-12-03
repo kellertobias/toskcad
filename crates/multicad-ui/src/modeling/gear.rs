@@ -21,6 +21,57 @@ use multicad_core::{
 };
 pub use pair::GearPairCommand;
 
+fn gear_family_row(ui: &mut egui::Ui, family: GearFamily, selected: bool) -> egui::Response {
+    let label = crate::localization::text(family.label());
+    let thumbnail = egui::vec2(66., 44.);
+    let padding = 6.;
+    let text_inset = thumbnail.x + 2. * padding;
+    let width = controls::inspector_width(ui);
+    let text = ui.painter().layout(
+        label.into(),
+        egui::TextStyle::Button.resolve(ui.style()),
+        egui::Color32::PLACEHOLDER,
+        (width - text_inset - padding).max(1.),
+    );
+    let height = (thumbnail.y + 8.).max(text.size().y + 2. * padding);
+    let (row, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            selected,
+            label,
+        )
+    });
+    if response.gained_focus() && !ui.clip_rect().contains_rect(row) {
+        response.scroll_to_me(None);
+    }
+    if !ui.is_rect_visible(row) {
+        return response;
+    }
+    let visuals = ui.style().interact_selectable(&response, selected);
+    if selected || response.hovered() || response.has_focus() {
+        ui.painter().rect(
+            row,
+            visuals.corner_radius,
+            visuals.weak_bg_fill,
+            visuals.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+    let art = egui::Rect::from_min_size(
+        egui::pos2(row.left() + padding, row.center().y - thumbnail.y / 2.),
+        thumbnail,
+    );
+    diagram::thumbnail(ui, art, &visual::family_thumbnail(family));
+    ui.painter_at(row).galley(
+        egui::pos2(row.left() + text_inset, row.center().y - text.size().y / 2.),
+        text,
+        visuals.fg_stroke.color,
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 fn bevel_system_label(system: BevelToothSystem) -> &'static str {
     match system {
         BevelToothSystem::SphericalInvoluteStraight => "Spherical-involute straight",
@@ -680,7 +731,7 @@ impl GearPanel {
             .filter(|family| family.supported())
             .map(|family| Choice {
                 value: family,
-                label: family.label(),
+                label: crate::localization::text(family.label()),
                 hint: family.source(),
                 art: visual::art(family),
             })
@@ -698,6 +749,35 @@ impl GearPanel {
         }
         false
     }
+
+    fn family_picker(&mut self, ui: &mut egui::Ui) -> bool {
+        let current = self.family;
+        let picked = controls::inspector_combo(ui, (self.request.feature, "gear-family-selector"))
+            .selected_text(crate::localization::text(current.label()))
+            .height(520.)
+            .show_ui(ui, |ui| {
+                let mut picked = current;
+                for family in GearFamily::ALL
+                    .into_iter()
+                    .filter(|family| family.supported())
+                {
+                    if gear_family_row(ui, family, current == family).clicked() {
+                        picked = family;
+                        ui.close();
+                    }
+                }
+                picked
+            })
+            .inner;
+        if let Some(family) = picked
+            && family != current
+        {
+            self.select_family(family);
+            return true;
+        }
+        false
+    }
+
     fn geometry_controls(&mut self, ui: &mut egui::Ui) -> bool {
         self.geometry_controls_with_family(ui, true, false)
     }
@@ -713,21 +793,7 @@ impl GearPanel {
             if paired {
                 changed |= self.family_tiles(ui);
             } else {
-                let mut family = self.family;
-                controls::inspector_combo(ui, (self.request.feature, "gear-family-selector"))
-                    .selected_text(family.label())
-                    .show_ui(ui, |ui| {
-                        for choice in GearFamily::ALL
-                            .into_iter()
-                            .filter(|family| family.supported())
-                        {
-                            ui.selectable_value(&mut family, choice, choice.label());
-                        }
-                    });
-                if family != self.family {
-                    self.select_family(family);
-                    changed = true;
-                }
+                changed |= self.family_picker(ui);
             }
         }
         if paired {
