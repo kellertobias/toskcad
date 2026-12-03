@@ -1137,6 +1137,219 @@ fn pending_model_keeps_its_level_when_the_user_views_another_floor() {
     app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
     assert_eq!(app.current().session.document(), &source);
 }
+
+#[test]
+fn architecture_new_walls_and_pedestal_follow_the_active_level_after_saving_and_reopening() {
+    use super::ui_harness::Harness;
+    use crate::storage::{FileWorker, LoadedProject, SaveMode, SavedProject, StorageError};
+    use multicad_core::{
+        model,
+        project_file::{self, ContentHash, FileLimits, ProjectFile},
+    };
+    use multicad_model::Compiler;
+    use std::{fs, path::Path};
+
+    // Use the application's ordinary file worker with the native byte codec.
+    // Giving it a temporary path keeps the OS picker out of the test.
+    struct LevelProjectDisk;
+    fn file_stamp(bytes: &[u8]) -> FileStamp {
+        FileStamp {
+            manifest: ContentHash::of(bytes),
+            length: bytes.len() as u64,
+        }
+    }
+    impl DocumentStorage for LevelProjectDisk {
+        fn save(&mut self, _: &Path, _: &Document) -> Result<(), String> {
+            Err("expected native save".into())
+        }
+        fn load(&mut self, _: &Path) -> Result<Document, String> {
+            Err("expected native open".into())
+        }
+        fn save_project(
+            &mut self,
+            path: &Path,
+            project: &ProjectFile,
+            mode: SaveMode,
+        ) -> Result<SavedProject, StorageError> {
+            assert_eq!(mode, SaveMode::Create);
+            let mut bytes = vec![];
+            project_file::write(project, &mut bytes, FileLimits::default())?;
+            fs::write(path, &bytes)?;
+            Ok(SavedProject {
+                stamp: file_stamp(&bytes),
+                warnings: vec![],
+            })
+        }
+        fn open_project(&mut self, path: &Path) -> Result<LoadedProject, StorageError> {
+            let bytes = fs::read(path)?;
+            let file = project_file::read(
+                &mut bytes.as_slice(),
+                FileLimits::default(),
+                &project_file::supported_capabilities(),
+            )?
+            .project;
+            Ok(LoadedProject {
+                file,
+                stamp: Some(file_stamp(&bytes)),
+                diagnostics: vec![],
+            })
+        }
+    }
+
+    let (session, [ground, upper], _, _) = crate::architecture_view::tests::building();
+    let mut h = Harness::new(session.document().clone());
+    h.app.storage = FileWorker::new(Box::new(LevelProjectDisk)).unwrap();
+    h.click_label("Architecture");
+    h.click_label("3D");
+    assert!(h.app.current().sketch.architecture_recall().plan);
+
+    let preview_and_apply = |h: &mut Harness| {
+        let revision = h.revision();
+        let source = h.app.current().session.document().clone();
+        h.until("an applicable native Architecture preview", |app| {
+            let project = app.current();
+            project
+                .sketch
+                .model_can_apply(&project.session, &project.resources)
+        });
+        assert_eq!(h.revision(), revision);
+        assert_eq!(h.app.current().session.document(), &source);
+        h.click_label("Apply");
+        h.until(
+            "the applied Architecture transaction and its native scene",
+            |app| {
+                let project = app.current();
+                project.session.revision() == revision + 1
+                    && project
+                        .scene
+                        .is_current(project.session.document().id(), revision + 1)
+            },
+        );
+        h.frame(vec![]);
+    };
+    let select_level = |h: &mut Harness, name, id, elevation: f32| {
+        let source = h.app.current().session.document().clone();
+        let revision = h.revision();
+        h.click_label(name);
+        assert_eq!(h.app.current().sketch.architecture_recall().level, Some(id));
+        assert_eq!(h.app.current().sketch.camera.target[2], elevation);
+        assert_eq!(h.app.current().session.document(), &source);
+        assert_eq!(h.revision(), revision);
+    };
+    let draw_wall = |h: &mut Harness, z: f32, y: f32| {
+        h.click_label("Wall");
+        let camera = &mut h.app.current_mut().sketch.camera;
+        camera.target = [3000., 2000., z];
+        camera.scale = 0.075;
+        h.frame(vec![]);
+        for x in [1500., 4500.] {
+            let sketch = &h.app.current().sketch;
+            let rect = sketch.viewport_rect.unwrap();
+            let [x, y, _] = sketch.camera.project([x, y, z], rect);
+            let screen = egui::pos2(x, y);
+            assert!(
+                rect.contains(screen),
+                "Wall cursor {screen:?} is outside the plan"
+            );
+            h.click_at(screen);
+        }
+        h.key(egui::Key::Enter);
+        preview_and_apply(h);
+    };
+    let find_wall = |h: &Harness, level| {
+        let document = h.app.current().session.document();
+        model::walls(document)
+            .find_map(|entity| {
+                let wall = model::read_wall(document, entity.id).unwrap();
+                (wall.level == Some(level)).then_some((entity.id, wall))
+            })
+            .expect("a created wall on the selected level")
+    };
+
+    select_level(&mut h, "Upper · 3000 mm", upper, 3000.);
+    h.click_label("Edit level");
+    h.type_into_field("Elevation", "4200 mm");
+    preview_and_apply(&mut h);
+    assert_eq!(
+        h.app.current().sketch.architecture_recall().level,
+        Some(upper)
+    );
+    assert_eq!(h.app.current().sketch.camera.target[2], 4200.);
+    draw_wall(&mut h, 4200., 1400.);
+    let (upper_wall, upper_source) = find_wall(&h, upper);
+    let first = Compiler::default()
+        .compile(h.app.current().session.document(), h.revision())
+        .unwrap();
+    let upper_bounds = first.snapshot().shapes[&upper_wall].bounds;
+    assert!((upper_bounds.min[2] - 4200.).abs() < 1e-6);
+
+    select_level(&mut h, "Ground · 0 mm", ground, 0.);
+    draw_wall(&mut h, 0., 2400.);
+    let (ground_wall, ground_source) = find_wall(&h, ground);
+    assert_ne!(upper_wall, ground_wall);
+    assert_eq!(find_wall(&h, upper), (upper_wall, upper_source.clone()));
+
+    select_level(&mut h, "Upper · 4200 mm", upper, 4200.);
+    h.click_label("Floors");
+    h.click_label("Pedestal");
+    preview_and_apply(&mut h);
+    let saved_document = h.app.current().session.document().clone();
+    let (pedestal, pedestal_source) = model::slabs(&saved_document)
+        .find_map(|item| {
+            let slab = model::read_slab(&saved_document, item.id).unwrap();
+            (slab.kind == model::SlabKind::Pedestal).then_some((item.id, slab))
+        })
+        .expect("the new pedestal");
+    assert_eq!(pedestal_source.level, upper);
+    assert_eq!(model::walls(&saved_document).count(), 2);
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("active-levels.tcd");
+    h.app.save_to(path.clone()).unwrap();
+    h.until("the saved native project", |app| {
+        app.current().path.as_deref() == Some(path.as_path()) && !app.current().dirty()
+    });
+    assert!(path.is_file());
+    let mut reopened = Harness::new(Document::new("Reopen destination").unwrap());
+    reopened.app.storage = FileWorker::new(Box::new(LevelProjectDisk)).unwrap();
+    reopened.app.load_path(path.clone()).unwrap();
+    reopened.until("the reopened native level scene", |app| {
+        let p = app.current();
+        p.path.as_deref() == Some(path.as_path())
+            && p.scene
+                .is_current(p.session.document().id(), p.session.revision())
+    });
+    let document = reopened.app.current().session.document();
+    assert_eq!(document, &saved_document);
+    assert_eq!(
+        find_wall(&reopened, upper),
+        (upper_wall, upper_source.clone())
+    );
+    assert_eq!(
+        find_wall(&reopened, ground),
+        (ground_wall, ground_source.clone())
+    );
+    assert_eq!(
+        model::read_slab(document, pedestal).unwrap(),
+        pedestal_source
+    );
+    let result = Compiler::default()
+        .compile(document, reopened.revision())
+        .unwrap();
+    let native = result.snapshot();
+    for (feature, body, elevation) in [
+        (upper_wall, upper_source.output.body, 4200.),
+        (ground_wall, ground_source.output.body, 0.),
+        (pedestal, pedestal_source.output.body, 4200.),
+    ] {
+        assert_eq!(native.bodies[&body], feature);
+        assert_eq!(native.shapes[&feature].solid_count, 1);
+        assert!((native.shapes[&feature].bounds.min[2] - elevation).abs() < 1e-6);
+    }
+    assert_eq!(native.shapes[&upper_wall].bounds, upper_bounds);
+    assert!((native.shapes[&pedestal].bounds.max[2] - 4400.).abs() < 1e-6);
+}
+
 impl DocumentStorage for Memory {
     fn save(&mut self, _: &std::path::Path, _: &Document) -> Result<(), String> {
         Err("read-only test".into())

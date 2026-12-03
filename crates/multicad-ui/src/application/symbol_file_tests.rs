@@ -330,6 +330,116 @@ fn another_tool_closes_read_only_library_without_leaving_a_hidden_inspector_owne
     assert!(app.current().sketch.model_active());
 }
 
+#[test]
+fn library_draw_wall_uses_the_restored_active_level_and_native_elevation() {
+    use super::super::ui_harness::Harness;
+    use crate::{architecture_view::Recall, camera::Camera};
+    use multicad_core::symbols::architecture::ArchitectureRole;
+
+    let actor = || Actor::local(Channel::Ui);
+    let (definition, _) =
+        crate::symbols::architecture::test_support::definition(ArchitectureRole::Wall);
+    let (mut session, _) = crate::symbols::architecture::test_support::consumer(&definition);
+    let level = |elevation| model::LevelDefinition {
+        elevation: model::length(elevation),
+        height: model::length(3000.),
+        slab_thickness: model::length(200.),
+    };
+    for name in ["Level A", "Level B"] {
+        let (_, prepared) =
+            model::prepare_level(&session, session.revision(), actor(), name, &level(0.)).unwrap();
+        session.commit(prepared).unwrap();
+    }
+    // The fallback walks IDs, not elevations. Ensure it cannot pick the same
+    // level as the restored Architecture view regardless of generated UUIDs.
+    let upper = model::levels(session.document()).last().unwrap().id;
+    assert_ne!(upper, model::levels(session.document()).next().unwrap().id);
+    let elevation = 3200.;
+    let prepared = model::prepare_level_edit(
+        &session,
+        session.revision(),
+        actor(),
+        upper,
+        &level(elevation),
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    let source = session.document();
+    let mut h = Harness::new(source.clone());
+    h.click_label("Architecture");
+    h.app
+        .current_mut()
+        .sketch
+        .restore_architecture_view(Recall {
+            plan: true,
+            level: Some(upper),
+        });
+    h.frame(vec![]);
+    assert_eq!(
+        h.app.current().sketch.architecture_recall().level,
+        Some(upper)
+    );
+    h.app
+        .invoke(Command::Extension("library"), &[], Channel::Ui)
+        .unwrap();
+    h.click_label("Draw selected");
+    assert!(!h.app.current().sketch.symbol_library_active());
+    assert!(h.modeling());
+
+    h.app.current_mut().sketch.camera = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 0.1,
+        target: [2000., 0., elevation as f32],
+        perspective: false,
+        roll: 0.,
+    };
+    h.frame(vec![]);
+    for x in [500., 3500.] {
+        let sketch = &h.app.current().sketch;
+        let rect = sketch.viewport_rect.unwrap();
+        let [x, y, _] = sketch.camera.project([x, 0., elevation as f32], rect);
+        let point = egui::pos2(x, y);
+        assert!(rect.contains(point));
+        h.click_at(point);
+    }
+    h.key(egui::Key::Enter);
+    h.until("the checked Library wall preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    });
+    assert_eq!(h.app.current().session.document(), source);
+    assert_eq!(h.revision(), 0);
+    h.click_label("Apply");
+    h.until("the committed Library wall geometry", |app| {
+        let project = app.current();
+        project.session.revision() == 1
+            && project.scene.is_current(project.session.document().id(), 1)
+    });
+
+    let project = h.app.current();
+    let document = project.session.document();
+    let wall = model::walls(document).next().unwrap().id;
+    assert!(
+        multicad_core::symbols::architecture::architecture_instance_for_output(document, wall)
+            .unwrap()
+            .is_some()
+    );
+    let wall = model::read_wall(document, wall).unwrap();
+    assert_eq!(wall.level, Some(upper));
+    assert_eq!(wall.base_z, model::length(0.));
+    let bounds = project
+        .scene
+        .visible()
+        .unwrap()
+        .instance_bounds(wall.output.body)
+        .unwrap();
+    assert_eq!(bounds[0][2], elevation);
+    assert_eq!(bounds[1][2], elevation + 2700.);
+}
+
 #[derive(Default)]
 struct DirectPlaceRequests {
     documents: Vec<(Document, crate::viewport::SceneStamp)>,

@@ -52,6 +52,7 @@ impl SketchEditor {
             );
         }
         self.finish()?;
+        self.prepare_architecture_level(session)?;
         match role {
             multicad_core::symbols::architecture::ArchitectureRole::Wall => {
                 self.model.begin_wall(session, resources, channel)?
