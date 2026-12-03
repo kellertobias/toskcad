@@ -753,6 +753,8 @@ fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_
             assert_eq!(app.current().sketch.selected_solid(), Some(bodies[1]));
         }
         for label in ["Create level above", "Create level below"] {
+            let menu = bounds(&out, "Relative level options").center();
+            out = click(&mut app, &ctx, size, menu);
             let action = bounds(&out, label);
             assert!(
                 action.center().x < 225.,
@@ -775,6 +777,205 @@ fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_
         assert_eq!(app.current().session.revision(), 0);
     }
 }
+
+#[test]
+fn architecture_level_icons_create_and_reorder_by_elevation_without_changing_active_identity() {
+    use super::ui_harness::Harness;
+    use multicad_core::model;
+
+    for size in [egui::vec2(1024., 600.), egui::vec2(1360., 860.)] {
+        let mut h = Harness::with_size(Document::new("Architecture level ordering").unwrap(), size);
+        h.click_label("Architecture");
+        h.click_label("3D");
+        assert!(h.app.current().sketch.architecture_recall().plan);
+
+        let left_controls = |h: &mut Harness, labels: &[&str]| {
+            let left = h.app.current().sketch.viewport_rect.unwrap().left();
+            let out = h.render(vec![]);
+            let controls = labels
+                .iter()
+                .map(|&label| {
+                    let tree = out.platform_output.accesskit_update.as_ref().unwrap();
+                    let (node, bounds) = tree
+                        .nodes
+                        .iter()
+                        .find_map(|(_, node)| {
+                            let rect = node.bounds()?;
+                            (node.label() == Some(label)
+                                && node.role() == egui::accesskit::Role::Button
+                                && rect.x1 <= f64::from(left))
+                            .then_some((node, rect))
+                        })
+                        .unwrap_or_else(|| panic!("missing enabled {label} in Levels at {size:?}"));
+                    assert!(!node.is_disabled(), "{label} should be available");
+                    (
+                        egui::Rect::from_min_max(
+                            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                        ),
+                        node.toggled(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            out.drop_without_applying_deltas();
+            controls
+        };
+        let apply = |h: &mut Harness, revision| {
+            h.until("an applicable native level preview", |app| {
+                let p = app.current();
+                p.sketch.model_can_apply(&p.session, &p.resources)
+            });
+            assert_eq!(h.revision(), revision);
+            h.click_label("Apply");
+            h.until("one applied level transaction", |app| {
+                app.current().session.revision() == revision + 1
+            });
+            h.frame(vec![]);
+        };
+        let level = |h: &Harness, name| {
+            let session = &h.app.current().session;
+            let item = model::levels(session.document())
+                .find(|item| item.name == name)
+                .unwrap_or_else(|| panic!("missing level {name}"));
+            let elevation = model::resolve_level(session.document(), session.parameters(), item.id)
+                .unwrap()
+                .elevation_mm;
+            (item.id, elevation)
+        };
+        let world = "World / unassigned · 0 mm";
+        for (index, (name, elevation)) in [("Upper", 6000), ("Lower", -2000), ("Middle", 2000)]
+            .into_iter()
+            .enumerate()
+        {
+            let before = h.app.current().session.document().clone();
+            let controls = left_controls(&mut h, &[world, "New level"]);
+            let plus = controls[1].0;
+            assert!(plus.top() >= controls[0].0.bottom());
+            assert!((plus.width() - 24.).abs() <= 1. && (plus.height() - 24.).abs() <= 1.);
+            h.click_at(plus.center());
+            h.type_into_field("Name", name);
+            h.type_into_field("Elevation", &format!("{elevation} mm"));
+            assert_eq!(h.app.current().session.document(), &before);
+            apply(&mut h, index as u64);
+            assert_eq!(level(&h, name).1, f64::from(elevation));
+        }
+
+        let viewport = h.app.current().sketch.viewport_rect.unwrap();
+        let out = h.render(vec![]);
+        let heading = |label, left| {
+            out.shapes
+                .iter()
+                .find_map(|painted| match &painted.shape {
+                    egui::Shape::Text(text)
+                        if text.galley.text() == label
+                            && viewport.y_range().contains(text.pos.y)
+                            && if left {
+                                text.pos.x < viewport.left()
+                            } else {
+                                text.pos.x >= viewport.right()
+                            }
+                            && painted.clip_rect.intersects(text.visual_bounding_rect()) =>
+                    {
+                        Some(text)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing {label} heading"))
+        };
+        let levels = heading("Levels", true);
+        let inspector = heading("Inspector", false);
+        assert_eq!(
+            levels.galley.job.sections[0].format,
+            inspector.galley.job.sections[0].format
+        );
+        assert_eq!(levels.fallback_color, inspector.fallback_color);
+        let separator = |heading: &egui::epaint::TextShape, left| {
+            out.shapes
+                .iter()
+                .filter_map(|painted| match painted.shape {
+                    egui::Shape::LineSegment {
+                        points: [a, b],
+                        stroke,
+                    } if a.y > heading.pos.y
+                        && (a.y - b.y).abs() < 0.1
+                        && b.x - a.x > 80.
+                        && if left {
+                            b.x <= viewport.left()
+                        } else {
+                            a.x >= viewport.right()
+                        } =>
+                    {
+                        Some((a.y - heading.pos.y, stroke))
+                    }
+                    _ => None,
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("the divider just under the panel heading")
+        };
+        let (left_gap, left_stroke) = separator(levels, true);
+        let (right_gap, right_stroke) = separator(inspector, false);
+        assert_eq!(left_stroke, right_stroke);
+        assert!((left_gap - right_gap).abs() <= 1.);
+        out.drop_without_applying_deltas();
+
+        let ordered = |rows: &[(egui::Rect, Option<egui::accesskit::Toggled>)]| {
+            assert!(
+                rows.windows(2)
+                    .all(|pair| pair[0].0.center().y < pair[1].0.center().y)
+            );
+        };
+        let lower_row = "Lower · -2000 mm";
+        let upper_row = "Upper · 6000 mm";
+        let middle_row = "Middle · 2000 mm";
+        let initial = left_controls(
+            &mut h,
+            &[lower_row, middle_row, upper_row, world, "New level"],
+        );
+        ordered(&initial);
+        h.click_at(initial[0].0.center());
+        let lower = level(&h, "Lower").0;
+        assert_eq!(
+            h.app.current().sketch.architecture_recall().level,
+            Some(lower)
+        );
+        assert_eq!(h.app.current().sketch.camera.target[2], -2000.);
+        let active = left_controls(&mut h, &[lower_row, middle_row, upper_row, "Edit level"]);
+        assert_eq!(active[0].1, Some(egui::accesskit::Toggled::True));
+        assert!(
+            active[1..3]
+                .iter()
+                .all(|row| row.1 == Some(egui::accesskit::Toggled::False))
+        );
+        let edit = active[3].0;
+        assert!(active[0].0.y_range().intersects(edit.y_range()));
+        assert!((edit.width() - 24.).abs() <= 1. && (edit.height() - 24.).abs() <= 1.);
+        let before = h.app.current().session.document().clone();
+        h.click_at(edit.center());
+        h.type_into_field("Elevation", "8000 mm");
+        assert_eq!(h.app.current().session.document(), &before);
+        apply(&mut h, 3);
+
+        let reordered = left_controls(
+            &mut h,
+            &[middle_row, upper_row, "Lower · 8000 mm", world, "New level"],
+        );
+        ordered(&reordered);
+        assert_eq!(reordered[2].1, Some(egui::accesskit::Toggled::True));
+        assert!(
+            reordered[..2]
+                .iter()
+                .all(|row| row.1 == Some(egui::accesskit::Toggled::False))
+        );
+        assert_eq!(level(&h, "Lower"), (lower, 8000.));
+        assert_eq!(
+            h.app.current().sketch.architecture_recall().level,
+            Some(lower)
+        );
+        assert_eq!(h.app.current().sketch.camera.target[2], 8000.);
+        assert_eq!(model::levels(h.app.current().session.document()).count(), 3);
+    }
+}
+
 #[test]
 fn planting_entry_from_upper_plan_explicitly_selects_world_without_reassigning_source() {
     for (size, density, entry) in [

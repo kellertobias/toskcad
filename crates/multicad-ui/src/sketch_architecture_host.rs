@@ -81,46 +81,16 @@ impl SketchEditor {
         let mut active = self.architecture.recall.level;
         let mut selected = None;
         let mut edit = false;
-        let mut new_level = false;
-        let mut edit_level = false;
-        let mut relative = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(crate::localization::text("Levels"));
-            new_level = ui
-                .add_enabled(
-                    can_author,
-                    egui::Button::new(crate::localization::text("New level")),
-                )
-                .clicked();
-            edit_level = ui
-                .add_enabled(
-                    can_author && active.is_some(),
-                    egui::Button::new(crate::localization::text("Edit level")),
-                )
-                .clicked();
-        });
+        let mut edit_level = None;
+        crate::controls::sidebar_heading(ui, crate::localization::text("Levels"), |_| {});
         let elevation = self.architecture.elevation();
         if let Err(error) = &elevation {
             ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
-        if let Some(reference) = active {
-            ui.horizontal_wrapped(|ui| {
-                for direction in [LevelDirection::Above, LevelDirection::Below] {
-                    if ui
-                        .add_enabled(
-                            can_author && elevation.is_ok(),
-                            egui::Button::new(direction.action()),
-                        )
-                        .clicked()
-                    {
-                        relative = Some((reference, direction));
-                    }
-                }
-            });
-        }
         egui::ScrollArea::vertical()
             .id_salt("architecture-level-groups")
             .max_height(230.)
+            .auto_shrink([false, true])
             .show(ui, |ui| {
                 if let Some(levels) = &self.architecture.levels {
                     for level in &levels.rows {
@@ -129,24 +99,57 @@ impl SketchEditor {
                             |&value| elevation_label(value),
                         );
                         let label = egui::RichText::new(format!("{} · {elevation}", level.name));
-                        let label = if active == level.id {
-                            label.strong()
-                        } else {
-                            label
-                        };
-                        let response = ui.add_enabled(
-                            can_view,
-                            egui::Button::selectable(active == level.id, label),
-                        );
-                        if response.clicked() {
-                            active = level.id;
-                        }
-                        response.on_hover_text(
-                            level
-                                .owner
-                                .as_ref()
-                                .map_or_else(Clone::clone, |owner| format!("Owner · {owner}")),
-                        );
+                        let is_active = active == level.id;
+                        let label = if is_active { label.strong() } else { label };
+                        ui.push_id(level.id, |ui| {
+                            ui.horizontal(|ui| {
+                                let editable = level.id.filter(|_| is_active);
+                                let reserved =
+                                    editable.map_or(0., |_| 24. + ui.spacing().item_spacing.x);
+                                let width = (ui.available_width()
+                                    - reserved
+                                    - 2. * ui.spacing().button_padding.x)
+                                    .max(0.);
+                                let label = egui::WidgetText::from(label).into_galley(
+                                    ui,
+                                    Some(egui::TextWrapMode::Wrap),
+                                    width,
+                                    egui::TextStyle::Button,
+                                );
+                                let response = ui.add_enabled(
+                                    can_view,
+                                    egui::Button::selectable(is_active, label),
+                                );
+                                if response.clicked() {
+                                    active = level.id;
+                                }
+                                response.on_hover_text(
+                                    level.owner.as_ref().map_or_else(Clone::clone, |owner| {
+                                        format!("Owner · {owner}")
+                                    }),
+                                );
+                                if let Some(id) = editable {
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .add_enabled_ui(can_author, |ui| {
+                                                    icons::compact_button(
+                                                        ui,
+                                                        Icon::Sketch,
+                                                        "Edit level",
+                                                    )
+                                                })
+                                                .inner
+                                                .clicked()
+                                            {
+                                                edit_level = Some(id);
+                                            }
+                                        },
+                                    );
+                                }
+                            });
+                        });
                         if active == level.id {
                             ui.indent(("architecture-level-members", level.id), |ui| {
                                 match &level.owner {
@@ -193,6 +196,41 @@ impl SketchEditor {
                     }
                 }
             });
+        let mut relative = None;
+        let new_level = ui
+            .horizontal(|ui| {
+                let add = ui
+                    .add_enabled_ui(can_author, |ui| {
+                        icons::compact_button(ui, Icon::New, "New level")
+                    })
+                    .inner;
+                if let Some(reference) = active {
+                    let enabled = can_author && elevation.is_ok();
+                    let options = ui
+                        .add_enabled_ui(enabled, |ui| {
+                            icons::compact_button(ui, Icon::ArrowDown, "Relative level options")
+                        })
+                        .inner;
+                    egui::Popup::menu(&options).show(|ui| {
+                        for direction in [LevelDirection::Above, LevelDirection::Below] {
+                            if ui
+                                .add_enabled(
+                                    enabled,
+                                    egui::Button::new(crate::localization::text(
+                                        direction.action(),
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                relative = Some((reference, direction));
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+                add.clicked()
+            })
+            .inner;
         if active != self.architecture.recall.level {
             self.architecture.recall.level = active;
             if self.architecture.planar() {
@@ -227,11 +265,10 @@ impl SketchEditor {
                 Err(error) => self.message = error,
             }
         }
-        if new_level || edit_level {
-            let existing = edit_level.then_some(active).flatten();
+        if new_level || edit_level.is_some() {
             match self
                 .model
-                .begin_level(session, resources, existing, Channel::Ui)
+                .begin_level(session, resources, edit_level, Channel::Ui)
             {
                 Ok(()) => {
                     self.message =

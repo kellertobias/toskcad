@@ -907,6 +907,8 @@ Create assembly	Baugruppe anlegen
 Create copy	Kopie erstellen
 Create group	Gruppe erstellen
 Create hardware	Normteil erstellen
+Create level above	Geschoss darüber anlegen
+Create level below	Geschoss darunter anlegen
 Connect aluminum profiles	Aluminiumprofile verbinden
 Create mating pair	Zahnradpaar erstellen
 Create or choose an export set	Einen Exportsatz erstellen oder wählen
@@ -2785,6 +2787,7 @@ Reject	Ablehnen
 Relations	Bezüge
 Relationship	Beziehung
 Relationship type	Beziehungstyp
+Relative level options	Geschoss darüber oder darunter anlegen
 Release the handle to stage. Press Enter to apply or Escape to cancel.	Griff loslassen, um die Änderung vorzubereiten. Mit Eingabe übernehmen oder mit Esc abbrechen.
 Release the member handle before applying	Vor dem Übernehmen den Profilgriff loslassen.
 Release the viewport handle before applying its native preview	Vor dem Übernehmen der nativen Vorschau den Griff in der Ansicht loslassen.
