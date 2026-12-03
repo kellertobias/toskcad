@@ -558,6 +558,10 @@ pub(crate) fn thumbnail(ui: &egui::Ui, rect: Rect, diagram: &Diagram) {
     let Some(bounds) = diagram.bounds() else {
         return;
     };
+    thumbnail_with_bounds(ui, rect, diagram, bounds);
+}
+
+fn thumbnail_with_bounds(ui: &egui::Ui, rect: Rect, diagram: &Diagram, bounds: Rect) {
     let fit = Fit::new(bounds, rect, Vec2::splat(4.));
     paint_marks(&ui.painter_at(rect), &fit, &diagram.marks, Ink::of(ui), 1.2);
 }
@@ -734,19 +738,51 @@ pub(crate) fn choice_grid<T: Copy + PartialEq>(
     choices: &[Choice<'_, T>],
     enabled: bool,
 ) -> bool {
+    choice_grid_with(ui, id_salt, selected, choices, enabled, true)
+}
+
+/// Illustrations with accessible labels and shared scale for direct comparison.
+pub(crate) fn diagram_choices<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    id_salt: impl egui::AsIdSalt,
+    selected: &mut T,
+    choices: &[Choice<'_, T>],
+) -> bool {
+    let enabled = ui.is_enabled();
+    choice_grid_with(ui, id_salt, selected, choices, enabled, false)
+}
+
+fn choice_grid_with<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    id_salt: impl egui::AsIdSalt,
+    selected: &mut T,
+    choices: &[Choice<'_, T>],
+    enabled: bool,
+    show_labels: bool,
+) -> bool {
     if choices.is_empty() {
         return false;
     }
     let id = ui.make_persistent_id(("choice_grid", id_salt));
     let width = crate::controls::inspector_width(ui).max(40.);
     let gap = 4.;
-    let min_tile = 74.;
-    let columns = (((width + gap) / (min_tile + gap)).floor() as usize).clamp(1, choices.len());
+    let min_tile = if show_labels { 74. } else { 55. };
+    let fitting = (((width + gap) / (min_tile + gap)).floor() as usize).clamp(1, choices.len());
+    let columns = if !show_labels && fitting == 3 && choices.len() == 4 {
+        2
+    } else {
+        fitting
+    };
     let tile_w = (width - gap * (columns - 1) as f32) / columns as f32;
-    let art_h = (tile_w * 0.55).clamp(30., 56.);
+    let art_h = if show_labels {
+        (tile_w * 0.55).clamp(30., 56.)
+    } else {
+        tile_w.min(52.)
+    };
     let font = FontId::proportional(11.5);
     let galleys: Vec<_> = choices
         .iter()
+        .filter(|_| show_labels)
         .map(|c| {
             ui.painter().layout(
                 c.label.to_owned(),
@@ -756,10 +792,22 @@ pub(crate) fn choice_grid<T: Copy + PartialEq>(
             )
         })
         .collect();
-    let rows: Vec<f32> = galleys
-        .chunks(columns)
-        .map(|row| art_h + 10. + row.iter().map(|g| g.size().y).fold(0., f32::max))
-        .collect();
+    let rows: Vec<f32> = if show_labels {
+        galleys
+            .chunks(columns)
+            .map(|row| art_h + 10. + row.iter().map(|g| g.size().y).fold(0., f32::max))
+            .collect()
+    } else {
+        vec![art_h + 6.; choices.len().div_ceil(columns)]
+    };
+    let shared_bounds = if show_labels {
+        None
+    } else {
+        choices
+            .iter()
+            .filter_map(|choice| choice.art.bounds())
+            .reduce(Rect::union)
+    };
     let total = rows.iter().sum::<f32>() + gap * (rows.len().saturating_sub(1)) as f32;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, total), Sense::hover());
     let mut changed = false;
@@ -786,10 +834,18 @@ pub(crate) fn choice_grid<T: Copy + PartialEq>(
                         Sense::hover()
                     },
                 )
-                .on_hover_text(choice.hint);
+                .on_hover_text(if show_labels {
+                    choice.hint
+                } else {
+                    choice.label
+                });
             response.widget_info(|| {
                 egui::WidgetInfo::selected(
-                    egui::WidgetType::SelectableLabel,
+                    if show_labels {
+                        egui::WidgetType::SelectableLabel
+                    } else {
+                        egui::WidgetType::RadioButton
+                    },
                     enabled,
                     is_selected,
                     choice.label,
@@ -853,15 +909,20 @@ pub(crate) fn choice_grid<T: Copy + PartialEq>(
                     tile.min + Vec2::new(3., 3.),
                     Vec2::new(tile_w - 6., art_h),
                 );
-                thumbnail(ui, art, &choice.art);
-                let galley = galleys[index].clone();
-                let at = Pos2::new(tile.center().x - galley.size().x / 2., art.bottom() + 3.);
-                let color = if enabled {
-                    ui.visuals().text_color()
+                if let Some(bounds) = shared_bounds {
+                    thumbnail_with_bounds(ui, art, &choice.art, bounds);
                 } else {
-                    ui.visuals().weak_text_color()
-                };
-                ui.painter().galley(at, galley, color);
+                    thumbnail(ui, art, &choice.art);
+                }
+                if let Some(galley) = galleys.get(index) {
+                    let at = Pos2::new(tile.center().x - galley.size().x / 2., art.bottom() + 3.);
+                    let color = if enabled {
+                        ui.visuals().text_color()
+                    } else {
+                        ui.visuals().weak_text_color()
+                    };
+                    ui.painter().galley(at, galley.clone(), color);
+                }
             }
         }
         y += height + gap;

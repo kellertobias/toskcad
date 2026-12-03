@@ -678,20 +678,37 @@ impl WallPlan {
         hinge: Hinge,
         swing: Swing,
     ) -> DoorPlanSymbol {
-        let seg = self.segments[segment];
-        let (face, direction) = match swing {
-            Swing::Left => (self.left_mm, 1.),
-            Swing::Right => (self.right_mm, -1.),
+        self.segments[segment].door_symbol(
+            [self.left_mm, self.right_mm],
+            offset_mm,
+            width_mm,
+            DoorOrientation { hinge, swing },
+        )
+    }
+}
+
+impl Segment {
+    /// Hinged door plan geometry for a segment and its signed `[left, right]` faces.
+    pub fn door_symbol(
+        &self,
+        [left, right]: [f64; 2],
+        offset_mm: f64,
+        width_mm: f64,
+        orientation: DoorOrientation,
+    ) -> DoorPlanSymbol {
+        let (face, direction) = match orientation.swing {
+            Swing::Left => (left, 1.),
+            Swing::Right => (right, -1.),
         };
         let end_mm = offset_mm + width_mm;
-        let (hinge_mm, tip_mm) = match hinge {
+        let (hinge_mm, tip_mm) = match orientation.hinge {
             Hinge::Start => (offset_mm, end_mm),
             Hinge::End => (end_mm, offset_mm),
         };
         let at = |along: f64, across: f64| {
             add(
-                add(seg.start, scale(seg.direction, along)),
-                scale(seg.normal, across),
+                add(self.start, scale(self.direction, along)),
+                scale(self.normal, across),
             )
         };
         let pivot = at(hinge_mm, face);

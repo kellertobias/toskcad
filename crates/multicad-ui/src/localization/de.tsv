@@ -1199,6 +1199,8 @@ End edge setback	Abstand zur Endkante
 End endpoint	Endpunkt
 End inset	Rücksprung am Ende
 End jamb	Laibung am Wandende
+End jamb, swing left	Scharnier am Wandende, öffnet nach links
+End jamb, swing right	Scharnier am Wandende, öffnet nach rechts
 End limit	Mindestabstand zur Endkante
 End mortise depth	Frästiefe an der Stirnkante
 End mortise play	Zapfenlochspiel an der Stirnkante
@@ -1592,6 +1594,7 @@ Hidden in Settings · shown while this workbench is in use	In den Einstellungen 
 Hide Others	Andere ausblenden
 Hide ToskCAD	ToskCAD ausblenden
 Hinge	Scharnier
+Hinge and swing	Scharnier und Öffnungsrichtung
 Hinge at end	Scharnier am Ende
 Hinge at start	Scharnier am Anfang
 Historical NBS 1959 dimensions; midpoint cone-parallel truncations. RH, one start, 1/8 and 1/4 only. NPTF and vanish/runout are unavailable.	Historische Maße nach NBS 1959. Mittlere, kegelparallele Abflachungen. Nur rechtsgängig und eingängig in 1/8 und 1/4. NPTF und auslaufende Gewindeenden sind nicht verfügbar.
@@ -3409,6 +3412,8 @@ Start edge setback	Abstand zur Anfangskante
 Start endpoint	Startpunkt
 Start from an example	Mit einem Beispiel beginnen
 Start jamb	Laibung am Wandanfang
+Start jamb, swing left	Scharnier am Wandanfang, öffnet nach links
+Start jamb, swing right	Scharnier am Wandanfang, öffnet nach rechts
 Start offset	Anfangsversatz
 Start offset is unavailable in the native provider	Der native Geometriekern unterstützt keinen Anfangsversatz.
 Starts	Gänge

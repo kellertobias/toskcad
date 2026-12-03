@@ -156,12 +156,15 @@ fn ready(h: &mut Harness, what: &str) {
     });
 }
 fn apply(h: &mut Harness) {
+    apply_named(h, "Apply");
+}
+fn apply_named(h: &mut Harness, label: &str) {
     h.until("an applicable opening preview", |app| {
         let p = app.current();
         p.sketch.model_can_apply(&p.session, &p.resources)
     });
     let revision = h.app.current().session.revision();
-    h.click_label("Apply");
+    h.click_label(label);
     h.until("the applied opening change", |app| {
         app.current().session.revision() == revision + 1
     });
@@ -349,6 +352,273 @@ fn german_door_on_closed_room_with_automatic_floor_previews_applies_and_reopens(
     again.click_label("door bearbeiten");
     assert!(again.modeling());
     assert_eq!(again.revision(), 0);
+}
+
+#[test]
+fn door_swing_diagrams_apply_each_orientation_and_reopen_in_english_and_german() {
+    use crate::localization::Language;
+    use multicad_core::{model::DoorOrientation, project_file};
+
+    let fixture = room();
+    let north = model::read_wall(&fixture.document, fixture.north).unwrap();
+    let door_type = north.openings[0].opening_type;
+    let saved_type = model::read_opening_type(&fixture.document, door_type).unwrap();
+    let mut session = Session::new(fixture.document).unwrap();
+    let prepared = model::prepare_wall_opening(
+        &session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        fixture.north,
+        &[],
+        &WallOpeningChange::Remove(fixture.door),
+    )
+    .unwrap();
+    session.commit(prepared.prepared).unwrap();
+
+    let expected = [
+        (Hinge::Start, Swing::Left),
+        (Hinge::End, Swing::Left),
+        (Hinge::Start, Swing::Right),
+        (Hinge::End, Swing::Right),
+    ]
+    .map(|(hinge, swing)| DoorOrientation { hinge, swing });
+    for (language, size, width, workspace, tool, edit, apply, labels) in [
+        (
+            Language::English,
+            egui::vec2(1360., 860.),
+            288.,
+            "Architecture",
+            "Door",
+            "Edit door",
+            "Apply",
+            [
+                "Start jamb, swing left",
+                "End jamb, swing left",
+                "Start jamb, swing right",
+                "End jamb, swing right",
+            ],
+        ),
+        (
+            Language::German,
+            egui::vec2(1024., 600.),
+            180.,
+            "Architektur",
+            "Tür",
+            "door bearbeiten",
+            "Übernehmen",
+            [
+                "Scharnier am Wandanfang, öffnet nach links",
+                "Scharnier am Wandende, öffnet nach links",
+                "Scharnier am Wandanfang, öffnet nach rechts",
+                "Scharnier am Wandende, öffnet nach rechts",
+            ],
+        ),
+    ] {
+        let open = |document| {
+            let mut h = Harness::with_size(document, size);
+            h.app.set_system_language(language);
+            h.ctx.data_mut(|data| {
+                data.insert_persisted(
+                    egui::Id::new("source-inspector"),
+                    egui::PanelState {
+                        outer_rect: egui::Rect::from_min_max(
+                            egui::pos2(size.x - width, 0.),
+                            size.to_pos2(),
+                        ),
+                    },
+                );
+            });
+            h
+        };
+        let diagrams = |h: &mut Harness, selected| {
+            h.frame(vec![]);
+            if language == Language::German {
+                // The compact Inspector scrolls above its pinned Apply row.
+                // Bring both rows into the scroll viewport before clicking them.
+                for _ in 0..8 {
+                    let output = h.render(vec![]);
+                    let bounds: Vec<_> = output
+                        .platform_output
+                        .accesskit_update
+                        .as_ref()
+                        .unwrap()
+                        .nodes
+                        .iter()
+                        .filter(|(_, node)| {
+                            node.role() == egui::accesskit::Role::RadioButton
+                                && node.label().is_some_and(|label| labels.contains(&label))
+                        })
+                        .filter_map(|(_, node)| node.bounds())
+                        .collect();
+                    output.drop_without_applying_deltas();
+                    let delta = if bounds.iter().any(|tile| tile.y1 > 450.) {
+                        -100.
+                    } else if bounds.iter().any(|tile| tile.y0 < 160.) {
+                        100.
+                    } else {
+                        break;
+                    };
+                    h.frame(vec![
+                        egui::Event::PointerMoved(egui::pos2(size.x - width * 0.5, 335.)),
+                        egui::Event::MouseWheel {
+                            phase: egui::TouchPhase::Move,
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0., delta),
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ]);
+                    for _ in 0..8 {
+                        h.frame(vec![]);
+                    }
+                }
+            }
+            let out = h.render(vec![]);
+            let paths = lines(&out.shapes);
+            let arcs: Vec<_> = paths
+                .iter()
+                .filter(|path| path.points.len() == 25)
+                .map(|path| egui::Rect::from_points(&path.points))
+                .collect();
+            let hint = language.text("Viewed along the wall from start to end");
+            let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+            let tiles = std::array::from_fn::<_, 4, _>(|index| {
+                let label = labels[index];
+                let (id, node) = nodes
+                    .iter()
+                    .find(|(_, node)| {
+                        node.role() == egui::accesskit::Role::RadioButton
+                            && node.label() == Some(label)
+                    })
+                    .unwrap_or_else(|| panic!("missing swing diagram {label}"));
+                assert!(!node.is_disabled(), "{label}");
+                assert_eq!(node.description(), Some(hint));
+                let toggled = if index == selected {
+                    egui::accesskit::Toggled::True
+                } else {
+                    egui::accesskit::Toggled::False
+                };
+                assert_eq!(node.toggled(), Some(toggled), "{label}");
+                let bounds = node.bounds().unwrap();
+                let tile = egui::Rect::from_min_max(
+                    egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                    egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                );
+                assert!(tile.is_positive());
+                assert!(tile.left() >= size.x - width - 1. && tile.right() <= size.x);
+                assert!(
+                    tile.top() >= 0. && tile.bottom() <= size.y,
+                    "{label}: {tile:?}"
+                );
+                assert!(
+                    arcs.iter().any(|arc| tile.contains_rect(*arc)),
+                    "missing painted swing arc for {label} at {tile:?}, arcs: {arcs:?}"
+                );
+                if index == selected {
+                    assert!(
+                        out.shapes.iter().any(|entry| matches!(
+                            &entry.shape,
+                            egui::Shape::Rect(rect) if rect.stroke.width == 2.
+                                && rect.rect.min.distance(tile.min) < 1.
+                                && rect.rect.max.distance(tile.max) < 1.
+                                && entry.clip_rect.contains_rect(rect.rect)
+                        )),
+                        "missing two-point selection outline for {label} at {tile:?}"
+                    );
+                }
+                (tile, *id)
+            });
+            out.drop_without_applying_deltas();
+            let bounds = tiles.map(|(bounds, _)| bounds);
+            let [first, second, third, fourth] = bounds;
+            for (index, tile) in bounds.iter().enumerate() {
+                assert!(bounds[..index].iter().all(|other| !tile.intersects(*other)));
+            }
+            let same_row = |a: egui::Rect, b: egui::Rect| (a.top() - b.top()).abs() < 1.;
+            assert!(same_row(first, second) && same_row(third, fourth));
+            if language == Language::German {
+                assert!(third.top() > first.bottom());
+            } else {
+                assert!(same_row(first, third));
+            }
+            tiles
+        };
+
+        let mut h = open(session.document().clone());
+        h.click_label(workspace);
+        h.click_label("South wall");
+        h.click_label(tool);
+        let mut selected = 0;
+        let mut saved_id = None;
+        for choice in [1, 2, 3, 0] {
+            if saved_id.is_some() {
+                h.click_label("Door 900");
+                h.click_label(edit);
+            }
+            let mut tiles = diagrams(&mut h, selected);
+            let before = h.app.current().session.document().clone();
+            if saved_id.is_none() {
+                h.until("an applicable door preview before keyboard input", |app| {
+                    let p = app.current();
+                    p.sketch.model_can_apply(&p.session, &p.resources)
+                });
+                let revision = h.revision();
+                h.frame(vec![egui::Event::AccessKitActionRequest(
+                    egui::accesskit::ActionRequest {
+                        action: egui::accesskit::Action::Focus,
+                        target_node: tiles[2].1,
+                        target_tree: egui::accesskit::TreeId::ROOT,
+                        data: None,
+                    },
+                )]);
+                h.key(egui::Key::Enter);
+                assert_eq!(h.revision(), revision, "Enter must select without applying");
+                tiles = diagrams(&mut h, 2);
+            }
+            h.click_at(tiles[choice].0.center());
+            diagrams(&mut h, choice);
+            assert_eq!(h.app.current().session.document(), &before);
+            apply_named(&mut h, apply);
+            let document = h.app.current().session.document();
+            let wall = model::read_wall(document, fixture.south).unwrap();
+            let [door] = wall.openings.as_slice() else {
+                panic!("expected one door on the selected wall");
+            };
+            let id = *saved_id.get_or_insert(door.id);
+            assert_eq!(door.id, id);
+            assert_eq!(door.opening_type, door_type);
+            assert_eq!(door.door_orientation, Some(expected[choice]));
+            assert_eq!(
+                model::opening_host(document, id).unwrap().part,
+                fixture.south_part
+            );
+            assert_eq!(
+                model::read_opening_type(document, door_type).unwrap(),
+                saved_type
+            );
+            selected = choice;
+        }
+
+        let file =
+            project_file::ProjectFile::new(h.app.current().session.document().clone()).unwrap();
+        let mut bytes = vec![];
+        project_file::write(&file, &mut bytes, Default::default()).unwrap();
+        let reopened = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        let mut again = open(reopened);
+        again.click_label("Door 900");
+        again.click_label(edit);
+        diagrams(&mut again, selected);
+        let wall = model::read_wall(again.app.current().session.document(), fixture.south).unwrap();
+        assert_eq!(Some(wall.openings[0].id), saved_id);
+        assert_eq!(wall.openings[0].door_orientation, Some(expected[selected]));
+        assert_eq!(again.revision(), 0);
+    }
 }
 
 /// Every painted line, flattened.

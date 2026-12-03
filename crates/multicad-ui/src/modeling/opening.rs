@@ -11,6 +11,7 @@
 //! click on a slab.
 use super::{
     FormStamp, PreviewState, TerminationViewport,
+    diagram::{self, Choice, Diagram, Line},
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
 };
@@ -141,6 +142,64 @@ fn text(d: &Dimension) -> String {
         Dimension::Literal { value, .. } => format!("{value}"),
         Dimension::Expression { expression } => expression.text.clone(),
     }
+}
+
+fn door_swing_arc(symbol: &model::DoorPlanSymbol, width: f64) -> impl Iterator<Item = [f64; 2]> {
+    let [x, y] = symbol.leaf[0];
+    let [start, end] = symbol.swing_angles;
+    (0..=24).map(move |step| {
+        let angle = start + (end - start) * f64::from(step) / 24.;
+        let (sin, cos) = angle.portable_sin_cos();
+        [x + width * cos, y + width * sin]
+    })
+}
+
+fn door_orientation_art(orientation: DoorOrientation) -> Diagram {
+    let segment = model::Segment {
+        start: [-1.12, 0.],
+        direction: [1., 0.],
+        normal: [0., 1.],
+        length_mm: 2.24,
+    };
+    let symbol = segment.door_symbol([0.14, -0.14], 0.62, 1., orientation);
+    let [pivot, opened] = symbol.leaf.map(|point| point.map(|value| value as f32));
+    let arc: Vec<_> = door_swing_arc(&symbol, 1.)
+        .map(|point| point.map(|value| value as f32))
+        .collect();
+    Diagram::new()
+        .rect(-1.12, -0.14, -0.5, 0.14)
+        .rect(0.5, -0.14, 1.12, 0.14)
+        .line(
+            pivot,
+            symbol.closed_tip.map(|value| value as f32),
+            Line::Hidden,
+        )
+        .path(&arc, false, Line::Outline)
+        .line(pivot, opened, Line::Outline)
+        .circle(pivot, 0.066, Line::Outline, true)
+}
+
+fn choose_door_orientation(ui: &mut egui::Ui, orientation: &mut DoorOrientation) -> bool {
+    let hint = crate::localization::text("Viewed along the wall from start to end");
+    ui.label(crate::localization::text("Hinge and swing"))
+        .on_hover_text(hint);
+    let choices = [
+        (Hinge::Start, Swing::Left, "Start jamb, swing left"),
+        (Hinge::End, Swing::Left, "End jamb, swing left"),
+        (Hinge::Start, Swing::Right, "Start jamb, swing right"),
+        (Hinge::End, Swing::Right, "End jamb, swing right"),
+    ]
+    .map(|(hinge, swing, label)| {
+        let value = DoorOrientation { hinge, swing };
+        let label = crate::localization::text(label);
+        Choice {
+            value,
+            label,
+            hint,
+            art: door_orientation_art(value),
+        }
+    });
+    diagram::diagram_choices(ui, "door-orientation", orientation, &choices)
 }
 
 /// A hovered or picked wall location in world coordinates.
@@ -950,15 +1009,7 @@ impl OpeningPanel {
                 egui::pos2(x, y)
             };
             let leaf = symbol.leaf.map(project);
-            let [x, y] = symbol.leaf[0];
-            let [start, end] = symbol.swing_angles;
-            let arc = (0..=24)
-                .map(|step| {
-                    let angle = start + (end - start) * f64::from(step) / 24.;
-                    let (sin, cos) = angle.portable_sin_cos();
-                    project([x + width * cos, y + width * sin])
-                })
-                .collect();
+            let arc = door_swing_arc(&symbol, width).map(project).collect();
             view.painter.extend(egui::Shape::dashed_line(
                 &[leaf[0], project(symbol.closed_tip)],
                 stroke,
@@ -1507,37 +1558,8 @@ impl OpeningPanel {
             self.door_orientation = None;
         }
         if kind == RoomOpening::Door {
-            let current = self.door_orientation(document);
-            let mut orientation = current;
-            ui.horizontal(|ui| {
-                ui.label(crate::localization::text("Hinge"));
-                ui.radio_value(
-                    &mut orientation.hinge,
-                    Hinge::Start,
-                    crate::localization::text("Start jamb"),
-                );
-                ui.radio_value(
-                    &mut orientation.hinge,
-                    Hinge::End,
-                    crate::localization::text("End jamb"),
-                );
-            });
-            ui.horizontal(|ui| {
-                ui.label(crate::localization::text("Swing")).on_hover_text(
-                    crate::localization::text("Viewed along the wall from start to end"),
-                );
-                ui.radio_value(
-                    &mut orientation.swing,
-                    Swing::Left,
-                    crate::localization::text("Left side"),
-                );
-                ui.radio_value(
-                    &mut orientation.swing,
-                    Swing::Right,
-                    crate::localization::text("Right side"),
-                );
-            });
-            if orientation != current {
+            let mut orientation = self.door_orientation(document);
+            if choose_door_orientation(ui, &mut orientation) {
                 self.door_orientation = Some(orientation);
                 changed = true;
             }
@@ -1797,9 +1819,9 @@ mod tests {
             }
         };
         for (label, hinge, swing) in [
-            ("End jamb", Hinge::End, Swing::Left),
-            ("Right side", Hinge::End, Swing::Right),
-            ("Start jamb", Hinge::Start, Swing::Right),
+            ("End jamb, swing left", Hinge::End, Swing::Left),
+            ("End jamb, swing right", Hinge::End, Swing::Right),
+            ("Start jamb, swing right", Hinge::Start, Swing::Right),
         ] {
             click(&mut panel, label);
             let (changed, shapes) = frame(&mut panel, None, false);
@@ -1814,7 +1836,7 @@ mod tests {
         );
         assert!(frame(&mut panel, Some(4000.), true).0);
         assert!(!panel.picking());
-        click(&mut panel, "End jamb");
+        click(&mut panel, "End jamb, swing right");
         let (_, shapes) = frame(&mut panel, Some(2000.), false);
         check_symbol(&shapes, 4000., Hinge::End, Swing::Right);
         let command = panel.request(session.document(), true).unwrap();
