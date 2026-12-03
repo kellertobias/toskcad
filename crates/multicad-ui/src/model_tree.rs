@@ -988,7 +988,6 @@ impl ModelTree {
         let mut events = TreeEvents::default();
         let mut action = None;
         let mut joint_delete = None;
-        let mut create = None;
         let mut inline_start = None;
         let mut inline_commit = None;
         let salt = self.salt;
@@ -999,35 +998,37 @@ impl ModelTree {
         let mut drop = None;
         let mut toggle = None;
         let mut toggle_placements = None;
-        ui.horizontal(|ui| {
-            ui.strong(crate::localization::text("Model"));
-            if ui
-                .add_enabled(mutations_enabled, egui::Button::new(crate::localization::text("Create Assembly")).small())
-                .on_hover_text(crate::localization::text("Create an assembly in the active modeling scope; review its parent in the Inspector"))
-                .clicked()
-            {
-                create = Some((ContainerKind::Component, session.document().hierarchy().active_component));
-            }
-            let response = ui
-                .add_enabled_ui(mutations_enabled, |ui| {
-                    icons::compact_button(ui, Icon::New, crate::localization::text("Create group"))
+        let mut create =
+            crate::controls::sidebar_heading(ui, crate::localization::text("Model"), |ui| {
+                ui.add_enabled_ui(mutations_enabled, |ui| {
+                    let group = icons::compact_button(ui, Icon::Library, "Create group");
+                    let assembly = icons::compact_button(ui, Icon::Assembly, "Create Assembly");
+                    if group.clicked() {
+                        Some(ContainerKind::Group)
+                    } else if assembly.clicked() {
+                        Some(ContainerKind::Component)
+                    } else {
+                        None
+                    }
                 })
-                .inner;
-            egui::Popup::menu(&response).show(|ui| {
-                if ui
-                    .add_enabled(mutations_enabled, egui::Button::new(crate::localization::text("New group")))
-                    .clicked()
-                {
-                    create = Some((ContainerKind::Group, session.document().hierarchy().active_component));
-                    ui.close();
-                }
-            });
-        });
+                .inner
+            })
+            .map(|kind| (kind, session.document().hierarchy().active_component));
         let mut show_sources = self.show_sources;
-        if ui.checkbox(&mut show_sources, crate::localization::text("Show sources")).on_hover_text(crate::localization::text("Show underlying placements, datum planes, ungrouped features and private Library content. A part’s features are in its history.")).changed() {
+        let footer = egui::Panel::bottom(ui.make_persistent_id((self.salt, "show-sources")))
+            .exact_size(ui.spacing().interact_size.y + 8.)
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 4)))
+            .show(ui, |ui| {
+                ui.checkbox(&mut show_sources, crate::localization::text("Show sources"))
+                    .on_hover_text(crate::localization::text("Show underlying placements, datum planes, ungrouped features and private Library content. A part’s features are in its history."))
+            });
+        if footer.inner.changed() {
             self.set_show_sources(show_sources);
             if let Err(error) = self.ensure_view(session) {
-                return TreeEvents { error: Some(error), ..Default::default() };
+                return TreeEvents {
+                    error: Some(error),
+                    ..Default::default()
+                };
             }
         }
         let view = self.view.as_ref().unwrap();

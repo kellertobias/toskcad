@@ -163,6 +163,232 @@ fn active_model_inspector_heading_replaces_idle_heading_in_place() {
 }
 
 #[test]
+fn model_tree_heading_actions_and_sources_match_the_application_sidebar_layout() {
+    use super::ui_harness::Harness;
+    use multicad_core::document::Entity;
+
+    for size in [egui::vec2(1024., 600.), egui::vec2(1360., 860.)] {
+        let mut footer_at = None;
+        for rows in [2, 48] {
+            let mut document = Document::new("Model tree layout fixture").unwrap();
+            for index in 0..rows {
+                document
+                    .insert(Entity::new(
+                        format!("Tree row {index:02}"),
+                        EntityData::Group {},
+                    ))
+                    .unwrap();
+            }
+            document
+                .insert(Entity::new(
+                    "Datum witness",
+                    EntityData::Plane {
+                        origin_mm: [0.; 3],
+                        normal: [0., 0., 1.],
+                        anchor: None,
+                    },
+                ))
+                .unwrap();
+            let mut h = Harness::with_size(document.clone(), size);
+            h.ctx.all_styles_mut(|style| {
+                style.interaction.tooltip_delay = 0.;
+                style.interaction.show_tooltips_only_when_still = false;
+            });
+            let read = |h: &mut Harness| {
+                let viewport = h.app.current().sketch.viewport_rect.unwrap();
+                let out = h.render(vec![]);
+                let heading = |label, left| {
+                    out.shapes
+                        .iter()
+                        .find_map(|painted| match &painted.shape {
+                            egui::Shape::Text(text)
+                                if text.galley.text() == label
+                                    && if left {
+                                        text.pos.x < viewport.left()
+                                    } else {
+                                        text.pos.x >= viewport.right()
+                                    }
+                                    && painted
+                                        .clip_rect
+                                        .intersects(text.visual_bounding_rect()) =>
+                            {
+                                Some(text)
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| panic!("missing {label} panel heading at {size:?}"))
+                };
+                let model = heading("Model", true);
+                let inspector = heading("Inspector", false);
+                assert_eq!(
+                    model.galley.job.sections[0].format,
+                    inspector.galley.job.sections[0].format
+                );
+                assert_eq!(model.fallback_color, inspector.fallback_color);
+                let underline = |title: &egui::epaint::TextShape, left| {
+                    out.shapes
+                        .iter()
+                        .filter_map(|painted| match painted.shape {
+                            egui::Shape::LineSegment {
+                                points: [a, b],
+                                stroke,
+                            } if (a.y - b.y).abs() < 0.1
+                                && (b.x - a.x).abs() > 80.
+                                && a.y > title.pos.y
+                                && if left {
+                                    b.x <= viewport.left()
+                                } else {
+                                    a.x >= viewport.right()
+                                } =>
+                            {
+                                Some((a.y - title.pos.y, stroke))
+                            }
+                            _ => None,
+                        })
+                        .min_by(|a, b| a.0.total_cmp(&b.0))
+                        .expect("the divider just under the panel heading")
+                };
+                let (model_gap, model_stroke) = underline(model, true);
+                let (inspector_gap, inspector_stroke) = underline(inspector, false);
+                assert_eq!(model_stroke, inspector_stroke);
+                assert!((model_gap - inspector_gap).abs() <= 1.);
+
+                let control = |label, role| {
+                    let tree = out.platform_output.accesskit_update.as_ref().unwrap();
+                    let (node, bounds) = tree
+                        .nodes
+                        .iter()
+                        .find_map(|(_, node)| {
+                            let bounds = node.bounds()?;
+                            (node.label() == Some(label)
+                                && node.role() == role
+                                && bounds.x1 <= f64::from(viewport.left()))
+                            .then_some((node, bounds))
+                        })
+                        .unwrap_or_else(|| panic!("missing accessible {label} in Model"));
+                    assert!(!node.is_disabled(), "{label} should be available");
+                    (
+                        egui::Rect::from_min_max(
+                            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                        ),
+                        node.toggled(),
+                    )
+                };
+                let assembly = control("Create Assembly", egui::accesskit::Role::Button).0;
+                let group = control("Create group", egui::accesskit::Role::Button).0;
+                for icon in [assembly, group] {
+                    assert!((icon.width() - 24.).abs() <= 1. && (icon.height() - 24.).abs() <= 1.);
+                }
+                let sources = control("Show sources", egui::accesskit::Role::CheckBox);
+                assert!(
+                    (viewport.bottom() - sources.0.bottom()).abs() <= 32.,
+                    "Show sources must sit near the bottom of the tree"
+                );
+                let visible_rows: Vec<_> = out
+                    .shapes
+                    .iter()
+                    .filter_map(|painted| match &painted.shape {
+                        egui::Shape::Text(text)
+                            if text.galley.text().starts_with("Tree row ")
+                                && painted.clip_rect.intersects(text.visual_bounding_rect()) =>
+                        {
+                            Some(text.galley.text().to_owned())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                out.drop_without_applying_deltas();
+                (sources, [assembly, group], visible_rows)
+            };
+
+            let (sources, icons, before) = read(&mut h);
+            assert_eq!(sources.1, Some(egui::accesskit::Toggled::False));
+            if rows > 2 {
+                assert_eq!(footer_at, Some(sources.0));
+                assert!(!before.is_empty());
+                h.frame(vec![
+                    egui::Event::PointerMoved(egui::pos2(sources.0.center().x, size.y * 0.60)),
+                    egui::Event::MouseWheel {
+                        phase: egui::TouchPhase::Move,
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0., -360.),
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]);
+                for _ in 0..12 {
+                    h.frame(vec![]);
+                }
+                let (scrolled, _, after) = read(&mut h);
+                assert!(
+                    !after.is_empty() && after != before,
+                    "the long tree must actually scroll"
+                );
+                assert_eq!(
+                    scrolled.0, sources.0,
+                    "scrolling the rows must leave Show sources in place"
+                );
+            } else {
+                footer_at = Some(sources.0);
+                let idle = h.texts();
+                assert!(!idle.iter().any(|text| {
+                    ["Create Assembly", "Create group", "Datum witness"].contains(&text.as_str())
+                }));
+                for (icon, label) in [(icons[0], "Create Assembly"), (icons[1], "Create group")] {
+                    h.frame(vec![egui::Event::PointerMoved(icon.center())]);
+                    assert!(
+                        h.texts().iter().any(|text| text == label),
+                        "{label} tooltip missing"
+                    );
+                    h.frame(vec![egui::Event::PointerGone]);
+                    h.frame(vec![]);
+                }
+                for (index, label, title) in [
+                    (0, "Create Assembly", "Create Assembly"),
+                    (1, "Create group", "New group"),
+                ] {
+                    // Settle hit testing after the preceding Inspector draft closes.
+                    h.frame(vec![egui::Event::PointerGone]);
+                    h.frame(vec![]);
+                    let (_, current_icons, _) = read(&mut h);
+                    h.click_at(current_icons[index].center());
+                    let out = h.render(vec![]);
+                    let right = h.app.current().sketch.viewport_rect.unwrap().right();
+                    let painted_inspector: Vec<_> = out
+                        .shapes
+                        .iter()
+                        .filter_map(|painted| match &painted.shape {
+                            egui::Shape::Text(text)
+                                if text.pos.x >= right
+                                    && painted
+                                        .clip_rect
+                                        .intersects(text.visual_bounding_rect()) =>
+                            {
+                                Some(text.galley.text().to_owned())
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    out.drop_without_applying_deltas();
+                    assert!(
+                        painted_inspector.iter().any(|text| text == title),
+                        "{label} should open {title}; painted Inspector text: {painted_inspector:?}"
+                    );
+                    assert_eq!(h.app.current().session.document(), &document);
+                    h.click_label("Cancel");
+                }
+                h.click_at(sources.0.center());
+                assert!(h.texts().iter().any(|text| text == "Datum witness"));
+                let (checked, _, _) = read(&mut h);
+                assert_eq!(checked, (sources.0, Some(egui::accesskit::Toggled::True)));
+            }
+            assert_eq!(h.revision(), 0);
+            assert_eq!(h.app.current().session.document(), &document);
+        }
+    }
+}
+
+#[test]
 fn compact_box_help_preserves_tab_order_and_owns_only_its_escape() {
     let size = egui::vec2(1024., 600.);
     let mut app =
