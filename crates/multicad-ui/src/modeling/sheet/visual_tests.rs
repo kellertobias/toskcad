@@ -120,6 +120,83 @@ fn clicking_the_length_callout_edits_the_base_length_at_both_widths() {
 }
 
 #[test]
+fn the_k_factor_explanation_and_live_allowance_are_readable_at_both_inspector_widths() {
+    let s = session();
+    let d = s.document();
+    for width in [265., 360.] {
+        let ctx = egui::Context::default();
+        let mut p = SheetPanel::new(d, "Cover".into());
+        let painted = harness::settle(&ctx, width, &mut show(&mut p, d));
+        let labels = [
+            "Inside surface",
+            "Neutral axis",
+            "Sheet thickness",
+            "K × t = 0.8 mm",
+            "K = distance from inside surface to neutral axis ÷ sheet thickness",
+            "Higher K gives a longer flat blank for the same finished bend.",
+            "90° bend allowance · 5.97 mm",
+        ];
+        let areas = labels.map(|label| {
+            let (_, rect) = painted
+                .texts
+                .iter()
+                .find(|(text, _)| text == label)
+                .unwrap_or_else(|| panic!("missing {label:?} at {width} points"));
+            assert!(
+                rect.left() >= 0. && rect.right() <= width && rect.is_positive(),
+                "{label:?} is clipped at {width} points: {rect:?}"
+            );
+            *rect
+        });
+        for (i, first) in areas.iter().enumerate() {
+            for (j, second) in areas.iter().enumerate().skip(i + 1) {
+                assert!(
+                    !first.intersect(*second).is_positive(),
+                    "{:?} overlaps {:?} at {width} points",
+                    labels[i],
+                    labels[j]
+                );
+            }
+        }
+        assert!(
+            !painted.has("Override K-factor"),
+            "overrides start collapsed"
+        );
+
+        let click = |p: &mut SheetPanel, target: &str| {
+            let painted = harness::settle(&ctx, width, &mut show(p, d));
+            let rect = painted
+                .find(target)
+                .unwrap_or_else(|| panic!("missing control {target:?} at {width} points"));
+            harness::frame(&ctx, width, harness::click(rect.center()), &mut show(p, d));
+        };
+        click(&mut p, "Stock K 0.4");
+        click(&mut p, "Override K-factor");
+        let changed_k =
+            harness::edit_through_callout(&ctx, width, "K-factor 0.4", "0.6", &mut show(&mut p, d));
+        assert!(changed_k.has("K × t = 1.2 mm"));
+        assert!(changed_k.has("90° bend allowance · 6.60 mm"));
+        assert_eq!(p.definition(d).unwrap().k_factor, Some(model::ratio(0.6)));
+
+        click(&mut p, "Override inside radius");
+        let changed_radius = harness::edit_through_callout(
+            &ctx,
+            width,
+            "R Inside radius 3 mm",
+            "4",
+            &mut show(&mut p, d),
+        );
+        assert!(changed_radius.has("90° bend allowance · 8.17 mm"));
+        assert_eq!(p.definition(d).unwrap().inside_radius, Some(length(4.)));
+
+        click(&mut p, "Override K-factor");
+        let from_stock = harness::settle(&ctx, width, &mut show(&mut p, d));
+        assert!(from_stock.has("90° bend allowance · 7.54 mm"));
+        assert!(p.definition(d).unwrap().k_factor.is_none());
+    }
+}
+
+#[test]
 fn bend_overrides_and_position_are_collapsed_retained_and_revealed() {
     let s = session();
     let d = s.document();

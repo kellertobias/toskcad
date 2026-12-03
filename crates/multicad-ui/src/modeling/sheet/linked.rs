@@ -12,7 +12,7 @@ use crate::{
 };
 use multicad_core::{
     document::Document,
-    model::{PanelPlane, SheetBase},
+    model::{PanelPlane, SheetBase, sheet_bend_allowance_mm},
     parameters,
 };
 
@@ -155,7 +155,8 @@ impl SheetPanel {
             "Bend diagram",
             Some("The dashed line is the neutral axis. Click a labeled dimension to edit it."),
         );
-        let schematic = visual::diagram(&self.diagram_values(document));
+        let diagram_values = self.diagram_values(document);
+        let schematic = visual::diagram(&diagram_values);
         let values: Vec<(Key, String)> = schematic
             .keys()
             .into_iter()
@@ -168,6 +169,7 @@ impl SheetPanel {
                 .map_or_else(String::new, |(_, v)| v.clone())
         };
         link.diagram(ui, ("sheet-base", self.feature), &schematic, 220., &value);
+        show_bend_explanation(ui, &diagram_values);
 
         let stock = self.stock_values(document);
         let radius = if self.radius_override {
@@ -218,5 +220,42 @@ impl SheetPanel {
         });
         self.link = link;
         changed
+    }
+}
+
+fn show_bend_explanation(ui: &mut egui::Ui, values: &visual::Values) {
+    ui.label(crate::localization::localized_format!(
+        "K = distance from inside surface to neutral axis ÷ sheet thickness",
+        "K = Abstand von der Innenseite zur neutralen Faser ÷ Blechdicke"
+    ));
+    ui.small(crate::localization::localized_format!(
+        "Higher K gives a longer flat blank for the same finished bend.",
+        "Ein höherer K-Faktor verlängert den Zuschnitt bei gleicher fertiger Biegung."
+    ));
+    if let Some((thickness, stock_radius, stock_k)) = values.stock {
+        let radius = if values.radius_override {
+            values.radius
+        } else {
+            Some(stock_radius)
+        };
+        let k = if values.k_override {
+            values.k_factor
+        } else {
+            Some(stock_k)
+        };
+        if let (Some(radius), Some(k)) = (radius, k)
+            && (0. ..=1e5).contains(&radius)
+            && (0. ..=1.).contains(&k)
+        {
+            let allowance =
+                sheet_bend_allowance_mm(std::f64::consts::FRAC_PI_2, radius, thickness, k);
+            ui.label(
+                egui::RichText::new(crate::localization::localized_format!(
+                    "90° bend allowance · {allowance:.2} mm",
+                    "Biegezugabe bei 90° · {allowance:.2} mm"
+                ))
+                .strong(),
+            );
+        }
     }
 }

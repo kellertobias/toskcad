@@ -649,7 +649,8 @@ pub(crate) fn bend_records(layout: &SheetLayout) -> Vec<BendRecord> {
                     angle_rad,
                     radius_mm,
                 } => {
-                    let allowance = angle_rad.abs() * (radius_mm + k * t);
+                    let allowance =
+                        model::sheet_bend_allowance_mm(angle_rad.abs(), radius_mm, t, k);
                     let mid = offset + allowance / 2.;
                     let p = |a: f64| {
                         [

@@ -70,7 +70,7 @@ impl ResolvedFlange {
                 StripSegment::Bend {
                     angle_rad,
                     radius_mm,
-                } => angle_rad.abs() * (radius_mm + k * thickness_mm),
+                } => sheet_bend_allowance_mm(angle_rad.abs(), radius_mm, thickness_mm, k),
             })
             .sum()
     }
@@ -149,8 +149,18 @@ impl ResolvedSheet {
     /// Bend allowance: the developed length of the neutral axis through a
     /// bend of `angle_rad`.
     pub fn bend_allowance_mm(&self, angle_rad: f64, inside_radius_mm: f64, k: f64) -> f64 {
-        angle_rad * (inside_radius_mm + k * self.thickness_mm)
+        sheet_bend_allowance_mm(angle_rad, inside_radius_mm, self.thickness_mm, k)
     }
+}
+
+/// Developed neutral-axis length for a bend angle measured in radians.
+pub fn sheet_bend_allowance_mm(
+    angle_rad: f64,
+    inside_radius_mm: f64,
+    thickness_mm: f64,
+    k: f64,
+) -> f64 {
+    angle_rad * (inside_radius_mm + k * thickness_mm)
 }
 
 pub fn sheet_stock_values(stock: &Stock) -> Option<(f64, f64, f64)> {

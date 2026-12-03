@@ -368,6 +368,7 @@ Bands use true proportions. Select thin layers or coatings by their labeled row.
 Base above level	Fußpunkthöhe über Geschossniveau
 Base converted from a solid.	Das Basisblech wurde aus einem Volumenkörper erstellt.
 Base elevation	Wandfußhöhe
+Base plan	Grundriss
 Base sheet	Basisblech
 Base sheet · choose sheet stock for the selected sketch profile	Basisblech · Blechhalbzeug für das gewählte Skizzenprofil auswählen
 Base sheet · choose sheet stock and size in the Inspector	Basisblech · Blechhalbzeug und Größe im Inspektor wählen
@@ -1677,6 +1678,7 @@ Insert corner	Ecke einfügen
 Inside	Innenseite
 Inside faces	Innenflächen
 Inside metric receiving thread	Metrisches Innengewinde der Aufnahme
+Inside surface	Biegeinnenfläche
 Inspect current native source topology even when the downstream model cannot rebuild	Die aktuelle native Quelltopologie auch dann prüfen, wenn sich das nachgelagerte Modell nicht neu berechnen lässt
 Inspect exact current faces, edges or points	Flächen, Kanten oder Punkte der aktuellen Modellgeometrie exakt prüfen
 Inspect existing recovery snapshots without changing their original files	Wiederherstellungskopien ansehen, ohne die Originaldateien zu verändern
@@ -2083,6 +2085,7 @@ Negative SVG dash length	Negative Strichlänge in SVG
 Negative local axis side	Negative Seite der lokalen Achse
 Nested <svg> elements are not supported	Verschachtelte <svg>-Elemente werden nicht unterstützt.
 Nested placement display exceeds the native assembly leaf budget	Die Darstellung verschachtelter Platzierungen überschreitet die native Höchstzahl von Einzelinstanzen der Baugruppe.
+Neutral axis	Neutrale Faser
 Neutral plane	Neutrale Ebene
 New	Neu
 New Document	Neues Dokument
@@ -3270,6 +3273,7 @@ Sheet hatch	Schraffur
 Sheet line	Blattlinie
 Sheet metal	Blech
 Sheet stock sets thickness, inside radius and K-factor.	Das Blechmaterial bestimmt Dicke, Innenradius und K-Faktor.
+Sheet thickness	Blechdicke
 Shelf material / stock	Fachbodenmaterial / Rohmaterial
 Shelf-pin rows	Lochreihen für Bodenträger
 Shell / Thickness	Schale / Dicke
@@ -3382,6 +3386,7 @@ Source or native resources changed; cancel and reopen the transfer	Quelle oder n
 Source or project resources changed. Select current geometry and Preview again	Quelle oder Projektressourcen haben sich geändert. Aktuelle Geometrie auswählen und die Vorschau erneut berechnen.
 Source or project resources changed; cancel and reopen the symbol controls	Quelle oder Projektressourcen haben sich geändert. Die Symbolbearbeitung abbrechen und erneut öffnen.
 Source or selection changed. Discard tag edits before editing the current selection.	Quelle oder Auswahl hat sich geändert. Änderungen an den Schlagwörtern verwerfen, bevor die aktuelle Auswahl bearbeitet wird.
+Source outline	Quellkontur
 Source recipe dimensions	Maße der Quelldefinition
 Source recovery is only available for a current reference capture or repair	Die Quelle lässt sich nur bei einer aktuellen Referenzerfassung oder -reparatur wiederherstellen.
 Source scene requires 1..128 unique non-nil roots	Die Quellszene benötigt 1..128 eindeutige Wurzelelemente mit einer von nil verschiedenen ID.

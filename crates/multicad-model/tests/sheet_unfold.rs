@@ -230,18 +230,59 @@ fn unfolding_links_bends_and_drills_and_reports_scoped_diagnostics() {
         pattern
     );
 
-    // A K-factor override and an angle edit change the developed sizes.
+    // Changing only K lengthens the flat pattern while the folded Part,
+    // its face frames, and the original physical bend angles stay fixed.
     let mut sheet = model::read_sheet(s.document(), request.feature).unwrap();
     sheet.k_factor = Some(Dimension::Literal {
         value: 0.5,
         unit: "ratio".into(),
     });
+    let original_bounds = m.solid(request.feature).unwrap().bounds().unwrap();
+    let original_faces = m.sheet_authoring_faces(s.document());
+    let p = model::prepare_sheet_edit(&s, s.revision(), actor(), request.feature, &sheet).unwrap();
+    commit(&mut s, p.prepared);
+    let updated_model = compile(&s);
+    let k_only = updated_model.unfold(s.document(), request.body).unwrap();
+    let a90 = PI / 2. * (r + 0.5 * t);
+    near(k_only.k_factor, 0.5);
+    near(k_only.bends[0].record.allowance_mm, a90);
+    near(
+        k_only.size_mm[1],
+        pattern.size_mm[1] + 2. * (a90 - allowance),
+    );
+    assert!(k_only.size_mm[1] > pattern.size_mm[1]);
+    assert_eq!(
+        updated_model.snapshot().bodies[&request.body],
+        request.feature
+    );
+    near(
+        updated_model.snapshot().shapes[&request.feature].volume_mm3,
+        folded,
+    );
+    assert_eq!(
+        updated_model
+            .solid(request.feature)
+            .unwrap()
+            .bounds()
+            .unwrap(),
+        original_bounds
+    );
+    assert_eq!(
+        updated_model.sheet_authoring_faces(s.document()),
+        original_faces
+    );
+    assert_eq!(k_only.bends.len(), pattern.bends.len());
+    for (before, after) in pattern.bends.iter().zip(&k_only.bends) {
+        assert_eq!(after.id, before.id);
+        near(after.record.angle_deg, before.record.angle_deg);
+    }
+
+    // Changing the angle changes the folded bend and its developed size.
     sheet.flanges[2].kind = FlangeKind::Bend { angle: angle(60.) };
     let p = model::prepare_sheet_edit(&s, s.revision(), actor(), request.feature, &sheet).unwrap();
     commit(&mut s, p.prepared);
     let edited = compile(&s).unfold(s.document(), request.body).unwrap();
     near(edited.k_factor, 0.5);
-    let a90 = PI / 2. * (r + 0.5 * t);
     let a60 = PI / 3. * (r + 0.5 * t);
     near(edited.size_mm[1], 60. + 20. + a90 + 20. + a60);
     near(edited.bends[2].record.angle_deg, 60.);
