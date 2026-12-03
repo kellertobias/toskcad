@@ -786,8 +786,10 @@ impl LibraryEditor {
                         .open((reveal == Some(category)).then_some(true))
                         .show(ui, |ui| {
                             let new_draft = new_draft.filter(|_| draft_category == Some(category));
-                            if has_definitions && entries.is_empty() && new_draft.is_none() {
-                                ui.weak(crate::localization::text("No definitions yet"));
+                            if entries.is_empty() && new_draft.is_none() {
+                                ui.vertical_centered(|ui| {
+                                    ui.weak(crate::localization::text("No materials"));
+                                });
                             }
                             for entry in entries.iter().filter_map(|&id| s.document().get(id)) {
                                 let response = definition_row(

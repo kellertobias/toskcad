@@ -133,6 +133,44 @@ fn empty_materials_creates_a_shared_draft_and_existing_definitions_can_be_select
             .unwrap();
         assert_visible(&mut h, "No material definitions yet");
         assert_visible(&mut h, "Create your first material");
+        let out = h.render(vec![]);
+        let empty_row = out
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text)
+                    if text.galley.text() == "No materials"
+                        && clipped.clip_rect.contains_rect(text.visual_bounding_rect()) =>
+                {
+                    Some((text, clipped.clip_rect))
+                }
+                _ => None,
+            })
+            .expect("visible empty material row");
+        let (text, clip) = empty_row;
+        // The category body is indented inside the sidebar scroll area.
+        assert!((text.visual_bounding_rect().center().x - clip.center().x).abs() <= 16.);
+        assert_eq!(
+            text.galley.job.sections[0].format.color,
+            h.ctx.style_of(h.ctx.theme()).visuals.weak_text_color()
+        );
+        out.drop_without_applying_deltas();
+        h.click_label("Panel stock");
+        for _ in 0..12 {
+            h.render(vec![]).drop_without_applying_deltas();
+        }
+        assert_eq!(
+            h.texts()
+                .iter()
+                .filter(|label| *label == "No materials")
+                .count(),
+            2
+        );
+        h.click_label("Panel stock");
+        for _ in 0..12 {
+            h.render(vec![]).drop_without_applying_deltas();
+        }
+        assert_visible(&mut h, "No materials");
         for duplicate in [
             "No definitions yet",
             "Choose or create a reusable definition.",
@@ -145,6 +183,7 @@ fn empty_materials_creates_a_shared_draft_and_existing_definitions_can_be_select
         assert_eq!(h.revision(), 0);
         assert_eq!(h.app.current().session.document(), &empty);
         assert_visible(&mut h, "Configuration");
+        assert!(!h.texts().iter().any(|text| text == "No materials"));
         assert!(
             !h.texts()
                 .iter()
@@ -168,6 +207,8 @@ fn empty_materials_creates_a_shared_draft_and_existing_definitions_can_be_select
             .invoke(Command::Extension("materials"), &[], Channel::Ui)
             .unwrap();
         assert_visible(&mut h, "No definition selected");
+        assert_visible(&mut h, "Shared birch");
+        assert!(!h.texts().iter().any(|text| text == "No materials"));
         assert!(
             !h.texts()
                 .iter()
