@@ -710,7 +710,11 @@ fn project_tab_content_starts_at_the_same_position() {
         for (tab, label, top_panel) in [
             ("General", "Project Details", "project-general-spacing"),
             ("Parameters", "Parameters", "project-parameter-ribbon"),
-            ("Materials", "Materials and stock", "project-material-ribbon"),
+            (
+                "Materials",
+                "Materials and stock",
+                "project-material-ribbon",
+            ),
         ] {
             click(&ctx, &mut app, size, tab);
             let out = frame(&ctx, &mut app, size, vec![]);
