@@ -543,15 +543,23 @@ fn door_swing_diagrams_apply_each_orientation_and_reopen_in_english_and_german()
             tiles
         };
 
+        // The compact layout can put these rows outside the Model Tree's visible area.
+        // Select the fixture entities by identity so all four diagram choices run at either size.
+        let select = |h: &mut Harness, id| {
+            h.app
+                .current_mut()
+                .sketch
+                .set_tree_selection_for_tests([id].into());
+        };
         let mut h = open(session.document().clone());
         h.click_label(workspace);
-        h.click_label("South wall");
+        select(&mut h, fixture.south_part);
         h.click_label(tool);
         let mut selected = 0;
         let mut saved_id = None;
         for choice in [1, 2, 3, 0] {
-            if saved_id.is_some() {
-                h.click_label("Door 900");
+            if let Some(id) = saved_id {
+                select(&mut h, id);
                 h.click_label(edit);
             }
             let mut tiles = diagrams(&mut h, selected);
@@ -611,7 +619,7 @@ fn door_swing_diagrams_apply_each_orientation_and_reopen_in_english_and_german()
         .project
         .document;
         let mut again = open(reopened);
-        again.click_label("Door 900");
+        select(&mut again, saved_id.unwrap());
         again.click_label(edit);
         diagrams(&mut again, selected);
         let wall = model::read_wall(again.app.current().session.document(), fixture.south).unwrap();
