@@ -12,8 +12,8 @@ use multicad_core::{
     model::{self, ConnectionKind, NodePosition},
 };
 
-const LENGTH: &str = "Segment length (mm)";
-const TURN: &str = "Turn from the previous member (deg, counterclockwise)";
+const LENGTH: &str = "Segment length";
+const TURN: &str = "Turn angle";
 
 pub(super) fn document() -> Document {
     let mut session = Session::new(Document::new("Frame tool").unwrap()).unwrap();
@@ -73,6 +73,12 @@ fn open_tool(h: &mut Harness) {
         .invoke(Command::Modeling(ModelingTool::Frame), &[], Channel::Ui)
         .unwrap();
     h.until("the Frame form", |app| app.current().sketch.model_active());
+    h.frame(vec![]);
+}
+
+fn open_frame_details(h: &mut Harness, name: &str) {
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label(name);
     h.frame(vec![]);
 }
 
@@ -984,6 +990,261 @@ fn typed_rectangle(h: &mut Harness) {
 }
 
 #[test]
+fn frame_start_coordinates_stay_visible_and_aligned_in_the_drawing_inspector() {
+    for (size, width) in [
+        (egui::vec2(1100., 700.), 180.),
+        (egui::vec2(1360., 860.), 250.),
+    ] {
+        let mut h = Harness::with_size(document(), size);
+        h.ctx.data_mut(|data| {
+            data.insert_persisted(
+                egui::Id::new("source-inspector"),
+                egui::PanelState {
+                    outer_rect: egui::Rect::from_min_max(
+                        egui::pos2(size.x - width, 0.),
+                        size.to_pos2(),
+                    ),
+                },
+            );
+        });
+        open_tool(&mut h);
+        let default = h.texts();
+        for label in [
+            "Profile stock",
+            "Drawing plane",
+            "Draw in viewport",
+            "Frame settings",
+        ] {
+            assert!(
+                default.iter().any(|text| text == label),
+                "{label}: {default:?}"
+            );
+        }
+        for label in ["Frame name", "Start u", "Start v"] {
+            assert!(
+                !default.iter().any(|text| text == label),
+                "{label}: {default:?}"
+            );
+        }
+        h.click_label("Draw in viewport");
+        assert!(h.texts().iter().any(|label| label == "Finish drawing"));
+        open_frame_details(&mut h, "Start coordinates");
+        let viewport = h.app.current().sketch.viewport_rect.unwrap();
+        let output = h.render(vec![]);
+        let texts = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.pos.x >= viewport.right() => Some((
+                text.galley.text(),
+                text.visual_bounding_rect(),
+                shape.clip_rect,
+            )),
+            _ => None,
+        });
+        let headings: Vec<_> = texts
+            .clone()
+            .filter(|(label, bounds, clip)| {
+                ["Frame", "Inspector"].contains(label) && clip.intersects(*bounds)
+            })
+            .map(|(label, _, _)| label)
+            .collect();
+        assert_eq!(headings, ["Frame"], "the Inspector has one tool heading");
+        let nodes = &output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes;
+        let [u, v] = ["Start u", "Start v"].map(|label| {
+            let (_, caption, clip) = texts.clone().find(|(text, ..)| *text == label).unwrap();
+            assert!(
+                clip.contains_rect(caption),
+                "{label} is clipped at {size:?}"
+            );
+            let field = nodes
+                .iter()
+                .filter(|(_, field)| field.role() == egui::accesskit::Role::TextInput)
+                .find_map(|(_, field)| {
+                    field
+                        .labelled_by()
+                        .iter()
+                        .any(|label_id| {
+                            nodes.iter().any(|(id, node)| {
+                                id == label_id && node.label().or(node.value()) == Some(label)
+                            })
+                        })
+                        .then(|| field.bounds())
+                        .flatten()
+                })
+                .unwrap_or_else(|| panic!("missing numeric input for {label}"));
+            let field = egui::Rect::from_min_max(
+                egui::pos2(field.x0 as f32, field.y0 as f32),
+                egui::pos2(field.x1 as f32, field.y1 as f32),
+            );
+            assert!(
+                clip.contains_rect(field),
+                "{label} input {field:?} is clipped by {clip:?} at {size:?}"
+            );
+            field
+        });
+        assert!(u.max.y < v.min.y, "start fields should stack vertically");
+        assert!((u.min.x - v.min.x).abs() <= 1. && (u.max.x - v.max.x).abs() <= 1.);
+        output.drop_without_applying_deltas();
+    }
+}
+
+#[test]
+fn first_frame_draws_a_live_planar_chain_before_applying_and_reopens_from_a_part() {
+    let before = document();
+    let mut h = Harness::new(before.clone());
+    let revision = h.revision();
+    h.click_label("Metal");
+    h.click_label("Frame");
+    h.until("the Frame inspector", |app| {
+        app.current().sketch.model_active()
+    });
+    h.click_label("Square tube 40×40×2 mm");
+    h.click_label("SHS 40×40×2");
+    h.click_label("Top (XY)");
+    h.click_label("Front (XZ)");
+    h.click_label("View from −Y");
+    assert_eq!(h.app.current().sketch.camera.basis()[2], [0., -1., 0.]);
+    h.click_label("Draw in viewport");
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label == "Finish drawing"),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Click the first point, or type X;Y."),
+        "{labels:?}"
+    );
+
+    h.click_at(screen_of(&h, [-180., 0., 0.]));
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label == "0 members · 1 nodes"),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.starts_with("Click the next point.")),
+        "{labels:?}"
+    );
+    for (i, point) in [[0., 0., 0.], [0., 0., 105.]].into_iter().enumerate() {
+        let viewport = h.app.current().sketch.viewport_rect.unwrap();
+        if !viewport.shrink(110.).contains(screen_of(&h, point)) {
+            h.frame(vec![
+                egui::Event::PointerMoved(viewport.center()),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: egui::vec2(0., -3.),
+                    modifiers: egui::Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                },
+            ]);
+        }
+        let at = screen_of(&h, point);
+        assert!(
+            viewport.shrink(95.).contains(at),
+            "{point:?} projected at {at:?} near the edge of {viewport:?}"
+        );
+        let camera = h.app.current().sketch.camera;
+        h.click_at(at);
+        let members = i + 1;
+        let staged = format!("{members} members · {} nodes", members + 1);
+        let labels = h.texts();
+        assert!(
+            labels.contains(&staged),
+            "{point:?} clicked at {at:?} in {viewport:?}: {labels:?}"
+        );
+        let ready = |app: &Application| {
+            let project = app.current();
+            project
+                .sketch
+                .model_can_apply(&project.session, &project.resources)
+                && project
+                    .sketch
+                    .model_for_tests()
+                    .display_scene(&project.session, &project.resources)
+                    .is_some_and(|scene| scene.instances().len() == members)
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        while !ready(&h.app) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the native preview for {staged} did not settle: {:?}",
+                h.texts()
+            );
+            h.frame(vec![]);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            h.app.current().sketch.camera,
+            camera,
+            "the live Frame preview keeps the chosen view"
+        );
+        assert_eq!(h.revision(), revision);
+        assert_eq!(h.app.current().session.document(), &before);
+    }
+    h.click_label("Finish drawing");
+    assert!(h.texts().iter().any(|label| label == "Draw in viewport"));
+    assert_eq!(h.revision(), revision);
+    let ids = |scene: &crate::viewport::Scene| {
+        scene
+            .instances()
+            .iter()
+            .map(|instance| instance.id)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let preview = {
+        let project = h.app.current();
+        let scene = project
+            .sketch
+            .model_for_tests()
+            .display_scene(&project.session, &project.resources)
+            .unwrap();
+        ids(&scene)
+    };
+    h.click_label("Apply");
+    h.until("the applied frame and its model", |app| {
+        let project = app.current();
+        project.session.revision() == revision + 1
+            && !project.sketch.model_active()
+            && project
+                .scene
+                .is_current(project.session.document().id(), revision + 1)
+    });
+    let (part, midpoint, edit_label) = {
+        let project = h.app.current();
+        let document = project.session.document();
+        let frame = model::read_frame(document, the_frame(document)).unwrap();
+        assert_eq!(frame.members.len(), 2);
+        assert_eq!(frame.plane.normal, [0., -1., 0.]);
+        let scene = project.scene.visible().unwrap();
+        assert_eq!(ids(scene), preview);
+        let part = *preview.first().unwrap();
+        let [low, high] = scene.native_instance_bounds(part).unwrap();
+        let midpoint = std::array::from_fn(|i| low[i].midpoint(high[i]));
+        let feature = scene.source_producer(part).unwrap();
+        let operation = crate::model_tree::feature_operation(document, feature);
+        (part, midpoint, format!("Edit {operation}"))
+    };
+    settle_view(&mut h);
+    h.click_at(screen_of(&h, midpoint));
+    assert_eq!(h.app.current().sketch.selected_solid(), Some(part));
+    h.click_label(&edit_label);
+    h.until("the reopened Frame inspector", |app| {
+        app.current().sketch.model_active()
+    });
+    let texts = h.texts();
+    assert!(texts.iter().any(|label| label == "Edit frame"));
+    assert!(texts.iter().any(|label| label == "2 members · 3 nodes"));
+    assert_eq!(h.revision(), revision + 1, "reopen makes no new edit");
+}
+
+#[test]
 fn a_typed_rectangle_applies_one_transaction_with_exact_mitred_members() {
     let mut h = Harness::new(document());
     let before = h.app.current().session.document().clone();
@@ -1207,6 +1468,7 @@ fn the_joint_editor_prepares_a_mitre_for_a_v_groove_and_creates_its_weld() {
     let viewport = h.app.current().sketch.viewport_rect.unwrap();
     let s = h.app.current().sketch.camera.project(corner, viewport);
     h.click_at(egui::pos2(s[0], s[1]));
+    open_frame_details(&mut h, "Joint settings");
     h.click_label("V groove");
     h.click_label("Create weld record");
     apply(&mut h);
@@ -1272,6 +1534,7 @@ fn the_joint_editor_adds_a_gusset_part_of_sheet_stock() {
     let viewport = h.app.current().sketch.viewport_rect.unwrap();
     let s = h.app.current().sketch.camera.project(corner, viewport);
     h.click_at(egui::pos2(s[0], s[1]));
+    open_frame_details(&mut h, "Reinforcement");
     h.click_label("Gusset");
     apply(&mut h);
     let document = h.app.current().session.document().clone();
@@ -1358,6 +1621,7 @@ fn inner_and_outer_put_the_sections_inside_or_outside_the_drawn_loop() {
     near(hi[0], 1000.);
     near(hi[1], 600.);
     reopen(&mut h);
+    open_frame_details(&mut h, "Frame settings");
     h.click_label("Inner edge on the line");
     h.click_label("Outer edge on the line");
     apply(&mut h);
@@ -1547,7 +1811,8 @@ fn inches_a_gap_set_in_the_joint_editor_and_reversing_a_member_apply_as_typed() 
         .camera
         .project(world.map(|v| v as f32), viewport);
     h.click_at(egui::pos2(s[0], s[1]));
-    h.type_into_field_and_enter("Weld gap (mm, empty = frame default 0 mm)", "2");
+    open_frame_details(&mut h, "Joint settings");
+    h.type_into_field_and_enter("Weld gap", "2");
     assert!(
         h.texts().iter().any(|t| t == "M*"),
         "the badge shows the override"
@@ -2030,7 +2295,7 @@ fn esc_closes_the_corner_dropdown_and_restores_the_joint() {
 
 // --- CAD-441: drawing in 3D, T and X, split and merge, member order -------
 
-const RISE: &str = "Rise along the plane normal (mm, negative goes down)";
+const RISE: &str = "Rise";
 const Z_LOCK: &str = "Z lock (draw along the plane normal)";
 
 /// Fit the view to every node of the frame and `extra` points, as Fit view
@@ -2156,6 +2421,7 @@ fn a_brace_drawn_on_a_temporary_plane_through_two_members_joins_at_both_nodes() 
     reopen(&mut h);
     fit_frame(&mut h, &[]);
     h.click_at(screen_of(&h, node_world(&document, &h, corners[0])));
+    open_frame_details(&mut h, "Node actions");
     h.click_label("Draw on the plane of Front and Leg 1");
     assert!(
         h.texts()
@@ -2326,6 +2592,7 @@ fn splitting_at_a_station_and_merging_back_keep_part_ids_with_undo_and_redo() {
         .id;
     reopen(&mut h);
     h.click_at(screen_of(&h, node_world(&first, &h, station)));
+    open_frame_details(&mut h, "Node actions");
     let split = h
         .texts()
         .into_iter()
@@ -2349,6 +2616,9 @@ fn splitting_at_a_station_and_merging_back_keep_part_ids_with_undo_and_redo() {
     let node = model::read_frame(&split_doc, frame_id).unwrap().members[0].end;
     reopen(&mut h);
     h.click_at(screen_of(&h, node_world(&split_doc, &h, node)));
+    if !h.texts().iter().any(|label| label.starts_with("Merge ")) {
+        open_frame_details(&mut h, "Node actions");
+    }
     let merge = h
         .texts()
         .into_iter()

@@ -4846,3 +4846,31 @@ Set view orientation	Ansicht ausrichten
 Side	Seite
 Rear	Hinten
 Orthographic	Orthogonal
+Frame settings	Rahmeneinstellungen
+Section adjustments	Querschnitt anpassen
+Joint settings	Verbindungseinstellungen
+Reinforcement	Verstärkung
+Node actions	Knoten bearbeiten
+Segment length	Segmentlänge
+Turn angle	Richtungswinkel
+Rise	Höhenversatz
+Weld gap	Schweißspalt
+Finish drawing	Zeichnen beenden
+Start u	Start U
+Start v	Start V
+First node, along the plane's u axis	Erster Knoten entlang der U-Achse der Zeichenebene
+First node, along the plane's v axis	Erster Knoten entlang der V-Achse der Zeichenebene
+Click the base node, then move along the plane normal.	Den Ausgangsknoten anklicken und den Zeiger senkrecht zur Zeichenebene bewegen.
+Click the first point, or type X;Y.	Den ersten Punkt anklicken oder X;Y eingeben.
+Click the next point. Click the first point to close the loop.	Den nächsten Punkt anklicken. Zum Schließen den ersten Punkt anklicken.
+Use a negative rise for the opposite direction.	Ein negativer Höhenversatz führt in die Gegenrichtung.
+Counterclockwise from the previous member.	Gegen den Uhrzeigersinn ab dem vorherigen Profil gemessen.
+Leave empty to use the frame default of zero.	Leer lassen, um die Rahmenvorgabe von null zu verwenden.
+Bevel angle	Fasenwinkel
+Root face	Steghöhe
+Gusset leg	Knotenblechschenkel
+Corner chamfer	Eckfase
+Custom plane	Benutzerdefinierte Ebene
+Edit frame	Rahmen bearbeiten
+Member order	Profilreihenfolge
+The first member runs through. Later members are cut against the earlier ones.	Das erste Profil läuft durch. Die folgenden Profile werden an den jeweils vorherigen Profilen beschnitten.

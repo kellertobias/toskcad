@@ -5072,7 +5072,7 @@ impl SketchEditor {
             };
             self.initial_fit.settle();
         }
-        let framing_bounds = model_bounds.or_else(|| {
+        let framing_bounds = self.initial_model_bounds(scene.as_deref()).or_else(|| {
             let corners = self.model.primitive_envelope(session)?;
             Some([
                 std::array::from_fn(|i| {
@@ -5482,6 +5482,20 @@ impl SketchEditor {
         nearest_snap_point(self.camera, rect, pointer, &candidates).map(|(point, _)| point)
     }
 
+    fn initial_model_bounds(
+        &self,
+        scene: Option<&crate::viewport::Scene>,
+    ) -> Option<[[f64; 3]; 2]> {
+        // The first staged Frame member must not move the drawing plane
+        // under the pointer. Frame initial fit can still use committed parts.
+        let scene = if self.model.frame_active() {
+            self.display_scene.as_deref()
+        } else {
+            scene
+        };
+        scene.and_then(crate::viewport::Scene::world_bounds)
+    }
+
     #[cfg(test)]
     fn canvas(
         &mut self,
@@ -5524,6 +5538,7 @@ impl SketchEditor {
         if split_available {
             self.viewport_panes.layout_control(ui);
         }
+        let fit_bounds = self.initial_model_bounds(scene.as_deref());
         let viewport_panes::Canvas {
             response,
             slot,
@@ -5535,7 +5550,7 @@ impl SketchEditor {
             &mut self.camera,
             split_available,
             session.document().id(),
-            scene.as_ref().and_then(|scene| scene.world_bounds()),
+            fit_bounds,
         );
         let rect = response.rect;
         if changed_pane {

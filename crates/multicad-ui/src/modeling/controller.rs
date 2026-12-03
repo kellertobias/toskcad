@@ -230,6 +230,9 @@ impl ModelToolController {
     pub fn active(&self) -> bool {
         self.form.is_some()
     }
+    pub(crate) fn frame_active(&self) -> bool {
+        matches!(self.form, Some(ModelForm::Frame(_)))
+    }
     pub(crate) fn primitive_form_active(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Primitive(_)))
     }
@@ -3443,24 +3446,19 @@ impl ModelToolController {
         } else {
             ExtrudeCapabilities::default()
         };
-        if self
-            .scope
-            .as_ref()
-            .is_some_and(|scope| matches!(scope.execution, Execution::Edit { .. }))
-        {
-            ui.strong(crate::localization::text("Edit applied feature"));
-            if let Some(Scope {
+        if !self.frame_active()
+            && let Some(Scope {
                 execution: Execution::Edit { feature },
                 ..
             }) = &self.scope
-            {
-                ui.label(
-                    session
-                        .document()
-                        .get(*feature)
-                        .map_or("Missing feature", |entity| entity.name.as_str()),
-                );
-            }
+        {
+            ui.strong(crate::localization::text("Edit applied feature"));
+            ui.label(
+                session
+                    .document()
+                    .get(*feature)
+                    .map_or("Missing feature", |entity| entity.name.as_str()),
+            );
             ui.small(crate::localization::text("Preview rebuilds this producer and its downstream model. Apply retains all body, feature and profile identities."));
             ui.separator();
         }
