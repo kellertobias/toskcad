@@ -79,7 +79,8 @@ impl Category {
     fn group(self) -> Option<&'static str> {
         match self {
             Self::PanelStock => Some("Stock definitions"),
-            Self::Appearances => Some("Appearance and drawing"),
+            Self::Appearances => Some("Appearance"),
+            Self::Hatches => Some("Drawing"),
             _ => None,
         }
     }
@@ -777,8 +778,7 @@ impl LibraryEditor {
             .show(ui, |ui| {
                 for (category, entries) in Category::ALL.into_iter().zip(catalog) {
                     if let Some(group) = category.group() {
-                        ui.add_space(6.);
-                        ui.label(egui::RichText::new(group).small().strong().weak());
+                        controls::form_intro(ui, group, None);
                     }
                     egui::CollapsingHeader::new(category.label())
                         .id_salt(category as usize)

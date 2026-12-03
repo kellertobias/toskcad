@@ -639,8 +639,6 @@ fn materials_tree_groups_stock_with_its_material_and_says_metal_sheet_stock() {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     crate::theme::configure(&ctx);
-    // A narrow window: the tree keeps its minimum width and wraps rows.
-    let size = egui::vec2(640., 560.);
     let sheet = fixture
         .session
         .document()
@@ -648,43 +646,53 @@ fn materials_tree_groups_stock_with_its_material_and_says_metal_sheet_stock() {
         .unwrap()
         .clone();
     editor.select(&fixture.session, sheet);
-    let mut out = Default::default();
-    for _ in 0..3 {
-        out = render(&ctx, &mut editor, &mut fixture.session, size, vec![]);
+    for size in [egui::vec2(640., 560.), egui::vec2(1360., 860.)] {
+        let mut out = Default::default();
+        for _ in 0..3 {
+            out = render(&ctx, &mut editor, &mut fixture.session, size, vec![]);
+        }
+        let (labels, texts, _) = out;
+        for heading in [
+            "Materials",
+            "Panel stock",
+            "Metal sheet stock",
+            "Profile stock",
+            "Print stock",
+            "Appearances",
+            "Hatches",
+        ] {
+            assert!(labels.iter().any(|l| l == heading), "missing {heading}");
+        }
+        assert!(!labels.iter().any(|l| l == "Sheet stock"));
+        let painted = |needle: &str| {
+            texts
+                .iter()
+                .find(|(t, _)| t == needle)
+                .map(|(_, r)| *r)
+                .unwrap_or_else(|| panic!("{needle} not painted unclipped at {size:?}"))
+        };
+        let tree = crate::controls::sidebar_width(&ctx);
+        for (heading, first_category) in [
+            ("Stock definitions", "Panel stock"),
+            ("Appearance", "Appearances"),
+            ("Drawing", "Hatches"),
+        ] {
+            let rect = painted(heading);
+            let category = painted(first_category);
+            assert!(rect.left() < tree && rect.bottom() <= category.top());
+            assert!(rect.height() >= 14., "{heading} at {size:?}: {rect:?}");
+        }
+        for text in [
+            "Metal sheet stock",
+            "Steel sheet 2",
+            "Material: Shared steel",
+            "Used by 2 stock definitions",
+            "Used by 1 stock definition",
+        ] {
+            assert!(painted(text).left() < tree, "{text} belongs in the tree");
+        }
+        assert!(painted("Metal sheet").left() > tree);
     }
-    let (labels, texts, _) = out;
-    for heading in [
-        "Materials",
-        "Panel stock",
-        "Metal sheet stock",
-        "Profile stock",
-        "Print stock",
-        "Appearances",
-        "Hatches",
-    ] {
-        assert!(labels.iter().any(|l| l == heading), "missing {heading}");
-    }
-    assert!(!labels.iter().any(|l| l == "Sheet stock"));
-    let painted = |needle: &str| texts.iter().find(|(t, _)| t == needle).map(|(_, r)| *r);
-    let tree = size.x * 0.24 + 1.;
-    for text in [
-        "Stock definitions",
-        "Appearance and drawing",
-        "Metal sheet stock",
-        "Steel sheet 2",
-        "Material: Shared steel",
-        "Used by 2 stock definitions",
-        "Used by 1 stock definition",
-    ] {
-        let rect = painted(text).unwrap_or_else(|| panic!("{text} not painted unclipped"));
-        assert!(rect.left() < tree, "{text} belongs in the tree");
-    }
-    // The stock editor uses the same wording for its kind.
-    assert!(
-        texts
-            .iter()
-            .any(|(t, r)| t == "Metal sheet" && r.left() > tree)
-    );
     assert_eq!(fixture.session.document(), &before, "navigation only");
 }
 
