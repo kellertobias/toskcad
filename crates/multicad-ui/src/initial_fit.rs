@@ -46,9 +46,8 @@ fn fitted(mut camera: Camera, bounds: [[f64; 3]; 2], rect: Rect) -> Camera {
 /// at the origin. The projection mode is kept.
 pub fn home(current: Camera, bounds: Option<[[f64; 3]; 2]>, rect: Rect) -> Camera {
     let camera = Camera {
-        target: [0.; 3],
         perspective: current.perspective,
-        ..Default::default()
+        ..Camera::model_home()
     };
     match bounds {
         Some(bounds) if usable(rect) && usable_bounds(bounds) => fitted(camera, bounds, rect),
@@ -216,10 +215,8 @@ mod tests {
         };
         let r = rect(965., 670.);
         let homed = home(turned, Some(CABINET), r);
-        assert_eq!(
-            (homed.yaw, homed.pitch),
-            (Camera::default().yaw, Camera::default().pitch)
-        );
+        let standard = Camera::model_home();
+        assert_eq!((homed.yaw, homed.pitch), (standard.yaw, standard.pitch));
         assert!(homed.perspective, "projection mode is kept");
         assert!(visible(homed, CABINET, r));
         // Fit keeps the current orientation.

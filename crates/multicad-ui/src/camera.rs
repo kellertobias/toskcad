@@ -29,6 +29,14 @@ impl Camera {
     /// Yaw at which a straight top-down view shows +X to the right and +Y up
     /// (and a bottom-up view +X right, +Y down), as in a standard plan view.
     pub const PLAN_YAW: f32 = std::f32::consts::PI;
+    /// Model startup and Home share a view with +X right and +Z up.
+    pub(crate) fn model_home() -> Self {
+        Self {
+            yaw: Self::PLAN_YAW + 0.6,
+            target: [0.; 3],
+            ..Self::default()
+        }
+    }
     /// Screen right, up and toward-the-eye directions in world space. The
     /// basis is right-handed (right × up = toward the eye), so the image is
     /// never a mirror of the model (CAD-382).

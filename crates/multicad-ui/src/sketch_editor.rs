@@ -384,10 +384,7 @@ impl Default for SketchEditor {
             shape: None,
             shape_fields: Default::default(),
             sketch_sidebar: Default::default(),
-            camera: Camera {
-                target: [0.; 3],
-                ..Default::default()
-            },
+            camera: Camera::model_home(),
             style: DisplayStyle::VisibleEdges,
             grid: true,
             envelopes: true,

@@ -105,7 +105,7 @@ fn home_frames_the_whole_model_and_fit_keeps_the_orientation() {
     editor.camera.zoom(900.);
     editor.home_view();
     frame(&context, &mut editor, &mut session, &mut feed, vec![]);
-    let default = crate::camera::Camera::default();
+    let default = crate::camera::Camera::model_home();
     assert_eq!(
         (editor.camera.yaw, editor.camera.pitch),
         (default.yaw, default.pitch)

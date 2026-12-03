@@ -9,6 +9,45 @@ fn close(a: [f32; 3], b: [f32; 3]) -> bool {
 }
 
 #[test]
+fn new_model_and_home_agree_with_the_signed_navigation_axes() {
+    let mut h = Harness::new(Document::new("Home directions").unwrap());
+    let assert_directions = |h: &mut Harness| {
+        let out = h.render(vec![]);
+        let p = h.app.current();
+        let camera = p.sketch.camera;
+        let rect = p.sketch.viewport_rect.expect("viewport drawn");
+        let origin = camera.project([0., 0., 0.], rect);
+        let positive_x = camera.project([20., 0., 0.], rect);
+        let positive_z = camera.project([0., 0., 20.], rect);
+        assert!(positive_x[0] > origin[0], "+X projects to the right");
+        assert!(positive_z[1] < origin[1], "+Z projects upward");
+
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        let endpoint = |label| {
+            let bounds = nodes
+                .iter()
+                .find_map(|(_, node)| {
+                    (node.label() == Some(label))
+                        .then(|| node.bounds())
+                        .flatten()
+                })
+                .unwrap_or_else(|| panic!("Missing navigation endpoint {label}"));
+            [(bounds.x0 + bounds.x1) * 0.5, (bounds.y0 + bounds.y1) * 0.5]
+        };
+        assert!(endpoint("View from +X")[0] > endpoint("View from −X")[0]);
+        assert!(endpoint("View from +Z")[1] < endpoint("View from −Z")[1]);
+        out.drop_without_applying_deltas();
+    };
+
+    assert_directions(&mut h);
+    h.click_label("View from +Y");
+    assert_eq!(h.app.current().sketch.camera.basis()[2], [0., 1., 0.]);
+    h.click_label("Home view: standard orientation framing the whole model");
+    assert_directions(&mut h);
+    assert_eq!(h.revision(), 0);
+}
+
+#[test]
 fn model_roll_arrows_turn_the_view_about_its_direction() {
     let mut h = Harness::new(Document::new("Roll model").unwrap());
     let start = h.app.current().sketch.camera;
