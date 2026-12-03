@@ -127,7 +127,7 @@ impl DrillRow {
     }
 }
 
-fn number(value: &str) -> Option<f64> {
+pub(super) fn number(value: &str) -> Option<f64> {
     let value = value.trim().parse::<f64>().ok()?;
     value.is_finite().then_some(value)
 }

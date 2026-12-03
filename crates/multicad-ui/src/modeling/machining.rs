@@ -7,6 +7,7 @@ mod drill_coordinates;
 mod groove_coordinates;
 #[cfg(test)]
 mod placement_tests;
+mod pocket_coordinates;
 mod viewport;
 use super::{
     FormStamp, PreviewState,
@@ -26,6 +27,7 @@ use multicad_core::{
     },
     parameters::{EvaluatedParameters, Unit},
 };
+use pocket_coordinates::PocketCoordinates;
 
 /// The typed intent sent to native preview and Apply.
 #[derive(Clone, Debug)]
@@ -121,6 +123,8 @@ pub(super) struct MachiningPanel {
     through: bool,
     center: [DimensionField; 2],
     size: [DimensionField; 2],
+    pocket_direction: DimensionField,
+    pocket_radius: DimensionField,
     slot_size: [DimensionField; 2],
     slot_depth: DimensionField,
     slot_direction: DimensionField,
@@ -158,6 +162,9 @@ pub(super) struct MachiningPanel {
 fn field(v: f64) -> DimensionField {
     DimensionField::from_dimension(&length(v), "mm").expect("literal")
 }
+fn angle_field(v: f64) -> DimensionField {
+    DimensionField::from_dimension(&model::angle(v), "deg").expect("literal angle")
+}
 fn of(d: &multicad_core::constraint_sketch::Dimension) -> Result<DimensionField, String> {
     DimensionField::from_dimension(d, "mm")
 }
@@ -187,10 +194,11 @@ impl MachiningPanel {
             through: false,
             center: [field(100.), field(100.)],
             size: [field(40.), field(30.)],
+            pocket_direction: angle_field(0.),
+            pocket_radius: field(0.),
             slot_size: [field(28.), field(8.)],
             slot_depth: field(5.),
-            slot_direction: DimensionField::from_dimension(&model::angle(0.), "deg")
-                .expect("literal angle"),
+            slot_direction: angle_field(0.),
             holes: "100, 50".into(),
             saved_drill_rows: Vec::new(),
             initial_hole: true,
@@ -359,6 +367,22 @@ impl MachiningPanel {
                 form.center = [of(&center[0])?, of(&center[1])?];
                 form.size = [of(&size[0])?, of(&size[1])?];
                 form.depth = of(depth)?;
+            }
+            MachiningKind::PositionedPocket {
+                center,
+                size,
+                direction,
+                radius,
+                depth,
+            } => {
+                form.kind = Kind::Pocket;
+                form.center = [of(&center[0])?, of(&center[1])?];
+                form.size = [of(&size[0])?, of(&size[1])?];
+                form.depth = of(depth)?;
+                form.pocket_direction = DimensionField::from_dimension(direction, "deg")?;
+                if let Some(radius) = radius {
+                    form.pocket_radius = of(radius)?;
+                }
             }
             MachiningKind::Drill {
                 holes,
@@ -738,7 +762,7 @@ impl MachiningPanel {
         changed
     }
 
-    fn groove_face_size(
+    fn panel_face_size(
         &self,
         document: &Document,
         parameters: &EvaluatedParameters,
@@ -769,7 +793,7 @@ impl MachiningPanel {
                 let width_mm = width.value_in(Unit::Millimeter, Some(&parameters))?;
                 extent.points(
                     self.groove_placement.edge,
-                    self.groove_face_size(document, &parameters)?,
+                    self.panel_face_size(document, &parameters)?,
                     width_mm,
                 )
             }
@@ -820,7 +844,7 @@ impl MachiningPanel {
             GrooveLocation::Points(points) => {
                 let parameters = multicad_core::parameters::evaluate(document)
                     .map_err(|error| error.to_string())?;
-                let size = self.groove_face_size(document, &parameters)?;
+                let size = self.panel_face_size(document, &parameters)?;
                 self.groove_placement.points =
                     Some(points.map(|point| self.coordinate_entry.to_face(point, size)));
             }
@@ -906,6 +930,85 @@ impl MachiningPanel {
         self.show_coordinate_error(ui);
         changed
     }
+
+    fn pocket_kind(&self, document: &Document) -> Result<MachiningKind, String> {
+        if !self.coordinate_entry.text.trim().is_empty() {
+            return Err("Confirm the pocket coordinates with Set pocket".into());
+        }
+        let r = |field: &DimensionField| field.resolve(document);
+        let center = [r(&self.center[0])?, r(&self.center[1])?];
+        let size = [r(&self.size[0])?, r(&self.size[1])?];
+        let depth = r(&self.depth)?;
+        let direction = r(&self.pocket_direction)?;
+        let radius = r(&self.pocket_radius)?;
+        let zero = |dimension: &Dimension| matches!(dimension, Dimension::Literal { value, .. } if *value == 0.);
+        let radius = (!zero(&radius)).then_some(radius);
+        if zero(&direction) && radius.is_none() {
+            Ok(MachiningKind::Pocket {
+                center,
+                size,
+                depth,
+            })
+        } else {
+            Ok(MachiningKind::PositionedPocket {
+                center,
+                size,
+                direction,
+                radius,
+                depth,
+            })
+        }
+    }
+
+    fn confirm_pocket_coordinates(&mut self, document: &Document) -> Result<bool, String> {
+        if self.coordinate_entry.text.trim().is_empty() {
+            return Ok(false);
+        }
+        let input = PocketCoordinates::parse(&self.coordinate_entry.text)
+            .ok_or("Enter one to three X and Y pairs. A sets angle, Z sets depth, and R sets corner radius.")?;
+        let parameters =
+            multicad_core::parameters::evaluate(document).map_err(|error| error.to_string())?;
+        let face_size = self.panel_face_size(document, &parameters)?;
+        let placement = input
+            .placement(|point| self.coordinate_entry.to_face(point, face_size))
+            .ok_or("The pocket points must define a rectangle with positive length and width")?;
+        self.center = placement.center.map(field);
+        if let Some(size) = placement.size {
+            self.size = size.map(field);
+        }
+        if let Some(direction) = placement.angle_deg {
+            self.pocket_direction = angle_field(direction);
+        }
+        if let Some(depth) = input.depth_mm {
+            self.depth = field(depth);
+        }
+        if let Some(radius) = input.radius_mm {
+            self.pocket_radius = field(radius);
+        }
+        self.coordinate_entry.text.clear();
+        self.coordinate_entry.error = None;
+        Ok(true)
+    }
+
+    fn show_pocket_coordinates(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        ui.small(crate::localization::text("Enter a center, two opposite corners, or two corners along one side and a point on the opposite side."));
+        let (mut changed, confirm) = self.show_coordinate_entry(
+            ui,
+            egui::Id::new("wood-pocket-coordinate-entry"),
+            "Pocket coordinates",
+            "X;Y, X;Y;A30;Z5;R2",
+            "Set pocket",
+        );
+        if confirm {
+            match self.confirm_pocket_coordinates(document) {
+                Ok(added) => changed |= added,
+                Err(error) => self.coordinate_entry.error = Some(error),
+            }
+        }
+        self.show_coordinate_error(ui);
+        changed
+    }
+
     pub fn request(&self, document: &Document, enabled: bool) -> Result<MachiningCommand, String> {
         if !enabled {
             return Err("The native modeling preview provider is unavailable".into());
@@ -957,11 +1060,7 @@ impl MachiningPanel {
                 width: r(&self.width)?,
                 depth: r(&self.depth)?,
             },
-            Kind::Pocket => MachiningKind::Pocket {
-                center: [r(&self.center[0])?, r(&self.center[1])?],
-                size: [r(&self.size[0])?, r(&self.size[1])?],
-                depth: r(&self.depth)?,
-            },
+            Kind::Pocket => self.pocket_kind(document)?,
             Kind::Drill => self.drill_kind(document)?,
             Kind::ElongatedHole => MachiningKind::ElongatedHole {
                 center: [r(&self.center[0])?, r(&self.center[1])?],
@@ -1137,7 +1236,7 @@ impl MachiningPanel {
         if previous_side != self.side {
             self.groove_face = None;
             self.groove_end_pick = None;
-            if self.kind == Kind::Drill || self.kind == Kind::Groove {
+            if matches!(self.kind, Kind::Drill | Kind::Groove | Kind::Pocket) {
                 self.coordinate_face_locked = matches!(self.side, Side::Top | Side::Bottom);
                 self.groove_placement.first_point = None;
             }
@@ -1287,6 +1386,7 @@ impl MachiningPanel {
                 );
             }
             Kind::Pocket => {
+                changed |= self.show_pocket_coordinates(ui, document);
                 changed |= self.center[0].show(
                     ui,
                     crate::localization::text("Center u"),
@@ -1300,12 +1400,26 @@ impl MachiningPanel {
                 changed |= self.size[0].show(
                     ui,
                     crate::localization::text("Length"),
-                    crate::localization::text("Pocket size along u"),
+                    crate::localization::text("Pocket size along its length axis"),
                 );
                 changed |= self.size[1].show(
                     ui,
                     crate::localization::text("Width"),
-                    crate::localization::text("Pocket size along v"),
+                    crate::localization::text("Pocket size across its length axis"),
+                );
+                changed |= self.pocket_direction.show(
+                    ui,
+                    crate::localization::text("Pocket angle"),
+                    crate::localization::text(
+                        "A sets the angle from the face length axis in degrees",
+                    ),
+                );
+                changed |= self.pocket_radius.show(
+                    ui,
+                    crate::localization::text("Corner radius"),
+                    crate::localization::text(
+                        "R sets the corner radius. Use zero for sharp corners.",
+                    ),
                 );
                 changed |= self.depth.show(
                     ui,

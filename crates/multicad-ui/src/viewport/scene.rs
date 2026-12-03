@@ -1919,6 +1919,26 @@ impl Scene {
         self.pick_face_section(ray, None)
     }
     pub fn pick_face_section(&self, ray: Ray, section: Option<super::SectionPlane>) -> Option<Hit> {
+        self.pick_face_filtered(ray, section, None)
+    }
+
+    /// Hit one already chosen, visible receiver even when a separate snap
+    /// reference obscures it.
+    pub(crate) fn pick_face_on_instance(
+        &self,
+        ray: Ray,
+        section: Option<super::SectionPlane>,
+        instance: EntityId,
+    ) -> Option<Hit> {
+        self.pick_face_filtered(ray, section, Some(instance))
+    }
+
+    fn pick_face_filtered(
+        &self,
+        ray: Ray,
+        section: Option<super::SectionPlane>,
+        receiver: Option<EntityId>,
+    ) -> Option<Hit> {
         if self.scope == SceneScope::Presentation {
             return None;
         }
@@ -1928,7 +1948,11 @@ impl Scene {
         } else {
             (0., f64::INFINITY)
         };
-        for instance in self.instances.iter() {
+        for instance in self
+            .instances
+            .iter()
+            .filter(|instance| receiver.is_none_or(|id| id == instance.id))
+        {
             let geometry = &self.geometries[&instance.geometry];
             if let Some((distance, face)) =
                 geometry.hit(instance.transform.inverse_ray(ray), minimum, limit)

@@ -4764,3 +4764,15 @@ Screw axis details	Details zur Schraubenachse
 Receiving details	Details zum aufnehmenden Bauteil
 Receiving face selected	Aufnehmende Fläche gewählt
 Axis offsets and rotation	Achsversatz und Drehung
+Pocket coordinates	Taschenkoordinaten
+Set pocket	Tasche übernehmen
+Pocket angle	Taschenwinkel
+Corner radius	Eckenradius
+Confirm the pocket coordinates with Set pocket	Taschenkoordinaten mit „Tasche übernehmen“ bestätigen
+Enter one to three X and Y pairs. A sets angle, Z sets depth, and R sets corner radius.	Ein bis drei X/Y-Paare eingeben. A gibt den Winkel an, Z die Tiefe und R den Eckenradius.
+The pocket points must define a rectangle with positive length and width	Die Taschenpunkte müssen ein Rechteck mit positiver Länge und Breite ergeben
+Enter a center, two opposite corners, or two corners along one side and a point on the opposite side.	Einen Mittelpunkt, zwei gegenüberliegende Ecken oder zwei Ecken einer Seite und einen Punkt auf der Gegenseite eingeben.
+Pocket size along its length axis	Taschenmaß entlang der Längsachse
+Pocket size across its length axis	Taschenmaß quer zur Längsachse
+A sets the angle from the face length axis in degrees	A gibt den Winkel zur Längsachse der Fläche in Grad an
+R sets the corner radius. Use zero for sharp corners.	R gibt den Eckenradius an. Null ergibt scharfe Ecken.

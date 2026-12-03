@@ -78,6 +78,63 @@ struct Extrusion {
 }
 
 impl Solid {
+    /// A named polygon prism swept along the common axis.
+    fn polygon_extrusion(&self, chart: &Chart, policy: GeometryPolicy) -> Option<Extrusion> {
+        let body = self.polygon_prism()?;
+        if !body.pockets.is_empty()
+            || body.bore_treatments.is_some()
+            || !body.prism.circular_holes().is_empty()
+        {
+            return None;
+        }
+        let normal = body.frame.normal();
+        let alignment = dot(normal, chart.n);
+        if (alignment.abs() - 1.).abs() > 1e-12 {
+            return None;
+        }
+        let topology = self.rust_topology()?.ok()?;
+        let mut origins = body.edges.iter();
+        let mut rings = vec![];
+        let mut sides = vec![];
+        for ring in body.prism.rings() {
+            let points: Vec<_> = ring
+                .iter()
+                .map(|&point| {
+                    let [u, v, _] = chart.local(body.frame.point(point.map(Rational::as_f64)));
+                    [u, v]
+                })
+                .collect();
+            let mut shapes = vec![];
+            let mut names = vec![];
+            for (&a, &b) in points.iter().zip(points.iter().cycle().skip(1)) {
+                shapes.push(Shape::Line { a, b });
+                names.push(BTreeSet::from([origins.next()?.0.clone()]));
+            }
+            if alignment < 0. {
+                shapes.reverse();
+                names.reverse();
+                for shape in &mut shapes {
+                    *shape = reversed(*shape);
+                }
+            }
+            for (&shape, names) in shapes.iter().zip(&mut names) {
+                let (point, outward) = wall_plane(chart, shape);
+                names.extend(plane_origins(&topology, point, outward, policy));
+            }
+            rings.push(shapes);
+            sides.push(names);
+        }
+        let z0 = chart.local(body.frame.origin)[2];
+        let height = body.prism.height().as_f64();
+        let z1 = z0 + alignment * if body.reverse_sweep { -height } else { height };
+        Some(Extrusion {
+            rings,
+            sides,
+            span: [z0.min(z1), z0.max(z1)],
+            topology,
+        })
+    }
+
     /// A plain box as the extrusion of its cross-section along the axis
     /// parallel to `chart.n`.
     fn box_extrusion(&self, chart: &Chart, policy: GeometryPolicy) -> Option<Extrusion> {
@@ -250,6 +307,7 @@ impl Solid {
         self.sweep_extrusion(chart, policy)
             .or_else(|| self.cylinder_extrusion(chart, policy))
             .or_else(|| self.box_extrusion(chart, policy))
+            .or_else(|| self.polygon_extrusion(chart, policy))
     }
 
     /// Union, difference or common part of a box, normal sweep or circular

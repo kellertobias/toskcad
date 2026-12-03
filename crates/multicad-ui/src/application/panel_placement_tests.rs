@@ -1829,6 +1829,232 @@ fn wood_groove_points_use_tab_alt_tab_and_native_center_snap() {
     expected.check_applied_record(&h, part);
 }
 
+struct PocketExpectation {
+    center: [f64; 2],
+    size: [f64; 2],
+    angle: f64,
+    depth: f64,
+    radius: f64,
+}
+
+impl PocketExpectation {
+    fn point(&self, [u, v]: [f64; 2]) -> [f64; 2] {
+        let (sin, cos) = self.angle.to_radians().portable_sin_cos();
+        [
+            self.center[0] + u * cos - v * sin,
+            self.center[1] + u * sin + v * cos,
+        ]
+    }
+
+    fn check_scene(&self, scene: &crate::viewport::Scene, part: EntityId) {
+        use multicad_core::references::AnalyticGeometry;
+
+        let [u, v] = self.size.map(|size| size / 2.);
+        let top = 18.;
+        let floor = top - self.depth;
+        let check_height = |local: [f64; 2], expected: f64| {
+            let [x, y] = self.point(local);
+            let ray = crate::viewport::Ray::new([x, y, 50.], [0., 0., -1.]).unwrap();
+            let hit = scene
+                .pick_face(ray)
+                .expect("native panel face at the Pocket probe");
+            assert_eq!(hit.instance, part);
+            assert!(
+                (hit.point_mm[2] - expected).abs() < 1e-5,
+                "Pocket at [{x}, {y}] expected Z {expected}, hit {:?}",
+                hit.point_mm
+            );
+        };
+        check_height([0., 0.], floor);
+        for side in [-1., 1.] {
+            check_height([side * (u - 0.5), 0.], floor);
+            check_height([side * (u + 0.5), 0.], top);
+            check_height([0., side * (v - 0.5)], floor);
+            check_height([0., side * (v + 0.5)], top);
+        }
+        let topology = scene.topology_snapshot(part).unwrap();
+        let arcs = topology
+            .elements
+            .iter()
+            .filter_map(|element| match element.geometry {
+                Some(AnalyticGeometry::CircularArc {
+                    frame, radius_mm, ..
+                }) => Some((frame.origin_mm, radius_mm)),
+                _ => None,
+            });
+        if self.radius == 0. {
+            check_height([-u + 1., -v + 1.], floor);
+            assert_eq!(
+                arcs.count(),
+                0,
+                "Pocket without R must retain sharp corners"
+            );
+        } else {
+            check_height([-u + 1., -v + 1.], top);
+            check_height([-u + self.radius, -v + self.radius], floor);
+            let arcs = arcs.collect::<Vec<_>>();
+            for u_side in [-1., 1.] {
+                for v_side in [-1., 1.] {
+                    let [x, y] =
+                        self.point([u_side * (u - self.radius), v_side * (v - self.radius)]);
+                    assert!(
+                        arcs.iter().any(|([cx, cy, _], radius)| {
+                            (cx - x).portable_hypot(cy - y) < 1e-5
+                                && (radius - self.radius).abs() < 1e-5
+                        }),
+                        "Missing exact radius {} at [{x}, {y}] in {arcs:?}",
+                        self.radius
+                    );
+                }
+            }
+        }
+    }
+
+    fn check_applied_record(&self, h: &Harness, part: EntityId) {
+        let document = h.app.current().session.document();
+        let compiled = multicad_model::Compiler::default()
+            .compile(document, h.revision())
+            .unwrap();
+        let records = compiled.machining(document).unwrap();
+        let [record] = records.as_slice() else {
+            panic!("Expected one applied Pocket");
+        };
+        let [recess] = record.recesses.as_slice() else {
+            panic!("Expected one native Pocket recess");
+        };
+        assert_eq!(record.part, part);
+        assert_eq!(record.face, model::MachiningFace::Top);
+        assert!((recess.depth_mm - self.depth).abs() < 1e-6);
+        assert!(
+            recess
+                .size_mm
+                .into_iter()
+                .zip(self.size)
+                .all(|(actual, expected)| (actual - expected).abs() < 1e-6)
+        );
+        if self.radius > 0. || self.angle != 0. {
+            let profile = recess.positioned_pocket.as_ref().unwrap();
+            assert_eq!(profile.center, self.center);
+            assert!((profile.direction_deg - self.angle).abs() < 1e-6);
+            assert!((profile.radius_mm - self.radius).abs() < 1e-6);
+        }
+        let [length, width] = self.size;
+        let area = length * width - (4. - std::f64::consts::PI) * self.radius.powi(2);
+        assert!((record.removed_mm3 - area * self.depth).abs() < 1e-4);
+        if self.radius == 0. {
+            assert_eq!(recess.outline.len(), 4);
+            for u in [-length / 2., length / 2.] {
+                for v in [-width / 2., width / 2.] {
+                    let expected = self.point([u, v]);
+                    assert!(
+                        recess.outline.iter().any(|point| {
+                            (point[0] - expected[0]).portable_hypot(point[1] - expected[1]) < 1e-5
+                        }),
+                        "Missing exact Pocket corner {expected:?} in {:?}",
+                        recess.outline
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wood_pocket_coordinates_preview_and_apply_center_corners_angle_and_three_points() {
+    let (document, _, part) = panel_document();
+    let (sin, cos) = std::f64::consts::FRAC_PI_6.portable_sin_cos();
+    for (input, expected) in [
+        (
+            "200;150;Z4;R6",
+            PocketExpectation {
+                center: [200., 150.],
+                size: [40., 30.],
+                angle: 0.,
+                depth: 4.,
+                radius: 6.,
+            },
+        ),
+        (
+            "100;100, 170;150;Z6",
+            PocketExpectation {
+                center: [135., 125.],
+                size: [70., 50.],
+                angle: 0.,
+                depth: 6.,
+                radius: 0.,
+            },
+        ),
+        (
+            "100;100, 180;180;A30;Z5",
+            PocketExpectation {
+                center: [140., 140.],
+                size: [80. * (cos + sin), 80. * (cos - sin)],
+                angle: 30.,
+                depth: 5.,
+                radius: 0.,
+            },
+        ),
+        (
+            "100;100, 160;100, 160;150;Z7",
+            PocketExpectation {
+                center: [130., 125.],
+                size: [60., 50.],
+                angle: 0.,
+                depth: 7.,
+                radius: 0.,
+            },
+        ),
+    ] {
+        let mut h = open_wood_machining(document.clone(), "Pocket");
+        paste_machining_coordinates(&mut h, "Pocket coordinates", input);
+        h.click_label("Set pocket");
+        assert_eq!(h.app.current().session.document(), &document, "{input}");
+        expected.check_scene(&native_machining_preview(&mut h), part);
+        expected.check_scene(&apply_native_machining(&mut h), part);
+        expected.check_applied_record(&h, part);
+    }
+}
+
+#[test]
+fn wood_pocket_snaps_to_native_object_center_and_retains_its_set_shape() {
+    let (document, _, part) = panel_document();
+    let mut h = open_wood_machining(document.clone(), "Pocket");
+    paste_machining_coordinates(&mut h, "Pocket coordinates", "200;150;Z4;R6");
+    h.click_label("Set pocket");
+    let camera = crate::camera::Camera {
+        yaw: crate::camera::Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 0.7,
+        target: [300., 200., 9.],
+        ..Default::default()
+    };
+    h.app.current_mut().sketch.camera = camera;
+    h.frame(vec![]);
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let [x, y, _] = camera.project([307., 207., 18.], viewport);
+    let near_center = egui::pos2(x, y);
+    h.frame(vec![egui::Event::PointerMoved(near_center)]);
+    let labels = h.texts();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("(300.0, 200.0)") && label.contains("Object center")),
+        "Expected the native center snap hint among {labels:?}"
+    );
+    h.click_at(near_center);
+    assert_eq!(h.app.current().session.document(), &document);
+    let expected = PocketExpectation {
+        center: [300., 200.],
+        size: [40., 30.],
+        angle: 0.,
+        depth: 4.,
+        radius: 6.,
+    };
+    expected.check_scene(&native_machining_preview(&mut h), part);
+    expected.check_scene(&apply_native_machining(&mut h), part);
+    expected.check_applied_record(&h, part);
+}
+
 #[test]
 fn wood_face_tools_cut_the_picked_positions_in_the_native_preview_and_model() {
     for (tool, option, rotated) in [

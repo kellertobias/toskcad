@@ -522,6 +522,63 @@ fn mcp_cuts_a_positioned_groove_between_two_face_points() {
 }
 
 #[test]
+fn mcp_cuts_a_rounded_positioned_pocket_and_reports_the_exact_boundary() {
+    let host = Headless::with_geometry_backend(
+        Workspace::new(Document::new("Positioned pocket").unwrap()).unwrap(),
+        None,
+        false,
+        multicad_model::GeometryBackend::Rust,
+    );
+    let run = |name, arguments| dispatch(&host, &call(), name, arguments);
+    let stock = run(
+        "create_panel_stock",
+        json!({ "expected_revision": 0, "name": "Ply 18", "material_name": "Birch",
+                "thickness_mm": 18, "sheet_length_mm": 2500, "sheet_width_mm": 1250 }),
+    )
+    .unwrap()["stock"]
+        .clone();
+    let part = run(
+        "create_panel",
+        json!({ "expected_revision": 1, "name": "Panel", "stock": stock, "plane": "xy",
+                "origin_mm": [0, 0, 0], "length": mm(600.), "width": mm(400.) }),
+    )
+    .unwrap()["part"]
+        .clone();
+    let mut pocket = json!({
+        "expected_revision": 2, "name": "Rotated pocket", "kind": "positioned_pocket",
+        "face": "top", "targets": [part], "center_mm": [150, 120], "size_mm": [60, 30],
+        "direction": {"value": 30, "unit": "deg"}, "radius": mm(16.), "depth": mm(6.),
+    });
+    let before = host.document();
+    let error = run("set_machining", pocket.clone()).unwrap_err();
+    assert!(error.message.contains("shorter side"), "{error:?}");
+    assert_eq!(host.document(), before);
+    pocket["radius"] = mm(7.);
+    let applied = run("set_machining", pocket).unwrap();
+    assert_eq!(applied["revision"], 3);
+    assert_eq!(applied["cuts"].as_array().unwrap().len(), 1);
+
+    let list = run("cut_list", json!({})).unwrap();
+    let report = &list["machining"][0];
+    assert_eq!(report["operation"], applied["operation"]);
+    let recess = &report["recesses"][0];
+    assert_eq!(recess["kind"], "positioned pocket");
+    assert_eq!(recess["size_mm"], json!([60., 30.]));
+    assert_eq!(recess["center_mm"], json!([150., 120.]));
+    assert!((recess["direction_deg"].as_f64().unwrap() - 30.).abs() < 1e-9);
+    assert_eq!(recess["radius_mm"], 7.);
+    assert_eq!(recess["depth_mm"], 6.);
+    let boundary = recess["boundary"].as_array().unwrap();
+    assert_eq!(boundary.len(), 8);
+    assert_eq!(
+        boundary.iter().filter(|edge| edge["kind"] == "arc").count(),
+        4
+    );
+    let area = 60. * 30. - (4. - std::f64::consts::PI) * 49.;
+    assert!((report["removed_mm3"].as_f64().unwrap() - area * 6.).abs() < 1e-3);
+}
+
+#[test]
 fn mcp_machines_panels_with_grooves_holes_and_hardware() {
     let host = Headless::new(
         Workspace::new(Document::new("Machining").unwrap()).unwrap(),

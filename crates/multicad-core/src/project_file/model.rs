@@ -683,6 +683,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::DRILL_OVERRIDES_CAPABILITY.into(),
         crate::model::STOPPED_GROOVE_CAPABILITY.into(),
         crate::model::POSITIONED_GROOVE_CAPABILITY.into(),
+        crate::model::POSITIONED_POCKET_CAPABILITY.into(),
         crate::model::ELONGATED_HOLE_CAPABILITY.into(),
         crate::model::LOOSE_TENON_CAPABILITY.into(),
         crate::model::SHELF_PIN_CAPABILITY.into(),

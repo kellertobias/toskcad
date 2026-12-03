@@ -112,6 +112,21 @@ fn clear_of(rings: &[Vec<Shape>], lo: P2, hi: P2, margin: f64) -> bool {
 }
 
 impl Solid {
+    /// Cut an exact normal tool into a named retained boundary using only
+    /// the provider that certifies the tool's column through flat faces.
+    pub fn rust_cut_retained_face_tool(
+        &self,
+        tool: &Self,
+        policy: GeometryPolicy,
+    ) -> Option<Result<Option<Self>, GeometryError>> {
+        self.face_column_boolean(tool, BooleanOperation::Subtract, policy)
+            .map(|result| {
+                result?
+                    .map(|solid| solid.retain_authored_boolean_sources(&[self, tool]))
+                    .transpose()
+            })
+    }
+
     /// Join a profile extrusion onto, or cut it into, flat faces of a
     /// retained solid with authored face names.
     pub(in crate::geometry) fn face_column_boolean(

@@ -11,7 +11,7 @@ use crate::{
         panel_face::{self, FaceHit},
         placement::points::{self, SnapPoint},
     },
-    viewport::{PickFilter, PickOptions},
+    viewport::{Hit, PickFilter, PickOptions, Scene},
     wood_navigation::Preset,
 };
 use multicad_core::{
@@ -87,7 +87,7 @@ impl MachiningPanel {
     }
 
     pub(in crate::modeling) fn overlay_visible(&self) -> bool {
-        self.picking() || self.positioned_groove_mode().is_some()
+        self.picking() || self.positioned_groove_mode().is_some() || self.wood_pocket()
     }
 
     fn positioned_groove_mode(&self) -> Option<GrooveMode> {
@@ -101,6 +101,11 @@ impl MachiningPanel {
     pub(in crate::modeling) fn coordinate_tool_active(&self) -> bool {
         (self.kind == Kind::Drill && self.family == Some(Preset::Drill))
             || self.positioned_groove_mode().is_some()
+            || self.wood_pocket()
+    }
+
+    fn wood_pocket(&self) -> bool {
+        self.kind == Kind::Pocket && self.family == Some(Preset::Pocket)
     }
 
     pub(in crate::modeling) fn coordinate_key(&mut self, switch_face: bool) -> bool {
@@ -237,9 +242,13 @@ impl MachiningPanel {
             }
             return false;
         };
-        let snap = reference_hit
-            .map(|(_, point)| (point, hit.at))
-            .or_else(|| self.coordinate_snap(&view, &hit, sketch_snap));
+        let snap = reference_hit.map(|(_, point)| (point, hit.at)).or_else(|| {
+            if self.wood_pocket() && matches!(self.targets.as_slice(), [part] if *part != hit.part)
+            {
+                return None;
+            }
+            self.coordinate_snap(&view, &hit, sketch_snap)
+        });
         let at = snap.map_or_else(|| self.snapped(&hit), |(_, at)| at);
         let entry_frame = self.reference_frame(hit.frame);
         let (entry_at, _) = entry_frame.local(hit.frame.point(at));
@@ -275,25 +284,34 @@ impl MachiningPanel {
                 .line_segment([start, p], egui::Stroke::new(1.5, highlight));
         }
         // The feature the click would place, red where it would leave the face.
+        let pocket = self.hover_pocket(document, &parameters, &hit, at);
         let problem = if self.positioned_groove_mode() == Some(GrooveMode::Points)
             && self.groove_placement.first_point.is_some()
             && self.positioned_groove_face() != Some((hit.part, hit.face))
         {
             Some(crate::localization::text(GROOVE_SAME_FACE).into())
         } else {
-            self.hover_problem(document, &parameters, &hit, at)
+            match &pocket {
+                Some(Ok(_)) => None,
+                Some(Err(error)) => Some(crate::localization::feedback(error)),
+                None => self.hover_problem(document, &parameters, &hit, at),
+            }
         };
         let color = if problem.is_some() {
             panel_face::INVALID
         } else {
             highlight
         };
-        match self.hover_diameter(document, &parameters) {
-            Some(d) => panel_face::circle(&view, &hit.frame, at, d, color),
-            None => {
-                view.painter
-                    .circle_stroke(p, 4., egui::Stroke::new(2., color));
+        if let Some(Ok(pocket)) = pocket {
+            for recess in &pocket.recesses {
+                panel_face::polygon(&view, &pocket.frame, &recess.outline, color);
             }
+        }
+        if let Some(d) = self.hover_diameter(document, &parameters) {
+            panel_face::circle(&view, &hit.frame, at, d, color);
+        } else {
+            view.painter
+                .circle_stroke(p, 4., egui::Stroke::new(2., color));
         }
         let name = document.get(hit.part).map_or("", |e| e.name.as_str());
         panel_face::label(
@@ -336,8 +354,18 @@ impl MachiningPanel {
         view: &TerminationViewport<'_>,
     ) -> Option<FaceHit> {
         let hit = panel_face::current_surface_hit(document, revision, view)?;
+        self.native_face_from_hit(document, parameters, view.scene?, &hit)
+    }
+
+    fn native_face_from_hit(
+        &self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+        scene: &Scene,
+        hit: &Hit,
+    ) -> Option<FaceHit> {
         hit.intent.as_ref()?;
-        let AnalyticGeometry::Plane { frame: plane } = view.scene?.analytic_hit(&hit)? else {
+        let AnalyticGeometry::Plane { frame: plane } = scene.analytic_hit(hit)? else {
             return None;
         };
         let target = self.target_box(document, parameters, hit.instance)?;
@@ -400,7 +428,19 @@ impl MachiningPanel {
             return None;
         }
         let target = self.target_box(document, parameters, *part)?;
-        let face = self.coordinate_face();
+        let mut face = self.coordinate_face();
+        if self.wood_pocket()
+            && !self.coordinate_face_locked
+            && let Some(pointer) = view.pointer
+            && let Some(ray) = view.camera.ray(pointer, view.rect)
+            && let Some(actual) = scene.pick_face_on_instance(ray, view.section, *part)
+        {
+            let actual = self.native_face_from_hit(document, parameters, scene, &actual)?;
+            if !matches!(actual.face, MachiningFace::Top | MachiningFace::Bottom) {
+                return None;
+            }
+            face = actual.face;
+        }
         let frame = model::panel_face_frame(&target, face);
         let mut hit = FaceHit {
             part: *part,
@@ -629,6 +669,38 @@ impl MachiningPanel {
             .and_then(|i| self.drill_rows().ok()?.get(i)?.diameter)
             .or_else(|| Self::mm(&self.diameter, document, p))
     }
+
+    /// Resolve the same pocket as Apply, translated to the pointer's
+    /// candidate center on the exact receiving face.
+    fn hover_pocket(
+        &self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+        hit: &FaceHit,
+        at: [f64; 2],
+    ) -> Option<Result<model::ResolvedMachining, String>> {
+        if !self.wood_pocket()
+            || self.suppressed
+            || !matches!(hit.face, MachiningFace::Top | MachiningFace::Bottom)
+        {
+            return None;
+        }
+        let mut machining = self.request(document, true).ok()?.machining;
+        match &mut machining.kind {
+            model::MachiningKind::Pocket { center, .. }
+            | model::MachiningKind::PositionedPocket { center, .. } => {
+                *center = at.map(model::length);
+            }
+            _ => return None,
+        }
+        machining.face = hit.face;
+        machining.targets = vec![hit.part];
+        Some(
+            model::resolve_machining(document, parameters, &machining, hit.part)
+                .map_err(|error| error.to_string()),
+        )
+    }
+
     /// Why a click at `at` would place a hole or pocket off the face.
     pub(super) fn hover_problem(
         &self,
@@ -1201,11 +1273,12 @@ impl MachiningPanel {
 
 #[cfg(test)]
 mod snap_tests {
+    use super::super::angle_field;
     use super::*;
     use crate::{
         camera::Camera,
         modeling::{
-            native_fixture::NativeBackend,
+            native_fixture::{NativeBackend, scene},
             panel_fixture::{actor, click, flat_panel},
         },
         registry::Mode,
@@ -1213,28 +1286,34 @@ mod snap_tests {
         viewport::SceneFeed,
     };
     use multicad_core::{
-        commands::Channel,
+        commands::{Channel, Session},
         model::{PrimitiveFrame, PrimitiveParameters, PrimitiveRequest, length},
         sketch::Datum,
     };
+    use multicad_model::Compiler;
     use std::time::{Duration, Instant};
 
-    #[test]
-    fn wood_drill_snaps_to_native_object_center_over_the_selected_panel() {
-        let (mut session, receiver) = flat_panel();
+    fn add_reference_box(session: &mut Session, height: f64) -> EntityId {
         let reference = PrimitiveRequest::new(
             "Reference box",
             PrimitiveParameters::Box {
                 frame: PrimitiveFrame {
-                    origin: [220.25, 116.75, 48.].map(length),
+                    origin: [220.25, 116.75, height].map(length),
                     ..Default::default()
                 },
                 size: [40., 50., 12.].map(length),
             },
         );
         let prepared =
-            model::prepare_primitive(&session, session.revision(), actor(), &reference).unwrap();
+            model::prepare_primitive(session, session.revision(), actor(), &reference).unwrap();
         session.commit(prepared.prepared).unwrap();
+        reference.body
+    }
+
+    #[test]
+    fn wood_drill_snaps_to_native_object_center_over_the_selected_panel() {
+        let (mut session, receiver) = flat_panel();
+        let reference = add_reference_box(&mut session, 48.);
         let mut form =
             MachiningPanel::preset("Drill".into(), Preset::Drill).with_targets(vec![receiver]);
         let before = session.document().clone();
@@ -1243,7 +1322,7 @@ mod snap_tests {
             let front =
                 panel_face::current_surface_hit(session.document(), session.revision(), &view)
                     .expect("the reference box covers the panel at the pointer");
-            assert_eq!(front.instance, reference.body);
+            assert_eq!(front.instance, reference);
             form.viewport(session.document(), session.revision(), view)
         }));
 
@@ -1261,7 +1340,78 @@ mod snap_tests {
     }
 
     #[test]
-    fn wood_drill_snaps_to_a_visible_solved_sketch_reference() {
+    fn wood_pocket_snaps_to_an_occluding_native_center_without_changing_its_shape() {
+        let (mut session, receiver) = flat_panel();
+        let reference = add_reference_box(&mut session, -60.);
+        let native = Compiler::default()
+            .compile(session.document(), session.revision())
+            .unwrap();
+        let scene = scene(session.document(), native.snapshot(), 0).unwrap();
+        let camera = Camera {
+            yaw: Camera::PLAN_YAW,
+            pitch: -std::f32::consts::FRAC_PI_2,
+            scale: 0.8,
+            target: [300., 200., 9.],
+            perspective: false,
+            ..Default::default()
+        };
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600., 600.));
+        let [x, y, _] = camera.project([242.25, 144.75, -60.], rect);
+        let pointer = egui::pos2(x, y);
+        let ray = camera.ray(pointer, rect).unwrap();
+        assert!(ray.origin()[2] < -60.);
+        assert_eq!(ray.direction(), [0., 0., 1.]);
+        let rear_surface = scene.pick_face_on_instance(ray, None, receiver).unwrap();
+        assert!(rear_surface.point_mm[2].abs() < 1e-8);
+        let mut form =
+            MachiningPanel::preset("Pocket".into(), Preset::Pocket).with_targets(vec![receiver]);
+        form.size = [61.5, 31.25].map(field);
+        form.depth = field(6.5);
+        form.pocket_radius = field(4.25);
+        form.pocket_direction = angle_field(30.);
+        let before = session.document().clone();
+        let mut staged = false;
+        egui::Context::default()
+            .run_ui(egui::RawInput::default(), |ui| {
+                let view = TerminationViewport {
+                    scene: Some(&scene),
+                    report: None,
+                    camera,
+                    rect,
+                    pointer: Some(pointer),
+                    clicked: true,
+                    painter: ui.painter(),
+                    section: None,
+                };
+                let foreground =
+                    panel_face::current_surface_hit(session.document(), session.revision(), &view)
+                        .unwrap();
+                assert_eq!(foreground.instance, reference);
+                staged = form.viewport(session.document(), session.revision(), view);
+            })
+            .drop_without_applying_deltas();
+
+        assert!(staged);
+        assert_eq!(session.document(), &before);
+        let resolved = form.resolved(session.document(), session.parameters());
+        let [(target, Ok(cut))] = resolved.as_slice() else {
+            panic!("expected exactly one resolved pocket on the selected panel");
+        };
+        assert_eq!(*target, receiver);
+        assert_eq!(cut.face, MachiningFace::Bottom);
+        let [recess] = cut.recesses.as_slice() else {
+            panic!("expected one recess");
+        };
+        let profile = recess.positioned_pocket.as_ref().unwrap();
+        assert_eq!(profile.center, [240.25, 141.75]);
+        assert_eq!(cut.frame.point(profile.center), [240.25, 141.75, 0.]);
+        assert_eq!(recess.size_mm, [61.5, 31.25]);
+        assert_eq!(recess.depth_mm, 6.5);
+        assert_eq!(profile.radius_mm, 4.25);
+        assert!((profile.direction_deg - 30.).abs() < 1e-10);
+    }
+
+    fn apply_at_visible_sketch_reference(preset: Preset) -> (model::ResolvedMachining, [f64; 2]) {
         let (mut session, panel) = flat_panel();
         let mut editor = SketchEditor::default();
         let mut feed = SceneFeed::default();
@@ -1282,7 +1432,7 @@ mod snap_tests {
         editor.finish().unwrap();
         let resources = Default::default();
         editor
-            .begin_wood_preset(&session, &resources, Channel::Ui, Preset::Drill)
+            .begin_wood_preset(&session, &resources, Channel::Ui, preset)
             .unwrap();
         let camera = Camera {
             yaw: Camera::PLAN_YAW,
@@ -1293,24 +1443,22 @@ mod snap_tests {
             ..Default::default()
         };
         let ctx = egui::Context::default();
-        let frame = |editor: &mut SketchEditor,
-                     session: &mut multicad_core::commands::Session,
-                     feed: &mut SceneFeed,
-                     events| {
-            feed.tick(session.document(), session.revision());
-            editor.camera = camera;
-            ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(1360., 960.),
-                    )),
-                    events,
-                    ..Default::default()
-                },
-                |ui| editor.show_project(ui, session, false, feed, &resources),
-            )
-        };
+        let frame =
+            |editor: &mut SketchEditor, session: &mut Session, feed: &mut SceneFeed, events| {
+                feed.tick(session.document(), session.revision());
+                editor.camera = camera;
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1360., 960.),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| editor.show_project(ui, session, false, feed, &resources),
+                )
+            };
         frame(&mut editor, &mut session, &mut feed, vec![]).drop_without_applying_deltas();
         let rect = editor
             .viewport_rect
@@ -1367,7 +1515,7 @@ mod snap_tests {
             editor.poll_model(&session, &resources);
             assert!(
                 Instant::now() < deadline,
-                "native drill preview never became ready"
+                "native machining preview never became ready"
             );
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -1375,12 +1523,18 @@ mod snap_tests {
         assert_eq!(session.revision(), revision + 1);
         let features = model::machinings_of(session.document(), panel);
         let [operation] = features.as_slice() else {
-            panic!("expected one drill operation on the receiving panel");
+            panic!("expected one operation on the receiving panel");
         };
         let machining = model::read_machining(session.document(), *operation).unwrap();
         let cut =
             model::resolve_machining(session.document(), session.parameters(), &machining, panel)
                 .unwrap();
+        (cut, endpoint)
+    }
+
+    #[test]
+    fn wood_drill_snaps_to_a_visible_solved_sketch_reference() {
+        let (cut, endpoint) = apply_at_visible_sketch_reference(Preset::Drill);
         assert_eq!(cut.face, MachiningFace::Bottom);
         assert_eq!(cut.holes.len(), 1);
         assert_eq!(cut.holes[0].at, endpoint);
@@ -1388,5 +1542,22 @@ mod snap_tests {
             cut.frame.point(cut.holes[0].at),
             [endpoint[0], endpoint[1], 0.]
         );
+    }
+
+    #[test]
+    fn wood_pocket_snaps_to_a_visible_solved_sketch_reference() {
+        let (cut, endpoint) = apply_at_visible_sketch_reference(Preset::Pocket);
+        assert_eq!(cut.face, MachiningFace::Bottom);
+        let [recess] = cut.recesses.as_slice() else {
+            panic!("expected one recess");
+        };
+        assert_eq!(recess.size_mm, [40., 30.]);
+        assert_eq!(recess.depth_mm, 8.);
+        let [a, _, c, _] = recess.outline.as_slice() else {
+            panic!("expected a sharp rectangular pocket");
+        };
+        let center = std::array::from_fn(|i| (a[i] + c[i]) * 0.5);
+        assert_eq!(center, endpoint);
+        assert_eq!(cut.frame.point(center), [endpoint[0], endpoint[1], 0.]);
     }
 }

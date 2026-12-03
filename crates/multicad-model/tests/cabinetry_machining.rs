@@ -346,6 +346,325 @@ fn positioned_grooves_cut_the_exact_diagonal_footprint_and_open_at_a_valid_edge(
 }
 
 #[test]
+fn positioned_pockets_cut_rotated_sharp_and_analytic_rounded_floors_after_reopen() {
+    let mut f = fixture();
+    let design = |part, face, center: [f64; 2], size: [f64; 2], radius: Option<f64>, depth| {
+        MachiningDefinition {
+            generated_by: None,
+            kind: MachiningKind::PositionedPocket {
+                center: center.map(length),
+                size: size.map(length),
+                direction: angle(30.),
+                radius: radius.map(length),
+                depth: length(depth),
+            },
+            face,
+            targets: vec![part],
+            suppressed: false,
+        }
+    };
+    for (center, size, radius, depth, detail) in [
+        (
+            [100., 100.],
+            [60., 0.],
+            None,
+            6.,
+            "positive length and width",
+        ),
+        ([100., 100.], [60., 30.], Some(-1.), 6., "shorter side"),
+        ([100., 100.], [60., 30.], Some(16.), 6., "shorter side"),
+        (
+            [0., 100.],
+            [60., 30.],
+            Some(10.),
+            6.,
+            "inside the receiving face",
+        ),
+        ([100., 100.], [60., 30.], None, 18., "cut through"),
+    ] {
+        let definition = design(f.side.body, MachiningFace::Top, center, size, radius, depth);
+        let error = resolve_machining(f.s.document(), f.s.parameters(), &definition, f.side.body)
+            .unwrap_err();
+        assert!(error.to_string().contains(detail), "{error}");
+    }
+
+    let size = [60., 30.];
+    let cases = [
+        (&f.side, MachiningFace::Top, [150., 120.], None, 6., 12., 1.),
+        (
+            &f.side,
+            MachiningFace::Top,
+            [300., 200.],
+            Some(7.),
+            8.,
+            10.,
+            1.,
+        ),
+        (
+            &f.other,
+            MachiningFace::Bottom,
+            [150., 120.],
+            Some(7.),
+            8.,
+            108.,
+            -1.,
+        ),
+        (
+            &f.other,
+            MachiningFace::Bottom,
+            [300., 200.],
+            Some(0.),
+            6.,
+            106.,
+            -1.,
+        ),
+        (
+            &f.door,
+            MachiningFace::Top,
+            [150., 120.],
+            Some(15.),
+            4.,
+            214.,
+            1.,
+        ),
+    ];
+    let mut operations = vec![];
+    for (panel, face, center, radius, depth, _, _) in cases {
+        let part = panel.body;
+        let definition = design(part, face, center, size, radius, depth);
+        let preview =
+            resolve_machining(f.s.document(), f.s.parameters(), &definition, part).unwrap();
+        let recess = &preview.recesses[0];
+        let pocket = recess.positioned_pocket.as_ref().unwrap();
+        assert_eq!(pocket.center, center);
+        near(pocket.direction_deg, 30.);
+        assert_eq!(pocket.radius_mm, radius.unwrap_or(0.));
+        assert_eq!(recess.size_mm, size);
+        let [a, b] = match pocket.boundary[0] {
+            CutProfileEdge::Line { a, b } => [a, b],
+            _ => panic!("a pocket with one longer side starts with a straight segment"),
+        };
+        let run = size[0] - 2. * radius.unwrap_or(0.);
+        near(b[0] - a[0], run * 3_f64.sqrt() / 2.);
+        near(b[1] - a[1], run / 2.);
+        let operation = machine(&mut f.s, "Positioned pocket", definition.clone()).operation;
+        operations.push((operation, definition, recess.clone()));
+    }
+    // The existing general round Boolean can still use the same Part's
+    // undisturbed flat face after adding a sharp and a rounded pocket.
+    let panel = f.side.body;
+    let previous = compile(&f.s).snapshot().bodies[&panel];
+    let cutter = PrimitiveRequest::new(
+        "Round cutter",
+        PrimitiveParameters::Cylinder {
+            radius: length(5.),
+            height: length(11.),
+            frame: PrimitiveFrame {
+                origin: [450., 280., 8.].map(length),
+                ..PrimitiveFrame::default()
+            },
+        },
+    );
+    let tool = prepare_primitive(&f.s, f.s.revision(), actor(), &cutter).unwrap();
+    checked(&mut f.s, tool.prepared);
+    let round_cut = BooleanRequest::new(
+        Operation::Cut,
+        BodyInput {
+            body: panel,
+            producer: previous,
+        },
+        vec![BodyInput {
+            body: cutter.body,
+            producer: cutter.feature,
+        }],
+    );
+    let prepared = prepare_boolean(&f.s, f.s.revision(), actor(), &round_cut).unwrap();
+    checked(&mut f.s, prepared.prepared);
+
+    let drill = |kind| MachiningDefinition {
+        generated_by: None,
+        kind,
+        face: MachiningFace::Top,
+        targets: vec![panel],
+        suppressed: false,
+    };
+    let standard = machine(
+        &mut f.s,
+        "Standard blind drill",
+        drill(MachiningKind::Drill {
+            holes: vec![[470., 130.].map(length)],
+            diameter: length(10.),
+            depth: Some(length(5.)),
+        }),
+    )
+    .operation;
+    let batch = machine(
+        &mut f.s,
+        "Mixed blind and through drill",
+        drill(MachiningKind::DrillWithOverrides {
+            holes: vec![
+                DrillHole {
+                    at: [100., 320.].map(length),
+                    diameter: None,
+                    depth: None,
+                },
+                DrillHole {
+                    at: [260., 310.].map(length),
+                    diameter: Some(length(12.)),
+                    depth: Some(length(7.)),
+                },
+            ],
+            diameter: length(8.),
+            depth: None,
+        }),
+    )
+    .operation;
+    let before = f.s.document().clone();
+    let revision = f.s.revision();
+    let rejected = prepare_machining(
+        &f.s,
+        revision,
+        actor(),
+        "Hole starting in an existing recess",
+        &drill(MachiningKind::Drill {
+            holes: vec![[350., 320.].map(length), [300., 200.].map(length)],
+            diameter: length(2.),
+            depth: Some(length(12.)),
+        }),
+    )
+    .unwrap();
+    let failed = Compiler::default().compile_with_backend(
+        rejected.model.prepared.document(),
+        revision + 1,
+        GeometryBackend::Rust,
+        None,
+    );
+    let error = failed
+        .err()
+        .expect("drilling from a recessed floor must fail");
+    assert!(
+        error.to_string().contains("overlaps an existing cut"),
+        "{error}"
+    );
+    assert_eq!(f.s.document(), &before);
+    assert_eq!(f.s.revision(), revision);
+
+    let inspect = |document: &Document| {
+        let model = Compiler::default()
+            .compile_with_backend(document, 0, GeometryBackend::Rust, None)
+            .unwrap();
+        let report = model.machining(document).unwrap();
+        let snapshot = model.snapshot();
+        for ((operation, definition, recess), (panel, _, _, radius, depth, floor_z, normal_z)) in
+            operations.iter().zip(cases)
+        {
+            assert_eq!(read_machining(document, *operation).unwrap(), *definition);
+            let radius = radius.unwrap_or(0.);
+            let area = size[0] * size[1] - (4. - PI) * radius.powi(2);
+            let row = report
+                .iter()
+                .find(|row| row.operation == *operation)
+                .unwrap();
+            let feature = row.feature;
+            let before = read_machining_cut(document, feature)
+                .unwrap()
+                .input
+                .producer;
+            let previous_volume = model.solid(before).unwrap().volume_mm3().unwrap();
+            let solid = model.solid(feature).unwrap();
+            assert!(solid.uses_rust_geometry());
+            assert_eq!(solid.solid_count().unwrap(), 1);
+            near(solid.volume_mm3().unwrap(), previous_volume - area * depth);
+            assert!(solid.faces().unwrap().iter().any(|face| {
+                face.plane.is_some_and(|(point, normal)| {
+                    (point[2] - floor_z).abs() < 1e-6 && normal[2] * normal_z > 0.99
+                }) && (face.area_mm2 - area).abs() < 1e-3
+            }));
+            let result_topology = &snapshot.shapes[&feature].topology;
+            let source_topology = &snapshot.shapes[&panel.feature].topology;
+            for original in source_topology
+                .elements
+                .iter()
+                .filter(|element| element.key.kind == references::TopologyKind::Face)
+            {
+                assert!(
+                    result_topology.elements.iter().any(|retained| {
+                        retained.key.kind == references::TopologyKind::Face
+                            && original.origins.is_subset(&retained.origins)
+                    }),
+                    "missing stock face origins {:?}",
+                    original.origins
+                );
+            }
+            let floor_arcs: Vec<_> = result_topology
+                .elements
+                .iter()
+                .filter_map(|element| match element.geometry.as_ref() {
+                    Some(AnalyticGeometry::CircularArc {
+                        frame, radius_mm, ..
+                    }) if (frame.origin_mm[2] - floor_z).abs() < 1e-6 => Some(*radius_mm),
+                    _ => None,
+                })
+                .collect();
+            if radius == 0. {
+                assert!(floor_arcs.is_empty());
+            } else {
+                assert!(floor_arcs.len() >= 2, "{floor_arcs:?}");
+                for actual in floor_arcs {
+                    near(actual, radius);
+                }
+            }
+            assert_eq!(row.recesses.as_slice(), std::slice::from_ref(recess));
+            near(row.removed_mm3, area * depth);
+        }
+        let before = model.solid(previous).unwrap().volume_mm3().unwrap();
+        let after = model
+            .solid(round_cut.feature)
+            .unwrap()
+            .volume_mm3()
+            .unwrap();
+        near(after, before - PI * 5_f64.powi(2) * 10.);
+        let standard = report.iter().find(|row| row.operation == standard).unwrap();
+        near(standard.removed_mm3, PI * 5_f64.powi(2) * 5.);
+        let batch = report.iter().find(|row| row.operation == batch).unwrap();
+        near(
+            batch.removed_mm3,
+            PI * (4_f64.powi(2) * 18. + 6_f64.powi(2) * 7.),
+        );
+        assert_eq!(snapshot.bodies[&panel], batch.feature);
+        let topology = &snapshot.shapes[&batch.feature].topology;
+        for ([x, y, z], radius) in [
+            ([470., 130., 13.], 5.),
+            ([100., 320., 0.], 4.),
+            ([100., 320., 18.], 4.),
+            ([260., 310., 11.], 6.),
+        ] {
+            assert!(topology.elements.iter().any(|element| {
+                matches!(element.geometry, Some(AnalyticGeometry::CircularArc { frame, radius_mm, .. })
+                    if (frame.origin_mm[0] - x).abs() < 1e-6
+                        && (frame.origin_mm[1] - y).abs() < 1e-6
+                        && (frame.origin_mm[2] - z).abs() < 1e-6
+                        && (radius_mm - radius).abs() < 1e-6
+                )
+            }), "missing drilled rim at ({x}, {y}, {z}) with radius {radius}");
+        }
+    };
+    inspect(f.s.document());
+    let file = ProjectFile::new(f.s.document().clone()).unwrap();
+    assert!(file.capabilities().contains(POSITIONED_POCKET_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    inspect(&reopened.document);
+}
+
+#[test]
 fn stopped_groove_and_angled_elongated_hole_keep_their_native_floors_and_save() {
     let mut f = fixture();
     let groove = |end_inset, part| MachiningDefinition {

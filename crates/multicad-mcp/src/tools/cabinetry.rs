@@ -754,6 +754,7 @@ pub enum MachiningKindArg {
     PositionedGroove,
     Rabbet,
     Pocket,
+    PositionedPocket,
     Drill,
     ElongatedHole,
     ShelfPins,
@@ -816,7 +817,7 @@ pub struct MachiningArgs {
     /// Elongated hole: overall length including the rounded ends.
     #[serde(default)]
     pub length: Option<Quantity>,
-    /// Elongated hole: angle from +u toward +v, with an explicit angle unit.
+    /// Positioned pocket or elongated hole: angle from +u toward +v, with an explicit angle unit.
     #[serde(default)]
     pub direction: Option<Quantity>,
     /// Blind depth. In round drilling, omit it for through holes.
@@ -825,9 +826,12 @@ pub struct MachiningArgs {
     /// Pockets and elongated holes: center in face coordinates (mm).
     #[serde(default)]
     pub center_mm: Option<[f64; 2]>,
-    /// Pocket size along u and v (mm).
+    /// Pocket size in mm. For positioned pockets the first side follows direction.
     #[serde(default)]
     pub size_mm: Option<[f64; 2]>,
+    /// Positioned pocket corner radius. Omit or give zero for sharp corners.
+    #[serde(default)]
+    pub radius: Option<Quantity>,
     /// Drilling: hole centers in face coordinates (mm).
     #[serde(default)]
     pub holes_mm: Vec<[f64; 2]>,
@@ -967,6 +971,11 @@ pub(super) fn set_hardware_pattern(
 pub(super) fn set_machining(host: &dyn Host, call: &Request, args: MachiningArgs) -> ToolResult {
     let (document, revision, evaluated) = snapshot(host)?;
     stale(revision, args.expected_revision)?;
+    if args.radius.is_some() && !matches!(args.kind, MachiningKindArg::PositionedPocket) {
+        return Err(ToolError::invalid(
+            "radius requires the positioned_pocket kind",
+        ));
+    }
     if !args.drill_holes.is_empty() {
         if !matches!(args.kind, MachiningKindArg::Drill) {
             return Err(ToolError::invalid("drill_holes requires the drill kind"));
@@ -1033,6 +1042,23 @@ pub(super) fn set_machining(host: &dyn Host, call: &Request, args: MachiningArgs
                 .size_mm
                 .ok_or_else(|| ToolError::invalid("A pocket needs size_mm"))?
                 .map(length),
+            depth: need(&args.depth, "a depth")?,
+        },
+        MachiningKindArg::PositionedPocket => MachiningKind::PositionedPocket {
+            center: args
+                .center_mm
+                .ok_or_else(|| ToolError::invalid("A positioned pocket needs center_mm"))?
+                .map(length),
+            size: args
+                .size_mm
+                .ok_or_else(|| ToolError::invalid("A positioned pocket needs size_mm"))?
+                .map(length),
+            direction: args
+                .direction
+                .as_ref()
+                .ok_or_else(|| ToolError::invalid("A positioned pocket needs a direction"))?
+                .angle_dimension(d, "Positioned pocket direction")?,
+            radius: opt(&args.radius, d, e)?,
             depth: need(&args.depth, "a depth")?,
         },
         MachiningKindArg::Drill if !args.drill_holes.is_empty() => {
@@ -1252,9 +1278,18 @@ pub(super) fn cut_list(host: &dyn Host, call: &Request, _: super::NoArgs) -> Too
                 "center_mm": h.center, "axis": h.axis, "diameter_mm": h.diameter_mm,
                 "depth_mm": h.depth_mm, "through": h.through,
             })).collect::<Vec<_>>(),
-            "recesses": m.recesses.iter().map(|r| json!({
-                "kind": r.kind, "size_mm": r.size_mm, "depth_mm": r.depth_mm,
-            })).collect::<Vec<_>>(),
+            "recesses": m.recesses.iter().map(|r| {
+                let mut recess = json!({
+                    "kind": r.kind, "size_mm": r.size_mm, "depth_mm": r.depth_mm,
+                });
+                if let Some(pocket) = &r.positioned_pocket {
+                    recess["center_mm"] = json!(pocket.center);
+                    recess["direction_deg"] = json!(pocket.direction_deg);
+                    recess["radius_mm"] = json!(pocket.radius_mm);
+                    recess["boundary"] = json!(pocket.boundary);
+                }
+                recess
+            }).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "stacks": stacks.iter().map(|s| json!({
             "stack": s.stack, "name": s.name, "adhesive": s.adhesive,

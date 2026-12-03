@@ -34,6 +34,7 @@ pub const BATTEN_DRILL_CAPABILITY: &str = "cabinetry.batten_drill.1";
 pub const DRILL_OVERRIDES_CAPABILITY: &str = "cabinetry.drill_overrides.1";
 pub const STOPPED_GROOVE_CAPABILITY: &str = "cabinetry.stopped_groove.1";
 pub const POSITIONED_GROOVE_CAPABILITY: &str = "cabinetry.positioned_groove.1";
+pub const POSITIONED_POCKET_CAPABILITY: &str = "cabinetry.positioned_pocket.1";
 pub const ELONGATED_HOLE_CAPABILITY: &str = "cabinetry.elongated_hole.1";
 pub const MAX_TARGETS: usize = 64;
 pub const MAX_HOLES: usize = 256;
@@ -143,6 +144,17 @@ pub enum MachiningKind {
     Pocket {
         center: [Dimension; 2],
         size: [Dimension; 2],
+        depth: Dimension,
+    },
+    /// A blind rectangular pocket in the receiving face. Size is length
+    /// along the direction followed by width across it; direction is
+    /// measured from +u toward +v.
+    PositionedPocket {
+        center: [Dimension; 2],
+        size: [Dimension; 2],
+        direction: Dimension,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius: Option<Dimension>,
         depth: Dimension,
     },
     /// Holes of one diameter; no depth drills through.
@@ -315,6 +327,7 @@ impl MachiningDefinition {
             | MachiningKind::PositionedGroove { .. }
             | MachiningKind::Rabbet { .. }
             | MachiningKind::Pocket { .. }
+            | MachiningKind::PositionedPocket { .. }
             | MachiningKind::ElongatedHole { .. }
                 if edge =>
             {
@@ -332,7 +345,8 @@ impl MachiningDefinition {
                 end_inset: None,
                 ..
             } => return Err(invalid("Stop at least one end of the groove")),
-            MachiningKind::ElongatedHole { direction, .. } => {
+            MachiningKind::PositionedPocket { direction, .. }
+            | MachiningKind::ElongatedHole { direction, .. } => {
                 check_dimension(direction, Unit::Degree)?;
             }
             MachiningKind::ShelfPins { rows, count, .. }
@@ -401,6 +415,18 @@ impl MachiningDefinition {
                 size,
                 depth,
             } => center.iter().chain(size).chain([depth]).collect(),
+            MachiningKind::PositionedPocket {
+                center,
+                size,
+                radius,
+                depth,
+                ..
+            } => center
+                .iter()
+                .chain(size)
+                .chain(radius)
+                .chain([depth])
+                .collect(),
             MachiningKind::Drill {
                 holes,
                 diameter,
@@ -446,7 +472,9 @@ impl MachiningDefinition {
     }
     fn inputs(&self, document: &Document) -> Result<Vec<Link>, DocumentError> {
         let mut dimensions = self.length_dimensions();
-        if let MachiningKind::ElongatedHole { direction, .. } = &self.kind {
+        if let MachiningKind::PositionedPocket { direction, .. }
+        | MachiningKind::ElongatedHole { direction, .. } = &self.kind
+        {
             dimensions.push(direction);
         }
         let mut links = parameter_links(dimensions);
@@ -486,7 +514,7 @@ impl MachiningDefinition {
             MachiningKind::StoppedGroove { .. } => "stopped groove",
             MachiningKind::PositionedGroove { .. } => "positioned groove",
             MachiningKind::Rabbet { .. } => "rabbet",
-            MachiningKind::Pocket { .. } => "pocket",
+            MachiningKind::Pocket { .. } | MachiningKind::PositionedPocket { .. } => "pocket",
             MachiningKind::Drill { .. } | MachiningKind::DrillWithOverrides { .. } => "drilling",
             MachiningKind::ElongatedHole { .. } => "elongated hole",
             MachiningKind::ShelfPins { .. } => "shelf pins",
@@ -530,6 +558,7 @@ pub fn machining_capabilities(document: &Document) -> BTreeSet<String> {
             Some("shelf_pins" | "cabinet_shelf_pins") => Some(SHELF_PIN_CAPABILITY),
             Some("stopped_groove") => Some(STOPPED_GROOVE_CAPABILITY),
             Some("positioned_groove") => Some(POSITIONED_GROOVE_CAPABILITY),
+            Some("positioned_pocket") => Some(POSITIONED_POCKET_CAPABILITY),
             Some("elongated_hole") => Some(ELONGATED_HOLE_CAPABILITY),
             Some("drill_with_overrides") => Some(DRILL_OVERRIDES_CAPABILITY),
             _ => None,
@@ -642,6 +671,17 @@ pub struct ResolvedRecess {
     pub depth_mm: f64,
     /// The recess outline on the face, in face coordinates.
     pub outline: Vec<[f64; 2]>,
+    /// Exact profile and placement of a positioned rectangular pocket.
+    pub positioned_pocket: Option<ResolvedPocketProfile>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedPocketProfile {
+    pub center: [f64; 2],
+    pub direction_deg: f64,
+    /// Zero for a sharp corner.
+    pub radius_mm: f64,
+    pub boundary: Vec<CutProfileEdge>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedMachining {
@@ -917,6 +957,7 @@ impl Face {
             polygon,
             circle: circle.map(|(c, r)| (swap(c), r)),
             slot: None,
+            profile: vec![],
             sweep: self.inward.map(|c| c * (depth + MARGIN_MM)),
         }
     }
@@ -975,6 +1016,7 @@ impl Face {
                 size_mm: [end - start, width],
                 depth_mm: depth,
                 outline,
+                positioned_pocket: None,
             },
         ))
     }
@@ -1035,6 +1077,94 @@ impl Face {
                 size_mm: [length, width],
                 depth_mm: depth,
                 outline: clamp_outline(&outline, self.size),
+                positioned_pocket: None,
+            },
+        ))
+    }
+    fn positioned_pocket_cut(
+        &self,
+        center: [f64; 2],
+        size: [f64; 2],
+        direction_deg: f64,
+        radius: f64,
+        depth: f64,
+    ) -> Result<(CutPrism, ResolvedRecess), DocumentError> {
+        let half = size.map(|length| length / 2.);
+        if size.into_iter().any(|length| length <= TOL) {
+            return Err(invalid("A pocket needs positive length and width"));
+        }
+        if radius < 0. || radius > half[0].min(half[1]) {
+            return Err(invalid(
+                "The pocket radius must be between zero and half its shorter side",
+            ));
+        }
+        let direction_deg = direction_deg.rem_euclid(360.);
+        let (sin, cos) = direction_deg.to_radians().portable_sin_cos();
+        let inner = half.map(|extent| extent - radius);
+        // A rounded rectangle is the inner rectangle offset by a circle.
+        // Its true extents are tighter than the rotated sharp corners.
+        let extent = [
+            inner[0] * cos.abs() + inner[1] * sin.abs() + radius,
+            inner[0] * sin.abs() + inner[1] * cos.abs() + radius,
+        ];
+        if (0..2).any(|axis| {
+            center[axis] - extent[axis] <= TOL
+                || center[axis] + extent[axis] >= self.size[axis] - TOL
+        }) {
+            return Err(invalid(
+                "The pocket must fit entirely inside the receiving face",
+            ));
+        }
+        let project =
+            |[u, v]: [f64; 2]| [center[0] + u * cos - v * sin, center[1] + u * sin + v * cos];
+        let [x, y] = half;
+        let [i, j] = inner;
+        let starts = [[-i, -y], [x, -j], [i, y], [-x, j]].map(project);
+        let ends = [[i, -y], [x, j], [-i, y], [-x, -j]].map(project);
+        let centers = [[i, -j], [i, j], [-i, j], [-i, -j]].map(project);
+        let mut boundary = Vec::with_capacity(if radius == 0. { 4 } else { 8 });
+        let mut outline = Vec::new();
+        for side in 0..4 {
+            let a = starts[side];
+            let b = ends[side];
+            if a != b {
+                boundary.push(CutProfileEdge::Line { a, b });
+                outline.push(a);
+            }
+            if radius > 0. {
+                let center = centers[side];
+                boundary.push(CutProfileEdge::Arc {
+                    center,
+                    a: b,
+                    b: starts[(side + 1) % 4],
+                });
+                let [u, v] = [b[0] - center[0], b[1] - center[1]];
+                for step in 0..8 {
+                    let (sin, cos) =
+                        (f64::from(step) * std::f64::consts::FRAC_PI_2 / 8.).portable_sin_cos();
+                    outline.push([center[0] + u * cos - v * sin, center[1] + u * sin + v * cos]);
+                }
+            }
+        }
+        let mut prism = self.prism(vec![], None, depth);
+        prism.profile = if dot3(cross(self.a, self.b), self.inward) < 0. {
+            boundary.iter().rev().map(|edge| edge.flip()).collect()
+        } else {
+            boundary.clone()
+        };
+        Ok((
+            prism,
+            ResolvedRecess {
+                kind: "positioned pocket",
+                size_mm: size,
+                depth_mm: depth,
+                outline,
+                positioned_pocket: Some(ResolvedPocketProfile {
+                    center,
+                    direction_deg,
+                    radius_mm: radius,
+                    boundary,
+                }),
             },
         ))
     }
@@ -1088,6 +1218,7 @@ pub(super) fn rounded_recess(
         size_mm: [d + 2. * r, 2. * r],
         depth_mm: depth,
         outline,
+        positioned_pocket: None,
     }
 }
 
@@ -1364,6 +1495,7 @@ pub fn resolve_machining_before(
                 size_mm: [length, w],
                 depth_mm: d,
                 outline,
+                positioned_pocket: None,
             });
         }
         MachiningKind::Pocket {
@@ -1397,7 +1529,25 @@ pub fn resolve_machining_before(
                 size_mm: s,
                 depth_mm: d,
                 outline,
+                positioned_pocket: None,
             });
+        }
+        MachiningKind::PositionedPocket {
+            center,
+            size,
+            direction,
+            radius,
+            depth,
+        } => {
+            let (prism, recess) = f.positioned_pocket_cut(
+                [mm(&center[0])?, mm(&center[1])?],
+                [mm(&size[0])?, mm(&size[1])?],
+                number(direction, Unit::Degree, parameters)?,
+                radius.as_ref().map(mm).transpose()?.unwrap_or(0.),
+                blind(mm(depth)?, "pocket")?,
+            )?;
+            out.prisms.push(prism);
+            out.recesses.push(recess);
         }
         MachiningKind::Drill {
             holes,

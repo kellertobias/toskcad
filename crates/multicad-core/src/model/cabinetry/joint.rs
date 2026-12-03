@@ -274,7 +274,7 @@ pub(super) fn validate_panel_joints(document: &Document) -> Result<(), DocumentE
     super::tenon::validate_loose_tenons(document)
 }
 
-/// A prism removed from one panel: a planar polygon swept along `sweep`.
+/// A planar cutter profile swept along `sweep` and removed from a panel.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CutPrism {
     pub origin: [f64; 3],
@@ -286,7 +286,42 @@ pub struct CutPrism {
     /// A slot instead of the polygon: the two end-circle centers and their
     /// radius, for rounded mortises.
     pub slot: Option<([f64; 2], [f64; 2], f64)>,
+    /// An exact line-and-arc profile instead of the polygon.
+    pub profile: Vec<CutProfileEdge>,
     pub sweep: [f64; 3],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CutProfileEdge {
+    Line {
+        a: [f64; 2],
+        b: [f64; 2],
+    },
+    /// Circular arc running counterclockwise from `a` to `b`.
+    Arc {
+        center: [f64; 2],
+        a: [f64; 2],
+        b: [f64; 2],
+    },
+}
+
+impl CutProfileEdge {
+    /// Swap the axes and reverse the traversal to preserve the winding.
+    pub(super) fn flip(self) -> Self {
+        let swap = |[u, v]: [f64; 2]| [v, u];
+        match self {
+            Self::Line { a, b } => Self::Line {
+                a: swap(b),
+                b: swap(a),
+            },
+            Self::Arc { center, a, b } => Self::Arc {
+                center: swap(center),
+                a: swap(b),
+                b: swap(a),
+            },
+        }
+    }
 }
 /// The resolved corner of one joint pair.
 #[derive(Clone, Debug, PartialEq)]
@@ -612,6 +647,7 @@ pub fn resolve_panel_joint_pair(
             },
             circle: None,
             slot: None,
+            profile: vec![],
             sweep: dir(ee.map(|c| c * (to - from))),
         }
     };

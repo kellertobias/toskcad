@@ -122,6 +122,7 @@ pub(super) fn resolve(
             },
             circle: None,
             slot: None,
+            profile: vec![],
             sweep: e.map(|value| value * (end - start)),
         }
     };

@@ -8,7 +8,7 @@ use multicad_core::{
     materials,
     model::{self, CutDimensions, GrainAxis, PanelRole, PanelShape, PanelSource, ResolvedBand},
     parameters::EvaluatedParameters,
-    references::Origin,
+    references::{Origin, TopologyKind},
     sketch_regions::RegionIntent,
 };
 use multicad_kernel::{
@@ -129,15 +129,29 @@ fn subtract(
             .iter()
             .any(|p| p.circle.is_some() || p.slot.is_some())
     {
-        return subtract_analytic(base, prisms, id, role, None, policy);
+        return subtract_analytic(base, prisms, id, role, None, None, policy);
     }
     let batch_circles = prisms.len() > 1 && prisms.iter().all(|p| p.circle.is_some());
+    let has_profile = prisms.iter().any(|prism| !prism.profile.is_empty());
     let mut tools = Vec::with_capacity(prisms.len());
     let mut current: Option<Solid> = None;
     for (k, prism) in prisms.iter().enumerate() {
         let outer: Vec<_> = match (prism.circle, prism.slot) {
             (Some((center, radius_mm)), _) => vec![CurvedEdge2d::Circle { center, radius_mm }],
             (None, Some((a, b, r))) => slot_edges(a, b, r),
+            (None, None) if !prism.profile.is_empty() => prism
+                .profile
+                .iter()
+                .map(|&edge| match edge {
+                    model::CutProfileEdge::Line { a, b } => CurvedEdge2d::Line { a, b },
+                    model::CutProfileEdge::Arc { center, a, b } => CurvedEdge2d::Arc {
+                        center,
+                        a,
+                        b,
+                        clockwise: false,
+                    },
+                })
+                .collect(),
             (None, None) => {
                 let n = prism.polygon.len();
                 (0..n)
@@ -164,6 +178,11 @@ fn subtract(
             holes: vec![],
         };
         let tool = match backend {
+            GeometryBackend::Rust if !prism.profile.is_empty() => {
+                let height = dot(prism.sweep, profile.frame.normal());
+                Solid::rust_extrude_normal_profile_named(&profile, height, id, &origins, policy)
+                    .map_err(|e| error(Some(id), e))?
+            }
             GeometryBackend::Rust => {
                 Solid::rust_extrude_linear_named(&profile, prism.sweep, 0., id, &origins, policy)
                     .map_err(|e| error(Some(id), e))?
@@ -183,7 +202,7 @@ fn subtract(
     // most 128 exact tool solids per native Boolean, preserving each tool's
     // named faces. The profile and removed-volume contracts are unchanged.
     let removed = || error(Some(id), format!("The {what} removed the whole panel"));
-    if backend == GeometryBackend::Rust && !tools.is_empty() {
+    if backend == GeometryBackend::Rust && !has_profile && !tools.is_empty() {
         let cut = match base.rust_subtract_orthogonal_tools(&tools, policy) {
             Err(cause) if cause.kind == multicad_kernel::GeometryErrorKind::Unsupported => {
                 base.rust_subtract_planar_tools(&tools.iter().collect::<Vec<_>>(), id, policy)
@@ -231,6 +250,7 @@ fn subtract_analytic(
     id: EntityId,
     role: &str,
     through: Option<&[bool]>,
+    retained_holes: Option<(&[model::ResolvedHole], &[EntityId])>,
     policy: GeometryPolicy,
 ) -> Result<Solid, ModelError> {
     let mut circles = Vec::new();
@@ -289,7 +309,113 @@ fn subtract_analytic(
             ));
         }
     };
+    if let (Err(cause), Some((holes, pocket_cuts))) = (&result, retained_holes)
+        && cause.kind == multicad_kernel::GeometryErrorKind::Unsupported
+        && base.topology_snapshot(id, 0).is_ok_and(|topology| {
+            topology.elements.iter().any(|element| {
+                element.key.kind == TopologyKind::Face
+                    && element
+                        .origins
+                        .iter()
+                        .any(|origin| pocket_cuts.contains(&origin.source))
+            })
+        })
+    {
+        return subtract_retained_drills(base, &circles, holes, id, policy, cause);
+    }
     result.map_err(|e| error(Some(id), e))
+}
+
+fn subtract_retained_drills(
+    base: &Solid,
+    tools: &[CircularPocketTool],
+    holes: &[model::ResolvedHole],
+    id: EntityId,
+    policy: GeometryPolicy,
+    unsupported: &multicad_kernel::GeometryError,
+) -> Result<Solid, ModelError> {
+    if tools.len() != holes.len() {
+        return Err(error(Some(id), unsupported));
+    }
+    let e = |cause| error(Some(id), cause);
+    let mut current = None;
+    for (tool, hole) in tools.iter().zip(holes) {
+        let profile = CurvedProfile {
+            frame: tool.frame,
+            outer: vec![CurvedEdge2d::Circle {
+                center: tool.center_uv,
+                radius_mm: tool.radius_mm,
+            }],
+            holes: vec![],
+        };
+        let height = dot(tool.displacement_mm, tool.frame.normal());
+        let cutter = Solid::rust_extrude_normal_profile_named(
+            &profile,
+            height,
+            id,
+            std::slice::from_ref(&tool.origin),
+            policy,
+        )
+        .map_err(e)?;
+        let source = current.as_ref().unwrap_or(base);
+        let cut = source
+            .rust_cut_retained_face_tool(&cutter, policy)
+            .ok_or_else(|| error(Some(id), unsupported))?
+            .map_err(e)?
+            .ok_or_else(|| error(Some(id), "The drill removed the whole Part"))?;
+        let before = source.volume_mm3().map_err(e)?;
+        let after = cut.volume_mm3().map_err(e)?;
+        let expected = std::f64::consts::PI * tool.radius_mm.powi(2) * hole.depth_mm;
+        let tolerance = 64. * f64::EPSILON * before.abs() + 1e-8 * expected;
+        // A column completely inside a recess could reach its floor without
+        // crossing the walls. Require the full hole from the nominated face.
+        if (before - after - expected).abs() > tolerance {
+            return Err(error(
+                Some(id),
+                format!(
+                    "The hole at ({}, {}) overlaps an existing cut or does not reach the requested depth from the selected face",
+                    hole.at[0], hole.at[1],
+                ),
+            ));
+        }
+        current = Some(cut);
+    }
+    current.ok_or_else(|| error(Some(id), unsupported))
+}
+
+fn positioned_pockets_before(
+    document: &Document,
+    part: EntityId,
+    feature: EntityId,
+) -> Vec<EntityId> {
+    let Some(EntityData::Part { features, .. }) = document.get(part).map(|part| &part.data) else {
+        return vec![];
+    };
+    features
+        .iter()
+        .copied()
+        .take_while(|&id| id != feature)
+        .filter(|&id| {
+            let Some(EntityData::Feature {
+                definition,
+                suppressed: false,
+                ..
+            }) = document.get(id).map(|feature| &feature.data)
+            else {
+                return false;
+            };
+            definition.type_id == model::MACHINING_CUT_TYPE
+                && model::read_machining_cut(document, id).is_ok_and(|cut| {
+                    model::read_machining(document, cut.operation).is_ok_and(|operation| {
+                        !operation.suppressed
+                            && matches!(
+                                operation.kind,
+                                model::MachiningKind::PositionedPocket { .. }
+                            )
+                    })
+                })
+        })
+        .collect()
 }
 
 fn slot_span(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -478,7 +604,22 @@ pub(crate) fn build_machining_cut(
         .get(&cut.input.producer)
         .ok_or_else(|| error(Some(id), "The Part before this operation has no solid"))?;
     let role = format!("machining.{}", cut.operation);
-    if backend == GeometryBackend::Rust && resolved.holes.iter().any(|hole| hole.through) {
+    let can_drill_retained = backend == GeometryBackend::Rust
+        && !resolved.holes.is_empty()
+        && matches!(
+            op.kind,
+            model::MachiningKind::Drill { .. } | model::MachiningKind::DrillWithOverrides { .. }
+        );
+    let pocket_cuts = if can_drill_retained {
+        positioned_pockets_before(document, cut.output.body, id)
+    } else {
+        vec![]
+    };
+    let retained_drills =
+        (!pocket_cuts.is_empty()).then_some((resolved.holes.as_slice(), pocket_cuts.as_slice()));
+    if backend == GeometryBackend::Rust
+        && (retained_drills.is_some() || resolved.holes.iter().any(|hole| hole.through))
+    {
         if resolved.holes.len() != resolved.prisms.len() {
             return Err(error(
                 Some(id),
@@ -486,7 +627,19 @@ pub(crate) fn build_machining_cut(
             ));
         }
         let through: Vec<_> = resolved.holes.iter().map(|hole| hole.through).collect();
-        return subtract_analytic(base, &resolved.prisms, id, &role, Some(&through), policy);
+        let through_modes = through
+            .iter()
+            .any(|&through| through)
+            .then_some(through.as_slice());
+        return subtract_analytic(
+            base,
+            &resolved.prisms,
+            id,
+            &role,
+            through_modes,
+            retained_drills,
+            policy,
+        );
     }
     subtract(
         base,
