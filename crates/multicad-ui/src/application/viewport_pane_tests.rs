@@ -1,4 +1,4 @@
-//! Full application replays for the shared source and independent viewport cameras.
+//! Full application replays for the shared model, linked reference views, and perspective.
 use super::{ui_harness::Harness, *};
 use crate::{camera::Camera, viewport::Scene};
 use multicad_core::model::{self, PrimitiveParameters, PrimitiveRequest};
@@ -31,7 +31,19 @@ fn stock_parts() -> (Document, [EntityId; 2]) {
 }
 
 fn choose_layout(h: &mut Harness, name: &str, count: usize) -> Vec<(Camera, egui::Rect)> {
-    h.click_label("Viewport layout");
+    let labels = h.texts();
+    assert!(labels.iter().all(|text| text != "Viewport layout"));
+    h.click_label("Viewport settings");
+    let labels = h.texts();
+    for label in ["Viewport layout", "Single view", "Multi-view", "XY grid"] {
+        assert!(labels.iter().any(|text| text == label), "missing {label}");
+    }
+    for label in ["Two views", "Three views", "Four views"] {
+        assert!(
+            labels.iter().all(|text| text != label),
+            "unexpected {label}"
+        );
+    }
     h.click_label(name);
     h.frame(vec![]);
     let views = h.app.current().sketch.viewport_panes_for_tests();
@@ -84,13 +96,23 @@ fn assert_scene_callbacks(h: &mut Harness) {
     output.drop_without_applying_deltas();
 }
 
-fn pointer_button(pos: egui::Pos2, button: egui::PointerButton, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
+fn drag_camera(h: &mut Harness, button: egui::PointerButton, path: &[egui::Pos2]) {
+    let pointer_button = |pos, pressed| egui::Event::PointerButton {
         pos,
         button,
         pressed,
         modifiers: Default::default(),
+    };
+    let start = path[0];
+    h.frame(vec![
+        egui::Event::PointerMoved(start),
+        pointer_button(start, true),
+    ]);
+    for &pos in &path[1..] {
+        h.frame(vec![egui::Event::PointerMoved(pos)]);
     }
+    h.frame(vec![pointer_button(*path.last().unwrap(), false)]);
+    h.frame(vec![]);
 }
 
 fn wait_scene(h: &mut Harness, revision: u64) {
@@ -114,77 +136,168 @@ fn assert_x_shift(scene: &Scene, [near, far]: [EntityId; 2], x: f64) {
     );
 }
 
+fn assert_aligned_reference_views(views: &[(Camera, egui::Rect)]) {
+    let (top, top_rect) = views[orthographic_index(views, 2)];
+    let (front, front_rect) = views[orthographic_index(views, 1)];
+    let (side, side_rect) = views[orthographic_index(views, 0)];
+    assert_eq!(top.basis()[2], [0., 0., 1.]);
+    assert_eq!(front.basis()[2], [0., -1., 0.]);
+    assert_eq!(side.basis()[2], [1., 0., 0.]);
+    assert_eq!(top.target, front.target);
+    assert_eq!(side.target, front.target);
+    assert_eq!(top.scale, front.scale);
+    assert_eq!(side.scale, front.scale);
+    for world in [[0., 0., 0.], [30., 20., 10.], [102., 59., 10.]] {
+        let [top_x, _, _] = top.project(world, top_rect);
+        let [front_x, front_y, _] = front.project(world, front_rect);
+        let [_, side_y, _] = side.project(world, side_rect);
+        assert!(
+            (top_x - front_x).abs() < 0.01,
+            "Top and Front X at {world:?}"
+        );
+        assert!(
+            (front_y - side_y).abs() < 0.01,
+            "Front and Side Y at {world:?}"
+        );
+    }
+}
+
+fn assert_painted_reference_axes(output: &egui::FullOutput, views: &[(Camera, egui::Rect)]) {
+    for (camera, pane) in views.iter().filter(|(camera, _)| !camera.perspective) {
+        let [x, y, _] = camera.project([0.; 3], *pane);
+        assert!(
+            pane.contains(egui::pos2(x, y)),
+            "the origin is visible in {pane:?}"
+        );
+        for expected in [
+            [egui::pos2(pane.left(), y), egui::pos2(pane.right(), y)],
+            [egui::pos2(x, pane.top()), egui::pos2(x, pane.bottom())],
+        ] {
+            assert!(
+                output.shapes.iter().any(|shape| matches!(
+                    &shape.shape,
+                    egui::Shape::LineSegment { points, .. }
+                        if points.iter().zip(expected).all(|(point, end)| point.distance(end) < 0.01)
+                            && shape.clip_rect.intersects(*pane)
+                )),
+                "the origin axis {expected:?} did not paint in {pane:?}"
+            );
+        }
+    }
+}
+
 #[test]
-fn viewport_layouts_paint_each_reference_camera_and_navigation_stays_local() {
-    let (document, _) = stock_parts();
+fn bottom_grid_menu_switches_between_single_view_and_linked_reference_views() {
+    let (document, [near, _]) = stock_parts();
     let mut h = Harness::new(document.clone());
-    let four = choose_layout(&mut h, "Four views", 4);
-    assert_eq!(
-        four.iter().filter(|(camera, _)| camera.perspective).count(),
-        1
+    assert_eq!(h.app.current().sketch.viewport_panes_for_tests().len(), 1);
+    let four = choose_layout(&mut h, "Multi-view", 4);
+    assert_aligned_reference_views(&four);
+    let (top, perspective, front, side) = (0, 1, 2, 3);
+    assert_eq!(top, orthographic_index(&four, 2));
+    assert_eq!(front, orthographic_index(&four, 1));
+    assert_eq!(side, orthographic_index(&four, 0));
+    let [top_rect, perspective_rect, front_rect, side_rect] =
+        [top, perspective, front, side].map(|i| four[i].1);
+    assert_eq!(top_rect.top(), perspective_rect.top());
+    assert_eq!(front_rect.top(), side_rect.top());
+    assert!(top_rect.bottom() < front_rect.top());
+    assert!(front_rect.right() < side_rect.left());
+    assert_eq!(perspective_rect.left(), side_rect.left());
+    let perspective_camera = four[perspective].0;
+    let [x, y, z] = perspective_camera.basis()[2];
+    assert!(perspective_camera.perspective);
+    assert_eq!(x, 0., "initial perspective faces the front azimuth");
+    assert!(
+        y < -0.85 && z > 0. && z < 0.5,
+        "initial look vector: {x}, {y}, {z}"
     );
-    let front = orthographic_index(&four, 1);
-    let _side = orthographic_index(&four, 0);
-    let top = orthographic_index(&four, 2);
     let labels = h.texts();
     for label in ["Perspective", "Front", "Side", "Top"] {
         assert!(labels.iter().any(|text| text == label), "missing {label}");
     }
     assert_scene_callbacks(&mut h);
 
-    let start = four[top].1.center() - egui::vec2(36., 28.);
-    let button = egui::PointerButton::Middle;
-    h.frame(vec![
-        egui::Event::PointerMoved(start),
-        pointer_button(start, button, true),
-    ]);
-    h.frame(vec![egui::Event::PointerMoved(four[front].1.center())]);
-    for step in 1..=4 {
-        h.frame(vec![egui::Event::PointerMoved(
-            start + egui::vec2(8., 4.) * step as f32,
-        )]);
-    }
-    let end = start + egui::vec2(32., 16.);
-    h.frame(vec![pointer_button(end, button, false)]);
-    h.frame(vec![]);
-    let panned = h.app.current().sketch.viewport_panes_for_tests();
-    assert_ne!(panned[top].0.target, four[top].0.target);
-    assert_eq!(panned[top].0.basis(), four[top].0.basis());
-
-    h.frame(vec![
-        egui::Event::PointerMoved(end),
-        egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0., 2.),
-            modifiers: Default::default(),
-            phase: egui::TouchPhase::Move,
-        },
-    ]);
-    h.frame(vec![]);
-    let zoomed = h.app.current().sketch.viewport_panes_for_tests();
-    assert!(zoomed[top].0.scale > panned[top].0.scale);
-    for (index, before) in four.iter().enumerate().filter(|(index, _)| *index != top) {
-        assert_eq!(panned[index].0, before.0, "panning changed another pane");
-        assert_eq!(zoomed[index].0, before.0, "zooming changed another pane");
-    }
     h.click_label("Top");
-    h.click_label("Bottom");
-    h.frame(vec![]);
-    let reoriented = h.app.current().sketch.viewport_panes_for_tests();
-    assert_eq!(reoriented[top].0.basis()[2], [0., 0., -1.]);
-    for (index, before) in zoomed.iter().enumerate().filter(|(index, _)| *index != top) {
-        assert_eq!(
-            reoriented[index].0, before.0,
-            "orientation changed another pane"
+    let labels = h.texts();
+    for label in ["Rear", "Bottom", "Left"] {
+        assert!(
+            labels.iter().all(|text| text != label),
+            "unexpected {label}"
         );
     }
-    for (name, count) in [("Three views", 3), ("Two views", 2)] {
-        choose_layout(&mut h, name, count);
-        assert_scene_callbacks(&mut h);
+
+    let start = top_rect.center() - egui::vec2(36., 28.);
+    let end = start + egui::vec2(32., 16.);
+    drag_camera(
+        &mut h,
+        egui::PointerButton::Middle,
+        &[start, front_rect.center(), start + egui::vec2(8., 4.), end],
+    );
+    let panned = h.app.current().sketch.viewport_panes_for_tests();
+    assert_aligned_reference_views(&panned);
+    assert_ne!(panned[top].0.target[0], four[top].0.target[0]);
+    assert_ne!(panned[top].0.target[1], four[top].0.target[1]);
+    assert_eq!(panned[top].0.target[2], four[top].0.target[2]);
+    assert_eq!(panned[perspective].0, perspective_camera);
+
+    h.frame(vec![egui::Event::PointerMoved(front_rect.center())]);
+    let wheel = h.render(vec![egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0., 2.),
+        modifiers: Default::default(),
+        phase: egui::TouchPhase::Move,
+    }]);
+    let zoomed = h.app.current().sketch.viewport_panes_for_tests();
+    assert_aligned_reference_views(&zoomed);
+    assert_painted_reference_axes(&wheel, &zoomed);
+    wheel.drop_without_applying_deltas();
+    assert!(zoomed[front].0.scale > panned[front].0.scale);
+    assert_eq!(zoomed[perspective].0, perspective_camera);
+
+    let start = perspective_rect.center();
+    drag_camera(
+        &mut h,
+        egui::PointerButton::Secondary,
+        &[
+            start,
+            start + egui::vec2(14., 7.),
+            start + egui::vec2(32., 17.),
+        ],
+    );
+    let orbited = h.app.current().sketch.viewport_panes_for_tests();
+    assert_ne!(orbited[perspective].0.basis(), perspective_camera.basis());
+    for i in [top, front, side] {
+        assert_eq!(
+            orbited[i].0, zoomed[i].0,
+            "perspective orbit changed pane {i}"
+        );
     }
+
+    h.click_at(in_pane(orbited[top], [15., 10., 10.]));
+    assert_eq!(h.app.current().sketch.selected_solid(), Some(near));
+    h.click_label("Side");
+    assert_eq!(h.app.current().sketch.viewport_rect, Some(side_rect));
+    assert_eq!(h.app.current().sketch.selected_solid(), Some(near));
+
+    h.click_label("Frame all visible geometry");
+    let framed_output = h.render(vec![]);
+    let framed = h.app.current().sketch.viewport_panes_for_tests();
+    assert_aligned_reference_views(&framed);
+    assert_painted_reference_axes(&framed_output, &framed);
+    framed_output.drop_without_applying_deltas();
+    assert_eq!(framed[side].0.target, four[side].0.target);
+    assert!(framed[side].0.scale < zoomed[side].0.scale);
+    assert_eq!(framed[perspective].0, orbited[perspective].0);
+
+    h.frame(vec![egui::Event::PointerMoved(top_rect.center())]);
     let one = choose_layout(&mut h, "Single view", 1);
     assert_scene_callbacks(&mut h);
+    assert!(!one[0].0.perspective);
+    assert_eq!(one[0].0.basis(), framed[side].0.basis());
+    assert_eq!(one[0].0.target, framed[side].0.target);
     assert!(one[0].0.scale.is_finite() && one[0].0.scale > 0.);
+    assert_eq!(h.app.current().sketch.selected_solid(), Some(near));
     assert_eq!(h.app.current().session.document(), &document);
     assert_eq!(h.revision(), 0);
 }
@@ -193,7 +306,7 @@ fn viewport_layouts_paint_each_reference_camera_and_navigation_stays_local() {
 fn secondary_pane_picks_share_one_checked_edit_and_undo_history() {
     let (document, parts) = stock_parts();
     let mut h = Harness::new(document.clone());
-    let views = choose_layout(&mut h, "Four views", 4);
+    let views = choose_layout(&mut h, "Multi-view", 4);
     let top = orthographic_index(&views, 2);
     let front = orthographic_index(&views, 1);
 
@@ -265,7 +378,7 @@ fn paints_segment_in(output: &egui::FullOutput, pane: egui::Rect, color: egui::C
 fn a_sketch_line_ghost_reprojects_to_reference_views_and_an_edge_on_pick_stays_neutral() {
     let (document, parts) = stock_parts();
     let mut h = Harness::new(document);
-    let views = choose_layout(&mut h, "Four views", 4);
+    let views = choose_layout(&mut h, "Multi-view", 4);
     let top = orthographic_index(&views, 2);
     let front = orthographic_index(&views, 1);
     let side = orthographic_index(&views, 0);
@@ -321,7 +434,7 @@ fn a_sketch_line_ghost_reprojects_to_reference_views_and_an_edge_on_pick_stays_n
 fn a_staged_frame_member_is_visible_from_other_panes_before_apply() {
     let document = super::frame_tests::document();
     let mut h = Harness::new(document.clone());
-    let views = choose_layout(&mut h, "Four views", 4);
+    let views = choose_layout(&mut h, "Multi-view", 4);
     let top = orthographic_index(&views, 2);
     let front = orthographic_index(&views, 1);
     let side = orthographic_index(&views, 0);

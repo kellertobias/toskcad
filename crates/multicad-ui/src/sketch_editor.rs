@@ -183,6 +183,17 @@ struct ModelCanvas<'a> {
     symbol_view: bool,
     panel_preview: Option<EntityId>,
 }
+fn bounds_points([low, high]: [[f64; 3]; 2]) -> [[f32; 3]; 8] {
+    std::array::from_fn(|corner| {
+        std::array::from_fn(|axis| {
+            if corner & (1 << axis) == 0 {
+                low[axis] as f32
+            } else {
+                high[axis] as f32
+            }
+        })
+    })
+}
 struct SplinePointer {
     frame: Frame,
     rect: Rect,
@@ -5526,23 +5537,20 @@ impl SketchEditor {
             .filter(|scene| developed_view && self.model.owns_display_scene(scene))
             .cloned();
         let scene = scene.filter(|_| !developed_view);
+        let split_available = (self.model_workspace || sketch_mode)
+            && model_context.is_some()
+            && !developed_view
+            && !self.architecture.planar();
         let sketch_mode = sketch_mode && !self.measurement.active();
         let thread_receiver_picking = self.model.thread_receiver_picking();
         let edge_face_picking = self.model.edge_treatment_pick_kind()
             == Some(multicad_core::references::TopologyKind::Face);
         self.refresh_overlay_visibility(session);
-        let split_available = (self.model_workspace || sketch_mode)
-            && model_context.is_some()
-            && !developed_view
-            && !self.architecture.planar();
-        if split_available {
-            self.viewport_panes.layout_control(ui);
-        }
         let fit_bounds = self.initial_model_bounds(scene.as_deref());
         let viewport_panes::Canvas {
             response,
             slot,
-            passive,
+            mut passive,
             outer,
             changed_pane,
         } = self.viewport_panes.allocate(
@@ -5595,17 +5603,22 @@ impl SketchEditor {
                 .take_mesh_fit()
                 .or_else(|| self.model.member_placement_fit(session, self.camera, rect))
         {
-            self.camera = crate::initial_fit::home(self.camera, Some(bounds), rect);
+            if self.viewport_panes.is_split() {
+                self.camera.fit(&bounds_points(bounds), rect);
+            } else {
+                self.camera = crate::initial_fit::home(self.camera, Some(bounds), rect);
+            }
         }
-        let pan_fixed_view = developed_view
-            || self.architecture.planar()
-            || !passive.is_empty() && viewport_panes::fixed_axis(self.camera);
+        let reference_camera = self.viewport_panes.is_split() && !self.camera.perspective;
+        let pan_fixed_view = developed_view || self.architecture.planar() || reference_camera;
         crate::camera_gestures::navigate_with_plane(
             ui,
             &response,
             &mut self.camera,
             pan_fixed_view,
         );
+        self.viewport_panes
+            .share_navigation(&mut self.camera, &mut passive);
         if !developed_view && self.architecture.planar() {
             self.architecture.constrain(&mut self.camera);
         }
@@ -5649,14 +5662,17 @@ impl SketchEditor {
                 pattern.paint_overlay(&painter, self.camera.scale, to_screen);
             }
         }
-        self.solid.origin_axes = self.model_workspace
+        self.solid.origin_axes = !reference_camera
+            && self.model_workspace
             && !sketch_mode
             && !self.architecture.planar()
             && scene
                 .as_ref()
                 .is_some_and(|scene| !scene.instances().is_empty())
             && crate::viewport::native_origin_axes_available(ui.ctx(), rect, self.camera);
-        if !self.solid.origin_axes {
+        if reference_camera {
+            viewport_panes::paint_reference_axes(&painter, self.camera, rect);
+        } else if !self.solid.origin_axes {
             for (axis, [r, g, b]) in crate::viewport::ORIGIN_AXES {
                 if let Some(segment) = self.camera.segment([0.; 3], axis, rect) {
                     painter.line_segment(segment, Stroke::new(1., Color32::from_rgb(r, g, b)));
@@ -5666,6 +5682,10 @@ impl SketchEditor {
         let passive_native_axes: Vec<_> = passive
             .iter()
             .map(|pane| {
+                if !pane.camera.perspective {
+                    viewport_panes::paint_reference_axes(&pane.painter, pane.camera, pane.rect);
+                    return false;
+                }
                 let native_axes = self.model_workspace
                     && !sketch_mode
                     && scene
@@ -6528,17 +6548,6 @@ impl SketchEditor {
                     })
             })
         });
-        let bounds_points = |[low, high]: [[f64; 3]; 2]| {
-            std::array::from_fn::<_, 8, _>(|corner| {
-                std::array::from_fn(|axis| {
-                    if corner & (1 << axis) == 0 {
-                        low[axis] as f32
-                    } else {
-                        high[axis] as f32
-                    }
-                })
-            })
-        };
         if (self.measurement.active()
             || model_view
             || self.external.active()
@@ -7410,6 +7419,15 @@ impl SketchEditor {
                 && !self.has_pending_edits()
                 && !self.measurement.active(),
         });
+        let camera_controls = if split_available {
+            navigation::CameraControls::Model {
+                multi_view: self.viewport_panes.is_split(),
+            }
+        } else if developed_view || self.architecture.planar() {
+            navigation::CameraControls::Planar
+        } else {
+            navigation::CameraControls::Free
+        };
         egui::Area::new(ui.id().with("camera-toolbar"))
             .movable(false)
             .pivot(Align2::RIGHT_BOTTOM)
@@ -7420,9 +7438,13 @@ impl SketchEditor {
                     ui,
                     &mut self.camera,
                     &mut self.style,
-                    developed_view || self.architecture.planar(),
+                    camera_controls,
                     selection_navigation,
                     |ui| {
+                        if split_available {
+                            self.viewport_panes.layout_settings(ui);
+                            ui.separator();
+                        }
                         ui.checkbox(&mut grid, crate::localization::text("XY grid"));
                         ui.horizontal(|ui| {
                             ui.label(crate::localization::text("Spacing · mm"));

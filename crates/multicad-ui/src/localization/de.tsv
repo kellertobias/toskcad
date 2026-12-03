@@ -4838,11 +4838,10 @@ Enter a number in degrees or radians	Eine Zahl in Grad oder Bogenmaß eingeben
 Enter a finite angle	Einen endlichen Winkel eingeben
 This rotation has no absolute angle on the selected ring. Enter a signed change.	Für diesen Drehring gibt es keinen eindeutigen absoluten Winkel. Eine Änderung mit Vorzeichen eingeben.
 Viewport layout	Ansichtsaufteilung
+Viewport settings	Ansichtseinstellungen
 Single view	Eine Ansicht
-Two views	Zwei Ansichten
-Three views	Drei Ansichten
-Four views	Vier Ansichten
-Set view orientation	Ansicht ausrichten
+Multi-view	Mehrfachansicht
+Frame all visible geometry	Gesamte sichtbare Geometrie einpassen
 Side	Seite
 Rear	Hinten
 Orthographic	Orthogonal

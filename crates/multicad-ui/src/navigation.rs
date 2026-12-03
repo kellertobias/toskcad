@@ -369,6 +369,13 @@ pub struct SelectionNavigation {
     pub fit_available: bool,
     pub clear_available: bool,
 }
+
+#[derive(Clone, Copy)]
+pub(crate) enum CameraControls {
+    Free,
+    Planar,
+    Model { multi_view: bool },
+}
 /// All controls have icon-only faces and explicit accessible names/tooltips.
 pub fn toolbar(
     ui: &mut egui::Ui,
@@ -386,18 +393,27 @@ pub fn toolbar_with_tools(
     grid_controls: impl FnOnce(&mut egui::Ui),
     extra: impl FnOnce(&mut egui::Ui),
 ) -> CameraActions {
-    toolbar_for_model(ui, camera, style, false, None, grid_controls, extra)
+    toolbar_for_model(
+        ui,
+        camera,
+        style,
+        CameraControls::Free,
+        None,
+        grid_controls,
+        extra,
+    )
 }
-pub fn toolbar_for_model(
+pub(crate) fn toolbar_for_model(
     ui: &mut egui::Ui,
     camera: &mut Camera,
     style: &mut DisplayStyle,
-    planar: bool,
+    controls: CameraControls,
     selection: Option<SelectionNavigation>,
     grid_controls: impl FnOnce(&mut egui::Ui),
     extra: impl FnOnce(&mut egui::Ui),
 ) -> CameraActions {
     let mut actions = CameraActions::default();
+    let multi_view = matches!(controls, CameraControls::Model { multi_view: true });
     egui::Frame::new()
         .fill(Color32::from_rgb(31, 38, 48))
         .corner_radius(8)
@@ -410,7 +426,11 @@ pub fn toolbar_for_model(
                 actions.home = icons::compact_button(
                     ui,
                     Icon::Home,
-                    "Home view: standard orientation framing the whole model",
+                    if multi_view {
+                        "Frame all visible geometry"
+                    } else {
+                        "Home view: standard orientation framing the whole model"
+                    },
                 )
                 .clicked();
                 if let Some(selection) = selection {
@@ -459,8 +479,9 @@ pub fn toolbar_for_model(
                 } else {
                     "Orthographic · switch to perspective"
                 };
-                if ui
-                    .add_enabled_ui(!planar, |ui| icons::compact_button(ui, icon, label))
+                if !multi_view
+                    && ui
+                    .add_enabled_ui(!matches!(controls, CameraControls::Planar), |ui| icons::compact_button(ui, icon, label))
                     .inner
                     .on_disabled_hover_text(crate::localization::text(
                         "2D plans use orthographic projection. Switch to 3D model for perspective.",
@@ -508,7 +529,11 @@ pub fn toolbar_for_model(
                 let grid = icons::compact_button(
                     ui,
                     Icon::Grid,
-                    crate::localization::text("Configure XY grid"),
+                    crate::localization::text(if matches!(controls, CameraControls::Model { .. }) {
+                        "Viewport settings"
+                    } else {
+                        "Configure XY grid"
+                    }),
                 );
                 egui::Popup::menu(&grid)
                     .align(egui::RectAlign::TOP_END)
