@@ -3996,7 +3996,7 @@ Triple socket	Dreifachdose
 Trust this client for this window session; its changes commit directly and stay in Activity	Diesem Client für diese Fenstersitzung vertrauen. Seine Änderungen werden direkt übernommen und im Verlauf angezeigt.
 Try file dialog again	Dateidialog erneut öffnen
 Tube / profile	Rohr / Profil
-Tube / profile · choose stock and a sketch or two points in the Inspector	Rohr / Profil · Rohmaterial und eine Skizze oder zwei Punkte im Inspektor wählen
+Tube / profile · choose stock and drag the endpoints in the viewport	Rohr / Profil · Rohmaterial wählen und die Endpunkte in der Ansicht ziehen
 Turn from the previous member (deg, counterclockwise)	Drehung gegenüber dem vorherigen Profil (°, gegen den Uhrzeigersinn)
 Turn over	Wenden
 Two M8 × 14 countersunk screws for 5 mm stock.	Zwei Senkschrauben M8 × 14 für Material mit 5 mm Dicke.
@@ -4712,6 +4712,7 @@ Section hatch override	Abweichende Schnittschraffur
 Mixed	Gemischt
 Shared tags	Gemeinsame Tags
 Place one batten between two points or create one batten per solid sketch line.	Ein Kantholz zwischen zwei Punkten platzieren oder je ein Kantholz pro durchgezogener Skizzenlinie erzeugen.
+Place one profile between two points or create one profile per solid sketch line.	Ein Profil zwischen zwei Punkten platzieren oder je ein Profil pro durchgezogener Skizzenlinie erzeugen.
 Choose or create solid rectangular stock from the stock dropdown	Kantholzhalbzeug aus der Liste auswählen oder neu anlegen.
 Apply or discard the tag draft first.	Zuerst die Tag-Änderungen übernehmen oder verwerfen.
 Batten joint	Kantholzverbindung

@@ -223,19 +223,40 @@ fn wood_and_metal_members_share_direct_endpoint_and_rigid_placement() {
 }
 
 fn open_direct_member(h: &mut Harness, command: Command, metal_stock: Option<&str>) {
-    h.app.invoke(command, &[], Channel::Ui).unwrap();
+    let standalone_profile = command == Command::Modeling(ModelingTool::Member);
+    if standalone_profile {
+        h.click_label("Metal");
+        h.click_label("Tube / profile");
+    } else {
+        h.app.invoke(command, &[], Channel::Ui).unwrap();
+    }
     h.until("the member form", |app| app.current().sketch.model_active());
     if let Some(desired) = metal_stock {
         let texts = h.texts();
-        if !texts.iter().any(|label| label == desired) {
+        if standalone_profile {
             let current = texts
                 .iter()
-                .find(|label| label.starts_with("Square tube") || label.starts_with("Flat bar"))
-                .expect("the selected square tube or flat bar stock");
+                .find(|label| {
+                    ["SHS 40×40×2", "Shared 30×50 stock", "Line 8 40×40"].contains(&label.as_str())
+                })
+                .expect("the selected profile stock");
+            h.click_label(current);
+            h.click_label(desired);
+        } else if !texts.iter().any(|label| label == desired) {
+            let current = texts
+                .iter()
+                .find(|label| {
+                    ["Square tube", "Flat bar", "Aluminium slot profile"]
+                        .iter()
+                        .any(|family| label.starts_with(family))
+                })
+                .expect("the selected profile stock");
             h.click_label(current);
             h.click_label(desired);
         }
-        h.click_label("Place member in 3D");
+        if !standalone_profile {
+            h.click_label("Place member in 3D");
+        }
     }
 }
 
@@ -337,6 +358,7 @@ fn wood_and_metal_members_snap_both_endpoints_and_edit_each_independently() {
         .find(|entity| entity.name == "SHS 40×40×2")
         .unwrap()
         .id;
+    let line8_stock = add_line8_stock(&mut reference);
 
     for (command, metal_stock, stock, section) in [
         (
@@ -349,6 +371,18 @@ fn wood_and_metal_members_snap_both_endpoints_and_edit_each_independently() {
             Command::Modeling(ModelingTool::Frame),
             Some("Square tube 40×40×2 mm"),
             tube_stock,
+            [40., 40.],
+        ),
+        (
+            Command::Modeling(ModelingTool::Member),
+            Some("Square tube 40×40×2 mm"),
+            tube_stock,
+            [40., 40.],
+        ),
+        (
+            Command::Modeling(ModelingTool::Member),
+            Some("Aluminium slot profile 40×40, 8 mm slot (item Line 8 system)"),
+            line8_stock,
             [40., 40.],
         ),
     ] {
@@ -440,6 +474,20 @@ fn wood_and_metal_members_snap_both_endpoints_and_edit_each_independently() {
         assert_eq!(record.stock, stock);
         assert_eq!(record.section_mm, section);
         near(record.length_mm, length);
+        if command == Command::Modeling(ModelingTool::Member) {
+            let operation = crate::model_tree::feature_operation(
+                h.app.current().session.document(),
+                record.feature,
+            );
+            h.click_label(&record.name);
+            h.click_label(&format!("Edit {operation}"));
+            h.until("the existing profile inspector", |app| {
+                app.current().sketch.model_active()
+            });
+            h.click_at(screen_of(&h, start));
+            assert_member_endpoint_fields(&mut h, true, start);
+            assert_eq!(h.revision(), revision + 1);
+        }
     }
 }
 
@@ -2664,23 +2712,17 @@ fn the_joint_editor_reorders_a_three_member_node_with_preview() {
     );
 }
 
-/// The CAD-440 document with item Line 8 40×40 stock instead of steel.
-fn line8_document() -> Document {
-    let mut session = Session::new(document()).unwrap();
-    let material = session
-        .document()
-        .entities()
-        .find(|e| matches!(e.data, EntityData::Material { .. }))
-        .unwrap()
-        .id;
-    let shs: Vec<EntityId> = session
-        .document()
-        .entities()
-        .filter(|e| e.name == "SHS 40×40×2")
-        .map(|e| e.id)
-        .collect();
+fn add_line8_stock(session: &mut Session) -> EntityId {
+    let material = Entity::new(
+        "6063 aluminium",
+        EntityData::Material {
+            density_kg_m3: Some(2700.),
+            color_rgba: [166, 170, 179, 255],
+            section_hatch: None,
+        },
+    );
     let line8 = LibraryDefinition::Stock(Stock {
-        material,
+        material: material.id,
         paneling: None,
         specification: StockKind::Profile {
             designation: "item 0.0.026.03".into(),
@@ -2698,14 +2740,34 @@ fn line8_document() -> Document {
     })
     .entity(EntityId::new(), "Line 8 40×40")
     .unwrap();
-    let mut edits: Vec<Mutation> = shs.into_iter().map(Mutation::Remove).collect();
-    edits.push(Mutation::Insert(line8));
+    let stock = line8.id;
+    let prepared = prepare_library(
+        session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        &[material, line8],
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    stock
+}
+
+/// The CAD-440 document with item Line 8 40×40 stock instead of steel.
+fn line8_document() -> Document {
+    let mut session = Session::new(document()).unwrap();
+    let shs = session
+        .document()
+        .entities()
+        .filter(|e| e.name == "SHS 40×40×2")
+        .map(|e| Mutation::Remove(e.id))
+        .collect();
+    add_line8_stock(&mut session);
     let p = session
         .prepare(multicad_core::commands::Request {
             expected_revision: session.revision(),
             actor: Actor::local(Channel::Ui),
             label: "Line 8 stock".into(),
-            edits,
+            edits: shs,
         })
         .unwrap();
     session.commit(p).unwrap();

@@ -235,11 +235,7 @@ impl WeldmentPanel {
             body: EntityId::new(),
             name,
             stock: profile_stocks(document, false).first().map(|s| s.0),
-            path_kind: if sketch.is_some() {
-                PathKind::Sketch
-            } else {
-                PathKind::Points
-            },
+            path_kind: PathKind::Points,
             sketch,
             path: None,
             start: [field(0., "mm"), field(0., "mm"), field(0., "mm")],
@@ -309,7 +305,6 @@ impl WeldmentPanel {
     pub fn batten(document: &Document, name: String) -> Self {
         let mut form = Self::new(document, name);
         form.batten = true;
-        form.path_kind = PathKind::Points;
         form.stock = profile_stocks(document, true).first().map(|s| s.0);
         form
     }
@@ -534,7 +529,7 @@ impl WeldmentPanel {
         } else if self.batten {
             "Place one batten between two points or create one batten per solid sketch line."
         } else {
-            "Each solid line of the sketch becomes its own member Part, following the line through later sketch edits. Or place one member between two points."
+            "Place one profile between two points or create one profile per solid sketch line."
         }));
         ui.label(crate::localization::text(
             if self.existing.is_some() || self.path_kind == PathKind::Points {
@@ -876,9 +871,10 @@ mod tests {
     #[test]
     fn form_turns_sketch_lines_into_members_and_edits_one_in_place() {
         let (mut s, sketch) = session();
-        let form = WeldmentPanel::new(s.document(), "Rail".into());
-        assert_eq!(form.path_kind, PathKind::Sketch);
+        let mut form = WeldmentPanel::new(s.document(), "Rail".into());
+        assert_eq!(form.path_kind, PathKind::Points);
         assert_eq!(form.sketch, Some(sketch));
+        form.path_kind = PathKind::Sketch;
         let command = form.request(s.document(), true).unwrap();
         assert_eq!(command.edit_id(), None);
         let prepared = command.prepare(&s, Actor::local(Channel::Ui)).unwrap();

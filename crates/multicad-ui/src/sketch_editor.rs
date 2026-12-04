@@ -2231,7 +2231,7 @@ impl SketchEditor {
         self.finish()?;
         self.model.begin_weldment(session, resources, channel)?;
         self.message =
-            "Tube / profile · choose stock and a sketch or two points in the Inspector".into();
+            "Tube / profile · choose stock and drag the endpoints in the viewport".into();
         Ok(())
     }
     pub fn begin_frame(

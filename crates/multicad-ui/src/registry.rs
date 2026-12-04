@@ -460,13 +460,6 @@ impl Default for Registry {
             });
         }
         registry.tools.push(Tool {
-            id: "profile-member",
-            label: "Profile member",
-            icon: ModelingTool::Member.icon(),
-            action: Command::Modeling(ModelingTool::Member),
-            aliases: &["line-8-member", "aluminum-profile"],
-        });
-        registry.tools.push(Tool {
             id: "place-hardware",
             label: "Place hardware",
             icon: Icon::Library,
@@ -771,7 +764,6 @@ impl Default for Registry {
                             "mechanical-part",
                             "place-hardware",
                             "screw-connection",
-                            "profile-member",
                             "profile-connection",
                         ],
                     ),
@@ -1202,9 +1194,6 @@ mod tests {
                     tool.action,
                     Command::Modeling(ModelingTool::ScrewConnection)
                 );
-            } else if *id == "profile-member" {
-                assert_eq!(tool.label, "Profile member");
-                assert_eq!(tool.action, Command::Modeling(ModelingTool::Member));
             } else if *id == "profile-connection" {
                 assert_eq!(
                     tool.action,
@@ -1229,6 +1218,11 @@ mod tests {
                 registry.parse_line(alias).unwrap().0,
                 Command::Modeling(ModelingTool::MechanicalPart),
             );
+        }
+        for alias in ["profile-member", "line-8-member", "aluminum-profile"] {
+            let command = registry.parse_line(alias).unwrap().0;
+            assert_eq!(command, Command::Modeling(ModelingTool::Member));
+            assert_eq!(registry.location(command), Some((Mode::Model, METAL_TITLE)));
         }
     }
     #[test]

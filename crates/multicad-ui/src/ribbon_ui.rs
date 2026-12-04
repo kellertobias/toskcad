@@ -149,10 +149,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
             },
             Group {
                 label: "Profiles",
-                entries: vec![
-                    Entry::Tool("profile-member"),
-                    Entry::Tool("profile-connection"),
-                ],
+                entries: vec![Entry::Tool("profile-connection")],
             },
         ];
     }
