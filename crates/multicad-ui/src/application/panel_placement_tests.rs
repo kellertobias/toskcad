@@ -2825,3 +2825,261 @@ fn selected_panel_keeps_its_placement_action_and_later_join_action() {
     assert_eq!(h.revision(), 2);
     assert_eq!(h.app.current().session.document(), &baseline);
 }
+
+#[test]
+fn wood_panel_from_selected_outline_extends_and_keeps_a_face_cut_through_reopen() {
+    use crate::{camera::Camera, viewport::Ray};
+    use multicad_core::{
+        constraint_sketch::source::Source,
+        project_file::{self, FileLimits, ProjectFile},
+        sketch::Datum,
+    };
+
+    let (session, stock) = panel_stock_session();
+    let outline = "Notched wood outline";
+    let (sketch, edits) = Source::create(Datum::Xy, outline).unwrap();
+    let document = session.document().edited(&edits).unwrap();
+    let mut source = Source::read(&document, sketch).unwrap().0;
+    let points = [
+        [0., 0.],
+        [180., 0.],
+        [180., 40.],
+        [70., 40.],
+        [70., 120.],
+        [0., 120.],
+    ]
+    .map(|point| source.add_point(point));
+    for (a, b) in points.into_iter().zip(points.into_iter().cycle().skip(1)) {
+        source.add_line(a, b);
+    }
+    let document = document
+        .edited(&source.replace(&document, sketch).unwrap())
+        .unwrap();
+    let mut h = Harness::with_size(document.clone(), egui::vec2(1360., 1000.));
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Wood");
+    h.click_label(outline);
+    h.until("the selected outline", |app| {
+        app.current().sketch.solved_for_tests(sketch).is_some()
+    });
+    h.click_label("Panel");
+    let labels = h.texts();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.starts_with("Linked sketch") && label.ends_with(outline)),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label == "Length" || label == "Width")
+    );
+    let preview = checked_panel_gizmo_scene(&mut h);
+    assert_eq!(h.app.current().session.document(), &document);
+    let [panel] = preview.instances() else {
+        panic!("one checked wood panel in the native preview");
+    };
+    let part = panel.id;
+    assert_panel_gizmo_bounds(&preview, part, [[0., 0., 0.], [180., 120., 18.]]);
+    let revision = h.revision();
+    h.click_label("Apply");
+    applied(&mut h, "the linked wood panel", revision + 1);
+    let document = h.app.current().session.document();
+    let feature = model::panel_feature(document, part).unwrap();
+    let panel = model::read_panel(document, feature).unwrap();
+    let model::PanelSource::Profile {
+        stock: actual_stock,
+        profile,
+    } = &panel.source
+    else {
+        panic!("the Wood Panel entry must retain the selected outline");
+    };
+    assert_eq!(
+        (*actual_stock, profile.sketch, panel.output.body),
+        (stock, sketch, part)
+    );
+
+    let hit = |scene: &crate::viewport::Scene, [x, y]: [f64; 2]| {
+        scene
+            .pick_face(Ray::new([x, y, 80.], [0., 0., -1.]).unwrap())
+            .filter(|hit| hit.instance == part)
+            .map(|hit| hit.point_mm[2])
+    };
+    let initial = applied_panel_gizmo_scene(&mut h);
+    let opening = [85., 65.];
+    assert_eq!(hit(&initial, opening), None);
+    assert_eq!(hit(&initial, [40., 70.]), Some(18.));
+
+    let name = h
+        .app
+        .current()
+        .session
+        .document()
+        .get(part)
+        .unwrap()
+        .name
+        .clone();
+    h.click_label(&name);
+    h.click_label("Edit panel outline");
+    h.until("the native linked panel sketch", |app| {
+        let sketch_editor = &app.current().sketch;
+        sketch_editor.editing && !sketch_editor.sketch_evaluation_pending()
+    });
+    h.click_label("Constraints");
+    h.click_label("Select geometry (in order)");
+    h.click_label("P4 · 70.00, 40.00");
+    h.click_label("Select geometry (in order)");
+    h.type_into_field("X", "110");
+    h.click_label("Preview position");
+    let revision = h.revision();
+    h.click_label("Apply point position");
+    h.until("the extended outline", |app| {
+        app.current().session.revision() == revision + 1
+    });
+    h.click_label("Finish sketch");
+    let extended = applied_panel_gizmo_scene(&mut h);
+    assert_eq!(hit(&extended, opening), Some(18.));
+    assert_eq!(hit(&extended, [130., 67.]), None);
+    assert_eq!(extended.source_producer(part), Some(feature));
+
+    let camera = |h: &mut Harness| {
+        h.app.current_mut().sketch.camera = Camera {
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            scale: 2.,
+            target: [100., 65., 18.],
+            ..Default::default()
+        };
+        h.frame(vec![]);
+    };
+    let pick = |h: &mut Harness, p: [f32; 3]| {
+        let editor = &h.app.current().sketch;
+        let viewport = editor.viewport_rect.unwrap();
+        let [x, y, _] = editor.camera.project(p, viewport);
+        let point = egui::pos2(x, y);
+        assert!(viewport.contains(point));
+        h.click_at(point);
+    };
+    h.click_label("Common");
+    h.click_label("Add Sketch");
+    camera(&mut h);
+    pick(&mut h, [85., 65., 18.]);
+    h.until("the sketch on the new panel material", |app| {
+        app.current().sketch.editing
+    });
+    let cut_sketch = h.app.current().sketch.selected.unwrap();
+    let h_doc = h.app.current().session.document();
+    let cut_name = h_doc.get(cut_sketch).unwrap().name.clone();
+    let (plane, support) =
+        multicad_core::sketch_regions::supporting_face(h_doc, cut_sketch).unwrap();
+    assert_eq!(support.target, feature);
+    let EntityData::Plane { normal, .. } = &h_doc.get(plane).unwrap().data else {
+        panic!("the cut sketch retains its supporting plane");
+    };
+    let face_up = normal[2] > 0.;
+    h.until("the solved face plane", |app| {
+        app.current().sketch.solved_for_tests(cut_sketch).is_some()
+    });
+    h.click_label("Rectangle");
+    camera(&mut h);
+    let revision = h.revision();
+    pick(&mut h, [80., 60., 18.]);
+    pick(&mut h, [90., 70., 18.]);
+    h.until("the closed cutout outline", |app| {
+        app.current().session.revision() == revision + 1
+            && app
+                .current()
+                .sketch
+                .solved_for_tests(cut_sketch)
+                .is_some_and(|solved| solved.curves.len() == 4)
+    });
+    h.click_label("Finish sketch");
+    h.click_label("Common");
+    h.click_label(&cut_name);
+    camera(&mut h);
+    pick(&mut h, [85., 65., 18.]);
+    h.until("the selected cut area", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .selected_profiles(project.session.document(), project.session.revision())
+            .is_ok_and(|(sketch, profiles)| sketch == cut_sketch && profiles.len() == 1)
+    });
+    h.click_label("Extrude");
+    let operation = h
+        .texts()
+        .into_iter()
+        .find(|label| label.starts_with("Automatic · "))
+        .expect("the Extrude operation selector");
+    h.click_label(&operation);
+    h.click_label("Cut / remove material");
+    h.type_into_field("Distance", "22");
+    if face_up {
+        h.click_label("Reverse direction");
+    }
+    let before_cut = h.app.current().session.document().clone();
+    h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+    let preview = checked_panel_gizmo_scene(&mut h);
+    assert_eq!(h.app.current().session.document(), &before_cut);
+    assert_eq!(hit(&preview, opening), None);
+    assert_eq!(hit(&preview, [92., 65.]), Some(18.));
+
+    let revision = h.revision();
+    h.click_label("Apply");
+    applied(&mut h, "the panel face-sketch cut", revision + 1);
+    let after_cut = h.app.current().session.document().clone();
+    let scene = applied_panel_gizmo_scene(&mut h);
+    assert_eq!(hit(&scene, opening), None);
+    assert_eq!(hit(&scene, [92., 65.]), Some(18.));
+    assert_eq!(model::read_panel(&after_cut, feature).unwrap(), panel);
+    let head = scene.source_producer(part).unwrap();
+    let cut = model::read_boolean(&after_cut, head).unwrap();
+    assert_eq!(cut.operation, model::Operation::Cut);
+    assert_eq!(
+        cut.target,
+        model::BodyInput {
+            body: part,
+            producer: feature
+        }
+    );
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    assert_eq!(h.app.current().session.document(), &before_cut);
+    assert_eq!(hit(&applied_panel_gizmo_scene(&mut h), opening), Some(18.));
+    h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+    assert_eq!(h.app.current().session.document(), &after_cut);
+
+    let mut bytes = vec![];
+    let limits = FileLimits::default();
+    project_file::write(
+        &ProjectFile::new(after_cut.clone()).unwrap(),
+        &mut bytes,
+        limits,
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        limits,
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(reopened, after_cut);
+    let compiled = multicad_model::Compiler::default()
+        .compile(&reopened, 0)
+        .unwrap();
+    assert_eq!(compiled.snapshot().bodies[&part], head);
+    let records = compiled.cut_list(&reopened).unwrap();
+    let [record] = records.as_slice() else {
+        panic!("one checked cut-list record after reopen");
+    };
+    assert_eq!(
+        (record.part, record.feature, record.stock),
+        (part, feature, stock)
+    );
+    assert_eq!(record.cut.finished_mm, [180., 120.]);
+    assert_eq!(record.cut.thickness_mm, 18.);
+    assert!((record.volume_mm3 - 257_400.).abs() < 1e-4);
+    assert!(record.issues.is_empty(), "{:?}", record.issues);
+}

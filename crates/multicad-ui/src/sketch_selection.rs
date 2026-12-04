@@ -134,6 +134,9 @@ impl ProfileSelection {
     pub fn selected(&self) -> &[RegionIntent] {
         &self.selected
     }
+    pub fn invalidated(&self, owner: EntityId) -> bool {
+        self.owner == Some(owner) && self.invalidated
+    }
     pub fn boundary_selected(&self, curve: EntityId) -> bool {
         self.selected.iter().any(|intent| {
             intent.outer.curves.contains(&curve)

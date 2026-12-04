@@ -2651,17 +2651,35 @@ fn rust_stock_backed_profile_panel_keeps_its_round_through_hole_and_cut_dimensio
             oversize: None,
         },
     );
-    let prepared = model::prepare_panel(&f.s, f.s.revision(), actor(), &panel).unwrap();
+    let placement = EntityId::new();
+    let prepared = model::prepare_panel_with_profile_pose(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        &panel,
+        model::RigidPose {
+            rotation: [[1., 0., 0.], [0., 0., -1.], [0., 1., 0.]],
+            translation_mm: [10., 20., 30.],
+        },
+        placement,
+    )
+    .unwrap();
     checked(&mut f.s, prepared.prepared);
     let rust = Compiler::default()
         .compile_with_backend(f.s.document(), f.s.revision(), GeometryBackend::Rust, None)
         .unwrap();
     assert!(rust.solid(panel.feature).unwrap().uses_rust_geometry());
+    assert_eq!(rust.snapshot().body_sources[&panel.body], placement);
+    let world = rust.solid(placement).unwrap().bounds().unwrap();
+    for (axis, expected) in [120., 70., 18.].into_iter().enumerate() {
+        near(world.max[axis] - world.min[axis], expected);
+    }
     let list = rust.cut_list(f.s.document()).unwrap();
     let cut = record(&list, "Drilled panel");
     assert_eq!(cut.stock, f.ply);
     pair(cut.cut.finished_mm, [70., 120.]);
     near(cut.cut.thickness_mm, 18.);
+    assert!(cut.issues.is_empty(), "{:?}", cut.issues);
     near(
         cut.volume_mm3,
         (120. * 70. - std::f64::consts::PI * 6. * 6.) * 18.,

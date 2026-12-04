@@ -1,5 +1,5 @@
 //! Sheet draft handles edit a rigid pose of the authored base.
-use super::{RigidPose, Session, SheetFrame, SheetPanel};
+use super::{Session, SheetFrame, SheetPanel};
 use crate::{
     egui,
     modeling::{PlacementViewport, primitive::PrimitiveViewportResult},
@@ -28,6 +28,28 @@ impl SheetPanel {
         let mut result = PrimitiveViewportResult::default();
         if self.existing.is_some() {
             return result;
+        }
+        if let Some(profile) = &self.profile_preview {
+            match profile.place(
+                ui,
+                session,
+                &view,
+                &mut self.pose_gizmo,
+                &mut self.placement,
+                guide,
+            ) {
+                Ok(gesture) => {
+                    if gesture.changed {
+                        self.edited();
+                    }
+                    return gesture;
+                }
+                Err(error) => {
+                    self.error = Some(error);
+                    self.pose_gizmo = Default::default();
+                    return result;
+                }
+            }
         }
 
         let base = self.authored_frame(session);
@@ -88,7 +110,7 @@ impl SheetPanel {
 
     fn authored_frame(&self, session: &Session) -> Option<SheetFrame> {
         if self.kept_base.is_some() {
-            return self.profile_preview.as_ref().map(|(frame, _)| *frame);
+            return None;
         }
         let [x, y, z] = &self.origin;
         let (u, v) = self.plane.axes();
@@ -122,9 +144,7 @@ impl SheetPanel {
             v: frame.v,
             n: frame.normal(),
         };
-        if let Some((_, Some(fill))) = &self.profile_preview {
-            fill.paint(&painter, view.camera, view.rect, frame, false);
-        } else if self.kept_base.is_none()
+        if self.kept_base.is_none()
             && let Some([length, width]) = self.rectangle_size(session)
         {
             let corners = [[0., 0.], [length, 0.], [length, width], [0., width]];
@@ -146,20 +166,7 @@ impl SheetPanel {
         changed: PrimitiveFrame,
         session: &Session,
     ) -> Result<bool, String> {
-        let [x, y, z] = changed.origin;
-        let millimeters = |dimension: multicad_core::constraint_sketch::Dimension| {
-            dimension.value_in(Unit::Millimeter, Some(session.parameters()))
-        };
-        let frame = SheetFrame {
-            origin: [millimeters(x)?, millimeters(y)?, millimeters(z)?],
-            u: changed.u,
-            v: changed.v,
-        };
-        let placement = frame_pose(base)
-            .inverse()
-            .and_then(|inverse| inverse.then(frame_pose(frame)))
-            .map_err(|error| error.to_string())?;
-        let placement = (placement != RigidPose::default()).then_some(placement);
+        let placement = crate::modeling::flat_panel::outline_pose(base, changed, session)?;
         if self.placement == placement {
             return Ok(false);
         }
@@ -175,12 +182,4 @@ fn length_value(field: &super::DimensionField, session: &Session) -> Option<f64>
         .ok()?
         .value_in(Unit::Millimeter, Some(session.parameters()))
         .ok()
-}
-
-fn frame_pose(frame: SheetFrame) -> RigidPose {
-    let axes = [frame.u, frame.v, frame.normal()];
-    RigidPose {
-        rotation: std::array::from_fn(|row| axes.map(|axis| axis[row])),
-        translation_mm: frame.origin,
-    }
 }

@@ -190,7 +190,21 @@ fn frame_at(
     if depth > 32 {
         return None;
     }
-    let (base, stock, mut frame) = base_frame(document, parameters, snapshot, part, depth)?;
+    let (base, stock, frame) = base_frame(document, parameters, snapshot, part, depth)?;
+    let frame = frame_after_features(document, parameters, snapshot, part, base, frame)?;
+    Some((stock, frame))
+}
+
+/// Carry authored coordinates through the active Part's placement features.
+/// Removing or adding material preserves these coordinates.
+pub(crate) fn frame_after_features(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    snapshot: &ModelSnapshot,
+    part: EntityId,
+    base: EntityId,
+    mut frame: StockFrame,
+) -> Option<StockFrame> {
     let EntityData::Part { features, .. } = &document.get(part)?.data else {
         return None;
     };
@@ -240,5 +254,5 @@ fn frame_at(
             _ => {}
         }
     }
-    Some((stock, frame))
+    Some(frame)
 }

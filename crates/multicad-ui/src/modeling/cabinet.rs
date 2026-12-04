@@ -29,7 +29,7 @@ use multicad_core::{
     model::{
         self, Back, Band, BodyOutput, CarcassDefinition, CarcassRequest, Construction, GrainAxis,
         ModelPrepared, PanelDefinition, PanelEdges, PanelPlane, PanelRequest, PanelSource,
-        ShelfLayout, Shelves, angle, length,
+        ProfileSource, RigidPose, ShelfLayout, Shelves, angle, length,
     },
 };
 pub(in crate::modeling) use points::PanelPointPick;
@@ -51,6 +51,8 @@ pub enum CabinetCommand {
         placement: Option<Box<model::PanelPlacementRequest>>,
         /// A new panel's viewport orientation and its reserved Move / rotate feature.
         orientation: Option<([[f64; 3]; 2], EntityId)>,
+        /// A sketch-outline panel uses the same rigid draft pose as a base sheet.
+        profile_pose: Option<(RigidPose, EntityId)>,
     },
 }
 impl CabinetCommand {
@@ -87,6 +89,7 @@ impl CabinetCommand {
                 name,
                 panel,
                 orientation,
+                profile_pose,
                 ..
             } => {
                 let request = PanelRequest {
@@ -95,7 +98,16 @@ impl CabinetCommand {
                     name: name.clone(),
                     panel: (**panel).clone(),
                 };
-                if let Some((basis, placement_feature)) = orientation {
+                if let Some((pose, placement_feature)) = profile_pose {
+                    model::prepare_panel_with_profile_pose(
+                        session,
+                        revision,
+                        actor,
+                        &request,
+                        *pose,
+                        *placement_feature,
+                    )
+                } else if let Some((basis, placement_feature)) = orientation {
                     model::prepare_panel_with_orientation(
                         session,
                         revision,
@@ -253,6 +265,9 @@ pub(super) struct CabinetPanel {
     allowance: DimensionField,
     // Panel
     plane: PanelPlane,
+    profile: Option<ProfileSource>,
+    profile_preview: Option<super::flat_panel::FlatPanelGuide>,
+    profile_placement: Option<RigidPose>,
     length: DimensionField,
     panel_width: DimensionField,
     grain: GrainAxis,
@@ -322,6 +337,9 @@ impl CabinetPanel {
             band: field(2., "mm"),
             allowance: field(0., "mm"),
             plane: PanelPlane::Xy,
+            profile: None,
+            profile_preview: None,
+            profile_placement: None,
             length: field(800., "mm"),
             panel_width: field(400., "mm"),
             // New panels default to Grain: Any (CAD-365); reopening keeps
@@ -359,12 +377,19 @@ impl CabinetPanel {
         form.kind = Kind::Panel;
         form
     }
-    /// A new rectangular panel named from its selected stock (CAD-377).
+    /// A new panel named from its selected stock (CAD-377).
     pub fn generated_panel(document: &Document) -> Self {
         let mut form = Self::panel(document, String::new());
         form.name_generated = true;
         form.name = generated_panel_name(document, form.stock);
         form
+    }
+    pub(super) fn set_profile(&mut self, draft: super::FlatPanelProfile) {
+        let (source, guide) = draft.into_parts();
+        self.profile = Some(source);
+        self.profile_preview = Some(guide);
+        self.banded = false;
+        self.stamp.changed();
     }
     pub(super) fn select_stock(&mut self, id: EntityId, document: &Document) {
         self.stock = Some(id);
@@ -498,8 +523,19 @@ impl CabinetPanel {
             PanelSource::WoodBox { .. } => {
                 return Err("Open the Wood Box recipe to edit this generated face".into());
             }
-            PanelSource::Profile { .. } => {
-                return Err("Sketch-region panels are edited through the MCP API for now".into());
+            PanelSource::Profile { stock, profile } => {
+                form.kind = Kind::Panel;
+                form.existing = Some(feature);
+                form.feature = feature;
+                form.body = panel.output.body;
+                form.name = name(panel.output.body);
+                form.stock = Some(*stock);
+                form.profile = Some(profile.clone());
+                form.grain = panel.grain;
+                form.banded = false;
+                if let Some(oversize) = &panel.oversize {
+                    form.oversize = of(oversize, "mm")?;
+                }
             }
         }
         Ok(form)
@@ -535,13 +571,14 @@ impl CabinetPanel {
             return Err("Enter a name with 1–1000 bytes".into());
         }
         let stock = self.stock.ok_or("Choose or create panel stock")?;
-        let origin = [
-            self.origin[0].resolve(document)?,
-            self.origin[1].resolve(document)?,
-            self.origin[2].resolve(document)?,
-        ];
         match self.kind {
             Kind::Carcass => {
+                let [x, y, z] = &self.origin;
+                let origin = [
+                    x.resolve(document)?,
+                    y.resolve(document)?,
+                    z.resolve(document)?,
+                ];
                 let back_stock = || self.back_stock.ok_or("Choose the back panel stock");
                 let layout = if self.options.is_some() {
                     ShelfLayout::Even { count: 0 }
@@ -605,6 +642,21 @@ impl CabinetPanel {
                 })
             }
             Kind::Panel => {
+                let source = if let Some(profile) = &self.profile {
+                    PanelSource::Profile {
+                        stock,
+                        profile: profile.clone(),
+                    }
+                } else {
+                    super::flat_panel::FlatPanelRectangle::resolve(
+                        document,
+                        self.plane,
+                        &self.origin,
+                        &self.length,
+                        &self.panel_width,
+                    )?
+                    .panel(stock)
+                };
                 let band = self.banded.then(|| self.band(document)).transpose()?;
                 let saved = self.saved_panel_edges.bands();
                 let shared_changed = band
@@ -635,18 +687,15 @@ impl CabinetPanel {
                     orientation: self
                         .draft_basis
                         .map(|basis| (basis, self.placement_feature)),
+                    profile_pose: self
+                        .profile_placement
+                        .map(|pose| (pose, self.placement_feature)),
                     editing: self.existing.is_some(),
                     feature: self.feature,
                     name: self.name.clone(),
                     panel: Box::new(PanelDefinition {
                         output: BodyOutput { body: self.body },
-                        source: PanelSource::Rectangle {
-                            stock,
-                            plane: self.plane,
-                            origin,
-                            length: self.length.resolve(document)?,
-                            width: self.panel_width.resolve(document)?,
-                        },
+                        source,
                         grain: self.grain,
                         edges: PanelEdges {
                             u_start: pick(0),
@@ -671,13 +720,17 @@ impl CabinetPanel {
         match self.kind {
             Kind::Panel => {
                 controls::inspector_form(ui, self.label());
-                controls::form_intro(
-                    ui,
-                    "Stock and size",
-                    Some(
-                        "Drag a blue corner to resize or click it to enter dimensions. Use the arrows and rings to place a new panel.",
-                    ),
-                );
+                if self.profile.is_some() {
+                    controls::form_intro(ui, "Stock and outline", None);
+                } else {
+                    controls::form_intro(
+                        ui,
+                        "Stock and size",
+                        Some(
+                            "Drag a blue corner to resize or click it to enter dimensions. Use the arrows and rings to place a new panel.",
+                        ),
+                    );
+                }
                 controls::form_instruction(ui, "Panel stock sets the thickness.");
                 if self.existing.is_none() {
                     changed |= self.show_name(ui);
@@ -1303,7 +1356,12 @@ impl CabinetPanel {
         typed
     }
     fn show_panel(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
-        let mut changed = self.show_panel_size(ui);
+        let mut changed = false;
+        if let Some(profile) = &self.profile {
+            super::flat_panel::show_linked_outline(ui, document, profile);
+        } else {
+            changed |= self.show_panel_size(ui);
+        }
         ui.add_space(5.);
         let tool = self.stamp.tool;
         changed |= controls::inspector_collapsing_open(
@@ -1315,6 +1373,9 @@ impl CabinetPanel {
         )
         .body_returned
         .unwrap_or(false);
+        if self.profile.is_some() {
+            return changed;
+        }
         changed |= controls::inspector_collapsing_open(
             ui,
             ("panel-edge-treatment", tool),

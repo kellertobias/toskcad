@@ -262,6 +262,47 @@ pub fn prepare_panel_with_orientation(
     }
     let mut parameters = numeric_transform(pose_between(([0.; 3], u0, v0), ([0.; 3], u, v))?)?;
     parameters.pivot = origin.clone();
+    prepare_positioned_panel(
+        session,
+        expected_revision,
+        actor,
+        request,
+        parameters,
+        transform_feature,
+    )
+}
+
+/// Create a sketch-outline panel and apply its viewport pose together.
+pub fn prepare_panel_with_profile_pose(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    request: &PanelRequest,
+    pose: RigidPose,
+    transform_feature: EntityId,
+) -> Result<ModelPrepared, CommandError> {
+    revision(session, expected_revision)?;
+    if !matches!(request.panel.source, PanelSource::Profile { .. }) {
+        return Err(error("Choose a sketch-outline panel"));
+    }
+    prepare_positioned_panel(
+        session,
+        expected_revision,
+        actor,
+        request,
+        numeric_transform(pose)?,
+        transform_feature,
+    )
+}
+
+fn prepare_positioned_panel(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    request: &PanelRequest,
+    parameters: NumericTransform,
+    transform_feature: EntityId,
+) -> Result<ModelPrepared, CommandError> {
     let created = prepare_panel(session, expected_revision, actor.clone(), request)?;
     let stage = Session::new(created.prepared.document().clone())?;
     let placed = crate::model::prepare_transform(

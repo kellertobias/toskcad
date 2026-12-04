@@ -25,6 +25,7 @@ mod fence;
 mod wood_box;
 pub(crate) use fence::fence_target;
 pub(crate) use outline::OutlineKey;
+mod flat_panel;
 mod form;
 mod frame;
 mod member_placement;
@@ -80,6 +81,7 @@ pub use controller::{ModelToolController, ModelToolOutcome, ProfileTarget};
 pub use controller::{OperationViewport, PlacementViewportResult};
 pub use edge_treatment::EdgeTreatmentCommand;
 pub use extrude::{ExtrudeCapabilities, ExtrudeEvent, ExtrudePanel};
+pub(crate) use flat_panel::{FlatPanelProfile, FlatPanelTool};
 pub use form::ModelRequest;
 pub use gear::GearPairCommand;
 pub(crate) use gizmo::exact_gizmo_entry_open;
@@ -99,7 +101,6 @@ pub use screw_connection::ScrewConnectionCommand;
 pub(crate) use screw_connection::{
     HardwareLibraryRequest, ScrewConnectionPick, ScrewConnectionPickKind,
 };
-pub(crate) use sheet::SheetProfileDraft;
 pub(crate) use split::SplitInputField;
 pub use termination::TerminationViewport;
 pub(crate) use weld_connection::is_batten_part;

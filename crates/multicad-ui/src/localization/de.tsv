@@ -1185,6 +1185,10 @@ Edit symbol parameters	Symbolparameter bearbeiten
 Edit the boundary walls to change this automatic slab	Die umschließenden Wände bearbeiten, um diese automatisch erzeugte Decke zu ändern.
 Edit the complete hardware stack and every receiving cut together	Alle Befestigungsteile und Aufnahmebohrungen gemeinsam bearbeiten
 Edit the linked sketch to change the outline.	Die verknüpfte Skizze bearbeiten, um die Kontur zu ändern.
+Edit panel outline	Plattenkontur bearbeiten
+Open the linked sketch and change its outline.	Die verknüpfte Skizze öffnen und ihre Kontur ändern.
+Stock and outline	Halbzeug und Kontur
+Drag to place the panel outline	Ziehen, um die Plattenkontur zu platzieren
 Edit the operation and tool retention. Saved target and tool producer versions remain fixed; replacing tools is not available in this form.	Operation und Beibehaltung der Werkzeugkörper bearbeiten. Die gespeicherten Erzeugerversionen von Ziel- und Werkzeugkörper bleiben fest. Werkzeugkörper lassen sich hier nicht ersetzen.
 Edit the profile that drives this through-sheet cut.	Das Profil bearbeiten, das diesen durchgehenden Blechschnitt bestimmt.
 Edit the profile that drives this sheet edge extension.	Das Profil bearbeiten, das diese Blechverlängerung bestimmt.

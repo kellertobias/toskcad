@@ -28,12 +28,6 @@ use multicad_core::{
     },
 };
 
-pub(crate) struct SheetProfileDraft {
-    pub source: model::ProfileSource,
-    pub frame: SheetFrame,
-    pub fill: Option<crate::sketch_region_fill::RegionFill>,
-}
-
 /// The typed intent sent to native preview and Apply.
 #[derive(Clone, Debug)]
 pub struct SheetCommand {
@@ -298,7 +292,7 @@ pub(super) struct SheetPanel {
     /// A sketch-region or converted base kept unchanged by this form.
     kept_base: Option<SheetBase>,
     /// Display geometry captured at the draft's checked session revision.
-    profile_preview: Option<(SheetFrame, Option<crate::sketch_region_fill::RegionFill>)>,
+    profile_preview: Option<super::flat_panel::FlatPanelGuide>,
     placement: Option<RigidPose>,
     pose_gizmo: super::primitive::pose::PoseGizmo,
     viewport_dimensions: viewport_dimensions::ViewportDimensions,
@@ -364,11 +358,10 @@ impl SheetPanel {
             link: DiagramLink::default(),
         }
     }
-    pub(super) fn set_profile(&mut self, draft: SheetProfileDraft) {
-        self.kept_base = Some(SheetBase::Profile {
-            profile: draft.source,
-        });
-        self.profile_preview = Some((draft.frame, draft.fill));
+    pub(super) fn set_profile(&mut self, draft: super::FlatPanelProfile) {
+        let (profile, guide) = draft.into_parts();
+        self.kept_base = Some(SheetBase::Profile { profile });
+        self.profile_preview = Some(guide);
         self.edited();
     }
 
@@ -540,16 +533,14 @@ impl SheetPanel {
             .ok_or("Choose or create metal sheet stock from the stock dropdown")?;
         let base = match &self.kept_base {
             Some(base) => base.clone(),
-            None => SheetBase::Rectangle {
-                plane: self.plane,
-                origin: [
-                    self.origin[0].resolve(document)?,
-                    self.origin[1].resolve(document)?,
-                    self.origin[2].resolve(document)?,
-                ],
-                length: self.length.resolve(document)?,
-                width: self.width.resolve(document)?,
-            },
+            None => super::flat_panel::FlatPanelRectangle::resolve(
+                document,
+                self.plane,
+                &self.origin,
+                &self.length,
+                &self.width,
+            )?
+            .sheet(),
         };
         // Flange indices are used by sheet cutouts and mounted hardware.
         // Adding a flange must leave the earlier authored indices intact.

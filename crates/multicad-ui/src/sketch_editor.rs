@@ -1130,6 +1130,28 @@ impl SketchEditor {
             && model::panel_placement(document, session.parameters(), part).is_ok())
         .then_some(feature)
     }
+    fn selected_flat_panel_outline(&self, document: &Document) -> Option<EntityId> {
+        if self.tree_selection.len() != 1 {
+            return None;
+        }
+        let selected = *self.tree_selection.first()?;
+        let selected = match &document.get(selected)?.data {
+            EntityData::Instance { component, .. } => *component,
+            _ => selected,
+        };
+        let panel = model::panel_feature(document, selected).unwrap_or(selected);
+        if let Ok(panel) = model::read_panel(document, panel)
+            && let model::PanelSource::Profile { profile, .. } = panel.source
+        {
+            return Some(profile.sketch);
+        }
+        let sheet = model::sheet_feature(document, selected).unwrap_or(selected);
+        let model::SheetBase::Profile { profile } = model::read_sheet(document, sheet).ok()?.base
+        else {
+            return None;
+        };
+        Some(profile.sketch)
+    }
     fn selected_applied_feature(&self, document: &Document) -> Option<(EntityId, bool)> {
         if self.tree_selection.len() != 1 {
             return None;
@@ -2131,19 +2153,12 @@ impl SketchEditor {
         resources: &multicad_core::project_file::ProjectResources,
         channel: Channel,
     ) -> Result<(), String> {
-        if !self.primitive_ready() {
-            return Err(
-                "Install native modeling and apply or cancel pending edits before adding panels"
-                    .into(),
-            );
-        }
-        self.finish()?;
-        self.model.begin_panel(session, resources, channel)?;
-        self.frame_draft_envelope(session);
-        self.message =
-            "Panel · enter dimensions or drag the corners. Use the arrows and rings to place it."
-                .into();
-        Ok(())
+        self.begin_flat_panel(
+            session,
+            resources,
+            crate::modeling::FlatPanelTool::WoodPanel,
+            channel,
+        )
     }
     fn begin_paneling_on(
         &mut self,
@@ -2165,30 +2180,48 @@ impl SketchEditor {
         resources: &multicad_core::project_file::ProjectResources,
         channel: Channel,
     ) -> Result<(), String> {
+        self.begin_flat_panel(
+            session,
+            resources,
+            crate::modeling::FlatPanelTool::MetalSheet,
+            channel,
+        )
+    }
+    fn begin_flat_panel(
+        &mut self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+        tool: crate::modeling::FlatPanelTool,
+        channel: Channel,
+    ) -> Result<(), String> {
+        use crate::modeling::FlatPanelTool;
         if !self.primitive_ready() {
             return Err(
-                "Install native modeling and apply or cancel pending edits before adding sheet parts"
+                "Install native modeling and apply or cancel pending edits before adding a flat panel"
                     .into(),
             );
         }
-        let profile = self.sheet_profile(session.document(), session.revision())?;
+        let profile = self.flat_panel_profile(session.document(), session.revision())?;
+        let from_sketch = profile.is_some();
         self.finish()?;
-        self.message = if let Some(profile) = profile {
-            self.model
-                .begin_sheet_from_profile(session, resources, profile, channel)?;
-            "Base sheet · choose sheet stock for the selected sketch profile"
-        } else {
-            self.model.begin_sheet(session, resources, channel)?;
-            "Base sheet · choose sheet stock and size in the Inspector"
+        self.model
+            .begin_flat_panel(session, resources, tool, profile, channel)?;
+        if matches!(tool, FlatPanelTool::WoodPanel) && !from_sketch {
+            self.frame_draft_envelope(session);
         }
-        .into();
+        self.message = match (tool, from_sketch) {
+            (FlatPanelTool::WoodPanel, true) => "Panel · choose panel stock for the selected sketch profile",
+            (FlatPanelTool::WoodPanel, false) => "Panel · enter dimensions or drag the corners. Use the arrows and rings to place it.",
+            (FlatPanelTool::MetalSheet, true) => "Base sheet · choose sheet stock for the selected sketch profile",
+            (FlatPanelTool::MetalSheet, false) => "Base sheet · choose sheet stock and size in the Inspector",
+        }.into();
         Ok(())
     }
-    fn sheet_profile(
+    fn flat_panel_profile(
         &self,
         document: &Document,
         revision: u64,
-    ) -> Result<Option<crate::modeling::SheetProfileDraft>, String> {
+    ) -> Result<Option<crate::modeling::FlatPanelProfile>, String> {
         let mut sketches = self.tree_selection.iter().copied().filter(|id| {
             matches!(
                 document.get(*id).map(|entity| &entity.data),
@@ -2199,10 +2232,13 @@ impl SketchEditor {
             return Ok(None);
         };
         if sketches.next().is_some() {
-            return Err("Select one sketch for the sheet base".into());
+            return Err("Select one sketch for the flat panel outline".into());
         }
 
         let presentation = self.current_sketch_profile_presentation(document, revision, sketch)?;
+        if self.profiles.invalidated(sketch) {
+            return Err("A selected profile boundary changed; select it again".into());
+        }
         let selected = if self.selected == Some(sketch) {
             self.profiles.selected()
         } else {
@@ -2215,7 +2251,11 @@ impl SketchEditor {
                 .ok_or("A selected profile boundary changed; select it again")?,
             ([], [region]) => region,
             ([], []) => return Err("The selected sketch has no closed profile areas".into()),
-            _ => return Err("Select one closed area of the sketch for the sheet base".into()),
+            _ => {
+                return Err(
+                    "Select one closed area of the sketch for the flat panel outline".into(),
+                );
+            }
         };
         let frame = presentation.evaluated.frame;
         let intent = region.intent();
@@ -2224,7 +2264,7 @@ impl SketchEditor {
             .iter()
             .find(|fill| fill.intent == intent)
             .cloned();
-        Ok(Some(crate::modeling::SheetProfileDraft {
+        Ok(Some(crate::modeling::FlatPanelProfile {
             source: multicad_core::model::ProfileSource {
                 sketch,
                 region: selected.first().cloned().unwrap_or(intent),
@@ -4721,6 +4761,20 @@ impl SketchEditor {
                             if self.model_active() {return;}
                         }
                         let latest_feature = self.selected_applied_feature(session.document()).map(|(feature, _)| feature);
+                        if part_inspector_idle
+                            && let Some(sketch) = self.selected_flat_panel_outline(session.document())
+                        {
+                            let ready = self.primitive_ready() && !self.picking;
+                            if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit panel outline")))
+                                .on_hover_text(crate::localization::text("Open the linked sketch and change its outline."))
+                                .clicked()
+                            {
+                                if let Err(error) = self.open_at(session.document(), sketch, session.revision()) {
+                                    self.message = error;
+                                }
+                                return;
+                            }
+                        }
                         let placement_feature = part_inspector_idle.then(|| self.selected_panel_placement_feature(session)).flatten();
                         if let Some(feature) = placement_feature {
                             let ready = self.feature_edit_ready(session, feed, feature);

@@ -132,6 +132,41 @@ impl CabinetPanel {
         if self.kind != Kind::Panel {
             return PrimitiveViewportResult::default();
         }
+        if let Some(profile) = &self.profile_preview {
+            let view = PlacementViewport {
+                scene: None,
+                camera,
+                rect,
+                basis: Default::default(),
+                start_allowed,
+                snap: self
+                    .resize
+                    .snap()
+                    .grid_mm()
+                    .map_or(TransformSnap::OFF, TransformSnap::grid),
+            };
+            return match profile.place(
+                ui,
+                session,
+                &view,
+                &mut self.pose,
+                &mut self.profile_placement,
+                guide,
+            ) {
+                Ok(gesture) => {
+                    if gesture.changed {
+                        self.stamp.changed();
+                        self.error = None;
+                    }
+                    gesture
+                }
+                Err(error) => {
+                    self.error = Some(error);
+                    self.pose = Default::default();
+                    PrimitiveViewportResult::default()
+                }
+            };
+        }
         let current = self.panel_shape(session);
         let valid = current.is_some();
         if valid {

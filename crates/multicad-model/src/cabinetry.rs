@@ -891,9 +891,15 @@ impl Model {
         }
         Ok(out)
     }
-    /// The frame of an evaluated panel and its Part's final solid.
-    fn panel_solid(&self, feature: EntityId, part: EntityId) -> Option<(PlaneFrame, &Solid)> {
-        let frame = *self.snapshot().panel_frames.get(&feature)?;
+    /// The placed panel frame and the Part's final solid.
+    fn panel_solid(
+        &self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+        feature: EntityId,
+        part: EntityId,
+    ) -> Option<(PlaneFrame, &Solid)> {
+        let authored = self.snapshot().panel_frames.get(&feature)?;
         // A Part used as a component definition is not a final body itself
         // but is still a panel to cut; a Part consumed by a Boolean is not.
         if self.snapshot().consumed_bodies.contains(&part) {
@@ -904,7 +910,26 @@ impl Model {
             .bodies
             .get(&part)
             .or_else(|| self.snapshot().body_sources.get(&part))?;
-        Some((frame, self.solid(*head)?))
+        let placed = crate::stock_display::frame_after_features(
+            document,
+            parameters,
+            self.snapshot(),
+            part,
+            feature,
+            materials::StockFrame {
+                origin_mm: authored.origin,
+                axes: [authored.u, authored.v, cross(authored.u, authored.v)],
+                thickness_mm: 0.,
+            },
+        )?;
+        Some((
+            PlaneFrame {
+                origin: placed.origin_mm,
+                u: placed.axes[0],
+                v: placed.axes[1],
+            },
+            self.solid(*head)?,
+        ))
     }
     /// Cut records for every evaluated panel Part, in document order. Parts
     /// consumed by a Boolean are not listed.
@@ -928,7 +953,7 @@ impl Model {
             let e = |e: DocumentError| error(Some(id), e);
             let source = model::read_panel(document, id).map_err(e)?;
             let part = source.output.body;
-            let Some((frame, solid)) = self.panel_solid(id, part) else {
+            let Some((frame, solid)) = self.panel_solid(document, &parameters, id, part) else {
                 continue;
             };
             let panel = model::resolve_panel(document, &parameters, &source).map_err(e)?;
@@ -1024,7 +1049,8 @@ impl Model {
                 };
                 let source = model::read_panel(document, feature).map_err(e)?;
                 let panel = model::resolve_panel(document, &parameters, &source).map_err(e)?;
-                let Some((frame, solid)) = self.panel_solid(feature, *part) else {
+                let Some((frame, solid)) = self.panel_solid(document, &parameters, feature, *part)
+                else {
                     issues.push(format!("{name} has no evaluated solid"));
                     continue;
                 };

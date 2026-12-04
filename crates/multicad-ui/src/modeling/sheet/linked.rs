@@ -75,16 +75,7 @@ impl SheetPanel {
         let mut link = std::mem::take(&mut self.link);
         link.invalid = diagram::first_invalid(document, self.linked_fields());
         if let Some(SheetBase::Profile { profile }) = &self.kept_base {
-            if let Some(sketch) = document.get(profile.sketch) {
-                ui.label(crate::localization::localized_format!(
-                    "Linked sketch: {}",
-                    "Verknüpfte Skizze: {}",
-                    sketch.name
-                ));
-            }
-            ui.small(crate::localization::text(
-                "Edit the linked sketch to change the outline.",
-            ));
+            crate::modeling::flat_panel::show_linked_outline(ui, document, profile);
         } else if self.kept_base.is_some() {
             ui.small(crate::localization::text("Base converted from a solid."));
         } else {

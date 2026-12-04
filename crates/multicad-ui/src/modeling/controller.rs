@@ -1313,35 +1313,46 @@ impl ModelToolController {
         resources: &ProjectResources,
         channel: Channel,
     ) -> Result<(), String> {
-        self.begin_sheet_base(session, resources, None, channel)
-    }
-    pub(crate) fn begin_sheet_from_profile(
-        &mut self,
-        session: &Session,
-        resources: &ProjectResources,
-        profile: super::SheetProfileDraft,
-        channel: Channel,
-    ) -> Result<(), String> {
-        self.begin_sheet_base(session, resources, Some(profile), channel)
-    }
-    fn begin_sheet_base(
-        &mut self,
-        session: &Session,
-        resources: &ProjectResources,
-        profile: Option<super::SheetProfileDraft>,
-        channel: Channel,
-    ) -> Result<(), String> {
-        let name = GeneratedNames::new(session.document()).numbered("Sheet part", "");
-        let mut panel = super::sheet::SheetPanel::new(session.document(), name);
-        if let Some(profile) = profile {
-            panel.set_profile(profile);
-        }
-        self.begin_form(
+        self.begin_flat_panel(
             session,
             resources,
+            super::FlatPanelTool::MetalSheet,
+            None,
             channel,
-            ModelForm::Sheet(Box::new(panel)),
         )
+    }
+    pub(crate) fn begin_flat_panel(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        tool: super::FlatPanelTool,
+        profile: Option<super::FlatPanelProfile>,
+        channel: Channel,
+    ) -> Result<(), String> {
+        let document = session.document();
+        let show_dimensions = matches!(tool, super::FlatPanelTool::WoodPanel) && profile.is_none();
+        let form = match tool {
+            super::FlatPanelTool::WoodPanel => {
+                let mut panel = super::cabinet::CabinetPanel::generated_panel(document);
+                if let Some(profile) = profile {
+                    panel.set_profile(profile);
+                }
+                ModelForm::Cabinet(Box::new(panel))
+            }
+            super::FlatPanelTool::MetalSheet => {
+                let name = GeneratedNames::new(document).numbered("Sheet part", "");
+                let mut panel = super::sheet::SheetPanel::new(document, name);
+                if let Some(profile) = profile {
+                    panel.set_profile(profile);
+                }
+                ModelForm::Sheet(Box::new(panel))
+            }
+        };
+        self.begin_form(session, resources, channel, form)?;
+        if show_dimensions && let Some(ModelForm::Cabinet(form)) = &mut self.form {
+            form.open_dimension_inputs();
+        }
+        Ok(())
     }
     pub(crate) fn begin_sheet_fasteners(
         &mut self,
@@ -1553,18 +1564,13 @@ impl ModelToolController {
         resources: &ProjectResources,
         channel: Channel,
     ) -> Result<(), String> {
-        self.begin_form(
+        self.begin_flat_panel(
             session,
             resources,
+            super::FlatPanelTool::WoodPanel,
+            None,
             channel,
-            ModelForm::Cabinet(Box::new(super::cabinet::CabinetPanel::generated_panel(
-                session.document(),
-            ))),
-        )?;
-        if let Some(ModelForm::Cabinet(form)) = &mut self.form {
-            form.open_dimension_inputs();
-        }
-        Ok(())
+        )
     }
 
     pub(crate) fn begin_paneling(
