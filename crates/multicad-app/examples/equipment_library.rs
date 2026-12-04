@@ -23,6 +23,7 @@ pub fn build(kind: Kind) -> Result<ProjectFile, Error> {
         definition.plan.clone(),
     );
     author.symbol = definition.symbol;
+    author.revision.clone_from(&definition.revision);
     let prefix = (Kind::ALL
         .iter()
         .position(|k| *k == kind)
@@ -44,6 +45,8 @@ pub fn build(kind: Kind) -> Result<ProjectFile, Error> {
             let name = name.to_ascii_lowercase();
             if name.contains("burner")
                 || name.contains("door")
+                || name.contains("drum")
+                || name.contains("rack rail")
                 || name.contains("port")
                 || name.contains("control")
             {

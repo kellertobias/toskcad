@@ -16,6 +16,46 @@ use crate::{
 fn actor() -> Actor {
     Actor::local(Channel::Mcp)
 }
+
+const CASE_FRONT: &str = "-$depth * 0.48";
+const DOOR_HINGE_FRONT: &str = "-$depth / 2";
+const DROP_DOOR_THICKNESS: &str = "$depth * $height / ($depth + $height) * 0.04";
+const DRUM_RADIUS: &str = "$width * $height / ($width + $height) * 0.44";
+const LAUNDRY_DOOR_THICKNESS: &str = "$width * 0.025";
+const FRIDGE_HINGE: &str = "-$width * 0.47";
+const FRIDGE_DOOR_THICKNESS: &str = "$width * 0.035";
+const FRIDGE_DOOR_REACH: &str = "$width * 0.94";
+
+struct DropDoor {
+    name: &'static str,
+    width_fraction: f64,
+    reach: &'static str,
+    bottom: &'static str,
+}
+impl DropDoor {
+    fn for_kind(kind: Kind) -> Option<Self> {
+        match kind {
+            Kind::Dishwasher => Some(Self {
+                name: "Open dishwasher door",
+                width_fraction: 0.96,
+                reach: "$height * 0.84",
+                bottom: "0.03",
+            }),
+            Kind::CookerOven => Some(Self {
+                name: "Open oven door",
+                width_fraction: 0.88,
+                reach: "$height * 0.62",
+                bottom: "0.08",
+            }),
+            _ => None,
+        }
+    }
+
+    fn outside_y(&self) -> String {
+        format!("({DOOR_HINGE_FRONT}) - ({})", self.reach)
+    }
+}
+
 struct Builder {
     session: Session,
     base: u32,
@@ -191,14 +231,26 @@ impl Builder {
         xyz: [&str; 3],
         front: bool,
     ) -> Result<(), CommandError> {
+        let v = if front { [0., 0., 1.] } else { [0., 1., 0.] };
+        self.cylinder_on(name, radius, height, xyz, [[1., 0., 0.], v])
+    }
+
+    fn cylinder_on(
+        &mut self,
+        name: &str,
+        radius: &str,
+        height: &str,
+        xyz: [&str; 3],
+        [u, v]: [[f64; 3]; 2],
+    ) -> Result<(), CommandError> {
         let frame = PrimitiveFrame {
             origin: [
                 self.dimension(xyz[0])?,
                 self.dimension(xyz[1])?,
                 self.dimension(xyz[2])?,
             ],
-            u: [1., 0., 0.],
-            v: if front { [0., 0., 1.] } else { [0., 1., 0.] },
+            u,
+            v,
         };
         self.primitive(
             name,
@@ -457,7 +509,7 @@ impl Builder {
                 self.box_z(
                     "Appliance case",
                     ["$width", "$depth * 0.98", body_h],
-                    ["-$width / 2", "-$depth * 0.48"],
+                    ["-$width / 2", CASE_FRONT],
                     "0",
                 )?;
                 self.box_z(
@@ -466,44 +518,77 @@ impl Builder {
                     ["-$width * 0.48", "-$depth / 2"],
                     "0.9",
                 )?;
-                match self.kind {
-                    Kind::WashingMachine | Kind::Dryer => {
-                        let z = self.z("0.5");
-                        self.cylinder(
-                            "Circular front door",
-                            "$width * $height / ($width + $height) * 0.42",
-                            "$depth * 0.02",
-                            ["0 mm", "-$depth * 0.48", &z],
-                            true,
-                        )?;
-                    }
-                    Kind::Refrigerator => {
-                        for (z, h) in [("0.03", "$height * 0.28"), ("0.33", "$height * 0.55")] {
-                            self.box_z(
-                                "Refrigerator door",
-                                ["$width * 0.96", "$depth * 0.02", h],
-                                ["-$width * 0.48", "-$depth / 2"],
-                                z,
-                            )?;
-                        }
-                    }
-                    Kind::CookerOven => {
-                        self.box_z(
-                            "Oven front door",
-                            ["$width * 0.88", "$depth * 0.02", "$height * 0.62"],
-                            ["-$width * 0.44", "-$depth / 2"],
-                            "0.08",
-                        )?;
-                        self.burners("0.96", "$height * 0.04")?;
-                    }
-                    _ => self.box_z(
-                        "Dishwasher front door",
-                        ["$width * 0.96", "$depth * 0.02", "$height * 0.84"],
-                        ["-$width * 0.48", "-$depth / 2"],
-                        "0.03",
-                    )?,
+                self.open_appliance_door()?;
+                if self.kind == Kind::CookerOven {
+                    self.burners("0.96", "$height * 0.04")?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn open_appliance_door(&mut self) -> Result<(), CommandError> {
+        if let Some(door) = DropDoor::for_kind(self.kind) {
+            let width = format!("$width * {}", door.width_fraction);
+            let left = format!("-$width * {}", door.width_fraction / 2.);
+            let depth = format!("({}) + $depth * 0.02", door.reach);
+            self.box_z(
+                door.name,
+                [&width, &depth, DROP_DOOR_THICKNESS],
+                [&left, &door.outside_y()],
+                door.bottom,
+            )?;
+            if self.kind == Kind::Dishwasher {
+                for x in [
+                    "-$width * 0.3",
+                    "-$width * 0.1",
+                    "$width * 0.1",
+                    "$width * 0.3",
+                ] {
+                    let y = format!("({}) + $height * 0.13", door.outside_y());
+                    let z = format!("({}) + ({DROP_DOOR_THICKNESS})", self.z(door.bottom));
+                    self.box_at(
+                        "Dishwasher rack rail",
+                        ["$width * 0.02", "$height * 0.55", "$height * 0.01"],
+                        [x, &y, &z],
+                    )?;
+                }
+            }
+        } else if self.kind == Kind::Refrigerator {
+            let outside = format!("({DOOR_HINGE_FRONT}) - ({FRIDGE_DOOR_REACH})");
+            let depth = format!("({FRIDGE_DOOR_REACH}) + $depth * 0.02");
+            for (bottom, height) in [("0.03", "$height * 0.28"), ("0.33", "$height * 0.55")] {
+                self.box_z(
+                    "Open refrigerator door",
+                    [FRIDGE_DOOR_THICKNESS, &depth, height],
+                    [FRIDGE_HINGE, &outside],
+                    bottom,
+                )?;
+            }
+        } else {
+            let z = self.z("0.5");
+            let hinge = format!("-({DRUM_RADIUS})");
+            let door_y = format!("({DOOR_HINGE_FRONT}) - ({DRUM_RADIUS})");
+            self.cylinder(
+                "Laundry drum",
+                DRUM_RADIUS,
+                "$depth * 0.02",
+                ["0 mm", CASE_FRONT, &z],
+                true,
+            )?;
+            self.box_z(
+                "Laundry door hinge",
+                [LAUNDRY_DOOR_THICKNESS, "$depth * 0.03", "$height * 0.1"],
+                [&hinge, DOOR_HINGE_FRONT],
+                "0.45",
+            )?;
+            self.cylinder_on(
+                "Open circular laundry door",
+                DRUM_RADIUS,
+                LAUNDRY_DOOR_THICKNESS,
+                [&hinge, &door_y, &z],
+                [[0., 1., 0.], [0., 0., 1.]],
+            )?;
         }
         Ok(())
     }
@@ -633,10 +718,76 @@ impl Builder {
                 }
                 _ => {}
             }
+            self.open_appliance_plan(&mut source, origin)?;
         }
         let edits = source.replace(self.session.document(), sketch)?;
         self.apply(edits)?;
         Ok(sketch)
+    }
+
+    fn open_appliance_plan(
+        &mut self,
+        source: &mut Source,
+        origin: EntityId,
+    ) -> Result<(), DocumentError> {
+        if let Some(door) = DropDoor::for_kind(self.kind) {
+            let left = format!("-$width * {}", door.width_fraction / 2.);
+            let right = format!("$width * {}", door.width_fraction / 2.);
+            let outside = door.outside_y();
+            self.rectangle(source, origin, [&left, &outside, &right, CASE_FRONT])?;
+            if self.kind == Kind::Dishwasher {
+                let rail_start = format!("({outside}) + $height * 0.13");
+                let rail_end = format!("({rail_start}) + $height * 0.55");
+                self.line(
+                    source,
+                    origin,
+                    ["-$width * 0.36", &rail_end],
+                    ["$width * 0.36", &rail_end],
+                )?;
+                for x in [
+                    "-$width * 0.3",
+                    "-$width * 0.1",
+                    "$width * 0.1",
+                    "$width * 0.3",
+                ] {
+                    self.line(source, origin, [x, &rail_start], [x, &rail_end])?;
+                }
+            }
+        } else if matches!(self.kind, Kind::WashingMachine | Kind::Dryer) {
+            let hinge = format!("-({DRUM_RADIUS})");
+            let door_edge = format!("({hinge}) + ({LAUNDRY_DOOR_THICKNESS})");
+            let outside = format!("({DOOR_HINGE_FRONT}) - ({DRUM_RADIUS}) * 2");
+            self.rectangle(
+                source,
+                origin,
+                [&hinge, &outside, &door_edge, DOOR_HINGE_FRONT],
+            )?;
+            self.circle(
+                source,
+                origin,
+                ["0 mm", "0 mm"],
+                "$width * $depth / ($width + $depth) * 0.6",
+            )?;
+            if self.kind == Kind::WashingMachine {
+                self.circle(
+                    source,
+                    origin,
+                    ["0 mm", "0 mm"],
+                    "$width * $depth / ($width + $depth) * 0.43",
+                )?;
+            }
+        } else if self.kind == Kind::Refrigerator {
+            let outside = format!("({DOOR_HINGE_FRONT}) - ({FRIDGE_DOOR_REACH})");
+            let edge = format!("({FRIDGE_HINGE}) + ({FRIDGE_DOOR_THICKNESS})");
+            self.rectangle(source, origin, [FRIDGE_HINGE, &outside, &edge, CASE_FRONT])?;
+            self.line(
+                source,
+                origin,
+                ["-$width * 0.42", "$depth * 0.25"],
+                ["$width * 0.42", "$depth * 0.25"],
+            )?;
+        }
+        Ok(())
     }
     fn point(
         &mut self,
@@ -744,10 +895,6 @@ impl Builder {
             Kind::JunctionBox => "JB",
             Kind::CeilingLuminaire | Kind::WallLuminaire => "L",
             Kind::LampHolderE27 => "LH",
-            Kind::WashingMachine => "WM",
-            Kind::Dryer => "DR",
-            Kind::Refrigerator => "FR",
-            Kind::Dishwasher => "DW",
             _ => "",
         };
         if self.kind.preset().category == Category::ElectricalLighting {
@@ -801,11 +948,7 @@ impl Builder {
                 .prepared,
         )?;
         let footprint = self.plan("Physical equipment footprint", false)?;
-        let has_mark = self.kind.preset().category == Category::ElectricalLighting
-            || matches!(
-                self.kind,
-                Kind::WashingMachine | Kind::Dryer | Kind::Refrigerator | Kind::Dishwasher
-            );
+        let has_mark = self.kind.preset().category == Category::ElectricalLighting;
         let mark = if has_mark {
             Some(self.plan("Generic equipment plan mark", true)?)
         } else {
@@ -838,6 +981,16 @@ impl Builder {
         );
         author.definition = self.id(13);
         author.symbol = self.id(14);
+        if matches!(
+            self.kind,
+            Kind::CookerOven
+                | Kind::WashingMachine
+                | Kind::Dryer
+                | Kind::Refrigerator
+                | Kind::Dishwasher
+        ) {
+            author.revision = "2".into();
+        }
         self.session.commit(
             symbols::prepare_author(&self.session, self.session.revision(), actor(), &author)?
                 .prepared,

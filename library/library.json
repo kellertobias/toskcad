@@ -108,7 +108,7 @@
     {
       "document": "cad20300-0000-4000-8000-000000027101",
       "file": "equipment-cooker-oven.tcd",
-      "sha256": "03306bbaffb460b8ee532f09729cedff9ede9685c3042c2bd9535ffa3f822e45"
+      "sha256": "0e41221f3a9041258669fa7ab735f4e3a24ec51bc9f7c56b0fe826754bc02db7"
     },
     {
       "document": "cad20300-0000-4000-8000-000000029811",
@@ -118,22 +118,22 @@
     {
       "document": "cad20300-0000-4000-8000-00000002bf21",
       "file": "equipment-washing-machine.tcd",
-      "sha256": "d34d313bf3831c260b19c6726e1dd10e0d6587d1c3c2bf4c7c9045f0973c2d2e"
+      "sha256": "f64f2534b5dbff3e86eb1f9eb257e3c15d9aaf7cbd5f8b57f164180a3672fe72"
     },
     {
       "document": "cad20300-0000-4000-8000-00000002e631",
       "file": "equipment-dryer.tcd",
-      "sha256": "cb8a16122cfb9bac4b9fbad4844f6ef8e1cab8591a552582c1a44c4ddfebef2b"
+      "sha256": "dd1b64a891b8ab811161ef951243c7927551663c327005299f40865cc275eac5"
     },
     {
       "document": "cad20300-0000-4000-8000-000000030d41",
       "file": "equipment-refrigerator.tcd",
-      "sha256": "29b056772e166627c45e13a925476bf1b2733a6fd2feb7bf5cb9de1d41d7969a"
+      "sha256": "b4dcb565d43068bbcf7eb5dd692c9f4d1f31437e49ceefacd011b835121e562d"
     },
     {
       "document": "cad20300-0000-4000-8000-000000033451",
       "file": "equipment-dishwasher.tcd",
-      "sha256": "f59f65068acf956d4389ae93177d112dd838418b0c5402625ab7e6622e2ce448"
+      "sha256": "92c1a4d15c33563ac04a40f9920baa940572ffd8b79ef88c681057da44c92e4a"
     },
     {
       "document": "cad20300-0000-4000-8000-000000035b61",
