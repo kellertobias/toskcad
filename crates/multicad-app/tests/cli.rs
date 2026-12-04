@@ -19,7 +19,17 @@ fn help_explains_the_native_host_boundary() {
         assert!(text.contains("Usage: multicad"));
         assert!(text.contains("Launches the native application host"));
         assert!(text.contains("under development"));
+        assert!(text.contains("--notices"));
     }
+}
+
+#[test]
+fn software_notices_include_the_application_license() {
+    let output = run(&["--notices"]);
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let text = String::from_utf8(output.stdout).expect("notices are UTF-8");
+    assert!(text.contains("GNU GENERAL PUBLIC LICENSE"));
 }
 
 #[test]

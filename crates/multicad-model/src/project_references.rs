@@ -12,7 +12,10 @@ use multicad_core::{
         SymbolPrepared,
     },
 };
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
 fn failed(message: impl Into<String>) -> CommandError {
     CommandError {
@@ -154,6 +157,14 @@ pub fn check_references(
 /// tests and portable layouts. Bundling itself belongs to CAD-186.
 pub const EXAMPLES_DIR_ENV: &str = "MULTICAD_EXAMPLES_DIR";
 
+static EMBEDDED_EXAMPLES: OnceLock<PathBuf> = OnceLock::new();
+
+/// Register the private example tree materialized by the standalone app.
+/// The application keeps that directory alive until the process shuts down.
+pub fn set_embedded_example_dir(directory: PathBuf) -> Result<(), PathBuf> {
+    EMBEDDED_EXAMPLES.set(directory)
+}
+
 /// Where an installation keeps its bundled example projects, relative to
 /// the executable: `MultiCAD.app/Contents/Resources/examples` on macOS and
 /// `resources/examples` next to the executable in the Windows and Linux
@@ -168,9 +179,17 @@ pub fn installed_example_dirs(executable: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// Existing bundled example folders for the running application: the
-/// [`EXAMPLES_DIR_ENV`] override first, then the installed layout.
+/// Existing bundled example folders for the running application. A standalone
+/// executable uses its own embedded data. Other builds use the
+/// [`EXAMPLES_DIR_ENV`] override followed by the installed layout.
 pub fn bundled_example_dirs() -> Vec<PathBuf> {
+    if let Some(directory) = EMBEDDED_EXAMPLES.get() {
+        return directory
+            .is_dir()
+            .then(|| directory.clone())
+            .into_iter()
+            .collect();
+    }
     let mut dirs = vec![];
     if let Some(dir) = std::env::var_os(EXAMPLES_DIR_ENV).filter(|d| !d.is_empty()) {
         dirs.push(PathBuf::from(dir));

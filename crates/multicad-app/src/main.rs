@@ -14,6 +14,8 @@ mod library;
 mod mcp;
 mod mechanical_imports;
 mod modeling;
+mod portable_notices;
+mod portable_resources;
 mod preferences;
 mod print;
 mod recent_projects;
@@ -32,6 +34,7 @@ enum Action {
     Help,
     Version,
     Diagnostics,
+    Notices,
     SelfTest(PathBuf),
     Mcp(mcp::Options),
     Command(command::Options),
@@ -50,6 +53,7 @@ fn parse_action(arguments: impl Iterator<Item = OsString>) -> Result<Action, Str
             Some("--help" | "-h") => Ok(Action::Help),
             Some("--version" | "-V") => Ok(Action::Version),
             Some("--diagnostics") => Ok(Action::Diagnostics),
+            Some("--notices") => Ok(Action::Notices),
             Some("--rust-model") => Ok(Action::RunRustModel(None)),
             // File associations on Windows and Linux pass the document path.
             Some(path)
@@ -85,16 +89,43 @@ fn main() -> ExitCode {
         }
     };
     let build = BuildInfo::current();
-    let result = match action {
+    match perform(action, build) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("multicad: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
+    let _runtime = match &action {
+        Action::Run(_)
+        | Action::RunRustModel(_)
+        | Action::SelfTest(_)
+        | Action::Mcp(_)
+        | Action::Command(_) => Some(portable_resources::activate().inspect_err(|error| {
+            if matches!(action, Action::Run(_) | Action::RunRustModel(_)) {
+                record_startup_error(error);
+            }
+        })?),
+        Action::Help | Action::Version | Action::Diagnostics | Action::Notices => None,
+    };
+    match action {
         Action::Run(project) => run_application(project, GeometryBackend::default())
             .inspect_err(|error| record_startup_error(error)),
         Action::RunRustModel(project) => run_application(project, GeometryBackend::Rust)
             .inspect_err(|error| record_startup_error(error)),
         Action::Help => {
             println!(
-                "{} {}\n\nUsage: multicad [PROJECT.tcd | --help | --version | --diagnostics | --self-test OUTPUT_DIRECTORY]\n       multicad --rust-model [PROJECT.tcd]\n       multicad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       multicad --mcp --app [--socket PATH]\n       multicad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host with no arguments, or opens PROJECT.tcd in it.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
+                "{} {}\n\nUsage: multicad [PROJECT.tcd | --help | --version | --diagnostics | --notices | --self-test OUTPUT_DIRECTORY]\n       multicad --rust-model [PROJECT.tcd]\n       multicad --mcp [--project FILE.tcd] [--export-dir DIRECTORY] [--read-only] [--rust-model]\n       multicad --mcp --app [--socket PATH]\n       multicad --command REQUEST.json --project FILE.tcd [--read-only] [--save] [--rust-model]\n\nLaunches the native application host with no arguments, or opens PROJECT.tcd in it.\nIncludes Project, constrained Sketch and initial New body extrusion. Native .tcd project containers include atomic saves, embedded payloads, explicit JSON import and recovery copies; existing .multicad projects still open and save in place. Advanced modeling and manufacturing exports remain under development.\n\n--rust-model selects the experimental Rust geometry backend for the window or headless commands. STEP import embeds the source in the project and supports flat groups of analytic solids in millimeters, including straight and rounded sweeps, orthogonal stock, blind pockets and circular annuli.\n\n--mcp serves the Model Context Protocol on stdin/stdout for a local client that launches this process. It controls one headless document: the --project file (opened, or created on first save), else an unsaved document. Exports write only into --export-dir. --mcp --app instead bridges to the open window once \"Allow local MCP connections\" is on (macOS and Linux; same-user local socket). The bridge follows the window’s selected geometry backend. No network port is opened.\n\n--command dispatches one JSON {{tool,arguments}} through the same canonical MCP/native validation path. It prints one JSON receipt and exits. Changes remain memory-only unless --save is present; failed commands never save. --read-only refuses mutations.",
                 build.product, build.version
             );
+            if portable_resources::embedded() {
+                println!(
+                    "\nDouble-click the Windows executable to start. The welcome screen lists the bundled examples. Use Library to browse included parts. --diagnostics reports build identity and --notices prints the software licenses."
+                );
+            }
             Ok(())
         }
         Action::Version => {
@@ -112,18 +143,15 @@ fn main() -> ExitCode {
                 build.commit.unwrap_or("not stamped"),
                 kernel
             );
+            if portable_resources::embedded() {
+                println!("Bundled resources: embedded");
+            }
             Ok(())
         }
+        Action::Notices => portable_notices::write(std::io::stdout().lock()),
         Action::SelfTest(path) => self_test::run(&path).map_err(|e| e.to_string()),
         Action::Mcp(options) => mcp::run(options),
         Action::Command(options) => command::run(options),
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("multicad: {error}");
-            ExitCode::FAILURE
-        }
     }
 }
 /// Finder launches have no attached terminal. Retain a private temporary

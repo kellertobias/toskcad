@@ -15,9 +15,18 @@ pub fn resolver() -> examples::DependencyResolver {
     Arc::new(|path: &Path| multicad_model::project_references::referenced_files(path))
 }
 
-/// Bundled examples next to the executable; copies in the user's documents.
+/// A standalone package owns its example data, including its reference files.
+pub fn locate() -> (Option<PathBuf>, Vec<PathBuf>) {
+    if crate::portable_resources::embedded() {
+        let bundle = crate::portable_resources::root().map(|root| root.join("examples"));
+        return (bundle.clone(), bundle.into_iter().collect());
+    }
+    examples::locate_bundled()
+}
+
+/// Bundled examples; copies in the user's documents.
 pub fn library() -> ExampleLibrary {
-    let (bundle, searched) = examples::locate_bundled();
+    let (bundle, searched) = locate();
     let copies = examples::default_copies_folder().unwrap_or_else(|| {
         let recovery = crate::files::ProjectStore::default().recovery_directory;
         recovery

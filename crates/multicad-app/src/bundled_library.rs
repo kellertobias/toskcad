@@ -57,6 +57,9 @@ fn relative(value: &str) -> bool {
             .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 pub fn locate() -> Option<PathBuf> {
+    if crate::portable_resources::embedded() {
+        return crate::portable_resources::root().map(|root| root.join("library"));
+    }
     let executable = std::env::current_exe().ok()?;
     locate_at(&executable.canonicalize().unwrap_or(executable))
 }
