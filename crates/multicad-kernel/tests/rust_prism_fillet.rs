@@ -580,7 +580,7 @@ fn box_single_partial_and_corner_edge_sets() {
 }
 
 #[test]
-fn vertically_rounded_box_accepts_an_exact_full_top_rim_fillet() {
+fn vertically_rounded_box_accepts_exact_top_rim_fillets() {
     let (stock, owner) = box_solid([30, 20, 10]);
     let vertical = treat(
         &stock,
@@ -630,18 +630,7 @@ fn vertically_rounded_box_accepts_an_exact_full_top_rim_fillet() {
     // Steiner's area formula for a section inset by the circular blend.
     let profile_area = 600. - (4. - PI) * 9.;
     let perimeter = 100. - 6. * (4. - PI);
-    for (radius, corner_surface) in [(1_f64, "TOROIDAL_SURFACE"), (3., "SPHERICAL_SURFACE")] {
-        let result = vertical
-            .treat_edges_named(&edges, fillet(radius), feature, Default::default())
-            .unwrap();
-        let expected = 10. * profile_area - perimeter * radius.powi(2) * (1. - PI / 4.)
-            + PI * radius.powi(3) * (5. / 3. - PI / 2.);
-        assert_eq!(result.solid_count().unwrap(), 1);
-        near(result.volume_mm3().unwrap(), expected);
-        closed_mesh(&result);
-        let (text, imported) = step_text(&result);
-        assert_eq!(text.matches(corner_surface).count(), 4);
-        near(imported.volume_mm3().unwrap(), expected);
+    let assert_retained = |result: &Solid| {
         let retained = result.topology_snapshot(owner, 1).unwrap();
         for face in source
             .elements
@@ -658,10 +647,73 @@ fn vertically_rounded_box_accepts_an_exact_full_top_rim_fillet() {
                 );
             }
         }
+        retained
+    };
+    for (radius, corner_surface) in [(1_f64, "TOROIDAL_SURFACE"), (3., "SPHERICAL_SURFACE")] {
+        let result = vertical
+            .treat_edges_named(&edges, fillet(radius), feature, Default::default())
+            .unwrap();
+        let expected = 10. * profile_area - perimeter * radius.powi(2) * (1. - PI / 4.)
+            + PI * radius.powi(3) * (5. / 3. - PI / 2.);
+        assert_eq!(result.solid_count().unwrap(), 1);
+        near(result.volume_mm3().unwrap(), expected);
+        closed_mesh(&result);
+        let (text, imported) = step_text(&result);
+        assert_eq!(text.matches(corner_surface).count(), 4);
+        near(imported.volume_mm3().unwrap(), expected);
+        assert_retained(&result);
     }
     let unchanged = vertical.volume_mm3().unwrap();
-    let partial = vertical.treat_edges_named(&edges[1..], fillet(1.), feature, Default::default());
-    assert!(matches!(partial, Err(error) if error.message.contains("complete top or bottom rim")));
+    let straight_at = |geometry, y| {
+        matches!(geometry, Some(AnalyticGeometry::Line { a_mm, b_mm })
+            if [a_mm, b_mm].iter().all(|p| p[1] == y && p[2] == 10.))
+    };
+    let straight = rim
+        .iter()
+        .position(|edge| straight_at(edge.geometry, 0.))
+        .unwrap();
+    let corner = rim.iter().position(|edge| matches!(
+        edge.geometry,
+        Some(AnalyticGeometry::CircularArc { frame, .. }) if frame.origin_mm == [27., 3., 10.]
+    )).unwrap();
+    let straight_only = [edges[straight].clone()];
+    let with_corner = [edges[straight].clone(), edges[corner].clone()];
+    // At inset d, removal along the straight has area 24*d. The adjacent
+    // R3 quarter arc adds (pi/2)*(3*d - d*d/2). The stopping faces are radial.
+    let inset = 1. - PI / 4.;
+    let inset_squared = 5. / 3. - PI / 2.;
+    for (selected, removed, tori) in [
+        (&straight_only[..], 24. * inset, 0),
+        (
+            &with_corner[..],
+            (24. + 3. * PI / 2.) * inset - PI / 4. * inset_squared,
+            1,
+        ),
+    ] {
+        let result = vertical
+            .treat_edges_named(selected, fillet(1.), feature, Default::default())
+            .unwrap();
+        let expected = 10. * profile_area - removed;
+        assert_eq!(result.solid_count().unwrap(), 1);
+        near(result.volume_mm3().unwrap(), expected);
+        closed_mesh(&result);
+        let retained = assert_retained(&result);
+        let opposite = rim
+            .iter()
+            .find(|edge| straight_at(edge.geometry, 20.))
+            .unwrap();
+        let opposite_length = |geometry| match geometry {
+            Some(AnalyticGeometry::Line { a_mm, b_mm }) => (a_mm[0] - b_mm[0]).abs(),
+            _ => 0.,
+        };
+        assert!(retained.elements.iter().any(|edge| {
+            straight_at(edge.geometry, 20.)
+                && opposite_length(edge.geometry) == opposite_length(opposite.geometry)
+        }));
+        let (text, imported) = step_text(&result);
+        assert_eq!(text.matches("TOROIDAL_SURFACE").count(), tori);
+        near(imported.volume_mm3().unwrap(), expected);
+    }
     let oversized = vertical.treat_edges_named(&edges, fillet(4.), feature, Default::default());
     assert!(matches!(oversized, Err(error) if error.message.contains("too large for the radius")));
     assert_eq!(vertical.volume_mm3().unwrap(), unchanged);

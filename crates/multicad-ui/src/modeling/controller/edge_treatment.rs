@@ -423,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn rounded_box_top_rim_fillet_previews_applies_and_reopens() {
+    fn rounded_box_top_rim_fillets_preview_apply_and_reopen() {
         use multicad_core::{project_file, references::AnalyticGeometry};
         use std::f64::consts::PI;
 
@@ -501,8 +501,17 @@ mod tests {
             AnalyticGeometry::CircularArc { frame, .. } => top_z(frame.origin_mm[2]),
             _ => false,
         };
-        let filleted = apply(&mut session, rounded, &top_rim, 8, "1 mm");
-        let applied = session.document().clone();
+        let straight = |edge| {
+            matches!(edge, AnalyticGeometry::Line { a_mm, b_mm }
+            if [a_mm, b_mm].iter().all(|p| top_z(p[2]) && p[1].abs() < 1e-8))
+        };
+        let straight_and_corner = |edge| {
+            straight(edge)
+                || matches!(edge, AnalyticGeometry::CircularArc { frame, .. }
+                if top_z(frame.origin_mm[2])
+                    && (frame.origin_mm[0] - 27.).abs() < 1e-8
+                    && (frame.origin_mm[1] - 3.).abs() < 1e-8)
+        };
 
         // The vertical blends produce a constant rounded rectangle in section.
         // For the R1 rim, the inward section offset grows from 0 to 1 mm
@@ -510,8 +519,8 @@ mod tests {
         let area = 30. * 20. - (4. - PI) * 3_f64.powi(2);
         let perimeter = 2. * (30. + 20.) - 2. * (4. - PI) * 3.;
         let rounded_volume = area * 10.;
-        let filleted_volume =
-            rounded_volume - perimeter * (1. - PI / 4.) + PI * (5. / 3. - PI / 2.);
+        let inset = 1. - PI / 4.;
+        let inset_squared = 5. / 3. - PI / 2.;
         let assert_solid = |document: &Document, revision, feature, expected: f64| {
             let compiled = Compiler::default().compile(document, revision).unwrap();
             let snapshot = compiled.snapshot();
@@ -533,32 +542,49 @@ mod tests {
                 }
             }
         };
-        assert_solid(&applied, session.revision(), filleted, filleted_volume);
-        session.undo(session.revision(), actor).unwrap();
-        assert_eq!(session.document(), &rounded_document);
-        assert_solid(
-            session.document(),
-            session.revision(),
-            rounded,
-            rounded_volume,
-        );
+        for (selection, count, removed) in [
+            (
+                &top_rim as &dyn Fn(AnalyticGeometry) -> bool,
+                8,
+                perimeter * inset - PI * inset_squared,
+            ),
+            (&straight, 1, 24. * inset),
+            (
+                &straight_and_corner,
+                2,
+                (24. + 3. * PI / 2.) * inset - PI / 4. * inset_squared,
+            ),
+        ] {
+            let filleted = apply(&mut session, rounded, selection, count, "1 mm");
+            let applied = session.document().clone();
+            let expected = rounded_volume - removed;
+            assert_solid(&applied, session.revision(), filleted, expected);
+            session.undo(session.revision(), actor.clone()).unwrap();
+            assert_eq!(session.document(), &rounded_document);
+            assert_solid(
+                session.document(),
+                session.revision(),
+                rounded,
+                rounded_volume,
+            );
 
-        let mut bytes = vec![];
-        project_file::write(
-            &project_file::ProjectFile::new(applied.clone()).unwrap(),
-            &mut bytes,
-            Default::default(),
-        )
-        .unwrap();
-        let reopened = project_file::read(
-            &mut bytes.as_slice(),
-            Default::default(),
-            &project_file::supported_capabilities(),
-        )
-        .unwrap();
-        let document = &reopened.project.document;
-        assert_eq!(document, &applied);
-        assert_solid(document, 0, filleted, filleted_volume);
+            let mut bytes = vec![];
+            project_file::write(
+                &project_file::ProjectFile::new(applied.clone()).unwrap(),
+                &mut bytes,
+                Default::default(),
+            )
+            .unwrap();
+            let reopened = project_file::read(
+                &mut bytes.as_slice(),
+                Default::default(),
+                &project_file::supported_capabilities(),
+            )
+            .unwrap();
+            let document = &reopened.project.document;
+            assert_eq!(document, &applied);
+            assert_solid(document, 0, filleted, expected);
+        }
     }
 
     #[test]

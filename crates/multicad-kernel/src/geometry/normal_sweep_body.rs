@@ -336,7 +336,7 @@ impl NormalSweepBody {
         if self.openings.is_some() {
             Some("this extruded body has holes or cut-outs from later features")
         } else if self.stock_history.is_some() {
-            Some("after rounding box sides, a circular fillet needs the complete top or bottom rim")
+            Some("rounded box sides require circular fillets on edges of one top or bottom rim")
         } else if self.sides.len() != rings.iter().map(Vec::len).sum::<usize>() {
             Some("its side faces do not match its profile")
         } else {

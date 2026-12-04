@@ -522,7 +522,6 @@ impl Solid {
         let (_, prism, picks) = classified.min_by_key(|(sides, ..)| *sides)?;
         if prism.stock_frames.is_some()
             && (!matches!(treatment, EdgeTreatment::Fillet { .. })
-                || picks.len() != prism.ring.len()
                 || !matches!(picks.first(), Some(Pick::Cap(level, _))
                     if picks.iter().all(|pick| matches!(pick, Pick::Cap(other, _) if other == level))))
         {
