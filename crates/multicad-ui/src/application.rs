@@ -2341,8 +2341,8 @@ impl Application {
                                     let place = self.registry.location(tool.action).map(|(mode, tab)| format!("{} › {}", mode.display_title(), crate::localization::text(tab))).unwrap_or_default();
                                     let note = crate::tool_search::note(&self.find, tool.id).map(|note| format!("\n{}", crate::localization::text(&note))).unwrap_or_default();
                                     let help = self.command_help(tool.action, tool.display_label(), ui.ctx());
-                                    let blocked_pdf = !enabled && tool.action == Command::Extension("drawing-pdf");
-                                    let disabled_help = if blocked_pdf { help.as_str() } else { crate::localization::text("Unavailable in this context") };
+                                    let has_disabled_help = !enabled && matches!(tool.action, Command::Extension("drawing-pdf") | Command::Drawing(crate::drawings::DrawingTool::Detail));
+                                    let disabled_help = if has_disabled_help { help.as_str() } else { crate::localization::text("Unavailable in this context") };
                                     let response = ui
                                         .add_enabled(
                                             enabled,
@@ -2350,7 +2350,7 @@ impl Application {
                                         )
                                         .on_disabled_hover_text(format!("{disabled_help}{note}"))
                                         .on_hover_text(format!("{help}{note}"));
-                                    if blocked_pdf {
+                                    if has_disabled_help {
                                         ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(help.as_str()));
                                     }
                                     if selected && find_step != 0 {response.scroll_to_me(Some(egui::Align::Center));}
@@ -2798,6 +2798,17 @@ impl Application {
         }
     }
     fn command_help(&self, command: Command, label: &str, ctx: &egui::Context) -> String {
+        if command == Command::Drawing(crate::drawings::DrawingTool::Detail) {
+            if self.current().editor.dirty() || self.current().sketch.has_pending_edits() {
+                return crate::localization::text(
+                    "Apply or discard the other pending edits before changing drawings",
+                )
+                .into();
+            }
+            if let Err(reason) = self.current().drawings.detail_source() {
+                return crate::localization::text(reason).into();
+            }
+        }
         if command == Command::Extension("drawing-pdf")
             && let Err(reason) = self.drawing_pdf_entry()
         {

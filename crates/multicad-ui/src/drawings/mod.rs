@@ -142,7 +142,7 @@ impl DrawingTool {
             Self::Apply => "Apply page",
             Self::Discard => "Discard edits",
             Self::Text => "Text note",
-            Self::AddView => "Add view",
+            Self::AddView => "Add model view",
             Self::StandardViews => "Standard views",
             Self::Projection => "Model view",
             Self::Section => "Section view",
@@ -248,9 +248,9 @@ pub struct DrawingEditor {
     /// The last current preview with its page and revision. A page that only
     /// moved views keeps showing it while the moved page regenerates.
     last_shown: Option<(Page, u64, std::sync::Arc<drawings::DrawingEvaluation>)>,
-    /// The model selection Add view shows instead of the whole model.
+    /// The model selection Add model view shows instead of the whole model.
     model_selection: Vec<EntityId>,
-    /// Add view or Standard views in progress.
+    /// Add model view or Standard views in progress.
     view_placement: Option<guided::ViewPlacement>,
 }
 impl DrawingEditor {
@@ -325,9 +325,10 @@ impl DrawingEditor {
             }
             DrawingTool::Dimension => self.draft.as_ref().is_some_and(|p| !p.views.is_empty()),
             tool if DrawingTool::ANNOTATIONS.contains(&tool) => self.selected.is_some(),
-            DrawingTool::Projection | DrawingTool::Section | DrawingTool::Detail => {
+            DrawingTool::Projection | DrawingTool::Section => {
                 self.selected.is_some() && self.has_backend_factory()
             }
+            DrawingTool::Detail => self.detail_source().is_ok(),
             DrawingTool::AddView | DrawingTool::StandardViews => {
                 self.selected.is_some()
                     && self.has_backend_factory()
@@ -383,16 +384,15 @@ impl DrawingEditor {
             self.selected_view = None;
             return Ok(());
         }
+        if tool == DrawingTool::Detail {
+            return self.add_detail_view(session);
+        }
         let view_kind = match tool {
             DrawingTool::Projection => Some(drawings::ViewKind::Projection),
             DrawingTool::Section => Some(drawings::ViewKind::Section {
                 offset_mm: 10.,
                 range: Default::default(),
                 window: Default::default(),
-            }),
-            DrawingTool::Detail => Some(drawings::ViewKind::Detail {
-                center_mm: [0.; 2],
-                radius_mm: 25.,
             }),
             _ => None,
         };
@@ -738,7 +738,7 @@ impl DrawingEditor {
         } else {
             (
                 "No drawing pages",
-                "Start a drawing, then add a front view of your model with Add view.",
+                "Start a drawing, then add a front view of your model with Add model view.",
                 DrawingTool::NewDocument,
             )
         };
@@ -773,7 +773,7 @@ impl DrawingEditor {
         });
         chosen
     }
-    /// Pointer placement of a pending Add view on the paper.
+    /// Pointer placement of a pending Add model view on the paper.
     fn view_placement_overlay(&mut self, ui: &mut egui::Ui, paper: egui::Rect, scale: f32) {
         if self.view_placement.is_none() {
             return;

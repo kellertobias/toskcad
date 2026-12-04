@@ -116,6 +116,7 @@ Add flange currently supports rectangular base sheets	Lasche abkanten unterstüt
 Add flange · select a sheet edge in the viewport	Lasche abkanten · Blechkante in der Ansicht auswählen
 Add holes	Bohrungen hinzufügen
 Add metric socket-head screws	Metrische Zylinderschrauben mit Innensechskant hinzufügen
+Add model view	Modellansicht hinzufügen
 Add mounting point	Befestigungspunkt hinzufügen
 Add note	Notiz hinzufügen
 Add or select a drawing sheet before exporting PDF	Vor dem PDF-Export ein Zeichnungsblatt hinzufügen oder auswählen.
@@ -135,7 +136,6 @@ Add this note to the page draft; Apply page commits it	Diese Notiz zum Blattentw
 Add this receiving predecessor before picking its grip end	Das aufnehmende Vorgängerbauteil hinzufügen, bevor Sie die Endfläche der Klemmlänge wählen.
 Add to Library	Zur Bibliothek hinzufügen
 Add to plate	Auf Platte platzieren
-Add view	Ansicht hinzufügen
 Adding fasteners requires an unplaced sheet or one occurrence at its definition pose	Zum Hinzufügen von Befestigungsteilen ist ein unplatziertes Blech oder eine einzelne Instanz an ihrer Definitionsposition erforderlich.
 Adding targets requires a source-bound native model	Zum Hinzufügen von Zielen ist ein natives Modell mit Quellbezug erforderlich.
 Adjacent source boundaries	Benachbarte Quellbegrenzungen
@@ -503,6 +503,7 @@ Checking the complete model…	Das vollständige Modell wird geprüft …
 Checking the selected table…	Ausgewählte Tabelle wird geprüft …
 Choose	Auswählen
 Choose A and B	A und B auswählen
+Choose Add model view, then click the sheet to place a front view. Standard views places front, top, right and isometric views.	Wähle „Modellansicht hinzufügen“ und klicke auf das Blatt, um die Vorderansicht zu platzieren. „Standardansichten“ platziert die Vorder-, Ober- und Rechtsansicht sowie die Isometrie.
 Choose Image…	Bild auswählen …
 Choose Join, Cut or Intersect for an extrusion body operation	Für eine Extrusion am Körper Vereinen, Ausschneiden oder Schnittmenge wählen.
 Choose Join, Subtract or Intersect; Split outputs are not implemented	Vereinen, Abziehen oder Schnittmenge wählen. Ergebnisse des Teilens werden noch nicht unterstützt.
@@ -1101,6 +1102,7 @@ Draft	Formschräge
 Draft angle	Entformungsschräge
 Drafting	Zeichnen
 Drag a blue corner to resize or click it to enter dimensions. Use the arrows and rings to place a new panel.	Ziehe eine blaue Ecke, um die Größe zu ändern, oder klicke darauf, um Maße einzugeben. Mit den Pfeilen und Ringen platzierst du eine neue Platte.
+Drag a view to move it. Click a view to edit it. Use Add model view to place another.	Ziehe eine Ansicht, um sie zu verschieben. Klicke sie zum Bearbeiten an. Wähle „Modellansicht hinzufügen“ für eine weitere Ansicht.
 Drag an axis to move the member or a ring to rotate it about its center.	Zum Verschieben des Profils eine Achse ziehen oder zum Drehen um seinen Mittelpunkt einen Ring ziehen.
 Drag the center for all axes, a square for one axis, or a planar handle for two axes. Hold Shift to step by the Scale setting.	In der Mitte ziehen, um alle Achsen zu skalieren, am Quadrat für eine Achse oder am Flächengriff für zwei Achsen. Mit der Umschalttaste gilt die eingestellte Skalierungsschrittweite.
 Drag the handles to place the mesh reference, then choose Apply	Platziere die Netzreferenz mit den Griffen und wähle anschließend Übernehmen
@@ -2413,6 +2415,7 @@ PNG image	PNG-Bild
 Package the chosen Parts in their model positions.	Die ausgewählten Bauteile an ihren Modellpositionen ausgeben.
 Package the current Model selection or a saved tag at its Model positions	Die Modellauswahl oder die Bauteile mit einem gespeicherten Tag an ihren Modellpositionen ausgeben
 Page / total is calculated from the saved page order. Missing title values print as —.	Blattnummer und Gesamtzahl werden aus der gespeicherten Blattreihenfolge ermittelt. Fehlende Angaben im Schriftfeld erscheinen als —.
+Page actions	Blattaktionen
 Page is missing	Das Blatt fehlt.
 Page number	Blattnummer
 Page settings	Blatteinstellungen
@@ -3203,6 +3206,7 @@ Select a definition to see its sample.	Wählen Sie eine Definition, um ihr Beisp
 Select a developed sketch's closed area before starting Extrude	Vor dem Extrudieren den geschlossenen Bereich einer Skizze in der Abwicklung auswählen.
 Select a line, circle or arc to dimension	Eine Linie, einen Kreis oder einen Bogen zum Bemaßen auswählen.
 Select a material for this solid layer	Ein Material für diese Vollmaterialschicht wählen.
+Select a model view on the sheet first	Wählen Sie zuerst eine Modellansicht auf dem Blatt aus.
 Select a named planar face in the current model	Eine benannte ebene Fläche im aktuellen Modell auswählen.
 Select a page	Ein Blatt auswählen.
 Select a page first	Zuerst ein Blatt auswählen.
@@ -4633,7 +4637,7 @@ An external automation client connected over MCP can write the saved scene to it
 No drawing pages	Keine Zeichnungsblätter
 This drawing has no pages	Diese Zeichnung hat keine Blätter
 Add a page, then add a model view.	Ein Blatt hinzufügen und danach eine Modellansicht einfügen.
-Start a drawing, then add a front view of your model with Add view.	Eine Zeichnung erstellen und mit „Ansicht hinzufügen“ eine Vorderansicht des Modells einfügen.
+Start a drawing, then add a front view of your model with Add model view.	Eine Zeichnung erstellen und mit „Modellansicht hinzufügen“ eine Vorderansicht einfügen.
 Create a drawing with its first sheet	Eine Zeichnung mit dem ersten Blatt erstellen
 Add a sheet to this drawing	Ein Blatt zu dieser Zeichnung hinzufügen
 Paneling	Verlegeplan

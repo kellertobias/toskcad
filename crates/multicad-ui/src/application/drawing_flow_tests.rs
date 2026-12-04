@@ -1,4 +1,4 @@
-//! CAD-436: the first correct front view takes New drawing, Add view and one
+//! CAD-436: the first correct front view takes New drawing, Add model view and one
 //! click on the sheet, through the full application and its ribbon.
 use super::ui_harness::Harness;
 use super::*;
@@ -18,8 +18,8 @@ fn first_front_view_takes_new_drawing_add_view_and_one_sheet_click() {
     // 1. New drawing, the one action on the empty sheet area.
     h.click_label("New drawing");
     assert_eq!(h.revision(), start + 1);
-    // 2. Add view in the ribbon.
-    h.click_label("Add view");
+    // 2. Add model view in the ribbon.
+    h.click_label("Add model view");
     h.until("the fitted front view", |app| {
         app.current()
             .drawings
@@ -63,6 +63,208 @@ fn first_front_view_takes_new_drawing_add_view_and_one_sheet_click() {
         "Kept the clicked height where it fits"
     );
     assert!(!h.app.current().drawings.dirty());
+}
+
+#[derive(Default)]
+struct NativeDrawingFixture {
+    reply: Option<crate::drawings::DrawingReply>,
+}
+
+fn native_drawing_evaluation(
+    document: &Document,
+    revision: u64,
+) -> Result<multicad_core::drawings::DrawingEvaluation, multicad_model::ModelError> {
+    multicad_model::Compiler {
+        omit_display: true,
+        ..Default::default()
+    }
+    .compile(document, revision)?
+    .drawings(document, revision, &Default::default())
+}
+
+impl crate::drawings::DrawingBackend for NativeDrawingFixture {
+    fn request(
+        &mut self,
+        document: &Document,
+        stamp: multicad_core::drawings::DrawingStamp,
+    ) -> Result<(), String> {
+        stamp.check(document, stamp.revision)?;
+        let result = native_drawing_evaluation(document, stamp.revision)
+            .map(std::sync::Arc::new)
+            .map_err(|error| error.to_string());
+        self.reply = Some(crate::drawings::DrawingReply { stamp, result });
+        Ok(())
+    }
+
+    fn poll(&mut self) -> Option<crate::drawings::DrawingReply> {
+        self.reply.take()
+    }
+}
+
+fn native_drawing_sheet() -> (Harness, EntityId) {
+    use multicad_core::model::{
+        PrimitiveFrame, PrimitiveParameters, PrimitiveRequest, length, prepare_primitive,
+    };
+    let mut session = Session::new(Document::new("Drawing toolbar review").unwrap()).unwrap();
+    let block = PrimitiveRequest::new(
+        "Reference block",
+        PrimitiveParameters::Box {
+            size: [60., 40., 30.].map(length),
+            frame: PrimitiveFrame::default(),
+        },
+    );
+    let prepared = prepare_primitive(&session, 0, Actor::local(Channel::Ui), &block).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let mut h = Harness::with_size(session.document().clone(), egui::vec2(1360., 860.));
+    h.app.set_drawing_backends(std::sync::Arc::new(|| {
+        Box::new(NativeDrawingFixture::default())
+    }));
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Drawings");
+    h.click_label("New drawing");
+    assert_eq!(h.revision(), 1);
+    (h, block.body)
+}
+
+fn toolbar_caption(h: &mut Harness, caption: &str) -> egui::Rect {
+    let output = h.render(vec![]);
+    let text = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == caption => {
+                let rect = text.visual_bounding_rect();
+                (rect.top() < 154. && clipped.clip_rect.expand(1.).contains_rect(rect))
+                    .then_some(rect)
+            }
+            _ => None,
+        });
+    output.drop_without_applying_deltas();
+    text.unwrap_or_else(|| panic!("{caption} should be visible in the main ribbon"))
+}
+
+fn wait_and_apply_page(h: &mut Harness) {
+    use crate::drawings::DrawingTool;
+    let revision = h.revision();
+    h.until(
+        "an applicable drawing edit with current native views",
+        |app| {
+            let project = app.current();
+            project
+                .drawings
+                .enabled(DrawingTool::Apply, &project.session)
+        },
+    );
+    h.click_label("Apply page");
+    assert_eq!(h.revision(), revision + 1);
+}
+
+fn saved_drawing(h: &Harness) -> multicad_core::drawings::Page {
+    use multicad_core::drawings;
+    let project = h.app.current();
+    let page = project.drawings.selected_page().unwrap();
+    drawings::read(project.session.document(), page.book)
+        .unwrap()
+        .pages
+        .into_iter()
+        .find(|candidate| candidate.id == page.page)
+        .unwrap()
+}
+
+#[test]
+fn main_toolbar_builds_a_native_view_detail_and_note_before_changing_the_sheet() {
+    use crate::drawings::DrawingTool;
+    use multicad_core::drawings::{PaperSize, VectorRole, ViewEvaluation, ViewKind, ViewSource};
+
+    let (mut h, block) = native_drawing_sheet();
+    assert!(saved_drawing(&h).views.is_empty());
+    let model_view = toolbar_caption(&mut h, "Add model view");
+    let detail = toolbar_caption(&mut h, "Detail view");
+    let note = toolbar_caption(&mut h, "Text note");
+    let setup = toolbar_caption(&mut h, "Page setup");
+    assert!(setup.center().x > model_view.center().x);
+    assert!(setup.center().x > detail.center().x);
+    assert!(setup.center().x > note.center().x);
+    let project = h.app.current();
+    assert!(
+        !project
+            .drawings
+            .enabled(DrawingTool::Detail, &project.session)
+    );
+    let revision = h.revision();
+    let error = h
+        .app
+        .invoke(Command::Drawing(DrawingTool::Detail), &[], Channel::Ui)
+        .unwrap_err();
+    assert!(error.contains("Select a model view"), "{error}");
+    assert_eq!(h.revision(), revision);
+
+    h.click_label("Add model view");
+    h.until("a native model view ready for paper placement", |app| {
+        app.current()
+            .drawings
+            .next_step_hint()
+            .is_some_and(|hint| hint.starts_with("Click the sheet to place the front view"))
+    });
+    let placement = h.app.current().drawings.sheet_point([105., 90.]).unwrap();
+    h.click_at(placement);
+    h.until("the placed model projection", |app| {
+        !app.current().drawings.view_placement_active()
+    });
+    let projection = saved_drawing(&h).views.remove(0);
+    assert_eq!(projection.kind, ViewKind::Projection);
+    assert_eq!(
+        projection.source,
+        ViewSource::Model {
+            entities: vec![block]
+        }
+    );
+
+    let project = h.app.current();
+    assert!(
+        project
+            .drawings
+            .enabled(DrawingTool::Detail, &project.session)
+    );
+    h.click_label("Detail view");
+    wait_and_apply_page(&mut h);
+    let page = saved_drawing(&h);
+    assert_eq!(page.views.len(), 2);
+    let detail = &page.views[1];
+    assert!(matches!(detail.kind, ViewKind::Detail { .. }));
+    assert_eq!(detail.source, projection.source);
+    assert_eq!(detail.frame, projection.frame);
+    let evaluated =
+        native_drawing_evaluation(h.app.current().session.document(), h.revision()).unwrap();
+    assert!(matches!(
+        evaluated.views.get(&detail.id),
+        Some(ViewEvaluation::Ready { vectors, .. })
+            if vectors.iter().any(|vector| vector.role == VectorRole::Visible)
+    ));
+
+    h.click_label("Text note");
+    h.frame(vec![]);
+    assert!(h.ctx.text_edit_focused());
+    let message = "Deburr the marked edge";
+    h.frame(vec![egui::Event::Text(message.into())]);
+    let location = h.app.current().drawings.sheet_point([35., 35.]).unwrap();
+    h.click_at(location);
+    h.click_label("Add note");
+    wait_and_apply_page(&mut h);
+    let page = saved_drawing(&h);
+    assert_eq!(page.notes.len(), 1);
+    assert_eq!(page.notes[0].text, message);
+
+    h.click_label("Page setup");
+    let (_, settings, enabled) = sheet_widget(&mut h, "Paper size", false);
+    assert!(enabled);
+    h.click_at(settings.center());
+    h.click_label("A3");
+    wait_and_apply_page(&mut h);
+    let resized = saved_drawing(&h);
+    assert_eq!(resized.settings.paper, PaperSize::A3);
+    assert_eq!(resized.views, page.views);
+    assert_eq!(resized.notes, page.notes);
 }
 
 #[test]

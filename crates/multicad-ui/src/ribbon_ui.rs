@@ -168,32 +168,53 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
             },
         ];
     }
+    if mode == Mode::Drawings && tab.title == "Common" {
+        return vec![
+            Group {
+                label: "Views",
+                entries: vec![
+                    Entry::Tool("drawing-add-view"),
+                    Entry::Tool("drawing-detail"),
+                    Entry::Tool("drawing-standard-views"),
+                    Entry::Tool("drawing-section"),
+                ],
+            },
+            Group {
+                label: "Annotations",
+                entries: vec![
+                    Entry::Tool("drawing-note"),
+                    Entry::Tool("drawing-dimension"),
+                    Entry::Tool("drawing-leader"),
+                ],
+            },
+            Group {
+                label: "Pages",
+                entries: vec![
+                    Entry::Tool("sheet-page"),
+                    Entry::Tool("page-setup"),
+                    Entry::Menu {
+                        label: "Page actions",
+                        icon: Icon::Page,
+                        tools: vec![
+                            "page-duplicate",
+                            "page-earlier",
+                            "page-later",
+                            "page-remove",
+                        ],
+                        unavailable: None,
+                        split: false,
+                    },
+                ],
+            },
+            Group {
+                label: "Drawing",
+                // New drawing lives in the Drawings list and the empty sheet.
+                entries: vec![Entry::Tool("drawing-pdf")],
+            },
+        ];
+    }
     if mode == Mode::Sketch || mode == Mode::Drawings {
         let sections: &[(&str, &[&str])] = match (mode, tab.title) {
-            (Mode::Drawings, "Common") => &[
-                // New drawing lives in the Drawings list and the empty sheet.
-                ("Drawing", &["drawing-pdf"]),
-                (
-                    "Pages",
-                    &[
-                        "sheet-page",
-                        "page-duplicate",
-                        "page-remove",
-                        "page-earlier",
-                        "page-later",
-                        "page-setup",
-                    ],
-                ),
-                (
-                    "Views",
-                    &[
-                        "drawing-add-view",
-                        "drawing-standard-views",
-                        "drawing-section",
-                        "drawing-detail",
-                    ],
-                ),
-            ],
             (Mode::Drawings, "Annotate") => &[
                 (
                     "Annotations",
@@ -550,10 +571,15 @@ fn tool_button(
         Command::SheetFlange
         | Command::SheetFasteners
         | Command::SheetView
+        | Command::Drawing(crate::drawings::DrawingTool::Detail)
         | Command::Extension("drawing-pdf" | "cut-list") => hint(tool.action, label),
         _ => "Unavailable in the current context".into(),
     };
-    if matches!(tool.action, Command::Extension("drawing-pdf" | "cut-list")) && !response.enabled()
+    if matches!(
+        tool.action,
+        Command::Drawing(crate::drawings::DrawingTool::Detail)
+            | Command::Extension("drawing-pdf" | "cut-list")
+    ) && !response.enabled()
     {
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_description(disabled_reason.as_str())
@@ -1113,6 +1139,65 @@ mod tests {
         expected.sort_unstable();
         assert_eq!(ids, expected);
     }
+    #[test]
+    fn drawings_common_exposes_creation_tools_before_page_management() {
+        use crate::localization::{Language, enter};
+
+        let registry = Registry::default();
+        let mode = Mode::Drawings;
+        let tab = &registry.workspace(mode).tabs[0];
+        let groups = groups(mode, tab);
+        assert_eq!(
+            groups.iter().map(|group| group.label).collect::<Vec<_>>(),
+            ["Views", "Annotations", "Pages", "Drawing"]
+        );
+        let pages = &groups[2].entries;
+        assert!(matches!(
+            pages.as_slice(),
+            [
+                Entry::Tool("sheet-page"),
+                Entry::Tool("page-setup"),
+                Entry::Menu { label: "Page actions", tools, split: false, .. }
+            ] if tools == &["page-duplicate", "page-earlier", "page-later", "page-remove"]
+        ));
+
+        for language in [Language::English, Language::German] {
+            let _language = enter(language);
+            for width in [1024., 1360.] {
+                let ctx = egui::Context::default();
+                let draw = |ui: &mut egui::Ui| {
+                    show_selectable(
+                        ui,
+                        &registry,
+                        mode,
+                        tab,
+                        false,
+                        |_| true,
+                        |_, label| label.into(),
+                        |_| false,
+                    );
+                };
+                frame_at(&ctx, width, vec![], draw).drop_without_applying_deltas();
+                let output = frame_at(&ctx, width, vec![], draw);
+                let labels = [
+                    "Add model view",
+                    "Detail view",
+                    "Text note",
+                    "Page setup",
+                    "Page actions",
+                ];
+                let mut last_x = 0.;
+                for label in labels.map(|label| language.text(label)) {
+                    assert!(fully_visible(&output, label), "{label} clipped at {width}");
+                    let x = text(&output, label).x;
+                    assert!(x > last_x, "{label} is out of order at {width}");
+                    last_x = x;
+                }
+                output.drop_without_applying_deltas();
+            }
+        }
+    }
+
     #[test]
     fn model_workbenches_and_contextual_sketch_fit_at_1024_logical_points() {
         let registry = Registry::default();

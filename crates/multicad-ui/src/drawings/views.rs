@@ -4,6 +4,7 @@ use multicad_core::{
     drawings::{DrawingView, SectionRange, SectionWindow, ViewEvaluation, ViewKind, ViewSource},
     references::ReferenceFrame,
 };
+use multicad_precision::PortableMath as _;
 impl DrawingEditor {
     pub fn set_backend_factory(&mut self, factory: DrawingBackendFactory) {
         self.feed.set_factory(factory);
@@ -372,6 +373,74 @@ impl DrawingEditor {
             equipment_categories: None,
         });
         self.selected_view = Some(id);
+        Ok(())
+    }
+    pub(crate) fn detail_source(&self) -> Result<&DrawingView, &'static str> {
+        let page = self.draft.as_ref().ok_or("Add a page first")?;
+        if !self.has_backend_factory() {
+            return Err("Native drawing provider is unavailable");
+        }
+        if self.view_placement.is_some() || self.section_pick.is_some() || self.placing() {
+            return Err("Finish or cancel the current sheet placement first");
+        }
+        page.views
+            .iter()
+            .find(|view| {
+                Some(view.id) == self.selected_view
+                    && view.kind == ViewKind::Projection
+                    && matches!(&view.source, ViewSource::Model { entities } if !entities.is_empty())
+            })
+            .ok_or("Select a model view on the sheet first")
+    }
+    pub(super) fn add_detail_view(&mut self, session: &Session) -> Result<(), String> {
+        let source = self.detail_source()?.clone();
+        // Start on a nearby visible edge so the circle shows geometry even when
+        // the middle of the model projection is empty.
+        let center_mm = self
+            .shown_evaluation(session)
+            .and_then(|evaluation| {
+                let ViewEvaluation::Ready { vectors, .. } = evaluation.views.get(&source.id)?
+                else {
+                    return None;
+                };
+                vectors
+                    .iter()
+                    .filter(|vector| vector.role == drawings::VectorRole::Visible)
+                    .flat_map(|vector| vector.preview_mm.windows(2))
+                    .map(|pair| [0, 1].map(|i| f64::midpoint(pair[0][i], pair[1][i])))
+                    .filter(|point| point.iter().all(|coordinate| coordinate.abs() <= 1e7))
+                    .min_by(|a, b| {
+                        a[0].portable_hypot(a[1])
+                            .total_cmp(&b[0].portable_hypot(b[1]))
+                    })
+            })
+            .unwrap_or([0.; 2]);
+        let page = self.draft.as_mut().ok_or("Add a page first")?;
+        let id = EntityId::new();
+        let [width, height] = page.settings.dimensions();
+        let side = if source.position_mm[0] < width * 0.5 {
+            0.75
+        } else {
+            0.25
+        };
+        let radius_mm = (25. / drawings::scale_factor(source.scale)).clamp(0.001, 1e7);
+        page.views.push(DrawingView {
+            id,
+            name: format!(
+                "{} {}",
+                crate::localization::text("Detail view"),
+                page.views.len() + 1
+            ),
+            kind: ViewKind::Detail {
+                center_mm,
+                radius_mm,
+            },
+            position_mm: [width * side, height * 0.4],
+            guide: None,
+            ..source
+        });
+        self.selected_view = Some(id);
+        self.error = None;
         Ok(())
     }
     /// Start picking a section line in `parent`, a projection on this page.

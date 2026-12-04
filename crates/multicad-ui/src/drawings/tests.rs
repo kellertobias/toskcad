@@ -645,12 +645,42 @@ fn view_tools_require_an_explicit_native_provider_and_reject_source_changes_afte
             .is_err()
     );
     let (mut editor, mut session, source) = view_editor(false);
+    assert!(!editor.enabled(DrawingTool::Detail, &session));
+    assert_eq!(
+        editor
+            .invoke(&mut session, DrawingTool::Detail, Channel::Ui)
+            .unwrap_err(),
+        "Select a model view on the sheet first"
+    );
+    editor
+        .invoke(&mut session, DrawingTool::Projection, Channel::Ui)
+        .unwrap();
+    assert!(!editor.enabled(DrawingTool::Detail, &session));
+    let parent = &mut editor.draft.as_mut().unwrap().views[0];
+    parent.source = drawings::ViewSource::Model {
+        entities: vec![source],
+    };
+    parent.frame.v = [0., 0., 1.];
+    let parent = parent.clone();
+    publish_editor(&mut editor, &session);
+    assert!(editor.enabled(DrawingTool::Detail, &session));
     editor
         .invoke(&mut session, DrawingTool::Detail, Channel::Ui)
         .unwrap();
-    editor.draft.as_mut().unwrap().views[0].source = drawings::ViewSource::Model {
-        entities: vec![source],
-    };
+    let detail = &editor.draft.as_ref().unwrap().views[1];
+    assert_eq!(detail.source, parent.source);
+    assert_eq!(detail.frame, parent.frame);
+    assert_eq!(detail.scale, parent.scale);
+    assert_ne!(detail.position_mm, parent.position_mm);
+    assert_eq!(
+        detail.kind,
+        drawings::ViewKind::Detail {
+            center_mm: [300., 200.],
+            radius_mm: 25. / drawings::scale_factor(parent.scale),
+        }
+    );
+    assert_eq!(editor.selected_view, Some(detail.id));
+    assert!(!editor.enabled(DrawingTool::Detail, &session));
     publish_editor(&mut editor, &session);
     assert!(editor.enabled(DrawingTool::Apply, &session));
     let mut part = session.document().get(source).unwrap().clone();

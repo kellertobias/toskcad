@@ -181,6 +181,11 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
     match command {
         Command::Extension("materials") => Some((Mode::Parameters, "Materials")),
         Command::Extension("drawing-pdf") => Some((Mode::Drawings, "Common")),
+        Command::Drawing(
+            crate::drawings::DrawingTool::Text
+            | crate::drawings::DrawingTool::Dimension
+            | crate::drawings::DrawingTool::Leader,
+        ) => Some((Mode::Drawings, "Annotate")),
         Command::Extension("duplicate") => Some((Mode::Model, "Common")),
         Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
             Some((Mode::Model, METAL_TITLE))
@@ -797,21 +802,24 @@ impl Default for Registry {
                     tab(
                         "Common",
                         &[
-                            "drawing-new",
-                            "drawing-pdf",
+                            "drawing-add-view",
+                            "drawing-detail",
+                            "drawing-standard-views",
+                            "drawing-section",
+                            "drawing-note",
+                            "drawing-dimension",
+                            "drawing-leader",
                             "sheet-page",
+                            "page-setup",
                             "page-duplicate",
-                            "page-remove",
                             "page-earlier",
                             "page-later",
-                            "page-setup",
+                            "page-remove",
+                            "drawing-new",
+                            "drawing-pdf",
                             "page-apply",
                             "page-discard",
-                            "drawing-add-view",
-                            "drawing-standard-views",
                             "drawing-projection",
-                            "drawing-section",
-                            "drawing-detail",
                         ],
                     ),
                     tab(
@@ -936,6 +944,7 @@ impl Registry {
                     || tool.id.to_lowercase().contains(&query)
                     || tool.label.to_lowercase().contains(&query)
                     || tool.display_label().to_lowercase().contains(&query)
+                    || (tool.id == "drawing-add-view" && query == "add view")
                     || tool
                         .aliases
                         .iter()
@@ -1337,6 +1346,48 @@ mod tests {
             Command::Drawing(crate::drawings::DrawingTool::Projection)
         );
     }
+
+    #[test]
+    fn drawing_common_keeps_model_view_search_and_annotation_workbench_routes() {
+        use crate::drawings::DrawingTool;
+
+        let registry = Registry::default();
+        let add_view = Command::Drawing(DrawingTool::AddView);
+        assert_eq!(registry.parse_line("addview").unwrap().0, add_view);
+        for query in ["Add model view", "Add view"] {
+            assert!(
+                registry
+                    .search(query)
+                    .iter()
+                    .any(|tool| tool.action == add_view)
+            );
+        }
+
+        for tool in [
+            DrawingTool::Text,
+            DrawingTool::Dimension,
+            DrawingTool::Leader,
+        ] {
+            let command = Command::Drawing(tool);
+            assert_eq!(
+                registry.location(command),
+                Some((Mode::Drawings, "Annotate"))
+            );
+            assert_eq!(
+                registry.workbench_tab(Mode::Drawings, command, Some(0)),
+                Some(0)
+            );
+            assert_eq!(
+                registry.workbench_tab(Mode::Drawings, command, Some(1)),
+                Some(1)
+            );
+            assert_eq!(
+                registry.workbench_tab(Mode::Drawings, command, None),
+                Some(1)
+            );
+        }
+    }
+
     #[test]
     fn external_reference_tools_share_active_sketch_ribbon_and_command_catalog() {
         let registry = Registry::default();

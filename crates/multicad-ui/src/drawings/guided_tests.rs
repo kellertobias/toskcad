@@ -1,5 +1,5 @@
 //! CAD-436: the Drawings empty state, one New drawing action per context and
-//! guided Add view, through the real editor frame with headless input. The
+//! guided Add model view, through the real editor frame with headless input. The
 //! test provider projects an axis-aligned box onto each view's frame, so
 //! orientation, extents and scale follow real projection rules.
 use super::move_tests::{click_at, context, controls, frame, run, texts};
@@ -273,7 +273,7 @@ fn empty_state_is_centred_with_one_large_new_drawing_action() {
     assert!(
         texts(&output)
             .iter()
-            .any(|t| t.starts_with("Next: Add view places a front view")),
+            .any(|t| t.starts_with("Choose Add model view, then click the sheet")),
         "The sheet hints the next step"
     );
     output.drop_without_applying_deltas();

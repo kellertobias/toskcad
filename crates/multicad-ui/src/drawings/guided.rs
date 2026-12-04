@@ -1,4 +1,4 @@
-//! Guided view placement (CAD-436). Add view starts a front view of the
+//! Guided view placement (CAD-436). Add model view starts a front view of the
 //! selection, or of the whole model, at the largest standard scale that fits
 //! the sheet; it follows the pointer until a click places it. Standard views
 //! arranges front, top, right and iso views in one click, with top and right
@@ -176,7 +176,7 @@ impl DrawingEditor {
             equipment_categories: None,
         }
     }
-    /// Start Add view (one view under the pointer) or Standard views.
+    /// Start Add model view (one view under the pointer) or Standard views.
     pub(super) fn begin_view_placement(
         &mut self,
         session: &Session,
@@ -511,9 +511,12 @@ impl DrawingEditor {
             return None;
         }
         Some(if page.views.is_empty() {
-            "Next: Add view places a front view of the model — then click the sheet. Standard views adds front, top, right and iso at once.".into()
+            crate::localization::text("Choose Add model view, then click the sheet to place a front view. Standard views places front, top, right and isometric views.").into()
         } else {
-            "Drag a view to move it · Add view adds another view · click a view to edit it".into()
+            crate::localization::text(
+                "Drag a view to move it. Click a view to edit it. Use Add model view to place another.",
+            )
+            .into()
         })
     }
     /// Inspector controls while a view is being added.
@@ -521,11 +524,12 @@ impl DrawingEditor {
         let Some(placement) = self.view_placement.clone() else {
             return;
         };
-        ui.heading(if placement.standard {
-            "Standard views"
+        let tool = if placement.standard {
+            DrawingTool::StandardViews
         } else {
-            "Add view"
-        });
+            DrawingTool::AddView
+        };
+        ui.heading(crate::localization::text(tool.label()));
         ui.label(crate::localization::localized_format!(
             "Shows {}",
             "Zeigt {}",
