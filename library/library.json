@@ -22,13 +22,13 @@
     },
     {
       "document": "cad20200-0000-4000-8000-000000001001",
-      "file": "plant-generic-tree.tcd",
-      "sha256": "13d2a99362cb8686a2a85628264117f6b91fb416ca0ae7075b6a37041a25ea16"
+      "file": "plant-generic-tree-v2.tcd",
+      "sha256": "2ab0238c80ad244e0686a5362b1971d8d00ca2f8c15d2d9f20241d0958638d7e"
     },
     {
       "document": "cad20200-0000-4000-8000-000000002001",
-      "file": "plant-generic-shrub.tcd",
-      "sha256": "691d217786a77e62f2bbd41a5d424eabb80d3e6c33a106a4521c7bca00d44d1b"
+      "file": "plant-generic-shrub-v2.tcd",
+      "sha256": "83c5fb05f752fff787a96387809f29f300e469b9a96821195af59486faf929a0"
     },
     {
       "document": "cad20300-0000-4000-8000-000000002711",
@@ -887,12 +887,14 @@
     "sources/wood-screws/source-ledger.json",
     "sources/wood-screws/WOOD-SCREW-NOTICES.md",
     "sources/profiles/ITEM-LINE-8-NOTICE.md",
+    "plant-generic-tree.tcd",
+    "plant-generic-shrub.tcd",
     "equipment-cooker-oven.tcd",
     "equipment-washing-machine.tcd",
     "equipment-dryer.tcd",
     "equipment-refrigerator.tcd",
     "equipment-dishwasher.tcd"
   ],
-  "revision": "11",
+  "revision": "12",
   "version": 1
 }

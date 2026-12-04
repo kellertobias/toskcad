@@ -12,6 +12,11 @@ use multicad_core::{
 pub use native_preview::render_symbol_preview;
 use std::{io::Write, path::Path};
 pub type Error = Box<dyn std::error::Error>;
+pub const INCLUDED_PLANTS: [(PlantKind, &str); 2] = [
+    (PlantKind::Tree, "plant-generic-tree-v2.tcd"),
+    (PlantKind::Shrub, "plant-generic-shrub-v2.tcd"),
+];
+
 pub fn build(kind: PlantKind) -> Result<ProjectFile, Error> {
     let definition = plants::generic_definition(kind)?;
     let mut session = Session::new(definition.template.clone())?;
@@ -81,10 +86,7 @@ fn main() -> Result<(), Error> {
         .ok_or("Usage: plant_library OUTPUT_FOLDER")?;
     let root = Path::new(&root);
     std::fs::create_dir_all(root)?;
-    for (kind, name) in [
-        (PlantKind::Tree, "plant-generic-tree.tcd"),
-        (PlantKind::Shrub, "plant-generic-shrub.tcd"),
-    ] {
+    for (kind, name) in INCLUDED_PLANTS {
         let project = build(kind)?;
         let mut bytes = vec![];
         project_file::write(&project, &mut bytes, Default::default())?;

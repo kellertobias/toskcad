@@ -109,9 +109,9 @@ Washer identities use exact scaled nominal keys. Nut identities add the exact fa
 
 ## Generic planting presets
 
-`plant-generic-tree.tcd` and `plant-generic-shrub.tcd` are owned generic context definitions, with editable height and outer canopy/spread plus a linked authored plan. They use the same pins as the Architecture Planting tool. The simple tree has a trunk and cylindrical crown; the shrub has one cylindrical envelope. Plan circles use double and single rings respectively. These are illustrative planned-size defaults, with no species, growth or supplier claims and no copied artwork. [Planting source and drawing policy](../docs/architecture/plants.md) records dimensions, visibility and output behavior.
+`plant-generic-tree-v2.tcd` and `plant-generic-shrub-v2.tcd` use the same pins as Add Planting. The editable tree has a shaped crown above its trunk, with branching plan linework and a separate root-space outline. The editable shrub has low green foliage and clustered plan linework. The bundle retains `plant-generic-tree.tcd` and `plant-generic-shrub.tcd` as compatibility resources for revision 1. [Planting source and drawing policy](../docs/architecture/plants.md) records the dimensions and output behavior.
 
-`plant_library` regenerates just those two projects into an empty folder. Plant identities are fixed by preset kind and source role. Changing a definition requires an explicit revision and pin update. `mechanical_library` preserves their existing files when extending the complete bundled catalog.
+`plant_library` regenerates the revision-2 tree and shrub projects into an empty folder. Plant identities are fixed by preset kind and source role. Changing a definition requires an explicit revision and pin update. `mechanical_library` preserves their existing files when extending the complete bundled catalog.
 
 ## Generic apartment equipment
 
