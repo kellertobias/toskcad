@@ -558,7 +558,10 @@ fn render(
                         );
                     }
                 }
-                for label in ["Tab", "Bridge", "Support", "Preview", "Apply", "Cancel"] {
+                if control(&output, "Tab").is_ok() {
+                    return Err("The retired Tab control was rendered".into());
+                }
+                for label in ["Bridge", "Support", "Apply", "Cancel"] {
                     let center = control(&output, label)?;
                     if center.y >= size[1] as f32 || center.y < 0. {
                         return Err(format!("Clipped FDM control {label}").into());
@@ -666,10 +669,8 @@ fn render(
                 events = pointer(pos, true);
                 release = Some(pos);
                 wood_face_omitted = true;
-            } else if matches!(
-                review,
-                Review::CompoundCutout(_) | Review::WoodBox(_) | Review::FdmAid
-            ) && !tool_preview_requested
+            } else if matches!(review, Review::CompoundCutout(_) | Review::WoodBox(_))
+                && !tool_preview_requested
             {
                 let pos = control(&output, "Preview")?;
                 events = pointer(pos, true);
