@@ -23,7 +23,7 @@ use multicad_core::{
         MeshReference, MeshReferenceMove,
         mesh_file::{MeshFormat, MeshUnit},
     },
-    model::{self, BodyInput, NumericTransform, PlacementBatchRequest},
+    model::{self, BodyInput, ModelingCopyMode, NumericTransform, PlacementBatchRequest},
     project_file::ContentHash,
     references::{self, AnalyticGeometry, Resolution, TopologyKind},
 };
@@ -38,6 +38,7 @@ pub(super) struct PlacementPanel {
     command: PlacementCommand,
     alternate: Option<PlacementCommand>,
     create_copy: bool,
+    copy_mode: ModelingCopyMode,
     copy_modifier: bool,
     selected: BTreeSet<EntityId>,
     stamp: FormStamp,
@@ -234,7 +235,7 @@ impl PlacementPanel {
                     .instances
                     .push(model::InstanceMoveRequest::new(*id, parameters.clone())),
                 (EntityData::Part { .. }, PlacementMode::Copy) => {
-                    batch.copies.push(model::InstanceCopyRequest::new(
+                    batch.model_copies.push(model::ModelingCopyRequest::new(
                         model::InstanceCopySource::Part {
                             source: BodyInput {
                                 body: *id,
@@ -245,7 +246,7 @@ impl PlacementPanel {
                     ))
                 }
                 (EntityData::Instance { .. }, PlacementMode::Copy) => {
-                    batch.copies.push(model::InstanceCopyRequest::new(
+                    batch.model_copies.push(model::ModelingCopyRequest::new(
                         model::InstanceCopySource::Instance { instance: *id },
                         parameters.clone(),
                     ))
@@ -383,6 +384,7 @@ impl PlacementPanel {
     ) -> Result<Self, String> {
         Ok(Self {
             create_copy: command.is_copy(),
+            copy_mode: ModelingCopyMode::Independent,
             command,
             alternate: None,
             copy_modifier: false,
@@ -558,9 +560,20 @@ impl PlacementPanel {
         self.stamp.changed();
         true
     }
+    fn requested_copy_mode(&self) -> ModelingCopyMode {
+        if self.copy_modifier {
+            ModelingCopyMode::Independent
+        } else {
+            self.copy_mode
+        }
+    }
+
     pub(super) fn finish_copy_gesture(&mut self) {
-        self.create_copy |= self.copy_modifier;
-        self.copy_modifier = false;
+        if self.copy_modifier {
+            self.create_copy = true;
+            self.copy_mode = ModelingCopyMode::Independent;
+            self.copy_modifier = false;
+        }
     }
 
     pub fn request(&self, document: &Document, enabled: bool) -> Result<PlacementCommand, String> {
@@ -581,9 +594,11 @@ impl PlacementPanel {
         if !self.active_command().is_copy() && self.selected.iter().any(|id| matches!(document.get(*id).map(|e| &e.data), Some(EntityData::Instance { component, .. }) if self.selected.contains(component))) {
             return Err("Choose a Part definition or its linked Instance for moving; Create copy can copy both independently".into());
         }
-        Ok(self
+        let mut command = self
             .active_command()
-            .with_parameters(self.parameters(document)?))
+            .with_parameters(self.parameters(document)?);
+        command.set_copy_mode(self.requested_copy_mode());
+        Ok(command)
     }
     pub(super) fn parameters(&self, document: &Document) -> Result<NumericTransform, String> {
         let parameters = NumericTransform {
@@ -657,6 +672,7 @@ impl PlacementPanel {
                 .map(|target| &target.parameters)
                 .or_else(|| batch.instances.first().map(|target| &target.parameters))
                 .or_else(|| batch.copies.first().map(|target| &target.parameters))
+                .or_else(|| batch.model_copies.first().map(|target| &target.parameters))
                 .or_else(|| batch.surfaces.first().map(|target| &target.parameters))
                 .or_else(|| batch.meshes.first().map(|target| &target.parameters)),
             PlacementCommand::Mesh { parameters, .. } => Some(parameters),
@@ -744,18 +760,38 @@ impl PlacementPanel {
             );
         }
         if self.alternate.is_some() {
-            changed |= ui.checkbox(&mut self.create_copy, crate::localization::text("Create copy"))
-                .on_hover_text(crate::localization::text("Place a new Instance of the selected Part. Hold Option on macOS or Alt on Windows or Linux to copy while dragging."))
+            let create_copy = ui.checkbox(&mut self.create_copy, crate::localization::text("Create copy"))
+                .on_hover_text(crate::localization::text("Create an independently editable copy. Hold Option or Alt to make an independent copy while dragging."))
                 .changed();
+            if create_copy && !self.create_copy {
+                self.copy_mode = ModelingCopyMode::Independent;
+            }
+            changed |= create_copy;
+            if self.create_copy {
+                let mut linked = self.copy_mode == ModelingCopyMode::Linked;
+                if ui.checkbox(&mut linked, crate::localization::text("Linked copy"))
+                    .on_hover_text(crate::localization::text("Share one project-local symbol. Edits to the symbol update all its occurrences."))
+                    .changed()
+                {
+                    self.copy_mode = if linked {
+                        ModelingCopyMode::Linked
+                    } else {
+                        ModelingCopyMode::Independent
+                    };
+                    changed = true;
+                }
+            }
         }
         if place_mesh {
             ui.strong(crate::localization::text("Apply places the mesh reference"));
         } else if self.copy_requested() {
-            ui.strong(if self.targets.len() > 1 {
-                "Apply creates linked copies"
-            } else {
-                "Apply creates a linked copy"
-            });
+            let label = match (self.requested_copy_mode(), self.targets.len() > 1) {
+                (ModelingCopyMode::Independent, false) => "Apply creates an independent copy",
+                (ModelingCopyMode::Independent, true) => "Apply creates independent copies",
+                (ModelingCopyMode::Linked, false) => "Apply creates a linked copy",
+                (ModelingCopyMode::Linked, true) => "Apply creates linked copies",
+            };
+            ui.strong(crate::localization::text(label));
         } else {
             ui.strong(crate::localization::text("Apply moves the selection"))
                 .on_hover_text(crate::localization::text("Moving a Part definition affects its linked Instances. Select an Instance to move only that occurrence."));

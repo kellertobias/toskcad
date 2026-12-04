@@ -32,6 +32,7 @@ mod save_preview;
 mod schedule_files;
 mod screw_connections;
 mod settings;
+mod shared_symbol_geometry;
 mod sheet_metal;
 mod symbol_files;
 mod welcome;
@@ -88,6 +89,7 @@ pub struct Project {
     /// The status line this project last showed, or a receipt from one of
     /// its background jobs that finished while another tab was active.
     status: Option<(String, bool)>,
+    shared_geometry: Option<shared_symbol_geometry::SharedGeometryEdit>,
 }
 impl Project {
     pub fn new(document: Document) -> Result<Self, String> {
@@ -121,6 +123,7 @@ impl Project {
             scene: Default::default(),
             control: Default::default(),
             status: None,
+            shared_geometry: None,
         })
     }
     fn snapshot(&self) -> Result<ProjectFile, String> {
@@ -139,12 +142,24 @@ impl Project {
             || self.exchange.dirty()
             || self.plate.dirty()
     }
+    fn display_name(&self) -> std::borrow::Cow<'_, str> {
+        let name = self.session.document().name();
+        if self.shared_geometry.is_some() {
+            crate::localization::localized_format!(
+                "{name} · shared geometry",
+                "{name} · gemeinsame Geometrie"
+            )
+            .into()
+        } else {
+            name.into()
+        }
+    }
     fn title(&self) -> String {
         self.path
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.session.document().name().into())
+            .unwrap_or_else(|| self.display_name().into_owned())
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -738,6 +753,12 @@ impl Application {
         args: &[&str],
         channel: Channel,
     ) -> Result<(), String> {
+        if self.shared_geometry_blocks(command) {
+            return Err(
+                "Review shared geometry for linked copies before saving the original project"
+                    .into(),
+            );
+        }
         if channel == Channel::Ui
             && let Some(target) = self.parameter_leave_target(command)
             && self.guard_parameter_leave(target)
@@ -1782,7 +1803,17 @@ impl Application {
             }
         }
     }
+    fn shared_geometry_blocks(&self, command: Command) -> bool {
+        self.current().shared_geometry.is_some()
+            && matches!(
+                command,
+                Command::Save | Command::SaveAs | Command::RecoverySnapshot
+            )
+    }
     fn enabled(&self, command: Command) -> bool {
+        if self.shared_geometry_blocks(command) {
+            return false;
+        }
         if command == Command::CloseProject {
             return self.can_close_project();
         }
@@ -3385,6 +3416,7 @@ impl Application {
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
             }
         }
+        self.close_applied_shared_geometry();
         self.settle_preview_status();
         self.handle_shortcuts(&ctx);
         egui::Panel::top("header")
@@ -3394,6 +3426,7 @@ impl Application {
                     .inner_margin(egui::Margin::symmetric(8, 2)),
             )
             .show(ui, |ui| self.header(ui));
+        self.show_shared_geometry_controls(ui);
         // Tab strip plus the tool strip with its labels and captions, so tool
         // labels never extend under the content panels (CAD-154).
         if self.mode.top_level() == Mode::Parameters {
@@ -5746,6 +5779,9 @@ mod loft_profile_pick_tests;
 #[cfg(test)]
 #[path = "application/model_tool_lifecycle_tests.rs"]
 mod model_tool_lifecycle_tests;
+#[cfg(test)]
+#[path = "application/move_copy_tests.rs"]
+mod move_copy_tests;
 #[cfg(test)]
 #[path = "application/numeric_field_tests.rs"]
 mod numeric_field_tests;

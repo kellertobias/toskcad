@@ -141,7 +141,7 @@ fn current_native_mixed_move_preview_has_exact_output_and_instance_proof_one_app
     assert_eq!(session.document(), &original);
 }
 #[test]
-fn instance_only_copy_and_saved_driver_edit_have_real_native_proof_and_do_not_rewrite_part() {
+fn copying_an_occurrence_creates_an_independent_part_and_preserves_its_saved_driver() {
     let (mut session, _a, b, instance) = fixture();
     let original = session.document().clone();
     let scene = canonical(&session);
@@ -166,19 +166,32 @@ fn instance_only_copy_and_saved_driver_edit_have_real_native_proof_and_do_not_re
         "{:?}",
         controller.error()
     );
-    let copied = controller.candidate_instances()[0];
-    assert_ne!(copied, instance);
-    assert!(
-        controller
-            .apply(&mut session, &Default::default())
-            .unwrap()
-            .is_empty()
-    );
+    assert!(controller.candidate_instances().is_empty());
+    let outputs = controller.apply(&mut session, &Default::default()).unwrap();
+    let [copied] = outputs.as_slice() else {
+        panic!("expected one independent Part")
+    };
+    assert_ne!(copied.body, b.body);
     assert_eq!(session.document().get(b.body), original.get(b.body));
+    assert_eq!(session.document().get(instance), original.get(instance));
+    assert!(matches!(
+        session
+            .document()
+            .get(copied.body)
+            .map(|entity| &entity.data),
+        Some(EntityData::Part { .. })
+    ));
+    let native = Compiler::default()
+        .compile(session.document(), session.revision())
+        .unwrap();
+    assert_eq!(
+        native.snapshot().shapes[&copied.feature].bounds,
+        native.snapshot().occurrences[&instance].bounds
+    );
     let Some(EntityData::Instance {
         placement_source: Some(driver),
         ..
-    }) = session.document().get(copied).map(|e| &e.data)
+    }) = session.document().get(instance).map(|e| &e.data)
     else {
         panic!()
     };
@@ -201,11 +214,111 @@ fn instance_only_copy_and_saved_driver_edit_have_real_native_proof_and_do_not_re
         model::read_instance_placement(session.document(), driver)
             .unwrap()
             .owner,
-        copied
+        instance
     );
     session.undo(session.revision(), actor()).unwrap();
     assert_eq!(session.document(), &original);
 }
+#[test]
+fn copying_an_assembly_symbol_proves_and_selects_its_detached_occurrence() {
+    let (mut session, _, part, member) = fixture();
+    let assembly = model::AssemblyRequest::new("Source assembly", vec![member], vec![part.body]);
+    let prepared =
+        model::prepare_assembly(&session, session.revision(), actor(), &assembly).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let authored = multicad_core::symbols::SymbolAuthorRequest::new(
+        "Assembly symbol",
+        assembly.assembly,
+        multicad_core::symbols::SymbolKind::Static,
+        vec![],
+        None,
+    );
+    let prepared =
+        multicad_core::symbols::prepare_author(&session, session.revision(), actor(), &authored)
+            .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let placed = multicad_core::symbols::SymbolPlaceRequest::new(
+        session.document(),
+        authored.definition,
+        "Placed assembly symbol",
+        Default::default(),
+        Default::default(),
+    )
+    .unwrap();
+    let prepared =
+        multicad_core::symbols::prepare_place(&session, session.revision(), actor(), &placed)
+            .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let original = session.document().clone();
+    let scene = canonical(&session);
+    let mut controller = ModelToolController::default();
+    controller.set_backend(Box::new(native_fixture::NativeBackend::new()));
+    controller
+        .begin_placement(
+            &session,
+            &Default::default(),
+            &scene,
+            &BTreeSet::from([placed.instance]),
+            PlacementMode::Copy,
+            Channel::Ui,
+        )
+        .unwrap();
+    controller
+        .preview(&session, &Default::default(), Channel::Ui)
+        .unwrap();
+    wait(&mut controller, &session);
+    assert!(
+        controller.can_apply(&session, &Default::default()),
+        "{:?}",
+        controller.error()
+    );
+    let instances = controller.candidate_instances();
+    let [copied] = instances.as_slice() else {
+        panic!("one new selectable assembly occurrence")
+    };
+    let copied = *copied;
+    assert_ne!(copied, placed.instance);
+    let preview = controller
+        .display_scene(&session, &Default::default())
+        .unwrap();
+    assert_eq!(
+        preview.native_instance_bounds(copied).unwrap(),
+        scene.native_instance_bounds(placed.instance).unwrap()
+    );
+    assert_eq!(session.document(), &original);
+    assert!(
+        controller
+            .apply(&mut session, &Default::default())
+            .unwrap()
+            .is_empty()
+    );
+    assert!(multicad_core::symbols::read_instance(session.document(), copied).is_err());
+    let EntityData::Instance { component, .. } = &session.document().get(copied).unwrap().data
+    else {
+        panic!("an ordinary occurrence of an editable independent Assembly")
+    };
+    assert_ne!(*component, placed.wrapper);
+    assert!(original.get(*component).is_none());
+    let EntityData::Assembly { instances } = &session.document().get(*component).unwrap().data
+    else {
+        panic!("a new editable Assembly definition")
+    };
+    let [member] = instances.as_slice() else {
+        panic!("one copied member")
+    };
+    let EntityData::Instance { component, .. } = &session.document().get(*member).unwrap().data
+    else {
+        panic!("copied Assembly contains a member occurrence")
+    };
+    assert!(original.get(*component).is_none());
+    assert!(matches!(
+        session.document().get(*component).unwrap().data,
+        EntityData::Part { .. }
+    ));
+    session.undo(session.revision(), actor()).unwrap();
+    assert_eq!(session.document(), &original);
+}
+
 #[test]
 fn occurrence_proof_rejects_forged_pose_missing_instance_and_stale_source() {
     let (session, _a, _b, instance) = fixture();

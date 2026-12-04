@@ -285,7 +285,7 @@ fn pointer_drag_waits_for_native_receipt_then_commits_one_mixed_move_with_one_un
 }
 
 #[test]
-fn option_copy_is_latched_through_delayed_receipt_and_creates_one_shared_geometry_instance() {
+fn option_copy_is_latched_through_delayed_receipt_and_creates_an_independent_part() {
     let (mut s, a, _, _) = fixture();
     let original = s.document().clone();
     let revision = s.revision();
@@ -331,7 +331,7 @@ fn option_copy_is_latched_through_delayed_receipt_and_creates_one_shared_geometr
     assert!(matches!(
         c.form.as_ref().unwrap().request(s.document(), c.capabilities()).unwrap(),
         ModelRequest::Placement(command)
-            if matches!(command.as_ref(), crate::modeling::PlacementCommand::Batch(batch) if !batch.copies.is_empty())
+            if matches!(command.as_ref(), crate::modeling::PlacementCommand::Batch(batch) if batch.model_copies.iter().any(|request| request.mode == model::ModelingCopyMode::Independent))
     ));
     assert!(
         h.frame(&mut c, &mut s, vec![], Modifiers::NONE)
@@ -340,25 +340,24 @@ fn option_copy_is_latched_through_delayed_receipt_and_creates_one_shared_geometr
             .is_none()
     );
     gate.store(false, Ordering::SeqCst);
-    let ModelToolOutcome::Placed { parts, instances } = h.finish(&mut c, &mut s) else {
-        panic!()
+    let ModelToolOutcome::Applied(parts) = h.finish(&mut c, &mut s) else {
+        panic!("expected a Part-only placement outcome")
     };
-    assert!(parts.is_empty());
-    assert_eq!(instances.len(), 1);
+    let [copied] = parts.as_slice() else {
+        panic!("expected one independent Part")
+    };
     assert_eq!(s.revision(), revision + 1);
-    let copied = instances[0];
-    let Some(EntityData::Instance { component, .. }) = s.document().get(copied).map(|e| &e.data)
-    else {
-        panic!()
-    };
-    assert_eq!(*component, a.body);
+    assert!(matches!(
+        s.document().get(copied.body).map(|entity| &entity.data),
+        Some(EntityData::Part { .. })
+    ));
     assert_eq!(s.document().get(a.body), original.get(a.body));
     assert_eq!(s.document().get(a.feature), original.get(a.feature));
     let native = Compiler::default()
         .compile(s.document(), s.revision())
         .unwrap();
     close(
-        native.snapshot().occurrences[&copied].bounds.min,
+        native.snapshot().shapes[&copied.feature].bounds.min,
         [5., 0., 0.],
     );
     for _ in 0..3 {
@@ -372,7 +371,7 @@ fn option_copy_is_latched_through_delayed_receipt_and_creates_one_shared_geometr
     assert_eq!(s.revision(), revision + 1);
     s.undo(s.revision(), actor()).unwrap();
     assert_eq!(s.document(), &original);
-    assert!(s.document().get(copied).is_none());
+    assert!(s.document().get(copied.body).is_none());
 }
 
 #[test]

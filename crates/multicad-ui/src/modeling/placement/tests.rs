@@ -138,7 +138,7 @@ fn parameters(command: &PlacementCommand) -> &NumericTransform {
             .first()
             .map(|r| &r.parameters)
             .or_else(|| b.instances.first().map(|r| &r.parameters))
-            .or_else(|| b.copies.first().map(|r| &r.parameters))
+            .or_else(|| b.model_copies.first().map(|r| &r.parameters))
             .unwrap(),
         PlacementCommand::EditPart { parameters, .. }
         | PlacementCommand::EditInstance { parameters, .. } => parameters,
@@ -161,7 +161,7 @@ fn selection_is_explicit_current_and_source_bound_without_mutating_scene_or_docu
     let request = panel.request(s.document(), true).unwrap();
     assert_eq!(batch(&request).transforms.len(), 1);
     assert_eq!(batch(&request).instances.len(), 1);
-    assert!(batch(&request).copies.is_empty());
+    assert!(batch(&request).model_copies.is_empty());
     assert!(
         PlacementPanel::new(
             s.document(),
@@ -238,9 +238,9 @@ fn copy_output_ids_and_authored_units_remain_stable_across_repeated_previews() {
     .unwrap();
     let first = p.preview_request(s.document(), true).unwrap();
     let ids: Vec<_> = batch(&first)
-        .copies
+        .model_copies
         .iter()
-        .map(|r| (r.instance, r.driver))
+        .map(|r| (r.output, r.feature))
         .collect();
     assert_eq!(ids.len(), 2);
     assert!(ids.iter().all(|(i, _)| !selected.contains(i)));
@@ -248,9 +248,9 @@ fn copy_output_ids_and_authored_units_remain_stable_across_repeated_previews() {
     let next = p.preview_request(s.document(), true).unwrap();
     assert_eq!(
         batch(&next)
-            .copies
+            .model_copies
             .iter()
-            .map(|r| (r.instance, r.driver))
+            .map(|r| (r.output, r.feature))
             .collect::<Vec<_>>(),
         ids
     );
@@ -633,7 +633,7 @@ fn moving_definition_and_its_own_instance_is_explicitly_rejected_but_copy_is_ind
     let error = panel.request(&d, true).err().unwrap();
     assert!(error.contains("Part definition or its linked Instance"));
     let p = PlacementPanel::new(&d, s.revision(), &scene, &selected, PlacementMode::Copy).unwrap();
-    assert_eq!(batch(&p.request(&d, true).unwrap()).copies.len(), 2);
+    assert_eq!(batch(&p.request(&d, true).unwrap()).model_copies.len(), 2);
 }
 
 #[test]
@@ -667,9 +667,45 @@ fn actual_copy_checkbox_and_temporary_modifier_keep_controls_and_stable_distinct
     ));
     let copied = panel.preview_request(session.document(), true).unwrap();
     assert_eq!(parameters(&copied), &values);
-    assert_eq!(batch(&copied).copies.len(), selected.len());
+    assert_eq!(batch(&copied).model_copies.len(), selected.len());
     assert!(batch(&copied).transforms.is_empty() && batch(&copied).instances.is_empty());
+    assert!(
+        batch(&copied)
+            .model_copies
+            .iter()
+            .all(|request| request.mode == ModelingCopyMode::Independent)
+    );
     let copy_bytes = serde_json::to_value(batch(&copied)).unwrap();
+    assert!(matches!(
+        click(
+            &mut panel,
+            session.document(),
+            &ctx,
+            PreviewState::Idle,
+            true,
+            "Linked copy"
+        ),
+        Some(ModelEvent::Changed)
+    ));
+    let linked = panel.request(session.document(), true).unwrap();
+    assert_eq!(parameters(&linked), &values);
+    assert!(
+        batch(&linked)
+            .model_copies
+            .iter()
+            .all(|request| request.mode == ModelingCopyMode::Linked)
+    );
+    assert!(panel.set_copy_modifier(true));
+    let option_drag = panel.request(session.document(), true).unwrap();
+    assert_eq!(
+        serde_json::to_value(batch(&option_drag)).unwrap(),
+        copy_bytes
+    );
+    panel.finish_copy_gesture();
+    assert_eq!(
+        serde_json::to_value(batch(&panel.request(session.document(), true).unwrap())).unwrap(),
+        copy_bytes
+    );
     assert!(matches!(
         click(
             &mut panel,
@@ -715,7 +751,7 @@ fn changing_targets_preserves_numeric_intent_and_empty_selection_cannot_apply() 
         .retarget(session.document(), session.revision(), &scene, &selected)
         .unwrap();
     let request = panel.request(session.document(), true).unwrap();
-    assert_eq!(batch(&request).copies.len(), selected.len());
+    assert_eq!(batch(&request).model_copies.len(), selected.len());
     assert_eq!(parameters(&request), &values);
     let stamp = panel.stamp();
     let bytes = serde_json::to_value(batch(&request)).unwrap();

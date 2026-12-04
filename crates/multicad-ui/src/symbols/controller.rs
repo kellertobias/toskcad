@@ -1,5 +1,6 @@
 use super::{
-    SymbolAction, SymbolOutcome, SymbolSelection, SymbolTool, forms::Form,
+    SymbolAction, SymbolOutcome, SymbolSelection, SymbolTool,
+    forms::{self, Form},
     inspector::LibraryBrowser,
 };
 use crate::{
@@ -166,6 +167,42 @@ impl SymbolController {
         }
         Ok(())
     }
+    pub(crate) fn begin_shared_geometry_update(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        definition: EntityId,
+        replacement: SymbolDefinition,
+    ) -> Result<(), String> {
+        self.open(
+            Form::shared_geometry_update(session.document(), definition, replacement)?,
+            session,
+            resources,
+        )
+    }
+
+    pub(crate) fn cancel_shared_geometry_update(&mut self, definition: EntityId, pin: ContentHash) {
+        if let Some(Form {
+            operation:
+                forms::Operation::Update {
+                    definition: Some(current),
+                    replacement: Some(replacement),
+                    ..
+                },
+            ..
+        }) = &self.form
+            && *current == definition
+            && replacement.pin().is_ok_and(|value| value == pin)
+        {
+            self.cancel();
+        }
+    }
+
+    pub(crate) fn edit_shared_geometry(&mut self, definition: EntityId) {
+        self.actions
+            .push_back(SymbolAction::EditSharedGeometry(definition));
+    }
+
     pub fn begin_existing(
         &mut self,
         session: &Session,

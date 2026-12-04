@@ -43,6 +43,7 @@ pub(super) enum Operation {
         values: Overrides,
     },
     Update {
+        fixed_source: bool,
         definition: Option<EntityId>,
         replacement: Option<SymbolDefinition>,
         request: Option<Box<SymbolUpdateRequest>>,
@@ -130,6 +131,7 @@ impl Form {
                         })
                 });
                 Operation::Update {
+                    fixed_source: false,
                     definition,
                     replacement: None,
                     request: None,
@@ -408,6 +410,25 @@ impl Form {
         self.operation = Operation::Import(definition);
         self.changed();
     }
+    pub fn shared_geometry_update(
+        document: &Document,
+        definition: EntityId,
+        replacement: SymbolDefinition,
+    ) -> Result<Self, String> {
+        let mut form = Self::new(SymbolTool::Update, document, Default::default())?;
+        if let Operation::Update {
+            fixed_source,
+            definition: selected,
+            ..
+        } = &mut form.operation
+        {
+            *fixed_source = true;
+            *selected = Some(definition);
+        }
+        form.set_replacement(document, replacement)?;
+        Ok(form)
+    }
+
     pub fn set_replacement(
         &mut self,
         document: &Document,
@@ -420,6 +441,7 @@ impl Form {
             values,
             architecture_values,
             report,
+            ..
         } = &mut self.operation
         else {
             return Err("Choose the embedded definition to update first".into());

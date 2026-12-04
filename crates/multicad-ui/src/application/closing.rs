@@ -12,6 +12,7 @@ impl Application {
     pub(super) fn can_close_project(&self) -> bool {
         !self.welcome
             && !self.close_confirm
+            && !self.has_dirty_shared_geometry_draft()
             && !self.file_busy()
             && self.file_action.is_none()
             && self.replacement.is_none()
@@ -21,6 +22,11 @@ impl Application {
     }
 
     pub(super) fn request_close_project(&mut self) -> Result<(), String> {
+        if self.has_dirty_shared_geometry_draft() {
+            return Err(
+                "Review or discard this project's shared geometry edits before closing it".into(),
+            );
+        }
         if !self.can_close_project() {
             return Err(
                 "Finish the active file or export operation before closing the project".into(),
@@ -36,6 +42,12 @@ impl Application {
     }
 
     fn close_active_project(&mut self) -> Result<(), String> {
+        if self.has_dirty_shared_geometry_draft() {
+            return Err(
+                "Review or discard this project's shared geometry edits before closing it".into(),
+            );
+        }
+        self.close_clean_shared_geometry_drafts();
         let welcome = (self.projects.len() == 1)
             .then(|| {
                 Document::new("Untitled")
@@ -44,6 +56,12 @@ impl Application {
             })
             .transpose()?;
         self.remember_current_view();
+        self.cancel_shared_geometry_review();
+        let shared_parent = self
+            .current()
+            .shared_geometry
+            .as_ref()
+            .map(|edit| edit.parent);
         let closed = self.projects.remove(self.active);
         self.control_bindings.retain(|_, id| *id != closed.local_id);
         self.active_tool = None;
@@ -57,7 +75,9 @@ impl Application {
             self.welcome = true;
             self.message = "Choose a recent project, open a file, or create a new project.".into();
         } else {
-            self.active = self.active.min(self.projects.len() - 1);
+            self.active = shared_parent
+                .and_then(|parent| self.projects.iter().position(|p| p.local_id == parent))
+                .unwrap_or_else(|| self.active.min(self.projects.len() - 1));
             self.restore_current_view();
             self.enter_project_status();
         }
@@ -152,6 +172,15 @@ impl Application {
         if self.close_save.is_some() || self.close_busy() {
             return Err(
                 "Wait for file and export operations to finish before saving and quitting".into(),
+            );
+        }
+        if self
+            .projects
+            .iter()
+            .any(|project| project.shared_geometry.is_some() && project.dirty())
+        {
+            return Err(
+                "Review or discard pending shared geometry before saving and quitting".into(),
             );
         }
         if self.projects.iter().any(Project::pending_edits) {

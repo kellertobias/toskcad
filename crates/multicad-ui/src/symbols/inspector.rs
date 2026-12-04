@@ -157,7 +157,14 @@ pub(super) fn show(
             let definition_id=symbols::read_instance(document,request.record).map(|i|i.definition).ok();
             if let Some(id)=definition_id && plan_editable(definition) && ui.button(crate::localization::text("Edit plan representation…")).on_hover_text(crate::localization::text("Choose and align the fixed 2D symbol that plan views draw for every instance of this definition")).clicked(){next=Some(Next::PlanEdit(id));}
         }
-        Operation::Update{definition,replacement,request,values,architecture_values,report}=>{
+        Operation::Update{fixed_source,definition,replacement,request,values,architecture_values,report}=>{
+            if *fixed_source {
+                if let Some(replacement) = replacement.as_ref() {
+                    ui.label(crate::localization::localized_format!(
+                        "Shared geometry · {}", "Gemeinsame Geometrie · {}", replacement.name
+                    ));
+                }
+            } else {
             let entries=definitions.iter().map(|(id,def)|(*id,format!("{} · revision {}",def.name,def.revision))).collect::<Vec<_>>();
             if entity_choice(ui,"symbol-update-definition","Embedded definition to replace",definition,&entries,false){*replacement=None;*request=None;values.clear();*report=None;changed=true;}
             if let Some((old_id,old))=definitions.iter().find(|(id,_)|Some(*id)==*definition){
@@ -171,6 +178,7 @@ pub(super) fn show(
                 }).response.on_hover_text(crate::localization::text("Only revisions of the same stable symbol identity can replace this definition"));
                 if ui.button(crate::localization::text("Open library file…")).clicked(){action=Some(SymbolAction::ImportLibrary);}
                 if plan_editable(old) && ui.button(crate::localization::text("Edit plan representation…")).on_hover_text(crate::localization::text("Choose and align the fixed 2D symbol as a new revision of this definition")).clicked(){next=Some(Next::PlanEdit(*old_id));}
+            }
             }
             if let (Some(replacement),Some(report))=(replacement.as_ref(),report.as_ref()){
                 ui.strong(crate::localization::text("Review definition changes"));
@@ -253,6 +261,7 @@ fn transition(form: &mut Form, document: &Document, next: Next) -> Result<(), St
         Next::Update(id) => {
             form.tool = SymbolTool::Update;
             form.operation = Operation::Update {
+                fixed_source: false,
                 definition: Some(id),
                 replacement: None,
                 request: None,

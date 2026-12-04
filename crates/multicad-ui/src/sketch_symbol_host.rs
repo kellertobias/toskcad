@@ -1,12 +1,23 @@
 //! Library browsing opens over the model. Symbol editing shares the viewport and Inspector.
 use super::*;
 use crate::symbols::{SymbolAction, SymbolOutcome, SymbolSelection, SymbolTool};
-use multicad_core::project_file::ProjectResources;
+use multicad_core::{
+    project_file::{ContentHash, ProjectResources},
+    symbols::{SymbolDefinition, is_project_local},
+};
 
 pub(super) struct ArchitectureSelectionCache {
     stamp: multicad_core::commands::SessionStamp,
     selected: EntityId,
-    instance: Option<(EntityId, EntityId, multicad_core::project_file::ContentHash)>,
+    instance: Option<(EntityId, EntityId, ContentHash)>,
+    placed: Option<PlacedSymbolSelection>,
+}
+
+struct PlacedSymbolSelection {
+    definition: EntityId,
+    summary: Option<(String, String)>,
+    pin: ContentHash,
+    project_local: bool,
 }
 
 impl SketchEditor {
@@ -129,6 +140,24 @@ impl SketchEditor {
     pub fn take_symbol_action(&mut self) -> Option<SymbolAction> {
         self.symbols.take_action()
     }
+    pub(crate) fn begin_shared_geometry_update(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        definition: EntityId,
+        replacement: SymbolDefinition,
+    ) -> Result<(), String> {
+        if self.has_pending_edits() || self.symbols.active() || self.measurement.active() {
+            return Err("Apply or cancel the active tool in the original project first".into());
+        }
+        self.symbols
+            .begin_shared_geometry_update(session, resources, definition, replacement)
+    }
+
+    pub(crate) fn cancel_shared_geometry_update(&mut self, definition: EntityId, pin: ContentHash) {
+        self.symbols.cancel_shared_geometry_update(definition, pin);
+    }
+
     pub fn begin_symbol(
         &mut self,
         tool: SymbolTool,
@@ -246,10 +275,30 @@ impl SketchEditor {
             .ok()
             .flatten()
             .map(|(record, value)| (record, value.definition, value.pin));
+            let placed = value
+                .is_none()
+                .then(|| {
+                    let document = session.document();
+                    let instance = multicad_core::symbols::read_instance(document, id).ok()?;
+                    let summary =
+                        multicad_core::symbols::read_definition(document, instance.definition)
+                            .ok()
+                            .map(|symbol| (symbol.name, symbol.revision));
+                    let project_local =
+                        is_project_local(document, instance.definition).unwrap_or(false);
+                    Some(PlacedSymbolSelection {
+                        definition: instance.definition,
+                        summary,
+                        pin: instance.pin,
+                        project_local,
+                    })
+                })
+                .flatten();
             self.architectural_symbol_context = Some(ArchitectureSelectionCache {
                 stamp: session.stamp(),
                 selected: id,
                 instance: value,
+                placed,
             });
         }
         if let Some((record, definition, pin)) = self
@@ -298,23 +347,33 @@ impl SketchEditor {
             }
             return;
         }
-        let Ok(instance) = multicad_core::symbols::read_instance(session.document(), id) else {
+        let Some(placed) = self
+            .architectural_symbol_context
+            .as_ref()
+            .and_then(|cache| cache.placed.as_ref())
+        else {
             return;
         };
-        if let Ok(definition) =
-            multicad_core::symbols::read_definition(session.document(), instance.definition)
-        {
+        if let Some((name, revision)) = &placed.summary {
             ui.label(crate::localization::localized_format!(
-                "Symbol · {} · revision {}",
-                "Symbol · {} · Revision {}",
-                definition.name,
-                definition.revision
+                "Symbol · {name} · revision {revision}",
+                "Symbol · {name} · Revision {revision}"
             ));
             ui.small(crate::localization::localized_format!(
                 "Pinned {}",
                 "Angeheftet: {}",
-                instance.pin
+                placed.pin
             ));
+        }
+        if placed.project_local
+            && ui
+                .button(crate::localization::text("Edit shared geometry…"))
+                .on_hover_text(crate::localization::text(
+                    "Edit the geometry that all linked copies use",
+                ))
+                .clicked()
+        {
+            self.symbols.edit_shared_geometry(placed.definition);
         }
         if ui.button(crate::localization::text("Edit symbol parameters")).on_hover_text(crate::localization::text("Change only this symbol's exposed values; native Preview checks its complete model")).clicked()
             && let Err(error)=self.symbols.begin_existing(session,resources,

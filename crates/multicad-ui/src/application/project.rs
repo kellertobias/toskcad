@@ -8,7 +8,7 @@ const TABLE_MIN_WIDTH: f32 = 760.;
 mod tests;
 impl Application {
     pub(super) fn project_switcher(&self, ui: &mut egui::Ui) -> Option<usize> {
-        let title = self.current().session.document().name();
+        let title = self.current().display_name();
         let count = self.projects.len();
         let title_limit = if ui.ctx().content_rect().width() < 1150. {
             13
@@ -58,11 +58,11 @@ impl Application {
                 .max_height(280.)
                 .show(ui, |ui| {
                     for (index, project) in self.projects.iter().enumerate() {
-                        let name = project.session.document().name();
+                        let name = project.display_name();
                         let label = if project.dirty() {
                             format!("{name}  •")
                         } else {
-                            name.to_owned()
+                            name.into_owned()
                         };
                         let option = ui.selectable_label(index == self.active, label);
                         let option = if let Some(path) = &project.path {

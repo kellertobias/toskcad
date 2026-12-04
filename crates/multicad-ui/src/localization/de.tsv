@@ -913,6 +913,13 @@ Create an assembly in the active modeling scope; review its parent in the Inspec
 Create another direct architectural wall to use as a join host.	Eine weitere direkt modellierte Wand als Anschlusswand erstellen.
 Create assembly	Baugruppe anlegen
 Create copy	Kopie erstellen
+Create an independently editable copy. Hold Option or Alt to make an independent copy while dragging.	Eine unabhängig bearbeitbare Kopie erstellen. Beim Ziehen die Wahltaste oder Alt für eine unabhängige Kopie gedrückt halten.
+Linked copy	Verknüpfte Kopie
+Share one project-local symbol. Edits to the symbol update all its occurrences.	Ein gemeinsames Symbol im Projekt verwenden. Änderungen am Symbol aktualisieren alle seine Vorkommen.
+Apply creates an independent copy	Beim Übernehmen wird eine unabhängige Kopie erstellt.
+Apply creates independent copies	Beim Übernehmen werden unabhängige Kopien erstellt.
+Apply creates a linked copy	Beim Übernehmen wird eine verknüpfte Kopie erstellt.
+Apply creates linked copies	Beim Übernehmen werden verknüpfte Kopien erstellt.
 Create group	Gruppe erstellen
 Create hardware	Normteil erstellen
 Hardware family	Normteilfamilie
@@ -5000,3 +5007,21 @@ Click inside a visible closed sketch profile.	In ein sichtbares geschlossenes Sk
 Click inside the profile, away from its boundary.	In das Profil klicken, mit Abstand zu seiner Begrenzung.
 Loft profile selection cancelled.	Loft-Profilauswahl abgebrochen.
 Closed sketch profile	Geschlossenes Skizzenprofil
+Edit shared geometry…	Gemeinsame Geometrie bearbeiten…
+Edit the geometry that all linked copies use	Geometrie bearbeiten, die alle verknüpften Kopien verwenden.
+Review changes for linked copies	Änderungen für verknüpfte Kopien prüfen
+Discard shared edits	Gemeinsame Änderungen verwerfen
+Edit the shared model, then review the changes for its linked copies.	Bearbeite das gemeinsame Modell und prüfe dann die Änderungen für seine verknüpften Kopien.
+Apply the edits in this workspace before reviewing linked copies.	Übernimm die Änderungen in diesem Arbeitsbereich, bevor du die verknüpften Kopien prüfst.
+Review the linked copies, then Apply the shared geometry update.	Prüfe die verknüpften Kopien und übernimm dann die aktualisierte gemeinsame Geometrie.
+Apply or cancel the active tool before editing shared geometry	Wende das aktive Werkzeug an oder brich es ab, bevor du die gemeinsame Geometrie bearbeitest.
+Choose a project-local linked copy to edit its shared geometry	Wähle eine mit diesem Projekt verknüpfte Kopie, um ihre gemeinsame Geometrie zu bearbeiten.
+Open the shared geometry first	Öffne zuerst die gemeinsame Geometrie.
+This shared edit adds or changes project files. Use the original project's assets when editing linked geometry.	Diese gemeinsame Bearbeitung fügt Projektdateien hinzu oder ändert sie. Verwende beim Bearbeiten der verknüpften Geometrie die Ressourcen des ursprünglichen Projekts.
+The original project is closed	Das ursprüngliche Projekt ist geschlossen.
+Apply or cancel the active tool in the original project first	Wende zuerst das aktive Werkzeug im ursprünglichen Projekt an oder brich es ab.
+The shared definition changed in the original project. Reopen its current geometry before making further changes.	Die gemeinsame Definition hat sich im ursprünglichen Projekt geändert. Öffne ihre aktuelle Geometrie für weitere Änderungen erneut.
+The shared geometry has no changes to review	Die gemeinsame Geometrie enthält keine Änderungen zur Prüfung.
+Review shared geometry for linked copies before saving the original project	Prüfe die gemeinsame Geometrie der verknüpften Kopien, bevor du das ursprüngliche Projekt speicherst.
+Review or discard pending shared geometry before saving and quitting	Prüfe oder verwirf ausstehende Änderungen an der gemeinsamen Geometrie, bevor du speicherst und das Programm beendest.
+Review or discard this project's shared geometry edits before closing it	Prüfe oder verwirf die Änderungen an der gemeinsamen Geometrie, bevor du dieses Projekt schließt.

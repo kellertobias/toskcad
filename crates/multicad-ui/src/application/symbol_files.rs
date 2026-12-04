@@ -21,6 +21,13 @@ impl Application {
             self.message_error = true;
             return;
         }
+        if let SymbolAction::EditSharedGeometry(definition) = action {
+            if let Err(error) = self.open_shared_geometry(definition) {
+                self.message = error;
+                self.message_error = true;
+            }
+            return;
+        }
         if let SymbolAction::DrawConstruction { definition, role } = action {
             let p = self.current_mut();
             let result = p.sketch.begin_architectural_symbol(
@@ -59,7 +66,8 @@ impl Application {
             SymbolAction::OpenInstalled(_)
             | SymbolAction::OpenInstalledForPlace(_)
             | SymbolAction::RetryLibraryCatalogue
-            | SymbolAction::DrawConstruction { .. } => {
+            | SymbolAction::DrawConstruction { .. }
+            | SymbolAction::EditSharedGeometry(_) => {
                 unreachable!("handled above")
             }
         });

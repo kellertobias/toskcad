@@ -2675,7 +2675,7 @@ impl ModelToolController {
             record.insert("generation".into(), stamp.generation.into());
         });
         let instances = match request {
-            ModelRequest::Placement(command) => command.instances(),
+            ModelRequest::Placement(command) => command.instances(prepared.prepared.document()),
             ModelRequest::Scale(command) => command.instances(),
             ModelRequest::Alignment(command) => command.instances(),
             ModelRequest::GearPair(command) => command.instances(prepared.prepared.document())?,

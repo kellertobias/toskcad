@@ -57,6 +57,7 @@ pub enum SymbolAction {
     OpenInstalled(std::path::PathBuf),
     OpenInstalledForPlace(std::path::PathBuf),
     SaveDefinition(EntityId),
+    EditSharedGeometry(EntityId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

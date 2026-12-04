@@ -561,7 +561,7 @@ fn move_presents_create_copy_first_and_keeps_the_batten_at_its_original_pose() {
     assert!(
         h.texts()
             .iter()
-            .any(|label| label == "Apply creates a linked copy")
+            .any(|label| label == "Apply creates an independent copy")
     );
 
     h.type_into_field_and_enter("X", "250");
@@ -596,9 +596,14 @@ fn move_presents_create_copy_first_and_keeps_the_batten_at_its_original_pose() {
     let project = h.app.current();
     let document = project.session.document();
     assert_eq!(document.get(source), before.get(source));
-    let copies: Vec<_> = document.entities().filter(|entity| matches!(entity.data, EntityData::Instance { component, .. } if component == source)).collect();
+    let copies: Vec<_> = document
+        .entities()
+        .filter(|entity| {
+            before.get(entity.id).is_none() && matches!(entity.data, EntityData::Part { .. })
+        })
+        .collect();
     let [copy] = copies.as_slice() else {
-        panic!("expected one new batten occurrence")
+        panic!("expected one new independently editable batten Part")
     };
     let scene = project.scene.visible().unwrap();
     assert_eq!(

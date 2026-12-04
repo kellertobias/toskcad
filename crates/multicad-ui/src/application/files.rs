@@ -582,6 +582,9 @@ impl Application {
         let now = ctx.input(|i| i.time);
         for index in 0..self.projects.len() {
             let p = &mut self.projects[index];
+            if p.shared_geometry.is_some() {
+                continue;
+            }
             let revision = p.session.revision();
             if revision != p.observed_revision {
                 p.observed_revision = revision;
