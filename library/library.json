@@ -107,7 +107,7 @@
     },
     {
       "document": "cad20300-0000-4000-8000-000000027101",
-      "file": "equipment-cooker-oven.tcd",
+      "file": "equipment-cooker-oven-v2.tcd",
       "sha256": "0e41221f3a9041258669fa7ab735f4e3a24ec51bc9f7c56b0fe826754bc02db7"
     },
     {
@@ -117,22 +117,22 @@
     },
     {
       "document": "cad20300-0000-4000-8000-00000002bf21",
-      "file": "equipment-washing-machine.tcd",
+      "file": "equipment-washing-machine-v2.tcd",
       "sha256": "f64f2534b5dbff3e86eb1f9eb257e3c15d9aaf7cbd5f8b57f164180a3672fe72"
     },
     {
       "document": "cad20300-0000-4000-8000-00000002e631",
-      "file": "equipment-dryer.tcd",
+      "file": "equipment-dryer-v2.tcd",
       "sha256": "dd1b64a891b8ab811161ef951243c7927551663c327005299f40865cc275eac5"
     },
     {
       "document": "cad20300-0000-4000-8000-000000030d41",
-      "file": "equipment-refrigerator.tcd",
+      "file": "equipment-refrigerator-v2.tcd",
       "sha256": "b4dcb565d43068bbcf7eb5dd692c9f4d1f31437e49ceefacd011b835121e562d"
     },
     {
       "document": "cad20300-0000-4000-8000-000000033451",
-      "file": "equipment-dishwasher.tcd",
+      "file": "equipment-dishwasher-v2.tcd",
       "sha256": "92c1a4d15c33563ac04a40f9920baa940572ffd8b79ef88c681057da44c92e4a"
     },
     {
@@ -886,7 +886,12 @@
     "wood-screws-curation.json",
     "sources/wood-screws/source-ledger.json",
     "sources/wood-screws/WOOD-SCREW-NOTICES.md",
-    "sources/profiles/ITEM-LINE-8-NOTICE.md"
+    "sources/profiles/ITEM-LINE-8-NOTICE.md",
+    "equipment-cooker-oven.tcd",
+    "equipment-washing-machine.tcd",
+    "equipment-dryer.tcd",
+    "equipment-refrigerator.tcd",
+    "equipment-dishwasher.tcd"
   ],
   "revision": "11",
   "version": 1

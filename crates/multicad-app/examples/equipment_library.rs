@@ -88,8 +88,12 @@ fn main() -> Result<(), Error> {
     let root = Path::new(&root);
     std::fs::create_dir_all(root)?;
     for kind in Kind::ALL {
-        let name = file_name(kind);
         let project = build(kind)?;
+        let definitions = symbols::definitions(&project.document)?;
+        let [(_, definition)] = definitions.as_slice() else {
+            return Err("An equipment card needs exactly one symbol definition".into());
+        };
+        let name = file_name(kind, &definition.revision);
         let mut bytes = vec![];
         project_file::write(&project, &mut bytes, Default::default())?;
         let mut file = std::fs::OpenOptions::new()
@@ -105,13 +109,15 @@ fn main() -> Result<(), Error> {
     Ok(())
 }
 
-pub fn file_name(kind: Kind) -> String {
-    format!(
-        "equipment-{}.tcd",
-        serde_json::to_value(kind)
-            .expect("catalog kind")
-            .as_str()
-            .expect("kind name")
-            .replace('_', "-")
-    )
+pub fn file_name(kind: Kind, revision: &str) -> String {
+    let slug = serde_json::to_value(kind)
+        .expect("catalog kind")
+        .as_str()
+        .expect("kind name")
+        .replace('_', "-");
+    if revision == "1" {
+        format!("equipment-{slug}.tcd")
+    } else {
+        format!("equipment-{slug}-v{revision}.tcd")
+    }
 }
