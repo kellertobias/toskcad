@@ -4857,6 +4857,14 @@ Add joint	Verbindung hinzufügen
 Remove joint	Verbindung entfernen
 Swap members	Profile tauschen
 Joint interfaces	Verbindungsstellen
+Joining block	Verbindungsblock
+Add weld	Schweißnaht hinzufügen
+Choose two unique Line 8 profile occurrences for the joining block.	Zwei eindeutige Profilvorkommen der Baureihe 8 für den Verbindungsblock wählen.
+Choose two Line 8 aluminum slot profiles.	Zwei Aluminium-Nutprofile der Baureihe 8 wählen.
+Joining blocks require two compatible Line 8 aluminum slot profiles.	Verbindungsblöcke benötigen zwei kompatible Aluminium-Nutprofile der Baureihe 8.
+Finish the current joint edit before placing a joining block.	Die aktuelle Verbindungsbearbeitung vor dem Platzieren eines Verbindungsblocks abschließen.
+Choose a saved member joint before adding a weld.	Vor dem Hinzufügen einer Schweißnaht eine gespeicherte Profilverbindung wählen.
+Apply the joint changes before adding a weld.	Die Änderungen an der Verbindung vor dem Hinzufügen einer Schweißnaht übernehmen.
 Choose two of the selected profiles for this joint.	Zwei der ausgewählten Profile für diese Verbindung wählen.
 Choose two different members for this joint	Zwei verschiedene Profile für diese Verbindung wählen
 Select at least two placed members to start a joint	Für eine Verbindung mindestens zwei platzierte Profile auswählen

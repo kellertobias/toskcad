@@ -221,9 +221,24 @@ impl NativeBackend {
                 |document, model, snapshot, generation| {
                     let mut published = scene(document, snapshot, generation)?;
                     if published.is_full_model() {
-                        Arc::get_mut(&mut published)
-                            .expect("new scene publication is unique")
-                            .set_sheet_faces(model.sheet_authoring_faces(document));
+                        let published =
+                            Arc::get_mut(&mut published).expect("new scene publication is unique");
+                        published.set_sheet_faces(model.sheet_authoring_faces(document));
+                        if multicad_core::model::welds(document).next().is_some()
+                            && let Ok(welds) = model.weld_schedule(document)
+                        {
+                            published.set_weld_markers(
+                                welds
+                                    .into_iter()
+                                    .map(|weld| crate::viewport::WeldMarker {
+                                        mark: weld.mark,
+                                        members: weld.members,
+                                        position: weld.joint_plane.0,
+                                        normal: weld.joint_plane.1,
+                                    })
+                                    .collect(),
+                            );
+                        }
                     }
                     Ok(published)
                 },

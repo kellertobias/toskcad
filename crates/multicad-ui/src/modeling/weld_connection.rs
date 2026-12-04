@@ -314,6 +314,87 @@ impl ConnectionPanel {
         Ok(())
     }
 
+    fn joining_block_members(&self, document: &Document) -> Result<[EntityId; 2], String> {
+        if self.existing.is_some() || self.drafts.len() > 1 {
+            return Err("Finish the current joint edit before placing a joining block.".into());
+        }
+        let pair = self.drafts[self.active]
+            .pair()
+            .ok_or("Choose two Line 8 aluminum slot profiles.")?;
+        if pair.into_iter().all(|part| {
+            model::member_feature(document, part)
+                .and_then(|feature| model::read_member(document, feature).ok())
+                .and_then(|member| model::read_profile_stock(document, member.stock).ok())
+                .and_then(|stock| model::ProfileSection::from_stock(&stock).ok())
+                .is_some_and(|section| section.is_item_line_8_40x40())
+        }) {
+            Ok(pair)
+        } else {
+            Err("Joining blocks require two compatible Line 8 aluminum slot profiles.".into())
+        }
+    }
+
+    fn weld_target(&self, session: &Session) -> Result<EntityId, String> {
+        let joint = self
+            .existing
+            .ok_or("Choose a saved member joint before adding a weld.")?;
+        let mut saved =
+            model::read_connection(session.document(), joint).map_err(|error| error.to_string())?;
+        if matches!(saved.gap, Some(Dimension::Literal { value: 0., .. })) {
+            saved.gap = None;
+        }
+        let draft = &self.drafts[0];
+        if draft.definition(session.document())? != saved {
+            return Err("Apply the joint changes before adding a weld.".into());
+        }
+        draft.preview(session, saved.kind)?;
+        Ok(joint)
+    }
+
+    fn show_metal_actions(
+        &self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        enabled: bool,
+    ) -> Option<ModelEvent> {
+        use crate::localization::text;
+        if self.wood {
+            return None;
+        }
+        let block = self.joining_block_members(session.document());
+        let weld = self.weld_target(session);
+        let mut action = None;
+        ui.horizontal_wrapped(|ui| {
+            let mut joining = ui.add_enabled(
+                enabled && block.is_ok(),
+                egui::Button::new(text("Joining block")),
+            );
+            let mut adding =
+                ui.add_enabled(enabled && weld.is_ok(), egui::Button::new(text("Add weld")));
+            if let Err(error) = &block {
+                joining = joining.on_disabled_hover_text(text(error));
+            }
+            if let Err(error) = &weld {
+                adding = adding.on_disabled_hover_text(text(error));
+            }
+            if joining.clicked() {
+                action = block.as_ref().ok().copied().map(ModelEvent::JoiningBlock);
+            } else if adding.clicked() {
+                action = weld.as_ref().ok().copied().map(ModelEvent::AddJointWeld);
+            }
+        });
+        if self.drafts[self.active].pair().is_some() {
+            if self.existing.is_some() {
+                if let Err(error) = &weld {
+                    ui.small(text(error));
+                }
+            } else if let Err(error) = &block {
+                ui.small(text(error));
+            }
+        }
+        action
+    }
+
     pub fn request(&self, document: &Document, enabled: bool) -> Result<WeldmentCommand, String> {
         if !enabled {
             return Err("The native modeling preview provider is unavailable".into());
@@ -384,6 +465,9 @@ impl ConnectionPanel {
                 }
                 changed = true;
             }
+        }
+        if let Some(action) = self.show_metal_actions(ui, session, enabled) {
+            return Some(action);
         }
         ui.label(text("Name"));
         changed |= ui

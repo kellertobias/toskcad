@@ -3594,6 +3594,21 @@ impl ModelToolController {
                 )));
                 Ok(None)
             }
+            Some(ModelEvent::JoiningBlock(members)) => {
+                let panel = super::profile_connection::ProfileConnectionPanel::joining_block(
+                    session.document(),
+                    members,
+                )?;
+                self.invalidate();
+                self.form = Some(ModelForm::ProfileConnection(Box::new(panel)));
+                Ok(None)
+            }
+            Some(ModelEvent::AddJointWeld(joint)) => {
+                let panel = super::weld_form::WeldPanel::for_connection(session.document(), joint)?;
+                self.invalidate();
+                self.form = Some(ModelForm::Weld(Box::new(panel)));
+                Ok(None)
+            }
             Some(ModelEvent::Changed) => {
                 if (!self.preview_waits_for_input() || self.thread_receiver_picking())
                     && let Some(stamp) = self.stamp()

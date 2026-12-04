@@ -4,7 +4,7 @@
 //! (native preview ready, model current), never on frame counts.
 use super::ui_harness::Harness;
 use super::*;
-use crate::modeling::ModelingTool;
+use crate::{camera::Camera, modeling::ModelingTool};
 use multicad_core::{
     constraint_sketch::Dimension,
     document::{Entity, EntityData, Mutation},
@@ -2878,6 +2878,293 @@ fn the_joint_editor_reorders_a_three_member_node_with_preview() {
         1,
         "leg 1 stops under the rails"
     );
+}
+
+fn joint_members<const N: usize>(
+    session: &mut Session,
+    stock: EntityId,
+    paths: [(&str, [f64; 3], [f64; 3]); N],
+) -> [EntityId; N] {
+    let members = paths.map(|(name, start, end)| {
+        model::MemberRequest::new(
+            name,
+            model::MemberDefinition {
+                output: model::BodyOutput {
+                    body: EntityId::new(),
+                },
+                stock,
+                path: model::MemberPath::Points {
+                    start: start.map(model::length),
+                    end: end.map(model::length),
+                },
+                anchor: Default::default(),
+                rotation: None,
+                extend_start: None,
+                extend_end: None,
+            },
+        )
+    });
+    let prepared = model::prepare_members(
+        session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        &members,
+        None,
+    )
+    .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    members.map(|member| member.body)
+}
+
+fn click_joint_menu_option(h: &mut Harness, caption: &str) {
+    let out = h.render(vec![]);
+    let position = out
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == caption => {
+                let position = text.pos + text.galley.size() * 0.5;
+                clipped.clip_rect.contains(position).then_some(position)
+            }
+            _ => None,
+        })
+        .max_by(|a, b| a.x.total_cmp(&b.x));
+    out.drop_without_applying_deltas();
+    h.click_at(position.unwrap_or_else(|| panic!("missing menu option {caption}")));
+}
+
+#[test]
+fn metal_joint_places_a_joining_plate_and_native_hardware_on_picked_grooves() {
+    let mut source = Session::new(document()).unwrap();
+    let stock = add_line8_stock(&mut source);
+    let parts = joint_members(
+        &mut source,
+        stock,
+        [
+            ("First slot profile", [0., 0., 0.], [100., 0., 0.]),
+            ("Second slot profile", [0., 40., 0.], [100., 40., 0.]),
+        ],
+    );
+    let mut h = Harness::with_size(source.document().clone(), egui::vec2(1440., 1050.));
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Metal");
+    h.app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests(parts.into());
+    h.click_label("Joint");
+    h.click_label("Add weld");
+    assert_eq!(h.app.current().sketch.model_label(), "Member joint");
+    h.click_label("Joining block");
+    assert_eq!(h.app.current().sketch.model_label(), "Joining block");
+    h.click_label("Angle bracket");
+    click_joint_menu_option(&mut h, "Joining plate");
+
+    let mut occurrences = [(parts[0], 0.), (parts[1], 40.)];
+    occurrences.sort_by_key(|&(part, _)| part);
+    for (index, &(_, y)) in occurrences.iter().enumerate() {
+        let out = h.render(vec![]);
+        let mut pick_buttons: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text)
+                    if text.galley.text() == "Pick groove and station in viewport" =>
+                {
+                    let position = text.pos + text.galley.size() * 0.5;
+                    clipped.clip_rect.contains(position).then_some(position)
+                }
+                _ => None,
+            })
+            .collect();
+        out.drop_without_applying_deltas();
+        pick_buttons.sort_by(|a, b| a.y.total_cmp(&b.y));
+        assert_eq!(pick_buttons.len(), 2);
+        h.click_at(pick_buttons[index]);
+        settle_view(&mut h);
+        let camera = &mut h.app.current_mut().sketch.camera;
+        *camera = Camera {
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            roll: 0.,
+            target: [50., y as f32, 0.],
+            scale: 4.,
+            perspective: false,
+        };
+        h.frame(vec![]);
+        h.click_at(screen_of(&h, [40., y, 20.]));
+        assert!(
+            h.texts().iter().any(|label| label.starts_with("Groove ")),
+            "the viewport floor pick did not capture a T-slot"
+        );
+    }
+
+    let revision = h.revision();
+    h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+    h.until("the checked joining plate preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    });
+    assert_eq!(h.revision(), revision);
+    h.click_label("Apply");
+    h.until("the applied joining block and hardware", |app| {
+        let project = app.current();
+        project.session.revision() == revision + 1
+            && project
+                .scene
+                .is_current(project.session.document().id(), project.session.revision())
+    });
+
+    let project = h.app.current();
+    let doc = project.session.document();
+    let connection = doc
+        .entities()
+        .find_map(|entity| model::read_profile_connection_request(doc, entity.id).ok())
+        .unwrap();
+    assert_eq!(connection.kind, model::ProfileConnectionKind::JoiningPlate);
+    for (attachment, (part, _)) in [connection.first, connection.second]
+        .into_iter()
+        .zip(occurrences)
+    {
+        assert_eq!(attachment.member.body, part);
+        let model::ProfileConnectorAnchor::Groove { station, .. } = attachment.anchor else {
+            panic!("expected a groove attachment");
+        };
+        let station_mm = station
+            .value_in(multicad_core::parameters::Unit::Millimeter, None)
+            .unwrap();
+        assert!((station_mm - 40.).abs() < 0.01, "station {station_mm}");
+    }
+    let scene = project.scene.visible().unwrap();
+    let hardware: Vec<_> = doc
+        .entities()
+        .filter_map(|entity| model::read_profile_connection_output(doc, entity.id).ok())
+        .filter(|output| output.connection == connection.connection)
+        .collect();
+    assert_eq!(hardware.len(), 5, "plate, two screws and two slot nuts");
+    for output in hardware {
+        assert!(scene.instance_bounds(output.output.body).is_some());
+    }
+}
+
+#[test]
+fn metal_joint_adds_a_weld_to_the_selected_saved_joint_and_schedule() {
+    let mut source = Session::new(document()).unwrap();
+    let stock = source
+        .document()
+        .entities()
+        .find(|entity| entity.name == "SHS 40×40×2")
+        .unwrap()
+        .id;
+    let [a, b, c] = joint_members(
+        &mut source,
+        stock,
+        [
+            ("First steel rail", [0., 0., 0.], [500., 0., 0.]),
+            ("Middle steel rail", [500., 0., 0.], [500., 400., 0.]),
+            ("Last steel rail", [500., 400., 0.], [1000., 400., 0.]),
+        ],
+    );
+    let definitions = [
+        (
+            "First saved joint".into(),
+            model::ConnectionDefinition {
+                members: [a, b],
+                kind: ConnectionKind::Miter,
+                gap: None,
+            },
+        ),
+        (
+            "Second saved joint".into(),
+            model::ConnectionDefinition {
+                members: [c, b],
+                kind: ConnectionKind::Butt,
+                gap: Some(model::length(0.)),
+            },
+        ),
+    ];
+    let prepared = model::prepare_connections(
+        &source,
+        source.revision(),
+        Actor::local(Channel::Ui),
+        &definitions,
+    )
+    .unwrap();
+    source.commit(prepared).unwrap();
+    let before = source.document();
+    let second = model::connections(before)
+        .find(|entity| entity.name == "Second saved joint")
+        .unwrap()
+        .id;
+    let mut h = Harness::new(before.clone());
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Metal");
+    h.app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests([b, c].into());
+    h.click_label("Joint");
+    assert!(
+        h.texts()
+            .iter()
+            .any(|text| text
+                == "Joining blocks require two compatible Line 8 aluminum slot profiles.")
+    );
+    h.click_label("Joining block");
+    assert_eq!(h.app.current().sketch.model_label(), "Member joint");
+    h.click_label("Cancel");
+    h.app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests(Default::default());
+    h.click_label("Joint");
+    h.click_label("Edit a saved joint");
+    click_joint_menu_option(&mut h, "Second saved joint");
+    h.click_label("Mitre");
+    assert!(
+        h.texts()
+            .iter()
+            .any(|text| text == "Apply the joint changes before adding a weld.")
+    );
+    h.click_label("Add weld");
+    assert_eq!(h.app.current().sketch.model_label(), "Member joint");
+    h.click_label("Butt");
+    h.click_label("Add weld");
+    assert_eq!(h.app.current().sketch.model_label(), "Weld joint");
+    assert!(h.texts().iter().any(|text| text == "Second saved joint"));
+    apply(&mut h);
+    settle_view(&mut h);
+
+    let project = h.app.current();
+    let doc = project.session.document();
+    assert_eq!(model::connections(doc).count(), 2);
+    assert_eq!(
+        model::read_connection(doc, second).unwrap(),
+        definitions[1].1
+    );
+    let weld = model::welds(doc).next().unwrap();
+    assert_eq!(model::read_weld(doc, weld.id).unwrap().connection, second);
+    let compiled = multicad_model::Compiler::default().compile(doc, 0).unwrap();
+    let welds = compiled.weld_schedule(doc).unwrap();
+    let [record] = welds.as_slice() else {
+        panic!("one scheduled weld")
+    };
+    assert_eq!(record.connection, second);
+    assert_eq!(record.members, [c, b]);
+    let schedule = multicad_model::schedules::weld_schedule(doc, 0, &welds).unwrap();
+    assert_eq!(
+        &schedule.rows[0][1..4],
+        &["W1", "butt", "Last steel rail / Middle steel rail"]
+    );
+    let scene = project.scene.visible().unwrap();
+    let [marker] = scene.weld_markers() else {
+        panic!("one native weld annotation")
+    };
+    assert_eq!(marker.mark, "W1");
+    assert_eq!(marker.members, [c, b]);
+    assert_eq!(marker.position, record.joint_plane.0);
 }
 
 fn add_line8_stock(session: &mut Session) -> EntityId {

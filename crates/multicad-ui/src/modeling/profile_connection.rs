@@ -74,6 +74,7 @@ pub(super) struct ProfileConnectionPanel {
     snap_scene: Option<Arc<Scene>>,
     snap_notice: Option<String>,
     hardware_only: Option<bool>,
+    from_joint: bool,
 }
 
 fn kind_label(kind: ProfileConnectionKind) -> &'static str {
@@ -169,7 +170,28 @@ impl ProfileConnectionPanel {
             snap_scene: None,
             snap_notice: None,
             hardware_only: None,
+            from_joint: false,
         })
+    }
+
+    pub(super) fn joining_block(
+        document: &Document,
+        members: [EntityId; 2],
+    ) -> Result<Self, String> {
+        let mut panel = Self::new(document, &BTreeSet::new())?;
+        for (site, member) in panel.sites.iter_mut().zip(members) {
+            let mut matching = panel.targets.iter().enumerate().filter(|(_, target)| {
+                target.occurrence.root == member || target.member.body == member
+            });
+            let Some((index, _)) = matching.next().filter(|_| matching.next().is_none()) else {
+                return Err(
+                    "Choose two unique Line 8 profile occurrences for the joining block.".into(),
+                );
+            };
+            site.target = Some(index);
+        }
+        panel.from_joint = true;
+        Ok(panel)
     }
 
     pub fn existing(
@@ -210,12 +232,18 @@ impl ProfileConnectionPanel {
     pub(crate) fn inspector_title(&self) -> &'static str {
         if self.editing {
             "Edit profile connection"
+        } else if self.from_joint {
+            "Joining block"
         } else {
             "Connect aluminum profiles"
         }
     }
     pub fn label(&self) -> &'static str {
-        "Profile connection"
+        if self.from_joint {
+            "Joining block"
+        } else {
+            "Profile connection"
+        }
     }
     pub fn picker(&self) -> Option<&ProfileConnectorPick> {
         self.pick.as_ref()

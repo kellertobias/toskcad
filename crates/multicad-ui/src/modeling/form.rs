@@ -35,7 +35,7 @@ use super::{
 use crate::egui;
 use multicad_core::{
     commands::{Actor, Session},
-    document::{Document, EntityData},
+    document::{Document, EntityData, EntityId},
     model::{
         self, BodyInput, BooleanRequest, ExtrudeRequest, ModelPrepared, PrimitiveRequest,
         RevolveRequest,
@@ -520,6 +520,8 @@ impl ModelRequest {
 }
 pub(super) enum ModelEvent {
     CompoundCutout,
+    JoiningBlock([EntityId; 2]),
+    AddJointWeld(EntityId),
     CreateStock(crate::materials::ToolStock),
     Changed,
     Preview {

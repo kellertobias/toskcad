@@ -59,6 +59,7 @@ pub(super) struct WeldPanel {
     kind: Kind,
     existing: Option<EntityId>,
     connection: Option<EntityId>,
+    fixed_connection: Option<EntityId>,
     mark: String,
     symbol: WeldSymbol,
     side: WeldSide,
@@ -91,6 +92,7 @@ impl WeldPanel {
             kind: Kind::Weld,
             existing: None,
             connection: model::connections(document).next().map(|e| e.id),
+            fixed_connection: None,
             mark,
             symbol: WeldSymbol::Fillet,
             side: WeldSide::Arrow,
@@ -103,6 +105,13 @@ impl WeldPanel {
             steps,
             error: None,
         }
+    }
+    pub(super) fn for_connection(document: &Document, joint: EntityId) -> Result<Self, String> {
+        model::read_connection(document, joint).map_err(|error| error.to_string())?;
+        let mut panel = Self::new(document);
+        panel.connection = Some(joint);
+        panel.fixed_connection = Some(joint);
+        Ok(panel)
     }
     fn open(&mut self, document: &Document, id: EntityId) -> Result<(), String> {
         let w = model::read_weld(document, id).map_err(|e| e.to_string())?;
@@ -134,7 +143,8 @@ impl WeldPanel {
         match self.kind {
             Kind::Weld => {
                 let connection = self
-                    .connection
+                    .fixed_connection
+                    .or(self.connection)
                     .ok_or("Choose a member connection created with Joint.")?;
                 let size = self.size.resolve(document)?;
                 let zero = matches!(size, Dimension::Literal { value, .. } if value == 0.);
@@ -175,7 +185,17 @@ impl WeldPanel {
     }
     fn show_weld(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = false;
-        let welds = named(document, model::welds(document).map(|e| e.id));
+        let welds = named(
+            document,
+            model::welds(document).filter_map(|entity| {
+                self.fixed_connection
+                    .is_none_or(|joint| {
+                        model::read_weld(document, entity.id)
+                            .is_ok_and(|weld| weld.connection == joint)
+                    })
+                    .then_some(entity.id)
+            }),
+        );
         if !welds.is_empty() {
             let mut pick = self.existing;
             if combo(ui, "weld-existing", "New weld", &welds, &mut pick)
@@ -195,13 +215,19 @@ impl WeldPanel {
             );
         }
         ui.label(crate::localization::text("Connection"));
-        changed |= combo(
-            ui,
-            "weld-connection",
-            "Choose a connection",
-            &connections,
-            &mut self.connection,
-        );
+        if let Some(joint) = self.fixed_connection {
+            if let Some(entity) = document.get(joint) {
+                ui.strong(&entity.name);
+            }
+        } else {
+            changed |= combo(
+                ui,
+                "weld-connection",
+                "Choose a connection",
+                &connections,
+                &mut self.connection,
+            );
+        }
         ui.label(crate::localization::text("Mark"));
         changed |= ui.text_edit_singleline(&mut self.mark).changed();
         controls::inspector_combo(ui, "weld-symbol")
@@ -305,22 +331,24 @@ impl WeldPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         let mut changed = false;
-        ui.horizontal(|ui| {
-            changed |= ui
-                .radio_value(
-                    &mut self.kind,
-                    Kind::Weld,
-                    crate::localization::text("Weld"),
-                )
-                .changed();
-            changed |= ui
-                .radio_value(
-                    &mut self.kind,
-                    Kind::Sequence,
-                    crate::localization::text("Sequence"),
-                )
-                .changed();
-        });
+        if self.fixed_connection.is_none() {
+            ui.horizontal(|ui| {
+                changed |= ui
+                    .radio_value(
+                        &mut self.kind,
+                        Kind::Weld,
+                        crate::localization::text("Weld"),
+                    )
+                    .changed();
+                changed |= ui
+                    .radio_value(
+                        &mut self.kind,
+                        Kind::Sequence,
+                        crate::localization::text("Sequence"),
+                    )
+                    .changed();
+            });
+        }
         crate::controls::inspector_tool_label(ui, self.label());
         ui.small(crate::localization::text("Documentation for drawings and schedules: not a welding procedure, distortion, strength or heat-input calculation."));
         changed |= match self.kind {
