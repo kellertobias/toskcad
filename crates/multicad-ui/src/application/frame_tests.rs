@@ -2969,6 +2969,8 @@ fn metal_joint_explains_both_stock_extensions_and_blocks_preview_and_apply() {
         .invoke(Command::Preview, &[], Channel::Ui)
         .unwrap_err();
     assert!(error.contains("fit the complete mitre"), "{error}");
+    let text = h.texts().join("\n");
+    assert_eq!(text.matches("20.00 mm more stock").count(), 2, "{text}");
     let project = h.app.current();
     assert!(
         !project

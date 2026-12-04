@@ -562,14 +562,23 @@ impl ConnectionPanel {
             self.validate_interfaces(session)?;
             Ok(request)
         });
-        if let Err(error) = &validation {
+        let preview_error = match preview {
+            PreviewState::Failed { stamp, message } if stamp == self.stamp => Some(message),
+            _ => None,
+        };
+        if let Err(error) = &validation
+            && preview_error != Some(error.as_str())
+        {
             ui.colored_label(
                 ui.visuals().error_fg_color,
                 crate::localization::feedback(error),
             );
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
-        if let Some(error) = &self.error {
+        if let Some(error) = &self.error
+            && preview_error != Some(error.as_str())
+            && validation.as_ref().err() != Some(error)
+        {
             ui.colored_label(
                 ui.visuals().error_fg_color,
                 crate::localization::feedback(error),
