@@ -6503,7 +6503,11 @@ impl SketchEditor {
                 "Outline changed · check the dimensions in the Inspector".into()
             };
         }
-        if !sketch_mode && self.architecture.enabled && !self.architecture.planar() {
+        if !sketch_mode
+            && !developed_view
+            && self.architecture.enabled
+            && !self.architecture.planar()
+        {
             let levels = scene
                 .as_ref()
                 .and_then(|scene| self.model.architecture_preview_levels(session, scene))
@@ -6516,6 +6520,7 @@ impl SketchEditor {
                     scene.as_ref().and_then(|scene| scene.world_bounds()),
                     self.architecture.recall.level,
                 );
+                levels.show_elevation_outline(ui, outer, self.architecture.recall.level);
             }
         }
         let weld_selection = self

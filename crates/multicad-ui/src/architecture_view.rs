@@ -1,5 +1,6 @@
 //! Local Architecture navigation over canonical levels and native geometry.
 //! This metadata never creates a second building model or changes ownership.
+mod elevation_outline;
 use crate::{camera::Camera, egui, viewport::Scene};
 use multicad_core::{
     document::{Document, EntityData, EntityId},

@@ -1021,6 +1021,128 @@ fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_
 }
 
 #[test]
+fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level() {
+    use super::ui_harness::Harness;
+    use multicad_core::model;
+
+    let definition = |z| model::LevelDefinition {
+        elevation: model::length(z),
+        height: model::length(2800.),
+        slab_thickness: model::length(200.),
+    };
+    let actor = || Actor::local(Channel::Ui);
+    let mut session =
+        Session::new(Document::new("Architecture elevation outline").unwrap()).unwrap();
+    let ids = [("Basement", -1000.), ("Mezzanine", 1000.), ("Roof", 5000.)].map(|(name, z)| {
+        let (id, prepared) =
+            model::prepare_level(&session, session.revision(), actor(), name, &definition(z))
+                .unwrap();
+        session.commit(prepared).unwrap();
+        id
+    });
+    for size in [egui::vec2(1024., 600.), egui::vec2(1360., 860.)] {
+        let mut h = Harness::with_size(session.document().clone(), size);
+        let outline = |h: &mut Harness| {
+            let viewport = h.app.current().sketch.viewport_rect.unwrap();
+            let output = h.render(vec![]);
+            let mut ticks: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| {
+                    let egui::Shape::LineSegment {
+                        points: [a, b],
+                        stroke,
+                    } = &shape.shape
+                    else {
+                        return None;
+                    };
+                    (a.y == b.y
+                        && (b.x - a.x - 8.).abs() < 0.1
+                        && (a.x - viewport.left() - 23.).abs() < 1.
+                        && viewport.contains(*a)
+                        && viewport.contains(*b))
+                    .then_some((a.y, stroke.width == 2.))
+                })
+                .collect();
+            ticks.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let labels: Vec<_> = output
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .filter_map(|(_, node)| node.label())
+                .filter(|label| label.starts_with("Level "))
+                .map(str::to_owned)
+                .collect();
+            output.drop_without_applying_deltas();
+            (ticks, labels)
+        };
+        assert!(outline(&mut h).0.is_empty());
+        h.click_label("Architecture");
+        let (ticks, labels) = outline(&mut h);
+        assert_eq!(ticks.len(), 3, "{ticks:?}");
+        assert!(
+            labels.contains(&"Level Basement · -1000 mm · Active level".into()),
+            "{labels:?}"
+        );
+        assert!(labels.contains(&"Level Mezzanine · 1000 mm".into()));
+        assert!(labels.contains(&"Level Roof · 5000 mm".into()));
+        assert_eq!(
+            ticks.iter().map(|tick| tick.1).collect::<Vec<_>>(),
+            [false, false, true]
+        );
+        let upper_gap = ticks[1].0 - ticks[0].0;
+        let lower_gap = ticks[2].0 - ticks[1].0;
+        assert!((upper_gap - 2. * lower_gap).abs() < 0.05, "{ticks:?}");
+
+        h.app.current_mut().sketch.camera.yaw += 1.2;
+        h.frame(vec![]);
+        assert_eq!(
+            outline(&mut h).0,
+            ticks,
+            "the rail stays fixed while orbiting"
+        );
+        h.click_label("Roof · 5000 mm");
+        assert_eq!(
+            h.app.current().sketch.architecture_recall().level,
+            Some(ids[2])
+        );
+
+        let active = &mut h.app.current_mut().session;
+        let updated = model::prepare_level_edit(
+            active,
+            active.revision(),
+            actor(),
+            ids[1],
+            &definition(2000.),
+        )
+        .unwrap();
+        active.commit(updated).unwrap();
+        h.frame(vec![]);
+        let (updated, labels) = outline(&mut h);
+        assert_eq!(updated.len(), 3);
+        assert_eq!(
+            updated.iter().map(|tick| tick.1).collect::<Vec<_>>(),
+            [true, false, false]
+        );
+        assert!(
+            labels.contains(&"Level Mezzanine · 2000 mm".into()),
+            "{labels:?}"
+        );
+        assert!(labels.contains(&"Level Roof · 5000 mm · Active level".into()));
+        assert!((updated[1].0 - (updated[0].0 + updated[2].0) * 0.5).abs() < 0.05);
+        h.click_label("3D");
+        assert!(outline(&mut h).0.is_empty());
+        h.click_label("2D");
+        assert_eq!(outline(&mut h).0.len(), 3);
+        h.click_label("Common");
+        assert!(outline(&mut h).0.is_empty());
+    }
+}
+
+#[test]
 fn architecture_level_icons_create_and_reorder_by_elevation_without_changing_active_identity() {
     use super::ui_harness::Harness;
     use multicad_core::model;
