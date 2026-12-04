@@ -1,16 +1,17 @@
 # FDM design aids
 
-FDM design aids are breakaway tabs, thin sacrificial bridges and removable
-support blocks. They are ordinary model features in the canonical document.
-The window and the MCP server use the same core API.
+Create thin sacrificial bridges and removable support blocks as ordinary model
+features in the canonical document. Saved Breakaway Tab features reopen and
+rebuild as independent aid Parts. The window and the MCP server use the same
+core API.
 
 | Code | Contents |
 | --- | --- |
 | `crates/multicad-core/src/model/fdm.rs` | Aid and process source types, classification and transactions |
 | `crates/multicad-model/src/fdm.rs` | Native aid solids, derived support height and the aid inspection |
 | `crates/multicad-model/src/export/mod.rs` | Removable-aid exclusion in STEP, planar DXF and mesh recipes |
-| `crates/multicad-ui/src/modeling/fdm_aid.rs` | The window's distinct Tab / Bridge / Support choices |
-| `crates/multicad-ui/src/modeling/fdm_aid/placement.rs` | Viewer picking, contact marker, direction handle and review overlay |
+| `crates/multicad-ui/src/modeling/fdm_aid.rs` | Thin bridge and Removable support authoring |
+| `crates/multicad-ui/src/modeling/fdm_aid/placement.rs` | Viewer picking, direction handle and review overlay |
 | `crates/multicad-mcp/src/tools/fdm.rs` | MCP tools |
 
 ## Aids are their own Parts
@@ -38,10 +39,6 @@ classify a Part: a finished Part called "Support" is finished geometry.
 Aids are placed in world millimeters with +Z as the build direction. Every
 dimension can be a parameter expression.
 
-- **Breakaway tab.** A flat pad on the build plane. The **contact point**
-  is a point on the part outline. The pad runs a **length** outward along a
-  **direction** about +Z and an **overlap** back under the part. It has a
-  **width** across and a **thickness** up from the contact point.
 - **Thin bridge.** A bar whose cross-section centre runs from a **start**
   to an **end** point. The **width** is horizontal; the **thickness** is
   perpendicular to the bar and the width. A bridge can name a **second
@@ -51,8 +48,8 @@ dimension can be a parameter expression.
   block rises from a **base** height, usually the build plate. Its top is
   not authored, as described next.
 
-The side faces carry the provenance roles `tab.contact`, `tab.end`,
-`bridge.start`, `bridge.end`, `support.start` and so on.
+The side faces carry provenance roles such as `bridge.start`, `bridge.end` and
+`support.start`. Saved tabs use `tab.contact` and `tab.end`.
 
 ### Derived support height
 
@@ -72,7 +69,7 @@ The evaluator refuses a support, naming the aid, when:
 An `fdm.process` extension records explicit allowances:
 
 - the **layer height** and **line width**;
-- the **minimum layers** for tab and bridge thickness;
+- the **minimum layers** for bridge and saved-tab thickness;
 - the **minimum lines** for aid widths;
 - the **support gap**, the smallest Z gap between a support and the part;
 - the **fit clearance**, the smallest gap between an aid and any Part it
@@ -95,18 +92,18 @@ record contains:
 
 The findings are:
 
-- a tab that does not touch its target;
+- a saved tab that does not touch its target;
 - a bridge that does not reach its target or second Part, or that lies
   entirely inside them;
 - a support that overlaps its target, comes closer than its own gap, or
   leaves a gap below the process support gap;
-- a tab or bridge thinner than the minimum layers, or not a whole number of
+- a bridge or saved tab thinner than the minimum layers, or not a whole number of
   layers;
 - an aid narrower than the minimum lines;
 - a neighbouring finished Part inside the fit clearance. Aids are not
   checked against each other.
 
-The **placement findings** are the contact findings: a tab or bridge that
+The **placement findings** are the contact findings: a saved tab or bridge that
 misses what it serves, a buried bridge, a support that overlaps or comes
 closer than its gap, a missing target solid and a crowded neighbour. They
 are listed apart as `contact_issues` (and also in the findings). The
@@ -114,7 +111,7 @@ window refuses to Apply an aid with any placement finding. Allowance
 findings, such as a thickness that is not a whole number of layers, stay
 advisory.
 
-For a tab, the record also holds the **exact contact** near its own: the
+For a saved tab, the record also holds the **exact contact** near its own: the
 outline point at the target's lowest height found along the tab's
 direction, described next.
 
@@ -122,14 +119,12 @@ A full model evaluation of a document with aids records these inspections
 with the evaluation, so a preview carries the inspection of its own
 candidate.
 
-## Exact tab contact
+## Saved tab inspection
 
-`Model::fdm_tab_contact` finds where a tab meets a finished Part from the
-Part's exact solid. It takes a point on or near the Part's side and an
-optional outward direction in the build plane. The point is moved to just
-above the Part's lowest height, and 1 mm along the direction to clear a
-display surface. The exact minimum distance from that probe to the solid
-gives:
+`Model::fdm_tab_contact` evaluates the contact of a saved Breakaway Tab
+against the finished Part's exact solid. It probes from a point on or near
+the Part's side, just above the Part's lowest height and 1 mm outward in the
+build plane. The exact minimum distance from that probe to the solid gives:
 
 - the outline point, placed at the Part's lowest height;
 - the outward direction, normal to the Part at that point, and its angle
@@ -164,12 +159,12 @@ aids at the copy placement.
 
 ## Choice clarity and local navigation
 
-The three choices keep their distinct canonical `AidShape` variants. A new form
-can switch choices; switching clears the old partner/contact review and requests
-a new contact. An applied aid keeps its saved type. Finish the viewer pick or
-choose **Use coordinates** before Preview. Picked and snapped coordinates retain
-their exact canonical value while their displayed text follows the chosen length
-unit. Degree directions remain angles.
+Thin bridge and Removable support have distinct canonical `AidShape` variants.
+A new form can switch between them. Switching clears the partner and contact
+review and requests a new pick. An applied bridge or support keeps its saved
+type. Finish the viewer pick or choose **Use coordinates** before Preview.
+Picked and snapped coordinates retain their exact canonical value while their
+displayed text follows the chosen length unit. Degree directions remain angles.
 
 The inspector explains each shape, its required contacts and removal intent.
 Bridge exposes its second Part beside the finished-Part choice. The live viewer
@@ -185,20 +180,21 @@ separately authorized Project material/stock authoring move belongs to CAD-224.
 
 ## Access
 
-- **Window.** Model → Other → **Breakaway tab**, **Thin bridge** or
-  **Removable support**. Each entry opens its own typed choice and icon.
-  Search/command aliases `tab`, `bridge` and `support` open those same choices;
-  the existing `fdm-aid` identifier opens Tab. The form
-  places the selected aid for a finished Part. Preview builds the
-  native solid and Apply commits it. Opening an applied aid edits it in
-  place, keeping its Part. A new aid takes its finished Part from the
-  selection: one selected finished Part (or a feature of it). With nothing
+- **Window.** Model → Other → **Thin bridge** or **Removable support**.
+  Each entry opens its own typed choice and icon. The `bridge` and `support`
+  aliases open the same choices from search or the command line. The form
+  places the selected aid for a finished Part. Preview builds the native
+  solid and Apply commits it. Open an applied bridge or support to edit its
+  existing Part. To remove a saved Breakaway Tab, choose **Delete** on its
+  Part in the Model tree. A new aid takes its finished Part from the
+  selection of one finished Part or one of its features. With nothing
   selected it takes the document's only finished Part. Several selected
   Parts, a selected print aid or a non-Part leave the choice open, and the
   form and status line say why; the tool never falls back to an unrelated
   first Part. Placing in the viewer is described below.
-- **MCP.** `set_fdm_process`, `set_fdm_aid`, `remove_fdm_aid`,
-  `fdm_aid_report` and `fdm_tab_contact`.
+- **MCP.** `set_fdm_process` sets inspection allowances. `set_fdm_aid`
+  creates or edits bridges and supports. Use `fdm_aid_report` to inspect
+  aids and `remove_fdm_aid` to delete an aid, including a saved Breakaway Tab.
 - **Undo.** Creating, editing and removing aids and processes are single
   transactions with Undo and Redo.
 
@@ -209,15 +205,11 @@ picks only fill them in. Contacts go on the chosen finished Part, and a
 click on another Part is refused; with no Part chosen yet, the clicked
 finished Part becomes the target.
 
-- **Tab: Pick contact.** Click a side face of a finished Part. The
-  contact is the clicked point at the Part's exact lowest height, and the
-  direction is the face's outward normal in the build plane. A top or
-  bottom face is refused.
 - **Bridge: Pick start, Pick end.** The start sets the target. An end on
   a different Part makes it the second Part.
 - **Support: Pick footprint.** The footprint is centred under the click.
-- **Aim direction** (tab and support). Click in the build plane; the
-  direction is rounded to whole degrees.
+- **Aim direction** (support). Click in the build plane. The form rounds
+  the direction to whole degrees.
 
 On a planar face the clicked point and normal are exact: they are
 projected onto the face's analytic plane. On a curved face they come from
@@ -231,11 +223,9 @@ hovered pick with its normal before a click.
 After Preview, the form shows the native inspection of the candidate:
 whether the aid touches its target and how far it is, each crowded Part
 with its distance, and the allowance findings. The viewer outlines each
-crowded Part's bounds in red with its distance. For a tab, **Snap to
-exact contact** uses the exact contact of the inspection; preview again
-before Apply. With any placement finding, Apply is refused and the
-reason is shown, while the preview stays visible. Cancel leaves the
-document unchanged.
+crowded Part's bounds in red with its distance. With any placement finding,
+the form disables Apply, shows the reason and keeps the preview visible.
+Choose **Cancel** to discard the draft.
 
 ## Limits
 

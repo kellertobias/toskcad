@@ -1,7 +1,7 @@
 //! Linked FDM aid dimensions (CAD-395): the aid schematic first, its
 //! callouts focusing the staged fields below; contact, anchor or footprint
 //! coordinates sit in a named section that callouts and validation open.
-use super::{FdmAidPanel, visual};
+use super::{AuthorableAid, FdmAidPanel, visual};
 use crate::{
     egui,
     modeling::{
@@ -9,7 +9,7 @@ use crate::{
         dimension::DimensionField,
     },
 };
-use multicad_core::{document::Document, model::AidKind, parameters};
+use multicad_core::{document::Document, parameters};
 
 impl FdmAidPanel {
     /// The fields of the current kind with their callout keys, essentials
@@ -17,17 +17,7 @@ impl FdmAidPanel {
     pub(super) fn linked_fields(&self) -> Vec<(Key, &DimensionField)> {
         let o = &self.origin;
         match self.kind {
-            AidKind::Tab => vec![
-                (visual::LENGTH, &self.length),
-                (visual::OVERLAP, &self.overlap),
-                (visual::WIDTH, &self.width),
-                (visual::THICKNESS, &self.thickness),
-                (visual::ORIGIN[0], &o[0]),
-                (visual::ORIGIN[1], &o[1]),
-                (visual::ORIGIN[2], &o[2]),
-                (visual::ANGLE, &self.angle),
-            ],
-            AidKind::Bridge => vec![
+            AuthorableAid::Bridge => vec![
                 (visual::WIDTH, &self.width),
                 (visual::THICKNESS, &self.thickness),
                 (visual::ORIGIN[0], &o[0]),
@@ -37,7 +27,7 @@ impl FdmAidPanel {
                 (visual::END[1], &self.end[1]),
                 (visual::END[2], &self.end[2]),
             ],
-            AidKind::Support => vec![
+            AuthorableAid::Support => vec![
                 (visual::LENGTH, &self.length),
                 (visual::WIDTH, &self.width),
                 (visual::BASE, &self.base),
@@ -66,7 +56,6 @@ impl FdmAidPanel {
             length: value(&self.length),
             width: value(&self.width),
             thickness: value(&self.thickness),
-            overlap: value(&self.overlap),
             gap: value(&self.gap),
             span,
             second_part: self.other.is_some(),
@@ -83,7 +72,11 @@ impl FdmAidPanel {
     /// The staged text a callout shows: coordinates read as one point.
     pub(super) fn callout_value(&self, key: Key) -> String {
         if key == visual::ORIGIN[0] {
-            let n = if self.kind == AidKind::Support { 2 } else { 3 };
+            let n = if self.kind == AuthorableAid::Support {
+                2
+            } else {
+                3
+            };
             return Self::coordinates(&self.origin[..n]);
         }
         if key == visual::END[0] {
@@ -124,41 +117,7 @@ impl FdmAidPanel {
         };
         let kind = self.kind;
         match kind {
-            AidKind::Tab => {
-                field(
-                    &mut link,
-                    ui,
-                    visual::LENGTH,
-                    &mut self.length,
-                    "Reach",
-                    "Outward from the contact",
-                );
-                field(
-                    &mut link,
-                    ui,
-                    visual::OVERLAP,
-                    &mut self.overlap,
-                    "Overlap",
-                    "Back under the finished Part",
-                );
-                field(
-                    &mut link,
-                    ui,
-                    visual::WIDTH,
-                    &mut self.width,
-                    "Width",
-                    "Across the pad",
-                );
-                field(
-                    &mut link,
-                    ui,
-                    visual::THICKNESS,
-                    &mut self.thickness,
-                    "Thickness",
-                    "Pad height above contact",
-                );
-            }
-            AidKind::Bridge => {
+            AuthorableAid::Bridge => {
                 field(
                     &mut link,
                     ui,
@@ -176,7 +135,7 @@ impl FdmAidPanel {
                     "Bar cross-section thickness",
                 );
             }
-            AidKind::Support => {
+            AuthorableAid::Support => {
                 field(
                     &mut link,
                     ui,
@@ -213,15 +172,7 @@ impl FdmAidPanel {
         }
         let keys = visual::position_keys(kind);
         let (name, summary) = match kind {
-            AidKind::Tab => (
-                "Contact and direction",
-                format!(
-                    "{} · {}",
-                    Self::coordinates(&self.origin),
-                    diagram::field_value(&self.angle)
-                ),
-            ),
-            AidKind::Bridge => (
+            AuthorableAid::Bridge => (
                 "Anchors",
                 format!(
                     "{} → {}",
@@ -229,7 +180,7 @@ impl FdmAidPanel {
                     Self::coordinates(&self.end)
                 ),
             ),
-            AidKind::Support => (
+            AuthorableAid::Support => (
                 "Footprint position",
                 format!(
                     "{} · {}",
@@ -245,27 +196,7 @@ impl FdmAidPanel {
             &format!("{name} · {summary}"),
             reveal,
             |ui| match kind {
-                AidKind::Tab => {
-                    for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
-                        field(
-                            &mut link,
-                            ui,
-                            visual::ORIGIN[i],
-                            &mut self.origin[i],
-                            &format!("Contact {axis}"),
-                            "World contact point at the base edge",
-                        );
-                    }
-                    field(
-                        &mut link,
-                        ui,
-                        visual::ANGLE,
-                        &mut self.angle,
-                        "Direction",
-                        "Outward about +Z",
-                    );
-                }
-                AidKind::Bridge => {
+                AuthorableAid::Bridge => {
                     for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
                         field(
                             &mut link,
@@ -287,7 +218,7 @@ impl FdmAidPanel {
                         );
                     }
                 }
-                AidKind::Support => {
+                AuthorableAid::Support => {
                     for (i, axis) in ["X", "Y"].into_iter().enumerate() {
                         field(
                             &mut link,
@@ -309,7 +240,7 @@ impl FdmAidPanel {
                 }
             },
         );
-        if kind == AidKind::Support {
+        if kind == AuthorableAid::Support {
             ui.small(crate::localization::text(
                 "Height is derived from the underside during native Preview.",
             ));

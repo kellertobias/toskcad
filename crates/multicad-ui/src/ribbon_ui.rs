@@ -119,7 +119,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
         return vec![
             Group {
                 label: "FDM design aids",
-                entries: ["fdm-aid", "fdm-bridge", "fdm-support"]
+                entries: ["fdm-bridge", "fdm-support"]
                     .into_iter()
                     .map(Entry::Tool)
                     .collect(),

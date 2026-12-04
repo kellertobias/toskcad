@@ -729,7 +729,6 @@ impl Default for Registry {
                                                     | ModelingTool::Machining
                                                     | ModelingTool::ShelfPins
                                                     | ModelingTool::LooseTenon
-                                                    | ModelingTool::FdmAid
                                                     | ModelingTool::FdmBridge
                                                     | ModelingTool::FdmSupport
                                                     | ModelingTool::SurfaceStructure
@@ -777,10 +776,7 @@ impl Default for Registry {
                             "profile-connection",
                         ],
                     ),
-                    tab(
-                        "Other",
-                        &["fdm-aid", "fdm-bridge", "fdm-support", "surface-structure"],
-                    ),
+                    tab("Other", &["fdm-bridge", "fdm-support", "surface-structure"]),
                     tab("Relations", &["align", "transfer"]),
                 ],
             },
@@ -1501,7 +1497,6 @@ mod tests {
                             | ModelingTool::Machining
                             | ModelingTool::ShelfPins
                             | ModelingTool::LooseTenon
-                            | ModelingTool::FdmAid
                             | ModelingTool::FdmBridge
                             | ModelingTool::FdmSupport
                             | ModelingTool::SurfaceStructure

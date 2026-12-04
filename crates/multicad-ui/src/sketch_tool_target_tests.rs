@@ -135,11 +135,7 @@ fn a_selected_printed_part_seeds_the_print_aid_not_the_first_part() {
     let sheet = add_box(&mut session, "Sheet part 1", 0.);
     let knob = add_box(&mut session, "Printed control knob", 100.);
     let mut editor = editor();
-    for tool in [
-        ModelingTool::FdmAid,
-        ModelingTool::FdmBridge,
-        ModelingTool::FdmSupport,
-    ] {
+    for tool in [ModelingTool::FdmBridge, ModelingTool::FdmSupport] {
         editor.tree_selection = BTreeSet::from([knob]);
         open(&mut editor, &session, tool);
         assert_eq!(editor.model.form_targets(), Some(vec![knob]));

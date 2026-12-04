@@ -65,7 +65,7 @@ fn placement_keeps_mechanical_while_motion_tools_route_to_motion_without_edits()
     }
 }
 /// Window/Door additionally need an applied wall; they share this path.
-const SPECIALIZED: [(&str, &str); 13] = [
+const SPECIALIZED: [(&str, &str); 12] = [
     ("Architecture", "wall"),
     ("Architecture", "level"),
     ("Architecture", "plant"),
@@ -76,7 +76,6 @@ const SPECIALIZED: [(&str, &str); 13] = [
     ("Metal", "tube"),
     ("Mechanical", "thread"),
     ("Mechanical", "gear"),
-    ("Other", "fdm-aid"),
     ("Other", "fdm-bridge"),
     ("Other", "fdm-support"),
 ];
@@ -321,8 +320,12 @@ fn legacy_fdm_recall_and_type_specific_aliases_route_to_other_without_source_edi
         assert_eq!(app.tab, tab_index(&app, Mode::Model, "Other"));
         assert_eq!(app.current().session.document(), &before);
     }
+    let registry = app().registry;
+    for retired in ["fdm-aid", "breakaway-tab", "fdm-tab", "tab", "fdm"] {
+        assert!(registry.resolve(retired).is_none(), "{retired}");
+    }
+    assert!(registry.search("breakaway tab").is_empty());
     for (alias, kind) in [
-        ("tab", multicad_core::model::AidKind::Tab),
         ("bridge", multicad_core::model::AidKind::Bridge),
         ("support", multicad_core::model::AidKind::Support),
     ] {

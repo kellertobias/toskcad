@@ -2388,19 +2388,6 @@ impl SketchEditor {
     pub fn fdm_aid_kind(&self) -> Option<multicad_core::model::AidKind> {
         self.model.fdm_aid_kind()
     }
-    pub fn begin_fdm_aid(
-        &mut self,
-        session: &Session,
-        resources: &multicad_core::project_file::ProjectResources,
-        channel: Channel,
-    ) -> Result<(), String> {
-        self.begin_fdm_aid_preset(
-            session,
-            resources,
-            channel,
-            crate::modeling::ModelingTool::FdmAid,
-        )
-    }
     pub(crate) fn begin_fdm_aid_preset(
         &mut self,
         session: &Session,

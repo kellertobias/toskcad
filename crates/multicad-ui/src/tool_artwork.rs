@@ -81,7 +81,6 @@ pub static SOURCES: &[(&str, &str)] = artwork![
     "wood-panel",
     "wood-batten",
     "wood-pocket",
-    "fdm-tab",
     "fdm-bridge",
     "fdm-support",
 ];
@@ -178,7 +177,6 @@ pub fn artwork_id(mode: Mode, tool: &str) -> Option<&'static str> {
         (Mode::Model, "batten") => "wood-batten",
         (Mode::Model, "pocket") => "wood-pocket",
         (_, "engraving") => "engraving",
-        (_, "fdm-aid") => "fdm-tab",
         (_, "fdm-bridge") => "fdm-bridge",
         (_, "fdm-support") => "fdm-support",
         _ => return None,

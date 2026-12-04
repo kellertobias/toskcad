@@ -342,7 +342,10 @@ impl ModelToolController {
         {
             return true;
         }
-        matches!(document.get(feature).map(|entity|&entity.data),Some(EntityData::Feature{definition,suppressed:false,..}) if matches!(definition.type_id.as_str(),multicad_core::model::EXTRUDE_TYPE|multicad_core::model::PRIMITIVE_TYPE|multicad_core::model::REVOLVE_TYPE|multicad_core::model::BOOLEAN_TYPE|multicad_core::model::WALL_TYPE|multicad_core::model::SLAB_TYPE|multicad_core::model::STAIR_TYPE|multicad_core::model::PANEL_TYPE|multicad_core::model::PANEL_JOINT_CUT_TYPE|multicad_core::model::MACHINING_CUT_TYPE|multicad_core::model::LOOSE_TENON_TYPE|multicad_core::model::AID_TYPE|multicad_core::model::MEMBER_TYPE|multicad_core::model::SHEET_TYPE))
+        if let Ok(aid) = multicad_core::model::read_aid(document, feature) {
+            return aid.shape.kind() != multicad_core::model::AidKind::Tab;
+        }
+        matches!(document.get(feature).map(|entity|&entity.data),Some(EntityData::Feature{definition,suppressed:false,..}) if matches!(definition.type_id.as_str(),multicad_core::model::EXTRUDE_TYPE|multicad_core::model::PRIMITIVE_TYPE|multicad_core::model::REVOLVE_TYPE|multicad_core::model::BOOLEAN_TYPE|multicad_core::model::WALL_TYPE|multicad_core::model::SLAB_TYPE|multicad_core::model::STAIR_TYPE|multicad_core::model::PANEL_TYPE|multicad_core::model::PANEL_JOINT_CUT_TYPE|multicad_core::model::MACHINING_CUT_TYPE|multicad_core::model::LOOSE_TENON_TYPE|multicad_core::model::MEMBER_TYPE|multicad_core::model::SHEET_TYPE))
     }
     pub(crate) fn limit_panel_edit_to_placement(&mut self) {
         if let Some(ModelForm::Cabinet(form)) = &mut self.form {
@@ -1899,7 +1902,7 @@ impl ModelToolController {
             ))),
         )
     }
-    /// Tab / bridge / support, its finished Part taken from `selection`
+    /// Bridge or support, with its finished Part taken from `selection`
     /// (see [`super::fdm_aid::seed_target`]).
     pub fn begin_fdm_aid(
         &mut self,

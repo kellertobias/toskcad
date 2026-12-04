@@ -117,8 +117,8 @@ use cabinetry::{
 };
 pub use engraving::EngravingArgs;
 use engraving::create_engraving_sketch;
-pub use fdm::{AidArgs, AidKindArg, ProcessArgs, RemoveAidArgs, TabContactArgs};
-use fdm::{fdm_aid_report, fdm_tab_contact, remove_fdm_aid, set_fdm_aid, set_fdm_process};
+pub use fdm::{AidArgs, AidKindArg, ProcessArgs, RemoveAidArgs};
+use fdm::{fdm_aid_report, remove_fdm_aid, set_fdm_aid, set_fdm_process};
 pub use gear_pairs::{GearPairArgs, InspectGearPairArgs};
 use gear_pairs::{inspect_gear_pair, set_gear_pair};
 pub use gears::{GearArgs, InspectGearArgs};
@@ -665,17 +665,14 @@ tools! {
         "Create or edit an FDM process allowance record: layer height, line width, minimum aid thickness in layers, minimum aid width in lines, support Z gap and fit clearance to Parts an aid does not serve. Used only to inspect aids; not a slicer profile.",
         set_fdm_process;
     "set_fdm_aid" => AidArgs, "Create or edit FDM aid", false,
-        "Create or edit a removable FDM aid as its own Part serving a finished target Part: a breakaway tab (origin, angle, length, width, thickness, overlap), a thin bridge (start, end, width, thickness, optional second Part) or a flat-topped support (footprint corner, angle, length, width, base, gap) whose height is derived from the target's solid. The target is never changed. Evaluated natively before commit.",
+        "Create or edit a removable FDM aid as its own Part serving a finished target Part: a thin bridge (start, end, width, thickness, optional second Part) or a removable support (footprint corner, angle, length, width, base, gap) whose height is derived from the target's solid. The target is never changed. Evaluated natively before commit.",
         set_fdm_aid;
     "remove_fdm_aid" => RemoveAidArgs, "Remove FDM aid", false,
         "Remove an FDM aid feature and its Part; the target Part is untouched.",
         remove_fdm_aid;
     "fdm_aid_report" => NoArgs, "FDM aid report", true,
-        "Every FDM aid measured from the evaluated solids: bounds, volume, contact with its target and bridge partner (separated, contact or overlapping, distance and common volume), neighbouring Parts inside the fit clearance, findings against its process allowances, the placement findings (contact_issues) the window refuses to apply, and a tab's exact contact near its own.",
+        "Every FDM aid measured from the evaluated solids: bounds, volume, contact with its target and bridge partner (separated, contact or overlapping, distance and common volume), neighbouring Parts inside the fit clearance, findings against its process allowances, the placement findings (contact_issues) the window refuses to apply, and the exact contact for any saved breakaway tab.",
         fdm_aid_report;
-    "fdm_tab_contact" => TabContactArgs, "FDM tab contact", true,
-        "Find a breakaway tab contact on a finished Part from its exact solid: give a point on or near its side (and optionally an outward build-plane direction); returns the outline point at the Part's lowest height and the outward angle about +Z for set_fdm_aid. A point inside the outline is refused. Changes nothing.",
-        fdm_tab_contact;
     "set_render_scene" => RenderSceneArgs, "Create or edit render scene", false,
         "Create or replace a render scene stored in the document: camera eye and target in millimeters (+Z up) with a vertical field of view or orthographic height, background color, sun (W/m²) and point (W) lights, display style (shaded, shaded_edges, xray, wireframe), an optional Part scope and whether removable FDM aids are left out. Holds no geometry.",
         set_render_scene;

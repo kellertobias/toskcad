@@ -22,6 +22,9 @@ pub mod external_control;
 #[cfg(test)]
 #[path = "external_reference_app_tests.rs"]
 mod external_reference_tests;
+#[cfg(test)]
+#[path = "application/fdm_retirement_tests.rs"]
+mod fdm_retirement_tests;
 mod files;
 mod global_actions;
 mod library;

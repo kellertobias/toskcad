@@ -535,20 +535,12 @@ fn render(
                     })
                     .max_by(|a, b| a.1.area().total_cmp(&b.1.area()))
                     .ok_or("Missing FDM native callback")?;
-                for prefix in ["Tab ·", "Bridge ·", "Support ·", "Native bounds:"] {
-                    let expected = prefix == "Native bounds:"
-                        || file.document.entities().any(|entity| {
-                            multicad_core::model::read_aid(&file.document, entity.id).is_ok_and(
-                                |aid| match aid.shape.kind() {
-                                    multicad_core::model::AidKind::Tab => prefix == "Tab ·",
-                                    multicad_core::model::AidKind::Bridge => prefix == "Bridge ·",
-                                    multicad_core::model::AidKind::Support => prefix == "Support ·",
-                                },
-                            )
-                        });
-                    if !expected {
-                        continue;
-                    }
+                let guide = match app.current().sketch.fdm_aid_kind() {
+                    Some(multicad_core::model::AidKind::Bridge) => "Bridge ·",
+                    Some(multicad_core::model::AidKind::Support) => "Support ·",
+                    _ => return Err("Project has no bridge or removable support".into()),
+                };
+                for prefix in [guide, "Native bounds:"] {
                     let found = output.shapes.iter().enumerate().any(|(index, shape)| {
                         if let egui::epaint::Shape::Text(text) = &shape.shape {
                             let bounds = egui::Rect::from_min_size(text.pos, text.galley.size());
@@ -641,9 +633,11 @@ fn render(
                     file.document
                         .entities()
                         .find(|entity| {
-                            multicad_core::model::read_aid(&file.document, entity.id).is_ok()
+                            multicad_core::model::read_aid(&file.document, entity.id).is_ok_and(
+                                |aid| aid.shape.kind() != multicad_core::model::AidKind::Tab,
+                            )
                         })
-                        .ok_or("Project has no FDM aid")?
+                        .ok_or("Project has no bridge or removable support")?
                         .id
                 } else if matches!(review, Review::WoodBox(_)) {
                     multicad_core::model::wood_boxes(&file.document)

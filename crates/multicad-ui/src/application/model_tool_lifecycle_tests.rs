@@ -42,12 +42,12 @@ fn select_part(h: &mut Harness, body: EntityId) {
 }
 
 #[test]
-fn breakaway_selector_keeps_all_three_variants_in_sync_by_keyboard_and_pointer() {
+fn fdm_selector_keeps_both_aids_in_sync_by_keyboard_and_pointer() {
     use model::AidKind;
 
-    let document = Document::new("Breakaway selector").unwrap();
-    let labels = ["Tab", "Bridge", "Support"];
-    let kinds = [AidKind::Tab, AidKind::Bridge, AidKind::Support];
+    let document = Document::new("FDM selector").unwrap();
+    let labels = ["Bridge", "Support"];
+    let kinds = [AidKind::Bridge, AidKind::Support];
     for (size, width) in [
         (egui::vec2(1360., 860.), 250.),
         (egui::vec2(1024., 600.), 180.),
@@ -65,7 +65,7 @@ fn breakaway_selector_keeps_all_three_variants_in_sync_by_keyboard_and_pointer()
             )
         });
         h.app
-            .invoke(Command::Modeling(ModelingTool::FdmAid), &[], Channel::Ui)
+            .invoke(Command::Modeling(ModelingTool::FdmBridge), &[], Channel::Ui)
             .unwrap();
         let read_tiles = |h: &mut Harness, expected: usize| {
             assert_eq!(h.app.mode, Mode::Model);
@@ -73,6 +73,11 @@ fn breakaway_selector_keeps_all_three_variants_in_sync_by_keyboard_and_pointer()
             let mut out = h.render(vec![]);
             out.textures_delta.clear();
             let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+            assert!(
+                nodes
+                    .iter()
+                    .all(|(_, node)| !matches!(node.label(), Some("Tab" | "Breakaway tab")))
+            );
             let tiles = labels.map(|label| {
                 let (_, node) = nodes
                     .iter()
@@ -118,7 +123,7 @@ fn breakaway_selector_keeps_all_three_variants_in_sync_by_keyboard_and_pointer()
         };
 
         let tiles = read_tiles(&mut h, 0);
-        for variant in [1, 2, 0] {
+        for variant in [1, 0] {
             h.click_at(tiles[variant].center());
             read_tiles(&mut h, variant);
         }
@@ -135,8 +140,7 @@ fn breakaway_selector_keeps_all_three_variants_in_sync_by_keyboard_and_pointer()
                 modifiers: egui::Modifiers::NONE,
             }]);
         }
-        read_tiles(&mut h, 2);
-        h.key(egui::Key::ArrowLeft);
+        read_tiles(&mut h, 1);
         h.key(egui::Key::ArrowLeft);
         read_tiles(&mut h, 0);
 
@@ -151,7 +155,7 @@ fn breakaway_selector_keeps_all_three_variants_in_sync_by_keyboard_and_pointer()
                 },
             ]);
         };
-        for (variant, dimension) in ["Reach 8 mm", "End 20, 0, 0 mm", "Top gap 0.2 mm"]
+        for (variant, dimension) in ["End 20, 0, 0 mm", "Top gap 0.2 mm"]
             .into_iter()
             .enumerate()
         {

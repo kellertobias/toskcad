@@ -29,7 +29,7 @@ fn session() -> Session {
 }
 
 fn panel(s: &Session, kind: AidKind) -> FdmAidPanel {
-    let mut p = FdmAidPanel::new(s.document(), visual::label(kind).into());
+    let mut p = FdmAidPanel::new(s.document(), visual::label(kind.try_into().unwrap()).into());
     p.choose_kind(kind).unwrap();
     // Coordinates are typed here, not picked in the viewer.
     p.use_coordinates();
@@ -48,7 +48,7 @@ fn shape(p: &FdmAidPanel, d: &Document) -> AidShape {
 
 #[test]
 fn aid_thumbnails_use_distinct_geometry_without_schematic_text() {
-    let thumbnails = [AidKind::Tab, AidKind::Bridge, AidKind::Support].map(visual::thumbnail);
+    let thumbnails = [AuthorableAid::Bridge, AuthorableAid::Support].map(visual::thumbnail);
     for (index, thumbnail) in thumbnails.iter().enumerate() {
         assert!(thumbnail.callouts.is_empty());
         assert!(
@@ -73,15 +73,6 @@ fn every_aid_kind_draws_its_own_schematic_with_only_linked_callouts() {
     let d = s.document();
     let mut seen = vec![];
     for (kind, essentials) in [
-        (
-            AidKind::Tab,
-            vec![
-                visual::LENGTH,
-                visual::OVERLAP,
-                visual::WIDTH,
-                visual::THICKNESS,
-            ],
-        ),
         (AidKind::Bridge, vec![visual::WIDTH, visual::THICKNESS]),
         (
             AidKind::Support,
@@ -89,7 +80,7 @@ fn every_aid_kind_draws_its_own_schematic_with_only_linked_callouts() {
         ),
     ] {
         let p = panel(&s, kind);
-        let schematic = visual::diagram(kind, &p.diagram_values(d));
+        let schematic = visual::diagram(kind.try_into().unwrap(), &p.diagram_values(d));
         let fields: Vec<Key> = p.linked_fields().into_iter().map(|(k, _)| k).collect();
         for key in schematic.keys() {
             assert!(fields.contains(&key), "{kind:?} callout {key} has no field");
@@ -111,7 +102,6 @@ fn clicking_each_kinds_callout_edits_its_staged_field_at_both_widths() {
     let d = s.document();
     for width in WIDTHS {
         for (kind, label, text, typed) in [
-            (AidKind::Tab, "Reach 8 mm", "12", "Reach 12 mm"),
             (
                 AidKind::Bridge,
                 "Thickness 0.4 mm",
@@ -128,17 +118,10 @@ fn clicking_each_kinds_callout_edits_its_staged_field_at_both_widths() {
                 painted.has(typed),
                 "{kind:?} at {width}: the drawing follows"
             );
-            let schematic = visual::diagram(kind, &p.diagram_values(d));
+            let schematic = visual::diagram(kind.try_into().unwrap(), &p.diagram_values(d));
             harness::assert_callouts_apart(&schematic, width, 240., &|k| p.callout_value(k));
             match shape(&p, d) {
-                AidShape::Tab {
-                    length: l,
-                    width: w,
-                    ..
-                } => {
-                    assert_eq!(l, length(12.));
-                    assert_eq!(w, length(6.), "only the reach changed");
-                }
+                AidShape::Tab { .. } => panic!("a retired tab has no schematic"),
                 AidShape::Bridge {
                     thickness,
                     width: w,
@@ -161,24 +144,24 @@ fn position_sections_are_collapsed_retained_and_revealed_by_callouts_and_validat
     let s = session();
     let d = s.document();
     let ctx = egui::Context::default();
-    let mut p = panel(&s, AidKind::Tab);
+    let mut p = panel(&s, AidKind::Support);
     p.origin[0].text = "5".into();
     p.angle.text = "90".into();
     let painted = harness::settle(&ctx, 360., &mut show(&mut p, d));
-    assert!(!painted.has("Contact X"), "contact starts collapsed");
-    assert!(painted.has_prefix("Contact and direction · 5, 0, 0 mm · 90°"));
-    let AidShape::Tab {
+    assert!(!painted.has("Corner X"), "footprint starts collapsed");
+    assert!(painted.has_prefix("Footprint position · 5, 0 mm · 90°"));
+    let AidShape::Support {
         origin, angle: a, ..
     } = shape(&p, d)
     else {
-        panic!("tab")
+        panic!("support")
     };
     assert_eq!(origin[0], length(5.));
     assert_eq!(a, angle(90.));
-    p.origin[2].text = "=".into();
+    p.origin[1].text = "=".into();
     let painted = harness::settle(&ctx, 360., &mut show(&mut p, d));
-    assert_eq!(p.link.invalid, Some(visual::ORIGIN[2]));
-    assert!(painted.has("Contact Z"), "validation reveals the contact");
+    assert_eq!(p.link.invalid, Some(visual::ORIGIN[1]));
+    assert!(painted.has("Corner Y"), "validation reveals the footprint");
 
     // A bridge's End callout opens its anchors and focuses End X.
     let ctx = egui::Context::default();
@@ -202,7 +185,7 @@ fn kind_tiles_switch_new_aids_and_stay_fixed_when_editing() {
     let s = session();
     let d = s.document();
     let ctx = egui::Context::default();
-    let mut p = panel(&s, AidKind::Tab);
+    let mut p = panel(&s, AidKind::Bridge);
     let painted = harness::settle(&ctx, 360., &mut show(&mut p, d));
     let tile = painted
         .texts
@@ -217,7 +200,7 @@ fn kind_tiles_switch_new_aids_and_stay_fixed_when_editing() {
         &mut show(&mut p, d),
     );
     assert_eq!(p.kind(), AidKind::Support);
-    assert!(p.choose_kind(AidKind::Tab).unwrap());
+    assert!(p.choose_kind(AidKind::Bridge).unwrap());
     p.existing = Some(EntityId::new());
     harness::frame(
         &ctx,
@@ -225,5 +208,5 @@ fn kind_tiles_switch_new_aids_and_stay_fixed_when_editing() {
         harness::click(tile.center()),
         &mut show(&mut p, d),
     );
-    assert_eq!(p.kind(), AidKind::Tab, "an existing aid keeps its type");
+    assert_eq!(p.kind(), AidKind::Bridge, "an existing aid keeps its type");
 }

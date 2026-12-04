@@ -2,12 +2,11 @@
 //! selected aid against its finished Part. The finished Part is drawn as
 //! dashed context; the aid's own inputs carry the dimension callouts.
 use super::super::diagram::{Diagram, Key, Line, Notation, legible};
-use multicad_core::model::AidKind;
+use super::AuthorableAid;
 
 pub(in crate::modeling) const LENGTH: Key = "fdm.length";
 pub(in crate::modeling) const WIDTH: Key = "fdm.width";
 pub(in crate::modeling) const THICKNESS: Key = "fdm.thickness";
-pub(in crate::modeling) const OVERLAP: Key = "fdm.overlap";
 pub(in crate::modeling) const BASE: Key = "fdm.base";
 pub(in crate::modeling) const GAP: Key = "fdm.gap";
 pub(in crate::modeling) const ANGLE: Key = "fdm.angle";
@@ -15,11 +14,10 @@ pub(in crate::modeling) const ORIGIN: [Key; 3] = ["fdm.origin.x", "fdm.origin.y"
 pub(in crate::modeling) const END: [Key; 3] = ["fdm.end.x", "fdm.end.y", "fdm.end.z"];
 
 /// Keys of each kind's named position section, in display order.
-pub(in crate::modeling) fn position_keys(kind: AidKind) -> Vec<Key> {
+pub(super) fn position_keys(kind: AuthorableAid) -> Vec<Key> {
     match kind {
-        AidKind::Tab => vec![ORIGIN[0], ORIGIN[1], ORIGIN[2], ANGLE],
-        AidKind::Bridge => ORIGIN.into_iter().chain(END).collect(),
-        AidKind::Support => vec![ORIGIN[0], ORIGIN[1], ANGLE],
+        AuthorableAid::Bridge => ORIGIN.into_iter().chain(END).collect(),
+        AuthorableAid::Support => vec![ORIGIN[0], ORIGIN[1], ANGLE],
     }
 }
 
@@ -28,7 +26,6 @@ pub(in crate::modeling) struct Values {
     pub length: Option<f64>,
     pub width: Option<f64>,
     pub thickness: Option<f64>,
-    pub overlap: Option<f64>,
     pub gap: Option<f64>,
     /// Bridge anchor distance, when both anchors resolve.
     pub span: Option<f64>,
@@ -36,90 +33,32 @@ pub(in crate::modeling) struct Values {
     pub second_part: bool,
 }
 
-pub(in crate::modeling) fn label(kind: AidKind) -> &'static str {
+pub(super) fn label(kind: AuthorableAid) -> &'static str {
     match kind {
-        AidKind::Tab => "Breakaway tab",
-        AidKind::Bridge => "Thin bridge",
-        AidKind::Support => "Removable support",
+        AuthorableAid::Bridge => "Thin bridge",
+        AuthorableAid::Support => "Removable support",
     }
 }
 
 /// A side elevation for the selector. The active aid's linked schematic carries measurements.
-pub(in crate::modeling) fn thumbnail(kind: AidKind) -> Diagram {
+pub(super) fn thumbnail(kind: AuthorableAid) -> Diagram {
     match kind {
-        AidKind::Tab => Diagram::new()
-            .line([-15., 0.], [15., 0.], Line::Center)
-            .outline_rect(-12., 0., 0., 11., Line::Hidden)
-            .rect(-2., 0., 11., 2.7),
-        AidKind::Bridge => Diagram::new()
+        AuthorableAid::Bridge => Diagram::new()
             .outline_rect(-14., -4., -7., 8., Line::Hidden)
             .outline_rect(7., -4., 14., 8., Line::Hidden)
             .rect(-7., 0.5, 7., 3.2),
-        AidKind::Support => Diagram::new()
+        AuthorableAid::Support => Diagram::new()
             .line([-15., 0.], [15., 0.], Line::Center)
             .outline_rect(-13., 11., 13., 15., Line::Hidden)
             .rect(-4., 0., 4., 8.5),
     }
 }
 
-pub(in crate::modeling) fn diagram(kind: AidKind, v: &Values) -> Diagram {
+pub(super) fn diagram(kind: AuthorableAid, v: &Values) -> Diagram {
     match kind {
-        AidKind::Tab => tab(v),
-        AidKind::Bridge => bridge(v),
-        AidKind::Support => support(v),
+        AuthorableAid::Bridge => bridge(v),
+        AuthorableAid::Support => support(v),
     }
-}
-
-fn tab(v: &Values) -> Diagram {
-    let r = legible(v.length, 8., 0.01, 1e6);
-    let o = legible(v.overlap, 2., 0.05 * r, 2. * r);
-    let w = legible(v.width, 6., 0.15 * r, 4. * r);
-    let t = legible(v.thickness, 0.4, 0.07 * r, r);
-    let part = 1.6 * r;
-    let h = 0.9 * r;
-    let plan = -1.2 * r - w;
-    Diagram::new()
-        .line([-part, 0.], [1.3 * r, 0.], Line::Center)
-        .outline_rect(-part, 0., 0., h, Line::Hidden)
-        .note([-0.8 * r, 0.6 * h], "Finished Part")
-        .rect(-o, 0., r, t)
-        .dim(LENGTH, [0., 0.], [r, 0.], -14., Notation::Length, "Reach")
-        .dim(OVERLAP, [-o, t], [0., t], 14., Notation::Length, "Overlap")
-        .dim(
-            THICKNESS,
-            [r, 0.],
-            [r, t],
-            -14.,
-            Notation::Length,
-            "Thickness",
-        )
-        .leader(
-            ORIGIN[0],
-            [0., 0.],
-            [-1.1 * r, -0.45 * r],
-            Notation::Length,
-            "Contact",
-        )
-        // Plan: the pad leaves the Part edge in the direction angle.
-        .line([0., plan - w], [0., plan + w], Line::Hidden)
-        .rect(-o, plan - w / 2., r, plan + w / 2.)
-        .line([0., plan], [1.25 * r, plan], Line::Center)
-        .dim(
-            WIDTH,
-            [r, plan - w / 2.],
-            [r, plan + w / 2.],
-            -14.,
-            Notation::Length,
-            "Width",
-        )
-        .leader(
-            ANGLE,
-            [0.7 * r, plan],
-            [0.9 * r, plan - 1.1 * w],
-            Notation::Angle,
-            "Direction",
-        )
-        .note([0.2 * r, plan + 1.15 * w], "Plan · +Z build")
 }
 
 fn bridge(v: &Values) -> Diagram {

@@ -1,7 +1,6 @@
-//! FDM aid inspector: add or edit a breakaway tab, thin bridge or removable
-//! support as its own Part serving a finished Part. The finished Part is
-//! never changed; a support's height is derived from it natively. Contacts
-//! and directions can be picked on the part in the viewer (`placement`).
+//! FDM aid inspector for thin bridges and removable supports. Each aid is
+//! a separate Part serving a finished Part. Bridge anchors and a support's
+//! footprint and direction can be picked in the viewer.
 mod linked;
 mod placement;
 mod visual;
@@ -34,9 +33,17 @@ pub struct FdmAidCommand {
 }
 impl FdmAidCommand {
     pub(super) fn prepare(&self, session: &Session, actor: Actor) -> Result<ModelPrepared, String> {
+        if self.request.aid.shape.kind() == AidKind::Tab {
+            return Err(RETIRED_TAB.into());
+        }
         let revision = session.revision();
         match self.existing {
             Some(feature) => {
+                let current = model::read_aid(session.document(), feature)
+                    .map_err(|error| error.to_string())?;
+                if current.shape.kind() == AidKind::Tab {
+                    return Err(RETIRED_TAB.into());
+                }
                 model::prepare_aid_edit(session, revision, actor, feature, &self.request.aid)
             }
             None => model::prepare_aid(session, revision, actor, &self.request),
@@ -153,9 +160,38 @@ fn combo(
     changed
 }
 
+const RETIRED_TAB: &str = "Breakaway tabs can be removed from the Model tree";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AuthorableAid {
+    Bridge,
+    Support,
+}
+
+impl From<AuthorableAid> for AidKind {
+    fn from(kind: AuthorableAid) -> Self {
+        match kind {
+            AuthorableAid::Bridge => Self::Bridge,
+            AuthorableAid::Support => Self::Support,
+        }
+    }
+}
+
+impl TryFrom<AidKind> for AuthorableAid {
+    type Error = String;
+
+    fn try_from(kind: AidKind) -> Result<Self, Self::Error> {
+        match kind {
+            AidKind::Bridge => Ok(Self::Bridge),
+            AidKind::Support => Ok(Self::Support),
+            AidKind::Tab => Err(RETIRED_TAB.into()),
+        }
+    }
+}
+
 pub(super) struct FdmAidPanel {
     stamp: FormStamp,
-    kind: AidKind,
+    kind: AuthorableAid,
     existing: Option<EntityId>,
     feature: EntityId,
     body: EntityId,
@@ -169,7 +205,6 @@ pub(super) struct FdmAidPanel {
     length: DimensionField,
     width: DimensionField,
     thickness: DimensionField,
-    overlap: DimensionField,
     base: DimensionField,
     gap: DimensionField,
     /// Why the finished Part was not taken from the selection.
@@ -192,9 +227,10 @@ impl FdmAidPanel {
         true
     }
     pub fn kind(&self) -> AidKind {
-        self.kind
+        self.kind.into()
     }
     pub fn choose_kind(&mut self, kind: AidKind) -> Result<bool, String> {
+        let kind = AuthorableAid::try_from(kind)?;
         if self.kind == kind {
             return Ok(false);
         }
@@ -227,7 +263,7 @@ impl FdmAidPanel {
         Self {
             seed_note,
             stamp: FormStamp::new(),
-            kind: AidKind::Tab,
+            kind: AuthorableAid::Bridge,
             existing: None,
             feature: EntityId::new(),
             body: EntityId::new(),
@@ -241,7 +277,6 @@ impl FdmAidPanel {
             length: field(8., "mm"),
             width: field(6., "mm"),
             thickness: field(0.4, "mm"),
-            overlap: field(2., "mm"),
             base: field(0., "mm"),
             gap: field(0.2, "mm"),
             error: None,
@@ -264,25 +299,10 @@ impl FdmAidPanel {
             .get(aid.output.body)
             .map(|e| e.name.clone())
             .unwrap_or_default();
-        form.kind = aid.shape.kind();
         form.target = Some(aid.target);
         form.process = aid.process;
         match &aid.shape {
-            AidShape::Tab {
-                origin,
-                angle,
-                length,
-                width,
-                thickness,
-                overlap,
-            } => {
-                form.origin = xyz(origin)?;
-                form.angle = of(angle, "deg")?;
-                form.length = of(length, "mm")?;
-                form.width = of(width, "mm")?;
-                form.thickness = of(thickness, "mm")?;
-                form.overlap = of(overlap, "mm")?;
-            }
+            AidShape::Tab { .. } => return Err(RETIRED_TAB.into()),
             AidShape::Bridge {
                 start,
                 end,
@@ -304,6 +324,7 @@ impl FdmAidPanel {
                 base,
                 gap,
             } => {
+                form.kind = AuthorableAid::Support;
                 form.origin[0] = of(&origin[0], "mm")?;
                 form.origin[1] = of(&origin[1], "mm")?;
                 form.angle = of(angle, "deg")?;
@@ -342,22 +363,14 @@ impl FdmAidPanel {
             Ok([r(&p[0])?, r(&p[1])?, r(&p[2])?])
         };
         let shape = match self.kind {
-            AidKind::Tab => AidShape::Tab {
-                origin: point(&self.origin)?,
-                angle: r(&self.angle)?,
-                length: r(&self.length)?,
-                width: r(&self.width)?,
-                thickness: r(&self.thickness)?,
-                overlap: r(&self.overlap)?,
-            },
-            AidKind::Bridge => AidShape::Bridge {
+            AuthorableAid::Bridge => AidShape::Bridge {
                 start: point(&self.origin)?,
                 end: point(&self.end)?,
                 width: r(&self.width)?,
                 thickness: r(&self.thickness)?,
                 other: self.other,
             },
-            AidKind::Support => AidShape::Support {
+            AuthorableAid::Support => AidShape::Support {
                 origin: [r(&self.origin[0])?, r(&self.origin[1])?],
                 angle: r(&self.angle)?,
                 length: r(&self.length)?,
@@ -407,15 +420,14 @@ impl FdmAidPanel {
         controls::mark_inspector_form_visible(ui);
         let mut changed = false;
         let mut kind = self.kind;
-        let choices: Vec<Choice<'_, AidKind>> = [
-            (AidKind::Tab, "Tab", "Horizontal pad at a base edge"),
+        let choices: Vec<Choice<'_, AuthorableAid>> = [
             (
-                AidKind::Bridge,
+                AuthorableAid::Bridge,
                 "Bridge",
                 "Thin bar between two surface anchors",
             ),
             (
-                AidKind::Support,
+                AuthorableAid::Support,
                 "Support",
                 "Vertical block under an overhang",
             ),
@@ -435,13 +447,12 @@ impl FdmAidPanel {
             &choices,
             self.existing.is_none(),
         ) {
-            changed |= self.choose_kind(kind).unwrap_or(false);
+            changed |= self.choose_kind(kind.into()).unwrap_or(false);
         }
         crate::controls::inspector_tool_label(ui, self.label());
         ui.small(crate::localization::text(match self.kind {
-            AidKind::Tab => "Horizontal pad at a base edge. Overlap attaches it to the finished Part; break it away after printing.",
-            AidKind::Bridge => "Thin bar between two surface anchors on one or two Parts. Cut the connecting bar away after printing.",
-            AidKind::Support => "Vertical block from the plate to the underside. Height follows the Part; the top gap allows removal.",
+            AuthorableAid::Bridge => "Thin bar between two surface anchors on one or two Parts. Cut the connecting bar away after printing.",
+            AuthorableAid::Support => "Vertical block from the plate to the underside. Height follows the Part; the top gap allows removal.",
         }));
         ui.small(crate::localization::text(
             "+Z build direction · each aid stays a separate editable Part.",
@@ -472,7 +483,7 @@ impl FdmAidPanel {
                 crate::localization::feedback(note),
             );
         }
-        if self.kind == AidKind::Bridge {
+        if self.kind == AuthorableAid::Bridge {
             ui.label(crate::localization::text("Second Part"));
             let others: Vec<_> = parts
                 .iter()
@@ -591,7 +602,7 @@ mod tests {
         let (mut s, block) = session();
         let mut form = FdmAidPanel::new(s.document(), "Support 1".into());
         assert_eq!(form.target, Some(block));
-        form.kind = AidKind::Support;
+        form.choose_kind(AidKind::Support).unwrap();
         form.origin[0] = field(5., "mm");
         form.origin[1] = field(5., "mm");
         form.length = field(30., "mm");
@@ -617,15 +628,15 @@ mod tests {
         // The aid is not offered as a finished Part for another aid.
         assert_eq!(finished_parts(s.document()).len(), 1);
         let mut edit = FdmAidPanel::existing(s.document(), feature).unwrap();
-        assert_eq!(edit.kind, AidKind::Support);
+        assert_eq!(edit.kind(), AidKind::Support);
         assert_eq!(edit.name, "Support 1");
         edit.gap = field(1., "mm");
         let command = edit.request(s.document(), true).unwrap();
         assert_eq!(command.edit_id(), Some(feature));
         let prepared = command.prepare(&s, Actor::local(Channel::Ui)).unwrap();
         assert_eq!(prepared.outputs[0].body, body);
-        // A tab without a thickness is refused before Preview.
-        let mut bad = FdmAidPanel::new(s.document(), "Tab".into());
+        // A bridge without a thickness is refused before Preview.
+        let mut bad = FdmAidPanel::new(s.document(), "Bridge".into());
         bad.use_coordinates();
         bad.thickness = field(0., "mm");
         let error = bad
@@ -634,6 +645,54 @@ mod tests {
             .prepare(&s, Actor::local(Channel::Ui))
             .unwrap_err();
         assert!(error.contains("thickness"), "{error}");
+    }
+
+    #[test]
+    fn a_saved_tab_cannot_reopen_for_editing_and_a_tab_request_is_refused() {
+        let (mut session, target) = session();
+        let mut panel = FdmAidPanel::new(session.document(), "Legacy tab".into());
+        assert_eq!(panel.choose_kind(AidKind::Tab).unwrap_err(), RETIRED_TAB);
+        panel.use_coordinates();
+        let mut command = panel.request(session.document(), true).unwrap();
+        command.request.aid.shape = AidShape::Tab {
+            origin: [length(40.), length(10.), length(15.)],
+            angle: angle(0.),
+            length: length(8.),
+            width: length(6.),
+            thickness: length(0.4),
+            overlap: length(2.),
+        };
+        let actor = Actor::local(Channel::Ui);
+        assert_eq!(
+            command.prepare(&session, actor.clone()).unwrap_err(),
+            RETIRED_TAB
+        );
+        let prepared =
+            model::prepare_aid(&session, session.revision(), actor, &command.request).unwrap();
+        let feature = prepared.outputs[0].feature;
+        session.commit(prepared.prepared).unwrap();
+        assert_eq!(
+            model::read_aid(session.document(), feature).unwrap().target,
+            target
+        );
+        assert!(!crate::modeling::ModelToolController::editable(
+            session.document(),
+            feature
+        ));
+        assert_eq!(
+            FdmAidPanel::existing(session.document(), feature)
+                .err()
+                .as_deref(),
+            Some(RETIRED_TAB)
+        );
+        let mut replacement = panel.request(session.document(), true).unwrap();
+        replacement.existing = Some(feature);
+        assert_eq!(
+            replacement
+                .prepare(&session, Actor::local(Channel::Ui))
+                .unwrap_err(),
+            RETIRED_TAB
+        );
     }
 
     #[test]
@@ -648,10 +707,10 @@ mod tests {
         );
         form.use_coordinates();
         let first = form.request(&before, true).unwrap();
-        assert!(matches!(first.request.aid.shape, AidShape::Tab { .. }));
+        assert!(matches!(first.request.aid.shape, AidShape::Bridge { .. }));
         let stamp = form.stamp();
         form.other = Some(EntityId::new());
-        form.choose_kind(AidKind::Bridge).unwrap();
+        form.choose_kind(AidKind::Support).unwrap();
         assert_ne!(form.stamp(), stamp);
         assert_eq!(form.other, None);
         assert_eq!(form.target(), Some(target));
@@ -659,14 +718,14 @@ mod tests {
         form.use_coordinates();
         assert!(matches!(
             form.request(&before, true).unwrap().request.aid.shape,
-            AidShape::Bridge { .. }
+            AidShape::Support { .. }
         ));
-        form.choose_kind(AidKind::Support).unwrap();
+        form.choose_kind(AidKind::Bridge).unwrap();
         assert!(form.request(&before, true).is_err());
         form.use_coordinates();
         assert!(matches!(
             form.request(&before, true).unwrap().request.aid.shape,
-            AidShape::Support { .. }
+            AidShape::Bridge { .. }
         ));
         assert_eq!(session.document(), &before);
     }
@@ -704,81 +763,22 @@ mod tests {
         let (mut s, block) = session();
         let post = second_part(&mut s);
         let doc = s.document();
-        // Tab: an exact -Y face pick sits at the given base, pointing -Y.
-        let mut tab = FdmAidPanel::new(doc, "Tab".into());
-        assert_eq!(tab.picking, Some(PickRole::Contact));
-        let stamp = tab.stamp();
-        let message = tab
-            .pick_surface(
-                doc,
-                block,
-                surface([12.5, 0., 20.], [0., -1., 0.], true),
-                Some(15.),
-            )
+        // Bridge: start on the block, end on the post makes it the second Part.
+        let mut bridge = FdmAidPanel::with_selection(doc, "Bridge".into(), &[block]);
+        let stamp = bridge.stamp();
+        let contact = surface([40., 10., 20.], [1., 0., 0.], true);
+        assert!(bridge.pick_surface(doc, EntityId::new(), contact).is_err());
+        let error = bridge.pick_surface(doc, post, contact).unwrap_err();
+        assert!(error.contains("chosen finished Part"), "{error}");
+        assert_eq!(bridge.stamp(), stamp);
+        let message = bridge
+            .pick_surface(doc, block, surface([40., 10., 20.], [1., 0., 0.], true))
             .unwrap();
         assert!(message.contains("exact plane"), "{message}");
-        assert_ne!(tab.stamp(), stamp);
-        assert_eq!(tab.picking, None);
-        assert_eq!(tab.target, Some(block));
-        assert_eq!(tab.origin_mm(doc).unwrap(), [12.5, 0., 15.]);
-        assert_eq!(tab.angle_text(), "-90");
-        // Aim the direction in the build plane, in whole degrees.
-        tab.picking = Some(PickRole::Direction);
-        tab.aim(doc, [22.4, 9.8, 15.]).unwrap();
-        assert_eq!(tab.angle_text(), "45");
-        assert!(tab.aim(doc, [12.5, 0., 15.]).is_err());
-        // A top-face pick and an aid Part are refused without a change.
-        tab.picking = Some(PickRole::Contact);
-        let stamp = tab.stamp();
-        let error = tab
-            .pick_surface(
-                doc,
-                block,
-                surface([10., 10., 25.], [0., 0., 1.], true),
-                Some(15.),
-            )
-            .unwrap_err();
-        assert!(error.contains("side face"), "{error}");
-        assert!(
-            tab.pick_surface(
-                doc,
-                EntityId::new(),
-                surface([0.; 3], [1., 0., 0.], true),
-                None
-            )
-            .is_err()
-        );
-        // The contact goes on the chosen finished Part, not a neighbour.
-        let error = tab
-            .pick_surface(
-                doc,
-                post,
-                surface([60., 5., 20.], [-1., 0., 0.], true),
-                Some(0.),
-            )
-            .unwrap_err();
-        assert!(error.contains("chosen finished Part"), "{error}");
-        assert_eq!(tab.stamp(), stamp);
-
-        // Bridge: start on the block, end on the post makes it the second Part.
-        let mut bridge = FdmAidPanel::new(doc, "Bridge".into());
-        bridge.kind = AidKind::Bridge;
-        bridge
-            .pick_surface(
-                doc,
-                block,
-                surface([40., 10., 20.], [1., 0., 0.], true),
-                Some(15.),
-            )
-            .unwrap();
+        assert_ne!(bridge.stamp(), stamp);
         assert_eq!(bridge.picking, Some(PickRole::End));
         bridge
-            .pick_surface(
-                doc,
-                post,
-                surface([60., 5., 20.], [-1., 0., 0.], true),
-                Some(0.),
-            )
+            .pick_surface(doc, post, surface([60., 5., 20.], [-1., 0., 0.], true))
             .unwrap();
         assert_eq!(bridge.picking, None);
         assert_eq!((bridge.target, bridge.other), (Some(block), Some(post)));
@@ -791,16 +791,11 @@ mod tests {
 
         // Support: the footprint centres under the pick.
         let mut support = FdmAidPanel::new(doc, "Support".into());
-        support.kind = AidKind::Support;
+        support.choose_kind(AidKind::Support).unwrap();
         support.length = field(10., "mm");
         support.width = field(4., "mm");
         support
-            .pick_surface(
-                doc,
-                block,
-                surface([20., 10., 15.], [0., 0., -1.], true),
-                Some(15.),
-            )
+            .pick_surface(doc, block, surface([20., 10., 15.], [0., 0., -1.], true))
             .unwrap();
         assert_eq!(support.origin_mm(doc).unwrap(), [15., 8., 0.]);
         // Aimed at +Y, the footprint is re-centred on the same point.
@@ -809,12 +804,7 @@ mod tests {
         assert_eq!(support.angle_text(), "90");
         support.picking = Some(PickRole::Contact);
         support
-            .pick_surface(
-                doc,
-                block,
-                surface([20., 10., 15.], [0., 0., -1.], true),
-                Some(15.),
-            )
+            .pick_surface(doc, block, surface([20., 10., 15.], [0., 0., -1.], true))
             .unwrap();
         assert_eq!(support.origin_mm(doc).unwrap(), [22., 5., 0.]);
         let prepared = support
@@ -839,54 +829,50 @@ mod tests {
         crate::preferences::set_length_unit(crate::preferences::LengthUnit::Inch);
         let (session, block) = session();
         let mut form = FdmAidPanel::new(session.document(), "Inch contact".into());
+        form.choose_kind(AidKind::Support).unwrap();
+        form.length.set_exact_literal(10., "mm");
+        form.width.set_exact_literal(4., "mm");
         form.pick_surface(
             session.document(),
             block,
-            surface([12.7, 0., 20.], [0., -1., 0.], true),
-            Some(15.),
+            surface([17.7, 2., 15.], [0., 0., -1.], true),
         )
         .unwrap();
         let origin = form.origin_mm(session.document()).unwrap();
-        for (actual, expected) in origin.into_iter().zip([12.7, 0., 15.]) {
+        for (actual, expected) in origin.into_iter().zip([12.7, 0., 0.]) {
             assert!((actual - expected).abs() < 1e-4, "{actual} != {expected}");
         }
-        assert_eq!(form.angle_text(), "-90");
+        form.picking = Some(PickRole::Direction);
+        form.aim(session.document(), [17.7, 20., 0.]).unwrap();
+        assert_eq!(form.angle_text(), "90");
         assert!(form.request(session.document(), true).is_ok());
     }
     #[test]
     fn typed_inspector_values_drive_the_marker_and_direction_handle() {
         let (s, block) = session();
         let doc = s.document();
-        let mut tab = FdmAidPanel::new(doc, "Tab".into());
-        tab.pick_surface(
-            doc,
-            block,
-            surface([12.5, 0., 20.], [0., -1., 0.], true),
-            Some(15.),
-        )
-        .unwrap();
-        // Typed coordinates replace the picked ones as the marker position
-        // the viewer draws from, with no pick involved.
-        tab.origin[0] = field(30., "mm");
-        tab.origin[1] = field(20., "mm");
-        assert_eq!(tab.origin_mm(doc).unwrap(), [30., 20., 15.]);
-        // The direction handle starts from the typed contact: aiming at a
-        // point straight +X of it gives 0 degrees, not the picked -90.
-        tab.picking = Some(PickRole::Direction);
-        tab.aim(doc, [40., 20., 15.]).unwrap();
-        assert_eq!(tab.angle_text(), "0");
-        // An incomplete typed value hides the marker instead of drawing a
-        // stale position, and the handle cannot be aimed from it.
-        tab.origin[0].text = "not a number".into();
-        assert_eq!(tab.origin_mm(doc), None);
-        tab.picking = Some(PickRole::Direction);
-        assert!(tab.aim(doc, [40., 20., 15.]).is_err());
+        let mut support = FdmAidPanel::new(doc, "Support".into());
+        support.choose_kind(AidKind::Support).unwrap();
+        support
+            .pick_surface(doc, block, surface([12.5, 10., 15.], [0., 0., -1.], true))
+            .unwrap();
+        support.origin[0] = field(30., "mm");
+        support.origin[1] = field(20., "mm");
+        assert_eq!(support.origin_mm(doc).unwrap(), [30., 20., 0.]);
+        // The direction starts at the centre of the typed footprint.
+        support.picking = Some(PickRole::Direction);
+        support.aim(doc, [34., 30., 0.]).unwrap();
+        assert_eq!(support.angle_text(), "90");
+        support.origin[0].text = "not a number".into();
+        assert_eq!(support.origin_mm(doc), None);
+        support.picking = Some(PickRole::Direction);
+        assert!(support.aim(doc, [34., 30., 0.]).is_err());
     }
 
     #[test]
     fn a_blocked_review_keeps_preview_but_never_lets_apply_through() {
         let (s, block) = session();
-        let mut form = FdmAidPanel::new(s.document(), "Tab".into());
+        let mut form = FdmAidPanel::new(s.document(), "Bridge".into());
         let ready = PreviewState::Ready { stamp: form.stamp };
         let review = |blocked: Option<&str>, stamp| Review {
             stamp,
@@ -895,7 +881,7 @@ mod tests {
         };
         assert!(form.apply_gate(ready).ready(form.stamp));
         form.set_review(Some(review(
-            Some("The tab does not touch Block"),
+            Some("The bridge does not touch Block"),
             form.stamp,
         )));
         assert!(!form.apply_gate(ready).ready(form.stamp));
@@ -905,7 +891,6 @@ mod tests {
             s.document(),
             block,
             surface([12.5, 0., 20.], [0., -1., 0.], true),
-            Some(15.),
         )
         .unwrap();
         form.set_review(Some(review(Some("stale"), old)));

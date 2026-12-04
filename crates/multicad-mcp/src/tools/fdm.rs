@@ -22,7 +22,6 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AidKindArg {
-    Tab,
     Bridge,
     Support,
 }
@@ -42,8 +41,8 @@ pub struct AidArgs {
     /// FDM process allowances to inspect the aid against.
     #[serde(default)]
     pub process: Option<String>,
-    /// Tab: contact point on the part outline. Bridge: start of the bar's
-    /// centreline. World millimeters, +Z is the build direction.
+    /// Bridge: start of the bar's centreline in world millimeters.
+    /// The build direction is +Z.
     #[serde(default)]
     pub origin_mm: Option<[f64; 3]>,
     /// Bridge: end of the bar's centreline in world millimeters.
@@ -52,20 +51,17 @@ pub struct AidArgs {
     /// Bridge: optional second Part the bar ties to.
     #[serde(default)]
     pub other: Option<String>,
-    /// Tab and support direction about +Z in degrees (default 0 = +X).
+    /// Support: direction about +Z in degrees (default 0 = +X).
     #[serde(default)]
     pub angle_deg: f64,
-    /// Tab: outward length. Support: footprint length along the angle.
+    /// Support: footprint length along the angle.
     #[serde(default)]
     pub length: Option<Quantity>,
-    /// Tab, bridge and support width across.
+    /// Width across the bridge or support.
     pub width: Quantity,
-    /// Tab and bridge thickness.
+    /// Bridge: thickness.
     #[serde(default)]
     pub thickness: Option<Quantity>,
-    /// Tab: length back under the part (default 0).
-    #[serde(default)]
-    pub overlap: Option<Quantity>,
     /// Support: footprint corner in world millimeters (x, y).
     #[serde(default)]
     pub footprint_mm: Option<[f64; 2]>,
@@ -89,7 +85,7 @@ pub struct ProcessArgs {
     pub name: String,
     pub layer_height: Quantity,
     pub line_width: Quantity,
-    /// Minimum tab and bridge thickness in layers.
+    /// Minimum bridge thickness in layers.
     pub min_layers: u32,
     /// Minimum aid width in extrusion lines.
     pub min_lines: u32,
@@ -97,18 +93,6 @@ pub struct ProcessArgs {
     pub support_gap: Quantity,
     /// Smallest clearance between an aid and any Part it does not serve.
     pub fit_clearance: Quantity,
-}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TabContactArgs {
-    /// The finished Part the tab will serve.
-    pub target: String,
-    /// A world point on or just outside the Part's side, in millimeters.
-    pub near_mm: [f64; 3],
-    /// Optional build-plane direction (x, y) pointing away from the part;
-    /// it moves the probe off a point that lies on the surface.
-    #[serde(default)]
-    pub outward: Option<[f64; 2]>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -131,19 +115,6 @@ fn shape(args: &AidArgs, d: &Document, e: &EvaluatedParameters) -> Result<AidSha
             .ok_or_else(|| ToolError::invalid(format!("This aid needs {what}")))
     };
     Ok(match args.kind {
-        AidKindArg::Tab => AidShape::Tab {
-            origin: point(args.origin_mm, "origin_mm")?,
-            angle: angle(args.angle_deg),
-            length: q(required(&args.length, "length")?, d, e)?,
-            width: q(&args.width, d, e)?,
-            thickness: q(required(&args.thickness, "thickness")?, d, e)?,
-            overlap: args
-                .overlap
-                .as_ref()
-                .map(|o| q(o, d, e))
-                .transpose()?
-                .unwrap_or_else(|| model::length(0.)),
-        },
         AidKindArg::Bridge => AidShape::Bridge {
             start: point(args.origin_mm, "origin_mm")?,
             end: point(args.end_mm, "end_mm")?,
@@ -188,22 +159,34 @@ pub(super) fn set_fdm_aid(host: &dyn Host, call: &Request, args: AidArgs) -> Too
     let (document, revision, evaluated) = snapshot(host)?;
     let expected = args.expected_revision;
     let edit = args.aid.as_deref().map(id).transpose()?;
-    let body = match edit {
-        Some(feature) => model::read_aid(&document, feature)?.output.body,
-        None => EntityId::new(),
-    };
-    let definition = AidDefinition {
-        output: BodyOutput { body },
-        target: id(&args.target)?,
-        shape: shape(&args, &document, &evaluated)?,
-        process: args.process.as_deref().map(id).transpose()?,
-    };
+    let part = id(&args.target)?;
+    let shape = shape(&args, &document, &evaluated)?;
+    let process = args.process.as_deref().map(id).transpose()?;
     let material = args.material.as_deref().map(id).transpose()?;
     let name = args.name.clone();
     let call_owned = call.clone();
     let (prepared, feature, body) = with(host, move |target| {
         revision_guard(target, expected)?;
         let session = target.session();
+        let body = match edit {
+            Some(feature) => {
+                let previous = model::read_aid(session.document(), feature)?;
+                if matches!(previous.shape, AidShape::Tab { .. }) {
+                    return Err(ToolError::invalid(
+                        "Use remove_fdm_aid to remove an existing breakaway tab.",
+                    )
+                    .involving(feature));
+                }
+                previous.output.body
+            }
+            None => EntityId::new(),
+        };
+        let definition = AidDefinition {
+            output: BodyOutput { body },
+            target: part,
+            shape,
+            process,
+        };
         let actor = call_owned.actor.clone();
         Ok::<_, ToolError>(match edit {
             Some(feature) => (
@@ -272,27 +255,6 @@ pub(super) fn set_fdm_process(host: &dyn Host, call: &Request, args: ProcessArgs
         let revision = commit(target, &call, prepared)?;
         Ok(json!({ "revision": revision, "process": process_id }))
     })?
-}
-
-/// The exact tab contact near a point: the outline point at the part's
-/// base and its outward direction, ready for `set_fdm_aid`.
-pub(super) fn fdm_tab_contact(host: &dyn Host, call: &Request, args: TabContactArgs) -> ToolResult {
-    let (document, revision, _) = snapshot(host)?;
-    let target = id(&args.target)?;
-    if model::aid_parts(&document).contains(&target) {
-        return Err(ToolError::invalid("An aid cannot serve another aid"));
-    }
-    let model = compile(&document, revision, call)?;
-    let c = model.fdm_tab_contact(target, args.near_mm, args.outward)?;
-    Ok(json!({
-        "revision": revision,
-        "target": target,
-        "origin_mm": c.point_mm,
-        "angle_deg": c.angle_deg,
-        "outward": c.outward,
-        "probe_distance_mm": c.probe_distance_mm,
-        "scope": "Measured from the target's exact solid to within 0.1 µm; the tab sits on the part's lowest height with +Z as the build direction.",
-    }))
 }
 
 fn relation(r: SolidPairRelation) -> &'static str {

@@ -149,7 +149,6 @@ pub enum ModelingTool {
     Machining,
     ShelfPins,
     LooseTenon,
-    FdmAid,
     FdmBridge,
     FdmSupport,
     Member,
@@ -191,13 +190,12 @@ impl ModelingTool {
     pub fn fdm_kind(self) -> Option<multicad_core::model::AidKind> {
         use multicad_core::model::AidKind;
         match self {
-            Self::FdmAid => Some(AidKind::Tab),
             Self::FdmBridge => Some(AidKind::Bridge),
             Self::FdmSupport => Some(AidKind::Support),
             _ => None,
         }
     }
-    pub const ALL: [Self; 56] = [
+    pub const ALL: [Self; 55] = [
         Self::Box,
         Self::Cylinder,
         Self::Sphere,
@@ -229,7 +227,6 @@ impl ModelingTool {
         Self::Machining,
         Self::ShelfPins,
         Self::LooseTenon,
-        Self::FdmAid,
         Self::FdmBridge,
         Self::FdmSupport,
         Self::Member,
@@ -303,7 +300,6 @@ impl ModelingTool {
             Self::Machining => "machining",
             Self::ShelfPins => "system32",
             Self::LooseTenon => "domino",
-            Self::FdmAid => "fdm-aid",
             Self::FdmBridge => "fdm-bridge",
             Self::FdmSupport => "fdm-support",
             Self::Member => "tube",
@@ -365,7 +361,6 @@ impl ModelingTool {
             Self::Machining => "Machining",
             Self::ShelfPins => "System 32 shelf pins",
             Self::LooseTenon => "Domino joint",
-            Self::FdmAid => "Breakaway tab",
             Self::FdmBridge => "Thin bridge",
             Self::FdmSupport => "Removable support",
             Self::Member => "Tube / profile",
@@ -424,7 +419,6 @@ impl ModelingTool {
             Self::Joint | Self::LooseTenon => crate::icons::Icon::Link,
             Self::Machining => crate::icons::Icon::Cut,
             Self::ShelfPins => crate::icons::Icon::ShelfPins,
-            Self::FdmAid => crate::icons::Icon::Thickness,
             Self::FdmBridge => crate::icons::Icon::Link,
             Self::FdmSupport => crate::icons::Icon::ArrowUp,
             Self::Member => crate::icons::Icon::Box,
@@ -503,7 +497,6 @@ impl ModelingTool {
             Self::Machining => &["hardware-holes"],
             Self::ShelfPins => &["shelf-pins", "shelf-pin-holes", "system-32", "line-boring"],
             Self::LooseTenon => &["loose-tenon", "domino-joint", "floating-tenon", "mortise"],
-            Self::FdmAid => &["tab", "breakaway-tab", "fdm-tab", "fdm"],
             Self::FdmBridge => &["bridge", "sacrificial-bridge", "thin-bridge"],
             Self::FdmSupport => &["support", "removable-support", "print-support"],
             Self::Member => &[
@@ -596,9 +589,6 @@ impl ModelingTool {
             }
             Self::Joint => {
                 "Usage: joint (select battens or choose panel pairs in the Inspector, choose an applicable joint, then Preview and Apply)"
-            }
-            Self::FdmAid => {
-                "Usage: fdm-aid (pick a base-edge contact and outward direction; set reach, overlap, width and thickness; Preview and Apply)"
             }
             Self::FdmBridge => {
                 "Usage: fdm-bridge (pick two surface anchors on one or two Parts; set bar width and thickness; Preview and Apply)"
@@ -738,7 +728,7 @@ impl ModelingTool {
             Self::Joint => {
                 "Requires solid rectangular battens or compatible rectangular panel pairs, native modeling, and no pending edits."
             }
-            Self::FdmAid | Self::FdmBridge | Self::FdmSupport => {
+            Self::FdmBridge | Self::FdmSupport => {
                 "Requires native modeling, a finished Part and no pending edits. Each aid is its own Part; the finished Part is not changed. No slicer, support generation or G-code."
             }
             Self::Weld => {

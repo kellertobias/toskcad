@@ -4,7 +4,7 @@
 //! Preview the native inspection marks crowded Parts and refuses Apply for
 //! an invalid placement. Picks only fill the form's fields; nothing reaches
 //! the document before Apply.
-use super::{FdmAidPanel, finished_parts};
+use super::{AuthorableAid, FdmAidPanel, finished_parts};
 use crate::{
     egui,
     modeling::{FormStamp, TerminationViewport},
@@ -12,18 +12,18 @@ use crate::{
 };
 use multicad_core::{
     document::{Document, EntityId},
-    model::{AidKind, ResolvedAid},
+    model::ResolvedAid,
 };
 use multicad_precision::PortableMath as _;
 
 /// What the next viewer click sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PickRole {
-    /// Tab contact, bridge start or support footprint centre.
+    /// Bridge start or support footprint centre.
     Contact,
     /// Bridge end.
     End,
-    /// Tab or support direction, aimed in the build plane.
+    /// Support direction, aimed in the build plane.
     Direction,
 }
 /// The native placement review of one preview, for the form.
@@ -133,15 +133,12 @@ impl FdmAidPanel {
         self.stamp.changed();
         self.error = None;
     }
-    /// Apply a pick on a finished Part's face. `base_z` is the Part's exact
-    /// lowest height, where a tab sits. Returns the status message, or why
-    /// the pick was refused.
+    /// Apply a pick on a finished Part’s face, returning a status or refusal.
     pub(crate) fn pick_surface(
         &mut self,
         document: &Document,
         part: EntityId,
         surface: SurfacePoint,
-        base_z: Option<f64>,
     ) -> Result<String, String> {
         let role = self.picking.ok_or("Choose what to pick first")?;
         if !finished_parts(document).iter().any(|(p, _)| *p == part) {
@@ -167,24 +164,7 @@ impl FdmAidPanel {
             "from the display surface; Preview checks the exact contact"
         };
         let message = match (self.kind, role) {
-            (AidKind::Tab, PickRole::Contact) => {
-                let n = surface.normal;
-                let h = n[0].portable_hypot(n[1]);
-                if h < 0.25 {
-                    return Err(
-                        "Pick a side face: a tab grows outward from the part outline".into(),
-                    );
-                }
-                let z = base_z.unwrap_or(p[2]);
-                set(&mut self.origin[0], p[0]);
-                set(&mut self.origin[1], p[1]);
-                set(&mut self.origin[2], z);
-                set_angle(&mut self.angle, n[1].portable_atan2(n[0]).to_degrees());
-                self.target = Some(part);
-                self.picking = None;
-                format!("Tab contact picked {how}, at the part's base; outward along the face")
-            }
-            (AidKind::Bridge, PickRole::Contact) => {
+            (AuthorableAid::Bridge, PickRole::Contact) => {
                 for (f, v) in self.origin.iter_mut().zip(p) {
                     set(f, v);
                 }
@@ -195,7 +175,7 @@ impl FdmAidPanel {
                 self.picking = Some(PickRole::End);
                 format!("Bridge start picked {how}; pick the end")
             }
-            (AidKind::Bridge, PickRole::End) => {
+            (AuthorableAid::Bridge, PickRole::End) => {
                 for (f, v) in self.end.iter_mut().zip(p) {
                     set(f, v);
                 }
@@ -203,7 +183,7 @@ impl FdmAidPanel {
                 self.picking = None;
                 format!("Bridge end picked {how}")
             }
-            (AidKind::Support, PickRole::Contact) => {
+            (AuthorableAid::Support, PickRole::Contact) => {
                 let (a, l, w) = self.footprint(document);
                 let (c, s) = (a.portable_cos(), a.portable_sin());
                 set(&mut self.origin[0], p[0] - c * l / 2. + s * w / 2.);
@@ -218,7 +198,7 @@ impl FdmAidPanel {
         self.placed();
         Ok(message)
     }
-    /// Aim the tab or support direction at a build-plane point.
+    /// Aim the support direction at a build-plane point.
     pub(crate) fn aim(&mut self, document: &Document, point: [f64; 3]) -> Result<String, String> {
         let from = self
             .handle_origin(document)
@@ -232,12 +212,11 @@ impl FdmAidPanel {
         self.placed();
         Ok("Direction aimed in the build plane (whole degrees)".into())
     }
-    /// The authored contact (tab), start (bridge) or footprint corner
-    /// (support) in millimetres.
+    /// The bridge start or support footprint corner in millimetres.
     #[cfg(test)]
     pub(crate) fn origin_mm(&self, document: &Document) -> Option<[f64; 3]> {
         match self.resolved(document)? {
-            ResolvedAid::Tab { origin, .. } => Some(origin),
+            ResolvedAid::Tab { .. } => None,
             ResolvedAid::Bridge { start, .. } => Some(start),
             ResolvedAid::Support {
                 origin, base_mm, ..
@@ -248,29 +227,10 @@ impl FdmAidPanel {
     pub(crate) fn angle_text(&self) -> String {
         self.angle.text.clone()
     }
-    /// Snap a tab to the exact contact the native inspection found.
-    pub(crate) fn snap_exact(&mut self) -> bool {
-        let Some(contact) = self
-            .current_review()
-            .and_then(|r| r.result.as_ref().ok())
-            .and_then(|r| r.exact_contact)
-        else {
-            return false;
-        };
-        if self.kind != AidKind::Tab {
-            return false;
-        }
-        for i in 0..3 {
-            set(&mut self.origin[i], contact.point_mm[i]);
-        }
-        set_angle(&mut self.angle, contact.angle_deg);
-        self.placed();
-        true
-    }
     /// The point the direction handle starts from.
     fn handle_origin(&self, document: &Document) -> Option<[f64; 3]> {
         match self.resolved(document)? {
-            ResolvedAid::Tab { origin, .. } => Some(origin),
+            ResolvedAid::Tab { .. } => None,
             ResolvedAid::Support {
                 origin,
                 angle_rad,
@@ -343,8 +303,7 @@ impl FdmAidPanel {
             });
             match self.hover {
                 Some(Hover::Surface { part, surface }) if view.clicked => {
-                    let base = scene.native_instance_bounds(part).map(|b| b[0][2]);
-                    Some(self.pick_surface(document, part, surface, base))
+                    Some(self.pick_surface(document, part, surface))
                 }
                 _ => None,
             }
@@ -388,21 +347,39 @@ impl FdmAidPanel {
         let resolved = self.resolved(document);
         if view.rect.width() > 300. && view.rect.height() > 160. {
             let title = match self.kind {
-                AidKind::Tab => "Tab · overlapping base pad",
-                AidKind::Bridge => "Bridge · two surface anchors",
-                AidKind::Support => "Support · height follows underside",
+                AuthorableAid::Bridge => "Bridge · two surface anchors",
+                AuthorableAid::Support => "Support · height follows underside",
             };
             let mut lines = vec![title.to_owned()];
             if let Some(aid) = resolved.as_ref() {
-                lines.push(match aid {
-                    ResolvedAid::Tab { length_mm, width_mm, thickness_mm, overlap_mm, .. } => format!("Reach {length_mm:.2} · overlap {overlap_mm:.2} · width {width_mm:.2} · thickness {thickness_mm:.2} mm"),
-                    ResolvedAid::Bridge { start, end, width_mm, thickness_mm, .. } => {
-                        let span = (end[0]-start[0]).portable_hypot(end[1]-start[1]).portable_hypot(end[2]-start[2]);
-                        format!("Span {span:.2} · width {width_mm:.2} · thickness {thickness_mm:.2} mm")
+                let dimensions = match aid {
+                    ResolvedAid::Tab { .. } => None,
+                    ResolvedAid::Bridge {
+                        start,
+                        end,
+                        width_mm,
+                        thickness_mm,
+                        ..
+                    } => {
+                        let span = (end[0] - start[0])
+                            .portable_hypot(end[1] - start[1])
+                            .portable_hypot(end[2] - start[2]);
+                        Some(format!(
+                            "Span {span:.2} · width {width_mm:.2} · thickness {thickness_mm:.2} mm"
+                        ))
                     }
-                    ResolvedAid::Support { length_mm, width_mm, base_mm, gap_mm, .. } => format!("Footprint {length_mm:.2} × {width_mm:.2} · base {base_mm:.2} · gap {gap_mm:.2} mm"),
-                });
-                if self.kind == AidKind::Bridge {
+                    ResolvedAid::Support {
+                        length_mm,
+                        width_mm,
+                        base_mm,
+                        gap_mm,
+                        ..
+                    } => Some(format!(
+                        "Footprint {length_mm:.2} × {width_mm:.2} · base {base_mm:.2} · gap {gap_mm:.2} mm"
+                    )),
+                };
+                lines.extend(dimensions);
+                if self.kind == AuthorableAid::Bridge {
                     lines.push(format!(
                         "Other anchor: {}",
                         self.other
@@ -449,43 +426,7 @@ impl FdmAidPanel {
                 ]
             };
             match aid {
-                ResolvedAid::Tab {
-                    origin,
-                    angle_rad,
-                    length_mm,
-                    width_mm,
-                    overlap_mm,
-                    ..
-                } => {
-                    polygon(
-                        &rect(origin, angle_rad, -overlap_mm, length_mm, width_mm),
-                        color,
-                    );
-                    marker(origin, color);
-                    let reach = length_mm.max(5.);
-                    arrow(
-                        origin,
-                        [
-                            origin[0] + angle_rad.portable_cos() * reach,
-                            origin[1] + angle_rad.portable_sin() * reach,
-                            origin[2],
-                        ],
-                        color,
-                    );
-                    painter.text(
-                        screen(origin) + egui::vec2(8., -10.),
-                        egui::Align2::LEFT_BOTTOM,
-                        format!(
-                            "({:.3}, {:.3}, {:.3}) mm · {:.1}°",
-                            origin[0],
-                            origin[1],
-                            origin[2],
-                            angle_rad.to_degrees()
-                        ),
-                        font.clone(),
-                        color,
-                    );
-                }
+                ResolvedAid::Tab { .. } => {}
                 ResolvedAid::Bridge { start, end, .. } => {
                     painter
                         .line_segment([screen(start), screen(end)], egui::Stroke::new(2., color));
@@ -571,22 +512,6 @@ impl FdmAidPanel {
                     BAD,
                 );
             }
-            if self.kind == AidKind::Tab
-                && let Some(contact) = r.exact_contact
-            {
-                let p = screen(contact.point_mm);
-                let d = 5.;
-                painter.add(egui::Shape::convex_polygon(
-                    vec![
-                        p + egui::vec2(0., -d),
-                        p + egui::vec2(d, 0.),
-                        p + egui::vec2(0., d),
-                        p + egui::vec2(-d, 0.),
-                    ],
-                    egui::Color32::TRANSPARENT,
-                    egui::Stroke::new(2., GOOD),
-                ));
-            }
         }
         match self.hover {
             Some(Hover::Surface { surface, .. }) => {
@@ -626,17 +551,37 @@ impl FdmAidPanel {
                 }
             };
         ui.horizontal_wrapped(|ui| match self.kind {
-            AidKind::Tab => {
-                changed |= toggle(ui, &mut self.picking, PickRole::Contact, "Pick contact", "Click a side face of the finished part; the contact sits at the part's base and points outward");
-                changed |= toggle(ui, &mut self.picking, PickRole::Direction, "Aim direction", "Click in the build plane to point the tab");
+            AuthorableAid::Bridge => {
+                changed |= toggle(
+                    ui,
+                    &mut self.picking,
+                    PickRole::Contact,
+                    "Pick start",
+                    "Click the finished part where the bar starts",
+                );
+                changed |= toggle(
+                    ui,
+                    &mut self.picking,
+                    PickRole::End,
+                    "Pick end",
+                    "Click where the bar ends; a different Part becomes the second Part",
+                );
             }
-            AidKind::Bridge => {
-                changed |= toggle(ui, &mut self.picking, PickRole::Contact, "Pick start", "Click the finished part where the bar starts");
-                changed |= toggle(ui, &mut self.picking, PickRole::End, "Pick end", "Click where the bar ends; a different Part becomes the second Part");
-            }
-            AidKind::Support => {
-                changed |= toggle(ui, &mut self.picking, PickRole::Contact, "Pick footprint", "Click the part's underside to centre the footprint there");
-                changed |= toggle(ui, &mut self.picking, PickRole::Direction, "Aim direction", "Click in the base plane to set the footprint length direction");
+            AuthorableAid::Support => {
+                changed |= toggle(
+                    ui,
+                    &mut self.picking,
+                    PickRole::Contact,
+                    "Pick footprint",
+                    "Click the part's underside to centre the footprint there",
+                );
+                changed |= toggle(
+                    ui,
+                    &mut self.picking,
+                    PickRole::Direction,
+                    "Aim direction",
+                    "Click in the base plane to set the footprint length direction",
+                );
             }
         });
         if self.picking.is_some()
@@ -651,16 +596,13 @@ impl FdmAidPanel {
         }
         if let Some(role) = self.picking {
             ui.small(match (self.kind, role) {
-                (AidKind::Tab, PickRole::Contact) => {
-                    "Click a side face of the finished part in the viewer."
-                }
-                (AidKind::Bridge, PickRole::Contact) => {
+                (AuthorableAid::Bridge, PickRole::Contact) => {
                     "Click the start point on the finished part."
                 }
-                (AidKind::Bridge, PickRole::End) => {
+                (AuthorableAid::Bridge, PickRole::End) => {
                     "Click the end point on the same or a second Part."
                 }
-                (AidKind::Support, PickRole::Contact) => {
+                (AuthorableAid::Support, PickRole::Contact) => {
                     "Click the part where the support should hold it."
                 }
                 _ => "Click in the build plane to aim the direction.",
@@ -692,7 +634,7 @@ impl FdmAidPanel {
                 let target = document
                     .get(r.target)
                     .map_or("the part", |e| e.name.as_str());
-                if self.kind == AidKind::Support && r.contact_issues.is_empty() {
+                if self.kind == AuthorableAid::Support && r.contact_issues.is_empty() {
                     ui.colored_label(
                         GOOD,
                         crate::localization::localized_format!(
@@ -731,27 +673,6 @@ impl FdmAidPanel {
                 }
                 for issue in r.issues.iter().filter(|i| !r.contact_issues.contains(i)) {
                     ui.colored_label(egui::Color32::from_rgb(230, 190, 80), issue);
-                }
-                if self.kind == AidKind::Tab
-                    && let Some(c) = r.exact_contact
-                {
-                    ui.small(crate::localization::localized_format!(
-                        "Exact contact ({:.4}, {:.4}, {:.4}) mm · {:.3}°",
-                        "Exakter Kontaktpunkt ({:.4}, {:.4}, {:.4}) mm · {:.3}°",
-                        c.point_mm[0],
-                        c.point_mm[1],
-                        c.point_mm[2],
-                        c.angle_deg
-                    ));
-                    if ui
-                        .button(crate::localization::text("Snap to exact contact"))
-                        .on_hover_text(crate::localization::text(
-                            "Use the outline point the native solid gives near this contact",
-                        ))
-                        .clicked()
-                    {
-                        changed |= self.snap_exact();
-                    }
                 }
             }
             Err(error) => {
