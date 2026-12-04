@@ -224,6 +224,7 @@ impl NativeBackend {
                         let published =
                             Arc::get_mut(&mut published).expect("new scene publication is unique");
                         published.set_sheet_faces(model.sheet_authoring_faces(document));
+                        published.set_sheet_flange_guides(model.sheet_flange_guides(document));
                         if multicad_core::model::welds(document).next().is_some() {
                             published.set_weld_markers(model.weld_displays(document));
                             published.set_weld_schedule_rows(

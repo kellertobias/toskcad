@@ -123,6 +123,8 @@ fn to_pattern(pattern: multicad_model::DevelopedPattern) -> Pattern {
             .map(|bend| Bend {
                 order: bend.order,
                 line: bend.record.line,
+                reference: bend.record.reference,
+                position: bend.record.position,
                 direction: bend.record.direction,
                 angle_deg: bend.record.angle_deg,
                 inside_radius_mm: bend.record.inside_radius_mm,

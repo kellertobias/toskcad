@@ -160,6 +160,7 @@ pub struct ModelToolController {
     context_attempt: Option<SceneStamp>,
     context_notice: Option<String>,
     placement_interaction: super::gizmo::Interaction,
+    sheet_bend_interaction: super::sheet_bend::BendInteraction,
     gear_placement: gear_placement::GearPlacement,
     scale_interaction: super::scale_gizmo::Interaction,
     scale_host_basis: Option<super::GizmoBasis>,
@@ -198,6 +199,7 @@ impl ModelToolController {
             || self.panel_point_picking()
             || self.thread_receiver_picking()
             || self.loft_profile_picking()
+            || self.sheet_sketch_reference_picking()
     }
     /// The active form's repeatable settings, if it has any.
     pub(crate) fn tool_settings(&self) -> Option<ToolSettings> {
@@ -1222,6 +1224,7 @@ impl ModelToolController {
             ModelForm::Opening(panel) if panel.picking() => panel.pick_target(planar),
             ModelForm::Machining(panel) if panel.picking() => "Position on a surface",
             ModelForm::Joint(panel) if panel.picking_panel() => "Panel surface",
+            ModelForm::Sheet(_) if self.sheet_sketch_reference_picking() => "Straight sketch line",
             ModelForm::Sheet(_) if self.sheet_edge_picking() => "Straight sheet edge",
             ModelForm::Thread(_) if self.thread_receiver_picking() => "Receiving surface",
             ModelForm::ScrewConnection(panel) if panel.picker().is_some() => "Receiving surface",
@@ -2355,6 +2358,7 @@ impl ModelToolController {
         }
         self.preparation.cancel();
         self.placement_interaction = Default::default();
+        self.sheet_bend_interaction = Default::default();
         self.gear_placement = Default::default();
         self.scale_interaction = Default::default();
         self.scale_host_basis = None;
@@ -2431,6 +2435,9 @@ impl ModelToolController {
     ) -> Result<(), String> {
         if self.stock_editor.is_some() {
             return Err("Save or cancel the stock definition first".into());
+        }
+        if self.sheet_sketch_reference_picking() {
+            return Err("Click a straight sketch line to position the flange.".into());
         }
         if self.thread_receiver_picking() {
             return Err("Click the receiving Part in the model.".into());
@@ -3150,6 +3157,7 @@ impl ModelToolController {
     }
     fn transform_dragging(&self) -> bool {
         self.placement_interaction.active()
+            || self.sheet_bend_interaction.active()
             || self.gear_placement.active()
             || self.scale_interaction.active()
             || matches!(&self.form, Some(ModelForm::Primitive(panel)) if panel.dragging())
@@ -3281,6 +3289,7 @@ impl ModelToolController {
             || self.stock_editor.is_some()
             || matches!(&self.form, Some(ModelForm::Joint(panel)) if panel.inspecting_applied_miter())
             || matches!(&self.form, Some(ModelForm::Paneling(panel)) if !panel.has_valid_plan())
+            || self.sheet_sketch_reference_picking()
             || matches!(&self.form, Some(ModelForm::Sheet(panel)) if panel.waiting_for_edge())
             || self.scale_origin_picking()
             || matches!(&self.form, Some(ModelForm::EdgeTreatment(panel)) if panel.awaiting_pick())

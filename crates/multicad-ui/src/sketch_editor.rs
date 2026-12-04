@@ -71,6 +71,8 @@ mod scale_host_tests;
 #[path = "sketch_screw_connection_host.rs"]
 mod screw_connection_host;
 mod shape_list;
+#[path = "sketch_sheet_flange_host.rs"]
+mod sheet_flange_host;
 #[cfg(test)]
 pub(crate) use shape_list::SelectionSnapshot;
 #[path = "sketch_box_select.rs"]
@@ -4676,7 +4678,7 @@ impl SketchEditor {
                         if self.model_workspace && let Some(part) = self.selected_sheet_part(session) {
                             ui.separator();
                             self.sheet_view_requested = crate::sheet_pattern::sheet_inspector(
-                                ui, false, crate::sheet_pattern::current_bends(feed, session, part),
+                                ui, session.document(), false, crate::sheet_pattern::current_bends(feed, session, part),
                             );
                             ui.separator();
                         }
@@ -5070,6 +5072,7 @@ impl SketchEditor {
             && !self.model.alignment_picking()
             && !self.model.thread_receiver_picking()
             && !self.model.loft_profile_picking()
+            && !self.model.sheet_sketch_reference_picking()
             && self.model.screw_connection_picker().is_none()
             && self.model.profile_connection_picker().is_none()
             && !assembly_view
@@ -6098,6 +6101,17 @@ impl SketchEditor {
         } else {
             None
         };
+        let sheet_sketch_picking = self.model.sheet_sketch_reference_picking();
+        if let Some(ref context) = model_context {
+            self.sheet_sketch_reference_viewport(
+                ui,
+                &response,
+                session,
+                context.resources,
+                scene.as_deref(),
+                &overlay,
+            );
+        }
         let developed_preselection =
             developed_view && self.developed_sketch_part(session.document()).is_some();
         let face_preselection = (current
@@ -6108,6 +6122,7 @@ impl SketchEditor {
             || developed_preselection)
             && !self.editing
             && !thread_receiver_picking
+            && !sheet_sketch_picking
             && !self.acquiring_profiles()
             && self
                 .selected
@@ -6159,6 +6174,7 @@ impl SketchEditor {
                 && !self.moving
                 && !thread_receiver_picking
                 && !self.model.sheet_edge_picking()
+                && !sheet_sketch_picking
                 && !self.has_pending_edits()
                 && face_region.is_none();
             let display = if self.architecture.planar() {
@@ -6364,7 +6380,7 @@ impl SketchEditor {
             }
         }
         if !self.measurement.active()
-            && self.model.sheet_edge_picking()
+            && self.model.sheet_flange_viewport_active()
             && self.model.sheet_viewport(
                 session,
                 crate::modeling::TerminationViewport {
@@ -6619,6 +6635,27 @@ impl SketchEditor {
                 rect,
                 response.hovered() || response.dragged_by(egui::PointerButton::Primary),
             );
+            if self.model.sheet_flange_viewport_active() {
+                let canonical_scene = self.display_scene.as_deref().filter(|_| {
+                    context
+                        .feed
+                        .is_current(session.document().id(), session.revision())
+                });
+                owned |= self.model.sheet_bend_viewport(
+                    ui,
+                    session,
+                    context.resources,
+                    crate::modeling::PlacementViewport {
+                        scene: canonical_scene,
+                        camera: self.camera,
+                        rect,
+                        basis: Default::default(),
+                        start_allowed: response.hovered()
+                            || response.dragged_by(egui::PointerButton::Primary),
+                        snap: Default::default(),
+                    },
+                );
+            }
             owned |= self.model.sheet_placement_viewport(
                 ui,
                 session,

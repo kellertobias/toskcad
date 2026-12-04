@@ -44,6 +44,370 @@ fn stock_document() -> (Document, EntityId) {
     (session.document().clone(), stock_id)
 }
 
+const BEND_SKETCH: &str = "Bend station and construction marks";
+const BEND_SHEET: &str = "Reference sheet";
+
+fn sketch_flange_document() -> (Document, EntityId, EntityId, EntityId) {
+    bend_fixture(false)
+}
+
+fn bend_fixture(profile_base: bool) -> (Document, EntityId, EntityId, EntityId) {
+    let (mut document, stock) = stock_document();
+    let base = if profile_base {
+        let (sketch, edits) = Source::create(Datum::Xy, "Reference sheet outline").unwrap();
+        document = document.edited(&edits).unwrap();
+        let (mut outline, _, _) = Source::read(&document, sketch).unwrap();
+        outline.add_rectangle([0., 0.], [130., 90.]).unwrap();
+        let region = multicad_core::sketch_regions::extract(&outline)
+            .regions
+            .first()
+            .expect("one rectangular contour")
+            .intent();
+        document = document
+            .edited(&outline.replace(&document, sketch).unwrap())
+            .unwrap();
+        SheetBase::Profile {
+            profile: model::ProfileSource { sketch, region },
+        }
+    } else {
+        SheetBase::Rectangle {
+            plane: model::PanelPlane::Xy,
+            origin: [model::length(0.), model::length(0.), model::length(0.)],
+            length: model::length(130.),
+            width: model::length(90.),
+        }
+    };
+    let (sketch, edits) = Source::create(Datum::Xy, BEND_SKETCH).unwrap();
+    let document = document.edited(&edits).unwrap();
+    let (mut source, _, _) = Source::read(&document, sketch).unwrap();
+    let a = source.add_point([14., 12.]);
+    let b = source.add_point([36., 21.]);
+    source.add_line(a, b);
+    let a = source.add_point([10., 35.]);
+    let b = source.add_point([110., 35.]);
+    let curve = source.add_line(a, b);
+    source.sketch.curves.last_mut().unwrap().construction = true;
+    for point in [a, b] {
+        source.add_constraint(multicad_core::constraint_sketch::ConstraintKind::Fix { point });
+    }
+    let center = source.add_point([82., 59.]);
+    source.add_circle(center, 5.);
+    let document = document
+        .edited(&source.replace(&document, sketch).unwrap())
+        .unwrap();
+
+    let mut session = Session::new(document).unwrap();
+    let request = model::SheetRequest::new(
+        BEND_SHEET,
+        model::SheetDefinition {
+            output: model::BodyOutput {
+                body: EntityId::new(),
+            },
+            stock,
+            placement: None,
+            base,
+            reverse: false,
+            inside_radius: None,
+            k_factor: None,
+            flanges: vec![],
+            cutouts: vec![],
+            fasteners: vec![],
+        },
+    );
+    session
+        .commit(
+            model::prepare_sheet(&session, 0, Actor::local(Channel::Ui), &request)
+                .unwrap()
+                .prepared,
+        )
+        .unwrap();
+    (session.document().clone(), request.body, sketch, curve)
+}
+
+fn bend_dial(h: &mut Harness) -> (Vec<egui::Pos2>, egui::Pos2) {
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let frame = h.render(vec![]);
+    let accent = egui::Color32::from_rgb(77, 205, 224);
+    let arc = frame
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Path(path)
+                if path.points.len() == 73
+                    && path.stroke.color == egui::epaint::ColorMode::Solid(accent)
+                    && viewport.contains(path.points[36]) =>
+            {
+                Some(path.points.clone())
+            }
+            _ => None,
+        });
+    let handle = frame
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Circle(circle)
+                if circle.fill == accent
+                    && circle.radius == 5.
+                    && viewport.contains(circle.center) =>
+            {
+                Some(circle.center)
+            }
+            _ => None,
+        });
+    frame.drop_without_applying_deltas();
+    (
+        arc.expect("the projected bend dial"),
+        handle.expect("the current bend angle handle"),
+    )
+}
+
+fn close_to(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() < 1e-5,
+        "expected {expected}, found {actual}"
+    );
+}
+
+#[test]
+fn profile_base_flange_uses_native_face_and_bend_receipts_in_viewport() {
+    let (document, part, sketch, _) = bend_fixture(true);
+    let mut h = Harness::new(document.clone());
+    h.app.set_sketch_queries(std::sync::Arc::new(|| {
+        Ok(Box::new(multicad_kernel::NativeRegionQueries::default()))
+    }));
+    h.click_label("Metal");
+    h.click_label(BEND_SHEET);
+    h.click_label("Add flange");
+    h.app.current_mut().sketch.camera = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 3.,
+        target: [65., 45., 0.],
+        ..Default::default()
+    };
+    h.frame(vec![]);
+    h.until("a solved bend sketch on a profile-based sheet", |app| {
+        app.current().sketch.solved_for_tests(sketch).is_some()
+    });
+    h.click_label("Select sketch line");
+    let editor = &h.app.current().sketch;
+    let [x, y, _] = editor
+        .camera
+        .project([75., 35., 0.], editor.viewport_rect.unwrap());
+    h.click_at(egui::pos2(x, y));
+    h.click_label("Left");
+    h.type_into_field("Bend angle", "35");
+    let preview = sheet_preview(&mut h);
+    let bounds = preview.native_instance_bounds(part).unwrap();
+    assert!(bounds[1][2] > 10., "{bounds:?}");
+    h.app.current_mut().sketch.camera = Camera {
+        yaw: 1.1,
+        pitch: 0.42,
+        scale: 4.,
+        target: [65., 38., 8.],
+        ..Default::default()
+    };
+    h.frame(vec![egui::Event::PointerGone]);
+    let (arc, handle) = bend_dial(&mut h);
+    assert!(handle.distance(arc[43]) < 1.);
+    assert_eq!(h.app.current().session.document(), &document);
+}
+
+#[test]
+fn sketch_line_flange_keeps_native_angle_position_and_developed_bend_on_reopen() {
+    use multicad_core::project_file::{self, ProjectFile};
+
+    let (document, part, sketch, curve) = sketch_flange_document();
+    let mut h = Harness::new(document.clone());
+    h.app.set_sketch_queries(std::sync::Arc::new(|| {
+        Ok(Box::new(multicad_kernel::NativeRegionQueries::default()))
+    }));
+    h.click_label("Metal");
+    h.click_label(BEND_SHEET);
+    h.click_label("Add flange");
+    h.app.current_mut().sketch.camera = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 3.,
+        target: [65., 45., 0.],
+        ..Default::default()
+    };
+    h.frame(vec![]);
+    h.until("the authored bend sketch in the viewport", |app| {
+        app.current().sketch.solved_for_tests(sketch).is_some()
+    });
+    h.click_label("Sketch line");
+    h.click_label("Select sketch line");
+    let editor = &h.app.current().sketch;
+    let rect = editor.viewport_rect.unwrap();
+    let [circle, line] = [[87., 59., 0.], [75., 35., 0.]].map(|world| {
+        let [x, y, _] = editor.camera.project(world, rect);
+        egui::pos2(x, y)
+    });
+    h.click_at(circle);
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Cancel line selection")
+    );
+    h.click_at(line);
+    let labels = h.texts();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == &format!("{BEND_SKETCH} · Line 2")),
+        "{labels:?}"
+    );
+    h.click_label("Left");
+    h.type_into_field("Leg length", "24");
+    h.type_into_field("Bend angle", "90");
+
+    h.click_label("Inside");
+    let inside = sheet_preview(&mut h).native_instance_bounds(part).unwrap();
+    assert!(h.texts().iter().any(|label| label == "Inside reference"));
+    h.click_label("Center");
+    let center = sheet_preview(&mut h).native_instance_bounds(part).unwrap();
+    assert!(h.texts().iter().any(|label| label == "Center reference"));
+    h.click_label("Outside");
+    let outside = sheet_preview(&mut h).native_instance_bounds(part).unwrap();
+    assert!(h.texts().iter().any(|label| label == "Outside reference"));
+    for (bounds, aligned_y) in [(inside, 37.), (center, 36.), (outside, 35.)] {
+        close_to(bounds[0][0], 0.);
+        close_to(bounds[1][0], 130.);
+        close_to(bounds[1][1], aligned_y);
+        assert!(bounds[1][2] > 24.);
+    }
+
+    h.app.current_mut().sketch.camera = Camera {
+        yaw: 1.1,
+        pitch: 0.42,
+        scale: 4.,
+        target: [65., 38., 8.],
+        ..Default::default()
+    };
+    h.frame(vec![egui::Event::PointerGone]);
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let frame = h.render(vec![]);
+    let landmarks = frame
+        .shapes
+        .iter()
+        .filter_map(|clip| match &clip.shape {
+            egui::Shape::Text(text) if viewport.contains(text.pos) => Some(text.galley.text()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let marked = ["Bend start", "Free end", "Folding side"].map(|label| landmarks.contains(&label));
+    frame.drop_without_applying_deltas();
+    assert_eq!(
+        marked,
+        [true, true, true],
+        "mark the bend start, free end, and folding side in 3D"
+    );
+    let (arc, handle) = bend_dial(&mut h);
+    assert!(handle.distance(arc[54]) < 1.);
+    let pointer = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.frame(vec![egui::Event::PointerMoved(handle)]);
+    h.frame(vec![pointer(handle, true)]);
+    for point in arc[28..54].iter().rev() {
+        h.frame(vec![egui::Event::PointerMoved(*point)]);
+    }
+    h.until(
+        "the native downward bend while the angle handle is held",
+        |app| {
+            let project = app.current();
+            project
+                .sketch
+                .model_for_tests()
+                .display_scene(&project.session, &project.resources)
+                .and_then(|scene| scene.native_instance_bounds(part))
+                .is_some_and(|bounds| bounds[0][2] < -5.)
+        },
+    );
+    h.frame(vec![pointer(arc[28], false)]);
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label
+            .replace('−', "-")
+            .parse::<f64>()
+            .is_ok_and(|value| (value + 40.).abs() < 0.1)),
+        "{labels:?}"
+    );
+    assert_eq!(h.revision(), 0);
+
+    h.type_into_field("Bend angle", "-47.5");
+    let expected_bounds = sheet_preview(&mut h).native_instance_bounds(part).unwrap();
+    assert!(expected_bounds[0][2] < -10.);
+    let (arc, handle) = bend_dial(&mut h);
+    assert!(handle.distance(arc[26].lerp(arc[27], 0.5)) < 1.);
+    assert_eq!(h.app.current().session.document(), &document);
+    apply_sheet(&mut h);
+
+    let (feature, saved) = sheet_source(&h);
+    let [flange] = saved.flanges.as_slice() else {
+        panic!("one sketch-line flange")
+    };
+    assert_eq!(flange.length, model::length(24.));
+    assert!(matches!(flange.kind,
+        model::FlangeKind::PositionedBend {
+            reference: model::FlangeReference::SketchLine { sketch: actual_sketch, curve: actual_curve, side: model::FlangeFoldSide::Left },
+            position: model::FlangePosition::Outside,
+            ..
+        } if actual_sketch == sketch && actual_curve == curve));
+    let saved_document = h.app.current().session.document();
+    let native = multicad_model::Compiler::default()
+        .compile(saved_document, h.revision())
+        .unwrap();
+    let flat = native.unfold(saved_document, part).unwrap();
+    let [bend] = flat.bends.as_slice() else {
+        panic!("one developed bend")
+    };
+    assert_eq!(bend.record.direction, "down");
+    close_to(bend.record.angle_deg, 47.5);
+    close_to(bend.record.length_mm, 130.);
+    assert_eq!(
+        bend.record.reference,
+        model::FlangeReference::SketchLine {
+            sketch,
+            curve,
+            side: model::FlangeFoldSide::Left,
+        }
+    );
+    assert_eq!(bend.record.position, Some(model::FlangePosition::Outside));
+    assert_eq!(flat.chart.legs.len(), 1);
+    assert_eq!(flat.chart.bend_zones.len(), 1);
+
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(saved_document.clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let opened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(model::read_sheet(&opened, feature).unwrap(), saved);
+    let mut opened_ui = Harness::new(opened.clone());
+    assert_eq!(
+        current_scene(&mut opened_ui).native_instance_bounds(part),
+        Some(expected_bounds)
+    );
+    let native = multicad_model::Compiler::default()
+        .compile(&opened, 0)
+        .unwrap();
+    assert_eq!(native.unfold(&opened, part).unwrap(), flat);
+}
+
 fn current_scene(h: &mut Harness) -> &Scene {
     h.until("the rebuilt native sheet scene", |app| {
         let p = app.current();

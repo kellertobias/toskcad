@@ -2,9 +2,10 @@
 use eframe::egui::{self, Align2, Color32, Pos2, Stroke, Vec2};
 use multicad_core::{
     commands::{Channel, Session},
-    document::{Document, EntityId},
+    constraint_sketch::{CurveKind, ShapeKind, source::Source},
+    document::{Document, EntityData, EntityId},
     manufacturing::{PlanarContours, PlanarEdge, PlanarLoop},
-    model::CutoutFace,
+    model::{CutoutFace, FlangePosition, FlangeReference},
 };
 use multicad_precision::PortableMath as _;
 use std::{sync::Arc, time::Duration};
@@ -44,6 +45,8 @@ pub(crate) enum Show {
 pub struct Bend {
     pub order: usize,
     pub line: [[f64; 2]; 2],
+    pub reference: FlangeReference,
+    pub position: Option<FlangePosition>,
     pub direction: &'static str,
     pub angle_deg: f64,
     pub inside_radius_mm: f64,
@@ -216,7 +219,7 @@ impl Workspace {
                     ui.strong(&sheet.name);
                 }
                 ui.separator();
-                sheet_inspector(ui, true, current_bends(scene, session, part))
+                sheet_inspector(ui, document, true, current_bends(scene, session, part))
             })
             .inner;
         if folded {
@@ -338,8 +341,43 @@ pub(crate) fn current_bends<'a>(
         .ok_or("Bend schedule is unavailable for this sheet.")
 }
 
+pub(crate) fn sketch_line_label(document: &Document, sketch: EntityId, curve: EntityId) -> String {
+    let Some(entity) = document.get(sketch) else {
+        return crate::localization::text("Missing sketch").into();
+    };
+    let EntityData::Sketch { definition, .. } = &entity.data else {
+        return entity.name.clone();
+    };
+    let label = Source::from_definition(definition)
+        .ok()
+        .and_then(|source| {
+            if let Some(shape) = source
+                .sketch
+                .shapes
+                .iter()
+                .find(|shape| shape.kind == ShapeKind::Line && shape.curves.contains(&curve))
+            {
+                return Some(shape.name.clone());
+            }
+            let index = source
+                .sketch
+                .curves
+                .iter()
+                .filter(|curve| matches!(curve.kind, CurveKind::Line { .. }))
+                .position(|candidate| candidate.id == curve)?
+                + 1;
+            Some(crate::localization::localized_format!(
+                "Line {index}",
+                "Linie {index}"
+            ))
+        })
+        .unwrap_or_else(|| crate::localization::text("Missing sketch line").into());
+    format!("{} · {label}", entity.name)
+}
+
 pub(crate) fn sheet_inspector(
     ui: &mut egui::Ui,
+    document: &Document,
     flat: bool,
     bends: Result<&[Bend], &'static str>,
 ) -> bool {
@@ -380,6 +418,20 @@ pub(crate) fn sheet_inspector(
                         bend.inside_radius_mm,
                         bend.allowance_mm
                     ));
+                    if let Some(position) = bend.position {
+                        let reference = match bend.reference {
+                            FlangeReference::Edge => crate::localization::text("Sheet edge").into(),
+                            FlangeReference::SketchLine { sketch, curve, .. } => {
+                                sketch_line_label(document, sketch, curve)
+                            }
+                        };
+                        let alignment = crate::localization::text(match position {
+                            FlangePosition::Inside => "Inside reference",
+                            FlangePosition::Center => "Center reference",
+                            FlangePosition::Outside => "Outside reference",
+                        });
+                        ui.label(format!("{reference} · {alignment}"));
+                    }
                     ui.separator();
                 }
             }

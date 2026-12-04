@@ -3137,6 +3137,17 @@ impl Application {
                         self.message_error = false;
                         ctx.request_repaint();
                         continue;
+                    } else if self.mode == Mode::Model
+                        && self
+                            .current_mut()
+                            .sketch
+                            .cancel_sheet_sketch_reference_pick()
+                    {
+                        self.message =
+                            crate::localization::text("Sketch line selection cancelled.").into();
+                        self.message_error = false;
+                        ctx.request_repaint();
+                        continue;
                     } else if self.mode == Mode::Sketch && self.current().sketch.picking {
                         self.execute(Command::AbortSketch, &[], Channel::Ui);
                         continue;

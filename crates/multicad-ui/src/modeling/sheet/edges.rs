@@ -6,12 +6,19 @@
 use super::SheetPanel;
 use crate::{
     egui,
-    modeling::TerminationViewport,
+    modeling::{
+        TerminationViewport,
+        gizmo::math::cross,
+        sheet_bend::{BendReferencePlane, ViewportBend},
+    },
     viewport::{Scene, Transform},
 };
 use multicad_core::{
     document::Document,
-    model::{BendDirection, FlangeGuide, FlangeReview, SheetOutline, ValueSource},
+    model::{
+        BendDirection, CutoutFace, FlangeGuide, FlangeReference, FlangeReview, SheetOutline,
+        ValueSource,
+    },
 };
 
 /// Screen distance within which the pointer picks an edge or handle.
@@ -127,6 +134,7 @@ impl SheetPanel {
         let outline = review.outline.as_ref()?;
         if let Some(edge) = self.selected
             && let Some(g) = review.guides.iter().find(|g| g.edge == edge)
+            && !self.edge_uses_positioned_bend(g.edge)
             && let Some(p) = project(g.world(outline, g.leg[1], g.width_mm() / 2.))
             && p.distance(pointer) <= PICK_PX * 1.5
         {
@@ -201,6 +209,7 @@ impl SheetPanel {
         };
         let hover = view
             .pointer
+            .filter(|_| self.edge_picking())
             .filter(|p| view.rect.contains(*p))
             .and_then(|p| self.target(&review, &project, p));
         self.hover = hover;
@@ -217,6 +226,93 @@ impl SheetPanel {
         };
         self.paint(&review, &view, &project);
         changed
+    }
+
+    pub(in crate::modeling) fn viewport_reference_plane(
+        &self,
+        document: &Document,
+        scene: Option<&Scene>,
+    ) -> Option<BendReferencePlane> {
+        let native_normal = scene.and_then(|scene| {
+            let frame = scene
+                .sheet_faces()
+                .iter()
+                .find(|frame| frame.part == self.body && frame.face == CutoutFace::Base)?;
+            Some(cross(frame.u, frame.v))
+        });
+        let normal = native_normal.or_else(|| {
+            let review = self.review(document).or_else(|| {
+                let edit = self.flange_edit.as_ref()?;
+                let parameters = multicad_core::parameters::evaluate(document).ok()?;
+                multicad_core::model::review_flanges(document, &parameters, &edit.sheet).ok()
+            })?;
+            let outline = review.outline?;
+            Some(cross(
+                outline.edges.first()?.along(),
+                outline.edges.get(1)?.along(),
+            ))
+        })?;
+        let shown_normal = self.viewport_transform(scene)?.vector(normal);
+        Some(BendReferencePlane {
+            target: self
+                .flange_edit
+                .as_ref()
+                .map_or(self.body, |edit| edit.target),
+            feature: self.feature,
+            body: self.body,
+            source_normal: normal,
+            shown_normal,
+        })
+    }
+
+    pub(in crate::modeling) fn viewport_bend(
+        &self,
+        document: &Document,
+        scene: Option<&Scene>,
+        candidate: Option<&Scene>,
+    ) -> Option<ViewportBend> {
+        if self.sketch_reference_picking() {
+            return None;
+        }
+        let reference = self.selected_bend_reference()?;
+        let native = candidate
+            .and_then(|scene| scene.sheet_flange_guides(self.body))
+            .and_then(|guides| match &reference {
+                FlangeReference::Edge => {
+                    let edge = self.selected?;
+                    guides
+                        .iter()
+                        .find(|guide| guide.edge == edge && guide.reference == reference)
+                }
+                FlangeReference::SketchLine { .. } => {
+                    let index = self.sketch_flange_index()?;
+                    guides
+                        .iter()
+                        .find(|guide| guide.flange == index && guide.reference == reference)
+                }
+            });
+        // A sketch-profile base has no source-only outline while it waits on
+        // the native solve, so a ready native receipt must work on its own.
+        let review;
+        let guide = if let Some(native) = native {
+            native
+        } else {
+            review = self.review(document)?;
+            self.selected_bend_guide(&review)?
+        };
+        if guide.kind != "bend" {
+            return None;
+        }
+        let transform = self.viewport_transform(scene)?;
+        let halfway = guide.width_mm() / 2.;
+        Some(ViewportBend {
+            span: guide.reference_span_mm.map(|point| transform.point(point)),
+            fold: transform.vector(guide.outward),
+            normal: transform.vector(guide.material),
+            angle_degrees: guide.bends.first()?.1,
+            bend_start: transform.point(guide.point_mm(*guide.section.first()?, halfway)),
+            free_end: transform.point(guide.point_mm(guide.leg[1], halfway)),
+        })
     }
 
     fn viewport_transform(&self, scene: Option<&Scene>) -> Option<Transform> {
@@ -309,6 +405,7 @@ impl SheetPanel {
                 text(p + egui::vec2(0., -18.), bend_text(g), SELECTED);
             }
             if self.selected == Some(g.edge)
+                && !self.edge_uses_positioned_bend(g.edge)
                 && let Some(p) = project(g.world(outline, g.leg[1], half))
             {
                 let hot = self.hover == Some(Target::Direction(g.edge));
@@ -324,6 +421,9 @@ impl SheetPanel {
                 );
                 text(p + egui::vec2(0., -20.), "⇅ flip up/down".into(), SELECTED);
             }
+        }
+        if !self.edge_picking() {
+            return;
         }
         let mut caption = format!(
             "Sheet edges · t {} mm (stock) · R {} mm ({}) · K {} ({}) · click an edge to add or select its flange",

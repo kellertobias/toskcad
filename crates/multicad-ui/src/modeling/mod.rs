@@ -61,6 +61,7 @@ mod scale_gizmo;
 mod scaling;
 mod screw_connection;
 mod sheet;
+pub(crate) mod sheet_bend;
 mod sheet_fasteners;
 mod split;
 mod surface_structure;

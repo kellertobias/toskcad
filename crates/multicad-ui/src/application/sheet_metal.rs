@@ -75,7 +75,10 @@ impl Application {
                     .begin_sheet_flange(&p.session, &p.resources, part, channel)?;
                 p.sheet_pattern.close();
                 self.active_tool = Some((self.active, command));
-                self.message = "Add flange · select a sheet edge in the viewport".into();
+                self.message = crate::localization::localized_format!(
+                    "Add flange · choose a sheet edge or sketch line",
+                    "Flansch hinzufügen · Blechkante oder Skizzenlinie auswählen"
+                );
             }
             Command::SheetFasteners => {
                 p.sketch

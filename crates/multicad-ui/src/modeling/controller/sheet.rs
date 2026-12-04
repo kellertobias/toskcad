@@ -1,5 +1,7 @@
 //! Viewer edge and face picking for sheet-metal authoring.
 use super::*;
+use crate::{modeling::sheet_bend::BendReferencePlane, viewport::Scene};
+use multicad_core::model::FlangeReference;
 impl ModelToolController {
     pub fn sheet_flange_availability(document: &Document, target: EntityId) -> Result<(), String> {
         super::super::sheet::SheetPanel::flange_source(document, target).map(|_| ())
@@ -49,6 +51,110 @@ impl ModelToolController {
             self.invalidate();
         }
         changed
+    }
+
+    pub(crate) fn sheet_sketch_reference_picking(&self) -> bool {
+        self.stock_editor.is_none()
+            && matches!(&self.form, Some(ModelForm::Sheet(panel)) if panel.sketch_reference_picking())
+    }
+
+    pub(crate) fn cancel_sheet_sketch_reference_pick(&mut self) -> bool {
+        if let Some(ModelForm::Sheet(panel)) = &mut self.form {
+            return panel.cancel_sketch_reference_pick();
+        }
+        false
+    }
+
+    pub(crate) fn sheet_reference_line(&self) -> Option<(EntityId, EntityId)> {
+        let Some(ModelForm::Sheet(panel)) = &self.form else {
+            return None;
+        };
+        match panel.selected_bend_reference()? {
+            FlangeReference::SketchLine { sketch, curve, .. } => Some((sketch, curve)),
+            FlangeReference::Edge => None,
+        }
+    }
+
+    pub(crate) fn set_sheet_reference_segment(&mut self, segment: Option<[[f64; 3]; 2]>) -> bool {
+        let Some(ModelForm::Sheet(panel)) = &mut self.form else {
+            return false;
+        };
+        panel.set_sketch_reference_segment(segment)
+    }
+
+    pub(crate) fn sheet_reference_plane(
+        &self,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: Option<&Scene>,
+    ) -> Option<BendReferencePlane> {
+        if !self.sheet_sketch_reference_picking()
+            || self.current(session, resources, false).is_err()
+        {
+            return None;
+        }
+        let Some(ModelForm::Sheet(panel)) = &self.form else {
+            return None;
+        };
+        panel.viewport_reference_plane(session.document(), scene)
+    }
+
+    pub(crate) fn pick_sheet_sketch_reference(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        reference: FlangeReference,
+        segment: [[f64; 3]; 2],
+    ) -> Result<bool, String> {
+        self.current(session, resources, true)?;
+        if !self.sheet_sketch_reference_picking() {
+            return Err("Start the flange sketch-line selection first.".into());
+        }
+        let Some(ModelForm::Sheet(panel)) = &mut self.form else {
+            unreachable!("sheet sketch-line picking is active");
+        };
+        let changed = panel.pick_sketch_reference(reference)?;
+        panel.set_sketch_reference_segment(Some(segment));
+        if changed {
+            self.preview(session, resources, Channel::Ui)?;
+        }
+        Ok(changed)
+    }
+
+    pub(crate) fn sheet_flange_viewport_active(&self) -> bool {
+        self.sheet_edge_picking() || self.sheet_reference_line().is_some()
+    }
+
+    pub(crate) fn sheet_bend_viewport(
+        &mut self,
+        ui: &egui::Ui,
+        session: &Session,
+        resources: &ProjectResources,
+        view: super::super::PlacementViewport<'_>,
+    ) -> bool {
+        if self.stock_editor.is_some()
+            || !self.sheet_flange_viewport_active()
+            || self.sheet_sketch_reference_picking()
+            || self.current(session, resources, false).is_err()
+        {
+            self.sheet_bend_interaction = Default::default();
+            return false;
+        }
+        let candidate = self.display_scene(session, resources);
+        let Some(ModelForm::Sheet(panel)) = &mut self.form else {
+            return false;
+        };
+        let bend = panel.viewport_bend(session.document(), view.scene, candidate.as_deref());
+        let result = self.sheet_bend_interaction.show(ui, &view, bend);
+        if let Some(angle) = result.angle
+            && panel.set_viewport_bend_angle_degrees(angle)
+        {
+            // Each actual drag step goes through the same authoritative
+            // native preview as a typed angle change.
+            let _ = self.preview(session, resources, Channel::Ui);
+            ui.ctx().request_repaint();
+        }
+        result.owned
     }
 
     pub(crate) fn sheet_placement_viewport(

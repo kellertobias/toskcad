@@ -662,6 +662,7 @@ pub struct Scene {
     weld_schedule: Option<Arc<Result<Vec<multicad_core::model::WeldScheduleRow>, String>>>,
     display_elements: Arc<[DisplayElement]>,
     sheet_faces: Arc<[multicad_core::model::SheetFaceFrame]>,
+    sheet_flange_guides: Arc<BTreeMap<EntityId, Vec<multicad_core::model::FlangeGuide>>>,
     sheet_cut_previews: Arc<BTreeMap<EntityId, multicad_core::manufacturing::PlanarContours>>,
     sheet_bend_schedules: Arc<BTreeMap<EntityId, Vec<crate::sheet_pattern::Bend>>>,
     fdm_reviews: Option<Arc<fdm_review::AidReviews>>,
@@ -849,6 +850,7 @@ impl Scene {
             weld_schedule: None,
             display_elements: Arc::default(),
             sheet_faces: Arc::default(),
+            sheet_flange_guides: Arc::default(),
             sheet_cut_previews: Arc::default(),
             sheet_bend_schedules: Arc::default(),
             fdm_reviews: None,
@@ -1134,6 +1136,18 @@ impl Scene {
     }
     pub(crate) fn sheet_faces(&self) -> &[multicad_core::model::SheetFaceFrame] {
         &self.sheet_faces
+    }
+    pub fn set_sheet_flange_guides(
+        &mut self,
+        guides: BTreeMap<EntityId, Vec<multicad_core::model::FlangeGuide>>,
+    ) {
+        self.sheet_flange_guides = Arc::new(guides);
+    }
+    pub(crate) fn sheet_flange_guides(
+        &self,
+        part: EntityId,
+    ) -> Option<&[multicad_core::model::FlangeGuide]> {
+        self.sheet_flange_guides.get(&part).map(Vec::as_slice)
     }
     pub fn set_sheet_cut_previews(
         &mut self,
@@ -1600,6 +1614,7 @@ impl Scene {
         view.weld_schedule = self.weld_schedule.clone();
         view.display_elements = self.display_elements.clone();
         view.sheet_faces = self.sheet_faces.clone();
+        view.sheet_flange_guides = self.sheet_flange_guides.clone();
         view.sheet_cut_previews = self.sheet_cut_previews.clone();
         view.sheet_bend_schedules = self.sheet_bend_schedules.clone();
         view.scope = self.scope.clone();

@@ -3333,6 +3333,12 @@ Sheet circle	Blattkreis
 Sheet dimension	Blattmaß
 Sheet edit changed its producer identity	Beim Bearbeiten des Blechs hat sich die Identität des erzeugenden Formelements geändert.
 Sheet flange edge chosen · adjust it in the Inspector	Flanschkante ausgewählt · Einstellungen im Inspektor anpassen
+Orbit to drag the bend angle	Ansicht drehen, um den Biegewinkel zu ziehen
+Folding side	Abkantseite
+Click a straight sketch line to position the flange.	Eine gerade Skizzenlinie anklicken, um die Lasche zu positionieren.
+Sheet flange sketch line chosen.	Skizzenlinie für die Lasche ausgewählt.
+Sketch line selection cancelled.	Auswahl der Skizzenlinie abgebrochen.
+Straight sketch line	Gerade Skizzenlinie
 Sheet hatch	Schraffur
 Sheet line	Blattlinie
 Sheet metal	Blech
@@ -5025,3 +5031,24 @@ The shared geometry has no changes to review	Die gemeinsame Geometrie enthält k
 Review shared geometry for linked copies before saving the original project	Prüfe die gemeinsame Geometrie der verknüpften Kopien, bevor du das ursprüngliche Projekt speicherst.
 Review or discard pending shared geometry before saving and quitting	Prüfe oder verwirf ausstehende Änderungen an der gemeinsamen Geometrie, bevor du speicherst und das Programm beendest.
 Review or discard this project's shared geometry edits before closing it	Prüfe oder verwirf die Änderungen an der gemeinsamen Geometrie, bevor du dieses Projekt schließt.
+Bend angle	Biegewinkel
+Bend reference	Biegereferenz
+Use a negative angle to bend down.	Ein negativer Winkel biegt nach unten.
+Flange position	Laschenposition
+Sheet edge	Blechkante
+Sketch line	Skizzenlinie
+Missing sketch line	Fehlende Skizzenlinie
+Select sketch line	Skizzenlinie auswählen
+Cancel line selection	Linienauswahl abbrechen
+Click an existing straight line across the sheet.	Wähle eine vorhandene gerade Linie quer über das Blech.
+Select an existing straight sketch line	Wähle eine vorhandene gerade Skizzenlinie.
+Side to fold	Biegeseite
+Left and right follow the directed line. The viewport highlights the side that folds.	Links und rechts folgen der Richtung der Linie. Die Ansicht zeigt die Seite, die gebogen wird.
+Flange cross-section	Laschenquerschnitt
+Bend start	Biegebeginn
+Free end	Freies Ende
+Inside reference	Innenreferenz
+Center reference	Mittlere Referenz
+Outside reference	Außenreferenz
+Missing sketch	Fehlende Skizze
+This bend sketch depends on the sheet it would fold. Use Move sketch with zero offsets to detach its plane without moving the bend line.	Diese Biegeskizze hängt von dem Blech ab, das sie biegen würde. Verwende „Skizze verschieben“ mit Nullversatz, um die Ebene zu lösen, ohne die Biegelinie zu verschieben.

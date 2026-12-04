@@ -55,6 +55,7 @@ impl Backend {
                     let published = Arc::get_mut(&mut published)
                         .expect("publication is not shared before return");
                     published.set_sheet_faces(model.sheet_authoring_faces(document));
+                    published.set_sheet_flange_guides(model.sheet_flange_guides(document));
                     published.set_sheet_cut_previews(
                         snapshot
                             .body_sources
@@ -78,6 +79,8 @@ impl Backend {
                                     .map(|(order, record)| multicad_ui::sheet_pattern::Bend {
                                         order,
                                         line: record.line,
+                                        reference: record.reference,
+                                        position: record.position,
                                         direction: record.direction,
                                         angle_deg: record.angle_deg,
                                         inside_radius_mm: record.inside_radius_mm,
