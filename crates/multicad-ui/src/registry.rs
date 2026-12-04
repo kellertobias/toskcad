@@ -598,7 +598,6 @@ impl Default for Registry {
             ("symbol", "Create symbol", Icon::Library),
             ("library", "Symbol library", Icon::Library),
             ("cut-list", "Cut list", Icon::Page),
-            ("weld-list", "Weld sequence", Icon::Page),
             ("materials", "Materials", Icon::Library),
             ("drawing-pdf", "Export as PDF", Icon::Export),
             ("text", "Text / leader", Icon::Sketch),
@@ -731,6 +730,7 @@ impl Default for Registry {
                                                     | ModelingTool::Frame
                                                     | ModelingTool::Connection
                                                     | ModelingTool::Weld
+                                                    | ModelingTool::WeldSchedule
                                                     | ModelingTool::Sheet
                                             )
                                     })
@@ -1437,13 +1437,17 @@ mod tests {
                             | ModelingTool::Frame
                             | ModelingTool::Connection
                             | ModelingTool::Weld
+                            | ModelingTool::WeldSchedule
                             | ModelingTool::Sheet
                     ),
                 "Copy shares the Move / Copy ribbon entry; Boolean is offered as Join / Subtract / Intersect; workbench tools live on their Architecture, Wood, Metal and Other tabs"
             );
             if matches!(
                 tool,
-                ModelingTool::Member | ModelingTool::Connection | ModelingTool::Weld
+                ModelingTool::Member
+                    | ModelingTool::Connection
+                    | ModelingTool::Weld
+                    | ModelingTool::WeldSchedule
             ) {
                 let metal = registry
                     .workspace(Mode::Model)

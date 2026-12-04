@@ -4202,6 +4202,7 @@ Wait for the current model before placing a scale origin	Vor dem Platzieren des 
 Wait for the current model before previewing the attached construction plane	Vor der Vorschau der angebundenen Konstruktionsebene auf das aktuelle Modell warten.
 Wait for the current model before previewing the construction plane	Vor der Vorschau der Konstruktionsebene auf das aktuelle Modell warten.
 Wait for the current model to be framed before capturing a view	Vor der Aufnahme einer Ansicht warten, bis das aktuelle Modell eingepasst ist.
+Wait for the current model to open the weld schedule	Vor dem Öffnen des Schweißplans auf das aktuelle Modell warten.
 Wait for the current native drawing preview	Auf die aktuelle native Zeichnungsvorschau warten.
 Wait for the current native measurement	Auf die aktuelle native Messung warten.
 Wait for the current native model	Auf das aktuelle native Modell warten.
@@ -4260,6 +4261,7 @@ Remove weld	Schweißnaht entfernen
 Remove frame welds in the frame joint editor.	Rahmennähte im Verbindungseditor des Rahmens entfernen.
 Weld joint · choose the connection and weld details in the Inspector	Schweißnaht · Verbindung und Nahtdetails im Inspektor wählen
 Weld preparation	Nahtvorbereitung
+Weld schedule	Schweißplan
 Weld sequence	Schweißfolge
 Weld symbol	Schweißsymbol
 What is this part or project for?	Wofür ist dieses Bauteil oder Projekt gedacht?

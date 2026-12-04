@@ -226,6 +226,11 @@ impl NativeBackend {
                         published.set_sheet_faces(model.sheet_authoring_faces(document));
                         if multicad_core::model::welds(document).next().is_some() {
                             published.set_weld_markers(model.weld_displays(document));
+                            published.set_weld_schedule_rows(
+                                model
+                                    .weld_schedule_rows(document)
+                                    .map_err(|e| e.to_string()),
+                            );
                         }
                     }
                     Ok(published)

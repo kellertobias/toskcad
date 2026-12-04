@@ -154,6 +154,7 @@ pub enum ModelingTool {
     Frame,
     Connection,
     Weld,
+    WeldSchedule,
     Sheet,
     Advanced(AdvancedKind),
 }
@@ -194,7 +195,7 @@ impl ModelingTool {
             _ => None,
         }
     }
-    pub const ALL: [Self; 55] = [
+    pub const ALL: [Self; 56] = [
         Self::Box,
         Self::Cylinder,
         Self::Sphere,
@@ -233,6 +234,7 @@ impl ModelingTool {
         Self::Frame,
         Self::Connection,
         Self::Weld,
+        Self::WeldSchedule,
         Self::Sheet,
         Self::Extrude,
         Self::Revolve,
@@ -306,6 +308,7 @@ impl ModelingTool {
             Self::Frame => "frame",
             Self::Connection => "cope",
             Self::Weld => "weld-joint",
+            Self::WeldSchedule => "weld-list",
             Self::Sheet => "sheet",
             Self::Advanced(kind) => match kind {
                 AdvancedKind::Shell | AdvancedKind::Thickness => "shell",
@@ -367,6 +370,7 @@ impl ModelingTool {
             Self::Frame => "Frame",
             Self::Connection => "Joint",
             Self::Weld => "Weld joint",
+            Self::WeldSchedule => "Weld schedule",
             Self::Sheet => "Create sheet part",
             Self::Advanced(kind) => match kind {
                 AdvancedKind::Shell | AdvancedKind::Thickness => "Shell / Thickness",
@@ -425,6 +429,7 @@ impl ModelingTool {
             Self::Frame => crate::icons::Icon::Box,
             Self::Connection => crate::icons::Icon::Cut,
             Self::Weld => crate::icons::Icon::Link,
+            Self::WeldSchedule => crate::icons::Icon::Page,
             Self::Sheet => crate::icons::Icon::Page,
             Self::Advanced(kind) => match kind {
                 AdvancedKind::Shell | AdvancedKind::Thickness => crate::icons::Icon::Shell,
@@ -511,7 +516,8 @@ impl ModelingTool {
             ],
             Self::Frame => &["metal-frame", "draw-frame", "tube-frame", "profile-frame"],
             Self::Connection => &["miter", "miter / cope", "member-butt", "notch", "end-cut"],
-            Self::Weld => &["weld-definition", "weld-mark", "weld-order"],
+            Self::Weld => &["weld-definition", "weld-mark"],
+            Self::WeldSchedule => &["weld-order", "weld sequence", "weld schedule"],
             Self::Sheet => &[
                 "sheet-metal",
                 "base-sheet",
@@ -599,7 +605,10 @@ impl ModelingTool {
                 "Usage: fdm-support (pick an underside footprint; set footprint size, base and top gap; Preview derives height before Apply)"
             }
             Self::Weld => {
-                "Usage: weld (attach a weld to a member connection with mark, symbol, size, process and notes, or order the weld sequence, in the Inspector; Preview and Apply)"
+                "Usage: weld (attach a weld to a member connection with mark, symbol, size, process and notes)"
+            }
+            Self::WeldSchedule => {
+                "Usage: weld-list (review the suggested order and drag weld rows to reorder)"
             }
             Self::Connection => {
                 "Usage: cope (choose miter, butt or cope, the two members and a gap in the Inspector; Preview and Apply)"
@@ -733,6 +742,7 @@ impl ModelingTool {
             Self::Weld => {
                 "Requires native modeling, a member connection and no pending edits. Welds and sequences are documentation, not welding procedures or calculations."
             }
+            Self::WeldSchedule => "Open the saved or suggested weld order for the current model.",
             Self::Connection => {
                 "Requires native modeling, two weldment members and no pending edits. Cuts are derived from both members; unsupported joints are refused with a reason."
             }

@@ -659,6 +659,7 @@ pub struct Scene {
     envelope_boxes: Arc<BTreeMap<EntityId, [Point; 8]>>,
     guide_outlines: Arc<BTreeMap<EntityId, Vec<[Point; 4]>>>,
     weld_markers: Arc<[multicad_core::model::WeldDisplay]>,
+    weld_schedule: Option<Arc<Result<Vec<multicad_core::model::WeldScheduleRow>, String>>>,
     display_elements: Arc<[DisplayElement]>,
     sheet_faces: Arc<[multicad_core::model::SheetFaceFrame]>,
     sheet_cut_previews: Arc<BTreeMap<EntityId, multicad_core::manufacturing::PlanarContours>>,
@@ -845,6 +846,7 @@ impl Scene {
             envelope_boxes: Arc::new(BTreeMap::new()),
             guide_outlines: Arc::new(BTreeMap::new()),
             weld_markers: Arc::default(),
+            weld_schedule: None,
             display_elements: Arc::default(),
             sheet_faces: Arc::default(),
             sheet_cut_previews: Arc::default(),
@@ -1113,6 +1115,19 @@ impl Scene {
     }
     pub(crate) fn weld_markers(&self) -> &[multicad_core::model::WeldDisplay] {
         &self.weld_markers
+    }
+    pub fn set_weld_schedule_rows(
+        &mut self,
+        rows: Result<Vec<multicad_core::model::WeldScheduleRow>, String>,
+    ) {
+        self.weld_schedule = Some(Arc::new(rows));
+    }
+    pub(crate) fn weld_schedule_rows(
+        &self,
+    ) -> Result<&[multicad_core::model::WeldScheduleRow], &str> {
+        self.weld_schedule.as_deref().map_or(Ok(&[]), |rows| {
+            rows.as_ref().map(Vec::as_slice).map_err(String::as_str)
+        })
     }
     pub fn set_sheet_faces(&mut self, faces: Vec<multicad_core::model::SheetFaceFrame>) {
         self.sheet_faces = faces.into();
@@ -1582,6 +1597,7 @@ impl Scene {
         view.transfer_evaluation = self.transfer_evaluation.clone();
         view.native_bounds = self.native_bounds.clone();
         view.weld_markers = self.weld_markers.clone();
+        view.weld_schedule = self.weld_schedule.clone();
         view.display_elements = self.display_elements.clone();
         view.sheet_faces = self.sheet_faces.clone();
         view.sheet_cut_previews = self.sheet_cut_previews.clone();

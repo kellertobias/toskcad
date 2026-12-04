@@ -1768,6 +1768,22 @@ impl ModelToolController {
             ModelForm::Weld(Box::new(panel)),
         )
     }
+
+    pub(crate) fn begin_weld_schedule(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        rows: &[model::WeldScheduleRow],
+        channel: Channel,
+    ) -> Result<(), String> {
+        let panel = super::weld_form::WeldPanel::for_schedule(session.document(), rows);
+        self.begin_form(
+            session,
+            resources,
+            channel,
+            ModelForm::Weld(Box::new(panel)),
+        )
+    }
     pub fn begin_weld_connection(
         &mut self,
         session: &Session,

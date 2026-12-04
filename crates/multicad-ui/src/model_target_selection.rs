@@ -416,6 +416,17 @@ impl SketchEditor {
         if tool == ModelingTool::Weld {
             return self.begin_weld(session, resources, channel);
         }
+        if tool == ModelingTool::WeldSchedule {
+            let scene = feed
+                .visible()
+                .filter(|_| feed.is_current(session.document().id(), session.revision()))
+                .ok_or("Wait for the current model to open the weld schedule")?;
+            let rows = scene.weld_schedule_rows()?;
+            self.finish()?;
+            self.model
+                .begin_weld_schedule(session, resources, rows, channel)?;
+            return Ok(());
+        }
         if tool == ModelingTool::Connection {
             return self.begin_weld_connection(session, resources, channel);
         }

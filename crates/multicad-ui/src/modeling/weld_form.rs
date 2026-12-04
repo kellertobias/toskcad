@@ -1,6 +1,4 @@
-//! Weld inspector: attach a weld to a member connection (or edit one), and
-//! author the weld sequence by moving welds up and down. Welds and the
-//! sequence are documentation, not welding procedures or calculations.
+//! Weld documentation forms for individual joints and the model schedule.
 use super::{
     FormStamp, PreviewState,
     dimension::DimensionField,
@@ -12,14 +10,9 @@ use multicad_core::{
     constraint_sketch::Dimension,
     document::{Document, EntityId},
     drawings::{WeldSide, WeldSymbol},
-    model::{self, SequenceDefinition, SequenceStep, WeldDefinition, length},
+    model::{self, WeldDefinition, WeldScheduleRow, WeldScheduleStatus, length},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Weld,
-    Sequence,
-}
 fn named(document: &Document, ids: impl Iterator<Item = EntityId>) -> Vec<(EntityId, String)> {
     ids.map(|id| (id, document.get(id).map_or("".into(), |e| e.name.clone())))
         .collect()
@@ -56,7 +49,6 @@ const SYMBOLS: [(WeldSymbol, &str); 7] = [
 
 pub(super) struct WeldPanel {
     stamp: FormStamp,
-    kind: Kind,
     existing: Option<EntityId>,
     connection: Option<EntityId>,
     fixed_connection: Option<EntityId>,
@@ -68,9 +60,7 @@ pub(super) struct WeldPanel {
     field: bool,
     process: String,
     notes: String,
-    /// The edited sequence (the first one in the document), and its steps.
-    sequence: Option<EntityId>,
-    steps: Vec<SequenceStep>,
+    schedule: Option<Vec<WeldScheduleRow>>,
     error: Option<String>,
 }
 impl WeldPanel {
@@ -83,13 +73,8 @@ impl WeldPanel {
             .map(|i| format!("W{i}"))
             .find(|m| !used.contains(m))
             .expect("unbounded marks");
-        let sequence = model::sequences(document).next().map(|e| e.id);
-        let steps = sequence
-            .and_then(|id| model::read_sequence(document, id).ok())
-            .map_or(vec![], |s| s.steps);
         Self {
             stamp: FormStamp::new(),
-            kind: Kind::Weld,
             existing: None,
             connection: model::connections(document).next().map(|e| e.id),
             fixed_connection: None,
@@ -101,9 +86,14 @@ impl WeldPanel {
             field: false,
             process: String::new(),
             notes: String::new(),
-            sequence,
-            steps,
+            schedule: None,
             error: None,
+        }
+    }
+    pub(super) fn for_schedule(document: &Document, rows: &[WeldScheduleRow]) -> Self {
+        Self {
+            schedule: Some(rows.to_vec()),
+            ..Self::new(document)
         }
     }
     pub(super) fn for_connection(document: &Document, joint: EntityId) -> Result<Self, String> {
@@ -137,59 +127,54 @@ impl WeldPanel {
         self.stamp
     }
     pub fn label(&self) -> &'static str {
-        match self.kind {
-            Kind::Weld => "Weld joint",
-            Kind::Sequence => "Weld sequence",
+        if self.schedule.is_some() {
+            "Weld schedule"
+        } else {
+            "Weld joint"
         }
     }
     pub fn request(&self, document: &Document, enabled: bool) -> Result<WeldmentCommand, String> {
         if !enabled {
             return Err("The native modeling preview provider is unavailable".into());
         }
-        match self.kind {
-            Kind::Weld => {
-                let connection = self
-                    .fixed_connection
-                    .or(self.connection)
-                    .ok_or("Choose a member connection created with Joint.")?;
-                let size = self.size.resolve(document)?;
-                let zero = matches!(size, Dimension::Literal { value, .. } if value == 0.);
-                let saved = self
-                    .existing
-                    .map(|id| model::read_weld(document, id))
-                    .transpose()
-                    .map_err(|error| error.to_string())?;
-                let frame_joint = saved.as_ref().and_then(|weld| weld.frame_joint);
-                let weld = WeldDefinition {
-                    connection,
-                    mark: self.mark.trim().to_owned(),
-                    symbol: self.symbol,
-                    side: self.side,
-                    size: (!zero).then_some(size),
-                    length: saved.and_then(|weld| weld.length),
-                    all_around: self.all_around,
-                    field: self.field,
-                    process: self.process.trim().to_owned(),
-                    notes: self.notes.trim().to_owned(),
-                    frame_joint,
-                };
-                weld.validate().map_err(|e| e.to_string())?;
-                Ok(WeldmentCommand::Weld {
-                    existing: self.existing,
-                    weld: Box::new(weld),
-                })
+        if let Some(rows) = &self.schedule {
+            if rows.is_empty() {
+                return Err("Add a weld to build its schedule.".into());
             }
-            Kind::Sequence => {
-                let sequence = SequenceDefinition {
-                    steps: self.steps.clone(),
-                };
-                sequence.validate().map_err(|e| e.to_string())?;
-                Ok(WeldmentCommand::Sequence {
-                    existing: self.sequence,
-                    sequence,
-                })
-            }
+            return Ok(WeldmentCommand::ScheduleOrder {
+                order: rows.iter().map(|row| row.weld).collect(),
+            });
         }
+        let connection = self
+            .fixed_connection
+            .or(self.connection)
+            .ok_or("Choose a member connection created with Joint.")?;
+        let size = self.size.resolve(document)?;
+        let zero = matches!(size, Dimension::Literal { value, .. } if value == 0.);
+        let saved = self
+            .existing
+            .map(|id| model::read_weld(document, id))
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let frame_joint = saved.as_ref().and_then(|weld| weld.frame_joint);
+        let weld = WeldDefinition {
+            connection,
+            mark: self.mark.trim().to_owned(),
+            symbol: self.symbol,
+            side: self.side,
+            size: (!zero).then_some(size),
+            length: saved.and_then(|weld| weld.length),
+            all_around: self.all_around,
+            field: self.field,
+            process: self.process.trim().to_owned(),
+            notes: self.notes.trim().to_owned(),
+            frame_joint,
+        };
+        weld.validate().map_err(|e| e.to_string())?;
+        Ok(WeldmentCommand::Weld {
+            existing: self.existing,
+            weld: Box::new(weld),
+        })
     }
     fn show_weld(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = false;
@@ -283,53 +268,6 @@ impl WeldPanel {
         changed |= ui.text_edit_multiline(&mut self.notes).changed();
         changed
     }
-    fn show_sequence(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
-        let mut changed = false;
-        let mark = |id: EntityId| model::read_weld(document, id).map_or("?".into(), |w| w.mark);
-        let mut swap = None;
-        let mut remove = None;
-        for (i, step) in self.steps.iter().enumerate() {
-            ui.horizontal(|ui| {
-                ui.label(format!("{}. {}", i + 1, mark(step.weld)));
-                if ui.small_button(crate::localization::text("Up")).clicked() && i > 0 {
-                    swap = Some(i - 1);
-                }
-                if ui.small_button(crate::localization::text("Down")).clicked()
-                    && i + 1 < self.steps.len()
-                {
-                    swap = Some(i);
-                }
-                if ui
-                    .small_button(crate::localization::text("Remove"))
-                    .clicked()
-                {
-                    remove = Some(i);
-                }
-            });
-        }
-        if let Some(i) = swap {
-            self.steps.swap(i, i + 1);
-            changed = true;
-        }
-        if let Some(i) = remove {
-            self.steps.remove(i);
-            changed = true;
-        }
-        let unsequenced: Vec<_> = model::welds(document)
-            .map(|e| e.id)
-            .filter(|w| !self.steps.iter().any(|s| s.weld == *w))
-            .collect();
-        for w in unsequenced {
-            if ui.button(format!("Add {}", mark(w))).clicked() {
-                self.steps.push(SequenceStep {
-                    weld: w,
-                    note: String::new(),
-                });
-                changed = true;
-            }
-        }
-        changed
-    }
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -338,35 +276,19 @@ impl WeldPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        let mut changed = false;
-        if self.fixed_connection.is_none() {
-            ui.horizontal(|ui| {
-                changed |= ui
-                    .radio_value(
-                        &mut self.kind,
-                        Kind::Weld,
-                        crate::localization::text("Weld"),
-                    )
-                    .changed();
-                changed |= ui
-                    .radio_value(
-                        &mut self.kind,
-                        Kind::Sequence,
-                        crate::localization::text("Sequence"),
-                    )
-                    .changed();
-            });
-        }
         crate::controls::inspector_tool_label(ui, self.label());
-        ui.small(crate::localization::text("Documentation for drawings and schedules: not a welding procedure, distortion, strength or heat-input calculation."));
-        changed |= match self.kind {
-            Kind::Weld => self.show_weld(ui, document),
-            Kind::Sequence => self.show_sequence(ui, document),
+        let changed = if let Some(rows) = &mut self.schedule {
+            show_schedule(ui, self.stamp, rows)
+        } else {
+            ui.small(crate::localization::text("Documentation for drawings and schedules: not a welding procedure, distortion, strength or heat-input calculation."));
+            self.show_weld(ui, document)
         };
         ui.separator();
         form::preview_status(ui, self.stamp, preview);
         let validation = self.request(document, enabled);
-        if let Err(error) = &validation {
+        if let Err(error) = &validation
+            && (!enabled || self.schedule.as_ref().is_none_or(|rows| !rows.is_empty()))
+        {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
                 crate::localization::feedback(error),
@@ -410,6 +332,149 @@ impl WeldPanel {
     }
 }
 
+/// The drag payload belongs to one open schedule draft.
+#[derive(Clone, Copy)]
+struct ScheduleDrag {
+    list: egui::Id,
+    weld: EntityId,
+}
+
+fn show_schedule(ui: &mut egui::Ui, stamp: FormStamp, rows: &mut [WeldScheduleRow]) -> bool {
+    use crate::localization::{localized_format, text};
+
+    if rows.is_empty() {
+        ui.small(localized_format!(
+            "Add a weld to build its schedule.",
+            "Füge eine Schweißnaht hinzu, um ihren Ablauf zu planen."
+        ));
+        return false;
+    }
+    if stamp.revision == 0
+        && rows
+            .iter()
+            .any(|row| row.status == WeldScheduleStatus::Suggested)
+    {
+        ui.strong(localized_format!(
+            "Suggested order",
+            "Vorgeschlagener Ablauf"
+        ));
+    }
+    ui.small(text("Drag to reorder. Click for move options."));
+    let list = ui.id().with(("weld-schedule-list", stamp.tool));
+    let total = rows.len();
+    let mut movement = None;
+    let mut marker = None;
+    for (index, row) in rows.iter().enumerate() {
+        let response = ui
+            .push_id((list, row.weld), |ui| {
+                egui::Frame::new()
+                    .fill(ui.visuals().faint_bg_color)
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .corner_radius(4)
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let (rect, handle) = ui.allocate_exact_size(
+                                egui::vec2(18., 22.),
+                                egui::Sense::click_and_drag(),
+                            );
+                            let label = localized_format!("Reorder {}", "{} verschieben", row.mark);
+                            handle.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label)
+                            });
+                            let tint = if handle.hovered() || handle.dragged() {
+                                ui.visuals().text_color()
+                            } else {
+                                ui.visuals().weak_text_color()
+                            };
+                            for x in [-2.5, 2.5] {
+                                for y in [-5., 0., 5.] {
+                                    ui.painter().circle_filled(
+                                        rect.center() + egui::vec2(x, y),
+                                        1.2,
+                                        tint,
+                                    );
+                                }
+                            }
+                            handle.dnd_set_drag_payload(ScheduleDrag {
+                                list,
+                                weld: row.weld,
+                            });
+                            egui::Popup::menu(&handle).show(|ui| {
+                                if ui
+                                    .add_enabled(index > 0, egui::Button::new(text("Move up")))
+                                    .clicked()
+                                {
+                                    movement = Some((row.weld, index - 1));
+                                    ui.close();
+                                }
+                                if ui
+                                    .add_enabled(
+                                        index + 1 < total,
+                                        egui::Button::new(text("Move down")),
+                                    )
+                                    .clicked()
+                                {
+                                    movement = Some((row.weld, index + 2));
+                                    ui.close();
+                                }
+                            });
+                            handle
+                                .on_hover_cursor(egui::CursorIcon::Grab)
+                                .on_hover_text(text("Drag to reorder. Click for move options."));
+                            ui.strong(format!("{}. {}", index + 1, row.mark));
+                            if row.status == WeldScheduleStatus::Inserted {
+                                ui.small(egui::RichText::new(text("New")).strong());
+                            }
+                        });
+                        ui.small(&row.joint);
+                        if !row.notes.is_empty() {
+                            ui.label(&row.notes);
+                        }
+                    })
+                    .response
+            })
+            .inner;
+        if let Some(drag) = response.dnd_hover_payload::<ScheduleDrag>()
+            && drag.list == list
+            && drag.weld != row.weld
+        {
+            let rect = response.rect;
+            let after = ui.input(|input| {
+                input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|p| p.y >= rect.center().y)
+            });
+            marker = Some((
+                rect.x_range(),
+                if after { rect.bottom() } else { rect.top() },
+            ));
+            if response.dnd_release_payload::<ScheduleDrag>().is_some() {
+                movement = Some((drag.weld, index + usize::from(after)));
+            }
+        }
+    }
+    if let Some((x_range, y)) = marker {
+        ui.painter()
+            .hline(x_range, y, ui.visuals().selection.stroke);
+    }
+    let Some((weld, insertion)) = movement else {
+        return false;
+    };
+    let Some(from) = rows.iter().position(|row| row.weld == weld) else {
+        return false;
+    };
+    if insertion < from {
+        rows[insertion..=from].rotate_right(1);
+    } else if insertion > from + 1 {
+        rows[from..insertion].rotate_left(1);
+    } else {
+        return false;
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,7 +484,7 @@ mod tests {
         materials::{LibraryDefinition, ProfileShape, Stock, StockKind, prepare_library},
         model::{
             BodyOutput, ConnectionDefinition, ConnectionKind, MemberDefinition, MemberPath,
-            MemberRequest,
+            MemberRequest, SequenceDefinition, SequenceStep,
         },
     };
     use multicad_model::Compiler;
@@ -534,23 +599,26 @@ mod tests {
         authored.side = WeldSide::Both;
         assert_eq!(model::read_weld(s.document(), weld_id).unwrap(), authored);
 
-        // A sequence of both, then moved: the order changes, the welds do not.
-        let mut form = WeldPanel::new(s.document());
-        form.kind = Kind::Sequence;
-        for w in model::welds(s.document()).map(|e| e.id).collect::<Vec<_>>() {
-            form.steps.push(SequenceStep {
-                weld: w,
-                note: format!("Step for {w}"),
-            });
-        }
-        let first = form.steps[0].weld;
-        form.steps.swap(0, 1);
-        let prepared = form
-            .request(s.document(), true)
-            .unwrap()
-            .prepare(&s, actor())
-            .unwrap();
-        s.commit(prepared.prepared).unwrap();
+        let mut steps: Vec<_> = model::welds(s.document())
+            .map(|weld| SequenceStep {
+                weld: weld.id,
+                note: format!("Step for {}", weld.id),
+            })
+            .collect();
+        let first = steps[0].weld;
+        steps.swap(0, 1);
+        let (_, prepared) = model::prepare_sequence(
+            &s,
+            s.revision(),
+            actor(),
+            None,
+            "Weld sequence",
+            &SequenceDefinition {
+                steps: steps.clone(),
+            },
+        )
+        .unwrap();
+        s.commit(prepared).unwrap();
         let schedule = Compiler::default()
             .compile(s.document(), s.revision())
             .unwrap()
@@ -562,9 +630,9 @@ mod tests {
 
         let previous = s.document().clone();
         let sequence_id = model::sequences(&previous).next().unwrap().id;
-        let retained_step = form.steps[1].clone();
+        let retained_step = steps[1].clone();
         let prepared =
-            model::prepare_weld_remove(&s, s.revision(), actor(), form.steps[0].weld).unwrap();
+            model::prepare_weld_remove(&s, s.revision(), actor(), steps[0].weld).unwrap();
         assert_eq!(s.document(), &previous);
         s.commit(prepared).unwrap();
         assert_eq!(model::welds(s.document()).count(), 1);

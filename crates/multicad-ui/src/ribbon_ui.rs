@@ -1658,6 +1658,7 @@ mod tests {
                         "Tube / profile",
                         "Joint",
                         "Weld joint",
+                        "Weld schedule",
                     ],
                     (Mode::Model, "Other") => &["Surface Structure"],
                     (Mode::Export, "Common") => &["Add export", "Add 3D print plate"],

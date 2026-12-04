@@ -21,8 +21,7 @@ use multicad_core::{
     materials::{self, LibraryDefinition, ProfileShape, StockKind},
     model::{
         self, AxisAnchor, BodyOutput, ConnectionDefinition, CreatedBody, MemberDefinition,
-        MemberPath, MemberRequest, ModelPrepared, SequenceDefinition, WeldDefinition, angle,
-        length,
+        MemberPath, MemberRequest, ModelPrepared, WeldDefinition, angle, length,
     },
 };
 use std::collections::BTreeSet;
@@ -43,10 +42,8 @@ pub enum WeldmentCommand {
         existing: Option<EntityId>,
         weld: Box<WeldDefinition>,
     },
-    /// Create the weld sequence, or replace an existing one's steps.
-    Sequence {
-        existing: Option<EntityId>,
-        sequence: SequenceDefinition,
+    ScheduleOrder {
+        order: Vec<EntityId>,
     },
     /// Create a connection, or edit an existing one by ID.
     Connection {
@@ -94,17 +91,9 @@ impl WeldmentCommand {
                     outputs: vec![],
                 });
             }
-            Self::Sequence { existing, sequence } => {
-                let prepared = model::prepare_sequence(
-                    session,
-                    revision,
-                    actor,
-                    *existing,
-                    "Weld sequence",
-                    sequence,
-                )
-                .map_err(|e| e.to_string())?
-                .1;
+            Self::ScheduleOrder { order } => {
+                let prepared = model::prepare_weld_schedule_order(session, revision, actor, order)
+                    .map_err(|e| e.to_string())?;
                 return Ok(ModelPrepared {
                     prepared,
                     outputs: vec![],

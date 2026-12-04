@@ -3521,6 +3521,169 @@ fn a_saved_weld_shows_its_sides_can_be_picked_and_disappears_after_removal() {
     assert_eq!(geometry(scene), original_geometry);
 }
 
+#[test]
+fn weld_schedule_drag_saves_weld_identity_and_marks_a_new_row() {
+    use multicad_core::{
+        drawings::{WeldSide, WeldSymbol},
+        project_file::{self, FileLimits, ProjectFile},
+    };
+
+    let mut source = Session::new(document()).unwrap();
+    let stock = source
+        .document()
+        .entities()
+        .find(|entity| entity.name == "SHS 40×40×2")
+        .unwrap()
+        .id;
+    let [a, b, c, d, e, f, g, i] = joint_members(
+        &mut source,
+        stock,
+        [
+            ("Left rail", [0., 0., 0.], [180., 0., 0.]),
+            ("Left return", [180., 0., 0.], [180., 140., 0.]),
+            ("Middle rail", [280., 0., 0.], [400., 0., 0.]),
+            ("Middle return", [400., 0., 0.], [400., 140., 0.]),
+            ("Right rail", [520., 0., 0.], [640., 0., 0.]),
+            ("Right return", [640., 0., 0.], [640., 140., 0.]),
+            ("End rail", [780., 0., 0.], [900., 0., 0.]),
+            ("End return", [900., 0., 0.], [900., 140., 0.]),
+        ],
+    );
+    let connection_names = ["Left joint", "Middle joint", "Right joint", "End joint"];
+    let connections = connection_names
+        .into_iter()
+        .zip([[a, b], [c, d], [e, f], [g, i]])
+        .map(|(name, members)| {
+            (
+                name.into(),
+                model::ConnectionDefinition {
+                    members,
+                    kind: ConnectionKind::Miter,
+                    gap: None,
+                    trim_to_stock: false,
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    let actor = Actor::local(Channel::Ui);
+    let edit = model::prepare_connections(&source, source.revision(), actor.clone(), &connections)
+        .unwrap();
+    source.commit(edit).unwrap();
+    let [left, middle, right, end] = connection_names.map(|name| {
+        model::connections(source.document())
+            .find(|joint| joint.name == name)
+            .unwrap()
+            .id
+    });
+    let add_weld = |session: &mut Session, joint, mark: &str, notes: &str| {
+        let (weld, edit) = model::prepare_weld(
+            session,
+            session.revision(),
+            actor.clone(),
+            &model::WeldDefinition {
+                connection: joint,
+                mark: mark.into(),
+                symbol: WeldSymbol::Fillet,
+                side: WeldSide::Arrow,
+                size: Some(model::length(4.)),
+                length: None,
+                all_around: false,
+                field: false,
+                process: String::new(),
+                notes: notes.into(),
+                frame_joint: None,
+            },
+        )
+        .unwrap();
+        session.commit(edit).unwrap();
+        weld
+    };
+    let w10 = add_weld(&mut source, right, "W10", "Clamp the right return");
+    let w20 = add_weld(&mut source, end, "W20", "Reach from the end");
+    let w30 = add_weld(&mut source, left, "W30", "Start with a clean edge");
+
+    let open_schedule = |document: Document| {
+        let mut h = Harness::new(document);
+        h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+        settle_view(&mut h);
+        h.click_label("Metal");
+        h.click_label("Weld schedule");
+        h.frame(vec![]);
+        h
+    };
+    let check_rows = |h: &mut Harness, expected: &[&str]| {
+        let texts = h.texts();
+        for (index, mark) in expected.iter().enumerate() {
+            let label = format!("{}. {mark}", index + 1);
+            assert!(texts.contains(&label), "missing {label} in {texts:?}");
+        }
+        assert!(texts.iter().any(|label| label == "Clamp the right return"));
+    };
+    let mut h = open_schedule(source.document().clone());
+    assert!(h.texts().iter().any(|label| label == "Suggested order"));
+    check_rows(&mut h, &["W30", "W10", "W20"]);
+    assert_eq!(h.app.current().session.document(), source.document());
+    let out = h.render(vec![]);
+    let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+    let [from, to] = ["Reorder W20", "Reorder W30"].map(|label| {
+        let bounds = nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.label() == Some(label))
+                    .then(|| node.bounds())
+                    .flatten()
+            })
+            .unwrap_or_else(|| panic!("missing drag handle {label}"));
+        egui::pos2(
+            ((bounds.x0 + bounds.x1) * 0.5) as f32,
+            ((bounds.y0 + bounds.y1) * 0.5) as f32,
+        )
+    });
+    out.drop_without_applying_deltas();
+    drag_member_handle(&mut h, from, to - egui::vec2(0., 2.));
+    check_rows(&mut h, &["W20", "W30", "W10"]);
+    assert!(!h.texts().iter().any(|label| label == "Suggested order"));
+    let revision = h.revision();
+    apply(&mut h);
+    assert_eq!(h.revision(), revision + 1);
+    let saved = h.app.current().session.document();
+    assert_eq!(
+        model::weld_schedule_order(saved).unwrap(),
+        Some(vec![w20, w30, w10])
+    );
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    project_file::write(
+        &ProjectFile::new(saved.clone()).unwrap(),
+        &mut bytes,
+        FileLimits::default(),
+    )
+    .unwrap();
+    bytes.set_position(0);
+    let reopened = project_file::read(
+        &mut bytes,
+        FileLimits::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(&reopened, saved);
+    let mut fresh = open_schedule(reopened.clone());
+    check_rows(&mut fresh, &["W20", "W30", "W10"]);
+    assert!(!fresh.texts().iter().any(|label| label == "New"));
+
+    let mut amended = Session::new(reopened).unwrap();
+    let w40 = add_weld(&mut amended, middle, "W40", "Check the middle fit");
+    let mut amended = open_schedule(amended.document().clone());
+    check_rows(&mut amended, &["W20", "W30", "W40", "W10"]);
+    assert!(amended.texts().iter().any(|label| label == "New"));
+    apply(&mut amended);
+    assert_eq!(
+        model::weld_schedule_order(amended.app.current().session.document()).unwrap(),
+        Some(vec![w20, w30, w40, w10])
+    );
+}
+
 fn add_line8_stock(session: &mut Session) -> EntityId {
     let material = Entity::new(
         "6063 aluminium",
