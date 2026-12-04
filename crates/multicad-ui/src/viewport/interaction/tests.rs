@@ -1,5 +1,5 @@
 use super::*;
-use crate::viewport::{Geometry, Instance, Ray, Transform};
+use crate::viewport::{DisplayEdge, DisplayPoint, Geometry, Instance, Ray, Transform};
 use multicad_core::{
     commands::Session,
     document::{Definition, Entity, Mutation, Placement},
@@ -76,13 +76,36 @@ fn fixture() -> (Session, Arc<Scene>, Vec<EntityId>) {
         .unwrap();
     let solid = Solid::box_named([20., 12., 8.], source.id, Default::default()).unwrap();
     let mesh = solid.mesh(MeshOptions::default()).unwrap();
+    let display = solid
+        .topology_with_display(source.id, 0, Some(0.1))
+        .unwrap();
     let geometry = Arc::new(
         Geometry::new(
             source.id,
             mesh.vertices.as_chunks::<3>().0.to_vec(),
             mesh.indices,
             mesh.face_indices,
-            solid.topology_snapshot(source.id, 0).unwrap().elements,
+            display.topology.elements,
+        )
+        .unwrap()
+        .with_topology_display(
+            display
+                .edges
+                .into_iter()
+                .map(|edge| DisplayEdge {
+                    index: edge.index,
+                    points_mm: edge.points_mm,
+                })
+                .collect(),
+            display
+                .vertices
+                .into_iter()
+                .map(|point| DisplayPoint {
+                    index: point.index,
+                    position_mm: point.position_mm,
+                })
+                .collect(),
+            0.1,
         )
         .unwrap(),
     );
@@ -354,6 +377,135 @@ fn viewer_click(
         );
     }
 }
+#[test]
+fn viewport_filters_agree_on_hover_and_click_at_the_same_corner() {
+    let (session, scene, ids) = fixture();
+    let before = session.document().clone();
+    let ctx = egui::Context::default();
+    let camera = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 2.,
+        target: [70., 6., 8.],
+        ..Default::default()
+    };
+    let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(600., 400.));
+    let project = |world| {
+        let [x, y, _] = camera.project(world, rect);
+        Pos2::new(x, y)
+    };
+    // This pixel is inside the top face and within the screen-space tolerance
+    // of two edges and their vertex. Use it unchanged in every selection mode.
+    let corner = project([1., 2., 8.]);
+    let mut interaction = Interaction {
+        filter: PickFilter::Parts,
+        ..Default::default()
+    };
+    viewer_frame(&ctx, &mut interaction, scene.clone(), camera, vec![]);
+    viewer_click(
+        &ctx,
+        &mut interaction,
+        &scene,
+        camera,
+        project([40., 6., 8.]),
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(interaction.selected_ids(), BTreeSet::from([ids[1]]));
+
+    for (filter, topology, modifiers) in [
+        (
+            PickFilter::Edges,
+            TopologyKind::Edge,
+            egui::Modifiers::SHIFT,
+        ),
+        (
+            PickFilter::Vertices,
+            TopologyKind::Vertex,
+            egui::Modifiers::COMMAND,
+        ),
+        (
+            PickFilter::Faces,
+            TopologyKind::Face,
+            egui::Modifiers::SHIFT,
+        ),
+        (
+            PickFilter::Auto,
+            TopologyKind::Vertex,
+            egui::Modifiers::NONE,
+        ),
+    ] {
+        interaction.filter = filter;
+        viewer_frame(
+            &ctx,
+            &mut interaction,
+            scene.clone(),
+            camera,
+            vec![egui::Event::PointerMoved(corner)],
+        );
+        let hover = interaction.hovered.as_ref().expect("a hit for this mode");
+        assert_eq!(hover.instance, ids[0]);
+        assert_eq!(hover.key.kind, topology);
+        let key = hover.key;
+        let instance = hover.instance;
+        let ordinal = key.ordinal;
+        let expected = match topology {
+            TopologyKind::Edge => Selection::Edge { instance, ordinal },
+            TopologyKind::Vertex => Selection::Vertex { instance, ordinal },
+            TopologyKind::Face => Selection::Face { instance, ordinal },
+        };
+        assert_eq!(interaction.render_selection(), Some(expected.clone()));
+        viewer_click(&ctx, &mut interaction, &scene, camera, corner, modifiers);
+        let hit = interaction.selected_hit().expect("a typed click selection");
+        assert_eq!(hit.instance, instance);
+        assert_eq!(hit.key, key);
+        assert!(
+            interaction.parts.is_empty(),
+            "{filter:?} must not select a whole body"
+        );
+        viewer_frame(
+            &ctx,
+            &mut interaction,
+            scene.clone(),
+            camera,
+            vec![egui::Event::PointerGone],
+        );
+        assert_eq!(interaction.render_selection(), Some(expected));
+    }
+
+    interaction.filter = PickFilter::Parts;
+    viewer_frame(
+        &ctx,
+        &mut interaction,
+        scene.clone(),
+        camera,
+        vec![egui::Event::PointerMoved(corner)],
+    );
+    assert_eq!(
+        interaction.render_selection(),
+        Some(Selection::Part(ids[0]))
+    );
+    viewer_click(
+        &ctx,
+        &mut interaction,
+        &scene,
+        camera,
+        corner,
+        egui::Modifiers::NONE,
+    );
+    viewer_click(
+        &ctx,
+        &mut interaction,
+        &scene,
+        camera,
+        project([40., 6., 8.]),
+        egui::Modifiers::SHIFT,
+    );
+    assert!(!interaction.has_topology_selection());
+    assert_eq!(interaction.selected_ids(), BTreeSet::from([ids[0], ids[1]]));
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.revision(), 0);
+}
+
 #[test]
 fn command_click_toggles_faces_plain_click_replaces_and_stale_faces_are_dropped() {
     let (session, scene, ids) = fixture();

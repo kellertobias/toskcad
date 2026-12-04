@@ -1189,6 +1189,53 @@ impl ModelToolController {
     pub(crate) fn level_elevation_picking(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.picking_level_elevation())
     }
+    pub(crate) fn viewport_pick_label(&self, planar: bool) -> Option<&'static str> {
+        use crate::viewport::PickFilter;
+        use multicad_core::references::TopologyKind;
+
+        if self.stock_editor.is_some() {
+            return None;
+        }
+        let form = self.form.as_ref()?;
+        if let Some(label) = form
+            .extrusion()
+            .and_then(ExtrudePanel::termination_pick_label)
+        {
+            return Some(label);
+        }
+        let label = match form {
+            ModelForm::EdgeTreatment(panel) => match panel.pick_kind()? {
+                TopologyKind::Edge => PickFilter::Edges.selection_label(),
+                TopologyKind::Face => PickFilter::Faces.selection_label(),
+                TopologyKind::Vertex => PickFilter::Vertices.selection_label(),
+            },
+            ModelForm::Alignment(panel) if panel.picking() => {
+                panel.viewport_filter().selection_label()
+            }
+            ModelForm::Opening(panel) if panel.picking() => panel.pick_target(planar),
+            ModelForm::Machining(panel) if panel.picking() => "Position on a surface",
+            ModelForm::Joint(panel) if panel.picking_panel() => "Panel surface",
+            ModelForm::Sheet(_) if self.sheet_edge_picking() => "Straight sheet edge",
+            ModelForm::Thread(_) if self.thread_receiver_picking() => "Receiving surface",
+            ModelForm::ScrewConnection(panel) if panel.picker().is_some() => "Receiving surface",
+            ModelForm::ProfileConnection(panel) => {
+                if panel.picker()?.end {
+                    "Profile end"
+                } else {
+                    "Profile groove"
+                }
+            }
+            ModelForm::SurfaceStructure(_) if self.surface_structure_picking() => "Surface",
+            ModelForm::Advanced(panel) if panel.picking() => "Surface",
+            ModelForm::FdmAid(_) if self.fdm_aid_picking() => "Contact surface",
+            ModelForm::Architecture(_) if self.level_elevation_picking() => "Wall",
+            ModelForm::Scale(_) if self.scale_origin_picking() => "Snap point",
+            ModelForm::Placement(_) if self.placement_point_picking() => "Snap point",
+            ModelForm::Cabinet(_) if self.panel_point_picking() => "Snap point",
+            _ => return None,
+        };
+        Some(label)
+    }
     pub(crate) fn stair_keeps_world_context(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.stair_keeps_world_context())
     }

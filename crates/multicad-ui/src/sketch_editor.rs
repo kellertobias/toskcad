@@ -6075,7 +6075,11 @@ impl SketchEditor {
         }
         let developed_preselection =
             developed_view && self.developed_sketch_part(session.document()).is_some();
-        let face_preselection = (current && !sketch_mode && !developed_view
+        let face_preselection = (current
+            && !sketch_mode
+            && !developed_view
+            && !self.architecture.planar()
+            && self.solid.filter == crate::viewport::PickFilter::Auto
             || developed_preselection)
             && !self.editing
             && !thread_receiver_picking
@@ -6144,7 +6148,8 @@ impl SketchEditor {
                 None
             };
             // Candidate-only paint state keeps the selection available for Cancel.
-            let hovered_weld = selectable
+            let hovered_weld = (selectable
+                && self.solid.filter == crate::viewport::PickFilter::Auto)
                 .then(|| active_welds.as_ref()?.pick(response.hover_pos()?))
                 .flatten();
             if hovered_weld.is_some() {
@@ -7610,6 +7615,37 @@ impl SketchEditor {
         } else {
             navigation::CameraControls::Free
         };
+        let selection_target =
+            self.viewport_pick_label(session.document(), sketch_mode, developed_view);
+        let bottom = if outer.width() < 480. { 46. } else { 12. };
+        egui::Area::new(ui.id().with("viewport-selection"))
+            .movable(false)
+            .pivot(Align2::LEFT_BOTTOM)
+            .fixed_pos(outer.left_bottom() + Vec2::new(12., -bottom))
+            .show(ui.ctx(), |ui| {
+                ui.set_clip_rect(outer);
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(31, 38, 48))
+                    .corner_radius(8)
+                    .inner_margin(5)
+                    .show(ui, |ui| {
+                        if let Some(target) = selection_target {
+                            ui.label(crate::localization::localized_format!(
+                                "Pick · {}",
+                                "Auswählen · {}",
+                                crate::localization::text(target)
+                            ));
+                        } else if developed_view {
+                            ui.label(crate::localization::text("Flat pattern inspection"));
+                        } else if self.measurement.active() || self.has_pending_edits() {
+                            ui.label(crate::localization::text("Selection · Tool active"));
+                        } else if self.architecture.planar() {
+                            ui.label(crate::localization::text("Selection · Plan objects"));
+                        } else {
+                            self.solid.filter_control(ui);
+                        }
+                    });
+            });
         egui::Area::new(ui.id().with("camera-toolbar"))
             .movable(false)
             .pivot(Align2::RIGHT_BOTTOM)
@@ -7644,8 +7680,6 @@ impl SketchEditor {
                             let help = if self.architecture.planar() { "Switch to 3D model" } else { "Switch to 2D plan" };
                             switch_architecture_view = ui.button(label).on_hover_text(help).clicked();
                         }
-                        if self.architecture.planar() {ui.label(crate::localization::text("Plan object picking")).on_hover_text(crate::localization::text("Switch to 3D model to pick physical faces, edges or vertices."));}
-                        else {self.solid.filter_control(ui);}
                         ui.add_enabled_ui(!self.architecture.planar(),|ui| {
                             self.solid.section.control(ui,scene.as_ref().and_then(|s|s.world_bounds()));
                         }).response.on_disabled_hover_text(crate::localization::text("2D plans use native wall plan cuts. Switch to 3D model for section planes."));
@@ -7744,6 +7778,53 @@ impl SketchEditor {
             self.snap_assist.clear();
         }
         self.geometry_snap = geometry_snap;
+    }
+
+    fn viewport_pick_label(
+        &self,
+        document: &Document,
+        sketch_mode: bool,
+        developed_view: bool,
+    ) -> Option<&'static str> {
+        use crate::viewport::PickFilter;
+
+        if self.measurement.active() {
+            return self
+                .measurement
+                .viewport_filter()
+                .map(PickFilter::selection_label);
+        }
+        if self.picking {
+            return Some(if developed_view {
+                "Sheet profile"
+            } else {
+                "Planar surface or datum plane"
+            });
+        }
+        if let Some(filter) = self.external.viewport_filter() {
+            return Some(filter.selection_label());
+        }
+        if let Some(pick) = self.transfer.picker() {
+            return Some(match pick.kind {
+                crate::transfer::TransferCaptureKind::PlanarFace => "Planar surface",
+                crate::transfer::TransferCaptureKind::CircularFeature => {
+                    "Circular edge or cylindrical surface"
+                }
+            });
+        }
+        if self.assembly.anchor_pick().is_some() {
+            return Some("Planar surface");
+        }
+        if let Some(label) = self.model.viewport_pick_label(self.architecture.planar()) {
+            return Some(label);
+        }
+        if let Some(acquisition) = &self.acquisition {
+            return Some(acquisition.viewport_pick_label());
+        }
+        if developed_view && self.developed_sketch_part(document).is_some() {
+            return Some("Closed sketch area");
+        }
+        (sketch_mode && self.editing).then_some("Sketch geometry")
     }
     /// Dashed service-envelope boxes over the model. They follow the
     /// target's evaluated pose, so they stay visible while it is placed.

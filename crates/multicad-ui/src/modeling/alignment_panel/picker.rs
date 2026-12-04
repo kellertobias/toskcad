@@ -5,6 +5,15 @@ use crate::{
 };
 use multicad_core::references::{AnalyticGeometry, GeometryIntent, TopologyKind};
 impl AlignmentPanel {
+    pub(in crate::modeling) fn viewport_filter(&self) -> PickFilter {
+        match self.mode {
+            AlignmentMode::Frame => PickFilter::Faces,
+            AlignmentMode::Axis if self.axis_faces => PickFilter::Faces,
+            AlignmentMode::Axis => PickFilter::Edges,
+            AlignmentMode::Position => PickFilter::Vertices,
+        }
+    }
+
     pub fn viewport(
         &mut self,
         document: &Document,
@@ -28,12 +37,7 @@ impl AlignmentPanel {
             let Some(pointer) = view.pointer.filter(|p| view.rect.contains(*p)) else {
                 return Ok(None);
             };
-            let filter = match self.mode {
-                AlignmentMode::Frame => PickFilter::Faces,
-                AlignmentMode::Axis if self.axis_faces => PickFilter::Faces,
-                AlignmentMode::Axis => PickFilter::Edges,
-                AlignmentMode::Position => PickFilter::Vertices,
-            };
+            let filter = self.viewport_filter();
             let source_view = if side == Side::Source {
                 if !scene
                     .instances()

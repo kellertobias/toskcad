@@ -88,6 +88,9 @@ impl MeasurementInspector {
     pub fn active(&self) -> bool {
         self.active
     }
+    pub(crate) fn viewport_filter(&self) -> Option<PickFilter> {
+        (self.active && self.picking.is_some()).then_some(self.filter)
+    }
     pub fn pending(&self) -> bool {
         self.feed.pending()
     }

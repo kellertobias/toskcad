@@ -3,7 +3,7 @@ use super::{
     dimension::DimensionField,
     extrude_operation::SheetExtrusion,
     form::{self, FormAction as Action},
-    termination::{EndCondition, EndPicker, EndSide, TerminationViewport},
+    termination::{EndCondition, EndKind, EndPicker, EndSide, TerminationViewport},
 };
 use crate::{controls, egui};
 use multicad_core::{
@@ -418,6 +418,13 @@ impl ExtrudePanel {
         self.draft
             .as_ref()
             .is_some_and(|draft| draft.picker.active.is_some())
+    }
+    pub(super) fn termination_pick_label(&self) -> Option<&'static str> {
+        match self.draft.as_ref()?.picker.active?.1 {
+            EndKind::Plane => Some("Construction plane"),
+            EndKind::Face => Some(crate::viewport::PickFilter::Faces.selection_label()),
+            EndKind::Distance => None,
+        }
     }
     pub fn termination_highlight(&self) -> Option<crate::viewport::Selection> {
         self.draft

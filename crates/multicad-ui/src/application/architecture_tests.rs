@@ -857,6 +857,33 @@ fn saved_architecture_views_restore_known_world_and_missing_levels_without_chang
 
 #[test]
 fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_scales() {
+    let selection_control = |output: &egui::FullOutput, value: Option<&str>| {
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("accessible native controls")
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.role() == egui::accesskit::Role::ComboBox
+                    && node.value().is_some_and(|current| {
+                        current.starts_with("Selection · ")
+                            && value.is_none_or(|value| current == value)
+                    }))
+                .then(|| node.bounds())
+                .flatten()
+            })
+            .map(|r| egui::pos2(((r.x0 + r.x1) * 0.5) as f32, ((r.y0 + r.y1) * 0.5) as f32))
+    };
+    let vertices = "Selection · Vertices (points)";
+    let shows_plan_objects = |output: &egui::FullOutput| {
+        output.shapes.iter().any(|entry| {
+            matches!(&entry.shape, egui::Shape::Text(text)
+                if text.galley.text() == "Selection · Plan objects"
+                    && entry.clip_rect.contains_rect(text.visual_bounding_rect()))
+        })
+    };
     for (size, density) in [
         (egui::vec2(1100., 700.), 1.),
         (egui::vec2(1360., 860.), 1.),
@@ -896,10 +923,29 @@ fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_
             paint(&mut app, &ctx, size, vec![]);
         }
         let mut out = paint(&mut app, &ctx, size, vec![]);
+        let auto = selection_control(&out, Some("Selection · Auto")).expect("3D selection menu");
+        out = click(&mut app, &ctx, size, auto);
+        let points = bounds(&out, "Vertices (points)").center();
+        out = click(&mut app, &ctx, size, points);
+        assert!(selection_control(&out, Some(vertices)).is_some());
         for _ in 0..3 {
             let position = bounds(&out, "3D").center();
             out = click(&mut app, &ctx, size, position);
             assert!(app.current().sketch.architecture_recall().plan);
+            assert!(shows_plan_objects(&out));
+            assert!(selection_control(&out, None).is_none());
+            for option in [
+                "Auto",
+                "Vertices (points)",
+                "Edges",
+                "Faces (surfaces)",
+                "Parts (whole bodies)",
+            ] {
+                assert!(
+                    control_bounds(&out, option).is_none(),
+                    "Plan shows {option}"
+                );
+            }
             let position = bounds(&out, "Upper · 3000 mm").center();
             out = click(&mut app, &ctx, size, position);
             assert_eq!(
@@ -918,6 +964,8 @@ fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_
             let position = bounds(&out, "2D").center();
             out = click(&mut app, &ctx, size, position);
             assert!(!app.current().sketch.architecture_recall().plan);
+            assert!(selection_control(&out, Some(vertices)).is_some());
+            assert!(!shows_plan_objects(&out));
             assert_eq!(
                 app.current().sketch.architecture_recall().level,
                 Some(levels[1])

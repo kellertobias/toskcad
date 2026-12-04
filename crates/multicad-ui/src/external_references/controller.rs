@@ -67,6 +67,9 @@ impl Controller {
     pub fn active(&self) -> bool {
         self.active.is_some() || self.query_pending()
     }
+    pub(crate) fn viewport_filter(&self) -> Option<PickFilter> {
+        self.active.as_ref().map(|active| active.filter)
+    }
     pub(crate) fn inspector_title(&self) -> Option<&'static str> {
         let Some(active) = &self.active else {
             return self.query_pending().then_some("External references");

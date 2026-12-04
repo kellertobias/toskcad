@@ -26,6 +26,14 @@ impl Acquisition {
     fn profiles(&self) -> bool {
         matches!(self.tool, ModelingTool::Extrude | ModelingTool::Revolve)
     }
+    pub(super) fn viewport_pick_label(&self) -> &'static str {
+        match self.tool {
+            ModelingTool::Extrude | ModelingTool::Revolve => "Closed sketch area or planar surface",
+            ModelingTool::AttachedPaneling => "Existing panel",
+            ModelingTool::Split => "Body, surface or construction plane",
+            _ => "Parts (whole bodies)",
+        }
+    }
     fn accepts(&self, document: &Document, id: EntityId) -> bool {
         if self.tool == ModelingTool::AttachedPaneling {
             return multicad_core::model::paneling_source(document, id).is_some();

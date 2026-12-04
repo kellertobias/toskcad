@@ -17,8 +17,18 @@ fn model_common_add_sketch_picks_a_plane_and_opens_the_sketch() {
     let before = h.app.current().session.document().clone();
     assert_eq!(h.app.mode, Mode::Model);
     assert_eq!(h.app.effective_ribbon_tab(), 0, "Common");
+    h.click_label("Selection · Auto");
+    h.click_label("Edges");
+    assert!(h.texts().iter().any(|label| label == "Selection · Edges"));
     h.click_label("Add Sketch");
     h.until("plane picking", |app| app.current().sketch.picking);
+    let labels = h.texts();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Pick · Planar surface or datum plane"),
+        "{labels:?}"
+    );
     assert_eq!(h.app.mode.top_level(), Mode::Model);
     assert!(!h.app.current().sketch.editing);
     assert_eq!(h.app.current().session.document(), &before, "nothing yet");
@@ -42,6 +52,8 @@ fn model_common_add_sketch_picks_a_plane_and_opens_the_sketch() {
     assert_eq!(h.app.mode, Mode::Sketch);
     assert_eq!(sketches(h.app.current().session.document()), 1);
     assert_eq!(h.revision(), 1);
+    h.click_label("Finish sketch");
+    assert!(h.texts().iter().any(|label| label == "Selection · Edges"));
     // One transaction: a single Undo restores the document before Add Sketch.
     let session = &mut h.app.current_mut().session;
     session

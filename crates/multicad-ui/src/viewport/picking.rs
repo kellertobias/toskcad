@@ -17,10 +17,10 @@ pub enum PickFilter {
 impl PickFilter {
     pub const ALL: [Self; 5] = [
         Self::Auto,
-        Self::Parts,
-        Self::Faces,
-        Self::Edges,
         Self::Vertices,
+        Self::Edges,
+        Self::Faces,
+        Self::Parts,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -30,6 +30,15 @@ impl PickFilter {
             Self::Edges => "Edges",
             Self::Vertices => "Vertices",
         }
+    }
+    pub(crate) fn selection_label(self) -> &'static str {
+        crate::localization::text(match self {
+            Self::Auto => "Auto",
+            Self::Vertices => "Vertices (points)",
+            Self::Edges => "Edges",
+            Self::Faces => "Faces (surfaces)",
+            Self::Parts => "Parts (whole bodies)",
+        })
     }
 }
 struct Candidate {

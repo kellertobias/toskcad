@@ -2,11 +2,7 @@ use super::{
     Hit, PickFilter, PickOptions, Scene, SceneStamp, SectionPlane, SectionView, Selection,
     gpu::{View, paint_scene_view},
 };
-use crate::{
-    camera::Camera,
-    icons::{self, Icon},
-    navigation::DisplayStyle,
-};
+use crate::{camera::Camera, navigation::DisplayStyle};
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use multicad_core::{
     document::{Document, EntityData, EntityId},
@@ -405,21 +401,19 @@ impl Interaction {
         }
     }
     pub fn filter_control(&mut self, ui: &mut egui::Ui) {
-        let button = icons::compact_button(
-            ui,
-            Icon::Edge,
-            &format!("Selection filter · {}", self.filter.label()),
+        let label = crate::localization::localized_format!(
+            "Selection · {}",
+            "Auswahl · {}",
+            self.filter.selection_label()
         );
-        egui::Popup::menu(&button).show(|ui| {
-            for filter in PickFilter::ALL {
-                if ui
-                    .selectable_value(&mut self.filter, filter, filter.label())
-                    .clicked()
-                {
-                    ui.close();
+        egui::ComboBox::from_id_salt("viewport-selection-filter")
+            .width(0.)
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                for filter in PickFilter::ALL {
+                    ui.selectable_value(&mut self.filter, filter, filter.selection_label());
                 }
-            }
-        });
+            });
     }
     pub fn show(
         &mut self,
@@ -516,7 +510,9 @@ impl Interaction {
                     // CAD-152: Command (macOS) / Control toggles faces.
                     self.toggle_face(hit);
                 } else if let Some(hit) = self.hovered.clone()
-                    && (modifiers.command || modifiers.shift || self.filter == PickFilter::Parts)
+                    && (self.filter == PickFilter::Parts
+                        || self.filter == PickFilter::Auto
+                            && (modifiers.command || modifiers.shift))
                 {
                     self.select_part(hit.instance, modifiers.command || modifiers.shift);
                     // The host captures the actual clicked occurrence even when
@@ -564,21 +560,14 @@ impl Interaction {
         })
     }
 
-    fn paint_pane(
-        &self,
-        painter: &egui::Painter,
-        rect: Rect,
-        scene: Arc<Scene>,
-        camera: Camera,
-        style: DisplayStyle,
-        (pane_slot, active): (usize, bool),
-    ) {
-        let derived = self.derived_scene(&scene);
-        let section = self.effective_section(derived.is_some());
+    fn render_selection(&self) -> Option<Selection> {
+        if let Some(reference) = &self.reference_highlight {
+            return Some(reference.clone());
+        }
         let hit = self.hovered.as_ref().or(self.selected.as_ref());
         let selection = hit.map(|h| match h.key.kind {
             TopologyKind::Face => {
-                if self.filter == PickFilter::Parts {
+                if self.hovered.is_some() && self.filter == PickFilter::Parts {
                     Selection::Part(h.instance)
                 } else {
                     Selection::Face {
@@ -596,38 +585,67 @@ impl Interaction {
                 ordinal: h.key.ordinal,
             },
         });
-        let selection =
-            if !self.member_faces.is_empty() || !self.openings.is_empty() {
-                // Display elements of selected openings are drawn emphasized
-                // like whole parts; their identities never join `parts`.
-                let parts = if self.openings.is_empty() {
-                    self.parts.clone()
-                } else {
-                    Arc::new(self.parts.union(&self.openings).copied().collect())
-                };
-                Some(Selection::PartsAndFaces {
-                    parts,
-                    faces: self.member_faces.clone(),
-                })
-            } else if !self.faces.is_empty() {
-                let mut faces: Vec<_> = self
-                    .faces
-                    .iter()
-                    .map(|hit| (hit.instance, hit.key.ordinal))
-                    .collect();
-                if let Some(hover) = self.hovered.as_ref().filter(|h| {
-                    h.key.kind == TopologyKind::Face && self.filter != PickFilter::Parts
-                }) && !faces.contains(&(hover.instance, hover.key.ordinal))
-                {
-                    faces.push((hover.instance, hover.key.ordinal));
-                }
-                Some(Selection::Faces(Arc::new(faces)))
-            } else if self.parts.is_empty() {
-                selection
+        if self.hovered.is_some()
+            && self.filter != PickFilter::Auto
+            && (self.filter != PickFilter::Faces || self.faces.is_empty())
+        {
+            selection
+        } else if !self.member_faces.is_empty() || !self.openings.is_empty() {
+            // Display elements of selected openings are drawn emphasized
+            // like whole parts; their identities never join `parts`.
+            let parts = if self.openings.is_empty() {
+                self.parts.clone()
             } else {
-                Some(Selection::Parts(self.parts.clone()))
+                Arc::new(self.parts.union(&self.openings).copied().collect())
             };
+            Some(Selection::PartsAndFaces {
+                parts,
+                faces: self.member_faces.clone(),
+            })
+        } else if !self.faces.is_empty() {
+            let mut faces: Vec<_> = self
+                .faces
+                .iter()
+                .map(|hit| (hit.instance, hit.key.ordinal))
+                .collect();
+            if let Some(hover) = self
+                .hovered
+                .as_ref()
+                .filter(|h| h.key.kind == TopologyKind::Face && self.filter != PickFilter::Parts)
+                && !faces.contains(&(hover.instance, hover.key.ordinal))
+            {
+                faces.push((hover.instance, hover.key.ordinal));
+            }
+            Some(Selection::Faces(Arc::new(faces)))
+        } else if self.parts.is_empty() {
+            selection
+        } else {
+            Some(Selection::Parts(self.parts.clone()))
+        }
+    }
+
+    fn paint_pane(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        scene: Arc<Scene>,
+        camera: Camera,
+        style: DisplayStyle,
+        (pane_slot, active): (usize, bool),
+    ) {
+        let derived = self.derived_scene(&scene);
+        let section = self.effective_section(derived.is_some());
         let bounds = scene.world_bounds();
+        let selection = self.render_selection();
+        let vertex = self
+            .hovered
+            .as_ref()
+            .or(self.selected.as_ref())
+            .filter(|hit| {
+                matches!(&selection, Some(Selection::Vertex { instance, ordinal })
+                if *instance == hit.instance && *ordinal == hit.key.ordinal)
+                    && hit.key.kind == TopologyKind::Vertex
+            });
         paint_scene_view(
             painter,
             rect,
@@ -635,7 +653,7 @@ impl Interaction {
             View {
                 camera,
                 size: rect.size(),
-                selection: self.reference_highlight.clone().or(selection),
+                selection,
                 style,
                 section,
                 origin_axes: self.origin_axes,
@@ -646,8 +664,7 @@ impl Interaction {
         if derived.is_none() {
             self.section.overlay(painter, camera, rect, bounds);
         }
-        if let Some(hit) = hit
-            && hit.key.kind == TopologyKind::Vertex
+        if let Some(hit) = vertex
             && section.is_none_or(|s| s.contains(hit.point_mm))
         {
             let p = camera.project(hit.point_mm.map(|v| v as f32), rect);

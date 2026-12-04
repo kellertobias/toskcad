@@ -21,6 +21,10 @@ use multicad_core::{
 const ROLES: [&str; 2] = ["A", "B"];
 
 impl JointPanel {
+    pub(in crate::modeling) fn picking_panel(&self) -> bool {
+        self.place && self.existing.is_none() && (self.pairs.is_empty() || self.active.is_some())
+    }
+
     pub fn overlay_visible(&self) -> bool {
         self.place || self.mixed
     }

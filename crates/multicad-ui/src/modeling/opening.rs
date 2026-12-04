@@ -471,6 +471,15 @@ impl OpeningPanel {
     pub fn picking(&self) -> bool {
         self.picking && !self.remove
     }
+    pub(super) fn pick_target(&self, planar: bool) -> &'static str {
+        if self.kind == RoomOpening::Cutout && !self.cut_wall {
+            "Floor slab"
+        } else if planar {
+            "Wall"
+        } else {
+            "Wall surface"
+        }
+    }
     fn changed(&mut self) {
         self.stamp.changed();
         self.error = None;

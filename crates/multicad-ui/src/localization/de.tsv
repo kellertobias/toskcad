@@ -2567,6 +2567,32 @@ Placement · choose a pivot and enter a move or rotation, then press Enter	Platz
 Placement · world coordinates	Platzierung · Weltkoordinaten
 Plan alignment to the 3D content	Plandarstellung an der 3D-Geometrie ausrichten
 Plan object picking	Objektauswahl im Plan
+Selection · Plan objects	Auswahl · Planobjekte
+Selection · Tool active	Auswahl · Werkzeug aktiv
+Vertices (points)	Eckpunkte
+Edges	Kanten
+Faces (surfaces)	Flächen
+Parts (whole bodies)	Bauteile (ganze Körper)
+Planar surface or datum plane	Ebene Fläche oder Bezugsebene
+Planar surface	Ebene Fläche
+Circular edge or cylindrical surface	Kreisförmige Kante oder Zylinderfläche
+Construction plane	Konstruktionsebene
+Wall surface	Wandfläche
+Position on a surface	Position auf einer Fläche
+Panel surface	Plattenfläche
+Straight sheet edge	Gerade Blechkante
+Receiving surface	Aufnahmefläche
+Profile end	Profilende
+Profile groove	Profilnut
+Contact surface	Kontaktfläche
+Snap point	Fangpunkt
+Sheet profile	Blechprofil
+Closed sketch area or planar surface	Geschlossener Skizzenbereich oder ebene Fläche
+Closed sketch area	Geschlossener Skizzenbereich
+Body, surface or construction plane	Körper, Fläche oder Konstruktionsebene
+Existing panel	Vorhandene Platte
+Sketch geometry	Skizzengeometrie
+Flat pattern inspection	Abwicklung prüfen
 Plan origin mm	Planursprung mm
 Plan representation	Plandarstellung
 Plan views (Architecture 2D and plan drawings) draw this fixed linework for every instance; 3D views and picking keep the detailed model.	Planansichten (Architektur 2D und Planzeichnungen) verwenden für jede Instanz diese festen Linien. 3D-Ansichten und die Geometrieauswahl verwenden weiterhin das detaillierte Modell.
