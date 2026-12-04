@@ -4763,6 +4763,16 @@ Branch batten	Abzweigendes Kantholz
 Receiving batten	Aufnehmendes Kantholz
 Mitre	Gehrung
 Butt	Stumpfstoß
+Butt (A runs through)	Stumpfstoß (A läuft durch)
+Butt (B runs through)	Stumpfstoß (B läuft durch)
+A stays full length. B stops at A’s face.	A bleibt in voller Länge. B endet an der Fläche von A.
+B stays full length. A stops at B’s face.	B bleibt in voller Länge. A endet an der Fläche von B.
+Two angled cuts meet at the corner.	Zwei schräge Schnitte treffen sich an der Ecke.
+Alternating fingers and slots interlock at the corner.	An der Ecke greifen Zinken und Nuten abwechselnd ineinander.
+Loose tenon (Domino)	Loser Zapfen (Domino)
+A separate tenon fits into mating rounded slots.	Ein loser Zapfen passt in zwei gegenüberliegende gerundete Nuten.
+Paired dowels	Dübelpaar
+Two dowels align matching holes in A and B.	Zwei Dübel richten die passenden Bohrungen in A und B aus.
 Cope	Konturschnitt
 Overlap	Überlappung
 New solid rectangular stock	Neues Kantholzhalbzeug

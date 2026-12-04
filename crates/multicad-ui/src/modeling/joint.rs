@@ -5,11 +5,13 @@
 mod guide;
 #[cfg(test)]
 mod placement_tests;
+mod schematics;
 #[cfg(test)]
 mod selection_tests;
 mod viewport;
 use super::{
     FormStamp, PreviewState,
+    diagram::{self, Choice},
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
 };
@@ -406,6 +408,56 @@ impl JointPanel {
         )
         .changed()
     }
+
+    fn show_kind(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::localization::text;
+
+        ui.label(text("Joint type"));
+        let locked = self.existing.map(|_| self.kind == Kind::LooseTenon);
+        let choices = [
+            (
+                Kind::ButtA,
+                "Butt (A runs through)",
+                "A stays full length. B stops at A’s face.",
+            ),
+            (
+                Kind::ButtB,
+                "Butt (B runs through)",
+                "B stays full length. A stops at B’s face.",
+            ),
+            (Kind::Miter, "Mitre", "Two angled cuts meet at the corner."),
+            (
+                Kind::Finger,
+                "Fingers",
+                "Alternating fingers and slots interlock at the corner.",
+            ),
+            (
+                Kind::LooseTenon,
+                "Loose tenon (Domino)",
+                "A separate tenon fits into mating rounded slots.",
+            ),
+            (
+                Kind::Dowels,
+                "Paired dowels",
+                "Two dowels align matching holes in A and B.",
+            ),
+        ]
+        .map(|(kind, label, hint)| Choice {
+            value: kind,
+            label: text(label),
+            hint: text(hint),
+            art: kind,
+        });
+        diagram::painted_choices(
+            ui,
+            (self.stamp.tool, "wood-joint-type"),
+            &mut self.kind,
+            &choices,
+            |kind| locked.is_none_or(|loose| loose == (kind == Kind::LooseTenon)),
+            |ui, rect, kind| schematics::paint(&ui.painter_at(rect), rect, *kind, ui.style()),
+        )
+    }
+
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -450,31 +502,7 @@ impl JointPanel {
         ui.checkbox(&mut self.place, crate::localization::text("Pick pairs in the viewport"))
             .on_hover_text(crate::localization::text("Click panel A, then panel B, on their visible faces. Use Pick beside A or B to replace one; Add pair for another corner."));
         let mut changed = self.name_field(ui);
-        ui.label(crate::localization::text("Kind"));
-        let loose = self.existing.is_some() && self.kind == Kind::LooseTenon;
-        let corner = self.existing.is_some() && self.kind != Kind::LooseTenon;
-        for (kind, label) in [
-            (Kind::ButtA, "Butt · A runs through"),
-            (Kind::ButtB, "Butt · B runs through"),
-            (Kind::Miter, "Miter"),
-            (Kind::Finger, "Fingers"),
-            (Kind::LooseTenon, "Loose tenon (Domino)"),
-            (Kind::Dowels, "Paired dowels"),
-        ] {
-            let allowed = if kind == Kind::LooseTenon {
-                !corner
-            } else {
-                !loose
-            };
-            if ui
-                .add_enabled(allowed, egui::RadioButton::new(self.kind == kind, label))
-                .clicked()
-                && self.kind != kind
-            {
-                self.kind = kind;
-                changed = true;
-            }
-        }
+        changed |= self.show_kind(ui);
         if self.kind == Kind::LooseTenon {
             changed |= self.tenon.show(ui);
         }

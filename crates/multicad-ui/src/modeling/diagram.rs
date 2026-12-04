@@ -715,11 +715,11 @@ pub(crate) fn legible(value: Option<f64>, fallback: f32, min: f32, max: f32) -> 
         .clamp(min, max)
 }
 
-pub(crate) struct Choice<'a, T> {
+pub(crate) struct Choice<'a, T, Art = Diagram> {
     pub value: T,
     pub label: &'a str,
     pub hint: &'a str,
-    pub art: Diagram,
+    pub art: Art,
 }
 
 const FOCUSED_CHOICE_TILE: &str = "focused-diagram-choice";
@@ -738,7 +738,27 @@ pub(crate) fn choice_grid<T: Copy + PartialEq>(
     choices: &[Choice<'_, T>],
     enabled: bool,
 ) -> bool {
-    choice_grid_with(ui, id_salt, selected, choices, enabled, true)
+    choice_grid_with(
+        ui,
+        id_salt,
+        selected,
+        choices,
+        |_| enabled,
+        Some(74.),
+        thumbnail,
+    )
+}
+
+/// A labeled selector whose illustrations use the drawing conventions of the tool.
+pub(crate) fn painted_choices<T: Copy + PartialEq, Art>(
+    ui: &mut egui::Ui,
+    id_salt: impl egui::AsIdSalt,
+    selected: &mut T,
+    choices: &[Choice<'_, T, Art>],
+    can_select: impl Fn(T) -> bool,
+    paint: impl Fn(&egui::Ui, Rect, &Art),
+) -> bool {
+    choice_grid_with(ui, id_salt, selected, choices, can_select, Some(96.), paint)
 }
 
 /// Illustrations with accessible labels and shared scale for direct comparison.
@@ -749,16 +769,33 @@ pub(crate) fn diagram_choices<T: Copy + PartialEq>(
     choices: &[Choice<'_, T>],
 ) -> bool {
     let enabled = ui.is_enabled();
-    choice_grid_with(ui, id_salt, selected, choices, enabled, false)
+    let bounds = choices
+        .iter()
+        .filter_map(|choice| choice.art.bounds())
+        .reduce(Rect::union);
+    choice_grid_with(
+        ui,
+        id_salt,
+        selected,
+        choices,
+        |_| enabled,
+        None,
+        |ui, rect, art| {
+            if let Some(bounds) = bounds {
+                thumbnail_with_bounds(ui, rect, art, bounds);
+            }
+        },
+    )
 }
 
-fn choice_grid_with<T: Copy + PartialEq>(
+fn choice_grid_with<T: Copy + PartialEq, Art>(
     ui: &mut egui::Ui,
     id_salt: impl egui::AsIdSalt,
     selected: &mut T,
-    choices: &[Choice<'_, T>],
-    enabled: bool,
-    show_labels: bool,
+    choices: &[Choice<'_, T, Art>],
+    can_select: impl Fn(T) -> bool,
+    label_tile_min: Option<f32>,
+    paint: impl Fn(&egui::Ui, Rect, &Art),
 ) -> bool {
     if choices.is_empty() {
         return false;
@@ -766,7 +803,8 @@ fn choice_grid_with<T: Copy + PartialEq>(
     let id = ui.make_persistent_id(("choice_grid", id_salt));
     let width = crate::controls::inspector_width(ui).max(40.);
     let gap = 4.;
-    let min_tile = if show_labels { 74. } else { 55. };
+    let show_labels = label_tile_min.is_some();
+    let min_tile = label_tile_min.unwrap_or(55.);
     let fitting = (((width + gap) / (min_tile + gap)).floor() as usize).clamp(1, choices.len());
     let columns = if !show_labels && fitting == 3 && choices.len() == 4 {
         2
@@ -800,14 +838,6 @@ fn choice_grid_with<T: Copy + PartialEq>(
     } else {
         vec![art_h + 6.; choices.len().div_ceil(columns)]
     };
-    let shared_bounds = if show_labels {
-        None
-    } else {
-        choices
-            .iter()
-            .filter_map(|choice| choice.art.bounds())
-            .reduce(Rect::union)
-    };
     let total = rows.iter().sum::<f32>() + gap * (rows.len().saturating_sub(1)) as f32;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, total), Sense::hover());
     let mut changed = false;
@@ -824,6 +854,7 @@ fn choice_grid_with<T: Copy + PartialEq>(
                 Vec2::new(tile_w, *height),
             );
             let is_selected = *selected == choice.value;
+            let enabled = can_select(choice.value);
             let response = ui
                 .interact(
                     tile,
@@ -877,10 +908,10 @@ fn choice_grid_with<T: Copy + PartialEq>(
                 if prev || next {
                     ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
                 }
-                if prev && index > 0 {
-                    move_to = Some(index - 1);
-                } else if next && index + 1 < choices.len() {
-                    move_to = Some(index + 1);
+                if prev {
+                    move_to = (0..index).rev().find(|&i| can_select(choices[i].value));
+                } else if next {
+                    move_to = (index + 1..choices.len()).find(|&i| can_select(choices[i].value));
                 }
             }
             if ui.is_rect_visible(tile) {
@@ -909,11 +940,7 @@ fn choice_grid_with<T: Copy + PartialEq>(
                     tile.min + Vec2::new(3., 3.),
                     Vec2::new(tile_w - 6., art_h),
                 );
-                if let Some(bounds) = shared_bounds {
-                    thumbnail_with_bounds(ui, art, &choice.art, bounds);
-                } else {
-                    thumbnail(ui, art, &choice.art);
-                }
+                paint(ui, art, &choice.art);
                 if let Some(galley) = galleys.get(index) {
                     let at = Pos2::new(tile.center().x - galley.size().x / 2., art.bottom() + 3.);
                     let color = if enabled {

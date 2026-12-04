@@ -763,6 +763,233 @@ fn wood_joint_keeps_both_parts_named_for_valid_and_invalid_mixed_pairs() {
 }
 
 #[test]
+fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
+    use egui::accesskit::{Action, Role, Toggled};
+    use multicad_core::{
+        model::PanelJointKind,
+        project_file::{self, ProjectFile},
+    };
+
+    let actor = || Actor::local(Channel::Ui);
+    let mut source = Session::new(Document::new("Illustrated wood joints").unwrap()).unwrap();
+    let birch = Entity::new(
+        "Birch",
+        EntityData::Material {
+            density_kg_m3: None,
+            color_rgba: [210, 180, 140, 255],
+            section_hatch: None,
+        },
+    );
+    let ply = LibraryDefinition::Stock(Stock {
+        material: birch.id,
+        paneling: None,
+        specification: StockKind::Panel {
+            thickness_mm: 18.,
+            length_mm: 2500.,
+            width_mm: 1250.,
+            grain: multicad_core::materials::Grain::None,
+        },
+    })
+    .entity(EntityId::new(), "Birch plywood 18 mm")
+    .unwrap();
+    let stock = ply.id;
+    let prepared = prepare_library(&source, source.revision(), actor(), &[birch, ply]).unwrap();
+    source.commit(prepared).unwrap();
+
+    let panels = [
+        ("Side", model::PanelPlane::Yz, 400., 300.),
+        ("Bottom", model::PanelPlane::Xy, 600., 400.),
+    ]
+    .map(|(name, plane, length, width)| {
+        let request = model::PanelRequest::new(
+            name,
+            model::PanelDefinition {
+                output: model::BodyOutput {
+                    body: EntityId::new(),
+                },
+                source: model::PanelSource::Rectangle {
+                    stock,
+                    plane,
+                    origin: [0.; 3].map(model::length),
+                    length: model::length(length),
+                    width: model::length(width),
+                },
+                grain: model::GrainAxis::U,
+                edges: model::PanelEdges::default(),
+                oversize: None,
+            },
+        );
+        let prepared = model::prepare_panel(&source, source.revision(), actor(), &request).unwrap();
+        source.commit(prepared.prepared).unwrap();
+        request.body
+    });
+
+    let size = egui::vec2(1360., 860.);
+    let inspector_width = 250.;
+    let open = |document| {
+        let mut h = Harness::with_size(document, size);
+        h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+        h.ctx.data_mut(|data| {
+            data.insert_persisted(
+                egui::Id::new("source-inspector"),
+                egui::PanelState {
+                    outer_rect: egui::Rect::from_min_max(
+                        egui::pos2(size.x - inspector_width, 0.),
+                        size.to_pos2(),
+                    ),
+                },
+            );
+        });
+        h.click_label("Wood");
+        h
+    };
+    let labels = [
+        "Butt (A runs through)",
+        "Butt (B runs through)",
+        "Mitre",
+        "Fingers",
+        "Loose tenon (Domino)",
+        "Paired dowels",
+    ];
+    let inspect = |h: &mut Harness, selected: usize, reopened: bool| {
+        h.frame(vec![]);
+        let out = h.render(vec![]);
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        let tiles = labels.map(|label| {
+            let (id, node) = nodes
+                .iter()
+                .find(|(_, node)| {
+                    matches!(node.role(), Role::Button | Role::RadioButton)
+                        && node.label() == Some(label)
+                })
+                .unwrap_or_else(|| panic!("missing illustrated choice {label}"));
+            let disabled = reopened && label == "Loose tenon (Domino)";
+            assert_eq!(node.is_disabled(), disabled, "{label}");
+            if !disabled {
+                assert!(node.supports_action(Action::Click), "{label}");
+                assert!(node.supports_action(Action::Focus), "{label}");
+            }
+            let expected = if label == labels[selected] {
+                Toggled::True
+            } else {
+                Toggled::False
+            };
+            assert_eq!(node.toggled(), Some(expected), "{label}");
+
+            let bounds = node.bounds().unwrap();
+            let tile = egui::Rect::from_min_max(
+                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+            );
+            assert!(
+                tile.is_positive()
+                    && tile.left() >= size.x - inspector_width - 1.
+                    && tile.right() <= size.x,
+                "{label} at {tile:?} overflows the normal Inspector"
+            );
+            for text in [label, "A", "B"] {
+                assert!(
+                    out.shapes.iter().any(|entry| matches!(
+                        &entry.shape,
+                        egui::Shape::Text(painted) if painted.galley.text() == text
+                            && tile.contains_rect(painted.visual_bounding_rect())
+                            && entry.clip_rect.contains_rect(painted.visual_bounding_rect())
+                    )),
+                    "{text} is missing or clipped on {label} at {tile:?}"
+                );
+            }
+            (tile, *id)
+        });
+        out.drop_without_applying_deltas();
+        for (index, (tile, _)) in tiles.iter().enumerate() {
+            assert!(
+                tiles[..index]
+                    .iter()
+                    .all(|(other, _)| !tile.intersects(*other))
+            );
+        }
+        tiles
+    };
+    let current_preview = |h: &mut Harness| {
+        h.until("the native Wood Joint preview", |app| {
+            let p = app.current();
+            p.sketch.model_can_apply(&p.session, &p.resources)
+        });
+        let p = h.app.current();
+        p.sketch
+            .model_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .unwrap()
+    };
+
+    let before = source.document().clone();
+    let mut h = open(before.clone());
+    h.app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests(panels.into());
+    h.click_label("Joint");
+    let tiles = inspect(&mut h, 0, false);
+    assert!(!h.texts().iter().any(|text| text == "Fit"));
+    h.click_at(tiles[2].0.center());
+    let tiles = inspect(&mut h, 2, false);
+    let mitre_preview = current_preview(&mut h);
+
+    let focus_choice = |h: &mut Harness, target_node| {
+        h.frame(vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: Action::Focus,
+                target_node,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                data: None,
+            },
+        )]);
+    };
+    focus_choice(&mut h, tiles[2].1);
+    h.key(egui::Key::ArrowRight);
+    inspect(&mut h, 3, false);
+    assert!(h.texts().iter().any(|text| text == "Fit"));
+    // The fingerprinted native preview follows the changed intent.
+    let finger_preview = current_preview(&mut h);
+    assert!(!std::sync::Arc::ptr_eq(&mitre_preview, &finger_preview));
+    assert_eq!(h.app.current().session.document(), &before);
+    h.click_label("Apply");
+    h.until("the applied finger joint", |app| {
+        !app.current().sketch.model_active()
+    });
+
+    let saved = h.app.current().session.document();
+    let joint = model::panel_joints(saved).next().unwrap();
+    let definition = model::read_panel_joint(saved, joint.id).unwrap();
+    assert!(matches!(
+        definition.kind,
+        PanelJointKind::Finger { count: 5, .. }
+    ));
+    let cut = model::panel_joint_cuts(saved).next().unwrap().id;
+    let file = ProjectFile::new(saved.clone()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let mut reopened = open(reopened);
+    let p = reopened.app.current_mut();
+    p.sketch
+        .begin_feature_edit(&p.session, &p.resources, &p.scene, cut, Channel::Ui)
+        .unwrap();
+    let tiles = inspect(&mut reopened, 3, true);
+    focus_choice(&mut reopened, tiles[3].1);
+    reopened.key(egui::Key::ArrowRight);
+    inspect(&mut reopened, 5, true);
+    assert_eq!(reopened.revision(), 0);
+}
+
+#[test]
 fn wood_joint_previews_matching_batten_mitres_and_preserves_a_larger_selection() {
     let (mut session, stock) = project_with_flat_stock();
     let corner = [500., 0., 0.];
