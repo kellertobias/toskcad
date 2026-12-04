@@ -420,11 +420,6 @@ impl ShortcutMap {
                 crate::registry::Command::FinishSketch,
                 "Finish sketch",
             ),
-            (
-                Key::Delete,
-                crate::registry::Command::Delete,
-                "Delete selected geometry",
-            ),
         ] {
             add(
                 Scope::SketchEditing,
@@ -433,6 +428,21 @@ impl ShortcutMap {
                 label,
                 false,
             );
+        }
+        for scope in [
+            Scope::SketchEditing,
+            Scope::Mode(Mode::Model),
+            Scope::Mode(Mode::Motion),
+        ] {
+            for key in [Key::Delete, Key::Backspace] {
+                add(
+                    scope,
+                    Chord::plain(key),
+                    Command(crate::registry::Command::Delete),
+                    "Delete selected geometry",
+                    false,
+                );
+            }
         }
         for (key, tool) in [
             (Key::E, OperationTool::Move),

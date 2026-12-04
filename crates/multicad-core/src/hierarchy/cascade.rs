@@ -100,11 +100,15 @@ fn is_extrude_group(entity: &Entity) -> bool {
 
 /// Compute the removal closure of `target`. The caller validates that the
 /// target itself is a deletable model entry.
-pub(super) fn closure(document: &Document, target: EntityId) -> Result<DeletionPlan, String> {
+pub(super) fn closure(
+    document: &Document,
+    targets: &BTreeSet<EntityId>,
+) -> Result<DeletionPlan, String> {
+    let target = *targets.first().ok_or("Select a model entry to delete")?;
     let index = Index::new(document).map_err(|error| error.to_string())?;
     let copy_ownership =
         crate::model::detached_copy_ownership(document).map_err(|error| error.to_string())?;
-    let mut removed = BTreeSet::from([target]);
+    let mut removed = targets.clone();
     loop {
         let before = removed.len();
         // Ownership: what a removed entry carries with it.
@@ -199,11 +203,10 @@ pub(super) fn closure(document: &Document, target: EntityId) -> Result<DeletionP
     removed.retain(|id| document.get(*id).is_some());
 
     // List model entries only; creating operations stay with their part.
-    let mut hidden = BTreeSet::from([target]);
+    let mut hidden = targets.clone();
     for id in &removed {
         if let Some(EntityData::Part { features, .. }) = document.get(*id).map(|e| &e.data)
             && let Some(first) = features.first()
-            && *first != target
         {
             hidden.insert(*first);
         }
@@ -224,10 +227,12 @@ pub(super) fn closure(document: &Document, target: EntityId) -> Result<DeletionP
         .collect();
     Ok(DeletionPlan {
         target,
-        target_name: document
-            .get(target)
-            .map(|e| e.name.clone())
-            .unwrap_or_default(),
+        target_name: targets
+            .iter()
+            .filter_map(|id| document.get(*id))
+            .map(|entity| entity.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
         removed,
         dependents,
     })

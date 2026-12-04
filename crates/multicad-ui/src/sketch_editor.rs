@@ -10,7 +10,7 @@ use crate::{
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Request, Session},
-    constraint_sketch::{source::Source, text::TextOperation},
+    constraint_sketch::{CurveKind, source::Source, text::TextOperation},
     document::{Document, EntityData, EntityId, Mutation},
     model,
     project_file::ContentHash,
@@ -4068,6 +4068,32 @@ impl SketchEditor {
             channel,
         )
     }
+    pub(crate) fn model_deletion_pending(&self) -> bool {
+        self.tree.delete_question().is_some()
+    }
+
+    pub(crate) fn delete_model_selection(
+        &mut self,
+        session: &mut Session,
+        channel: Channel,
+    ) -> Result<(), String> {
+        if self.has_pending_edits() || self.measurement.active() {
+            return Err("Finish the current tool before deleting a model entry".into());
+        }
+        if self.solid.has_topology_selection() {
+            return Err("Select a whole Part or a model tree entry to delete it".into());
+        }
+        let events = self
+            .tree
+            .delete_selection(session, self.tree_selection.clone(), channel)?;
+        if let Some(error) = &events.error {
+            return Err(error.clone());
+        }
+        let scene = self.display_scene.clone();
+        self.handle_tree_events(session, scene.as_deref(), events);
+        Ok(())
+    }
+
     pub fn delete(&mut self, session: &mut Session, channel: Channel) -> Result<(), String> {
         if self.has_pending_edits() {
             return Err("Apply or discard pending edits before deleting geometry".into());
@@ -4079,33 +4105,70 @@ impl SketchEditor {
             self.message = "Text removed · Undo restores it".into();
             return Ok(());
         }
-        // A shape selected in the element list deletes all of its curves.
-        let shape_curves = match (self.element, self.shape) {
+        use shape_list::ElementKey;
+        let removed: std::collections::BTreeSet<_> = match (self.element, self.shape) {
             (None, Some(shape_list::ElementKey::Shape(_))) => self
                 .element_highlight(session.document())
                 .into_iter()
                 .collect(),
-            _ => vec![],
+            _ => self
+                .constraints
+                .selection()
+                .iter()
+                .copied()
+                .chain(self.element)
+                .chain(self.shape.and_then(|key| match key {
+                    ElementKey::Curve(id) | ElementKey::Point(id) => Some(id),
+                    _ => None,
+                }))
+                .collect(),
         };
-        let element = self
-            .element
-            .or(shape_curves.first().copied())
-            .ok_or("Select a curve or a shape in the sketch elements list")?;
+        if removed.is_empty() {
+            return Err("Select a sketch element to delete".into());
+        }
+        if removed.iter().any(|&element| {
+            crate::external_references::Controller::protected(session.document(), id, element)
+        }) {
+            return Err(
+                "Use Remove reference in External references to delete projected geometry".into(),
+            );
+        }
         if let Ok((mut source, _, _)) = self.read_source(session.document(), id, session.revision())
         {
-            if !source.sketch.curves.iter().any(|c| c.id == element) {
-                return Err("Select a curve to delete".into());
+            let sketch = &mut source.sketch;
+            if removed.iter().any(|id| {
+                !sketch.points.iter().any(|p| p.id == *id)
+                    && !sketch.curves.iter().any(|c| c.id == *id)
+            }) {
+                return Err(
+                    "Select authored sketch points, curves, shapes or text to delete".into(),
+                );
             }
-            let removed: Vec<_> = if shape_curves.is_empty() {
-                vec![element]
-            } else {
-                shape_curves
+            let uses_removed_point = |kind: &CurveKind| match kind {
+                CurveKind::BSpline { poles, .. } => poles.iter().any(|id| removed.contains(id)),
+                CurveKind::Line { start, end } => {
+                    [start, end].into_iter().any(|id| removed.contains(id))
+                }
+                CurveKind::Arc {
+                    center, start, end, ..
+                } => [center, start, end]
+                    .into_iter()
+                    .any(|id| removed.contains(id)),
+                CurveKind::Circle { center, .. } => removed.contains(center),
             };
-            source.sketch.curves.retain(|c| !removed.contains(&c.id));
-            source
-                .sketch
+            if sketch
+                .curves
+                .iter()
+                .any(|curve| !removed.contains(&curve.id) && uses_removed_point(&curve.kind))
+            {
+                return Err("A selected point is used by a curve. Select the connected curve as well to delete it.".into());
+            }
+            sketch.points.retain(|p| !removed.contains(&p.id));
+            sketch.curves.retain(|c| !removed.contains(&c.id));
+            sketch
                 .constraints
                 .retain(|c| c.kind.references().iter().all(|r| !removed.contains(r)));
+            sketch.prune_shapes();
             let edit = multicad_solver::prepare_edit_with_report(
                 session,
                 session.revision(),
@@ -4122,12 +4185,18 @@ impl SketchEditor {
                 )
                 .map_err(|e| e.to_string())?;
         } else {
+            let mut selected = removed.iter();
+            let (Some(&element), None) = (selected.next(), selected.next()) else {
+                return Err("Select one element to delete from this legacy sketch".into());
+            };
             let edits = sketch::remove_geometry(session.document(), id, element)
                 .map_err(|e| e.to_string())?;
             commit(session, "Delete sketch geometry", edits, channel)?;
         }
         self.element = None;
         self.shape = None;
+        self.constraints.clear_geometry_selection();
+        self.profiles.clear();
         Ok(())
     }
     pub fn dimension(
@@ -4463,6 +4532,9 @@ impl SketchEditor {
         }
         self.model.sync_fence_scene(session, feed.visible());
         self.display_scene = scene.clone();
+        if !sketch_mode && let Some(events) = self.tree.delete_confirmation(ui, session) {
+            self.handle_tree_events(session, scene.as_deref(), events);
+        }
         self.refresh_contexts(session.document(), session.revision());
         self.refresh_external(session, feed);
         if self.revision != session.revision() {

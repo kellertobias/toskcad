@@ -1837,8 +1837,22 @@ impl Application {
                 self.invoke_sheet_action(command, channel)?;
             }
             Command::Delete => {
+                if !args.is_empty() {
+                    return Err("Delete uses the active selection and takes no arguments".into());
+                }
+                let mode = self.mode;
                 let p = self.current_mut();
-                p.sketch.delete(&mut p.session, channel)?;
+                match mode {
+                    Mode::Sketch if p.sketch.editing => p.sketch.delete(&mut p.session, channel)?,
+                    Mode::Model | Mode::Motion => {
+                        p.sketch.delete_model_selection(&mut p.session, channel)?
+                    }
+                    _ => {
+                        return Err(
+                            "Select an editable model or sketch object in its workspace".into()
+                        );
+                    }
+                }
             }
         }
         Ok(())
@@ -2103,9 +2117,13 @@ impl Application {
             Command::Draw(_)
             | Command::Construction
             | Command::Dimension
-            | Command::FinishSketch
-            | Command::Delete => {
+            | Command::FinishSketch => {
                 self.mode == Mode::Sketch && self.current().sketch.editing && !pending()
+            }
+            Command::Delete => {
+                !pending()
+                    && (matches!(self.mode, Mode::Model | Mode::Motion)
+                        || (self.mode == Mode::Sketch && self.current().sketch.editing))
             }
             Command::Extension("duplicate") => {
                 let project = self.current();
@@ -2807,6 +2825,7 @@ impl Application {
                 || self.library_management_open
                 || self.render_preview.is_some()
                 || self.current().sketch.symbol_library_active()
+                || self.current().sketch.model_deletion_pending()
                 || self.current().equipment_catalog.is_some()
                 || self.current().planting_catalog
                 || self.shortcut_help
@@ -5910,6 +5929,9 @@ mod boolean_ux_tests;
 #[cfg(test)]
 #[path = "application/drawing_flow_tests.rs"]
 mod drawing_flow_tests;
+
+#[cfg(test)]
+mod delete_selection_tests;
 #[cfg(test)]
 #[path = "application/frame_tests.rs"]
 mod frame_tests;

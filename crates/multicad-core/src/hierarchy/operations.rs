@@ -29,6 +29,11 @@ pub enum Action {
     DeleteWithDependents {
         id: EntityId,
     },
+    /// Delete the selected model entries in one transaction.
+    DeleteSelection {
+        entries: BTreeSet<EntityId>,
+        with_dependents: bool,
+    },
     SetVisible {
         id: EntityId,
         visible: bool,
@@ -192,7 +197,33 @@ pub fn deletion_available(session: &Session, id: EntityId) -> Result<(), String>
 /// Everything one Delete of `id` removes, with the dependents it must name.
 /// Refused only for entries that cannot be deleted at all.
 pub fn deletion_plan(session: &Session, id: EntityId) -> Result<DeletionPlan, String> {
+    deletion_plan_for(session, &BTreeSet::from([id]))
+}
+
+/// Validate the entire selection before planning a single removal transaction.
+pub fn deletion_plan_for(
+    session: &Session,
+    entries: &BTreeSet<EntityId>,
+) -> Result<DeletionPlan, String> {
     let document = session.document();
+    let index = Index::new(document).map_err(|error| error.to_string())?;
+    for &id in entries {
+        validate_deletion_target(document, &index, id)?;
+    }
+    let plan = closure(document, entries)?;
+    let managed =
+        crate::symbols::owned_entities_in_session(session).map_err(|error| error.to_string())?;
+    if !managed.is_disjoint(&plan.removed) {
+        return Err("This source is managed by a linked Library item or architecture type".into());
+    }
+    Ok(plan)
+}
+
+fn validate_deletion_target(
+    document: &Document,
+    index: &Index<'_>,
+    id: EntityId,
+) -> Result<(), String> {
     if id == document.id() {
         return Err("The document root cannot be deleted".into());
     }
@@ -207,7 +238,6 @@ pub fn deletion_plan(session: &Session, id: EntityId) -> Result<DeletionPlan, St
                 .into(),
         );
     }
-    let index = Index::new(document).map_err(|error| error.to_string())?;
     let parent = index.parent(id).map_err(|error| error.to_string())?;
     match &entity.data {
         EntityData::Instance {
@@ -244,13 +274,7 @@ pub fn deletion_plan(session: &Session, id: EntityId) -> Result<DeletionPlan, St
         | EntityData::Feature { .. } => {}
         _ => return Err("Delete is unavailable for this kind of model entry".into()),
     }
-    let plan = closure(document, id)?;
-    let managed =
-        crate::symbols::owned_entities_in_session(session).map_err(|error| error.to_string())?;
-    if !managed.is_disjoint(&plan.removed) {
-        return Err("This source is managed by a linked Library item or architecture type".into());
-    }
-    Ok(plan)
+    Ok(())
 }
 
 /// Remove `removed` from the document, its hierarchy and the part histories
@@ -384,6 +408,23 @@ pub fn prepare(
                 "Delete model entry"
             } else {
                 "Delete model entry and dependents"
+            }
+        }
+        Action::DeleteSelection {
+            entries,
+            with_dependents,
+        } => {
+            let plan = deletion_plan_for(session, &entries).map_err(command_error)?;
+            if !with_dependents && !plan.dependents.is_empty() {
+                let mut error = command_error(plan.refusal());
+                error.involved = plan.dependents.iter().map(|d| d.id).collect();
+                return Err(error);
+            }
+            edits.extend(removal_edits(document, &mut state, &plan.removed));
+            if plan.dependents.is_empty() {
+                "Delete selected model entries"
+            } else {
+                "Delete selected model entries and dependents"
             }
         }
         Action::SetVisible { id, visible } => {

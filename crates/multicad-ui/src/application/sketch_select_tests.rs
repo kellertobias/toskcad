@@ -72,6 +72,33 @@ fn sketch_text_edits_the_selected_object_and_delete_is_undoable() {
     assert_eq!(saved[0].style.position_mm, original.style.position_mm);
 
     sketch.h.type_into_field("Text content", "Discard this");
+    sketch.h.frame(vec![egui::Event::Key {
+        key: egui::Key::A,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    }]);
+    sketch.h.key(egui::Key::Delete);
+    sketch
+        .h
+        .frame(vec![egui::Event::Text("Draft after Delete".into())]);
+    let output = sketch.h.render(vec![]);
+    assert!(
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .any(|(_, node)| {
+                node.role() == egui::accesskit::Role::MultilineTextInput
+                    && node.value() == Some("Draft after Delete")
+            })
+    );
+    output.drop_without_applying_deltas();
+    assert_eq!(sketch.source().sketch.texts, saved);
     sketch.h.click_label("Cancel");
     sketch.settle();
     assert_eq!(sketch.h.revision(), revision + 1);
@@ -102,6 +129,35 @@ fn sketch_text_edits_the_selected_object_and_delete_is_undoable() {
     assert_eq!(texts[0], saved[0]);
     assert_ne!(texts[1].id, original.id);
     assert_eq!(texts[1].style.text, "B");
+}
+
+#[test]
+fn keyboard_delete_removes_selected_sketch_curves_in_one_undo() {
+    let mut sketch = SketchHarness::new();
+    for y in ["0", "16", "32"] {
+        sketch.draw(DrawTool::Line, &["0", y, "35", y]);
+    }
+    let before = sketch.source();
+    let revision = sketch.h.revision();
+    sketch.click([16., 0.], egui::Vec2::ZERO);
+    sketch.click_with([16., 16.], egui::Vec2::ZERO, egui::Modifiers::SHIFT);
+    assert_eq!(sketch.selection().entities.len(), 2);
+    sketch.h.key(egui::Key::Delete);
+    sketch.settle();
+    assert_eq!(
+        sketch.h.revision(),
+        revision + 1,
+        "{}",
+        sketch.h.app.message
+    );
+    assert_eq!(sketch.source().sketch.curves, before.sketch.curves[2..]);
+    sketch
+        .h
+        .app
+        .invoke(Command::Undo, &[], Channel::Ui)
+        .unwrap();
+    sketch.settle();
+    assert_eq!(sketch.source(), before);
 }
 
 pub(super) struct SketchHarness {

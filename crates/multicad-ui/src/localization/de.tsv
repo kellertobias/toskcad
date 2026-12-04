@@ -1021,6 +1021,11 @@ Delete all	Alle löschen
 Delete hole	Bohrung löschen
 Delete member	Profil löschen
 Delete selected element	Gewähltes Element löschen
+Delete selected geometry	Ausgewählte Geometrie löschen
+Select a whole Part or a model tree entry to delete it	Wählen Sie zum Löschen ein ganzes Teil oder einen Eintrag im Modellbaum.
+Select a sketch element to delete	Wählen Sie ein Skizzenelement zum Löschen.
+A selected point is used by a curve. Select the connected curve as well to delete it.	Ein ausgewählter Punkt gehört zu einer Kurve. Wählen Sie zum Löschen auch die verbundene Kurve.
+Use Remove reference in External references to delete projected geometry	Verwenden Sie „Referenz entfernen“ unter „Externe Referenzen“, um projizierte Geometrie zu löschen.
 Delete with dependents	Mit abhängigen Elementen löschen
 Deleted joint	Verbindung gelöscht
 Deleting this curve did not produce a valid sketch	Beim Löschen dieser Kurve ist keine gültige Skizze entstanden

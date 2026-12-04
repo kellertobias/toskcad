@@ -575,7 +575,8 @@ pub struct ModelTree {
 struct PendingDelete {
     document: EntityId,
     revision: u64,
-    id: EntityId,
+    action: Action,
+    channel: Channel,
     question: String,
 }
 /// In-place name editing of one tree row (CAD-376).
@@ -842,13 +843,7 @@ impl ModelTree {
         if let Action::DeleteWithDependents { id } = action {
             return match hierarchy::deletion_plan(session, id) {
                 Ok(plan) => {
-                    self.delete = Some(PendingDelete {
-                        document: session.document().id(),
-                        revision,
-                        id,
-                        question: plan.question(),
-                    });
-                    TreeEvents::default()
+                    self.stage_delete(session, revision, action, Channel::Ui, plan.question())
                 }
                 Err(error) => TreeEvents {
                     error: Some(error),
@@ -856,12 +851,57 @@ impl ModelTree {
                 },
             };
         }
-        self.commit_action(session, revision, action)
+        self.commit_action(session, revision, action, Channel::Ui)
+    }
+
+    pub(crate) fn delete_selection(
+        &mut self,
+        session: &mut Session,
+        entries: BTreeSet<EntityId>,
+        channel: Channel,
+    ) -> Result<TreeEvents, String> {
+        if self.delete.is_some() {
+            return Err("Confirm or cancel the pending deletion first".into());
+        }
+        let revision = session.revision();
+        let plan = hierarchy::deletion_plan_for(session, &entries)?;
+        let with_dependents = !plan.dependents.is_empty();
+        let action = Action::DeleteSelection {
+            entries,
+            with_dependents,
+        };
+        Ok(if with_dependents {
+            self.stage_delete(session, revision, action, channel, plan.question())
+        } else {
+            self.commit_action(session, revision, action, channel)
+        })
+    }
+
+    fn stage_delete(
+        &mut self,
+        session: &Session,
+        revision: u64,
+        action: Action,
+        channel: Channel,
+        question: String,
+    ) -> TreeEvents {
+        self.delete = Some(PendingDelete {
+            document: session.document().id(),
+            revision,
+            action,
+            channel,
+            question,
+        });
+        TreeEvents::default()
     }
     /// Show the pending delete confirmation once per pass. Confirming deletes
     /// the entry and its dependents in one transaction; Cancel, Escape or a
     /// changed document leave everything unchanged.
-    fn delete_confirmation(&mut self, ui: &egui::Ui, session: &mut Session) -> Option<TreeEvents> {
+    pub(crate) fn delete_confirmation(
+        &mut self,
+        ui: &egui::Ui,
+        session: &mut Session,
+    ) -> Option<TreeEvents> {
         let pass = ui.ctx().cumulative_pass_nr();
         if self.delete_pass == Some(pass) {
             return None;
@@ -898,7 +938,8 @@ impl ModelTree {
             return Some(self.commit_action(
                 session,
                 pending.revision,
-                Action::DeleteWithDependents { id: pending.id },
+                pending.action,
+                pending.channel,
             ));
         }
         if cancel {
@@ -911,13 +952,16 @@ impl ModelTree {
         session: &mut Session,
         revision: u64,
         action: Action,
+        channel: Channel,
     ) -> TreeEvents {
         let mut events = TreeEvents::default();
         let deleting = matches!(
             &action,
-            Action::Delete { .. } | Action::DeleteWithDependents { .. }
+            Action::Delete { .. }
+                | Action::DeleteWithDependents { .. }
+                | Action::DeleteSelection { .. }
         );
-        match hierarchy::prepare(session, revision, Actor::local(Channel::Ui), action) {
+        match hierarchy::prepare(session, revision, Actor::local(channel), action) {
             Ok(pending) => {
                 let created = pending.created;
                 match session.commit(pending.prepared) {
