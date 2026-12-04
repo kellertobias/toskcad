@@ -3582,6 +3582,9 @@ impl Application {
                         !p.editor.dirty() && !p.drawings.dirty() && !p.exchange.dirty(),
                     );
                     let modeling_before = p.sketch.model_active();
+                    let import_before = p.sketch.mechanical_import_active();
+                    let import_ready_before =
+                        import_before && p.sketch.mechanical_import().can_apply(&p.session);
                     let sketch_before = p.sketch.editing || p.sketch.picking;
                     let model_start = p.sketch.show_project_with_start(
                         ui,
@@ -3630,6 +3633,15 @@ impl Application {
                     } else if let Some(error) = confirmation_error {
                         self.message = error;
                         self.message_error = true;
+                    } else if let Some((message, error)) = mechanical_imports::status_after_frame(
+                        p,
+                        import_before,
+                        import_ready_before,
+                    ) && (self.message != message || self.message_error != error)
+                    {
+                        self.message = message;
+                        self.message_error = error;
+                        ctx.request_repaint();
                     } else if modeling_cancelled {
                         self.message = "Modeling cancelled · document unchanged".into();
                         self.message_error = false;

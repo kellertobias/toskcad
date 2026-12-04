@@ -147,6 +147,32 @@ impl ViewportPanes {
         }
     }
 
+    pub fn fit_preview(
+        &mut self,
+        camera: &mut Camera,
+        document: EntityId,
+        points: &[[f32; 3]],
+        rect: Rect,
+    ) {
+        if !self.showing_split {
+            camera.fit(points, rect);
+            return;
+        }
+        let front = &self.panes[FRONT];
+        let reference_rect = front.rect.unwrap_or(rect);
+        let mut reference = front.camera;
+        reference.fit(points, reference_rect);
+        self.link_references(reference);
+        self.reference_fit
+            .settle_at(document, reference, reference_rect);
+        let perspective = &mut self.panes[PERSPECTIVE];
+        let perspective_rect = perspective.rect.unwrap_or(rect);
+        perspective.camera.fit(points, perspective_rect);
+        self.perspective_fit
+            .settle_at(document, perspective.camera, perspective_rect);
+        *camera = self.panes[self.input].camera;
+    }
+
     pub fn suspend(&mut self, camera: &mut Camera) {
         if self.showing_split {
             self.remember_camera(*camera);

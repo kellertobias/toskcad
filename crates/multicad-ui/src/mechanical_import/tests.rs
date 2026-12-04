@@ -32,16 +32,19 @@ impl MechanicalImportBackend for NativeBackend {
         )
         .map_err(|e| e.to_string())
     }
-    fn verify(
+    fn evaluate(
         &self,
         document: &Document,
-        revision: u64,
+        stamp: SceneStamp,
         cancel: &AtomicBool,
-    ) -> Result<(), String> {
+    ) -> Result<Arc<Scene>, String> {
         let interrupt = || cancel.load(Ordering::Relaxed);
-        Compiler::default()
-            .compile_interruptible(document, revision, Some(&interrupt))
-            .map(|_| ())
+        let model = Compiler::default()
+            .compile_interruptible(document, stamp.revision, Some(&interrupt))
+            .map_err(|e| e.to_string())?;
+        multicad_model::imports::validate_references(document, &model)
+            .map_err(|error| error.to_string())?;
+        crate::modeling::native_fixture::scene(document, model.snapshot(), stamp.generation)
             .map_err(|e| e.to_string())
     }
 }
@@ -194,9 +197,24 @@ fn step_preview_lists_solids_and_apply_is_one_undoable_transaction() {
     assert_member(&part, [0.; 3], [10., 20., 30.], true);
     assert_member(&part, [100., 0., 0.], [5., 5., 5.], true);
     assert_eq!(import.report(), Some(&Report::StepNew { parts: 1 }));
+    let (preview, [preview_part]) = import.preview_scene(&s).expect("checked solid preview") else {
+        panic!("a STEP import previews its Part")
+    };
+    let preview_part = *preview_part;
+    let preview_bounds = preview.native_instance_bounds(preview_part).unwrap();
+    assert_eq!(preview_bounds, [[0.; 3], [105., 20., 30.]]);
+    assert!(s.document().get(preview_part).is_none());
+    let candidate = import.preview_document(&s).unwrap().clone();
     assert_eq!(s.revision(), 0, "preview leaves the document unchanged");
     assert_eq!(applied(&mut import, &mut s), "1 Part");
     assert!(!import.active());
+    assert!(import.preview_scene(&s).is_none());
+    assert_eq!(s.document(), &candidate);
+    let committed = Compiler::default()
+        .compile(s.document(), s.revision())
+        .unwrap();
+    let bounds = committed.solid(preview_part).unwrap().bounds().unwrap();
+    assert_eq!([bounds.min, bounds.max], preview_bounds);
     assert_eq!(s.revision(), 1);
     assert_eq!(imports::step_sources(s.document()).count(), 1);
     assert_eq!(imports::step_bodies(s.document()).count(), 1);
@@ -209,6 +227,36 @@ fn step_preview_lists_solids_and_apply_is_one_undoable_transaction() {
     s.undo(1, Actor::local(Channel::Ui)).unwrap();
     assert_eq!(imports::step_sources(s.document()).count(), 0);
     assert_eq!(imports::step_bodies(s.document()).count(), 0);
+}
+
+#[test]
+fn step_surface_only_preview_contains_the_open_sheet() {
+    let dir = Scratch::new();
+    let path = dir.0.join("sheet.step");
+    let sheet = multicad_kernel::surface_fixtures::planar_sheet_step(&[
+        [0., 0., 8.],
+        [50., 0., 8.],
+        [50., 40., 8.],
+        [0., 40., 8.],
+    ])
+    .unwrap();
+    std::fs::write(&path, sheet).unwrap();
+    let mut s = session();
+    let mut import = start(&s, SourceKind::Step, path, Target::New);
+    let (scene, [surface]) = import.preview_scene(&s).expect("checked surface preview") else {
+        panic!("a surface-only STEP import previews its sheet")
+    };
+    let surface = *surface;
+    assert_eq!(
+        scene.native_instance_bounds(surface),
+        Some([[0., 0., 8.], [50., 40., 8.]])
+    );
+    assert!(s.document().get(surface).is_none());
+    applied(&mut import, &mut s);
+    assert_eq!(
+        imports::step_surfaces(s.document()).next().unwrap().id,
+        surface
+    );
 }
 
 #[test]
@@ -254,6 +302,16 @@ fn step_update_shows_the_plan_and_keeps_missing_solids() {
     // stays, one is gone and one is new, all inside that Part.
     assert_eq!((matched.len(), added.len(), missing.len()), (1, 0, 0));
     assert!(matched[0].2, "the Part's geometry changed");
+    let body = imports::read_step_body(s.document(), parts[0])
+        .unwrap()
+        .output
+        .body;
+    let (scene, imported) = update.preview_scene(&s).unwrap();
+    assert_eq!(imported, [body]);
+    assert_eq!(
+        scene.native_instance_bounds(body),
+        Some([[-50., 0., 0.], [10., 20., 30.]])
+    );
     assert_eq!(s.revision(), 1, "the plan is shown before Apply");
     assert_eq!(
         applied(&mut update, &mut s),
@@ -304,19 +362,30 @@ fn kicad_import_reports_missing_models_and_honours_component_selection() {
             .any(|(r, p)| r == "DS1" && p.contains("oled_module.step")),
         "{missing_models:?}"
     );
+    assert_eq!(import.preview_scene(&s).unwrap().1.len(), footprints + 1);
     import.set_components(["H1".to_owned(), "SW1".to_owned()]);
     import.set_default_height(8.);
     assert!(
         !import.can_apply(&s),
         "an option change invalidates the check"
     );
+    assert!(import.preview_scene(&s).is_none());
     settle(&mut import, &s);
     let Some(Report::KicadNew { components, .. }) = import.report() else {
         panic!("{:?}", import.checked())
     };
     let refs: Vec<_> = components.iter().map(|(r, _)| r.as_str()).collect();
     assert_eq!(refs, ["H1", "SW1"]);
+    let (scene, imported) = import.preview_scene(&s).unwrap();
+    assert_eq!(imported.len(), 3);
+    assert!(
+        imported
+            .iter()
+            .all(|id| scene.native_instance_bounds(*id).is_some())
+    );
+    let checked = import.preview_document(&s).unwrap().clone();
     applied(&mut import, &mut s);
+    assert_eq!(s.document(), &checked);
     assert_eq!(s.revision(), 1);
     assert_eq!(imports::boards(s.document()).count(), 1);
     let heights: Vec<_> = imports::components(s.document())
@@ -341,6 +410,13 @@ fn minimum_hole_size_reads_the_board_again_off_the_window_thread() {
     // Every signal pad. The owned kernel builds the board as one exact normal
     // sweep, so all 21 drilled holes are checked rather than refused by the
     // former 16-hole interactive profile budget.
+    import.edit(|draft| {
+        draft.min_hole_edit = 0.9;
+        draft.hole_settled = false;
+    });
+    import.poll(&s);
+    assert!(import.preview_scene(&s).is_none());
+    assert!(!import.pending() && !import.can_apply(&s));
     import.set_min_hole(0.9);
     assert!(import.pending(), "the board is read again on the worker");
     settle(&mut import, &s);
@@ -367,6 +443,51 @@ fn minimum_hole_size_reads_the_board_again_off_the_window_thread() {
     );
     assert!(import.can_apply(&s), "{:?}", import.checked());
     assert_eq!(s.revision(), 0);
+}
+
+#[test]
+fn failed_board_reread_and_superseded_files_clear_the_previous_preview() {
+    let dir = Scratch::new();
+    let path = dir.0.join("board.kicad_pcb");
+    std::fs::copy(fixture("control-panel.kicad_pcb"), &path).unwrap();
+    let mut s = session();
+    let mut import = start(&s, SourceKind::Kicad, path.clone(), Target::New);
+    assert!(import.preview_scene(&s).is_some());
+    std::fs::write(&path, "no board").unwrap();
+    import.set_min_hole(1.1);
+    assert!(import.preview_scene(&s).is_none());
+    settle(&mut import, &s);
+    assert!(import.preview_document(&s).is_none());
+    assert!(import.apply(&mut s).is_err());
+    import.set_min_hole(DEFAULT_MIN_HOLE_MM);
+    settle(&mut import, &s);
+    assert!(
+        import.preview_scene(&s).is_none(),
+        "a failed reread voids the loaded board"
+    );
+
+    std::fs::copy(fixture("control-panel.kicad_pcb"), &path).unwrap();
+    import.set_min_hole(2.5);
+    settle(&mut import, &s);
+    assert!(import.preview_scene(&s).is_some());
+    import
+        .begin(backend(), SourceKind::Kicad, path, Target::New)
+        .unwrap();
+    assert!(import.preview_scene(&s).is_none());
+    assert!(
+        import
+            .begin(
+                backend(),
+                SourceKind::Step,
+                dir.0.join("notes.txt"),
+                Target::New
+            )
+            .is_err()
+    );
+    settle(&mut import, &s);
+    assert!(import.preview_scene(&s).is_none());
+    assert_eq!(s.revision(), 0);
+    assert_eq!(imports::boards(s.document()).count(), 0);
 }
 
 #[test]
@@ -451,6 +572,9 @@ fn cancel_and_concurrent_edits_never_commit_a_stale_candidate() {
     let mut s = session();
     let mut import = start(&s, SourceKind::Step, path.clone(), Target::New);
     assert!(import.can_apply(&s));
+    assert!(import.preview_scene(&s).is_some());
+    let foreign = Session::new(s.document().clone()).unwrap();
+    assert!(import.preview_scene(&foreign).is_none());
     s.apply(Request {
         expected_revision: 0,
         actor: Actor::local(Channel::Mcp),
@@ -459,10 +583,12 @@ fn cancel_and_concurrent_edits_never_commit_a_stale_candidate() {
     })
     .unwrap();
     assert!(!import.can_apply(&s), "the checked candidate is stale");
+    assert!(import.preview_scene(&s).is_none());
     assert!(import.apply(&mut s).is_err());
     settle(&mut import, &s);
     assert!(import.can_apply(&s), "{:?}", import.checked());
     import.cancel();
+    assert!(import.preview_scene(&s).is_none());
     assert!(!import.active());
     assert_eq!(s.revision(), 1);
     assert_eq!(imports::step_sources(s.document()).count(), 0);

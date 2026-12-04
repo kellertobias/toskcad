@@ -389,3 +389,29 @@ fn cached_picking_index_builds_the_same_tree_as_a_full_rescan() {
         }
     }
 }
+
+#[test]
+fn import_presentation_tints_only_visible_pending_geometry_and_cannot_be_picked() {
+    let (scene, committed, pending) = scene();
+    let (view, pending_bounds) = scene.import_presentation(&[pending]);
+    assert_eq!(view.instances[0].color, scene.instances[0].color);
+    assert_eq!(view.instances[1].color, IMPORT_PREVIEW_COLOR);
+    assert!(view.is_import_preview_instance(pending));
+    assert!(!view.is_import_preview_instance(committed));
+    assert_eq!(pending_bounds, scene.instance_bounds(pending));
+    assert_eq!(view.world_bounds(), scene.world_bounds());
+    assert!(Arc::ptr_eq(
+        &view.geometries[&committed],
+        &scene.geometries[&committed]
+    ));
+    let ray = Ray::new([21., 1., 8.], [0., 0., -1.]).unwrap();
+    assert_eq!(scene.pick_face(ray).unwrap().instance, pending);
+    assert!(view.pick_face(ray).is_none());
+    assert_eq!(scene.instances[1].color, [2; 4]);
+
+    let hidden = scene.visible_subset(&BTreeSet::from([committed])).unwrap();
+    let (view, bounds) = hidden.import_presentation(&[pending]);
+    assert!(bounds.is_none());
+    assert!(!view.displays_instance(pending));
+    assert!(!view.is_import_preview_instance(pending));
+}

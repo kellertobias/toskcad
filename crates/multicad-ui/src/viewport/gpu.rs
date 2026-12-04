@@ -511,6 +511,11 @@ impl Renderer {
                         emphasis[0] = own.next().unwrap_or(u32::MAX);
                         extra.extend(own);
                     }
+                    // The pending solid's color overrides STEP face colors.
+                    if scene.is_import_preview_instance(instance.id) {
+                        emphasis = [u32::MAX, 2, u32::MAX, 0];
+                        extra.clear();
+                    }
                     words(&mut bytes, emphasis);
                     // Further faces of one instance are highlight-only overlay
                     // records (w = 1): identical placement at LessEqual depth,

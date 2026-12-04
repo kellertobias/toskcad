@@ -16,18 +16,16 @@ features build on their Parts like any other.
 
 ## Global Import entry
 
-CAD-221 exposes Import beside Add Sketch, Library, Measure and MCP history in
-all modes. The format selector routes STEP and KiCad to the native mechanical
-reader, SVG/DXF to the existing [artwork importer](sketch-import.md), and canonical
-JSON snapshots to a separate unsaved project. Format limitations remain those of
-each existing reader; selecting a format does not imply full source compatibility.
-There is no Model Import workbench. STEP/KiCad commands remain unavailable when
-the native reader is absent. Update-import commands remain available through the
-finder and existing selected-import workflow.
+Choose **File > Import** from any workspace, or find the format in **Find a tool**.
+The format selector routes STEP and KiCad to the native mechanical reader,
+SVG/DXF to the [artwork importer](sketch-import.md), and canonical JSON snapshots
+to a separate unsaved project. The installed native reader determines which
+STEP and KiCad geometry is supported. **Update import** is available through
+the tool finder and the selected-import workflow.
 
 Cancelling the format selector or OS picker changes neither workspace nor source.
-Only an accepted file enters its existing preview/Apply workflow. Import does not
-save or overwrite the current project as part of file selection.
+Accepting a file opens the Model viewport and import inspector. The document
+changes only when Apply commits the checked import.
 
 ## STEP
 
@@ -199,20 +197,19 @@ an import-specific copy:
 
 ## Window import
 
-The commands sit on their own **Import** tab in Model, next to Materials:
-imports create Parts, and other Model features build on them. Sketch has
-its own DXF/SVG import for curves.
-
 1. **Choose a file.** The native file dialog filters `.step`/`.stp` or
    `.kicad_pcb`. Cancelling it leaves the document unchanged.
 2. **Read.** A worker thread reads the file with `read_step_file` or
    `read_kicad_file`. The window keeps responding. An unreadable, empty or
    invalid file closes the import with the reader's message.
 3. **Check.** A second worker prepares the same `prepare_*` transaction as
-   MCP against a snapshot of the document and builds the resulting model.
-   A model that does not build blocks Apply and shows why. Changing an
-   option, or any edit to the document, starts a new check.
-4. **Review in the Inspector.**
+   MCP from a snapshot of the document and builds the resulting model.
+   Apply becomes available when the geometry passes the check. A new file,
+   changed option or document edit invalidates the previous preview.
+4. **Review the viewport and inspector.** The normal 3D viewport frames the
+   pending geometry for a newly chosen file. The preview color identifies
+   imported geometry among the existing parts. Use the usual camera controls
+   to inspect it before Apply.
    - **STEP:** each solid with its name, volume and size.
    - **KiCad:** thickness, outline, cutouts and holes. You can set the
      minimum hole size, which reads the board again on the worker, and the
@@ -220,8 +217,8 @@ its own DXF/SVG import for curves.
      whether its STEP model was found. Unsupported items are listed.
    - **Apply will:** the Parts to create, models that were not found, or
      the reimport plan.
-5. **Apply or Cancel.** Apply commits the checked transaction as one
-   undoable step. Cancel discards it.
+5. **Apply or Cancel.** Apply commits the result shown in the preview as one
+   undoable step. Cancel clears the preview and discards the transaction.
 
 **Updating an import.** **Update import** uses the import that owns the
 selected Parts: a STEP solid, the board or a component. With nothing
@@ -243,9 +240,8 @@ MCP looks only in the exchange folder.
 
 ## Limits
 
-- **Window preview.** The Inspector lists what Apply creates, but the 3D view
-  shows the candidate only after Apply. The check builds the whole document,
-  so a feature that already fails elsewhere also blocks the import.
+- **Window preview.** The check builds the whole document, so a failed feature
+  elsewhere also blocks the import.
 - **STEP structure.** The STEP assembly tree, product names and colors are
   not read; solids are flat Parts with their file placement.
 - **KiCad coverage.**
@@ -254,7 +250,5 @@ MCP looks only in the exchange folder.
     envelopes.
   - Model rotation about X or Y and model scaling are not applied.
   - Copper, silkscreen, zones and tracks are not imported.
-- **Not verified.** Files from other CAD systems or real KiCad projects were
-  not run; the tests use OCCT-written STEP files and hand-written boards.
-  The window import is covered by application and Inspector tests with
-  those files. It has not been checked interactively in the macOS window.
+- **Window verification.** The application tests exercise STEP sources and
+  KiCad fixtures with both linked STEP models and fallback envelopes.

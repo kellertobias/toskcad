@@ -621,6 +621,7 @@ impl Geometry {
 /// Instance color alpha marking a faded context body. The renderer draws it
 /// opaque but washed out, so the edited body stands out (CAD-409).
 pub const CONTEXT_ALPHA: u8 = 96;
+pub(crate) const IMPORT_PREVIEW_COLOR: [u8; 4] = [48, 204, 184, 255];
 #[derive(Clone)]
 pub struct Instance {
     pub id: EntityId,
@@ -670,6 +671,7 @@ pub struct Scene {
     fdm_reviews: Option<Arc<fdm_review::AidReviews>>,
     display_leaf_paths: BTreeMap<EntityId, multicad_core::model::OccurrencePath>,
     display_origin: Option<(SceneStamp, multicad_core::project_file::ContentHash)>,
+    import_preview_roots: Arc<BTreeSet<EntityId>>,
 }
 /// A display-only element drawn with a host instance (CAD-429): a door or
 /// window inside its wall opening. It shares the host's visibility, is
@@ -860,6 +862,7 @@ impl Scene {
             fdm_reviews: None,
             display_leaf_paths: BTreeMap::new(),
             display_origin: None,
+            import_preview_roots: Arc::default(),
         })
     }
     /// Attach immutable results from this exact source evaluation. Structural
@@ -1261,6 +1264,35 @@ impl Scene {
     pub fn instances(&self) -> &[Instance] {
         &self.instances
     }
+    /// Tint pending import outputs without changing shared mesh materials or
+    /// granting interaction with the detached candidate.
+    pub(crate) fn import_presentation(
+        &self,
+        roots: &[EntityId],
+    ) -> (Arc<Self>, Option<[Point; 2]>) {
+        let roots: BTreeSet<_> = roots.iter().copied().collect();
+        let mut view = self.clone();
+        let mut bounds = Bounds::empty();
+        let mut displayed = BTreeSet::new();
+        for instance in Arc::make_mut(&mut view.instances) {
+            if roots.contains(&instance.id) {
+                for point in self.display_instance_bounds(instance) {
+                    bounds.include(point);
+                }
+                displayed.insert(instance.id);
+                instance.color = IMPORT_PREVIEW_COLOR;
+            }
+        }
+        let bounds = (!displayed.is_empty()).then_some([bounds.min, bounds.max]);
+        view.import_preview_roots = Arc::new(displayed);
+        view.scope = SceneScope::Presentation;
+        (Arc::new(view), bounds)
+    }
+
+    pub(crate) fn is_import_preview_instance(&self, id: EntityId) -> bool {
+        self.import_preview_roots.contains(&id)
+    }
+
     /// Display only the requested instances at their checked poses, without
     /// carrying native model or reference authority into the presentation.
     pub(crate) fn presentation_subset(
@@ -1901,6 +1933,9 @@ impl Scene {
     }
     pub fn instance_bounds(&self, id: EntityId) -> Option<[Point; 2]> {
         let instance = self.instances.iter().find(|i| i.id == id)?;
+        Some(self.display_instance_bounds(instance))
+    }
+    fn display_instance_bounds(&self, instance: &Instance) -> [Point; 2] {
         let local = self.geometries[&instance.geometry].bounds();
         let mut world = Bounds::empty();
         for corner in 0..8 {
@@ -1912,7 +1947,7 @@ impl Scene {
                 }
             })));
         }
-        Some([world.min, world.max])
+        [world.min, world.max]
     }
     /// Exact analytic element for a key already resolved by a native receipt
     /// on this source stamp. Check the captured provenance and use the current

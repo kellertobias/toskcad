@@ -97,6 +97,16 @@ impl InitialFit {
             }
         }
     }
+    /// Record explicit framing even when an empty document had no bounds.
+    pub(crate) fn settle_at(&mut self, document: EntityId, camera: Camera, rect: Rect) {
+        self.framed = Some(Framed {
+            document,
+            rect,
+            camera,
+            settled: true,
+        });
+    }
+
     /// An explicit Home or Fit ends automatic framing for this document.
     pub fn settle(&mut self) {
         if let Some(framed) = &mut self.framed {

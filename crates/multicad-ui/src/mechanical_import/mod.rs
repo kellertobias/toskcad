@@ -12,8 +12,9 @@ mod inspector;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use crate::viewport::{Scene, SceneStamp};
 use multicad_core::{
-    commands::{Actor, Channel, Prepared, Session},
+    commands::{Actor, Channel, Prepared, Session, SessionStamp},
     document::{Document, EntityId},
     model::imports::{self, KicadImport, KicadUpdatePlan, StepFile},
 };
@@ -66,9 +67,13 @@ pub trait MechanicalImportBackend: Send + Sync {
     fn read_step(&self, path: &Path) -> Result<StepFile, String>;
     /// Read a board and every footprint model that can be found.
     fn read_kicad(&self, path: &Path, min_hole_mm: f64) -> Result<KicadImport, String>;
-    /// Build the complete candidate model; an error blocks Apply.
-    fn verify(&self, document: &Document, revision: u64, cancel: &AtomicBool)
-    -> Result<(), String>;
+    /// Validate and build the complete prepared model in one native pass.
+    fn evaluate(
+        &self,
+        document: &Document,
+        stamp: SceneStamp,
+        cancel: &AtomicBool,
+    ) -> Result<Arc<Scene>, String>;
 }
 pub type MechanicalImportBackendRef = Arc<dyn MechanicalImportBackend>;
 
@@ -181,10 +186,22 @@ pub enum Report {
         unsupported: Vec<String>,
     },
 }
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Checked {
     pub report: Report,
     prepared: Prepared,
+    scene: Arc<Scene>,
+    imported: Vec<EntityId>,
+}
+impl std::fmt::Debug for Checked {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Checked")
+            .field("report", &self.report)
+            .field("stamp", &self.scene.stamp())
+            .field("imported", &self.imported)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -223,7 +240,7 @@ fn take<T>(rx: &Job<T>) -> Option<Result<T, String>> {
 /// Inputs a check depends on; a check is current only while they match.
 #[derive(Clone, Debug, PartialEq)]
 struct Key {
-    revision: u64,
+    session: SessionStamp,
     generation: u64,
 }
 // One check per open import; boxing the finished candidate buys nothing.
@@ -255,8 +272,8 @@ pub(crate) struct Ready {
     file_name: String,
     file: Arc<ReadFile>,
     target: Target,
-    /// The hole size the board was read with, and the edited value.
-    min_hole_mm: f64,
+    /// The last verified read threshold, and the edited value.
+    loaded_hole_mm: Option<f64>,
     min_hole_edit: f64,
     /// False while the hole size is still being dragged or typed.
     hole_settled: bool,
@@ -265,7 +282,7 @@ pub(crate) struct Ready {
     selected: BTreeSet<String>,
     generation: u64,
     check: Check,
-    reread: Option<Job<ReadFile>>,
+    reread: Option<(f64, Job<ReadFile>)>,
     reread_error: Option<String>,
 }
 
@@ -364,6 +381,21 @@ impl MechanicalImport {
     pub fn report(&self) -> Option<&Report> {
         self.checked()?.as_ref().ok().map(|c| &c.report)
     }
+    /// The exact checked candidate and the imported bodies and surfaces in it.
+    pub fn preview_scene(&self, session: &Session) -> Option<(&Arc<Scene>, &[EntityId])> {
+        let candidate = self.current_check(session)?.as_ref().ok()?;
+        Some((&candidate.scene, &candidate.imported))
+    }
+    /// Source and visibility of the same model returned by `preview_scene`.
+    pub fn preview_document(&self, session: &Session) -> Option<&Document> {
+        Some(
+            self.current_check(session)?
+                .as_ref()
+                .ok()?
+                .prepared
+                .document(),
+        )
+    }
     pub fn cancel(&mut self) {
         if let State::Ready(r) = &mut self.state {
             r.check.stop();
@@ -379,6 +411,7 @@ impl MechanicalImport {
         path: PathBuf,
         target: Target,
     ) -> Result<(), String> {
+        self.cancel();
         let name = file_name(&path)?;
         if !kind.accepts(&name) {
             return Err(match kind {
@@ -386,7 +419,6 @@ impl MechanicalImport {
                 SourceKind::Kicad => "Choose a .kicad_pcb file".into(),
             });
         }
-        self.cancel();
         let rx = read(&backend, kind, path.clone(), DEFAULT_MIN_HOLE_MM)?;
         self.backend = Some(backend);
         self.state = State::Reading {
@@ -440,7 +472,7 @@ impl MechanicalImport {
                         file_name,
                         file: Arc::new(file),
                         target,
-                        min_hole_mm: DEFAULT_MIN_HOLE_MM,
+                        loaded_hole_mm: Some(DEFAULT_MIN_HOLE_MM),
                         min_hole_edit: DEFAULT_MIN_HOLE_MM,
                         hole_settled: true,
                         default_height_mm: DEFAULT_HEIGHT_MM,
@@ -459,9 +491,10 @@ impl MechanicalImport {
         let State::Ready(ready) = &mut self.state else {
             return;
         };
-        if let Some(rx) = &ready.reread
+        if let Some((threshold, rx)) = &ready.reread
             && let Some(result) = take(rx)
         {
+            let threshold = *threshold;
             ready.reread = None;
             match result {
                 Ok(file) => {
@@ -471,16 +504,16 @@ impl MechanicalImport {
                         ready.selected.retain(|r| known.contains(r));
                     }
                     ready.file = Arc::new(file);
+                    ready.loaded_hole_mm = Some(threshold);
                     ready.reread_error = None;
-                    ready.generation += 1;
                 }
                 Err(error) => {
-                    ready.min_hole_edit = ready.min_hole_mm;
+                    ready.loaded_hole_mm = None;
                     ready.reread_error = Some(error);
                 }
             }
         }
-        if ready.reread.is_some() {
+        if ready.awaiting_hole_options() {
             return;
         }
         if let Check::Running { rx, key, .. } = &ready.check
@@ -492,7 +525,7 @@ impl MechanicalImport {
             };
         }
         let key = Key {
-            revision: session.revision(),
+            session: session.stamp(),
             generation: ready.generation,
         };
         let current = match &ready.check {
@@ -516,7 +549,11 @@ impl MechanicalImport {
     /// Changes options through the same path as the Inspector controls.
     pub(crate) fn edit(&mut self, change: impl FnOnce(&mut Ready)) {
         if let State::Ready(ready) = &mut self.state {
+            let previous_hole = ready.min_hole_edit;
             change(ready);
+            if (previous_hole - ready.min_hole_edit).abs() > 1e-9 {
+                ready.reread_error = None;
+            }
             ready.after_edit(self.backend.as_ref());
         }
     }
@@ -537,30 +574,44 @@ impl MechanicalImport {
         });
     }
     pub fn can_apply(&self, session: &Session) -> bool {
-        matches!(&self.state, State::Ready(r)
-            if r.reread.is_none()
-            && matches!(&r.check, Check::Done { key, result: Ok(c) }
-                if key.generation == r.generation
-                && key.revision == session.revision()
-                && c.prepared.base_revision() == session.revision()))
+        self.current_check(session).is_some_and(Result::is_ok)
+    }
+    fn current_check(&self, session: &Session) -> Option<&Result<Checked, String>> {
+        let State::Ready(ready) = &self.state else {
+            return None;
+        };
+        if ready.awaiting_hole_options() {
+            return None;
+        }
+        match &ready.check {
+            Check::Done { key, result }
+                if key.generation == ready.generation && key.session == session.stamp() =>
+            {
+                Some(result)
+            }
+            _ => None,
+        }
     }
     /// Commit the checked candidate as one undoable transaction.
     pub fn apply(&mut self, session: &mut Session) -> Result<Outcome, String> {
         let State::Ready(ready) = &self.state else {
             return Err("Choose a STEP or KiCad file first".into());
         };
-        if ready.reread.is_some() {
+        if let Some(error) = &ready.reread_error {
+            return Err(error.clone());
+        }
+        if ready.awaiting_hole_options() {
             return Err("Wait for the board to be read again".into());
         }
-        let checked = match &ready.check {
-            Check::Done { key, result } if key.generation == ready.generation => {
-                result.as_ref().map_err(|e| e.clone())?
-            }
-            _ => return Err("Wait for the import check to finish".into()),
+        let Some(result) = self.current_check(session) else {
+            let message = if matches!(&ready.check, Check::Done { .. }) {
+                "The document changed; the import is being checked again"
+            } else {
+                "Wait for the import check to finish"
+            };
+            return Err(message.into());
         };
-        if checked.prepared.base_revision() != session.revision() {
-            return Err("The document changed; the import is being checked again".into());
-        }
+        let checked = result.as_ref().map_err(Clone::clone)?;
         let label = checked.prepared.label().to_owned();
         let summary = summary(&checked.report);
         session
@@ -608,23 +659,38 @@ fn summary(report: &Report) -> String {
 }
 
 impl Ready {
+    fn awaiting_hole_options(&self) -> bool {
+        self.reread.is_some() || self.reread_error.is_some() || self.hole_options_changed()
+    }
+
+    fn hole_options_changed(&self) -> bool {
+        self.kind == SourceKind::Kicad
+            && self
+                .loaded_hole_mm
+                .is_none_or(|threshold| (self.min_hole_edit - threshold).abs() > 1e-9)
+    }
+
     fn after_edit(&mut self, backend: Option<&MechanicalImportBackendRef>) {
-        let hole_changed =
-            self.kind == SourceKind::Kicad && (self.min_hole_edit - self.min_hole_mm).abs() > 1e-9;
-        if hole_changed && !self.hole_settled {
+        self.check.stop();
+        self.generation += 1;
+        if !self.hole_options_changed() || !self.hole_settled {
+            self.reread = None;
             return;
         }
-        self.generation += 1;
-        if let (true, Some(backend)) = (hole_changed, backend) {
-            self.check.stop();
+        if self.reread_error.is_some()
+            || self
+                .reread
+                .as_ref()
+                .is_some_and(|(threshold, _)| (self.min_hole_edit - threshold).abs() <= 1e-9)
+        {
+            return;
+        }
+        self.reread = None;
+        if let Some(backend) = backend {
             match read(backend, self.kind, self.path.clone(), self.min_hole_edit) {
-                Ok(rx) => {
-                    self.min_hole_mm = self.min_hole_edit;
-                    self.reread = Some(rx);
-                    self.reread_error = None;
-                }
+                Ok(rx) => self.reread = Some((self.min_hole_edit, rx)),
                 Err(error) => {
-                    self.min_hole_edit = self.min_hole_mm;
+                    self.loaded_hole_mm = None;
                     self.reread_error = Some(error);
                 }
             }
@@ -651,6 +717,7 @@ impl Ready {
         let snapshot = session.preparation_snapshot();
         let file = Arc::clone(&self.file);
         let target = self.target;
+        let generation = self.generation;
         let kicad = match &*self.file {
             ReadFile::Kicad(k) => Some(self.kicad_import(k)),
             ReadFile::Step(_) => None,
@@ -660,7 +727,7 @@ impl Ready {
             let revision = session.revision();
             let actor = Actor::local(Channel::Ui);
             let e = |e: multicad_core::commands::CommandError| e.to_string();
-            let (report, prepared) = match (&*file, kicad, target) {
+            let (report, model, surfaces) = match (&*file, kicad, target) {
                 (ReadFile::Step(file), _, Target::New) => {
                     let p =
                         imports::prepare_step_import(session, revision, actor, file).map_err(e)?;
@@ -668,7 +735,8 @@ impl Ready {
                         Report::StepNew {
                             parts: p.model.outputs.len(),
                         },
-                        p.model.prepared,
+                        p.model,
+                        p.surfaces,
                     )
                 }
                 (ReadFile::Step(file), _, Target::Update(source)) => {
@@ -696,7 +764,8 @@ impl Ready {
                             added: plan.added.clone(),
                             missing: plan.missing.iter().map(|id| label(id)).collect(),
                         },
-                        p.model.prepared,
+                        p.model,
+                        p.surfaces,
                     )
                 }
                 (ReadFile::Kicad(_), Some(import), Target::New) => {
@@ -712,7 +781,8 @@ impl Ready {
                             missing_models: p.missing_models.clone(),
                             unsupported: p.unsupported.clone(),
                         },
-                        p.model.prepared,
+                        p.model,
+                        Vec::new(),
                     )
                 }
                 (ReadFile::Kicad(_), Some(import), Target::Update(board)) => {
@@ -737,7 +807,8 @@ impl Ready {
                             missing_models,
                             unsupported: import.board.unsupported.clone(),
                         },
-                        p.prepared,
+                        p,
+                        Vec::new(),
                     )
                 }
                 (ReadFile::Kicad(_), None, _) => unreachable!("a board always has options"),
@@ -745,10 +816,33 @@ impl Ready {
             if cancel.load(Ordering::Relaxed) {
                 return Err("Check cancelled".into());
             }
-            backend
-                .verify(prepared.document(), revision + 1, &cancel)
+            let prepared = model.prepared;
+            let stamp = SceneStamp {
+                document: prepared.document().id(),
+                revision: revision + 1,
+                generation,
+            };
+            let scene = backend
+                .evaluate(prepared.document(), stamp, &cancel)
                 .map_err(|e| format!("The imported model does not build: {e}"))?;
-            Ok(Checked { report, prepared })
+            if cancel.load(Ordering::Relaxed) {
+                return Err("Check cancelled".into());
+            }
+            if scene.stamp() != stamp || !scene.is_full_model() {
+                return Err("Native preview returned a foreign or partial scene".into());
+            }
+            let imported = model
+                .outputs
+                .into_iter()
+                .map(|output| output.body)
+                .chain(surfaces)
+                .collect();
+            Ok(Checked {
+                report,
+                prepared,
+                scene,
+                imported,
+            })
         })
     }
 }

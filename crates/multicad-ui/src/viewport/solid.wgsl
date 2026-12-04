@@ -48,6 +48,7 @@ fn solid_vertex(v: Vertex, stock: vec4<f32>) -> Fragment {
     if v.color.a < 0.99 {out.color = vec4(mix(out.color.rgb, vec3(0.86,0.88,0.9), 0.62), 1.0);out.emphasis=4u;}
     if v.selection.y == 1u || v.selection.x == v.face {out.color = vec4(0.95,0.65,0.18,1.0);out.emphasis=1u;}
     if v.selection.z == v.face {out.color=vec4(0.2,0.6,0.95,1.0);out.emphasis=2u;}
+    if v.selection.y == 2u {out.color = v.color; out.emphasis = 5u;}
     if v.selection.w == 1u && v.selection.x != v.face {out.emphasis=3u;}
     return out;
 }
@@ -72,6 +73,7 @@ struct AxisFragment {
     if v.emphasis==3u { discard; }
     if v.emphasis==1u {return vec4(0.95,0.65,0.18,1.0);}
     if v.emphasis==2u {return vec4(0.2,0.6,0.95,1.0); }
+    if v.emphasis==5u {return v.color;}
     if camera.clip.w>0.5 {return vec4(0.53,0.66,0.79,1.0);}
     if v.emphasis==4u {return vec4(0.55,0.6,0.66,1.0);}
     return vec4(0.07,0.1,0.15,1.0);

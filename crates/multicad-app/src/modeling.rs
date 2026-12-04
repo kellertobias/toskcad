@@ -415,7 +415,7 @@ fn surface_geometry(
     )
 }
 
-fn scene(
+pub(crate) fn scene(
     document: &Document,
     model: &ModelSnapshot,
     generation: u64,

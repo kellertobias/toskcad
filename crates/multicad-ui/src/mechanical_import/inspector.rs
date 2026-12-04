@@ -160,8 +160,7 @@ impl Ready {
             "Envelope height of components without a found STEP model",
         ));
         let settled = !response.dragged() && !response.has_focus();
-        let pending = (self.min_hole_edit - self.min_hole_mm).abs() > 1e-9;
-        if (hole - self.min_hole_edit).abs() > 1e-9 || (pending && settled) {
+        if (hole - self.min_hole_edit).abs() > 1e-9 || (!self.hole_settled && settled) {
             *edit = Some(Box::new(move |r| {
                 r.min_hole_edit = hole;
                 r.hole_settled = settled;

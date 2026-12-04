@@ -338,6 +338,7 @@ pub struct SketchEditor {
     architectural_symbol_context: Option<symbol_host::ArchitectureSelectionCache>,
     artwork: crate::artwork_import::ImportController,
     mechanical: crate::mechanical_import::MechanicalImport,
+    mechanical_preview: mechanical_import_host::MechanicalPreview,
     assembly_anchor: Option<assembly_host::PendingAnchor>,
     assembly_pick_view: Option<assembly_host::AnchorView>,
     transfer: crate::transfer::TransferController,
@@ -471,6 +472,7 @@ impl Default for SketchEditor {
             architectural_symbol_context: None,
             artwork: Default::default(),
             mechanical: Default::default(),
+            mechanical_preview: Default::default(),
             assembly_anchor: None,
             assembly_pick_view: None,
             transfer: Default::default(),
@@ -2687,6 +2689,7 @@ impl SketchEditor {
         self.symbols.cancel();
         self.artwork.cancel();
         self.mechanical.cancel();
+        self.mechanical_preview = Default::default();
         self.transfer.cancel();
         self.assembly.cancel();
         self.assembly_anchor = None;
@@ -5196,6 +5199,17 @@ impl SketchEditor {
             scene = Some(source);
             current = false;
         }
+        let mut import_view = false;
+        match self.mechanical_preview_scene(session, feed) {
+            Ok(Some(presentation)) => {
+                scene = Some(presentation);
+                current = false;
+                model_view = true;
+                import_view = true;
+            }
+            Ok(None) => {}
+            Err(error) => self.message = error,
+        }
         if self.architecture.planar()
             && let Some(candidate) = &scene
             && let Some(levels) = self.model.architecture_preview_levels(session, candidate)
@@ -5267,6 +5281,8 @@ impl SketchEditor {
             && !self.viewport_panes.is_split()
             && !transfer_source_view
             && !anchor_view
+            && !self.mechanical.active()
+            && !import_view
             && let Some(camera) = self.initial_fit.update(
                 session.document().id(),
                 framing_bounds,
@@ -5310,6 +5326,7 @@ impl SketchEditor {
                     && !transfer_catalog_in_inspector
                     && !developed_view
                     && !sketch_mode
+                    && (!import_view || feed.error().is_some())
                     && !feed.is_current(session.document().id(), session.revision())
                     && let Some(rect) = self.viewport_rect
                 {
@@ -5699,7 +5716,18 @@ impl SketchEditor {
         let edge_face_picking = self.model.edge_treatment_pick_kind()
             == Some(multicad_core::references::TopologyKind::Face);
         self.refresh_overlay_visibility(session);
-        let fit_bounds = self.initial_model_bounds(scene.as_deref());
+        let import_preview = scene
+            .as_ref()
+            .is_some_and(|scene| self.mechanical_preview.is_preview(scene));
+        let import_view = import_preview
+            || scene
+                .as_ref()
+                .is_some_and(|scene| self.mechanical_preview.is_handoff(scene));
+        let fit_bounds = if import_view || self.mechanical.active() {
+            None
+        } else {
+            self.initial_model_bounds(scene.as_deref())
+        };
         let viewport_panes::Canvas {
             response,
             slot,
@@ -5718,6 +5746,21 @@ impl SketchEditor {
             self.inline.last_pointer = None;
         }
         self.viewport_rect = Some(rect);
+        if import_preview
+            && rect.is_finite()
+            && rect.size().min_elem() >= 64.
+            && let Some(bounds) = self.mechanical_preview.fit_bounds()
+        {
+            let document = session.document().id();
+            self.viewport_panes.fit_preview(
+                &mut self.camera,
+                document,
+                &bounds_points(bounds),
+                rect,
+            );
+            self.initial_fit.settle_at(document, self.camera, rect);
+            self.mechanical_preview.fit_pending = false;
+        }
         if self.model.machining_coordinates_active() {
             ui.ctx().data_mut(|data| {
                 data.insert_temp(
@@ -5779,6 +5822,32 @@ impl SketchEditor {
         // Placement labels and leaders read above the shaded model, which is
         // added to the viewport layer after them.
         let overlay = crate::viewport::overlay_painter(ui, rect);
+        let import_error = (!self.mechanical.active() && !self.has_pending_edits())
+            .then(|| self.mechanical.error())
+            .flatten()
+            .filter(|error| self.message == *error);
+        let import_failed = import_error.is_some();
+        if import_preview {
+            let [r, g, b, _] = crate::viewport::IMPORT_PREVIEW_COLOR;
+            overlay.text(
+                rect.left_top() + Vec2::new(14., 12.),
+                Align2::LEFT_TOP,
+                crate::localization::localized_format!(
+                    "Import preview · Apply to keep",
+                    "Importvorschau · Mit Übernehmen speichern"
+                ),
+                FontId::proportional(12.),
+                Color32::from_rgb(r, g, b),
+            );
+        } else if let Some(error) = import_error {
+            overlay.text(
+                rect.left_top() + Vec2::new(14., 12.),
+                Align2::LEFT_TOP,
+                crate::localization::feedback(error),
+                FontId::proportional(12.),
+                Color32::LIGHT_RED,
+            );
+        }
         if self.sketch_evaluation.hash_pending() {
             painter.text(
                 rect.left_top() + Vec2::new(12., 12.),
@@ -6182,6 +6251,10 @@ impl SketchEditor {
             let mut candidate_interaction = model_context.as_ref().and_then(|context| {
                 if let Some(part) = context.panel_preview {
                     Some(self.solid.for_panel_preview(part))
+                } else if import_view {
+                    let mut presentation = self.solid.clone();
+                    presentation.clear();
+                    Some(presentation)
                 } else {
                     context.symbol_view.then(|| self.solid.clone())
                 }
@@ -7712,6 +7785,8 @@ impl SketchEditor {
             && !self.editing
             && !self.picking
             && !self.measurement.active()
+            && !self.mechanical.active()
+            && !import_view
             && response.secondary_clicked()
         {
             self.model_right_click = Some(if self.model_active() {
@@ -7725,7 +7800,7 @@ impl SketchEditor {
         if !self.measurement.active() && self.moving && self.selected.is_some() {
             self.gizmo(ui, session, rect);
         }
-        if sketch_mode || scene.is_none() {
+        if (sketch_mode || scene.is_none()) && !import_failed {
             painter.text(
                 rect.left_top() + Vec2::new(16., 14.),
                 Align2::LEFT_TOP,
@@ -7833,7 +7908,7 @@ impl SketchEditor {
                     },
                     |ui| {
                         if developed_view {return;}
-                        if self.architecture.enabled {
+                        if self.architecture.enabled && !self.mechanical.active() {
                             let label = if self.architecture.planar() { "2D" } else { "3D" };
                             let help = if self.architecture.planar() { "Switch to 3D model" } else { "Switch to 2D plan" };
                             switch_architecture_view = ui.button(label).on_hover_text(help).clicked();

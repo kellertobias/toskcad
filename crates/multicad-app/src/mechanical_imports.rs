@@ -8,10 +8,16 @@ use multicad_model::{
     Compiler, GeometryBackend,
     imports::{KicadOptions, read_kicad_file_with_backend, read_step_file_with_backend},
 };
-use multicad_ui::mechanical_import::MechanicalImportBackend;
+use multicad_ui::{
+    mechanical_import::MechanicalImportBackend,
+    viewport::{Scene, SceneStamp},
+};
 use std::{
     path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 pub struct Backend {
@@ -39,17 +45,28 @@ impl MechanicalImportBackend for Backend {
         read_kicad_file_with_backend(path, &options, self.geometry_backend)
             .map_err(|e| e.to_string())
     }
-    fn verify(
+    fn evaluate(
         &self,
         document: &Document,
-        revision: u64,
+        stamp: SceneStamp,
         cancel: &AtomicBool,
-    ) -> Result<(), String> {
+    ) -> Result<Arc<Scene>, String> {
         let interrupt = || cancel.load(Ordering::Relaxed);
-        Compiler::default()
-            .compile_with_backend(document, revision, self.geometry_backend, Some(&interrupt))
-            .and_then(|model| multicad_model::imports::validate_references(document, &model))
-            .map_err(|e| e.to_string())
+        let model = Compiler::default()
+            .compile_with_backend(
+                document,
+                stamp.revision,
+                self.geometry_backend,
+                Some(&interrupt),
+            )
+            .map_err(|error| error.to_string())?;
+        multicad_model::imports::validate_references(document, &model)
+            .map_err(|error| error.to_string())?;
+        if interrupt() {
+            return Err("Check cancelled".into());
+        }
+        crate::modeling::scene(document, model.snapshot(), stamp.generation)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -120,10 +137,23 @@ mod tests {
         assert_eq!(import.report(), Some(&Report::StepNew { parts: 1 }));
         assert!(import.can_apply(&session), "{:?}", import.checked());
         assert_eq!(session.revision(), 0);
+        let (preview, [pending_part]) = import.preview_scene(&session).expect("import preview")
+        else {
+            panic!("the STEP preview contains one Part")
+        };
+        let pending_part = *pending_part;
+        let pending_bounds = preview.native_instance_bounds(pending_part).unwrap();
+        let candidate = import.preview_document(&session).unwrap().clone();
         assert!(matches!(
             import.apply(&mut session),
             Ok(Outcome::Applied { .. })
         ));
+        assert_eq!(session.document(), &candidate);
+        let native = Compiler::default()
+            .compile(session.document(), session.revision())
+            .unwrap();
+        let bounds = native.solid(pending_part).unwrap().bounds().unwrap();
+        assert_eq!([bounds.min, bounds.max], pending_bounds);
         let source = step_sources(session.document()).next().unwrap().id;
         let body = step_bodies(session.document()).next().unwrap().id;
         assert_eq!(

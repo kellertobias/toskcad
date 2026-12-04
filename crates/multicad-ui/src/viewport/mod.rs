@@ -2,6 +2,7 @@
 mod reference_mesh;
 pub use reference_mesh::append_mesh_references;
 mod scene;
+pub(crate) use scene::IMPORT_PREVIEW_COLOR;
 pub use scene::*;
 mod architecture_plan;
 pub use architecture_plan::ArchitecturePlan;
