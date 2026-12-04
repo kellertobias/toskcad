@@ -293,7 +293,7 @@ mod tests {
             .map(|candidate| [candidate.path.point(0.), candidate.path.point(1.)])
             .collect();
         assert_eq!(outlines.len(), 4);
-        for (pair, radii) in outlines.chunks_exact(2).zip([[2., 4.], [4., 1.]]) {
+        for (pair, radii) in outlines.as_chunks::<2>().0.iter().zip([[2., 4.], [4., 1.]]) {
             for sides in pair {
                 for (&[x, _, z], radius) in sides.iter().zip(radii) {
                     assert!(((x - 40.).abs() - radius).abs() < 1e-12);
@@ -390,8 +390,11 @@ mod tests {
             .collect();
         assert_eq!(outlines.len(), 4);
         let fore = -cos;
-        for (pair, (slope, first, last)) in
-            outlines.chunks_exact(2).zip([(1., 0., 2.), (-1., 2., 5.)])
+        for (pair, (slope, first, last)) in outlines
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip([(1., 0., 2.), (-1., 2., 5.)])
         {
             for candidate in pair {
                 for (p, z) in [
