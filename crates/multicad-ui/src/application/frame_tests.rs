@@ -3215,6 +3215,10 @@ fn metal_joint_adds_a_weld_to_the_selected_saved_joint_and_schedule() {
     assert_eq!(marker.mark, "W1");
     assert_eq!(marker.members, [c, b]);
     assert_eq!(marker.position, record.joint_plane.0);
+    let [arrow_side] = marker.paths.as_slice() else {
+        panic!("one outside path for the butt weld");
+    };
+    assert!(arrow_side.len() >= 2);
 }
 
 #[test]
