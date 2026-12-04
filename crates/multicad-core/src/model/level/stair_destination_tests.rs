@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
     commands::Channel,
+    hierarchy::{self, Action},
     project_file::{self, ProjectFile},
 };
 
@@ -52,6 +53,148 @@ fn prepare(session: &Session, stair: &StairDefinition) -> ModelPrepared {
 
 fn link(prepared: &ModelPrepared) -> StairDefinition {
     read_stair(prepared.prepared.document(), prepared.outputs[0].feature).unwrap()
+}
+
+fn add_slab(session: &mut Session, level: EntityId) -> CreatedBody {
+    let prepared = prepare_slab(
+        session,
+        session.revision(),
+        actor(),
+        "Floor",
+        &SlabDefinition {
+            room_walls: vec![],
+            output: BodyOutput {
+                body: EntityId::new(),
+            },
+            level,
+            kind: SlabKind::Slab,
+            outline: [[0., 0.], [8000., 0.], [8000., 5000.], [0., 5000.]]
+                .map(|point| point.map(length))
+                .to_vec(),
+            thickness: None,
+            holes: vec![],
+        },
+        None,
+    )
+    .unwrap();
+    let slab = prepared.outputs[0].clone();
+    session.commit(prepared.prepared).unwrap();
+    slab
+}
+
+#[test]
+fn stairwell_invalidation_rebuilds_surviving_receivers_without_hierarchy_cascades() {
+    let mut session = session();
+    let base = add_level(&mut session, "Ground", 0.);
+    let first = add_level(&mut session, "First", 2800.);
+    let second = add_level(&mut session, "Second", 5600.);
+    let ground_slab = add_slab(&mut session, base);
+    let first_slab = add_slab(&mut session, first);
+    let second_slab = add_slab(&mut session, second);
+    let mut stair = stair(base);
+    let prepared = prepare(&session, &stair);
+    let feature = prepared.outputs[0].feature;
+    let placed = session.commit(prepared.prepared).unwrap();
+    for id in [first_slab.feature, first_slab.body] {
+        assert!(placed.invalidated.contains(&id));
+        assert!(placed.rebuild_order.contains(&id));
+    }
+    assert!(!placed.invalidated.contains(&second_slab.feature));
+    assert!(
+        !session
+            .document()
+            .affected([feature])
+            .unwrap()
+            .contains(&first_slab.feature)
+    );
+
+    stair.to_level = Some(second);
+    let retargeted =
+        prepare_stair_edit(&session, session.revision(), actor(), feature, &stair).unwrap();
+    let change = session.commit(retargeted.prepared).unwrap();
+    for id in [
+        first_slab.feature,
+        first_slab.body,
+        second_slab.feature,
+        second_slab.body,
+    ] {
+        assert!(change.invalidated.contains(&id));
+        assert!(change.rebuild_order.contains(&id));
+    }
+    assert!(!change.invalidated.contains(&ground_slab.feature));
+
+    let removal = hierarchy::deletion_plan(&session, stair.output.body).unwrap();
+    assert_eq!(
+        removal.removed,
+        BTreeSet::from([feature, stair.output.body])
+    );
+    let removed = hierarchy::prepare(
+        &session,
+        session.revision(),
+        actor(),
+        Action::Delete {
+            id: stair.output.body,
+        },
+    )
+    .unwrap();
+    let change = session.commit(removed.prepared).unwrap();
+    for id in [second_slab.feature, second_slab.body] {
+        assert!(change.invalidated.contains(&id));
+        assert!(change.rebuild_order.contains(&id));
+        assert!(session.document().get(id).is_some());
+    }
+    assert!(!change.invalidated.contains(&first_slab.feature));
+
+    session.undo(session.revision(), actor()).unwrap();
+    let removed_slab = hierarchy::prepare(
+        &session,
+        session.revision(),
+        actor(),
+        Action::Delete {
+            id: second_slab.body,
+        },
+    )
+    .unwrap();
+    session.commit(removed_slab.prepared).unwrap();
+    assert_eq!(
+        read_stair(session.document(), feature).unwrap().to_level,
+        Some(second)
+    );
+    assert!(session.document().get(second_slab.feature).is_none());
+    assert!(session.document().get(first_slab.body).is_some());
+}
+
+#[test]
+fn persisted_automatic_stair_without_a_target_is_rejected() {
+    let mut session = session();
+    let base = add_level(&mut session, "Ground", 0.);
+    add_level(&mut session, "First", 2800.);
+    let prepared = prepare(&session, &stair(base));
+    let feature = prepared.outputs[0].feature;
+    session.commit(prepared.prepared).unwrap();
+    let mut broken = session.document().get(feature).unwrap().clone();
+    let EntityData::Feature {
+        definition, inputs, ..
+    } = &mut broken.data
+    else {
+        panic!("expected a stair feature");
+    };
+    definition.data.as_object_mut().unwrap().remove("to_level");
+    inputs.retain(|link| link.role != "to_level");
+    let refused = session
+        .prepare(Request {
+            expected_revision: session.revision(),
+            actor: actor(),
+            label: "Remove a required stair target".into(),
+            edits: vec![Mutation::Replace(broken)],
+        })
+        .err()
+        .unwrap();
+    assert!(
+        refused
+            .to_string()
+            .contains("requires a linked destination level")
+    );
 }
 
 #[test]

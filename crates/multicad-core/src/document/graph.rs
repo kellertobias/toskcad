@@ -223,6 +223,9 @@ impl Document {
             for (owner, association) in crate::materials::invalidation_edges(self)? {
                 reverse.entry(association).or_default().insert(owner);
             }
+            for (stair, slab) in crate::model::stairwell_invalidation_edges(self)? {
+                reverse.entry(stair).or_default().insert(slab);
+            }
         }
         let affected = visit_dependents(&reverse, sources);
         Ok(self

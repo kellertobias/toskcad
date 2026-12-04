@@ -200,7 +200,14 @@ fn difference(before: &Document, after: &Document, revision: u64) -> Result<Chan
         .collect();
     let mut invalidated: BTreeSet<_> = changed.iter().copied().collect();
     invalidated.extend(before.invalidated(changed.iter().copied())?);
-    let rebuild_order = after.invalidated(changed.iter().copied())?;
+    // A surviving slab also needs rebuilding when its stair moved to another
+    // level or was removed, leaving no stair dependency in the new source.
+    let former_stairwell_receivers = crate::model::stairwell_invalidation_edges(before)?
+        .into_iter()
+        .filter(|(stair, slab)| invalidated.contains(stair) && after.get(*slab).is_some())
+        .map(|(_, slab)| slab);
+    let rebuild_order =
+        after.invalidated(changed.iter().copied().chain(former_stairwell_receivers))?;
     invalidated.extend(rebuild_order.iter().copied());
     Ok(Change {
         revision,
