@@ -1,8 +1,11 @@
 //! Pinned reusable source definitions and transaction-owned canonical variants.
 pub mod architecture;
+mod local;
 mod remap;
 mod source;
 mod types;
+pub use local::{PROJECT_LOCAL_CAPABILITY, ProjectLocalSymbol, is_project_local, project_local};
+pub(crate) use local::{PROJECT_LOCAL_TYPE, project_local_archived_parts};
 pub use source::{
     authored_plan_instances, definitions, instances, read_definition, read_instance, symbol_plan,
     symbol_plan_representation,
@@ -31,4 +34,6 @@ mod project;
 pub use project::*;
 
 mod copying;
-pub(crate) use copying::{copy_owned_variant, rekey_copied_driver};
+pub(crate) use copying::{
+    capture_copy_source, copy_owned_variant, detached_copy_source, rekey_copied_driver,
+};

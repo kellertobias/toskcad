@@ -102,11 +102,16 @@ fn is_extrude_group(entity: &Entity) -> bool {
 /// target itself is a deletable model entry.
 pub(super) fn closure(document: &Document, target: EntityId) -> Result<DeletionPlan, String> {
     let index = Index::new(document).map_err(|error| error.to_string())?;
+    let copy_ownership =
+        crate::model::detached_copy_ownership(document).map_err(|error| error.to_string())?;
     let mut removed = BTreeSet::from([target]);
     loop {
         let before = removed.len();
         // Ownership: what a removed entry carries with it.
         for id in removed.clone() {
+            if let Some(sources) = copy_ownership.get(&id) {
+                removed.extend(sources.iter().copied());
+            }
             let Some(entity) = document.get(id) else {
                 continue;
             };
@@ -145,6 +150,11 @@ pub(super) fn closure(document: &Document, target: EntityId) -> Result<DeletionP
                         .map(|link| link.target),
                 ),
                 _ => {}
+            }
+        }
+        for (&copy, sources) in &copy_ownership {
+            if sources.iter().any(|id| removed.contains(id)) {
+                removed.insert(copy);
             }
         }
         // Dependency: what consumes a removed entry.

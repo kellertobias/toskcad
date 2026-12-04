@@ -462,6 +462,12 @@ impl ProjectFile {
             required.insert(crate::symbols::CAPABILITY.into());
         }
         if self.document.entities().any(|e| matches!(&e.data, crate::document::EntityData::Extension { definition, .. } if definition.type_id == crate::equipment::ATTACHMENT_TYPE)) { required.insert(crate::equipment::ATTACHMENT_CAPABILITY.into()); }
+        if self.document.entities().any(|e| matches!(&e.data, crate::document::EntityData::Extension { definition, .. } if definition.type_id == crate::symbols::PROJECT_LOCAL_TYPE)) {
+            required.insert(crate::symbols::PROJECT_LOCAL_CAPABILITY.into());
+        }
+        if self.document.entities().any(|e| matches!(&e.data, crate::document::EntityData::Extension { definition, .. } if definition.type_id == crate::model::COPY_DEPENDENCIES_TYPE)) {
+            required.insert(crate::model::COPY_DEPENDENCIES_CAPABILITY.into());
+        }
         if crate::equipment::required_capability(&self.document)
             || crate::drawings::books(&self.document).any(|id| {
                 crate::drawings::read(&self.document, id).is_ok_and(|book| {
@@ -538,6 +544,8 @@ impl ProjectFile {
 pub fn supported_capabilities() -> BTreeSet<String> {
     BTreeSet::from([
         crate::symbols::CAPABILITY.into(),
+        crate::symbols::PROJECT_LOCAL_CAPABILITY.into(),
+        crate::model::COPY_DEPENDENCIES_CAPABILITY.into(),
         crate::symbols::architecture::CAPABILITY.into(),
         crate::plants::CAPABILITY.into(),
         crate::equipment::CAPABILITY.into(),

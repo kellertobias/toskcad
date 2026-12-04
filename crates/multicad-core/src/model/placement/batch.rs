@@ -1,4 +1,5 @@
 //! A single source transaction for explicit mixed definition/occurrence edits.
+use super::{ModelingCopyRequest, modeling_copy::prepare_modeling_copy};
 use crate::{
     commands::{Actor, CommandError, Prepared, Request, Session},
     document::{EntityData, EntityId},
@@ -28,6 +29,8 @@ pub struct PlacementBatchRequest {
     pub instance_alignments: Vec<InstanceAlignmentRequest>,
     #[serde(default)]
     pub copies: Vec<InstanceCopyRequest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_copies: Vec<ModelingCopyRequest>,
     /// Rigid moves of surface bodies (CAD-454), appended to their placement.
     #[serde(default)]
     pub surfaces: Vec<SurfaceMoveRequest>,
@@ -46,17 +49,19 @@ impl PlacementBatchRequest {
             + self.instances.len()
             + self.instance_alignments.len()
             + self.copies.len()
+            + self.model_copies.len()
             + self.surfaces.len()
             + self.meshes.len();
         if !(1..=MAX_TRANSFORM_TARGETS).contains(&count) {
             return Err(error("Choose 1–128 explicit placement targets"));
         }
-        if !self.copies.is_empty() && !self.surfaces.is_empty() {
+        let copies = self.copies.len() + self.model_copies.len();
+        if copies > 0 && !self.surfaces.is_empty() {
             return Err(error(
                 "Surface bodies can be moved, not copied; deselect them to place copies",
             ));
         }
-        if !self.copies.is_empty() && self.copies.len() != count {
+        if copies > 0 && copies != count {
             return Err(error(
                 "Copy and move/alignment must be separate explicit actions",
             ));
@@ -183,10 +188,17 @@ pub fn prepare_placement_batch(
         candidate = result.prepared.document().clone();
         instances.extend(result.instances);
     }
+    for copy in &request.model_copies {
+        let stage = Session::new(candidate)?;
+        let result = prepare_modeling_copy(&stage, actor.clone(), copy)?;
+        candidate = result.document;
+        outputs.extend(result.output);
+        instances.extend(result.instance);
+    }
     let prepared = session.prepare(Request {
         expected_revision,
         actor,
-        label: if request.copies.is_empty() {
+        label: if request.copies.is_empty() && request.model_copies.is_empty() {
             "Place selected objects"
         } else {
             "Create placed copies"

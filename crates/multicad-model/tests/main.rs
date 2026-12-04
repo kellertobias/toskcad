@@ -88,6 +88,7 @@ mod metric_fit_threads;
 mod metric_internal_entry;
 mod metric_internal_relief;
 mod metric_treatment_exact_extent;
+mod modeling_copy;
 mod multistart_threads;
 mod native_intersection_proofs;
 mod npt_threads;

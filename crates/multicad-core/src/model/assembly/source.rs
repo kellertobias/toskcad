@@ -362,6 +362,10 @@ pub fn read_named_pose(
 }
 pub fn assembly_definition_parts(document: &Document) -> Result<BTreeSet<EntityId>, DocumentError> {
     let mut parts = crate::model::screw_connection_definition_parts(document)?;
+    parts.extend(crate::symbols::project_local_archived_parts(document)?);
+    parts.extend(crate::model::placement::detached_definition_parts(
+        document,
+    )?);
     let mut owners = BTreeSet::new();
     for entity in document.entities() {
         if matches!(&entity.data,EntityData::Extension{definition,..}if definition.type_id==ASSEMBLY_TYPE)

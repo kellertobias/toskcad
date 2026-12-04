@@ -1,10 +1,59 @@
 use super::{
-    materialize::{generated, record_entity},
+    materialize::{generated, mapped_source, record_entity},
     source::invalid,
     *,
 };
 use crate::document::{Document, DocumentError, Entity, EntityId, Mutation, Placement};
 use std::collections::BTreeMap;
+
+/// Capture the original editable history and its canonical dependencies.
+pub(crate) fn capture_copy_source(
+    document: &Document,
+    root: EntityId,
+) -> Result<SymbolDefinition, DocumentError> {
+    let name = &document.get(root).ok_or(DocumentError::Missing(root))?.name;
+    let name = name
+        .char_indices()
+        .find_map(|(index, ch)| (index + ch.len_utf8() > 256).then_some(&name[..index]))
+        .unwrap_or(name);
+    super::source::author(
+        document,
+        &SymbolAuthorRequest::new(name, root, SymbolKind::Dynamic, vec![], None),
+    )
+}
+
+/// Reuse the audited symbol identity remapper without a wrapper or pin. The
+/// result is ordinary editable document source, with instance overrides baked
+/// into its own parameters and new canonical and sketch-local identities.
+pub(crate) struct DetachedCopySource {
+    pub entities: BTreeMap<EntityId, Entity>,
+    pub ids: BTreeMap<EntityId, EntityId>,
+}
+
+pub(crate) fn detached_copy_source(
+    source: &SymbolDefinition,
+    output: EntityId,
+    overrides: &BTreeMap<EntityId, SymbolValue>,
+) -> Result<DetachedCopySource, DocumentError> {
+    let ids = super::remap::identities(source)?
+        .into_iter()
+        .map(|id| {
+            (
+                id,
+                if id == source.root {
+                    output
+                } else {
+                    EntityId::new()
+                },
+            )
+        })
+        .collect();
+    Ok(DetachedCopySource {
+        entities: mapped_source(source, &ids, overrides)?,
+        ids,
+    })
+}
+
 pub(crate) type OwnedSymbolCopy = (EntityId, Vec<Mutation>, BTreeMap<EntityId, EntityId>);
 /// Clone private source in the same transaction as the ordinary placement copy.
 /// The ordinary placement module retains authority over the outer pose/driver.

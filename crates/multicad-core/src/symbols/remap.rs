@@ -49,6 +49,21 @@ fn provider(d: &Definition) -> Result<(), DocumentError> {
         model::EXTRUDE_TYPE => {
             model::ExtrudeDefinition::from_definition(d)?;
         }
+        model::TRANSFORM_TYPE => {
+            model::TransformDefinition::from_definition(d)?;
+        }
+        model::REVOLVE_TYPE => {
+            model::RevolveDefinition::from_definition(d)?;
+        }
+        model::EDGE_TREATMENT_TYPE => {
+            model::EdgeTreatmentDefinition::from_definition(d)?;
+        }
+        model::RESHAPE_TYPE => {
+            model::ReshapeDefinition::from_definition(d)?;
+        }
+        model::ADVANCED_TYPE => {
+            model::AdvancedDefinition::from_definition(d)?;
+        }
         model::INSTANCE_PLACEMENT_TYPE => {
             model::InstancePlacementDefinition::from_definition(d)?;
         }

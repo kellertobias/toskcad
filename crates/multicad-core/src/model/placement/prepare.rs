@@ -56,7 +56,7 @@ pub struct PlacementPrepared {
     pub prepared: Prepared,
     pub instances: Vec<EntityId>,
 }
-fn driver_entity(
+pub(super) fn driver_entity(
     id: EntityId,
     source: &InstancePlacementDefinition,
 ) -> Result<Entity, CommandError> {

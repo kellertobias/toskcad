@@ -406,6 +406,29 @@ pub fn prepare_place_in(
     )
 }
 
+pub(crate) fn prepare_local_place_existing(
+    session: &Session,
+    actor: Actor,
+    request: &SymbolPlaceRequest,
+) -> Result<SymbolPrepared, CommandError> {
+    let definition = read_definition(session.document(), request.definition)?;
+    let (edits, value) = placement_edits(
+        session.document(),
+        &definition,
+        request,
+        PlacementTarget::Existing,
+    )?;
+    finish(
+        session,
+        session.revision(),
+        actor,
+        "Use shared symbol for this instance",
+        edits,
+        request.definition,
+        &[value],
+    )
+}
+
 /// Embed a selected immutable Library revision and place it in one transaction.
 pub fn prepare_library_place(
     session: &Session,

@@ -1,6 +1,8 @@
 //! Separate instance placement drivers. A driver never depends on its owner,
 //! so source geometry and occurrence pose have explicit acyclic dependencies.
 mod batch;
+mod copy_dependencies;
+mod modeling_copy;
 mod prepare;
 use super::{NumericTransform, RigidPose, common::parameter_links, source::invalid};
 use crate::{
@@ -8,6 +10,10 @@ use crate::{
     parameters::EvaluatedParameters,
 };
 pub use batch::*;
+pub use copy_dependencies::COPY_DEPENDENCIES_CAPABILITY;
+pub(super) use copy_dependencies::detached_definition_parts;
+pub(crate) use copy_dependencies::{COPY_DEPENDENCIES_TYPE, detached_copy_ownership};
+pub use modeling_copy::{ModelingCopyMode, ModelingCopyRequest};
 pub use prepare::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
