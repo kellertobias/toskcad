@@ -184,16 +184,13 @@ impl SplineSweepBody {
         }
     }
 
-    pub(crate) fn legacy_drawing_rims_supported(&self) -> bool {
-        self.sweep.holes().is_empty() || self.sweep.hole().is_some()
-    }
     pub(crate) fn axial_drawing_rims(
         &self,
         frame: PlaneFrame,
         top: bool,
     ) -> (
         PlaneFrame,
-        &[Edge],
+        impl Iterator<Item = &Edge> + Clone,
         impl Iterator<Item = AnalyticGeometry> + '_,
     ) {
         let cap = self.cap(frame, top);
@@ -201,17 +198,17 @@ impl SplineSweepBody {
             origin: cap.origin_mm,
             ..frame
         };
-        let rims = self
-            .sweep
-            .outline()
-            .iter()
+        let rings = std::iter::once(self.sweep.outline())
+            .chain(self.sweep.holes().iter().map(Vec::as_slice));
+        let edges = rings.flatten();
+        let rims = edges
+            .clone()
             .filter_map(|edge| match edge {
                 Edge::Analytic(edge) => Some(*edge),
                 Edge::Cubic(_) | Edge::Rational(_) => None,
             })
-            .chain(self.sweep.hole())
             .map(move |edge| normal_sweep_body::rim_in_frame(edge, cap));
-        (positioned, self.sweep.outline(), rims)
+        (positioned, edges, rims)
     }
 
     fn side_plane(frame: PlaneFrame, edge: &Edge) -> Option<ReferenceFrame> {
