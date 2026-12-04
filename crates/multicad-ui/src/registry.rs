@@ -158,7 +158,7 @@ pub struct Registry {
 pub(crate) const METAL_TITLE: &str = "Metal";
 pub(crate) const METAL_GROUPS: [(&str, &[&str]); 3] = [
     ("Sheet metal", &["sheet", "sheet-flange", "fastener"]),
-    ("Profiles", &["frame", "tube", "cope"]),
+    ("Profiles", &["tube", "cope"]),
     ("Weld", &["weld-joint", "weld-list"]),
 ];
 
@@ -450,7 +450,10 @@ impl Default for Registry {
                 aliases: tool.aliases(),
             });
         }
-        for tool in ModelingTool::ALL {
+        for tool in ModelingTool::ALL
+            .into_iter()
+            .filter(|tool| *tool != ModelingTool::Frame)
+        {
             registry.tools.push(Tool {
                 id: tool.id(),
                 label: tool.label(),
@@ -1166,7 +1169,6 @@ mod tests {
                 "sheet",
                 "sheet-flange",
                 "fastener",
-                "frame",
                 "tube",
                 "cope",
                 "weld-joint",
@@ -1396,7 +1398,11 @@ mod tests {
     #[test]
     fn modeling_ribbon_and_aliases_use_the_shared_tool_catalog() {
         let registry = Registry::default();
+        assert!(registry.tool("frame").is_none());
         for tool in ModelingTool::ALL {
+            if tool == ModelingTool::Frame {
+                continue;
+            }
             let registered = registry.tool(tool.id()).unwrap();
             assert_eq!(registered.action, Command::Modeling(tool));
             assert_eq!(registered.label, tool.label());

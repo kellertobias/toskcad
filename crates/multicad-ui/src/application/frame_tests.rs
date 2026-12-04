@@ -868,6 +868,159 @@ fn wood_joint_previews_matching_batten_mitres_and_preserves_a_larger_selection()
 }
 
 #[test]
+fn joint_applies_two_native_interfaces_to_three_independent_wood_or_metal_members() {
+    fn choose(h: &mut Harness, name: &str) {
+        h.click_label("Choose a member");
+        let out = h.render(vec![]);
+        let pos = out
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == name => {
+                    let position = text.pos + text.galley.size() * 0.5;
+                    clipped.clip_rect.contains(position).then_some(position)
+                }
+                _ => None,
+            })
+            .max_by(|a, b| a.x.total_cmp(&b.x));
+        out.drop_without_applying_deltas();
+        h.click_at(pos.unwrap_or_else(|| panic!("missing member choice {name}")));
+    }
+
+    for wood in [true, false] {
+        let (mut source, flat) = project_with_flat_stock();
+        let stock = if wood {
+            flat
+        } else {
+            source
+                .document()
+                .entities()
+                .find(|entity| entity.name == "SHS 40×40×2")
+                .unwrap()
+                .id
+        };
+        let members = [
+            ("First rail", [0., 0., 0.], [500., 0., 0.]),
+            ("Middle rail", [500., 0., 0.], [500., 400., 0.]),
+            ("Last rail", [500., 400., 0.], [1000., 400., 0.]),
+        ]
+        .map(|(name, start, end)| {
+            model::MemberRequest::new(
+                name,
+                model::MemberDefinition {
+                    output: model::BodyOutput {
+                        body: EntityId::new(),
+                    },
+                    stock,
+                    path: model::MemberPath::Points {
+                        start: start.map(model::length),
+                        end: end.map(model::length),
+                    },
+                    anchor: Default::default(),
+                    rotation: None,
+                    extend_start: None,
+                    extend_end: None,
+                },
+            )
+        });
+        let prepared = model::prepare_members(
+            &source,
+            source.revision(),
+            Actor::local(Channel::Ui),
+            &members,
+            None,
+        )
+        .unwrap();
+        source.commit(prepared.prepared).unwrap();
+        let before = source.document().clone();
+        let parts = members.each_ref().map(|member| member.body);
+        let mut h = Harness::new(before.clone());
+        h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+        h.click_label(if wood { "Wood" } else { "Metal" });
+        if !wood {
+            assert!(!h.texts().iter().any(|label| label == "Frame"));
+        }
+        h.app
+            .current_mut()
+            .sketch
+            .set_tree_selection_for_tests(parts.into());
+        h.click_label("Joint");
+        assert_eq!(
+            h.app.current().sketch.model_label(),
+            if wood { "Batten joint" } else { "Member joint" }
+        );
+        choose(&mut h, "First rail");
+        choose(&mut h, "Middle rail");
+        h.click_label("Add joint");
+        choose(&mut h, "Last rail");
+        choose(&mut h, "Middle rail");
+        h.click_label("Butt");
+        h.until("both checked member interfaces", |app| {
+            let project = app.current();
+            project
+                .sketch
+                .model_can_apply(&project.session, &project.resources)
+        });
+        let captions = h.texts();
+        assert!(
+            captions
+                .iter()
+                .any(|label| label == "1 · Mitre · First rail (End) · Middle rail (Start)"),
+            "{captions:?}"
+        );
+        assert!(
+            captions
+                .iter()
+                .any(|label| label == "2 · Butt · Last rail (Start) · Middle rail (End)"),
+            "{captions:?}"
+        );
+        assert_eq!(h.app.current().session.document(), &before);
+        let revision = h.revision();
+        h.click_label("Apply");
+        h.until("one applied member joint group", |app| {
+            app.current().session.revision() == revision + 1 && !app.current().sketch.model_active()
+        });
+        let saved = h.app.current().session.document().clone();
+        assert_eq!(model::connections(&saved).count(), 2);
+        let assert_ends = |doc: &Document| {
+            let list = cut_list(doc);
+            assert_eq!(list.len(), 3);
+            let [a, b, c] =
+                parts.map(|part| list.iter().find(|member| member.part == part).unwrap());
+            assert_eq!(a.ends[1].kind, Some(ConnectionKind::Miter));
+            assert_eq!(b.ends[0].kind, Some(ConnectionKind::Miter));
+            assert_eq!(b.ends[1].kind, Some(ConnectionKind::Butt));
+            assert_eq!(c.ends[0].kind, Some(ConnectionKind::Butt));
+            assert_eq!(a.ends[1].partner, Some(b.part));
+            assert_eq!(c.ends[0].partner, Some(b.part));
+        };
+        assert_ends(&saved);
+        h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+        assert_eq!(h.app.current().session.document(), &before);
+        h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+        assert_eq!(h.app.current().session.document(), &saved);
+
+        let mut revised = Session::new(saved).unwrap();
+        let feature = members[2].feature;
+        let mut member = model::read_member(revised.document(), feature).unwrap();
+        let model::MemberPath::Points { end, .. } = &mut member.path else {
+            unreachable!()
+        };
+        end[0] = model::length(1200.);
+        let prepared = model::prepare_member_edit(
+            &revised,
+            revised.revision(),
+            Actor::local(Channel::Ui),
+            feature,
+            &member,
+        )
+        .unwrap();
+        revised.commit(prepared.prepared).unwrap();
+        assert_ends(revised.document());
+    }
+}
+
+#[test]
 fn wood_drill_cuts_the_picked_batten_face_and_undo_redo_rebuild_the_hole() {
     use multicad_core::references::AnalyticGeometry;
 
@@ -1144,8 +1297,7 @@ fn first_frame_draws_a_live_planar_chain_before_applying_and_reopens_from_a_part
     let before = document();
     let mut h = Harness::new(before.clone());
     let revision = h.revision();
-    h.click_label("Metal");
-    h.click_label("Frame");
+    open_tool(&mut h);
     h.until("the Frame inspector", |app| {
         app.current().sketch.model_active()
     });
@@ -1264,7 +1416,7 @@ fn first_frame_draws_a_live_planar_chain_before_applying_and_reopens_from_a_part
                 .scene
                 .is_current(project.session.document().id(), revision + 1)
     });
-    let (part, midpoint, edit_label) = {
+    let (part, midpoint) = {
         let project = h.app.current();
         let document = project.session.document();
         let frame = model::read_frame(document, the_frame(document)).unwrap();
@@ -1275,21 +1427,37 @@ fn first_frame_draws_a_live_planar_chain_before_applying_and_reopens_from_a_part
         let part = *preview.first().unwrap();
         let [low, high] = scene.native_instance_bounds(part).unwrap();
         let midpoint = std::array::from_fn(|i| low[i].midpoint(high[i]));
-        let feature = scene.source_producer(part).unwrap();
-        let operation = crate::model_tree::feature_operation(document, feature);
-        (part, midpoint, format!("Edit {operation}"))
+        (part, midpoint)
     };
-    settle_view(&mut h);
-    h.click_at(screen_of(&h, midpoint));
-    assert_eq!(h.app.current().sketch.selected_solid(), Some(part));
-    h.click_label(&edit_label);
-    h.until("the reopened Frame inspector", |app| {
+    let document = h.app.current().session.document().clone();
+    let project = multicad_core::project_file::ProjectFile::new(document.clone()).unwrap();
+    let mut bytes = vec![];
+    multicad_core::project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let reopened = multicad_core::project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &multicad_core::project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    assert_eq!(reopened.document, document);
+    let mut reopened = Harness::new(reopened.document);
+    let saved_revision = reopened.revision();
+    settle_view(&mut reopened);
+    reopened.click_at(screen_of(&reopened, midpoint));
+    assert_eq!(reopened.app.current().sketch.selected_solid(), Some(part));
+    reopened.click_label("Edit frame");
+    reopened.until("the reopened Frame inspector", |app| {
         app.current().sketch.model_active()
     });
-    let texts = h.texts();
+    let texts = reopened.texts();
     assert!(texts.iter().any(|label| label == "Edit frame"));
     assert!(texts.iter().any(|label| label == "2 members · 3 nodes"));
-    assert_eq!(h.revision(), revision + 1, "reopen makes no new edit");
+    assert_eq!(
+        reopened.revision(),
+        saved_revision,
+        "reopen makes no new edit"
+    );
 }
 
 #[test]

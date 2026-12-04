@@ -4850,6 +4850,20 @@ Viewport settings	Ansichtseinstellungen
 Single view	Eine Ansicht
 Multi-view	Mehrfachansicht
 Frame all visible geometry	Gesamte sichtbare Geometrie einpassen
+Member joint	Profilverbindung
+Edit a saved joint	Gespeicherte Verbindung bearbeiten
+Choose a member	Profil auswählen
+Add joint	Verbindung hinzufügen
+Remove joint	Verbindung entfernen
+Swap members	Profile tauschen
+Joint interfaces	Verbindungsstellen
+Choose two of the selected profiles for this joint.	Zwei der ausgewählten Profile für diese Verbindung wählen.
+Choose two different members for this joint	Zwei verschiedene Profile für diese Verbindung wählen
+Select at least two placed members to start a joint	Für eine Verbindung mindestens zwei platzierte Profile auswählen
+Slotted aluminum profiles use Connect profiles.	Aluminium-Nutprofile werden mit „Profile verbinden“ verbunden.
+Joint · choose member pairs and treatments, then Preview and Apply	Verbindung · Profilpaare und Verbindungsarten wählen, dann Vorschau und Übernehmen.
+Choose a member connection created with Joint.	Eine mit „Verbindung“ erstellte Profilverbindung auswählen.
+Connect two members with Joint first.	Zuerst zwei Profile mit „Verbindung“ verbinden.
 Side	Seite
 Rear	Hinten
 Orthographic	Orthogonal

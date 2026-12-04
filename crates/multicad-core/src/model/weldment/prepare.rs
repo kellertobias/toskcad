@@ -331,6 +331,49 @@ pub fn prepare_connection(
     })?;
     Ok((id, prepared))
 }
+
+/// Stage independent member interfaces together so the native preview, Apply,
+/// and Undo operate on the complete group.
+pub fn prepare_connections(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    connections: &[(String, ConnectionDefinition)],
+) -> Result<crate::commands::Prepared, CommandError> {
+    revision(session, expected_revision)?;
+    if connections.is_empty() || connections.len() > MAX_FRAME_MEMBERS {
+        return Err(error("Choose between one and 256 member joints"));
+    }
+    let document = session.document();
+    let mut pairs = BTreeSet::new();
+    for existing in super::connections(document) {
+        let mut pair = read_connection(document, existing.id)?.members;
+        pair.sort();
+        pairs.insert(pair);
+    }
+    let mut edits = Vec::with_capacity(connections.len());
+    for (name, connection) in connections {
+        check_name(name, "Connection")?;
+        check_connection(document, connection)?;
+        let mut pair = connection.members;
+        pair.sort();
+        if !pairs.insert(pair) {
+            return Err(error(
+                "Two joints name the same member pair; edit the existing joint instead",
+            ));
+        }
+        edits.push(Mutation::Insert(Entity::new(
+            name,
+            connection.entity_data()?,
+        )));
+    }
+    session.prepare(Request {
+        expected_revision,
+        actor,
+        label: "Create member joints".into(),
+        edits,
+    })
+}
 /// Change a connection's kind, member order or gap, keeping its identity.
 pub fn prepare_connection_edit(
     session: &Session,

@@ -1065,13 +1065,20 @@ impl ModelToolController {
             _ => None,
         }
     }
-    pub(crate) fn batten_preview_caption(
+    pub(crate) fn member_joint_preview_caption(
         &self,
         document: &multicad_core::document::Document,
     ) -> Option<String> {
         match &self.form {
-            Some(ModelForm::WeldConnection(panel)) => panel.batten_preview_caption(document),
+            Some(ModelForm::WeldConnection(panel)) => panel.preview_caption(document),
             _ => None,
+        }
+    }
+
+    pub(crate) fn member_joint_interfaces(&self, session: &Session) -> Vec<([f64; 3], String)> {
+        match &self.form {
+            Some(ModelForm::WeldConnection(panel)) => panel.interfaces(session),
+            _ => Vec::new(),
         }
     }
     /// A joint form can identify its parts in the viewport, with optional picking.
@@ -1479,8 +1486,11 @@ impl ModelToolController {
             session,
             resources,
             channel,
-            ModelForm::WeldConnection(Box::new(super::weld_connection::ConnectionPanel::battens(
-                name, battens,
+            ModelForm::WeldConnection(Box::new(super::weld_connection::ConnectionPanel::selected(
+                session.document(),
+                name,
+                battens,
+                true,
             ))),
         )
     }
@@ -1693,6 +1703,7 @@ impl ModelToolController {
         &mut self,
         session: &Session,
         resources: &ProjectResources,
+        members: Vec<EntityId>,
         channel: Channel,
     ) -> Result<(), String> {
         let name = GeneratedNames::new(session.document()).numbered("Joint", "");
@@ -1700,9 +1711,11 @@ impl ModelToolController {
             session,
             resources,
             channel,
-            ModelForm::WeldConnection(Box::new(super::weld_connection::ConnectionPanel::new(
+            ModelForm::WeldConnection(Box::new(super::weld_connection::ConnectionPanel::selected(
                 session.document(),
                 name,
+                members,
+                false,
             ))),
         )
     }
@@ -2318,7 +2331,7 @@ impl ModelToolController {
             let form = self.form.as_mut().ok_or("Start a modeling tool first")?;
             let request = form.request(session.document(), capabilities)?;
             if let ModelForm::WeldConnection(panel) = form {
-                panel.validate_batten_pair(session)?;
+                panel.validate_interfaces(session)?;
             }
             form.remember_preview(&request);
             self.submit(session, resources, channel, stamp, &request)
@@ -2414,6 +2427,9 @@ impl ModelToolController {
                     | ModelRequest::SurfaceStructure(_)
                     | ModelRequest::SheetProfileJoin { .. }
                     | ModelRequest::SheetProfileCut { .. } => {
+                        SceneProof::edited(prepared.outputs.clone(), &[], vec![])
+                    }
+                    ModelRequest::Weldment(command) if command.edits_members() => {
                         SceneProof::edited(prepared.outputs.clone(), &[], vec![])
                     }
                     ModelRequest::ScrewConnection(command) => SceneProof::ScrewConnection {
@@ -2593,7 +2609,8 @@ impl ModelToolController {
                     | ModelRequest::SheetFasteners(_)
                     | ModelRequest::SheetProfileCut { .. }
                     | ModelRequest::SheetProfileJoin { .. }
-            ) || !matches!(execution, Execution::Create),
+            ) || !matches!(execution, Execution::Create)
+                || matches!(request, ModelRequest::Weldment(command) if command.edits_members()),
             aid: match request {
                 ModelRequest::FdmAid(command) => Some(command.request.feature),
                 _ => None,
@@ -2626,6 +2643,9 @@ impl ModelToolController {
                         ),
                     },
                     ModelRequest::ProfileConnection(_) => {
+                        SceneProof::edited(prepared.outputs.clone(), &[], vec![])
+                    }
+                    ModelRequest::Weldment(command) if command.edits_members() => {
                         SceneProof::edited(prepared.outputs.clone(), &[], vec![])
                     }
                     ModelRequest::SheetFasteners(command) => {
@@ -3096,9 +3116,8 @@ impl ModelToolController {
                 .map(|part| crate::viewport::Selection::Parts(Arc::new([part].into())));
         }
         if let Some(ModelForm::WeldConnection(panel)) = &self.form {
-            return panel.batten_pair().map(|pair| {
-                crate::viewport::Selection::Parts(Arc::new(pair.into_iter().collect()))
-            });
+            let parts = panel.affected_parts();
+            return (!parts.is_empty()).then(|| crate::viewport::Selection::Parts(Arc::new(parts)));
         }
         let targets = self.placement_targets().or_else(|| self.scale_targets())?;
         let ids = if let Some(candidate) = &self.candidate

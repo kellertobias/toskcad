@@ -364,7 +364,7 @@ impl ModelingTool {
             Self::FdmSupport => "Removable support",
             Self::Member => "Tube / profile",
             Self::Frame => "Frame",
-            Self::Connection => "Miter / cope",
+            Self::Connection => "Joint",
             Self::Weld => "Weld joint",
             Self::Sheet => "Create sheet part",
             Self::Advanced(kind) => match kind {
@@ -509,7 +509,7 @@ impl ModelingTool {
                 "aluminum-profile",
             ],
             Self::Frame => &["metal-frame", "draw-frame", "tube-frame", "profile-frame"],
-            Self::Connection => &["miter", "member-butt", "notch", "end-cut"],
+            Self::Connection => &["miter", "miter / cope", "member-butt", "notch", "end-cut"],
             Self::Weld => &["weld-definition", "weld-mark", "weld-order"],
             Self::Sheet => &[
                 "sheet-metal",

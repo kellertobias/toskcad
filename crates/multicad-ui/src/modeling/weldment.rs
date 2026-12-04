@@ -25,6 +25,7 @@ use multicad_core::{
         length,
     },
 };
+use std::collections::BTreeSet;
 
 /// The typed intent sent to native preview and Apply.
 #[derive(Clone, Debug)]
@@ -53,7 +54,25 @@ pub enum WeldmentCommand {
         name: String,
         connection: ConnectionDefinition,
     },
+    Connections(Vec<(String, ConnectionDefinition)>),
 }
+fn member_outputs(
+    document: &Document,
+    parts: impl IntoIterator<Item = EntityId>,
+) -> Vec<CreatedBody> {
+    parts
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|body| {
+            Some(CreatedBody {
+                feature: model::member_feature(document, body)?,
+                body,
+            })
+        })
+        .collect()
+}
+
 impl WeldmentCommand {
     pub(super) fn prepare(&self, session: &Session, actor: Actor) -> Result<ModelPrepared, String> {
         let revision = session.revision();
@@ -104,18 +123,28 @@ impl WeldmentCommand {
                         .map(|(_, p)| p),
                 }
                 .map_err(|e| e.to_string())?;
-                // Both connected members rebuild; preview them.
                 let document = session.document();
-                let outputs = connection
-                    .members
-                    .iter()
-                    .filter_map(|part| {
-                        Some(CreatedBody {
-                            feature: model::member_feature(document, *part)?,
-                            body: *part,
-                        })
-                    })
-                    .collect();
+                let old = existing
+                    .and_then(|id| model::read_connection(document, id).ok())
+                    .map(|connection| connection.members);
+                let outputs = member_outputs(
+                    document,
+                    connection
+                        .members
+                        .into_iter()
+                        .chain(old.into_iter().flatten()),
+                );
+                return Ok(ModelPrepared { prepared, outputs });
+            }
+            Self::Connections(connections) => {
+                let prepared = model::prepare_connections(session, revision, actor, connections)
+                    .map_err(|error| error.to_string())?;
+                let outputs = member_outputs(
+                    session.document(),
+                    connections
+                        .iter()
+                        .flat_map(|(_, connection)| connection.members),
+                );
                 return Ok(ModelPrepared { prepared, outputs });
             }
         }
@@ -127,6 +156,9 @@ impl WeldmentCommand {
             Self::EditMember { feature, .. } => Some(*feature),
             _ => None,
         }
+    }
+    pub(super) fn edits_members(&self) -> bool {
+        matches!(self, Self::Connection { .. } | Self::Connections(_))
     }
 }
 

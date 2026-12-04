@@ -438,8 +438,13 @@ fn a_staged_frame_member_is_visible_from_other_panes_before_apply() {
     let top = orthographic_index(&views, 2);
     let front = orthographic_index(&views, 1);
     let side = orthographic_index(&views, 0);
-    h.click_label("Metal");
-    h.click_label("Frame");
+    h.app
+        .invoke(
+            Command::Modeling(crate::modeling::ModelingTool::Frame),
+            &[],
+            Channel::Ui,
+        )
+        .unwrap();
     h.until("the Frame form", |app| app.current().sketch.model_active());
     h.click_label("Draw in viewport");
     for point in [[35., 20., 0.], [100., 70., 0.]] {

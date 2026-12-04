@@ -194,6 +194,33 @@ fn bounds_points([low, high]: [[f64; 3]; 2]) -> [[f32; 3]; 8] {
         })
     })
 }
+fn paint_member_joint_interfaces(
+    painter: &egui::Painter,
+    rect: Rect,
+    camera: Camera,
+    interfaces: &[([f64; 3], String)],
+) {
+    let accent = Color32::from_rgb(112, 221, 239);
+    for (point, label) in interfaces {
+        let [x, y, depth] = camera.project(point.map(|value| value as f32), rect);
+        let point = Pos2::new(x, y);
+        if depth > 0.1 && rect.contains(point) {
+            painter.circle(
+                point,
+                4.,
+                Color32::from_rgb(21, 40, 51),
+                Stroke::new(1.5, accent),
+            );
+            painter.text(
+                point + Vec2::new(7., -7.),
+                Align2::LEFT_BOTTOM,
+                label,
+                FontId::proportional(11.),
+                accent,
+            );
+        }
+    }
+}
 struct SplinePointer {
     frame: Frame,
     rect: Rect,
@@ -1997,12 +2024,8 @@ impl SketchEditor {
             );
         }
         let document = session.document();
-        let selected: Vec<_> = self
-            .tree_selection
-            .iter()
-            .map(|&id| crate::modeling::selected_part(document, id))
-            .collect();
-        if let [Some(a), Some(b)] = selected.as_slice()
+        let selected = self.selected_joint_parts(document);
+        if let [a, b] = selected.as_slice()
             && let Some(mixed) =
                 model::panel_batten_pair(document, model::PanelJointPair { a: *a, b: *b })
             && crate::modeling::is_batten_part(document, mixed.b)
@@ -2015,22 +2038,27 @@ impl SketchEditor {
         }
         let (panels, mut refused) =
             crate::modeling::selected_panels(document, self.tree_selection.iter().copied());
-        let battens: Vec<_> = self
-            .tree_selection
-            .iter()
-            .copied()
-            .filter(|&part| crate::modeling::is_batten_part(document, part))
+        let members: Vec<_> = selected
+            .into_iter()
+            .filter(|&part| model::member_feature(document, part).is_some())
             .collect();
-        if !battens.is_empty() && panels.len() < 2 {
-            if battens.len() == 1 {
-                return Err(
-                    "Select at least two solid rectangular battens to start a batten joint".into(),
-                );
+        if !members.is_empty() && panels.len() < 2 {
+            if members.len() == 1 {
+                return Err("Select at least two placed members to start a joint".into());
             }
+            let wood = members
+                .iter()
+                .all(|&part| crate::modeling::is_batten_part(document, part));
             self.finish()?;
-            self.model
-                .begin_batten_joint(session, resources, battens, channel)?;
-            self.message = "Batten joint · choose the joint type, Preview, then Apply".into();
+            if wood {
+                self.model
+                    .begin_batten_joint(session, resources, members, channel)?;
+            } else {
+                self.model
+                    .begin_weld_connection(session, resources, members, channel)?;
+            }
+            self.message =
+                "Joint · choose member pairs and treatments, then Preview and Apply".into();
             return Ok(());
         }
         if panels.len() > 2 {
@@ -2051,6 +2079,16 @@ impl SketchEditor {
             "click panel A and panel B in the viewport or choose the pairs in the Inspector",
         );
         Ok(())
+    }
+    fn selected_joint_parts(&self, document: &Document) -> Vec<EntityId> {
+        self.tree_selection
+            .iter()
+            .copied()
+            .chain(self.solid.selected_ids())
+            .filter_map(|id| crate::modeling::selected_part(document, id))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
     }
     pub fn begin_wood_box(
         &mut self,
@@ -2283,10 +2321,15 @@ impl SketchEditor {
                     .into(),
             );
         }
+        let members = self
+            .selected_joint_parts(session.document())
+            .into_iter()
+            .filter(|&part| model::member_feature(session.document(), part).is_some())
+            .collect();
         self.finish()?;
         self.model
-            .begin_weld_connection(session, resources, channel)?;
-        self.message = "Miter / cope · choose the joint and two members in the Inspector".into();
+            .begin_weld_connection(session, resources, members, channel)?;
+        self.message = "Joint · choose member pairs and treatments, then Preview and Apply".into();
         Ok(())
     }
     pub fn fdm_aid_kind(&self) -> Option<multicad_core::model::AidKind> {
@@ -4712,8 +4755,16 @@ impl SketchEditor {
                                 }
                             } else {
                                 let ready = self.feature_edit_ready(session, feed, feature);
-                                let operation = crate::model_tree::feature_operation(session.document(), feature);
-                                if ui.add_enabled(ready, egui::Button::new(crate::localization::localized_format!("Edit {operation}", "{operation} bearbeiten")))
+                                let document = session.document();
+                                let label = if model::read_member(document, feature)
+                                    .is_ok_and(|member| matches!(member.path, model::MemberPath::FrameMember { .. }))
+                                {
+                                    crate::localization::text("Edit frame").to_owned()
+                                } else {
+                                    let operation = crate::model_tree::feature_operation(document, feature);
+                                    crate::localization::localized_format!("Edit {operation}", "{operation} bearbeiten")
+                                };
+                                if ui.add_enabled(ready, egui::Button::new(label))
                                     .on_hover_text(crate::localization::text("Reopen this operation’s saved controls. Applying changes rebuilds the features that depend on it."))
                                     .on_disabled_hover_text(crate::localization::text("Requires an installed native modeling provider, a supported source feature, and no pending tool"))
                                     .clicked()
@@ -5196,7 +5247,7 @@ impl SketchEditor {
                 rect.left_top() + Vec2::new(14., 12.),
                 Align2::LEFT_TOP,
                 self.model
-                    .batten_preview_caption(session.document())
+                    .member_joint_preview_caption(session.document())
                     .unwrap_or_else(|| {
                         crate::localization::localized_format!(
                             "{} preview · not applied",
@@ -6460,7 +6511,10 @@ impl SketchEditor {
             scene.as_ref(),
             self.modeling_section(),
         );
+        let interfaces = self.model.member_joint_interfaces(session);
+        paint_member_joint_interfaces(&painter, rect, self.camera, &interfaces);
         for pane in &passive {
+            paint_member_joint_interfaces(&pane.painter, pane.rect, pane.camera, &interfaces);
             if !self.measurement.active() {
                 self.model
                     .paint_passive_frame_overlay(&pane.painter, pane.rect, pane.camera);

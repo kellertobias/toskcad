@@ -135,7 +135,7 @@ impl WeldPanel {
             Kind::Weld => {
                 let connection = self
                     .connection
-                    .ok_or("Choose the member connection; create one with Miter / cope")?;
+                    .ok_or("Choose a member connection created with Joint.")?;
                 let size = self.size.resolve(document)?;
                 let zero = matches!(size, Dimension::Literal { value, .. } if value == 0.);
                 let weld = WeldDefinition {
@@ -191,7 +191,7 @@ impl WeldPanel {
         if connections.is_empty() {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
-                "Connect two members with Miter / cope first.",
+                "Connect two members with Joint first.",
             );
         }
         ui.label(crate::localization::text("Connection"));
