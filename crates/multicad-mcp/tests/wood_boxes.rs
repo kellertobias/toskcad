@@ -142,3 +142,77 @@ fn preview_identities_atomic_edits_native_panels_history_and_failed_requests_sha
         before.entities().collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn wood_box_tools_edit_joinery_and_reject_duplicate_or_nonadjacent_overrides() {
+    let (session, stocks) = fixture();
+    let host = Headless::new(
+        Workspace::new(session.document().clone()).unwrap(),
+        None,
+        false,
+    );
+    let mut args = json!({
+        "expected_revision": 0,
+        "name": "Open box",
+        "stock": stocks[0],
+        "width": mm(600.),
+        "depth": mm(400.),
+        "height": mm(300.),
+        "faces": ["left", "right", "front", "back", "bottom"],
+        "joint": "mitre",
+        "seam_overrides": [
+            {"faces": ["front", "left"], "joint": "finger"},
+            {"faces": ["top", "left"], "joint": "butt"}
+        ]
+    });
+    let before = host.document();
+    let preview = dispatch(&host, &call(), "preview_wood_box", args.clone()).unwrap();
+    assert_eq!(host.document(), before);
+    let preview_box = &preview["box"];
+    assert_eq!(preview_box["joinery"]["default"], "mitre");
+    assert_eq!(
+        preview_box["definition"]["seam_overrides"],
+        json!({"left_front": "finger", "left_top": "butt"})
+    );
+    let seams = preview_box["joinery"]["seams"].as_array().unwrap();
+    assert_eq!(seams.len(), 8);
+    assert!(seams.contains(&json!({
+        "faces": ["left", "front"],
+        "joint": "finger",
+        "overridden": true
+    })));
+    assert!(seams.iter().all(|seam| seam["faces"][1] != "top"));
+    args["recipe"] = preview["recipe"].clone();
+    args["identities"] = preview_box["identities"].clone();
+    let committed = dispatch(&host, &call(), "set_wood_box", args.clone()).unwrap();
+    assert_eq!(committed["box"], *preview_box);
+    let saved = host.document();
+    args["expected_revision"] = json!(1);
+    for overrides in [
+        json!([{"faces": ["left", "right"], "joint": "butt"}]),
+        json!([
+            {"faces": ["front", "left"], "joint": "butt"},
+            {"faces": ["left", "front"], "joint": "finger"}
+        ]),
+    ] {
+        let mut bad = args.clone();
+        bad["seam_overrides"] = overrides;
+        assert!(dispatch(&host, &call(), "set_wood_box", bad).is_err());
+        assert_eq!(host.document(), saved);
+    }
+    args.as_object_mut().unwrap().remove("joint");
+    args.as_object_mut().unwrap().remove("seam_overrides");
+    let retained = dispatch(&host, &call(), "preview_wood_box", args.clone()).unwrap();
+    assert_eq!(retained["box"], *preview_box);
+    args["seam_overrides"] = json!([]);
+    let cleared = dispatch(&host, &call(), "set_wood_box", args).unwrap();
+    assert_eq!(cleared["box"]["joinery"]["default"], "mitre");
+    assert!(cleared["box"]["definition"]["seam_overrides"].is_null());
+    assert!(
+        cleared["box"]["joinery"]["seams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|seam| seam["joint"] == "mitre" && seam["overridden"] == false)
+    );
+}

@@ -705,6 +705,77 @@ impl Solid {
         ))
     }
 
+    /// Certify the finished material of a joined panel from its positive,
+    /// convex stock cells. The panel retains its two broad reference faces.
+    pub fn rust_joined_panel_cells_named(
+        cells: Vec<Vec<Vec<Point>>>,
+        frame: PlaneFrame,
+        thickness_mm: f64,
+        feature: EntityId,
+        policy: GeometryPolicy,
+    ) -> Result<Self, GeometryError> {
+        policy.validate()?;
+        let tolerance = policy.linear_tolerance_mm;
+        let pieces = cells
+            .into_iter()
+            .map(|rings| ConvexPiece::new(rings, tolerance))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(planar_error)?;
+        let boundary = Union::new(&pieces, tolerance).map_err(planar_error)?;
+        if boundary.solid_count() != 1 {
+            return Err(error(
+                "joined panel",
+                GeometryErrorKind::InvalidResult,
+                "Joint geometry splits the panel into loose material",
+            ));
+        }
+        let mut labels = imported_identity::labels_with_prefix(&boundary, feature, "joint-face.")?;
+        let n = frame.normal();
+        for (role, level, sign) in [("cap.start", 0., -1.), ("cap.end", thickness_mm, 1.)] {
+            let origin = position(frame, [0., 0., level]);
+            let mut largest: Option<(usize, f64)> = None;
+            for (index, candidate) in boundary.faces().iter().enumerate() {
+                let point = boundary.vertices()[candidate.vertices[0]];
+                if dot(n, candidate.normal) * sign < 1. - 1e-10
+                    || dot(n, subtract(point, origin)).abs() > tolerance
+                {
+                    continue;
+                }
+                let ring: Vec<_> = candidate
+                    .vertices
+                    .iter()
+                    .map(|&vertex| boundary.vertices()[vertex])
+                    .collect();
+                let (area, _) = face_metrics(&ring, candidate.normal);
+                if largest.is_none_or(|(_, previous)| area > previous) {
+                    largest = Some((index, area));
+                }
+            }
+            let (index, _) = largest.ok_or_else(|| planar_error(Error::Invalid))?;
+            let origin_id = Origin {
+                source: feature,
+                role: role.into(),
+            };
+            labels[index].0.push(origin_id.clone());
+            labels[index].1.push(AnchoredFrame {
+                origin: origin_id,
+                frame: ReferenceFrame {
+                    origin_mm: origin,
+                    u: frame.u,
+                    v: frame.v.map(|coordinate| coordinate * sign),
+                },
+            });
+        }
+        PlanarBooleanBody::build_labeled(
+            boundary,
+            feature,
+            policy,
+            Some(Material::Positive(pieces)),
+            PlaneFrame::default(),
+            |index, _, _| std::mem::take(&mut labels[index]),
+        )
+    }
+
     pub(crate) fn planar_boolean_body(&self) -> Option<(&PlanarBooleanBody, PlaneFrame)> {
         match &self.body {
             SolidBody::PlanarBoolean(body, frame) => Some((body, *frame)),

@@ -30,6 +30,29 @@ impl From<Face> for WoodBoxFace {
         }
     }
 }
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Joint {
+    Butt,
+    Mitre,
+    Finger,
+}
+impl From<Joint> for WoodBoxJoint {
+    fn from(value: Joint) -> Self {
+        match value {
+            Joint::Butt => Self::Butt,
+            Joint::Mitre => Self::Mitre,
+            Joint::Finger => Self::Finger,
+        }
+    }
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeamOverride {
+    /// The two adjacent named faces. Order does not affect the seam.
+    pub faces: [Face; 2],
+    pub joint: Joint,
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelIdentity {
@@ -59,6 +82,10 @@ pub struct WoodBoxArgs {
     pub faces: Vec<Face>,
     pub origin: Option<[Quantity; 3]>,
     pub rotation: Option<Quantity>,
+    /// Default for every seam without an override. Omit to keep the saved default.
+    pub joint: Option<Joint>,
+    /// Replace the saved overrides. An empty list clears them. An edge stays open when a face is absent.
+    pub seam_overrides: Option<Vec<SeamOverride>>,
     /// Reuse Preview identities when creating. Existing recipes retain theirs.
     pub identities: Option<Identities>,
 }
@@ -105,6 +132,24 @@ fn request(args: WoodBoxArgs, session: &Session) -> Result<WoodBoxRequest, ToolE
     if let Some(rotation) = args.rotation {
         definition.rotation = q(&rotation)?;
     }
+    if let Some(joint) = args.joint {
+        definition.joint = joint.into();
+    }
+    if let Some(overrides) = args.seam_overrides {
+        definition.seam_overrides.clear();
+        for choice in overrides {
+            let [a, b] = choice.faces.map(WoodBoxFace::from);
+            let seam = WoodBoxSeam::between(a, b)
+                .ok_or_else(|| ToolError::invalid("A seam must name two adjacent faces"))?;
+            if definition
+                .seam_overrides
+                .insert(seam, choice.joint.into())
+                .is_some()
+            {
+                return Err(ToolError::invalid("Each seam may be overridden only once"));
+            }
+        }
+    }
     if let Some(identities) = args.identities {
         let mut panels = std::collections::BTreeMap::new();
         for panel in identities.panels {
@@ -142,11 +187,30 @@ fn description(
         .iter()
         .map(|(face, ids)| json!({"face":face,"feature":ids.feature,"part":ids.body}))
         .collect();
+    let seams: Vec<_> = WoodBoxSeam::ALL
+        .into_iter()
+        .filter_map(|seam| source.seam_joint(seam).map(|joint| (seam, joint)))
+        .collect();
+    let corner_policy = if seams.iter().all(|(_, joint)| *joint == WoodBoxJoint::Butt) {
+        "Sides span full depth and height; front/back fit between sides; top/bottom fit between vertical faces"
+    } else {
+        "The listed joints shape adjacent panels within the box envelope. Missing faces leave open edges."
+    };
+    let joinery: Vec<_> = seams
+        .iter()
+        .map(|(seam, joint)| {
+            json!({
+                "faces": seam.faces(),
+                "joint": joint,
+                "overridden": source.seam_overrides.contains_key(seam),
+            })
+        })
+        .collect();
     Ok(
         json!({"recipe":recipe,"definition":source,"identities":{"group":source.group,"panels":panels},
         "outside_mm":layout.outside_mm,"usable_inner_mm":layout.clear_mm,"clear_origin_mm":layout.clear_origin_mm,
         "actual_world_bounds_mm":layout.actual_bounds,"thickness_mm":layout.thickness_mm,
-        "corner_policy":"Sides span full depth and height; front/back fit between sides; top/bottom fit between vertical faces"}),
+        "corner_policy":corner_policy,"joinery":{"default":source.joint,"seams":joinery}}),
     )
 }
 fn finish(

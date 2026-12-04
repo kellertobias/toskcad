@@ -233,6 +233,118 @@ fn atomic_face_edits_restock_history_and_file_reopen_preserve_recipe_and_retaine
     );
 }
 #[test]
+fn wood_box_joinery_round_trips_without_changing_the_legacy_butt_schema() {
+    fn stored(document: &Document, recipe: EntityId) -> &multicad_core::document::Definition {
+        match &document.get(recipe).unwrap().data {
+            EntityData::Extension { definition, .. } => definition,
+            _ => panic!("Expected a Wood Box recipe"),
+        }
+    }
+
+    let (mut session, stocks) = fixture();
+    let mut request = request(stocks[0]);
+    request.definition.faces.remove(&WoodBoxFace::Top);
+    apply(&mut session, &request);
+    let legacy = session.document().clone();
+    let oldest_definition = stored(&legacy, request.id);
+    assert_eq!(oldest_definition.schema_version, 1);
+    let definition = &request.definition;
+    assert_eq!(
+        oldest_definition.data,
+        serde_json::json!({
+            "stock": definition.stock,
+            "origin": definition.origin,
+            "rotation": definition.rotation,
+            "width": definition.width,
+            "depth": definition.depth,
+            "height": definition.height,
+            "faces": definition.faces,
+            "panels": definition.panels,
+            "group": definition.group,
+        })
+    );
+    let legacy_layout = resolve_wood_box(&legacy, session.parameters(), definition).unwrap();
+    let file = ProjectFile::new(legacy.clone()).unwrap();
+    let mut older_capabilities = project_file::supported_capabilities();
+    older_capabilities.remove(WOOD_BOX_JOINERY_CAPABILITY);
+    assert!(file.capabilities().contains(WOOD_BOX_CAPABILITY));
+    assert!(!file.capabilities().contains(WOOD_BOX_JOINERY_CAPABILITY));
+    let mut legacy_bytes = Vec::new();
+    project_file::write(&file, &mut legacy_bytes, Default::default()).unwrap();
+    let legacy_reopened = project_file::read(
+        &mut legacy_bytes.as_slice(),
+        Default::default(),
+        &older_capabilities,
+    )
+    .unwrap()
+    .project
+    .document;
+    let legacy_recipe = read_wood_box(&legacy_reopened, request.id).unwrap();
+    assert_eq!(legacy_reopened, legacy);
+    assert_eq!(legacy_recipe, request.definition);
+    assert_eq!(legacy_recipe.joint, WoodBoxJoint::Butt);
+    assert!(legacy_recipe.seam_overrides.is_empty());
+    assert_eq!(
+        resolve_wood_box(&legacy_reopened, session.parameters(), &legacy_recipe).unwrap(),
+        legacy_layout
+    );
+
+    use WoodBoxJoint::{Butt, Finger, Mitre};
+    use WoodBoxSeam::{FrontTop, LeftFront, RightFront};
+    request.definition.joint = Mitre;
+    request.definition.seam_overrides = [(LeftFront, Finger), (FrontTop, Butt)].into();
+    apply(&mut session, &request);
+    let original = session.document().clone();
+    assert_eq!(stored(&original, request.id).schema_version, 2);
+    let file = ProjectFile::new(original.clone()).unwrap();
+    assert!(file.capabilities().contains(WOOD_BOX_JOINERY_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let earlier_error = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &older_capabilities,
+    )
+    .unwrap_err();
+    assert!(earlier_error.contains(WOOD_BOX_JOINERY_CAPABILITY));
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let restored = read_wood_box(&reopened, request.id).unwrap();
+    assert_eq!(reopened, original);
+    assert_eq!(restored, request.definition);
+    assert_eq!(restored.seam_joint(LeftFront), Some(Finger));
+    assert_eq!(restored.seam_joint(RightFront), Some(Mitre));
+    assert_eq!(restored.seam_joint(FrontTop), None);
+    assert_eq!(restored.seam_overrides.get(&FrontTop), Some(&Butt));
+    assert_eq!(restored.panels, legacy_recipe.panels);
+    assert_eq!(restored.group, legacy_recipe.group);
+
+    let mut corrupt = reopened.get(request.id).unwrap().clone();
+    let EntityData::Extension { definition, .. } = &mut corrupt.data else {
+        unreachable!()
+    };
+    definition.schema_version = 1;
+    assert!(
+        reopened
+            .edited(&[Mutation::Replace(corrupt)])
+            .unwrap_err()
+            .to_string()
+            .contains("require recipe schema 2")
+    );
+
+    request.definition.faces.insert(WoodBoxFace::Top);
+    apply(&mut session, &request);
+    let restored = read_wood_box(session.document(), request.id).unwrap();
+    assert_eq!(restored.seam_joint(FrontTop), Some(Butt));
+}
+
+#[test]
 fn downstream_operations_block_face_omission_without_orphaning_other_panels() {
     let (mut session, stocks) = fixture();
     let mut request = request(stocks[0]);

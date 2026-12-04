@@ -52,6 +52,29 @@ pub(crate) fn build(
     let e = |e: DocumentError| error(Some(id), e);
     let source = model::read_panel(document, id).map_err(e)?;
     let panel = model::resolve_panel(document, parameters, &source).map_err(e)?;
+    if let PanelSource::WoodBox { recipe, face } = &source.source
+        && let PanelShape::Box(stock) = panel.shape
+    {
+        let definition = model::read_wood_box_definition(document, *recipe).map_err(e)?;
+        let layout = model::resolve_wood_box(document, parameters, &definition).map_err(e)?;
+        if let Some(cells) = model::wood_box_joined_panel_cells(&definition, &layout, *face) {
+            if backend != GeometryBackend::Rust {
+                return Err(error(
+                    Some(id),
+                    "Wood Box mitre and finger panels require the Rust geometry provider",
+                ));
+            }
+            let frame = PlaneFrame {
+                origin: stock.origin,
+                u: stock.u,
+                v: stock.v,
+            };
+            let solid =
+                Solid::rust_joined_panel_cells_named(cells, frame, stock.thickness_mm, id, policy)
+                    .map_err(|e| error(Some(id), e))?;
+            return Ok((solid, frame));
+        }
+    }
     let (profile, origins, thickness) = match &panel.shape {
         PanelShape::Box(b) => {
             let (l, w) = (b.length_mm, b.width_mm);

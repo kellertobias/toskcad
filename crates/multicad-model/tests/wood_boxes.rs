@@ -5,8 +5,9 @@ use multicad_core::{
     model::*,
     project_file::{self, ProjectFile},
 };
-use multicad_kernel::{GeometryPolicy, Solid};
-use multicad_model::{Compiler, Model};
+use multicad_kernel::{GeometryPolicy, PlaneFrame, Solid};
+use multicad_model::{Compiler, EvaluationCache, Model};
+use multicad_precision::Rational;
 fn actor() -> Actor {
     Actor::local(Channel::Ui)
 }
@@ -65,6 +66,195 @@ fn apply(session: &mut Session, request: &WoodBoxRequest) {
 fn near(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-3, "{a} != {b}");
 }
+
+fn occupied_at(model: &Model, box_source: &WoodBoxDefinition, point: [f64; 3]) -> Vec<WoodBoxFace> {
+    let policy = GeometryPolicy::default();
+    let probe = Solid::rust_box(
+        EntityId::new().uuid_bits(),
+        [Rational::new(1, 2).unwrap(); 3],
+        PlaneFrame {
+            origin: point.map(|coordinate| coordinate - 0.25),
+            ..Default::default()
+        },
+        policy,
+    )
+    .unwrap();
+    box_source
+        .faces
+        .iter()
+        .copied()
+        .filter(|face| {
+            let solid = model.solid(box_source.panels[face].body).unwrap();
+            let overlap = solid.rust_occupied_overlap_volume(&probe, policy).unwrap();
+            if overlap < 1e-5 {
+                return false;
+            }
+            near(overlap, 0.125);
+            true
+        })
+        .collect()
+}
+
+fn check_open_box_shell(model: &Model, source: &WoodBoxDefinition) {
+    let policy = GeometryPolicy::default();
+    let mut total_volume = 0.;
+    let mut outer_bounds = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+    let solids = source
+        .faces
+        .iter()
+        .map(|face| model.solid(source.panels[face].body).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(solids.len(), 5);
+    assert!(model.solid(source.panels[&WoodBoxFace::Top].body).is_none());
+    for (index, solid) in solids.iter().enumerate() {
+        assert_eq!(solid.solid_count().unwrap(), 1);
+        total_volume += solid.volume_mm3().unwrap();
+        let bounds = solid.bounds().unwrap();
+        let [outer_min, outer_max] = &mut outer_bounds;
+        for (min, coordinate) in outer_min.iter_mut().zip(bounds.min) {
+            *min = min.min(coordinate);
+        }
+        for (max, coordinate) in outer_max.iter_mut().zip(bounds.max) {
+            *max = max.max(coordinate);
+        }
+        for previous in &solids[..index] {
+            near(
+                solid
+                    .rust_occupied_overlap_volume(previous, policy)
+                    .unwrap(),
+                0.,
+            );
+        }
+    }
+    near(total_volume, 600. * 400. * 300. - 564. * 364. * 282.);
+    for (coordinate, expected) in outer_bounds
+        .into_iter()
+        .flatten()
+        .zip([0., 0., 0., 600., 400., 300.])
+    {
+        near(coordinate, expected);
+    }
+    assert!(occupied_at(model, source, [300., 200., 299.]).is_empty());
+}
+
+#[test]
+fn box_defaults_produce_full_native_butt_mitre_and_finger_seams() {
+    use WoodBoxFace::{Bottom, Front, Left, Top};
+
+    for kind in [
+        WoodBoxJoint::Butt,
+        WoodBoxJoint::Mitre,
+        WoodBoxJoint::Finger,
+    ] {
+        let (mut session, mut request) = fixture();
+        request.definition.faces.remove(&Top);
+        request.definition.joint = kind;
+        apply(&mut session, &request);
+        let model = native(&session);
+        let face_at = |point| occupied_at(&model, &request.definition, point);
+        check_open_box_shell(&model, &request.definition);
+        match kind {
+            WoodBoxJoint::Butt => {
+                assert_eq!(face_at([3., 14., 97.]), [Left]);
+                assert_eq!(face_at([14., 3., 97.]), [Left]);
+            }
+            WoodBoxJoint::Mitre => {
+                assert_eq!(face_at([3., 14., 97.]), [Left]);
+                assert_eq!(face_at([14., 3., 97.]), [Front]);
+                // Where three mitres meet, each outside face owns its wedge.
+                assert_eq!(face_at([3., 9., 14.]), [Left]);
+                assert_eq!(face_at([9., 3., 14.]), [Front]);
+                assert_eq!(face_at([9., 14., 3.]), [Bottom]);
+            }
+            WoodBoxJoint::Finger => {
+                let owners = (0..12)
+                    .map(|i| {
+                        let at = face_at([8., 10., 29.37 + 22.11 * f64::from(i)]);
+                        assert!(
+                            at == [Left] || at == [Front],
+                            "invalid finger material {at:?}"
+                        );
+                        at[0]
+                    })
+                    .collect::<Vec<_>>();
+                assert!(
+                    owners.windows(2).filter(|pair| pair[0] != pair[1]).count() >= 2,
+                    "finger ownership does not alternate: {owners:?}"
+                );
+            }
+        }
+        let solid = model.solid(request.definition.panels[&Left].body).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("side.step");
+        solid.write_step(&path).unwrap();
+        let imported = Solid::read_step(&path, GeometryPolicy::default()).unwrap();
+        near(imported.volume_mm3().unwrap(), solid.volume_mm3().unwrap());
+        assert_eq!(imported.solid_count().unwrap(), 1);
+    }
+}
+
+#[test]
+fn mixed_box_round_trips_one_seam_override_and_leaves_the_top_open() {
+    use WoodBoxFace::{Front, Left, Right, Top};
+
+    let (mut session, mut request) = fixture();
+    request.definition.faces.remove(&Top);
+    request.definition.joint = WoodBoxJoint::Mitre;
+    apply(&mut session, &request);
+    let compiler = Compiler::default();
+    let mut cache = EvaluationCache::default();
+    let before = compiler
+        .compile_cached(&mut cache, session.document(), session.revision(), None)
+        .unwrap();
+    assert_eq!(
+        occupied_at(&before, &request.definition, [14., 3., 97.]),
+        [Front]
+    );
+    request
+        .definition
+        .seam_overrides
+        .insert(WoodBoxSeam::LeftFront, WoodBoxJoint::Butt);
+    apply(&mut session, &request);
+    let after = compiler
+        .compile_cached(&mut cache, session.document(), session.revision(), None)
+        .unwrap();
+    assert_eq!(
+        occupied_at(&after, &request.definition, [14., 3., 97.]),
+        [Left]
+    );
+    assert_eq!(
+        occupied_at(&after, &request.definition, [586., 3., 97.]),
+        [Front]
+    );
+    let file = ProjectFile::new(session.document().clone()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    let session = Session::new(reopened.document).unwrap();
+    let source = read_wood_box(session.document(), request.id).unwrap();
+    assert_eq!(source, request.definition);
+    assert_eq!(
+        source.seam_joint(WoodBoxSeam::LeftFront),
+        Some(WoodBoxJoint::Butt)
+    );
+    assert_eq!(
+        source.seam_joint(WoodBoxSeam::RightFront),
+        Some(WoodBoxJoint::Mitre)
+    );
+    assert_eq!(source.seam_joint(WoodBoxSeam::LeftTop), None);
+    let model = native(&session);
+    check_open_box_shell(&model, &source);
+    assert_eq!(occupied_at(&model, &source, [14., 3., 97.]), [Left]);
+    assert_eq!(occupied_at(&model, &source, [586., 3., 97.]), [Front]);
+    assert_eq!(occupied_at(&model, &source, [597., 14., 97.]), [Right]);
+}
+
 #[test]
 fn closed_open_top_omitted_side_and_multiple_omissions_produce_separate_nonoverlapping_native_panels()
  {
@@ -259,4 +449,55 @@ fn downstream_inside_pocket_follows_recipe_dimensions_and_reopens_without_stale_
         .is_err()
     );
     assert_eq!(session.document(), &before);
+}
+
+#[test]
+fn rotated_closed_mixed_box_accepts_a_native_pocket_and_step_export() {
+    let (mut session, mut request) = fixture();
+    request.definition.joint = WoodBoxJoint::Finger;
+    request
+        .definition
+        .seam_overrides
+        .insert(WoodBoxSeam::LeftBottom, WoodBoxJoint::Mitre);
+    request
+        .definition
+        .seam_overrides
+        .insert(WoodBoxSeam::FrontBottom, WoodBoxJoint::Butt);
+    request.definition.origin = [length(100.), length(-200.), length(25.)];
+    request.definition.rotation = angle(30.);
+    apply(&mut session, &request);
+    let joined = native(&session);
+    let volume: f64 = request
+        .definition
+        .panels
+        .values()
+        .map(|panel| joined.solid(panel.body).unwrap().volume_mm3().unwrap())
+        .sum();
+    near(volume, 600. * 400. * 300. - 564. * 364. * 264.);
+    let bottom = request.definition.panels[&WoodBoxFace::Bottom].body;
+    let baseline = joined.solid(bottom).unwrap().volume_mm3().unwrap();
+    let op = MachiningDefinition {
+        generated_by: None,
+        kind: MachiningKind::Pocket {
+            center: [length(100.), length(100.)],
+            size: [length(40.), length(30.)],
+            depth: length(5.),
+        },
+        face: MachiningFace::Inside,
+        targets: vec![bottom],
+        suppressed: false,
+    };
+    let prepared =
+        prepare_machining(&session, session.revision(), actor(), "Inside pocket", &op).unwrap();
+    session.commit(prepared.model.prepared).unwrap();
+    let machined = native(&session);
+    near(
+        machined.solid(bottom).unwrap().volume_mm3().unwrap(),
+        baseline - 6000.,
+    );
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("finished bottom.step");
+    machined.solid(bottom).unwrap().write_step(&path).unwrap();
+    let imported = Solid::read_step(&path, GeometryPolicy::default()).unwrap();
+    near(imported.volume_mm3().unwrap(), baseline - 6000.);
 }

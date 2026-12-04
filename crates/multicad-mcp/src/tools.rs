@@ -588,9 +588,9 @@ tools! {
         "Add a door or window to one wall segment at an offset (from the segment start to the start jamb), or edit an existing one by ID, with an existing opening type or a new type committed in the same transaction and optional width/height/sill overrides. Misfitting, top-reaching or overlapping openings are refused with a reason; the wall is evaluated natively before the one transaction commits.",
         set_wall_opening;
     "set_wood_box" => WoodBoxArgs, "Create or edit Wood Box", false,
-        "Create or edit one canonical six-face wood box. Shared panel stock supplies thickness/material; any nonempty face subset is supported. Preserve recipe and face identities. Every panel and downstream operation passes native preflight before atomic commit; removing referenced faces requires repair.", set_wood_box;
+        "Create or edit one canonical six-face wood box. Shared panel stock supplies thickness/material. Choose butt, mitre or finger as the default and optionally override the joint where two faces meet. Missing faces leave open edges. Recipe and face identities are preserved. Native preflight validates all panel geometry and downstream operations before committing.", set_wood_box;
     "preview_wood_box" => WoodBoxArgs, "Preview Wood Box", true,
-        "Validate the complete proposed wood box without committing. Returns proposed recipe/face identities, exact native panel volumes, outside and usable inner dimensions, and actual world bounds. Reuse returned identities on Apply.", preview_wood_box;
+        "Validate the complete proposed wood box without committing. Returns recipe and face identities, the effective joints, exact native panel volumes, outside and usable inner dimensions, and actual world bounds. Reuse returned identities on Apply.", preview_wood_box;
     "inspect_wood_box" => WoodBoxInspectArgs, "Inspect Wood Box", true,
         "Read canonical wood box recipes, stable panel identities, stock thickness, outside/inner dimensions and actual world bounds. Omit recipe to list all.", inspect_wood_box;
     "remove_wood_box" => WoodBoxRemoveArgs, "Remove Wood Box", false,

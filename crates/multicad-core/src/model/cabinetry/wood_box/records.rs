@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 
 pub const WOOD_BOX_KIND: &str = "cabinetry.wood_box";
 pub const WOOD_BOX_CAPABILITY: &str = "cabinetry.wood_box.1";
+pub const WOOD_BOX_JOINERY_CAPABILITY: &str = "cabinetry.wood_box.2";
+const WOOD_BOX_SCHEMA: u32 = 1;
+const WOOD_BOX_JOINERY_SCHEMA: u32 = 2;
 pub const RECIPE_PANEL_SCHEMA: u32 = 2;
 pub const RECIPE_PANEL_CAPABILITY: &str = "cabinetry.panel.2";
 
@@ -40,6 +43,84 @@ impl WoodBoxFace {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WoodBoxJoint {
+    #[default]
+    Butt,
+    Mitre,
+    Finger,
+}
+impl WoodBoxJoint {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Butt => "Butt",
+            Self::Mitre => "Mitre",
+            Self::Finger => "Finger joint",
+        }
+    }
+    fn is_butt(&self) -> bool {
+        *self == Self::Butt
+    }
+}
+
+/// A physical edge between adjacent faces, independent of face visibility
+/// and box pose. The first face runs through in the legacy butt layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WoodBoxSeam {
+    LeftFront,
+    LeftBack,
+    RightFront,
+    RightBack,
+    LeftBottom,
+    LeftTop,
+    RightBottom,
+    RightTop,
+    FrontBottom,
+    FrontTop,
+    BackBottom,
+    BackTop,
+}
+impl WoodBoxSeam {
+    pub const ALL: [Self; 12] = [
+        Self::LeftFront,
+        Self::LeftBack,
+        Self::RightFront,
+        Self::RightBack,
+        Self::LeftBottom,
+        Self::LeftTop,
+        Self::RightBottom,
+        Self::RightTop,
+        Self::FrontBottom,
+        Self::FrontTop,
+        Self::BackBottom,
+        Self::BackTop,
+    ];
+    pub fn faces(self) -> [WoodBoxFace; 2] {
+        use WoodBoxFace::*;
+        match self {
+            Self::LeftFront => [Left, Front],
+            Self::LeftBack => [Left, Back],
+            Self::RightFront => [Right, Front],
+            Self::RightBack => [Right, Back],
+            Self::LeftBottom => [Left, Bottom],
+            Self::LeftTop => [Left, Top],
+            Self::RightBottom => [Right, Bottom],
+            Self::RightTop => [Right, Top],
+            Self::FrontBottom => [Front, Bottom],
+            Self::FrontTop => [Front, Top],
+            Self::BackBottom => [Back, Bottom],
+            Self::BackTop => [Back, Top],
+        }
+    }
+    pub fn between(a: WoodBoxFace, b: WoodBoxFace) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|seam| seam.faces() == [a, b] || seam.faces() == [b, a])
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WoodBoxPanelIds {
@@ -60,6 +141,11 @@ pub struct WoodBoxDefinition {
     pub faces: BTreeSet<WoodBoxFace>,
     pub panels: BTreeMap<WoodBoxFace, WoodBoxPanelIds>,
     pub group: EntityId,
+    #[serde(default, skip_serializing_if = "WoodBoxJoint::is_butt")]
+    pub joint: WoodBoxJoint,
+    /// Explicit choices remain reserved while either face is absent.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub seam_overrides: BTreeMap<WoodBoxSeam, WoodBoxJoint>,
 }
 impl WoodBoxDefinition {
     pub fn new(stock: EntityId, width: Dimension, depth: Dimension, height: Dimension) -> Self {
@@ -76,6 +162,27 @@ impl WoodBoxDefinition {
                 .map(|face| (face, WoodBoxPanelIds::default()))
                 .collect(),
             group: EntityId::new(),
+            joint: WoodBoxJoint::default(),
+            seam_overrides: BTreeMap::new(),
+        }
+    }
+    /// Only edges with both panels present participate in joinery.
+    pub fn seam_joint(&self, seam: WoodBoxSeam) -> Option<WoodBoxJoint> {
+        seam.faces()
+            .iter()
+            .all(|face| self.faces.contains(face))
+            .then(|| {
+                self.seam_overrides
+                    .get(&seam)
+                    .copied()
+                    .unwrap_or(self.joint)
+            })
+    }
+    fn schema(&self) -> u32 {
+        if self.joint.is_butt() && self.seam_overrides.is_empty() {
+            WOOD_BOX_SCHEMA
+        } else {
+            WOOD_BOX_JOINERY_SCHEMA
         }
     }
     pub fn validate(&self) -> Result<(), DocumentError> {
@@ -126,8 +233,10 @@ impl WoodBoxDefinition {
     }
     pub fn entity_data(&self) -> Result<EntityData, DocumentError> {
         self.validate()?;
+        let mut definition = definition(WOOD_BOX_KIND, self)?;
+        definition.schema_version = self.schema();
         Ok(EntityData::Extension {
-            definition: definition(WOOD_BOX_KIND, self)?,
+            definition,
             inputs: self.inputs(),
         })
     }
@@ -141,7 +250,21 @@ pub fn read_wood_box_definition(
     document: &Document,
     id: EntityId,
 ) -> Result<WoodBoxDefinition, DocumentError> {
-    let source: WoodBoxDefinition = parse(&extension(document, id, WOOD_BOX_KIND)?, WOOD_BOX_KIND)?;
+    let definition = extension(document, id, WOOD_BOX_KIND)?;
+    if ![WOOD_BOX_SCHEMA, WOOD_BOX_JOINERY_SCHEMA].contains(&definition.schema_version) {
+        return Err(invalid("Unsupported Wood Box recipe schema"));
+    }
+    if definition.schema_version == WOOD_BOX_SCHEMA
+        && (definition.data.get("joint").is_some()
+            || definition.data.get("seam_overrides").is_some())
+    {
+        return Err(invalid("Wood Box joint settings require recipe schema 2"));
+    }
+    let source: WoodBoxDefinition =
+        serde_json::from_value(definition.data).map_err(|error| invalid(error.to_string()))?;
+    if source.schema() != definition.schema_version {
+        return Err(invalid("Wood Box recipe fields do not match its schema"));
+    }
     source.validate()?;
     let EntityData::Extension { inputs, .. } =
         &document.get(id).ok_or(DocumentError::Missing(id))?.data
