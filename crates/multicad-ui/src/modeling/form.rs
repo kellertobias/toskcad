@@ -267,6 +267,7 @@ impl ModelRequest {
                         operation: request.operation,
                         tools: request.tools.clone(),
                         keep_tools: request.keep_tools,
+                        result_name: request.result_name.clone(),
                     },
                 )
             }

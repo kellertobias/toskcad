@@ -1,6 +1,7 @@
 //! Reopen a Boolean without rebinding its frozen producer dependencies.
 use super::{
     FormStamp, PreviewState,
+    boolean::{checked_result_name, result_name_field},
     form::{self, FormAction, ModelEvent, ModelRequest},
 };
 use crate::{controls, egui};
@@ -24,6 +25,7 @@ impl BooleanEditPanel {
                     .ok_or("The applied feature is missing")?
                     .name
                     .clone(),
+                result_name: None,
                 target: source.target,
                 tools: source.tools,
                 operation: source.operation,
@@ -44,7 +46,9 @@ impl BooleanEditPanel {
                 .resolve_producer(document)
                 .map_err(|error| format!("The saved Boolean input needs repair: {error}"))?;
         }
-        Ok(self.request.clone())
+        let mut request = self.request.clone();
+        request.result_name = checked_result_name(request.result_name.as_deref())?;
+        Ok(request)
     }
     pub fn show(
         &mut self,
@@ -68,6 +72,15 @@ impl BooleanEditPanel {
             });
         ui.strong(crate::localization::text("Saved target"));
         input_label(ui, document, &self.request.target);
+        if let Some(target) = document.get(self.request.target.body) {
+            let current = self.request.result_name.as_deref().unwrap_or(&target.name);
+            if let Some(name) =
+                result_name_field(ui, crate::localization::text("Result name"), current)
+            {
+                self.request.result_name = Some(name);
+                changed = true;
+            }
+        }
         ui.strong(crate::localization::text("Saved tools"));
         for input in &self.request.tools {
             input_label(ui, document, input);

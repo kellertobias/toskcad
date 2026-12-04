@@ -275,3 +275,212 @@ fn join_keeps_the_first_selected_body_and_the_order_can_be_changed() {
         segment.body
     );
 }
+
+fn stock_boxes<const N: usize>(
+    parts: [(&str, [f64; 3], [f64; 3]); N],
+) -> (Session, [model::PrimitiveRequest; N]) {
+    let actor = || Actor::local(Channel::Ui);
+    let mut session = Session::new(Document::new("Named Boolean results").unwrap()).unwrap();
+    let parts = parts.map(|(name, origin, size)| {
+        let part = model::PrimitiveRequest::new(
+            name,
+            model::PrimitiveParameters::Box {
+                size: size.map(model::length),
+                frame: model::PrimitiveFrame {
+                    origin: origin.map(model::length),
+                    ..Default::default()
+                },
+            },
+        );
+        let prepared =
+            model::prepare_primitive(&session, session.revision(), actor(), &part).unwrap();
+        session.commit(prepared.prepared).unwrap();
+        part
+    });
+    (session, parts)
+}
+
+fn result_name(h: &mut Harness, caption: &str) -> String {
+    let output = h.render(vec![]);
+    let nodes = &output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes;
+    let value = nodes
+        .iter()
+        .find_map(|(_, field)| {
+            if field.role() != egui::accesskit::Role::TextInput
+                || !field.labelled_by().iter().any(|label| {
+                    nodes.iter().any(|(id, node)| {
+                        id == label && node.label().or(node.value()) == Some(caption)
+                    })
+                })
+            {
+                return None;
+            }
+            field.value().map(str::to_owned)
+        })
+        .unwrap_or_else(|| panic!("missing editable {caption}"));
+    output.drop_without_applying_deltas();
+    value
+}
+
+#[test]
+fn join_and_intersect_names_follow_order_until_authored_and_keep_the_result_part() {
+    let (session, [first, second]) = stock_boxes([
+        ("A stock", [0.; 3], [40., 30., 20.]),
+        ("B stock", [10., 0., 0.], [40., 30., 20.]),
+    ]);
+    let document = session.document();
+    for (operation, custom, expected_volume) in [
+        (Operation::Join, "Named union", 30_000.),
+        (Operation::Intersect, "Named overlap", 18_000.),
+    ] {
+        let mut h = Harness::new(document.clone());
+        open(&mut h, operation, BTreeSet::from([first.body, second.body]));
+        assert_eq!(result_name(&mut h, "Result name"), "A stock");
+        h.click_label("Move up");
+        assert_eq!(result_name(&mut h, "Result name"), "B stock");
+        h.type_into_field("Result name", custom);
+        h.click_label("Move up");
+        assert_eq!(result_name(&mut h, "Result name"), custom);
+        assert_eq!(h.app.current().session.document(), document);
+        h.click_label("Move up");
+        h.until("the checked named Boolean", can_apply);
+        h.click_label("Apply");
+        h.until("the named Boolean was applied", |app| {
+            app.current().session.revision() == 1
+        });
+        let saved = h.app.current().session.document();
+        assert_eq!(join_target(saved), second.body);
+        assert_eq!(saved.get(second.body).unwrap().name, custom);
+        assert_eq!(saved.get(first.body).unwrap().name, "A stock");
+        assert_eq!(volume(saved, 1, second.body), Some(expected_volume));
+        assert!(h.texts().iter().any(|text| text == custom));
+    }
+}
+
+#[test]
+fn subtract_names_each_target_independently_and_undo_restores_both_with_the_geometry() {
+    let (session, [first, second, cutter]) = stock_boxes([
+        ("Left stock", [0.; 3], [40., 30., 20.]),
+        ("Right stock", [50., 0., 0.], [40., 30., 20.]),
+        ("Notch cutter", [30., 5., 0.], [30., 20., 20.]),
+    ]);
+    let document = session.document();
+    let mut h = Harness::new(document.clone());
+    open(
+        &mut h,
+        Operation::Cut,
+        BTreeSet::from([first.body, second.body, cutter.body]),
+    );
+    h.click_nth_checkbox("Notch cutter ·", 1);
+    assert_eq!(
+        result_name(&mut h, "Result name for Left stock"),
+        "Left stock"
+    );
+    assert_eq!(
+        result_name(&mut h, "Result name for Right stock"),
+        "Right stock"
+    );
+    h.type_into_field("Result name for Right stock", "Right with notch");
+    h.until("the checked multi-target subtraction", can_apply);
+    h.click_label("Apply");
+    h.until("both cuts applied as one edit", |app| {
+        app.current().session.revision() == 1
+    });
+    let saved = h.app.current().session.document();
+    assert_eq!(saved.get(first.body).unwrap().name, "Left stock");
+    assert_eq!(saved.get(second.body).unwrap().name, "Right with notch");
+    assert_eq!(volume(saved, 1, first.body), Some(20_000.));
+    assert_eq!(volume(saved, 1, second.body), Some(20_000.));
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    assert_eq!(h.app.current().session.document(), document);
+    assert_eq!(volume(document, 0, second.body), Some(24_000.));
+}
+
+#[test]
+fn naming_a_saved_boolean_keeps_its_downstream_feature_and_survives_reopen() {
+    use multicad_core::project_file::{self, ProjectFile};
+
+    let (mut session, [target, tool]) = stock_boxes([
+        ("Main stock", [0.; 3], [40., 30., 20.]),
+        ("Other stock", [10., 0., 0.], [40., 30., 20.]),
+    ]);
+    let actor = || Actor::local(Channel::Ui);
+    let boolean = model::BooleanRequest::new(
+        Operation::Join,
+        model::BodyInput {
+            body: target.body,
+            producer: target.feature,
+        },
+        vec![model::BodyInput {
+            body: tool.body,
+            producer: tool.feature,
+        }],
+    );
+    let prepared = model::prepare_boolean(&session, session.revision(), actor(), &boolean).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let later = model::TransformRequest::new(
+        model::BodyInput {
+            body: target.body,
+            producer: boolean.feature,
+        },
+        model::NumericTransform {
+            translation: [0., 0., 5.].map(model::length),
+            ..Default::default()
+        },
+    );
+    let prepared = model::prepare_transform(&session, session.revision(), actor(), &later).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let starting = session.document().clone();
+    let mut h = Harness::new(starting.clone());
+    let open_edit = |h: &mut Harness| {
+        select(h, BTreeSet::from([boolean.feature]));
+        h.click_label("Edit Join bodies");
+        assert_eq!(result_name(h, "Result name"), "Main stock");
+        h.click_label("Join");
+        h.click_label("Intersect");
+        h.type_into_field("Result name", "Machined overlap");
+        h.until("the checked historical Boolean edit", can_apply);
+    };
+    open_edit(&mut h);
+    h.click_label("Cancel");
+    assert_eq!(h.app.current().session.document(), &starting);
+    open_edit(&mut h);
+    h.click_label("Apply");
+    h.until("the historical Boolean applied", |app| {
+        app.current().session.revision() == 1
+    });
+    let saved = h.app.current().session.document();
+    assert_eq!(saved.get(later.feature), starting.get(later.feature));
+    assert_eq!(saved.get(target.body).unwrap().name, "Machined overlap");
+    assert_eq!(
+        model::read_boolean(saved, boolean.feature)
+            .unwrap()
+            .operation,
+        Operation::Intersect
+    );
+    let file = ProjectFile::new(saved.clone()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(&reopened, saved);
+    let native = Compiler::default().compile(&reopened, 0).unwrap();
+    assert_eq!(native.snapshot().bodies[&target.body], later.feature);
+    let solid = native.solid(target.body).unwrap();
+    assert_eq!(solid.bounds().unwrap().min[2], 5.);
+    assert_eq!(solid.volume_mm3().unwrap(), 18_000.);
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    assert_eq!(h.app.current().session.document(), &starting);
+    assert_eq!(volume(&starting, 0, target.body), Some(30_000.));
+}

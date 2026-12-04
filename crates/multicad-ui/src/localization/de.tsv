@@ -1258,6 +1258,7 @@ Enter a positive pilot depth	Eine positive Tiefe für die Vorbohrung eingeben
 Enter a positive pilot diameter	Einen positiven Durchmesser für die Vorbohrung eingeben
 Enter a positive size	Eine positive Größe eingeben
 Enter a project name.	Einen Projektnamen eingeben.
+Enter a result name	Einen Ergebnisnamen eingeben.
 Enter a stock name	Einen Halbzeugnamen eingeben
 Enter a value or a formula such as =600 - $height. Comparisons return 1 or 0 (ratio). Complete a row to add another.	Einen Wert oder eine Formel wie =600 - $height eingeben. Vergleiche liefern 1 oder 0 (Verhältnis). Eine vollständige Zeile fügt eine weitere hinzu.
 Enter a wall name with 1–1000 bytes	Einen Wandnamen mit 1–1000 Byte eingeben.
@@ -1982,7 +1983,7 @@ Move sketch	Skizze verschieben
 Move the label without moving its measurement references	Die Beschriftung unabhängig von ihren Messreferenzen verschieben
 Move the pointer along the plane normal to set the rise, or type it	Den Zeiger entlang der Ebenennormalen bewegen, um die Höhe festzulegen, oder den Wert eingeben.
 Move the start along the sketch normal. Distance is then measured along the sweep direction; for a perpendicular sweep, 10 mm offset plus 100 mm distance spans 10–110 mm.	Den Anfang entlang der Skizzennormalen versetzen. Die Strecke wird anschließend in Austragungsrichtung gemessen. Bei senkrechter Austragung ergeben 10 mm Versatz plus 100 mm Strecke den Bereich 10–110 mm.
-Move this body up; the first body keeps its name	Diesen Körper nach oben verschieben. Der erste Körper behält seinen Namen.
+Move this body up in the order	Diesen Körper in der Reihenfolge nach oben verschieben.
 Move this section earlier; its seam follows	Diesen Querschnitt vorziehen. Seine Naht folgt ihm.
 Move this section later; its seam follows	Diesen Querschnitt nach hinten verschieben. Seine Naht folgt ihm.
 Move this segment earlier	Dieses Segment vorziehen
@@ -2978,6 +2979,9 @@ Restore opens an unsaved copy. Your original project and recovery snapshot remai
 Restore the committed parameters, then continue	Gespeicherte Parameter wiederherstellen und anschließend fortfahren
 Restore the level or repair its dependent objects	Das Geschoss wiederherstellen oder seine abhängigen Objekte reparieren.
 Restore the saved page source and cancel pending edits	Den gespeicherten Stand des Blatts wiederherstellen und ausstehende Änderungen verwerfen
+Result body	Ergebniskörper
+Result name	Ergebnisname
+Result name must contain 1–1024 bytes	Der Ergebnisname muss 1–1024 Byte enthalten.
 Retain only the exact references and label settings; measured values regenerate	Nur exakte Referenzen und Beschriftungseinstellungen speichern. Messwerte werden neu berechnet.
 Retained head profile; use its sourced Library inputs to alter its physical shape.	Beibehaltenes Kopfprofil. Seine physische Form über die dokumentierten Eingaben in der Bibliothek ändern.
 Retained mate count/shift selects KHK paired tip shortening in this pitch plane. Without context the standalone tip is unshortened; shifted helical pairs require matching selected conventions.	Die hinterlegte Zähnezahl und Profilverschiebung des Gegenrads bestimmen die paarweise Zahnkopfkürzung nach KHK in dieser Teilungsebene. Ohne Gegenrad bleibt der Zahnkopf ungekürzt. Profilverschobene schrägverzahnte Paare erfordern übereinstimmende Konventionen.

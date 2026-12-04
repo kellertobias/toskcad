@@ -23,9 +23,12 @@ pub(super) struct BooleanPanel {
     error: Option<String>,
     /// Bumped on each list edit so the viewer selection can follow it.
     generation: u64,
-    /// Join / Intersect: chosen bodies in selection order. The first keeps
-    /// its name and identity; the user can move bodies up (CAD-408).
+    /// Join / Intersect: the first chosen body supplies the result identity.
     order: Vec<EntityId>,
+    /// One draft for the Join or Intersect result, even if its first body changes.
+    combined_result_name: Option<String>,
+    /// Each body being cut has its own draft name.
+    cut_result_names: BTreeMap<EntityId, String>,
 }
 impl BooleanPanel {
     pub(super) fn inspector_title(&self) -> &'static str {
@@ -72,6 +75,8 @@ impl BooleanPanel {
             error: None,
             generation: 0,
             order,
+            combined_result_name: None,
+            cut_result_names: BTreeMap::new(),
         })
     }
     /// Preset the operation chosen from the ribbon's Boolean menu. Only
@@ -252,6 +257,7 @@ impl BooleanPanel {
             return Ok(vec![BooleanRequest {
                 feature: *feature,
                 name: name.clone(),
+                result_name: checked_result_name(self.combined_result_name.as_deref())?,
                 target: input(first)?,
                 tools: bodies.map(input).collect::<Result<Vec<_>, _>>()?,
                 operation: self.operation,
@@ -273,6 +279,9 @@ impl BooleanPanel {
                 Ok(BooleanRequest {
                     feature: *feature,
                     name: name.clone(),
+                    result_name: checked_result_name(
+                        self.cut_result_names.get(id).map(String::as_str),
+                    )?,
                     target: input(*id)?,
                     tools: tools.clone(),
                     operation: self.operation,
@@ -291,9 +300,9 @@ impl BooleanPanel {
         controls::inspector_layout(ui);
         crate::controls::inspector_tool_label(ui, self.inspector_title());
         ui.small(match self.operation {
-            Operation::Intersect => "Keeps only the region shared by the chosen bodies. Choose them in the viewer, the browser or the list below; the first in the order keeps its name.",
+            Operation::Intersect => "Keeps only the region shared by the chosen bodies. Choose them in the viewer, the browser or the list below.",
             Operation::Cut => "Removes the bodies to cut away from the body to cut. Choose them in the viewer, the browser or the lists below.",
-            _ => "Merges the chosen bodies into one. Choose them in the viewer, the browser or the list below; the first in the order keeps its name.",
+            _ => "Merges the chosen bodies into one. Choose them in the viewer, the browser or the list below.",
         });
         ui.label(crate::localization::text("Operation"));
         let mut changed = false;
@@ -386,6 +395,7 @@ impl BooleanPanel {
             self.generation += 1;
         }
         changed |= edited;
+        changed |= self.show_result_names(ui, document);
         let validation = self.request(document, enabled);
         // One message at a time: the next step while the selection is
         // incomplete, otherwise a real error or the preview status.
@@ -407,8 +417,55 @@ impl BooleanPanel {
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         self.finish_frame(changed, action, document, enabled, preview)
     }
-    /// The Join / Intersect order: the first body keeps its name and
-    /// identity, and any other can be moved up.
+    fn show_result_names(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        use crate::localization::{localized_format, text};
+
+        if self.symmetric() {
+            let Some(first) = self.ordered().first().and_then(|id| document.get(*id)) else {
+                return false;
+            };
+            let current = self.combined_result_name.as_deref().unwrap_or(&first.name);
+            if let Some(name) = ui
+                .push_id("boolean-combined-result-name", |ui| {
+                    result_name_field(ui, text("Result name"), current)
+                })
+                .inner
+            {
+                self.combined_result_name = Some(name);
+                return true;
+            }
+            return false;
+        }
+
+        let multiple = self.targets.len() > 1;
+        let mut changed = false;
+        for id in &self.targets {
+            let Some(body) = document.get(*id) else {
+                continue;
+            };
+            let current = self
+                .cut_result_names
+                .get(id)
+                .map_or(body.name.as_str(), String::as_str);
+            let caption = if multiple {
+                localized_format!("Result name for {}", "Ergebnisname für {}", body.name)
+            } else {
+                text("Result name").to_owned()
+            };
+            if let Some(name) = ui
+                .push_id(("boolean-cut-result-name", *id), |ui| {
+                    result_name_field(ui, caption, current)
+                })
+                .inner
+            {
+                self.cut_result_names.insert(*id, name);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The first body supplies the Join or Intersect result.
     fn show_order(&mut self, ui: &mut egui::Ui) -> bool {
         let ordered = self.ordered();
         if ordered.len() < 2 {
@@ -426,12 +483,15 @@ impl BooleanPanel {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(format!("{}. {label}", index + 1));
                     if index == 0 {
-                        ui.small(crate::localization::text("keeps its name"));
+                        let note = if self.combined_result_name.is_none() {
+                            "keeps its name"
+                        } else {
+                            "Result body"
+                        };
+                        ui.small(crate::localization::text(note));
                     } else if ui
                         .small_button(crate::localization::text("Move up"))
-                        .on_hover_text(crate::localization::text(
-                            "Move this body up; the first body keeps its name",
-                        ))
+                        .on_hover_text(crate::localization::text("Move this body up in the order"))
                         .clicked()
                     {
                         raise = Some(index);
@@ -526,6 +586,32 @@ impl BooleanPanel {
         }
     }
 }
+pub(super) fn result_name_field(
+    ui: &mut egui::Ui,
+    label: impl Into<egui::WidgetText>,
+    current: &str,
+) -> Option<String> {
+    let caption = ui.label(label);
+    let mut value = current.to_owned();
+    ui.add(controls::inspector_text_edit(&mut value).desired_width(controls::inspector_width(ui)))
+        .labelled_by(caption.id)
+        .changed()
+        .then_some(value)
+}
+
+pub(super) fn checked_result_name(value: Option<&str>) -> Result<Option<String>, String> {
+    let Some(value) = value.map(str::trim) else {
+        return Ok(None);
+    };
+    if value.is_empty() {
+        return Err("Enter a result name".into());
+    }
+    if value.len() > 1024 {
+        return Err("Result name must contain 1–1024 bytes".into());
+    }
+    Ok(Some(value.to_owned()))
+}
+
 fn operation_label(operation: Operation) -> &'static str {
     match operation {
         Operation::Join => "Join",

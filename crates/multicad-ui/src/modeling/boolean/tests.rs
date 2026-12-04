@@ -217,6 +217,57 @@ fn explicit_multi_target_requests_keep_pinned_ids_and_do_not_change_ownership_or
     assert_eq!(session.document(), &before);
 }
 #[test]
+fn result_name_drafts_are_specific_to_the_combined_result_or_cut_body() {
+    let (session, bodies, scene) = fixture();
+    let document = session.document();
+    let [first, second, tool] = std::array::from_fn(|i| bodies[i].body);
+    for operation in [Operation::Join, Operation::Intersect] {
+        let mut panel = BooleanPanel::new(
+            document,
+            session.revision(),
+            &scene,
+            &BTreeSet::from([first, second]),
+        )
+        .unwrap()
+        .with_operation(operation);
+        panel.prefer_order(&[first, second]);
+        let before = panel.request(document, true).unwrap();
+        assert_eq!(before[0].target.body, first);
+        assert_eq!(before[0].result_name, None);
+
+        panel.prefer_order(&[second, first]);
+        let reordered = panel.request(document, true).unwrap();
+        assert_eq!(reordered[0].target.body, second);
+        assert_eq!(reordered[0].result_name, None);
+
+        panel.combined_result_name = Some("Trimmed solid".into());
+        panel.prefer_order(&[first, second]);
+        let renamed = panel.request(document, true).unwrap();
+        assert_eq!(renamed[0].target.body, first);
+        assert_eq!(renamed[0].result_name.as_deref(), Some("Trimmed solid"));
+    }
+
+    let mut cut = BooleanPanel::new(
+        document,
+        session.revision(),
+        &scene,
+        &BTreeSet::from([first, second]),
+    )
+    .unwrap();
+    cut.tools.insert(tool);
+    cut.cut_result_names.insert(second, "Saddle".into());
+    for request in cut.request(document, true).unwrap() {
+        let expected = (request.target.body == second).then_some("Saddle");
+        assert_eq!(request.result_name.as_deref(), expected);
+    }
+    cut.cut_result_names.insert(first, "   ".into());
+    assert_eq!(
+        cut.request(document, true).unwrap_err(),
+        "Enter a result name"
+    );
+}
+
+#[test]
 fn stale_apply_is_rejected_and_same_frame_preview_uses_changed_tool_policy() {
     let (session, bodies, scene) = fixture();
     let mut panel = BooleanPanel::new(
