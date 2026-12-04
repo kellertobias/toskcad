@@ -101,6 +101,7 @@ fn building() -> Building {
     let request = WallRequest::new(
         "Wall",
         WallDefinition {
+            route: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

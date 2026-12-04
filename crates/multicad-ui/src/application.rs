@@ -6,6 +6,9 @@ mod architecture;
 mod architecture_tests;
 mod closing;
 mod closing_backdrop;
+#[cfg(test)]
+#[path = "application/curved_wall_tests.rs"]
+mod curved_wall_tests;
 mod document_open;
 mod drawing_pdf;
 mod duplicate;

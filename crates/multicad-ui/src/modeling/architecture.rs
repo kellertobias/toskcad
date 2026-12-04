@@ -1392,6 +1392,7 @@ mod tests {
             let request = WallRequest::new(
                 format!("Room {}", k + 1),
                 WallDefinition {
+                    route: None,
                     automatic_slab: false,
                     layer_placement: None,
                     output: BodyOutput {

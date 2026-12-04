@@ -20,6 +20,9 @@ use multicad_core::{
     parameters::Unit,
 };
 
+mod route;
+use route::RoutePanel;
+
 /// The typed wall intent sent to native preview and Apply.
 #[derive(Clone, Debug)]
 pub struct WallCommand {
@@ -127,6 +130,7 @@ pub(super) struct WallPanel {
     justification: Justification,
     override_size: bool,
     outline: OutlineEditor,
+    route: RoutePanel,
     automatic_slab: bool,
     /// Snap targets from other walls and slabs, cached per document revision.
     targets: Option<(u64, WallSnapTargets)>,
@@ -187,6 +191,7 @@ impl WallPanel {
             justification: Justification::Center,
             override_size: false,
             outline: OutlineEditor::from_mm(OutlineKind::WallPath, &[[0., 0.], [4000., 0.]], false),
+            route: RoutePanel::default(),
             automatic_slab: true,
             targets: None,
             band: None,
@@ -325,6 +330,7 @@ impl WallPanel {
             }
         }
         panel.outline = OutlineEditor::new(OutlineKind::WallPath, &wall.path, wall.closed)?;
+        panel.route.restore(wall.route.clone());
         panel.outline.start_on_empty_click = false;
         panel.outline.inline_entry = true;
         panel.outline.chain_drawing = true;
@@ -383,6 +389,23 @@ impl WallPanel {
             .unwrap_or(0.);
         level + base
     }
+    pub(super) fn route_sketch_selection(&self) -> Option<(Option<EntityId>, &[EntityId])> {
+        self.route.sketch_selection()
+    }
+
+    pub(super) fn select_route_curve(&mut self, sketch: EntityId, curve: EntityId) -> bool {
+        let changed = self.route.select(sketch, curve);
+        if changed {
+            self.stamp.changed();
+            self.error = None;
+        }
+        changed
+    }
+
+    pub(super) fn uses_curved_route(&self) -> bool {
+        self.route.active()
+    }
+
     /// Draw and edit the path on the plan; returns whether inputs changed.
     pub fn viewport(
         &mut self,
@@ -395,6 +418,18 @@ impl WallPanel {
             self.targets = Some((revision, plan_targets(document, exclude).into()));
         }
         let z = self.plane_z(document, Some(revision));
+        if self.route.active() {
+            let (_, targets) = self
+                .targets
+                .as_ref()
+                .expect("wall snap targets are populated");
+            let changed = self.route.viewport(&view, z, &mut self.outline, targets);
+            if changed {
+                self.stamp.changed();
+                self.error = None;
+            }
+            return changed;
+        }
         let band = self.band_template(document, revision);
         let check = |points: &[[f64; 2]], closed: bool| match &band {
             Some(template) => wall_plan(template, points, closed).map(|_| ()),
@@ -433,7 +468,11 @@ impl WallPanel {
     /// Route Enter, Escape or Backspace to the path while it captures the
     /// plan; `None` when the key belongs to the form instead.
     pub(super) fn outline_key(&mut self, key: OutlineKey) -> Option<bool> {
-        let changed = self.outline.key(key)?;
+        let changed = if self.route.active() {
+            self.route.key(key)?
+        } else {
+            self.outline.key(key)?
+        };
         if changed {
             self.stamp.changed();
             self.error = None;
@@ -518,9 +557,14 @@ impl WallPanel {
     fn justification_controls(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = false;
         let points = self.outline.positions(document).unwrap_or_default();
-        let closed = self.outline.closed();
+        let curved = self.route.active();
+        let closed = !curved && self.outline.closed();
         let turn = closed.then(|| orientation(&points)).flatten();
-        ui.label(crate::localization::text("Drawn line runs along"));
+        ui.label(crate::localization::text(if curved {
+            "Wall alignment"
+        } else {
+            "Drawn line runs along"
+        }));
         ui.horizontal(|ui| {
             for (value, label, hover) in [
                 (
@@ -539,18 +583,26 @@ impl WallPanel {
                     "The wall lies right of the drawn line, looking from corner 1 toward corner 2; the line is its left face",
                 ),
             ] {
-                changed |= ui
-                    .selectable_value(&mut self.justification, value, label)
-                    .on_hover_text(hover)
-                    .changed();
+                let response = ui.selectable_value(&mut self.justification, value, label);
+                changed |= response.changed();
+                if !curved {
+                    response.on_hover_text(hover);
+                }
             }
         });
-        ui.small(justification_sentence(self.justification, turn));
-        let reversible = self.openings.is_empty()
+        if curved {
+            ui.small(crate::localization::text(
+                "Left and right follow the route from start to end. A circular route runs counterclockwise.",
+            ));
+        } else {
+            ui.small(justification_sentence(self.justification, turn));
+        }
+        let reversible = !curved
+            && self.openings.is_empty()
             && self.cutouts.is_empty()
             && self.layer_placement.junctions.is_empty();
-        if ui
-            .add_enabled(
+        if !self.route.active()
+            && ui.add_enabled(
                 reversible && points.len() >= 2,
                 egui::Button::new(crate::localization::text("Reverse direction")),
             )
@@ -608,7 +660,12 @@ impl WallPanel {
                 }
             }
         };
+        let route = self.route.request()?;
+        let curved = route.is_some();
         let layered = self.symbol.active() || self.layers.is_some();
+        if curved && layered {
+            return Err("Choose a uniform construction for the curved wall route".into());
+        }
         if !layered && !self.layer_placement.junctions.is_empty() {
             return Err("Remove joined ends explicitly before using a uniform construction".into());
         }
@@ -691,9 +748,14 @@ impl WallPanel {
                 layer_placement: layered.then(|| self.layer_placement.clone()),
                 output: BodyOutput { body: self.body },
                 wall_type,
-                path: self.outline.dimensions(document)?,
-                closed: self.outline.closed(),
-                automatic_slab: self.automatic_slab,
+                path: if curved {
+                    vec![]
+                } else {
+                    self.outline.dimensions(document)?
+                },
+                route,
+                closed: !curved && self.outline.closed(),
+                automatic_slab: !curved && self.automatic_slab,
                 level: self.level,
                 base_z: self.base_z.resolve(document)?,
                 thickness: (overrides && !layered)
@@ -1010,12 +1072,21 @@ impl WallPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         crate::controls::inspector_tool_label(ui, "Wall");
-        ui.small(if self.editing {
+        ui.small(if self.route.active() {
+            crate::localization::text("Preview builds the wall along the selected or drawn route.")
+        } else if self.editing {
             "Edit this wall's path, overrides and openings. Its Part and opening identities are kept."
         } else {
             "Draw a wall of a reusable type. Preview builds the mitered solid with cut openings before Apply."
         });
-        if self.outline.drawing()
+        let allow_curve = !self.symbol.active()
+            && self.layers.is_none()
+            && self.openings.is_empty()
+            && self.cutouts.is_empty()
+            && self.layer_placement.junctions.is_empty();
+        let mut changed = self.route.show(ui, &mut self.outline, allow_curve);
+        if !self.route.active()
+            && self.outline.drawing()
             && let Ok(points) = self.outline.positions(document)
             && !points.is_empty()
         {
@@ -1044,7 +1115,7 @@ impl WallPanel {
             ui.separator();
         }
         ui.label(crate::localization::text("Wall name"));
-        let mut changed = ui
+        changed |= ui
             .add_enabled(
                 !self.editing,
                 crate::controls::inspector_text_edit(&mut self.name)
@@ -1125,6 +1196,10 @@ impl WallPanel {
             crate::localization::text("Base elevation"),
             crate::localization::text("Height of the wall base above its level"),
         );
+        if self.route.active() {
+            ui.small(crate::localization::text("Curved routes use a uniform wall type and have no segment openings, joined ends or automatic floor slab."));
+            return self.show_actions(ui, document, enabled, preview, changed);
+        }
         let plane = format!(
             "the wall base plane (z = {} mm)",
             self.plane_z(document, None)
@@ -1309,6 +1384,17 @@ impl WallPanel {
                 self.cutouts.len()
             ));
         }
+        self.show_actions(ui, document, enabled, preview, changed)
+    }
+
+    fn show_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        enabled: bool,
+        preview: PreviewState<'_>,
+        changed: bool,
+    ) -> Option<ModelEvent> {
         ui.separator();
         form::preview_status(ui, self.stamp, preview);
         let validation = self.model_request(document, enabled);
@@ -1580,6 +1666,7 @@ mod tests {
                 },
                 wall_type: ty,
                 layer_placement: Some(Default::default()),
+                route: None,
                 path: vec![[length(0.), length(0.)], [length(4000.), length(0.)]],
                 closed: false,
                 level: None,

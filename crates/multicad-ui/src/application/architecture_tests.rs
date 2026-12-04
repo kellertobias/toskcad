@@ -31,6 +31,7 @@ fn stair_wall_fixture() -> (Session, EntityId, multicad_core::model::WallRequest
     let wall = model::WallRequest::new(
         "Clearance wall",
         model::WallDefinition {
+            route: None,
             automatic_slab: false,
             layer_placement: None,
             output: model::BodyOutput {

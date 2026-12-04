@@ -1537,6 +1537,7 @@ mod tests {
             let wall = model::WallRequest::new(
                 "Wall",
                 model::WallDefinition {
+                    route: None,
                     automatic_slab: false,
                     output: model::BodyOutput {
                         body: EntityId::new(),

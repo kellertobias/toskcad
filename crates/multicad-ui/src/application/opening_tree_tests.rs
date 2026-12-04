@@ -79,6 +79,7 @@ fn room() -> Room {
         let request = WallRequest::new(
             name,
             WallDefinition {
+                route: None,
                 automatic_slab: false,
                 layer_placement: None,
                 output: BodyOutput {
@@ -440,6 +441,7 @@ fn german_door_on_closed_room_with_automatic_floor_previews_applies_and_reopens(
     let room = WallRequest::new(
         "Raumwand",
         WallDefinition {
+            route: None,
             automatic_slab: true,
             layer_placement: None,
             output: BodyOutput {

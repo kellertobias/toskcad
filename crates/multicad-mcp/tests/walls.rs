@@ -793,3 +793,71 @@ fn mcp_t_join_alignment_retains_host_identity_and_explicit_detach_changes_the_en
             .is_empty()
     );
 }
+
+#[test]
+fn mcp_inspects_a_sketch_wall_and_edits_alignment_without_discarding_its_route() {
+    use multicad_core::{model, sketch};
+
+    let mut document = Document::new("Curved hall").unwrap();
+    let (sketch, edits) = sketch::create(sketch::Datum::Xy, "Circle route").unwrap();
+    document = document.edited(&edits).unwrap();
+    let curve = multicad_core::document::EntityId::new();
+    let circle = sketch::Geometry::Circle {
+        id: curve,
+        center: [0., 0.],
+        radius_mm: 1000.,
+    };
+    document = document
+        .edited(&sketch::append(&document, sketch, circle).unwrap())
+        .unwrap();
+    let host = Headless::new(Workspace::new(document).unwrap(), None, false);
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let wall_type = run(
+        "create_wall_type",
+        json!({
+            "expected_revision": 0, "name": "Wall 200", "thickness": mm(200.), "height": mm(2500.),
+        }),
+    )
+    .unwrap()["wall_type"]
+        .clone();
+    let selection = json!({"sketch": sketch, "curves": [curve]});
+    let wall = run("create_wall", json!({
+        "expected_revision": 1, "name": "Round hall", "wall_type": wall_type, "sketch_route": selection,
+        "base_z_mm": 330.,
+    })).unwrap()["wall"].clone();
+    let before = run("inspect_wall", json!({"wall": wall})).unwrap();
+    assert_eq!(
+        before["route"],
+        json!({"source": "sketch", "sketch": sketch, "curves": [curve]})
+    );
+    assert_eq!(before["thickness_mm"], 200.);
+    assert_eq!(before["height_mm"], 2500.);
+    let edited = run(
+        "edit_wall",
+        json!({
+            "expected_revision": 2, "wall": wall, "wall_type": wall_type, "justification": "right",
+            "thickness": mm(180.), "height": mm(2100.),
+        }),
+    )
+    .unwrap();
+    near(
+        edited["volume_mm3"].as_f64().unwrap(),
+        std::f64::consts::PI * (1180_f64.powi(2) - 1000_f64.powi(2)) * 2100.,
+    );
+    let after = run("inspect_wall", json!({"wall": wall})).unwrap();
+    assert_eq!(after["route"], before["route"]);
+    assert_eq!(
+        (after["left_mm"].as_f64(), after["right_mm"].as_f64()),
+        (Some(0.), Some(-180.))
+    );
+    assert_eq!(after["height_mm"], 2100.);
+    assert_eq!(after["base_z_mm"], 330.);
+    let wall_id = multicad_core::document::EntityId::parse(wall.as_str().unwrap()).unwrap();
+    assert_eq!(
+        model::read_wall(&host.document(), wall_id).unwrap().route,
+        Some(model::WallRoute::Sketch {
+            sketch,
+            curves: vec![curve]
+        })
+    );
+}

@@ -579,7 +579,7 @@ impl Geometry {
             }
         }
     }
-    fn validate(&self) -> Result<(), DocumentError> {
+    pub(crate) fn validate(&self) -> Result<(), DocumentError> {
         if let Self::BSpline { id, poles, basis } = self {
             if id.is_nil() {
                 return Err(invalid("Spline identity is nil"));

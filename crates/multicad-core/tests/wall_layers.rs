@@ -481,6 +481,7 @@ fn wall_request(wall_type: EntityId) -> multicad_core::model::WallRequest {
     WallRequest::new(
         "Layered L wall",
         WallDefinition {
+            route: None,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),

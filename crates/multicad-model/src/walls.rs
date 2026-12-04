@@ -17,6 +17,8 @@ use multicad_kernel::{
 };
 use multicad_precision::PortableMath as _;
 
+pub(crate) mod curved;
+
 /// Plan cut above a wall's base in a downward projection view; the same as
 /// the floor-plan guide default. Guided plans and section views cut at
 /// their own plane instead.
@@ -41,6 +43,8 @@ pub(crate) struct WallCut {
     pub feature: EntityId,
     pub base_z: f64,
     pub cut_z: f64,
+    pub top_z: f64,
+    pub curved: bool,
 }
 
 fn view_normal(view: &multicad_core::drawings::DrawingView) -> [f64; 3] {
@@ -89,6 +93,8 @@ pub(crate) fn wall_cuts(
                 feature,
                 base_z: wall.base_z_mm,
                 cut_z,
+                top_z: wall.base_z_mm + wall.height_mm,
+                curved: source.route.is_some(),
             })
         })
         .collect()
@@ -105,7 +111,7 @@ pub(crate) fn project_plan(
     cuts: &[WallCut],
 ) -> Result<Vec<ProjectedVector>, GeometryError> {
     let mut groups: std::collections::BTreeMap<(u64, u64), Vec<usize>> = Default::default();
-    for c in cuts {
+    for c in cuts.iter().filter(|cut| !cut.curved) {
         groups
             .entry((c.cut_z.to_bits(), c.base_z.to_bits()))
             .or_default()
@@ -147,6 +153,54 @@ pub(crate) fn project_plan(
                 ..options
             },
         )?;
+    }
+    // Unpierced curved walls have a constant horizontal section, so their
+    // exact axial boundary is also the boundary at every in-range plan cut.
+    // First keep the normal native section treatment (including hatch).
+    for cut in cuts.iter().filter(|cut| cut.curved) {
+        if cut.cut_z < cut.base_z {
+            continue;
+        }
+        let input = &solids[cut.index];
+        let one = [DrawingSolid {
+            solid: input.solid,
+            hatch: input.hatch,
+        }];
+        let crosses = cut.cut_z < cut.top_z;
+        let projection = if crosses {
+            multicad_kernel::project_drawing(
+                &one,
+                DrawingProjection {
+                    section_offset_mm: Some(cut.cut_z - origin_z),
+                    section_depth_mm: Some(cut.cut_z - cut.base_z + 1.),
+                    ..options
+                },
+            )
+        } else {
+            multicad_kernel::project_drawing(&one, options)
+        };
+        let vectors = match projection {
+            Err(ref error)
+                if crosses && error.kind == multicad_kernel::GeometryErrorKind::Unsupported =>
+            {
+                let mut vectors = multicad_kernel::project_drawing(
+                    &one,
+                    DrawingProjection {
+                        hidden_lines: false,
+                        ..options
+                    },
+                )?;
+                for vector in &mut vectors {
+                    vector.role = VectorRole::Section;
+                }
+                vectors
+            }
+            result => result?,
+        };
+        out.extend(vectors.into_iter().map(|mut vector| {
+            vector.source_index = cut.index;
+            vector
+        }));
     }
     Ok(out)
 }
@@ -783,6 +837,11 @@ pub(crate) fn plan_vectors(
     for (part, feature) in walls {
         let e = |e: multicad_core::document::DocumentError| error(Some(feature), e);
         let source = model::read_wall(document, feature).map_err(e)?;
+        if source.route.is_some() {
+            // A curved wall supplies its full plan from the native solid; its
+            // route cannot host any of the legacy straight opening symbols.
+            continue;
+        }
         let wall = model::resolve_wall(document, &parameters, &source).map_err(e)?;
         let plan = wall.plan().map_err(e)?;
         let cut = cuts

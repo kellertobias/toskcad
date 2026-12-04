@@ -282,15 +282,80 @@ impl<'a> Profiles<'a> {
         sketch: EntityId,
         interrupt: Option<&dyn Fn() -> bool>,
     ) -> Result<multicad_solver::EvaluatedSketch, ModelError> {
+        let report =
+            Self::sketch_reference_report(context, references, external, sketch, interrupt)?;
+        context
+            .evaluate(sketch, Some(&report), interrupt)
+            .map_err(|e| error(e.source, e))
+    }
+
+    fn sketch_reference_report(
+        context: &SketchEvaluationContext<'_>,
+        references: &mut Option<references::ReferenceInspector>,
+        external: &crate::external::Sources<'_>,
+        sketch: EntityId,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<multicad_core::references::ReferenceReport, ModelError> {
         let mut report = references
             .get_or_insert_with(|| {
                 references::ReferenceInspector::new(context.document(), context.stamp().revision)
             })
             .inspect(external.topologies);
         external.populate(&mut report, Some(sketch), interrupt)?;
-        context
-            .evaluate(sketch, Some(&report), interrupt)
-            .map_err(|e| error(e.source, e))
+        Ok(report)
+    }
+
+    fn wall_route(
+        &mut self,
+        route: &model::WallRoute,
+        feature: EntityId,
+        solids: &BTreeMap<EntityId, Solid>,
+        topologies: &BTreeMap<EntityId, TopologySnapshot>,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<model::ResolvedWallRoute, ModelError> {
+        let curves = match route {
+            model::WallRoute::Drawn { curves } => curves.clone(),
+            model::WallRoute::Sketch { sketch, .. } => {
+                let external = self.external_sources(solids, topologies);
+                let source = self.context.document();
+                let legacy = matches!(source.get(*sketch).map(|e| &e.data),
+                    Some(EntityData::Sketch { definition, .. }) if definition.type_id == multicad_core::sketch::TYPE);
+                let (frame, solved) = if legacy {
+                    let report = Self::sketch_reference_report(
+                        self.context,
+                        &mut self.references,
+                        &external,
+                        *sketch,
+                        interrupt,
+                    )?;
+                    let (geometry, frame, _) = multicad_core::sketch::Sketch::read_evaluated(
+                        source,
+                        *sketch,
+                        self.context.stamp().revision,
+                        &report,
+                    )
+                    .map_err(|e| error(Some(*sketch), e))?;
+                    (frame, geometry.geometry)
+                } else {
+                    let evaluated = Self::evaluate_sketch(
+                        self.context,
+                        &mut self.references,
+                        &external,
+                        *sketch,
+                        interrupt,
+                    )?;
+                    (
+                        evaluated.frame,
+                        evaluated.geometry().map_err(|e| error(e.source, e))?,
+                    )
+                };
+                let curves = route
+                    .selected_curves(&solved)
+                    .map_err(|e| error(Some(feature), e))?;
+                crate::walls::curved::world_curves(curves, frame, *sketch)?
+            }
+        };
+        model::resolve_wall_route(&curves).map_err(|e| error(Some(feature), e))
     }
 
     fn bend_lines(
@@ -1739,6 +1804,17 @@ impl Compiler {
                     self.policy,
                     backend,
                 )?,
+                (model::WALL_TYPE, model::CURVED_WALL_SCHEMA) => {
+                    let source = model::read_wall(document, id).map_err(|e| error(Some(id), e))?;
+                    let route = source
+                        .route
+                        .as_ref()
+                        .ok_or_else(|| error(Some(id), "Curved wall needs a wall route"))?;
+                    let wall = model::resolve_wall(document, context.parameters(), &source)
+                        .map_err(|e| error(Some(id), e))?;
+                    let route = profiles.wall_route(route, id, &solids, &topologies, interrupt)?;
+                    crate::walls::curved::build(&wall, &route, id, self.policy, backend, interrupt)?
+                }
                 (model::WALL_TYPE, model::WALL_SCHEMA | model::LAYERED_WALL_SCHEMA) => {
                     crate::walls::build(
                         document,

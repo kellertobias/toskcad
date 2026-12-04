@@ -264,6 +264,7 @@ fn wall(
     let request = WallRequest::new(
         name,
         WallDefinition {
+            route: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

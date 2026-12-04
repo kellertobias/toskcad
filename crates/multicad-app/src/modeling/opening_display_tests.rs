@@ -70,6 +70,7 @@ fn room() -> Room {
     let request = WallRequest::new(
         "Wall with door",
         WallDefinition {
+            route: None,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),
@@ -265,6 +266,7 @@ fn configured_window_types_publish_motion_and_keep_reused_and_legacy_openings_on
         let request = WallRequest::new(
             name,
             WallDefinition {
+                route: None,
                 output: BodyOutput {
                     body: EntityId::new(),
                 },

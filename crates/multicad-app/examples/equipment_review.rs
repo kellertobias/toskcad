@@ -51,6 +51,7 @@ pub fn build() -> Result<Apartment, Error> {
     let wall = WallRequest::new(
         "Apartment perimeter",
         WallDefinition {
+            route: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {
@@ -91,6 +92,7 @@ pub fn build() -> Result<Apartment, Error> {
         let request = WallRequest::new(
             name,
             WallDefinition {
+                route: None,
                 automatic_slab: false,
                 layer_placement: None,
                 output: BodyOutput {

@@ -66,7 +66,7 @@ pub(crate) fn validate_document(
                     | (model::CONNECTION_RECEIVER_TYPE, 1)
                     | (
                         model::WALL_TYPE,
-                        model::WALL_SCHEMA | model::LAYERED_WALL_SCHEMA
+                        model::WALL_SCHEMA | model::LAYERED_WALL_SCHEMA | model::CURVED_WALL_SCHEMA
                     )
                     | (model::THREAD_TYPE, model::THREAD_SCHEMA)
                     | (model::GEAR_TYPE, model::GEAR_SCHEMA)

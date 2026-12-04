@@ -1792,6 +1792,7 @@ mod tests {
         let request = WallRequest::new(
             "Wall 1",
             WallDefinition {
+                route: None,
                 automatic_slab: false,
                 layer_placement: None,
                 output: BodyOutput {
@@ -2161,6 +2162,7 @@ mod tests {
         let other = WallRequest::new(
             "Other wall",
             WallDefinition {
+                route: None,
                 output: BodyOutput {
                     body: EntityId::new(),
                 },

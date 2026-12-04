@@ -5080,3 +5080,29 @@ Override height and sill for this opening	Höhe und Brüstung für diese Öffnun
 Enter a window type name of 1–256 bytes	Gib einen Fenstertypnamen mit 1–256 Bytes ein
 Enter a numeric width for each window panel	Gib für jeden Fensterflügel eine numerische Breite ein
 Save the window type before moving it to another wall	Speichere den Fenstertyp, bevor du das Fenster in eine andere Wand verschiebst
+Wall route	Wandverlauf
+Straight path	Gerader Verlauf
+Draw curved route	Kurvenverlauf zeichnen
+Use sketch path	Skizzenverlauf verwenden
+Continue route	Verlauf fortsetzen
+Pick sketch curves	Skizzenkurven wählen
+Sketch route curves	Kurven des Skizzenverlaufs
+Click the center of the circular route	Mittelpunkt des Kreisverlaufs anklicken
+Click its rim	Kreisrand anklicken
+Click the start of the route	Start des Verlaufs anklicken
+Click the end of the line	Ende der Linie anklicken
+Click a point on the arc	Punkt auf dem Bogen anklicken
+Click the end of the arc	Bogenende anklicken
+Click at least four spline control points, including the previous end, then finish the spline	Mindestens vier Spline-Kontrollpunkte einschließlich des vorigen Endes wählen und den Spline fertigstellen
+Closed route	Geschlossener Verlauf
+Remove last route point	Letzten Verlaufspunkt entfernen
+Click the curves that form the route in one horizontal sketch. Click a selected curve again to remove it.	Die Kurven des Verlaufs in einer horizontalen Skizze anklicken. Zum Abwählen eine ausgewählte Kurve erneut anklicken.
+Clear route	Verlauf leeren
+A spline needs at least four control points	Ein Spline benötigt mindestens vier Kontrollpunkte
+Choose distinct points that define a route curve	Unterschiedliche Punkte wählen, die eine Verlaufskurve definieren
+This route has reached its curve limit	Die Höchstzahl an Kurven in diesem Verlauf ist erreicht
+Curved routes use a uniform wall type and have no segment openings, joined ends or automatic floor slab.	Kurvenverläufe verwenden einen einheitlichen Wandtyp ohne Segmentöffnungen, verbundene Enden oder automatische Bodenplatte.
+Preview builds the wall along the selected or drawn route.	Die Vorschau baut die Wand entlang des ausgewählten oder gezeichneten Verlaufs.
+Use a uniform wall without openings, cutouts or joined ends	Eine einheitliche Wand ohne Öffnungen, Ausschnitte oder verbundene Enden verwenden
+Left and right follow the route from start to end. A circular route runs counterclockwise.	Links und rechts folgen dem Verlauf vom Anfang zum Ende. Ein Kreisverlauf läuft gegen den Uhrzeigersinn.
+Wall alignment	Wandausrichtung

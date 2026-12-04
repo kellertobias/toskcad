@@ -10,7 +10,7 @@ use multicad_core::{
     model::{
         self, BodyOutput, CutoutPlacement, DoorOrientation, Hinge, Justification, NewType,
         NewTypeKind, Opening, OpeningKind, OpeningTypeDefinition, PlanRectangle, Swing,
-        VerticalCutout, WallDefinition, WallFace, WallOpeningChange, WallRequest,
+        VerticalCutout, WallDefinition, WallFace, WallOpeningChange, WallRequest, WallRoute,
         WallTypeDefinition, WindowPanel, WindowPanelMotion, length,
     },
     parameters::Unit,
@@ -162,6 +162,14 @@ pub struct OpeningArg {
     pub sill: Option<Quantity>,
 }
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WallSketchRouteArg {
+    /// Existing horizontal source sketch.
+    sketch: String,
+    /// Selected curve identities from that sketch. The first sets direction.
+    curves: Vec<String>,
+}
+#[derive(Deserialize, JsonSchema)]
 pub struct WallArgs {
     pub expected_revision: u64,
     pub wall_type: String,
@@ -174,9 +182,14 @@ pub struct WallArgs {
     /// Explicitly replace joined endpoint coordinates with perpendicular host-path projections.
     #[serde(default)]
     pub align_junctions: bool,
-    /// Path vertices in world X/Y millimeters.
-    pub path_mm: Vec<[f64; 2]>,
-    /// Close the path into a loop (a room).
+    /// Straight path vertices in world X/Y millimeters. Supply these or a sketch route.
+    /// Omit both when editing the dimensions of a wall that already uses a route.
+    #[serde(default)]
+    pub path_mm: Option<Vec<[f64; 2]>>,
+    /// An associative route along selected curves of one sketch.
+    #[serde(default)]
+    sketch_route: Option<WallSketchRouteArg>,
+    /// Close a straight path into a loop (a room). Sketch routes infer closure.
     #[serde(default)]
     pub closed: bool,
     /// Contribute to automatic floor slabs. Defaults to enabled for new walls.
@@ -185,10 +198,10 @@ pub struct WallArgs {
     /// Hosting level; the base offset is then measured from its elevation.
     #[serde(default)]
     pub level: Option<String>,
-    /// Base offset in millimeters (default 0). The first wall in a model without
-    /// levels uses this value as the new Ground floor's world elevation.
+    /// Base offset in millimeters (default 0 on creation). The first wall in a
+    /// model without levels uses this value as the new Ground floor elevation.
     #[serde(default)]
-    pub base_z_mm: f64,
+    pub base_z_mm: Option<f64>,
     /// Instance overrides of the type values.
     #[serde(default)]
     pub thickness: Option<Quantity>,
@@ -244,6 +257,50 @@ fn wall_value(
 ) -> Result<WallDefinition, ToolError> {
     let q = |q: &Quantity| quantity(q, document, evaluated);
     let opt = |q: &Option<Quantity>| q.as_ref().map(q_ref(document, evaluated)).transpose();
+    let (path, route) = match (&args.path_mm, &args.sketch_route) {
+        (Some(_), Some(_)) => {
+            return Err(ToolError::invalid(
+                "Supply straight path vertices or a sketch route",
+            ));
+        }
+        (Some(points), None) => (
+            points
+                .iter()
+                .map(|[x, y]| [length(*x), length(*y)])
+                .collect(),
+            None,
+        ),
+        (None, Some(route)) => (
+            vec![],
+            Some(WallRoute::Sketch {
+                sketch: id(&route.sketch)?,
+                curves: route
+                    .curves
+                    .iter()
+                    .map(|curve| id(curve))
+                    .collect::<Result<_, _>>()?,
+            }),
+        ),
+        (None, None) => (
+            vec![],
+            Some(
+                previous
+                    .and_then(|wall| wall.route.clone())
+                    .ok_or_else(|| {
+                        ToolError::invalid("Supply straight path vertices or a sketch route")
+                    })?,
+            ),
+        ),
+    };
+    if route.is_some() && (args.closed || args.align_junctions) {
+        return Err(ToolError::invalid(
+            "Typed wall routes determine closure and do not support joined ends",
+        ));
+    }
+    let automatic_slab = args
+        .automatic_slab
+        .unwrap_or_else(|| route.is_none() && previous.is_none_or(|wall| wall.automatic_slab));
+    let preserve = previous.filter(|wall| wall.route.is_some() && route.is_some());
     let mut openings = vec![];
     for (k, o) in args.openings.iter().enumerate() {
         // An edit keeps the identity of the opening at the same position.
@@ -265,6 +322,7 @@ fn wall_value(
         });
     }
     let mut wall = WallDefinition {
+        route,
         layer_placement: if matches!(
             model::read_wall_construction(document, id(&args.wall_type)?)?,
             model::WallTypeConstruction::Layered(_)
@@ -288,20 +346,27 @@ fn wall_value(
         },
         output: BodyOutput { body },
         wall_type: id(&args.wall_type)?,
-        path: args
-            .path_mm
-            .iter()
-            .map(|[x, y]| [length(*x), length(*y)])
-            .collect(),
+        path,
         closed: args.closed,
-        automatic_slab: args
-            .automatic_slab
-            .unwrap_or_else(|| previous.is_none_or(|wall| wall.automatic_slab)),
-        level: args.level.as_deref().map(id).transpose()?,
-        base_z: length(args.base_z_mm),
-        thickness: opt(&args.thickness)?,
-        height: opt(&args.height)?,
-        justification: args.justification.map(Into::into),
+        automatic_slab,
+        level: args
+            .level
+            .as_deref()
+            .map(id)
+            .transpose()?
+            .or_else(|| preserve.and_then(|wall| wall.level)),
+        base_z: args
+            .base_z_mm
+            .map(length)
+            .or_else(|| preserve.map(|wall| wall.base_z.clone()))
+            .unwrap_or_else(|| length(0.)),
+        thickness: opt(&args.thickness)?
+            .or_else(|| preserve.and_then(|wall| wall.thickness.clone())),
+        height: opt(&args.height)?.or_else(|| preserve.and_then(|wall| wall.height.clone())),
+        justification: args
+            .justification
+            .map(Into::into)
+            .or_else(|| preserve.and_then(|wall| wall.justification)),
         openings,
         // This tool does not author cutouts; an edit keeps the existing ones.
         cutouts: previous.map(|p| p.cutouts.clone()).unwrap_or_default(),
@@ -1109,19 +1174,30 @@ pub(super) fn inspect_wall(host: &dyn Host, _: &Request, args: InspectWallArgs) 
     let source = read_current_wall(&document, feature)?;
     let e = |e: multicad_core::document::DocumentError| ToolError::from(e).involving(feature);
     let wall = model::resolve_wall(&document, &evaluated, &source).map_err(e)?;
-    let plan = wall.plan().map_err(e)?;
-    let diagnostic = wall.check_openings(&plan).err().map(|e| e.to_string());
-    let segments: Vec<_> = plan
-        .segments
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            json!({
-                "segment": i, "start_mm": s.start, "direction": s.direction,
-                "length_mm": s.length_mm,
+    let (closed, segments, diagnostic) = if let Some(route) = &source.route {
+        let closed = match route {
+            WallRoute::Drawn { curves } => {
+                Some(model::resolve_wall_route(curves).map_err(e)?.closed)
+            }
+            WallRoute::Sketch { .. } => None,
+        };
+        (closed, vec![], None)
+    } else {
+        let plan = wall.plan().map_err(e)?;
+        let diagnostic = wall.check_openings(&plan).err().map(|e| e.to_string());
+        let segments = plan
+            .segments
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                json!({
+                    "segment": i, "start_mm": s.start, "direction": s.direction,
+                    "length_mm": s.length_mm,
+                })
             })
-        })
-        .collect();
+            .collect();
+        (Some(wall.closed), segments, diagnostic)
+    };
     let openings: Vec<_> = wall
         .openings
         .iter()
@@ -1157,7 +1233,7 @@ pub(super) fn inspect_wall(host: &dyn Host, _: &Request, args: InspectWallArgs) 
         })
         .collect();
     let layers=wall.layers.as_ref().map(|construction|construction.stack.layers.iter().zip(&construction.bands).map(|(layer,band)|json!({"layer":layer.id,"material":layer.material,"solid":layer.solid,"thickness_mm":layer.thickness_mm,"outside_mm":band.outside_mm,"inside_mm":band.inside_mm})).collect::<Vec<_>>());
-    Ok(json!({
+    let mut receipt = json!({
         "revision": revision,
         "wall": feature,
         "part": source.output.body,
@@ -1165,7 +1241,7 @@ pub(super) fn inspect_wall(host: &dyn Host, _: &Request, args: InspectWallArgs) 
         "layer_placement":source.layer_placement,
         "layers":layers,
         "junctions":wall.junctions,
-        "closed": wall.closed,
+        "closed": closed,
         "thickness_mm": wall.thickness_mm,
         "height_mm": wall.height_mm,
         "base_z_mm": wall.base_z_mm,
@@ -1173,5 +1249,12 @@ pub(super) fn inspect_wall(host: &dyn Host, _: &Request, args: InspectWallArgs) 
         "openings": openings,
         "cutouts": cutouts,
         "diagnostic": diagnostic,
-    }))
+    });
+    if let Some(route) = &source.route {
+        let (left, right) = wall.physical_face_offsets().map_err(e)?;
+        receipt["route"] = json!(route);
+        receipt["left_mm"] = json!(left);
+        receipt["right_mm"] = json!(right);
+    }
+    Ok(receipt)
 }

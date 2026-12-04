@@ -123,7 +123,7 @@ const ORTHO_DEG: f64 = 8.;
 /// The tool-ending right-click over the plan. Local seam until the shared
 /// CAD-413 tool lifecycle ("Enter or right-click ends a tool") lands; then
 /// this delegates to it.
-fn tool_end_click(view: &TerminationViewport<'_>) -> bool {
+pub(super) fn tool_end_click(view: &TerminationViewport<'_>) -> bool {
     view.painter.ctx().input(|i| {
         i.pointer.button_clicked(egui::PointerButton::Secondary)
             && i.pointer
@@ -1052,6 +1052,51 @@ impl OutlineEditor {
         Ok(())
     }
 
+    pub(super) fn show_snap(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(crate::localization::text("Snap"));
+            egui::ComboBox::from_id_salt("outline-grid")
+                .selected_text(if self.grid_mm > 0. {
+                    format!("{} mm grid", format_number(self.grid_mm))
+                } else {
+                    "No grid".into()
+                })
+                .show_ui(ui, |ui| {
+                    for step in GRID_STEPS {
+                        let label = if step > 0. {
+                            format!("{} mm grid", format_number(step))
+                        } else {
+                            "No grid".into()
+                        };
+                        ui.selectable_value(&mut self.grid_mm, step, label);
+                    }
+                });
+            ui.checkbox(&mut self.ortho, crate::localization::text("Orthogonal"));
+            ui.checkbox(&mut self.snap_corners, crate::localization::text("Corners"));
+        });
+    }
+
+    pub(super) fn snap_route_point(
+        &mut self,
+        raw: [f64; 2],
+        points: &[[f64; 2]],
+        targets: &WallSnapTargets,
+        pointer: egui::Pos2,
+        frame: Frame,
+        view: &TerminationViewport<'_>,
+    ) -> [f64; 2] {
+        let tolerance = (PICK_PX / view.camera.scale.max(1e-6)) as f64;
+        let old_mode = std::mem::replace(&mut self.mode, Mode::Drawing);
+        let snapped = self.snap(raw, points, &targets.corners, tolerance);
+        self.mode = old_mode;
+        if self.snap_corners && snapped.kind != SnapKind::Close {
+            let assisted = self.snap_wall_drawing(targets, points, raw, pointer, frame, view);
+            self.paint_wall_guides(view, frame);
+            return assisted.unwrap_or(snapped).point;
+        }
+        snapped.point
+    }
+
     /// Inspector section. Returns whether the corners changed.
     pub fn show(&mut self, ui: &mut egui::Ui, document: &Document, plane_label: &str) -> bool {
         let mut changed = false;
@@ -1224,27 +1269,7 @@ impl OutlineEditor {
                     }
                 });
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.label(crate::localization::text("Snap"));
-            egui::ComboBox::from_id_salt("outline-grid")
-                .selected_text(if self.grid_mm > 0. {
-                    format!("{} mm grid", format_number(self.grid_mm))
-                } else {
-                    "No grid".into()
-                })
-                .show_ui(ui, |ui| {
-                    for step in GRID_STEPS {
-                        let label = if step > 0. {
-                            format!("{} mm grid", format_number(step))
-                        } else {
-                            "No grid".into()
-                        };
-                        ui.selectable_value(&mut self.grid_mm, step, label);
-                    }
-                });
-            ui.checkbox(&mut self.ortho, crate::localization::text("Orthogonal"));
-            ui.checkbox(&mut self.snap_corners, crate::localization::text("Corners"));
-        });
+        self.show_snap(ui);
         let lengths = self.segment_lengths(&points);
         let mut remove = None;
         let mut select = None;

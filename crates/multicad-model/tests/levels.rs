@@ -286,6 +286,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
             &WallRequest::new(
                 "Upper wall",
                 WallDefinition {
+                    route: None,
                     automatic_slab: false,
                     layer_placement: None,
                     output: BodyOutput {
@@ -481,6 +482,7 @@ fn service_envelope_workflow(backend: GeometryBackend) {
     let wall = WallRequest::new(
         "Front wall",
         WallDefinition {
+            route: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

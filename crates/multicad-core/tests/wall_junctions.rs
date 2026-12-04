@@ -51,6 +51,7 @@ fn request(ty: EntityId, points: &[[f64; 2]]) -> WallRequest {
     WallRequest::new(
         "Wall",
         WallDefinition {
+            route: None,
             automatic_slab: false,
             output: BodyOutput {
                 body: EntityId::new(),

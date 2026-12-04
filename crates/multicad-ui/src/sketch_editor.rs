@@ -6845,6 +6845,12 @@ impl SketchEditor {
         let double_click = response
             .interact_pointer_pos()
             .filter(|_| response.double_clicked() && self.double_click_opens_sketch());
+        let wall_route = self
+            .model
+            .wall_route_sketch_selection()
+            .map(|(sketch, curves)| (sketch, curves.to_vec()));
+        let wall_route_pointer = wall_route.as_ref().and(response.hover_pos());
+        let mut wall_route_hit: Option<(f32, EntityId, EntityId)> = None;
         let mut double_clicked_sketch = None;
         for e in doc.entities().filter(|e| {
             !self.measurement.active()
@@ -6854,7 +6860,10 @@ impl SketchEditor {
                     || self.tree.show_sources()
                     || self.selected == Some(e.id)
                     || !self.solid_source_sketches.contains(&e.id)
-                    || self.loft_reveals_sketch(e.id))
+                    || self.loft_reveals_sketch(e.id)
+                    || wall_route
+                        .as_ref()
+                        .is_some_and(|(sketch, _)| sketch.is_none_or(|id| id == e.id)))
                 && if developed_view {
                     self.selected == Some(e.id) && developed_sheet::chart(doc, e.id).is_some()
                 } else {
@@ -6920,6 +6929,38 @@ impl SketchEditor {
                     }
                 }
                 let constrained = self.read_solved_source(doc, e.id, session.revision()).ok();
+                if let (Some((owner, _)), Some(pointer)) = (&wall_route, wall_route_pointer)
+                    && owner.is_none_or(|id| id == e.id)
+                    && frame.n[2].abs() >= 1. - 1e-10
+                    && self
+                        .contexts
+                        .get(&e.id)
+                        .is_none_or(|pose| *pose == crate::viewport::Transform::default())
+                {
+                    let curves =
+                        source.geometry.iter().filter(|geometry| {
+                            !matches!(geometry, Geometry::Rectangle { .. })
+                                && !constrained.as_ref().is_some_and(|(source, _, _)| {
+                                    source.sketch.curves.iter().any(|curve| {
+                                        curve.id == geometry.id() && curve.construction
+                                    })
+                                })
+                        });
+                    if let Some((distance, curve)) = crate::sketch_selection::nearest_curve(
+                        pointer,
+                        self.camera,
+                        rect,
+                        frame,
+                        curves,
+                    ) && wall_route_hit.is_none_or(|(best, owner, prior)| {
+                        distance
+                            .total_cmp(&best)
+                            .then((e.id, curve).cmp(&(owner, prior)))
+                            .is_lt()
+                    }) {
+                        wall_route_hit = Some((distance, e.id, curve));
+                    }
+                }
                 let conflicted_curves: std::collections::BTreeSet<_> = constrained
                     .as_ref()
                     .into_iter()
@@ -6960,7 +7001,12 @@ impl SketchEditor {
                     let selected = self.selected == Some(e.id);
                     let conflicted =
                         affected.contains(&g.id()) || conflicted_curves.contains(&g.id());
-                    let color = if selected && conflicted {
+                    let wall_selected = wall_route.as_ref().is_some_and(|(sketch, curves)| {
+                        *sketch == Some(e.id) && curves.contains(&g.id())
+                    });
+                    let color = if wall_selected {
+                        Color32::from_rgb(255, 195, 80)
+                    } else if selected && conflicted {
                         Color32::LIGHT_RED
                     } else if selected
                         && (self.element == Some(g.id())
@@ -7051,6 +7097,13 @@ impl SketchEditor {
             }
         }
         self.hovered_profile = hovered_profile;
+        if let Some((_, sketch, curve)) = wall_route_hit {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if response.clicked() && self.model.select_wall_route_curve(sketch, curve) {
+                self.message = "Wall sketch route changed".into();
+                ui.ctx().request_repaint();
+            }
+        }
         if let Some(id) = double_clicked_sketch {
             self.solid.clear();
             if let Err(error) = self.open_at(session.document(), id, session.revision()) {

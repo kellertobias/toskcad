@@ -55,6 +55,29 @@ pub fn pick_geometry(
         .map(|point| (pointer.distance(project(point.position_mm)), point.id))
         .filter(|(distance, _)| *distance <= PICK_RADIUS)
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let nearest = nearest_curve(pointer, camera, rect, frame, geometry.iter());
+    // CAD-412: a point wins when the pointer is on it or nearer to it than to
+    // every curve. Otherwise a short curve, such as a small fillet arc between
+    // its tangent points and the virtual sharp, could never be picked.
+    match (point, nearest) {
+        (Some((distance, id)), curve)
+            if distance <= POINT_PRIORITY_RADIUS
+                || curve.is_none_or(|(curve, _)| distance <= curve) =>
+        {
+            Some(Hit::Point(id))
+        }
+        (_, Some((_, id))) => Some(Hit::Curve(id)),
+        (point, None) => point.map(|(_, id)| Hit::Point(id)),
+    }
+}
+/// Pick a curve from an already filtered set of displayed sketch geometry.
+pub(crate) fn nearest_curve<'a>(
+    pointer: Pos2,
+    camera: Camera,
+    rect: Rect,
+    frame: Frame,
+    geometry: impl IntoIterator<Item = &'a Geometry>,
+) -> Option<(f32, EntityId)> {
     let mut nearest: Option<(f32, EntityId)> = None;
     for curve in geometry {
         for [a, b] in curve.segments() {
@@ -74,20 +97,9 @@ pub fn pick_geometry(
             }
         }
     }
-    // CAD-412: a point wins when the pointer is on it or nearer to it than to
-    // every curve. Otherwise a short curve, such as a small fillet arc between
-    // its tangent points and the virtual sharp, could never be picked.
-    match (point, nearest) {
-        (Some((distance, id)), curve)
-            if distance <= POINT_PRIORITY_RADIUS
-                || curve.is_none_or(|(curve, _)| distance <= curve) =>
-        {
-            Some(Hit::Point(id))
-        }
-        (_, Some((_, id))) => Some(Hit::Curve(id)),
-        (point, None) => point.map(|(_, id)| Hit::Point(id)),
-    }
+    nearest
 }
+
 /// Screen distance within which sketch points and curves are picked.
 const PICK_RADIUS: f32 = 7.;
 /// Screen distance within which a point beats any curve under the pointer.

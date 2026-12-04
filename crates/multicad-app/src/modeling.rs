@@ -20,6 +20,9 @@ use std::{
 mod architecture_authoring_tests;
 #[path = "modeling/architecture_plan.rs"]
 mod architecture_plan;
+#[cfg(test)]
+#[path = "modeling/curved_wall_tests.rs"]
+mod curved_wall_tests;
 #[path = "modeling/opening_display.rs"]
 mod opening_display;
 #[cfg(test)]

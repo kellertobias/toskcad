@@ -71,6 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let wall = WallRequest::new(
         "Receiving wall",
         WallDefinition {
+            route: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

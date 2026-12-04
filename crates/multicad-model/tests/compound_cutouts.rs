@@ -108,6 +108,7 @@ fn add_wall(session: &mut Session, y: f64) -> CompoundCutoutReceiver {
     let wall = WallRequest::new(
         "Receiving wall",
         WallDefinition {
+            route: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

@@ -301,6 +301,7 @@ mod tests {
         let request = model::WallRequest::new(
             "Wall reference",
             model::WallDefinition {
+                route: None,
                 output: model::BodyOutput {
                     body: EntityId::new(),
                 },

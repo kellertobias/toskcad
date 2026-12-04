@@ -1,11 +1,11 @@
 //! Architectural walls with reusable wall and opening types. A wall is a
-//! model feature owning a polyline path on a horizontal plane, a linked wall
+//! model feature owning a path on a horizontal plane, a linked wall
 //! type, explicit instance overrides and its door/window openings. Types are
 //! document extensions; editing a type updates every wall that does not
 //! override the changed value. Geometry here is pure 2D planning shared by the
 //! native evaluator and plan symbols; the kernel builds the exact solid.
 use super::{
-    CreatedBody, ModelPrepared,
+    CreatedBody, ModelPrepared, WallRoute,
     common::{error, number, parameter_links, revision},
     source::{BodyOutput, check_dimension, invalid},
 };
@@ -22,6 +22,8 @@ use std::collections::BTreeSet;
 pub const WALL_TYPE: &str = "architecture.wall";
 pub const WALL_SCHEMA: u32 = 1;
 pub const WALL_CAPABILITY: &str = "architecture.wall.1";
+pub const CURVED_WALL_SCHEMA: u32 = 3;
+pub const CURVED_WALL_CAPABILITY: &str = "architecture.wall.3";
 pub const WALL_TYPE_KIND: &str = "architecture.wall_type";
 pub const WALL_TYPE_CAPABILITY: &str = "architecture.wall_type.1";
 pub const OPENING_TYPE_KIND: &str = "architecture.opening_type";
@@ -219,6 +221,9 @@ pub struct WallDefinition {
     pub layer_placement: Option<super::WallLayerPlacement>,
     /// Path vertices in world X/Y millimeters on the plane z = `base_z`.
     pub path: Vec<[Dimension; 2]>,
+    /// A typed route supplies its own geometry and closure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<WallRoute>,
     #[serde(default)]
     pub closed: bool,
     /// Contribute this wall to automatic floor slabs on its hosting level.
@@ -348,12 +353,31 @@ impl WallDefinition {
         if self.output.body.is_nil() || self.wall_type.is_nil() {
             return Err(invalid("A wall needs an output Part and a wall type"));
         }
-        let min = if self.closed { 3 } else { 2 };
-        if self.path.len() < min || self.path.len() > MAX_WALL_POINTS {
-            return Err(invalid(format!(
-                "A {} wall path needs {min}–{MAX_WALL_POINTS} points",
-                if self.closed { "closed" } else { "open" }
-            )));
+        if let Some(route) = &self.route {
+            if !self.path.is_empty() || self.closed {
+                return Err(invalid(
+                    "A curved wall route supplies its own path and closure",
+                ));
+            }
+            if self.layer_placement.is_some() {
+                return Err(invalid(
+                    "Choose a uniform construction for a curved wall route",
+                ));
+            }
+            if self.automatic_slab || !self.openings.is_empty() || !self.cutouts.is_empty() {
+                return Err(invalid(
+                    "Curved wall routes do not support automatic slabs or segment-based openings and cutouts",
+                ));
+            }
+            route.validate()?;
+        } else {
+            let min = if self.closed { 3 } else { 2 };
+            if self.path.len() < min || self.path.len() > MAX_WALL_POINTS {
+                return Err(invalid(format!(
+                    "A {} wall path needs {min}–{MAX_WALL_POINTS} points",
+                    if self.closed { "closed" } else { "open" }
+                )));
+            }
         }
         if self.openings.len() + self.cutouts.len() > MAX_WALL_OPENINGS {
             return Err(invalid("Too many wall openings"));
@@ -409,22 +433,34 @@ impl WallDefinition {
     pub fn definition(&self) -> Result<Definition, DocumentError> {
         self.validate()?;
         let mut value = definition(WALL_TYPE, self)?;
-        if self.layer_placement.is_some() {
-            value.schema_version = 2;
+        if self.route.is_some() {
+            value.schema_version = CURVED_WALL_SCHEMA;
+        } else if self.layer_placement.is_some() {
+            value.schema_version = super::LAYERED_WALL_SCHEMA;
         }
         Ok(value)
     }
     pub fn from_definition(d: &Definition) -> Result<Self, DocumentError> {
-        if d.type_id != WALL_TYPE || ![1, 2].contains(&d.schema_version) {
+        if !matches!(
+            d.schema_version,
+            WALL_SCHEMA | super::LAYERED_WALL_SCHEMA | CURVED_WALL_SCHEMA
+        ) || d.type_id != WALL_TYPE
+        {
             return Err(invalid("Unsupported wall source schema"));
         }
-        if d.schema_version == 1 && d.data.get("layer_placement").is_some() {
+        if d.schema_version != super::LAYERED_WALL_SCHEMA && d.data.get("layer_placement").is_some()
+        {
             return Err(invalid("Layer placement requires wall source schema 2"));
+        }
+        if d.schema_version != CURVED_WALL_SCHEMA && d.data.get("route").is_some() {
+            return Err(invalid("A curved route requires wall source schema 3"));
         }
         let value: Self =
             serde_json::from_value(d.data.clone()).map_err(|e| invalid(e.to_string()))?;
-        if (d.schema_version == 2) != value.layer_placement.is_some() {
-            return Err(invalid("Wall layer placement and source schema disagree"));
+        if (d.schema_version == super::LAYERED_WALL_SCHEMA) != value.layer_placement.is_some()
+            || (d.schema_version == CURVED_WALL_SCHEMA) != value.route.is_some()
+        {
+            return Err(invalid("Wall data and source schema disagree"));
         }
         value.validate()?;
         Ok(value)
@@ -433,6 +469,9 @@ impl WallDefinition {
         let mut links = parameter_links(self.dimensions());
         links.push(Link::new(self.wall_type, "wall_type"));
         links.extend(self.level.map(|l| Link::new(l, "level")));
+        if let Some(WallRoute::Sketch { sketch, .. }) = &self.route {
+            links.push(Link::new(*sketch, "route_sketch"));
+        }
         if let Some(placement) = &self.layer_placement {
             links.extend(
                 placement
@@ -507,6 +546,9 @@ pub fn read_wall(document: &Document, feature: EntityId) -> Result<WallDefinitio
         return Err(invalid("Choose a wall feature"));
     };
     let wall = WallDefinition::from_definition(definition)?;
+    if let Some(route) = &wall.route {
+        route.check_source(document)?;
+    }
     if let Some(placement) = &wall.layer_placement {
         for junction in &placement.junctions {
             if !matches!(document.get(junction.host_wall).map(|e|&e.data),Some(EntityData::Feature {definition,..}) if definition.type_id==WALL_TYPE)
@@ -920,6 +962,11 @@ impl ResolvedWall {
     }
     pub fn segments(&self) -> Result<Vec<Segment>, DocumentError> {
         let n = self.points.len();
+        if n < 2 {
+            return Err(invalid(
+                "This operation needs a wall with straight path vertices",
+            ));
+        }
         let count = if self.closed { n } else { n - 1 };
         (0..count)
             .map(|i| {
@@ -1834,7 +1881,9 @@ fn prepare_wall_construction_change_inner(
         }
     }
     let resolved = resolve_wall(&candidate, &parameters, wall)?;
-    resolved.check_openings(&resolved.plan()?)?;
+    if wall.route.is_none() {
+        resolved.check_openings(&resolved.plan()?)?;
+    }
     if let WallChange::Edit { feature, .. } = change {
         let previous = read_wall(session.document(), *feature)?;
         if previous.layer_placement.is_some()
@@ -2034,6 +2083,7 @@ mod tests {
             }),
         );
         let wall = WallDefinition {
+            route: None,
             automatic_slab: false,
             layer_placement: None,
             output: BodyOutput {

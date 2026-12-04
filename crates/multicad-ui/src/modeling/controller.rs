@@ -1221,6 +1221,9 @@ impl ModelToolController {
             ModelForm::Alignment(panel) if panel.picking() => {
                 panel.viewport_filter().selection_label()
             }
+            ModelForm::Wall(panel) if panel.route_sketch_selection().is_some() => {
+                "Sketch route curves"
+            }
             ModelForm::Opening(panel) if panel.picking() => panel.pick_target(planar),
             ModelForm::Machining(panel) if panel.picking() => "Position on a surface",
             ModelForm::Joint(panel) if panel.picking_panel() => "Panel surface",
@@ -1250,17 +1253,37 @@ impl ModelToolController {
     pub(crate) fn stair_keeps_world_context(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.stair_keeps_world_context())
     }
+    pub(crate) fn wall_route_sketch_selection(&self) -> Option<(Option<EntityId>, &[EntityId])> {
+        match &self.form {
+            Some(ModelForm::Wall(panel)) => panel.route_sketch_selection(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn select_wall_route_curve(&mut self, sketch: EntityId, curve: EntityId) -> bool {
+        let changed = match self.form.as_mut() {
+            Some(ModelForm::Wall(panel)) => panel.select_route_curve(sketch, curve),
+            _ => false,
+        };
+        if changed {
+            self.invalidate();
+        }
+        changed
+    }
+
     /// Whether the active path ends as a chain that keeps its corners.
     pub(crate) fn outline_chains(&self) -> bool {
-        matches!(&self.form, Some(ModelForm::Wall(_)))
+        matches!(&self.form, Some(ModelForm::Wall(panel)) if !panel.uses_curved_route())
     }
     /// Whether the wall path's inline Length/Angle fields are shown (CAD-427).
     pub(crate) fn outline_inline_visible(&self) -> bool {
-        matches!(&self.form, Some(ModelForm::Wall(panel)) if panel.outline().inline_fields_visible())
+        matches!(&self.form, Some(ModelForm::Wall(panel)) if !panel.uses_curved_route() && panel.outline().inline_fields_visible())
     }
     /// Tab from the canvas enters Length (Shift+Tab: Angle).
     pub(crate) fn focus_outline_inline(&mut self, forward: bool) {
-        if let Some(ModelForm::Wall(panel)) = self.form.as_mut() {
+        if let Some(ModelForm::Wall(panel)) = self.form.as_mut()
+            && !panel.uses_curved_route()
+        {
             panel.outline_mut().focus_inline_field(forward);
         }
     }
