@@ -30,8 +30,10 @@ pub const OPENING_TYPE_CAPABILITY: &str = "architecture.opening_type.1";
 /// does not know them refuses the file instead of misreading the wall.
 pub const WALL_CUTOUT_CAPABILITY: &str = "architecture.wall_cutout.1";
 pub const DOOR_ORIENTATION_CAPABILITY: &str = "architecture.door_orientation.1";
+pub const WINDOW_PANELS_CAPABILITY: &str = "architecture.window_panels.1";
 pub const MAX_WALL_POINTS: usize = 256;
 pub const MAX_WALL_OPENINGS: usize = 256;
+const MIN_OPENING_DIMENSION_MM: f64 = 1e-3;
 /// A miter longer than this many wall thicknesses is reported, not built.
 pub const MITER_LIMIT: f64 = 8.;
 
@@ -73,7 +75,50 @@ pub enum Swing {
 pub enum OpeningKind {
     Door { hinge: Hinge, swing: Swing },
     Window,
+    PanelWindow { panels: Vec<WindowPanel> },
 }
+
+/// A panel's position in the list runs from the start to the end of the wall opening.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowPanel {
+    pub width_mm: f64,
+    pub motion: WindowPanelMotion,
+}
+impl WindowPanel {
+    pub const MAX_COUNT: usize = 32;
+
+    pub fn total_width_mm(panels: &[Self]) -> Result<f64, DocumentError> {
+        if !(1..=Self::MAX_COUNT).contains(&panels.len()) {
+            return Err(invalid(format!(
+                "A configured window needs 1–{} panels",
+                Self::MAX_COUNT
+            )));
+        }
+        let mut total = 0.;
+        for panel in panels {
+            if !panel.width_mm.is_finite() || panel.width_mm < 1. {
+                return Err(invalid("Window panel widths must be at least 1 mm"));
+            }
+            total += panel.width_mm;
+        }
+        if total > 1e9 {
+            return Err(invalid(
+                "The sum of window panel widths exceeds model limits",
+            ));
+        }
+        Ok(total)
+    }
+}
+
+/// Directions and hinge jambs use the start and end of the opening along its wall.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum WindowPanelMotion {
+    Sliding { direction: Hinge },
+    Hinged { hinge: Hinge },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DoorOrientation {
@@ -97,7 +142,18 @@ impl OpeningKind {
     pub fn door_orientation(&self) -> Option<DoorOrientation> {
         match *self {
             Self::Door { hinge, swing } => Some(DoorOrientation { hinge, swing }),
-            Self::Window => None,
+            Self::Window | Self::PanelWindow { .. } => None,
+        }
+    }
+
+    pub fn is_window(&self) -> bool {
+        matches!(self, Self::Window | Self::PanelWindow { .. })
+    }
+
+    pub fn window_panels(&self) -> Option<&[WindowPanel]> {
+        match self {
+            Self::PanelWindow { panels } => Some(panels),
+            _ => None,
         }
     }
 }
@@ -213,8 +269,63 @@ impl OpeningTypeDefinition {
         for d in [&self.width, &self.height, &self.sill] {
             check_dimension(d, Unit::Millimeter)?;
         }
+        if let Some(total) = self.panel_width_mm()? {
+            let width = self.width.value_in(Unit::Millimeter, None).map_err(|_| {
+                invalid("Configured window width comes from its fixed panel widths")
+            })?;
+            let tolerance = 1e-7_f64.max(total * 64. * f64::EPSILON);
+            if (width - total).abs() > tolerance {
+                return Err(invalid(format!(
+                    "Configured window width must match the {total} mm sum of its panel widths"
+                )));
+            }
+        }
+        self.check_panel_height_and_sill(None)
+    }
+
+    fn check_panel_height_and_sill(
+        &self,
+        parameters: Option<&EvaluatedParameters>,
+    ) -> Result<(), DocumentError> {
+        if self.kind.window_panels().is_none() {
+            return Ok(());
+        }
+        let resolve = |dimension: &Dimension| match (parameters, dimension) {
+            (Some(parameters), _) => number(dimension, Unit::Millimeter, parameters).map(Some),
+            (None, Dimension::Literal { .. }) => dimension
+                .value_in(Unit::Millimeter, None)
+                .map(Some)
+                .map_err(invalid),
+            (None, Dimension::Expression { .. }) => Ok(None),
+        };
+        let height = resolve(&self.height)?;
+        let sill = resolve(&self.sill)?;
+        if height.is_some_and(|value| value <= MIN_OPENING_DIMENSION_MM)
+            || sill.is_some_and(|value| value < 0.)
+        {
+            return Err(invalid(
+                "Configured window needs a positive height and a non-negative sill",
+            ));
+        }
         Ok(())
     }
+
+    fn panel_width_mm(&self) -> Result<Option<f64>, DocumentError> {
+        self.kind
+            .window_panels()
+            .map(WindowPanel::total_width_mm)
+            .transpose()
+    }
+
+    fn check_width_override(&self, opening: &Opening) -> Result<(), DocumentError> {
+        if self.kind.window_panels().is_some() && opening.width.is_some() {
+            return Err(invalid(
+                "Edit the window type's panel widths to change a configured opening's width",
+            ));
+        }
+        Ok(())
+    }
+
     fn inputs(&self) -> Vec<Link> {
         parameter_links(vec![&self.width, &self.height, &self.sill])
     }
@@ -433,7 +544,7 @@ pub fn read_wall(document: &Document, feature: EntityId) -> Result<WallDefinitio
     }
     for opening in &wall.openings {
         if document.get(opening.opening_type).is_some() {
-            read_opening_type(document, opening.opening_type)?;
+            read_opening_type(document, opening.opening_type)?.check_width_override(opening)?;
         }
     }
     if let Some(entity) = document.get(wall.output.body) {
@@ -574,8 +685,15 @@ pub(super) fn resolve_wall_at_depth(
     let mut openings = vec![];
     for o in &wall.openings {
         let t = read_opening_type(document, o.opening_type)?;
+        t.check_panel_height_and_sill(Some(parameters))?;
+        t.check_width_override(o)?;
+        let width_mm = if let Some(panel_width) = t.panel_width_mm()? {
+            panel_width
+        } else {
+            mm(o.width.as_ref().unwrap_or(&t.width))?
+        };
         let kind = match (t.kind, o.door_orientation) {
-            (OpeningKind::Window, Some(_)) => {
+            (kind, Some(_)) if kind.is_window() => {
                 return Err(invalid("Only doors have a hinge and swing direction"));
             }
             (_, Some(orientation)) => orientation.into(),
@@ -586,7 +704,7 @@ pub(super) fn resolve_wall_at_depth(
             kind,
             segment: o.segment,
             offset_mm: mm(&o.offset)?,
-            width_mm: mm(o.width.as_ref().unwrap_or(&t.width))?,
+            width_mm,
             height_mm: mm(o.height.as_ref().unwrap_or(&t.height))?,
             sill_mm: mm(o.sill.as_ref().unwrap_or(&t.sill))?,
         });
@@ -1028,7 +1146,10 @@ impl ResolvedWall {
         for (k, o) in self.openings.iter().enumerate() {
             let seg = plan.segments[o.segment];
             let label = format!("Opening {}", k + 1);
-            if o.width_mm <= 1e-3 || o.height_mm <= 1e-3 || o.sill_mm < 0. {
+            if o.width_mm <= MIN_OPENING_DIMENSION_MM
+                || o.height_mm <= MIN_OPENING_DIMENSION_MM
+                || o.sill_mm < 0.
+            {
                 return Err(invalid(format!(
                     "{label} needs a positive width and height and a non-negative sill"
                 )));
@@ -1210,6 +1331,22 @@ impl ResolvedWall {
                     out.lines.push(symbol.leaf);
                     out.arcs.push((symbol.leaf[0], o.width_mm, start, end));
                 }
+                OpeningKind::PanelWindow { panels } => {
+                    let mid = (plan.left_mm + plan.right_mm) / 2.;
+                    let rotation = seg.direction[1].portable_atan2(seg.direction[0]);
+                    let symbols = super::opening_elements::window_panel_plan_symbols(
+                        panels,
+                        plan.left_mm - plan.right_mm,
+                    );
+                    let place = |[x, y]: [f64; 2]| at(a + x, mid + y);
+                    out.lines
+                        .extend(symbols.lines.into_iter().map(|line| line.map(place)));
+                    out.arcs.extend(symbols.arcs.into_iter().map(
+                        |(center, radius, start, end)| {
+                            (place(center), radius, start + rotation, end + rotation)
+                        },
+                    ));
+                }
                 OpeningKind::Window => {
                     let mid = (plan.left_mm + plan.right_mm) / 2.;
                     let gap = (plan.left_mm - plan.right_mm).abs() / 6.;
@@ -1289,6 +1426,7 @@ pub fn prepare_opening_type(
     value: &OpeningTypeDefinition,
 ) -> Result<(EntityId, Prepared), CommandError> {
     value.validate()?;
+    value.check_panel_height_and_sill(Some(session.parameters()))?;
     insert_extension(
         session,
         expected_revision,
@@ -1353,6 +1491,7 @@ pub fn prepare_opening_type_edit(
 ) -> Result<Prepared, CommandError> {
     revision(session, expected_revision)?;
     value.validate()?;
+    value.check_panel_height_and_sill(Some(session.parameters()))?;
     read_opening_type(session.document(), id)?;
     let mut entity = session
         .document()
@@ -1683,11 +1822,15 @@ fn prepare_wall_construction_change_inner(
     let wall = hosted.as_ref().unwrap_or(wall);
     let parameters = crate::parameters::evaluate(&candidate)?;
     for ty in new_types {
-        if let NewTypeKind::LayeredWall(value) = &ty.kind {
-            value.layers.resolve(&candidate, &parameters)?;
-            if number(&value.height, Unit::Millimeter, &parameters)? <= 0. {
-                return Err(error("Wall type height must be positive"));
+        match &ty.kind {
+            NewTypeKind::LayeredWall(value) => {
+                value.layers.resolve(&candidate, &parameters)?;
+                if number(&value.height, Unit::Millimeter, &parameters)? <= 0. {
+                    return Err(error("Wall type height must be positive"));
+                }
             }
+            NewTypeKind::Opening(value) => value.check_panel_height_and_sill(Some(&parameters))?,
+            NewTypeKind::Wall(_) => {}
         }
     }
     let resolved = resolve_wall(&candidate, &parameters, wall)?;

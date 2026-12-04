@@ -6,7 +6,7 @@
 use super::{
     CreatedBody, ModelPrepared,
     common::{error, revision},
-    wall::{Opening, OpeningKind, read_opening_type, read_wall, resolve_wall, walls},
+    wall::{Opening, read_opening_type, read_wall, resolve_wall, walls},
 };
 use crate::{
     commands::{Actor, CommandError, Request, Session},
@@ -47,7 +47,7 @@ pub struct HostedOpening {
 
 fn kind_of(document: &Document, opening: &Opening) -> HostedKind {
     match read_opening_type(document, opening.opening_type).map(|t| t.kind) {
-        Ok(OpeningKind::Window) => HostedKind::Window,
+        Ok(kind) if kind.is_window() => HostedKind::Window,
         // A door, or a type that no longer reads: the wall itself reports
         // the broken type when it is evaluated.
         _ => HostedKind::Door,
@@ -251,9 +251,10 @@ pub fn opening_footprint(
 #[cfg(test)]
 mod tests {
     use super::super::{
-        BodyOutput, Hinge, Justification, NewType, NewTypeKind, OpeningTypeDefinition, Swing,
-        VerticalCutout, WallChange, WallDefinition, WallFace, WallOpeningChange, WallRequest,
-        WallTypeDefinition, length, prepare_wall_change, prepare_wall_opening,
+        BodyOutput, Hinge, Justification, NewType, NewTypeKind, OpeningKind, OpeningTypeDefinition,
+        Swing, VerticalCutout, WallChange, WallDefinition, WallFace, WallOpeningChange,
+        WallRequest, WallTypeDefinition, WindowPanel, WindowPanelMotion, length,
+        prepare_opening_type, prepare_opening_type_edit, prepare_wall_change, prepare_wall_opening,
     };
     use super::*;
     use crate::commands::Channel;
@@ -368,6 +369,272 @@ mod tests {
         )
         .unwrap();
         f.session.commit(prepared.prepared).unwrap();
+    }
+
+    fn window_panels_type() -> OpeningTypeDefinition {
+        let panels = vec![
+            WindowPanel {
+                width_mm: 430.,
+                motion: WindowPanelMotion::Hinged {
+                    hinge: Hinge::Start,
+                },
+            },
+            WindowPanel {
+                width_mm: 870.,
+                motion: WindowPanelMotion::Hinged { hinge: Hinge::End },
+            },
+        ];
+        OpeningTypeDefinition {
+            kind: OpeningKind::PanelWindow { panels },
+            width: length(1300.),
+            height: length(950.),
+            sill: length(860.),
+        }
+    }
+
+    fn resolved_opening(
+        session: &Session,
+        wall: EntityId,
+        id: EntityId,
+    ) -> super::super::ResolvedOpening {
+        let document = session.document();
+        let source = read_wall(document, wall).unwrap();
+        resolve_wall(document, session.parameters(), &source)
+            .unwrap()
+            .openings
+            .into_iter()
+            .find(|opening| opening.id == id)
+            .unwrap()
+    }
+
+    #[test]
+    fn configured_window_types_remain_shared_across_wall_placements_and_project_reopen() {
+        use crate::project_file::{self, FileLimits, ProjectFile};
+
+        let mut f = fixture();
+        let [north, south] = f.walls;
+        let mut legacy = opening(f.window, 3400.);
+        legacy.width = Some(length(1250.));
+        legacy.sill = Some(length(850.));
+        add(&mut f, north, WallOpeningChange::AddOpening(legacy.clone()));
+        let mut window_type = window_panels_type();
+        let (shared, prepared) = prepare_opening_type(
+            &f.session,
+            f.session.revision(),
+            actor(),
+            "Unequal casement",
+            &window_type,
+        )
+        .unwrap();
+        let limits = FileLimits::default();
+        let supported = project_file::supported_capabilities();
+        let mut old_supported = supported.clone();
+        assert!(old_supported.remove(super::super::WINDOW_PANELS_CAPABILITY));
+        let legacy_project = ProjectFile::new(f.session.document().clone()).unwrap();
+        assert!(
+            !legacy_project
+                .capabilities()
+                .contains(super::super::WINDOW_PANELS_CAPABILITY)
+        );
+        let mut legacy_bytes = vec![];
+        project_file::write(&legacy_project, &mut legacy_bytes, limits).unwrap();
+        let old_opened =
+            project_file::read(&mut legacy_bytes.as_slice(), limits, &old_supported).unwrap();
+        let old_opened = Session::new(old_opened.project.document).unwrap();
+        assert_eq!(old_opened.document(), f.session.document());
+        let old_resolved = resolved_opening(&old_opened, north, legacy.id);
+        assert_eq!(old_resolved.kind, OpeningKind::Window);
+        assert_eq!(
+            (
+                old_resolved.offset_mm,
+                old_resolved.width_mm,
+                old_resolved.sill_mm
+            ),
+            (3400., 1250., 850.)
+        );
+        f.session.commit(prepared).unwrap();
+
+        let a = opening(shared, 600.);
+        let b = opening(shared, 2200.);
+        add(&mut f, north, WallOpeningChange::AddOpening(a.clone()));
+        add(&mut f, south, WallOpeningChange::AddOpening(b.clone()));
+        let OpeningKind::PanelWindow { panels } = &mut window_type.kind else {
+            unreachable!()
+        };
+        panels[1].width_mm = 920.;
+        window_type.width = length(1350.);
+        let edited = prepare_opening_type_edit(
+            &f.session,
+            f.session.revision(),
+            actor(),
+            shared,
+            &window_type,
+        )
+        .unwrap();
+        f.session.commit(edited).unwrap();
+
+        let project = ProjectFile::new(f.session.document().clone()).unwrap();
+        assert!(
+            project
+                .capabilities()
+                .contains(super::super::WINDOW_PANELS_CAPABILITY)
+        );
+        let mut bytes = vec![];
+        project_file::write(&project, &mut bytes, limits).unwrap();
+        let missing = project_file::read(&mut bytes.as_slice(), limits, &old_supported)
+            .expect_err("an older reader must refuse a configured window project");
+        assert!(
+            missing.contains(super::super::WINDOW_PANELS_CAPABILITY),
+            "{missing}"
+        );
+        let reopened = project_file::read(&mut bytes.as_slice(), limits, &supported).unwrap();
+        let opened = Session::new(reopened.project.document).unwrap();
+        assert_eq!(
+            opened.document().get(shared).unwrap().name,
+            "Unequal casement"
+        );
+        assert_eq!(
+            read_opening_type(opened.document(), shared).unwrap(),
+            window_type
+        );
+        for (wall, original) in [(north, &a), (south, &b)] {
+            let placed = read_wall(opened.document(), wall).unwrap();
+            assert!(placed.openings.contains(original));
+            let resolved = resolved_opening(&opened, wall, original.id);
+            assert_eq!(resolved.width_mm, 1350.);
+            assert_eq!(resolved.kind, window_type.kind);
+            assert_eq!(kind_of(opened.document(), original), HostedKind::Window);
+        }
+        let resolved = resolved_opening(&opened, north, legacy.id);
+        assert_eq!(resolved.kind, OpeningKind::Window);
+        assert_eq!(
+            (resolved.offset_mm, resolved.width_mm, resolved.sill_mm),
+            (3400., 1250., 850.)
+        );
+    }
+
+    #[test]
+    fn configured_window_rejects_mismatched_or_invalid_type_width_and_placement_override() {
+        let mut f = fixture();
+        let [wall, _] = f.walls;
+        let mut definition = window_panels_type();
+        definition.width = length(1000.);
+        assert!(definition.validate().is_err());
+        definition.width = length(1300.);
+        let OpeningKind::PanelWindow { panels } = &mut definition.kind else {
+            unreachable!()
+        };
+        assert!(WindowPanel::total_width_mm(&[]).is_err());
+        assert!(
+            WindowPanel::total_width_mm(&[WindowPanel {
+                width_mm: f64::NAN,
+                motion: WindowPanelMotion::Sliding {
+                    direction: Hinge::End
+                },
+            }])
+            .is_err()
+        );
+        panels[0].width_mm = 0.5;
+        assert!(definition.validate().is_err());
+        let definition = window_panels_type();
+        let (shared, prepared) = prepare_opening_type(
+            &f.session,
+            f.session.revision(),
+            actor(),
+            "Fixed panel widths",
+            &definition,
+        )
+        .unwrap();
+        f.session.commit(prepared).unwrap();
+        let before = f.session.document().clone();
+        let mut instance = opening(shared, 700.);
+        instance.width = Some(length(1400.));
+        assert!(
+            prepare_wall_opening(
+                &f.session,
+                f.session.revision(),
+                actor(),
+                wall,
+                &[],
+                &WallOpeningChange::AddOpening(instance)
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("Edit the window type's panel widths")
+        );
+        assert_eq!(f.session.document(), &before);
+    }
+
+    #[test]
+    fn configured_window_type_requires_valid_height_and_sill_before_placement() {
+        use crate::{
+            constraint_sketch::Dimension,
+            document::{Entity, Mutation},
+            parameters::BoundExpression,
+        };
+        let mut document = Document::new("Window catalog").unwrap();
+        let parameter = |name, expression: &str| {
+            Mutation::Insert(Entity::new(
+                name,
+                EntityData::Parameter {
+                    expression: expression.into(),
+                    unit: "mm".into(),
+                    exposed: true,
+                    inputs: vec![],
+                },
+            ))
+        };
+        document = document
+            .edited(&[parameter("positive", "900"), parameter("negative", "-9")])
+            .unwrap();
+        let mut session = Session::new(document.clone()).unwrap();
+        let bound = |expression| Dimension::Expression {
+            expression: BoundExpression::bind(&document, expression, "mm", None).unwrap(),
+        };
+        for (height, sill) in [
+            (length(0.), length(850.)),
+            (length(900.), length(-10.)),
+            (bound("=$negative"), bound("=$positive")),
+            (bound("=$positive"), bound("=$negative")),
+        ] {
+            let ty = OpeningTypeDefinition {
+                height,
+                sill,
+                ..window_panels_type()
+            };
+            let refused = prepare_opening_type(&session, 0, actor(), "Unplaceable", &ty)
+                .expect_err("The unusable default must be refused before the type is saved");
+            assert!(
+                refused
+                    .to_string()
+                    .contains("positive height and a non-negative sill")
+            );
+            assert_eq!(session.document(), &document);
+        }
+
+        let configured = OpeningTypeDefinition {
+            height: bound("=$positive"),
+            sill: length(0.),
+            ..window_panels_type()
+        };
+        let (id, prepared) =
+            prepare_opening_type(&session, 0, actor(), "Usable", &configured).unwrap();
+        session.commit(prepared).unwrap();
+        let saved = session.document().clone();
+        assert_eq!(read_opening_type(&saved, id).unwrap(), configured);
+        let invalid_edit = OpeningTypeDefinition {
+            sill: bound("=$negative"),
+            ..configured
+        };
+        assert!(prepare_opening_type_edit(&session, 1, actor(), id, &invalid_edit).is_err());
+        assert_eq!(session.document(), &saved);
+
+        // A pre-panel template keeps its original source-only type behavior.
+        let legacy = OpeningTypeDefinition {
+            kind: OpeningKind::Window,
+            ..invalid_edit
+        };
+        assert!(prepare_opening_type(&session, 1, actor(), "Legacy", &legacy).is_ok());
     }
 
     #[test]

@@ -165,6 +165,265 @@ fn extent(points: &[(EntityId, [f64; 3])], id: EntityId) -> ([f64; 3], [f64; 3])
 }
 
 #[test]
+fn configured_window_types_publish_motion_and_keep_reused_and_legacy_openings_on_reopen() {
+    use multicad_core::{
+        model::{self, WindowPanel, WindowPanelMotion},
+        project_file,
+    };
+
+    fn reopen(session: &Session) -> Session {
+        let project = project_file::ProjectFile::new(session.document().clone()).unwrap();
+        let mut bytes = vec![];
+        project_file::write(&project, &mut bytes, Default::default()).unwrap();
+        let reopened = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        assert_eq!(&reopened, session.document());
+        Session::new(reopened).unwrap()
+    }
+
+    let legacy = room();
+    let mut session = reopen(&legacy.session);
+    let legacy_scene = publish(&session);
+    let old_window = legacy_scene
+        .display_elements()
+        .find(|e| e.id == legacy.window)
+        .unwrap();
+    let old_vertices = old_window.geometry.vertices();
+    let old_host = model::opening_host(session.document(), legacy.window).unwrap();
+    let wall_type = model::read_wall(session.document(), legacy.wall)
+        .unwrap()
+        .wall_type;
+    let profiles = [
+        (
+            "Asymmetric casement",
+            [400., 900.],
+            [
+                WindowPanelMotion::Hinged {
+                    hinge: Hinge::Start,
+                },
+                WindowPanelMotion::Hinged { hinge: Hinge::End },
+            ],
+        ),
+        (
+            "Two-track slider",
+            [650., 550.],
+            [
+                WindowPanelMotion::Sliding {
+                    direction: Hinge::End,
+                },
+                WindowPanelMotion::Sliding {
+                    direction: Hinge::Start,
+                },
+            ],
+        ),
+    ];
+    let types = profiles.map(|(name, widths, motions)| {
+        let panels = widths
+            .into_iter()
+            .zip(motions)
+            .map(|(width_mm, motion)| WindowPanel { width_mm, motion })
+            .collect();
+        NewType::new(
+            name,
+            NewTypeKind::Opening(OpeningTypeDefinition {
+                kind: OpeningKind::PanelWindow { panels },
+                width: length(widths.into_iter().sum()),
+                height: length(1000.),
+                sill: length(950.),
+            }),
+        )
+    });
+    let opening = |opening_type, offset| Opening {
+        id: EntityId::new(),
+        opening_type,
+        segment: 0,
+        offset: length(offset),
+        width: None,
+        height: None,
+        sill: None,
+        door_orientation: None,
+    };
+    let hinged = opening(types[0].id, 750.);
+    let sliding = opening(types[1].id, 3000.);
+    let reused = opening(types[0].id, 1400.);
+    let mut host_parts = vec![];
+    for (name, y, openings, new_types) in [
+        (
+            "First host",
+            3000.,
+            vec![hinged.clone(), sliding.clone()],
+            types.as_slice(),
+        ),
+        ("Second host", 6500., vec![reused.clone()], &[]),
+    ] {
+        let request = WallRequest::new(
+            name,
+            WallDefinition {
+                output: BodyOutput {
+                    body: EntityId::new(),
+                },
+                wall_type,
+                automatic_slab: false,
+                layer_placement: None,
+                path: [0., 5200.].map(|x| [length(x), length(y)]).to_vec(),
+                closed: false,
+                level: None,
+                base_z: length(0.),
+                thickness: None,
+                height: None,
+                justification: None,
+                cutouts: vec![],
+                openings,
+            },
+        );
+        let prepared = prepare_wall_change(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            new_types,
+            &WallChange::Create(&request),
+        )
+        .unwrap();
+        session.commit(prepared.prepared).unwrap();
+        host_parts.push((request.feature, request.body));
+    }
+
+    let check = |session: &Session| {
+        let scene = publish(session);
+        let new_legacy = scene
+            .display_elements()
+            .find(|e| e.id == legacy.window)
+            .unwrap();
+        assert_eq!(new_legacy.geometry.vertices(), old_vertices);
+        assert_eq!(new_legacy.host, old_host.part);
+
+        let plan = scene.architecture_plan().unwrap().as_ref().unwrap();
+        for (window, at, y, host, expected) in [
+            (&hinged, 750., 3000., host_parts[0], profiles[0]),
+            (&sliding, 3000., 3000., host_parts[0], profiles[1]),
+            (&reused, 1400., 6500., host_parts[1], profiles[0]),
+        ] {
+            let source = model::opening_host(session.document(), window.id).unwrap();
+            assert_eq!((source.wall, source.part), host);
+            let saved = model::read_wall(session.document(), host.0).unwrap();
+            assert!(saved.openings.contains(window));
+            let definition =
+                model::read_opening_type(session.document(), window.opening_type).unwrap();
+            let panels = definition.kind.window_panels().unwrap();
+            assert_eq!(
+                session.document().get(window.opening_type).unwrap().name,
+                expected.0
+            );
+            assert_eq!(
+                panels
+                    .iter()
+                    .map(|panel| panel.width_mm)
+                    .collect::<Vec<_>>(),
+                expected.1
+            );
+            assert_eq!(
+                panels.iter().map(|panel| panel.motion).collect::<Vec<_>>(),
+                expected.2
+            );
+            let element = scene
+                .display_elements()
+                .find(|e| e.id == window.id)
+                .unwrap();
+            assert_eq!(element.host, host.1);
+            let mesh = &element.geometry;
+            let glazing: BTreeMap<_, Vec<_>> = mesh
+                .indices()
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(mesh.triangle_faces())
+                .filter(|&(_, &face)| {
+                    mesh.face_color(face) == Some(super::opening_display::GLAZING_RGBA)
+                })
+                .fold(BTreeMap::new(), |mut spans, (triangle, &face)| {
+                    spans
+                        .entry(face)
+                        .or_default()
+                        .extend(triangle.map(|vertex| mesh.vertices()[vertex as usize]));
+                    spans
+                });
+            assert_eq!(glazing.len(), panels.len());
+            let swings: Vec<_> = plan
+                .vectors
+                .iter()
+                .filter_map(|vector| match vector.curve {
+                    VectorCurve::Ellipse {
+                        center,
+                        major_mm,
+                        start_rad,
+                        end_rad,
+                        ..
+                    } if vector.source == host.1
+                        && (center[1] - y).abs() <= 101.
+                        && center[0] >= at - 1.
+                        && center[0] <= at + 1301. =>
+                    {
+                        Some((center, major_mm, start_rad, end_rad))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+            let travel_faces = mesh
+                .triangle_faces()
+                .iter()
+                .copied()
+                .filter(|&face| mesh.face_color(face) == Some(super::opening_display::TRAVEL_RGBA))
+                .collect::<std::collections::BTreeSet<_>>();
+            if window.id == sliding.id {
+                assert!(swings.is_empty());
+                assert_eq!(travel_faces.len(), 6);
+                assert!(glazing.values().flatten().all(|p| (p[1] - y).abs() < 100.));
+                for (tail, tip) in [(at + 162.5, at + 487.5), (at + 1062.5, at + 787.5)] {
+                    assert!(plan.vectors.iter().any(|vector| vector.source == host.1
+                        && matches!(vector.curve, VectorCurve::Line { a, b }
+                            if near(a[0], tail) && near(b[0], tip)
+                                && near(a[1], b[1]) && a[1] > y && a[1] < y + 100.)));
+                }
+            } else {
+                assert_eq!(swings.len(), 2);
+                assert!(travel_faces.is_empty());
+                for (hinge, width, start, end) in [
+                    (at, 400., 0., std::f64::consts::FRAC_PI_2),
+                    (
+                        at + 1300.,
+                        900.,
+                        std::f64::consts::FRAC_PI_2,
+                        std::f64::consts::PI,
+                    ),
+                ] {
+                    assert!(swings.iter().any(|&(center, radius, from, to)| near(
+                        center[0], hinge
+                    ) && near(
+                        center[1], y
+                    ) && near(
+                        radius, width
+                    ) && near(
+                        from, start
+                    ) && near(to, end)));
+                }
+                for (points, width) in glazing.values().zip([400., 900.]) {
+                    assert!(points.iter().any(|p| (p[1] - y).abs() >= width - 51.));
+                }
+            }
+        }
+    };
+    check(&session);
+    check(&reopen(&session));
+}
+
+#[test]
 fn a_wall_door_and_window_are_drawn_in_3d_inside_their_openings() {
     let r = room();
     let scene = publish(&r.session);

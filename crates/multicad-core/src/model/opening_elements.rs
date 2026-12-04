@@ -1,12 +1,17 @@
 //! The 3D door and window elements shown inside wall openings (CAD-429).
 //! They are derived from the same resolved openings as the plan symbols
 //! (`ResolvedWall::plan_symbols_at`): a door's frame and its leaf standing
-//! open on the swing face at the hinge jamb, exactly where the plan draws
-//! the leaf line; a window's frame on the two plan pane lines and its
-//! glazing between them. These are display elements, not manufacturing
+//! open on the swing face at the hinge jamb, and window sashes follow the
+//! same panel spans, hinge pivots and travel guides as their plan symbols.
+//! These are display elements, not manufacturing
 //! geometry: the wall solid and its opening cut are unchanged.
-use super::wall::{Hinge, OpeningKind, ResolvedOpening, ResolvedWall, Swing, WallPlan};
+use super::wall::{
+    Hinge, OpeningKind, PlanSymbols, ResolvedOpening, ResolvedWall, Swing, WallPlan, WindowPanel,
+    WindowPanelMotion,
+};
 use crate::document::EntityId;
+use multicad_precision::PortableMath as _;
+use std::f64::consts::{FRAC_PI_2, PI};
 
 /// The largest frame member width and the door leaf thickness, in mm.
 pub const OPENING_FRAME_MM: f64 = 50.;
@@ -20,6 +25,7 @@ pub enum OpeningPieceRole {
     Frame,
     Leaf,
     Glazing,
+    Motion,
 }
 impl OpeningPieceRole {
     pub fn label(self) -> &'static str {
@@ -27,13 +33,13 @@ impl OpeningPieceRole {
             Self::Frame => "frame",
             Self::Leaf => "leaf",
             Self::Glazing => "glazing",
+            Self::Motion => "motion",
         }
     }
 }
 
-/// One box-shaped piece in world millimetres. Corner `i` lies at the high
-/// end of the segment direction when bit 0 is set, toward the wall's left
-/// normal when bit 1 is set and at the top when bit 2 is set.
+/// One box-shaped piece in world millimetres. Bits 0, 1 and 2 choose the
+/// low or high endpoint on each of its three local axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OpeningPiece {
     pub role: OpeningPieceRole,
@@ -48,6 +54,207 @@ pub struct OpeningElement {
     pub pieces: Vec<OpeningPiece>,
 }
 
+struct PanelSpan<'a> {
+    along: [f64; 2],
+    width: f64,
+    track: f64,
+    motion: &'a WindowPanelMotion,
+}
+
+impl PanelSpan<'_> {
+    fn hinge(&self, hinge: Hinge) -> [f64; 2] {
+        let along = match hinge {
+            Hinge::Start => self.along[0],
+            Hinge::End => self.along[1],
+        };
+        [along, self.track]
+    }
+
+    fn travel_arrow(&self, direction: Hinge, opening_half_depth: f64) -> [[[f64; 2]; 2]; 3] {
+        let sign = match direction {
+            Hinge::Start => -1.,
+            Hinge::End => 1.,
+        };
+        let mid = self.along[0].midpoint(self.along[1]);
+        let across = opening_half_depth * 1.65;
+        let head = (self.width * 0.13).min(opening_half_depth * 0.72);
+        let tail = [mid - sign * self.width * 0.25, across];
+        let tip = [mid + sign * self.width * 0.25, across];
+        let wing = tip[0] - sign * head;
+        [
+            [tail, tip],
+            [tip, [wing, across - head * 0.65]],
+            [tip, [wing, across + head * 0.65]],
+        ]
+    }
+}
+
+fn panel_spans(
+    panels: &[WindowPanel],
+    opening_half_depth: f64,
+) -> impl Iterator<Item = PanelSpan<'_>> {
+    panels
+        .iter()
+        .enumerate()
+        .scan(0., move |start, (i, panel)| {
+            let end = *start + panel.width_mm;
+            let across = match panel.motion {
+                WindowPanelMotion::Hinged { .. } => 0.,
+                WindowPanelMotion::Sliding { .. } => {
+                    let track = opening_half_depth * 0.4;
+                    if i % 2 == 0 { -track } else { track }
+                }
+            };
+            let span = PanelSpan {
+                along: [*start, end],
+                width: panel.width_mm,
+                track: across,
+                motion: &panel.motion,
+            };
+            *start = end;
+            Some(span)
+        })
+}
+
+/// Configured window plan in local millimeters. The panels run in type order
+/// from the left jamb at x = 0. The wall center is y = 0 and hinges swing
+/// toward positive y. Unfinished drafts return an empty symbol.
+pub fn window_panel_plan_symbols(panels: &[WindowPanel], wall_thickness_mm: f64) -> PlanSymbols {
+    let mut out = PlanSymbols::default();
+    let Ok(width) = WindowPanel::total_width_mm(panels) else {
+        return out;
+    };
+    if !wall_thickness_mm.is_finite() || wall_thickness_mm <= 0. {
+        return out;
+    }
+    let depth = wall_thickness_mm / 6.;
+    for across in [-depth, depth] {
+        out.lines.push([[0., across], [width, across]]);
+    }
+    out.lines.push([[width, -depth], [width, depth]]);
+    for span in panel_spans(panels, depth) {
+        let [a, b] = span.along;
+        out.lines.push([[a, -depth], [a, depth]]);
+        out.lines.push([[a, span.track], [b, span.track]]);
+        match *span.motion {
+            WindowPanelMotion::Hinged { hinge } => {
+                let pivot = span.hinge(hinge);
+                let free = [pivot[0], pivot[1] + span.width];
+                out.lines.push([pivot, free]);
+                let [start, end] = match hinge {
+                    Hinge::Start => [0., FRAC_PI_2],
+                    Hinge::End => [FRAC_PI_2, PI],
+                };
+                out.arcs.push((pivot, span.width, start, end));
+            }
+            WindowPanelMotion::Sliding { direction } => {
+                out.lines.extend(span.travel_arrow(direction, depth));
+            }
+        }
+    }
+    out
+}
+
+fn oriented_piece(
+    role: OpeningPieceRole,
+    origin: [f64; 2],
+    u: [f64; 2],
+    along: [f64; 2],
+    across: [f64; 2],
+    up: [f64; 2],
+) -> OpeningPiece {
+    OpeningPiece {
+        role,
+        corners: std::array::from_fn(|i| {
+            let (a, c) = (along[i & 1], across[(i >> 1) & 1]);
+            [
+                origin[0] + u[0] * a - u[1] * c,
+                origin[1] + u[1] * a + u[0] * c,
+                up[(i >> 2) & 1],
+            ]
+        }),
+    }
+}
+
+fn window_sashes(
+    panels: &[WindowPanel],
+    opening_half_depth: f64,
+    outer_frame: f64,
+    height: f64,
+) -> Vec<OpeningPiece> {
+    let mut pieces = vec![];
+    let bottom = outer_frame;
+    let top = height - outer_frame;
+    for span in panel_spans(panels, opening_half_depth) {
+        let half_depth = (opening_half_depth * 0.45).min(12.);
+        let (origin, u, across) = match *span.motion {
+            WindowPanelMotion::Hinged { hinge } => {
+                let depth = match hinge {
+                    Hinge::Start => [-2. * half_depth, 0.],
+                    Hinge::End => [0., 2. * half_depth],
+                };
+                (span.hinge(hinge), [0., 1.], depth)
+            }
+            WindowPanelMotion::Sliding { .. } => (
+                [span.along[0], span.track],
+                [1., 0.],
+                [-half_depth, half_depth],
+            ),
+        };
+        let stile = 28_f64.min(span.width / 6.).min((top - bottom) / 6.);
+        let glazing_mid = across[0].midpoint(across[1]);
+        let glass_half = half_depth.min(GLAZING_MM / 2.);
+        let center = [stile, span.width - stile];
+        let glazing_depth = [glazing_mid - glass_half, glazing_mid + glass_half];
+        for (along, up) in [
+            ([0., stile], [bottom, top]),
+            ([span.width - stile, span.width], [bottom, top]),
+            (center, [bottom, bottom + stile]),
+            (center, [top - stile, top]),
+        ] {
+            pieces.push(oriented_piece(
+                OpeningPieceRole::Frame,
+                origin,
+                u,
+                along,
+                across,
+                up,
+            ));
+        }
+        pieces.push(oriented_piece(
+            OpeningPieceRole::Glazing,
+            origin,
+            u,
+            center,
+            glazing_depth,
+            [bottom + stile, top - stile],
+        ));
+        if let WindowPanelMotion::Sliding { direction } = *span.motion {
+            let z = (top - bottom).mul_add(0.65, bottom);
+            let half_stroke = 4_f64.min(span.width / 32.).min((top - bottom) / 32.);
+            for [from, to] in span.travel_arrow(direction, opening_half_depth) {
+                let [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+                let length = dx.portable_hypot(dy);
+                let [ux, uz] = [dx / length, dy / length];
+                pieces.push(OpeningPiece {
+                    role: OpeningPieceRole::Motion,
+                    corners: std::array::from_fn(|i| {
+                        let along = [0., length][i & 1];
+                        let across = [-half_stroke, half_stroke][(i >> 1) & 1];
+                        let stroke = [-half_stroke, half_stroke][(i >> 2) & 1];
+                        [
+                            from[0] + ux * along - uz * stroke,
+                            from[1] + across,
+                            z + uz * along + ux * stroke,
+                        ]
+                    }),
+                });
+            }
+        }
+    }
+    pieces
+}
+
 impl ResolvedWall {
     /// The display elements of every door and window, in source order.
     pub fn opening_elements(&self, plan: &WallPlan) -> Vec<OpeningElement> {
@@ -59,15 +266,17 @@ impl ResolvedWall {
     fn opening_element(&self, plan: &WallPlan, o: &ResolvedOpening) -> Option<OpeningElement> {
         let seg = *plan.segments.get(o.segment)?;
         let base = self.base_z_mm;
+        let world = |[a, c, z]: [f64; 3]| {
+            [
+                seg.start[0] + seg.direction[0] * a + seg.normal[0] * c,
+                seg.start[1] + seg.direction[1] * a + seg.normal[1] * c,
+                base + z,
+            ]
+        };
         let piece = |role, along: [f64; 2], across: [f64; 2], up: [f64; 2]| OpeningPiece {
             role,
             corners: std::array::from_fn(|i| {
-                let (a, c, z) = (along[i & 1], across[(i >> 1) & 1], up[(i >> 2) & 1]);
-                [
-                    seg.start[0] + seg.direction[0] * a + seg.normal[0] * c,
-                    seg.start[1] + seg.direction[1] * a + seg.normal[1] * c,
-                    base + z,
-                ]
+                world([along[i & 1], across[(i >> 1) & 1], up[(i >> 2) & 1]])
             }),
         };
         let (a, b) = (o.offset_mm, o.offset_mm + o.width_mm);
@@ -103,7 +312,7 @@ impl ResolvedWall {
                 };
                 pieces.push(piece(OpeningPieceRole::Leaf, along, across, [s, h - f]));
             }
-            OpeningKind::Window => {
+            OpeningKind::Window | OpeningKind::PanelWindow { .. } => {
                 // The frame sits between the two plan pane lines.
                 let mid = (left + right) / 2.;
                 let gap = (left - right).abs() / 6.;
@@ -122,13 +331,23 @@ impl ResolvedWall {
                     across,
                     [s, s + f],
                 ));
-                let g = GLAZING_MM.min(gap) / 2.;
-                pieces.push(piece(
-                    OpeningPieceRole::Glazing,
-                    [a + f, b - f],
-                    [mid - g, mid + g],
-                    [s + f, h - f],
-                ));
+                if let OpeningKind::PanelWindow { panels } = &o.kind {
+                    pieces.extend(window_sashes(panels, gap, f, o.height_mm).into_iter().map(
+                        |mut sash| {
+                            sash.corners =
+                                sash.corners.map(|[x, y, z]| world([a + x, mid + y, s + z]));
+                            sash
+                        },
+                    ));
+                } else {
+                    let g = GLAZING_MM.min(gap) / 2.;
+                    pieces.push(piece(
+                        OpeningPieceRole::Glazing,
+                        [a + f, b - f],
+                        [mid - g, mid + g],
+                        [s + f, h - f],
+                    ));
+                }
             }
         }
         Some(OpeningElement {
@@ -240,6 +459,119 @@ mod tests {
                 "{hinge:?} {swing:?}: leaf {edges:?} vs plan {line:?}"
             );
         }
+    }
+
+    fn configured_window(motions: [WindowPanelMotion; 2]) -> ResolvedOpening {
+        ResolvedOpening {
+            id: EntityId::new(),
+            kind: OpeningKind::PanelWindow {
+                panels: [450., 900.]
+                    .into_iter()
+                    .zip(motions)
+                    .map(|(width_mm, motion)| WindowPanel { width_mm, motion })
+                    .collect(),
+            },
+            segment: 0,
+            offset_mm: 1000.,
+            width_mm: 1350.,
+            height_mm: 1200.,
+            sill_mm: 900.,
+        }
+    }
+
+    #[test]
+    fn hinged_panels_use_exact_opposite_pivots_and_unequal_widths_in_both_views() {
+        let w = wall(
+            &[[20., 80.], [20., 6080.]],
+            vec![configured_window([
+                WindowPanelMotion::Hinged {
+                    hinge: Hinge::Start,
+                },
+                WindowPanelMotion::Hinged { hinge: Hinge::End },
+            ])],
+        );
+        let plan = w.plan().unwrap();
+        let symbols = w.plan_symbols_at(&plan, Some(1300.));
+        assert_eq!(
+            symbols.arcs,
+            vec![
+                ([20., 1080.], 450., FRAC_PI_2, PI),
+                ([20., 2430.], 900., PI, FRAC_PI_2 * 3.),
+            ]
+        );
+        assert!(symbols.lines.contains(&[[20., 1080.], [-430., 1080.]]));
+        assert!(symbols.lines.contains(&[[20., 2430.], [-880., 2430.]]));
+        let hidden = w.plan_symbols_at(&plan, Some(2100.));
+        assert!(hidden.lines.is_empty() && hidden.arcs.is_empty());
+        assert_eq!(hidden.overhead.len(), 4);
+
+        let elements = w.opening_elements(&plan);
+        let glass: Vec<_> = elements[0]
+            .pieces
+            .iter()
+            .filter(|p| p.role == OpeningPieceRole::Glazing)
+            .map(bounds)
+            .collect();
+        let [(narrow_min, narrow_max), (wide_min, wide_max)] = glass.as_slice() else {
+            panic!("each sash needs its own glazing");
+        };
+        assert_eq!(
+            (*narrow_min, *narrow_max),
+            ([-402., 1088., 1078.], [-8., 1096., 2122.])
+        );
+        assert_eq!(
+            (*wide_min, *wide_max),
+            ([-852., 2414., 1078.], [-8., 2422., 2122.])
+        );
+    }
+
+    #[test]
+    fn sliding_panels_show_horizontal_travel_and_individual_glazing_on_separate_tracks() {
+        let w = wall(
+            &[[0., 0.], [6000., 0.]],
+            vec![configured_window([
+                WindowPanelMotion::Sliding {
+                    direction: Hinge::Start,
+                },
+                WindowPanelMotion::Sliding {
+                    direction: Hinge::End,
+                },
+            ])],
+        );
+        let plan = w.plan().unwrap();
+        let symbols = w.plan_symbols(&plan);
+        assert!(symbols.arcs.is_empty());
+        let arrows: Vec<_> = symbols
+            .lines
+            .iter()
+            .filter(|[[_, y1], [_, y2]]| y1 == y2 && *y1 > 40.)
+            .map(|[[x1, _], [x2, _]]| [*x1, *x2])
+            .collect();
+        assert_eq!(arrows, [[1337.5, 1112.5], [1675., 2125.]]);
+
+        let elements = w.opening_elements(&plan);
+        let drift: Vec<_> = elements[0]
+            .pieces
+            .iter()
+            .filter(|p| p.role == OpeningPieceRole::Motion)
+            .map(bounds)
+            .collect();
+        assert_eq!(drift.len(), 6);
+        for ((lo, hi), [x1, x2]) in [drift[0], drift[3]].into_iter().zip(arrows) {
+            assert_eq!([lo[0], hi[0]], [x1.min(x2), x1.max(x2)]);
+            assert!(lo[1] > 45.);
+            assert!(lo[2] > 1000. && hi[2] < 2200.);
+        }
+        let glass: Vec<_> = elements[0]
+            .pieces
+            .iter()
+            .filter(|p| p.role == OpeningPieceRole::Glazing)
+            .map(bounds)
+            .collect();
+        assert_eq!(glass.len(), 2);
+        assert_eq!([glass[0].0[0], glass[0].1[0]], [1028., 1422.]);
+        assert_eq!([glass[1].0[0], glass[1].1[0]], [1478., 2322.]);
+        assert!(glass[0].1[1] < glass[1].0[1]);
     }
 
     #[test]

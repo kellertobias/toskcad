@@ -111,6 +111,100 @@ fn mcp_creates_types_walls_and_openings_and_refuses_bad_openings() {
 }
 
 #[test]
+fn mcp_creates_and_reuses_named_configured_windows_in_native_wall_openings() {
+    let host = Headless::new(
+        Workspace::new(Document::new("Window types").unwrap()).unwrap(),
+        None,
+        false,
+    );
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let wall_type = run(
+        "create_wall_type",
+        json!({"expected_revision":0,"name":"Block 200","thickness":mm(200.),"height":mm(2500.)}),
+    )
+    .unwrap()["wall_type"]
+        .clone();
+    let wall = run(
+        "create_wall",
+        json!({"expected_revision":1,"name":"South wall","wall_type":wall_type,"path_mm":[[0,0],[6000,0]]}),
+    ).unwrap()["wall"].clone();
+    let window_type = run(
+        "create_opening_type",
+        json!({"expected_revision":2,"name":"Unequal casement","kind":"window","height":mm(1000.),"sill":mm(900.),"panels":[
+            {"width":{"value":43.,"unit":"cm"},"motion":{"kind":"hinged","hinge":"start"}},
+            {"width":mm(870.),"motion":{"kind":"hinged","hinge":"end"}}
+        ]}),
+    ).unwrap()["opening_type"].clone();
+    for (revision, offset) in [(3, 500.), (4, 2250.)] {
+        run(
+            "set_wall_opening",
+            json!({"expected_revision":revision,"wall":wall,"opening_type":window_type,"segment":0,"offset":mm(offset)}),
+        ).unwrap();
+    }
+    let sliding = run(
+        "set_wall_opening",
+        json!({"expected_revision":5,"wall":wall,"segment":0,"offset":mm(4100.),
+            "new_type":{"name":"Sliding single","kind":"window","height":mm(800.),"sill":mm(950.),
+            "panels":[{"width":mm(800.),"motion":{"kind":"sliding","direction":"start"}}]}}),
+    )
+    .unwrap();
+    near(
+        sliding["volume_mm3"].as_f64().unwrap(),
+        6000. * 200. * 2500. - (2. * 1300. * 1000. + 800. * 800.) * 200.,
+    );
+
+    let inspected = run("inspect_wall", json!({"wall":wall})).unwrap();
+    let windows = inspected["openings"].as_array().unwrap();
+    assert_eq!(windows.len(), 3);
+    for window in &windows[..2] {
+        assert_eq!(window["kind"], "window");
+        assert_eq!(window["opening_type"], window_type);
+        assert_eq!(window["width_mm"], 1300.);
+        assert_eq!(
+            window["panels"],
+            json!([
+                {"width_mm":430.,"motion":{"kind":"hinged","hinge":"start"}},
+                {"width_mm":870.,"motion":{"kind":"hinged","hinge":"end"}}
+            ])
+        );
+    }
+    assert_eq!(windows[2]["panels"][0]["motion"]["direction"], "start");
+
+    let before = host.document();
+    let error = run(
+        "set_wall_opening",
+        json!({"expected_revision":6,"wall":wall,"opening":windows[0]["opening"],
+            "segment":0,"offset":mm(500.),"width":mm(1400.)}),
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("Edit the window type's panel widths")
+    );
+    assert_eq!(host.document(), before);
+
+    let legacy = run(
+        "set_wall_opening",
+        json!({"expected_revision":6,"wall":wall,"segment":0,"offset":mm(5200.),
+            "new_type":{"name":"Legacy window","kind":"window","width":mm(650.),
+            "height":mm(700.),"sill":mm(900.)}}),
+    )
+    .unwrap();
+    let inspected = run("inspect_wall", json!({"wall":wall})).unwrap();
+    let legacy_receipt = inspected["openings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|window| window["opening"] == legacy["opening"])
+        .unwrap();
+    assert_eq!(legacy_receipt["kind"], "window");
+    assert_eq!(legacy_receipt["width_mm"], 650.);
+    assert_eq!(legacy_receipt["door_orientation"], Value::Null);
+    assert!(legacy_receipt.get("panels").is_none());
+}
+
+#[test]
 fn mcp_places_edits_and_removes_single_openings_and_vertical_cutouts() {
     let host = Headless::new(
         Workspace::new(Document::new("Room tools").unwrap()).unwrap(),

@@ -11,8 +11,9 @@ use multicad_core::{
         self, BodyOutput, CutoutPlacement, DoorOrientation, Hinge, Justification, NewType,
         NewTypeKind, Opening, OpeningKind, OpeningTypeDefinition, PlanRectangle, Swing,
         VerticalCutout, WallDefinition, WallFace, WallOpeningChange, WallRequest,
-        WallTypeDefinition, length,
+        WallTypeDefinition, WindowPanel, WindowPanelMotion, length,
     },
+    parameters::Unit,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -72,6 +73,14 @@ pub enum HingeArg {
     Start,
     End,
 }
+impl From<HingeArg> for Hinge {
+    fn from(value: HingeArg) -> Self {
+        match value {
+            HingeArg::Start => Self::Start,
+            HingeArg::End => Self::End,
+        }
+    }
+}
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SwingArg {
@@ -89,10 +98,7 @@ pub struct DoorOrientationArg {
 impl From<DoorOrientationArg> for DoorOrientation {
     fn from(value: DoorOrientationArg) -> Self {
         Self {
-            hinge: match value.hinge {
-                HingeArg::Start => Hinge::Start,
-                HingeArg::End => Hinge::End,
-            },
+            hinge: value.hinge.into(),
             swing: match value.swing {
                 SwingArg::Left => Swing::Left,
                 SwingArg::Right => Swing::Right,
@@ -100,6 +106,22 @@ impl From<DoorOrientationArg> for DoorOrientation {
         }
     }
 }
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum WindowPanelMotionArg {
+    /// Slide toward the start or end of the opening along the wall segment.
+    Sliding { direction: HingeArg },
+    /// The panel hinges at its start or end jamb.
+    Hinged { hinge: HingeArg },
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WindowPanelArg {
+    /// Fixed length of this panel.
+    width: Quantity,
+    motion: WindowPanelMotionArg,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpeningTypeArgs {
@@ -112,7 +134,12 @@ pub struct OpeningTypeArgs {
     /// Doors: the side of the wall path the leaf opens to (default left).
     #[serde(default)]
     pub swing: Option<SwingArg>,
-    pub width: Quantity,
+    /// Window panels in order from the start to the end of the opening.
+    #[serde(default)]
+    panels: Option<Vec<WindowPanelArg>>,
+    /// Required for legacy window and door types. A configured window derives it from its panels.
+    #[serde(default)]
+    pub width: Option<Quantity>,
     pub height: Quantity,
     pub sill: Quantity,
 }
@@ -377,23 +404,22 @@ pub(super) fn create_opening_type(
         revision_guard(target, args.expected_revision)?;
         let session = target.session();
         let (doc, ev) = (session.document(), session.parameters());
-        let value = OpeningTypeDefinition {
-            kind: match args.kind {
-                OpeningKindArg::Window => OpeningKind::Window,
-                OpeningKindArg::Door => OpeningKind::Door {
-                    hinge: match args.hinge {
-                        Some(HingeArg::End) => Hinge::End,
-                        _ => Hinge::Start,
-                    },
-                    swing: match args.swing {
-                        Some(SwingArg::Right) => Swing::Right,
-                        _ => Swing::Left,
-                    },
-                },
-            },
-            width: quantity(&args.width, doc, ev)?,
-            height: quantity(&args.height, doc, ev)?,
-            sill: quantity(&args.sill, doc, ev)?,
+        let value = {
+            let q = q_ref(doc, ev);
+            let (kind, width) = opening_kind_and_width(
+                args.kind,
+                args.hinge,
+                args.swing,
+                args.panels.as_deref(),
+                args.width.as_ref(),
+                &q,
+            )?;
+            OpeningTypeDefinition {
+                kind,
+                width,
+                height: q(&args.height)?,
+                sill: q(&args.sill)?,
+            }
         };
         let (opening_type, prepared) = model::prepare_opening_type(
             session,
@@ -532,7 +558,12 @@ pub struct NewOpeningTypeArg {
     pub hinge: Option<HingeArg>,
     #[serde(default)]
     pub swing: Option<SwingArg>,
-    pub width: Quantity,
+    /// Window panels in order from the start to the end of the opening.
+    #[serde(default)]
+    panels: Option<Vec<WindowPanelArg>>,
+    /// Required for legacy window and door types. A configured window derives it from its panels.
+    #[serde(default)]
+    pub width: Option<Quantity>,
     pub height: Quantity,
     pub sill: Quantity,
 }
@@ -646,24 +677,51 @@ pub struct InspectWallArgs {
     pub wall: String,
 }
 
-fn opening_kind(
+fn opening_kind_and_width(
     kind: OpeningKindArg,
     hinge: Option<HingeArg>,
     swing: Option<SwingArg>,
-) -> OpeningKind {
-    match kind {
+    panels: Option<&[WindowPanelArg]>,
+    width: Option<&Quantity>,
+    q: &dyn Fn(&Quantity) -> Result<multicad_core::constraint_sketch::Dimension, ToolError>,
+) -> Result<(OpeningKind, multicad_core::constraint_sketch::Dimension), ToolError> {
+    if let Some(panels) = panels {
+        if matches!(kind, OpeningKindArg::Door) {
+            return Err(ToolError::invalid("Only windows have configurable panels"));
+        }
+        let panels = panels
+            .iter()
+            .map(|panel| {
+                let width_mm = q(&panel.width)?
+                    .value_in(Unit::Millimeter, None)
+                    .map_err(ToolError::invalid)?;
+                let motion = match panel.motion {
+                    WindowPanelMotionArg::Sliding { direction } => WindowPanelMotion::Sliding {
+                        direction: direction.into(),
+                    },
+                    WindowPanelMotionArg::Hinged { hinge } => WindowPanelMotion::Hinged {
+                        hinge: hinge.into(),
+                    },
+                };
+                Ok(WindowPanel { width_mm, motion })
+            })
+            .collect::<Result<Vec<_>, ToolError>>()?;
+        let total = WindowPanel::total_width_mm(&panels)?;
+        let width = width.map(q).transpose()?.unwrap_or_else(|| length(total));
+        return Ok((OpeningKind::PanelWindow { panels }, width));
+    }
+    let kind = match kind {
         OpeningKindArg::Window => OpeningKind::Window,
         OpeningKindArg::Door => OpeningKind::Door {
-            hinge: match hinge {
-                Some(HingeArg::End) => Hinge::End,
-                _ => Hinge::Start,
-            },
+            hinge: hinge.map_or(Hinge::Start, Hinge::from),
             swing: match swing {
                 Some(SwingArg::Right) => Swing::Right,
                 _ => Swing::Left,
             },
         },
-    }
+    };
+    let width = q(width.ok_or_else(|| ToolError::invalid("Give the opening type width"))?)?;
+    Ok((kind, width))
 }
 fn read_current_wall(
     document: &multicad_core::document::Document,
@@ -740,11 +798,19 @@ pub(super) fn set_wall_opening(
         }
         (Some(t), None) => id(t)?,
         (None, Some(t)) => {
+            let (kind, width) = opening_kind_and_width(
+                t.kind,
+                t.hinge,
+                t.swing,
+                t.panels.as_deref(),
+                t.width.as_ref(),
+                &q,
+            )?;
             let ty = NewType::new(
                 t.name.clone(),
                 NewTypeKind::Opening(OpeningTypeDefinition {
-                    kind: opening_kind(t.kind, t.hinge, t.swing),
-                    width: q(&t.width)?,
+                    kind,
+                    width,
                     height: q(&t.height)?,
                     sill: q(&t.sill)?,
                 }),
@@ -1061,13 +1127,17 @@ pub(super) fn inspect_wall(host: &dyn Host, _: &Request, args: InspectWallArgs) 
         .iter()
         .zip(&source.openings)
         .map(|(o, s)| {
-            json!({
+            let mut receipt = json!({
                 "opening": o.id, "opening_type": s.opening_type,
-                "kind": match o.kind { OpeningKind::Door { .. } => "door", OpeningKind::Window => "window" },
+                "kind": if o.kind.is_window() { "window" } else { "door" },
                 "door_orientation": o.kind.door_orientation(),
                 "segment": o.segment, "offset_mm": o.offset_mm, "width_mm": o.width_mm,
                 "height_mm": o.height_mm, "sill_mm": o.sill_mm,
-            })
+            });
+            if let Some(panels) = o.kind.window_panels() {
+                receipt["panels"] = json!(panels);
+            }
+            receipt
         })
         .collect();
     let cutouts: Vec<_> = wall

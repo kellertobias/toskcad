@@ -1521,6 +1521,15 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
     }) {
         capabilities.insert(super::DOOR_ORIENTATION_CAPABILITY.into());
     }
+    if saved_extension_matches(document, |type_id, data| {
+        type_id == super::OPENING_TYPE_KIND
+            && data
+                .pointer("/kind/kind")
+                .and_then(serde_json::Value::as_str)
+                == Some("panel_window")
+    }) {
+        capabilities.insert(super::WINDOW_PANELS_CAPABILITY.into());
+    }
     if document.entities().any(|entity| {
         matches!(&entity.data, EntityData::Feature { definition, .. }
             if definition.type_id == super::SLAB_TYPE

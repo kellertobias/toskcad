@@ -145,6 +145,9 @@ fn shipped_file_opens_with_rooms_walls_openings_and_both_workshop_references() {
             {
                 OpeningKind::Door { .. } => doors += 1,
                 OpeningKind::Window => windows += 1,
+                OpeningKind::PanelWindow { .. } => {
+                    panic!("The legacy apartment must retain its simple window types");
+                }
             }
         }
     }

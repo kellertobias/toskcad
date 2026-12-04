@@ -18,6 +18,7 @@ use std::{
 /// Frame and leaf: light timber. Glazing: pale blue.
 pub(super) const FRAME_RGBA: [u8; 4] = [178, 136, 92, 255];
 pub(super) const GLAZING_RGBA: [u8; 4] = [168, 208, 232, 255];
+pub(super) const TRAVEL_RGBA: [u8; 4] = [230, 178, 89, 255];
 
 /// One mesh per door or window: a closed box per piece, one face per piece
 /// with its role as provenance, glazing faces colored apart.
@@ -70,9 +71,11 @@ pub(super) fn element_geometry(element: &OpeningElement) -> Result<viewport::Geo
             frames: vec![],
             geometry: None,
         });
-        if piece.role == OpeningPieceRole::Glazing {
-            colors.insert(ordinal, GLAZING_RGBA);
-        }
+        match piece.role {
+            OpeningPieceRole::Glazing => colors.insert(ordinal, GLAZING_RGBA),
+            OpeningPieceRole::Motion => colors.insert(ordinal, TRAVEL_RGBA),
+            _ => None,
+        };
     }
     viewport::Geometry::new(element.opening, vertices, indices, faces, topology.into())?
         .with_face_colors(colors)
