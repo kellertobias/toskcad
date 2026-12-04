@@ -343,6 +343,8 @@ pub struct SketchEditor {
     connection_exploded_axis: Option<EntityId>,
     acquisition: Option<model_target_selection::Acquisition>,
     advanced_context_stamp: Option<(Option<crate::sketch_evaluation::EvaluationStamp>, usize)>,
+    loft_profile_pick: advanced_host::LoftProfilePick,
+    loft_profile_pick_scene: Option<advanced_host::LoftProfilePickScene>,
     materials: crate::materials::MaterialsEditor,
     pub measurement: crate::inspection::MeasurementInspector,
     measure_pin_allowed: bool,
@@ -474,6 +476,8 @@ impl Default for SketchEditor {
             connection_exploded_axis: None,
             acquisition: None,
             advanced_context_stamp: None,
+            loft_profile_pick: Default::default(),
+            loft_profile_pick_scene: None,
             materials: Default::default(),
             measurement: Default::default(),
             measure_pin_allowed: true,
@@ -587,6 +591,7 @@ impl SketchEditor {
     fn cancel_profile_clicks(&mut self) {
         self.pending_profile_pick = None;
         self.queued_profile_clicks.clear();
+        self.loft_profile_pick = Default::default();
         self.sketch_evaluation.cancel_profile_pick();
     }
     fn reset_profile_clicks(&mut self) {
@@ -5064,6 +5069,7 @@ impl SketchEditor {
             && !self.model.termination_picking()
             && !self.model.alignment_picking()
             && !self.model.thread_receiver_picking()
+            && !self.model.loft_profile_picking()
             && self.model.screw_connection_picker().is_none()
             && self.model.profile_connection_picker().is_none()
             && !assembly_view
@@ -5129,6 +5135,16 @@ impl SketchEditor {
                 }
                 Err(error) => self.message = error,
             }
+        }
+        if !self.measurement.active() && self.model.loft_profile_picking() {
+            if let Some(source) = scene.as_ref() {
+                match self.loft_pick_source_scene(session.document(), source) {
+                    Ok(view) => scene = Some(view),
+                    Err(error) => self.message = error,
+                }
+            }
+        } else {
+            self.loft_profile_pick_scene = None;
         }
         if !self.measurement.active()
             && !model_view
@@ -6077,6 +6093,11 @@ impl SketchEditor {
                 );
             }
         }
+        let loft_hover = if let Some(ref context) = model_context {
+            self.loft_profile_viewport(ui, &response, session, context.resources, scene.as_deref())
+        } else {
+            None
+        };
         let developed_preselection =
             developed_view && self.developed_sketch_part(session.document()).is_some();
         let face_preselection = (current
@@ -6748,6 +6769,7 @@ impl SketchEditor {
         {
             points.extend(bounds_points(bounds));
         }
+        self.paint_loft_profile_picks(ui, session, &overlay, rect, &passive, loft_hover);
         let affected = self.constraints.affected();
         // All overlays below read one immutable source. The committed view can
         // reuse its Session digest, while a draft must hash its own snapshot.
@@ -6782,7 +6804,8 @@ impl SketchEditor {
                 && (sketch_mode
                     || self.tree.show_sources()
                     || self.selected == Some(e.id)
-                    || !self.solid_source_sketches.contains(&e.id))
+                    || !self.solid_source_sketches.contains(&e.id)
+                    || self.loft_reveals_sketch(e.id))
                 && if developed_view {
                     self.selected == Some(e.id) && developed_sheet::chart(doc, e.id).is_some()
                 } else {

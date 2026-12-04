@@ -106,7 +106,6 @@ pub(super) enum ParameterFields {
     Sweep,
     Loft {
         ruled: bool,
-        seams: Vec<EntityId>,
     },
     Draft {
         angle: DimensionField,
@@ -136,10 +135,7 @@ impl ParameterFields {
                 thickness: DimensionField::from_dimension(&p.thickness, "mm")?,
             },
             AdvancedParameters::Sweep(_) => Self::Sweep,
-            AdvancedParameters::Loft(p) => Self::Loft {
-                ruled: p.ruled,
-                seams: p.seams.clone(),
-            },
+            AdvancedParameters::Loft(p) => Self::Loft { ruled: p.ruled },
             AdvancedParameters::Draft(p) => Self::Draft {
                 angle: DimensionField::from_dimension(&p.angle, "deg")?,
                 neutral: PlaneFields::new(&p.neutral)?,
@@ -168,9 +164,9 @@ impl ParameterFields {
                 thickness: thickness.resolve(d)?,
             }),
             Self::Sweep => AdvancedParameters::Sweep(Default::default()),
-            Self::Loft { ruled, seams } => AdvancedParameters::Loft(model::LoftParameters {
+            Self::Loft { ruled } => AdvancedParameters::Loft(model::LoftParameters {
                 ruled: *ruled,
-                seams: seams.clone(),
+                ..Default::default()
             }),
             Self::Draft {
                 angle,
@@ -220,7 +216,7 @@ impl ParameterFields {
             Self::Sweep => {
                 ui.small(crate::localization::text("One closed section follows an explicitly ordered open straight-line path. Arc/spline paths and section holes are unsupported in this version."));
             }
-            Self::Loft { ruled, .. } => {
+            Self::Loft { ruled } => {
                 changed |= ui
                     .checkbox(
                         ruled,

@@ -254,50 +254,97 @@ fn pattern_count_keeps_bound_expression_and_typed_invalid_inputs_fail_without_so
     assert_eq!(session.document(), &before);
 }
 #[test]
-fn loft_authors_section_order_and_seams_by_pointer_without_uuid_correspondence() {
-    let (document, a, seam_a) =
+fn loft_endpoint_picks_are_independent_and_intermediate_seams_follow_the_order() {
+    let (document, start, seam_start) =
         section(Document::new("Ordered sections").unwrap(), "First section");
-    let (document, b, seam_b) = section(document, "Second section");
-    let mut p = AdvancedPanel::new(
-        &document,
-        0,
-        None,
-        AdvancedKind::Loft,
-        AdvancedSelection {
-            profile: Some(a.clone()),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    p.set_sketch_context(vec![a.clone(), b.clone()], vec![]);
-    assert!(p.request(&document, true).is_err());
+    let (document, end, seam_end) = section(document, "Final section");
+    let (document, middle, _) = section(document, "Middle section");
+    let (document, other, seam_other) = section(document, "Other section");
+    let (document, replacement, seam_replacement) = section(document, "Replacement section");
+    let alternate_middle_seam = Source::read(&document, middle.sketch)
+        .unwrap()
+        .0
+        .sketch
+        .curves[1]
+        .id;
+    let choices = vec![
+        start.clone(),
+        end.clone(),
+        middle.clone(),
+        other.clone(),
+        replacement.clone(),
+    ];
+    let mut panel =
+        AdvancedPanel::new(&document, 0, None, AdvancedKind::Loft, Default::default()).unwrap();
+    panel.set_sketch_context(choices, vec![]);
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
-    click(&ctx, &mut p, &document, "Add section (ordered)", 0);
-    click(
-        &ctx,
-        &mut p,
-        &document,
-        &inputs::profile_label(&document, &b, &[a.clone(), b.clone()]),
-        0,
-    );
-    let r = request(p.request(&document, true).unwrap());
-    assert_eq!(r.profiles, vec![a.clone(), b.clone()]);
-    let model::AdvancedParameters::Loft(parameters) = r.parameters else {
-        panic!()
-    };
-    assert_eq!(parameters.seams, vec![seam_a, seam_b]);
-    click(&ctx, &mut p, &document, "Move section later", 0);
-    let r = request(p.request(&document, true).unwrap());
-    assert_eq!(r.profiles, vec![b, a]);
-    let model::AdvancedParameters::Loft(parameters) = r.parameters else {
-        panic!()
-    };
-    assert_eq!(parameters.seams, vec![seam_b, seam_a]);
-    // Clearing stale choices never rewrites a previously authored section list.
-    p.set_sketch_context(vec![], vec![]);
+
+    click(&ctx, &mut panel, &document, "Select end", 0);
+    assert!(panel.pick_loft_profile(&document, end.clone()).unwrap());
+    assert!(panel.request(&document, true).is_err());
+    click(&ctx, &mut panel, &document, "Select start", 0);
+    assert!(panel.pick_loft_profile(&document, end.clone()).is_err());
+    assert!(panel.loft_profile_picking());
+    assert!(panel.pick_loft_profile(&document, start.clone()).unwrap());
     assert_eq!(
-        request(p.request(&document, true).unwrap()).profiles,
-        r.profiles
+        request(panel.request(&document, true).unwrap()).profiles,
+        vec![start.clone(), end.clone()]
+    );
+
+    let before_cancel = panel.stamp();
+    click(&ctx, &mut panel, &document, "Select start", 0);
+    let first_pick = panel.loft_profile_pick_revision();
+    click(&ctx, &mut panel, &document, "Cancel selection", 0);
+    assert!(!panel.loft_profile_picking());
+    assert_eq!(panel.stamp(), before_cancel);
+    click(&ctx, &mut panel, &document, "Select end", 0);
+    assert_ne!(panel.loft_profile_pick_revision(), first_pick);
+    assert!(!panel.pick_loft_profile(&document, end.clone()).unwrap());
+    assert_eq!(panel.stamp(), before_cancel);
+
+    for profile in [middle.clone(), other.clone()] {
+        click(&ctx, &mut panel, &document, "Add intermediate section", 0);
+        assert!(panel.pick_loft_profile(&document, profile).unwrap());
+    }
+    click(&ctx, &mut panel, &document, "Start: Curve 1", 1);
+    click(&ctx, &mut panel, &document, "Curve 2", 0);
+    click(&ctx, &mut panel, &document, "Move section later", 0);
+    let ordered = request(panel.request(&document, true).unwrap());
+    assert_eq!(
+        ordered.profiles,
+        vec![start.clone(), other, middle.clone(), end.clone()]
+    );
+    let model::AdvancedParameters::Loft(parameters) = &ordered.parameters else {
+        panic!()
+    };
+    assert_eq!(
+        parameters.seams,
+        vec![seam_start, seam_other, alternate_middle_seam, seam_end]
+    );
+
+    let mut panel =
+        AdvancedPanel::from_request(&document, ordered, AdvancedKind::Loft, true).unwrap();
+    click(&ctx, &mut panel, &document, "Select section 2", 0);
+    assert!(
+        panel
+            .pick_loft_profile(&document, replacement.clone())
+            .unwrap()
+    );
+    // Clearing current solved choices does not rewrite a saved section or its seam.
+    panel.set_sketch_context(vec![], vec![]);
+    let edited = request(panel.request(&document, true).unwrap());
+    assert_eq!(edited.profiles, vec![start, replacement, middle, end]);
+    let model::AdvancedParameters::Loft(parameters) = edited.parameters else {
+        panic!()
+    };
+    assert_eq!(
+        parameters.seams,
+        vec![
+            seam_start,
+            seam_replacement,
+            alternate_middle_seam,
+            seam_end
+        ]
     );
 }

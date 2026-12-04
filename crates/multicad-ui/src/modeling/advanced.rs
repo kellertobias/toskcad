@@ -2,6 +2,7 @@
 mod command;
 mod fields;
 mod inputs;
+mod loft;
 use super::{
     FormStamp, PreviewState,
     dimension::DimensionField,
@@ -81,6 +82,7 @@ pub(super) struct AdvancedPanel {
     stamp: FormStamp,
     fields: fields::ParameterFields,
     inputs: inputs::Inputs,
+    loft: Option<loft::Sections>,
     picking_available: bool,
 }
 impl AdvancedPanel {
@@ -131,20 +133,27 @@ impl AdvancedPanel {
     }
     fn from_request(
         document: &Document,
-        mut request: model::AdvancedRequest,
+        request: model::AdvancedRequest,
         kind: AdvancedKind,
         editing: bool,
     ) -> Result<Self, String> {
-        if !editing && let model::AdvancedParameters::Loft(parameters) = &mut request.parameters {
-            parameters.seams = request
-                .profiles
-                .iter()
-                .filter_map(|p| inputs::initial_seam(document, p))
-                .collect();
-        }
+        let loft = match &request.parameters {
+            model::AdvancedParameters::Loft(parameters) => Some(loft::Sections::from_request(
+                document,
+                &request.profiles,
+                &parameters.seams,
+            )),
+            _ => None,
+        };
+        let inputs = if loft.is_some() {
+            inputs::Inputs::default()
+        } else {
+            inputs::Inputs::new(request.profiles.clone(), request.path.clone())
+        };
         Ok(Self {
             fields: fields::ParameterFields::new(&request.parameters)?,
-            inputs: inputs::Inputs::new(request.profiles.clone(), request.path.clone()),
+            inputs,
+            loft,
             request,
             kind,
             editing,
@@ -196,6 +205,38 @@ impl AdvancedPanel {
     ) {
         self.inputs.set_context(profiles, paths);
     }
+    pub(super) fn loft_sections_missing(&self) -> bool {
+        self.loft
+            .as_ref()
+            .is_some_and(loft::Sections::missing_endpoints)
+    }
+    pub fn loft_profile_picking(&self) -> bool {
+        self.loft_profile_pick_revision().is_some()
+    }
+    pub fn loft_profile_pick_revision(&self) -> Option<u64> {
+        self.loft.as_ref().and_then(loft::Sections::pick_revision)
+    }
+    pub fn cancel_loft_profile_pick(&mut self) -> bool {
+        self.loft.as_mut().is_some_and(loft::Sections::cancel)
+    }
+    pub fn pick_loft_profile(
+        &mut self,
+        document: &Document,
+        profile: ProfileSource,
+    ) -> Result<bool, String> {
+        let loft = self
+            .loft
+            .as_mut()
+            .ok_or("Open Loft before choosing a profile")?;
+        let changed = loft.pick(document, profile)?;
+        if changed {
+            self.stamp.changed();
+        }
+        Ok(changed)
+    }
+    pub fn loft_profiles(&self) -> impl Iterator<Item = &ProfileSource> {
+        self.loft.iter().flat_map(loft::Sections::profiles)
+    }
     pub fn request(&self, document: &Document, enabled: bool) -> Result<AdvancedCommand, String> {
         if !enabled {
             return Err("The native modeling preview provider is unavailable".into());
@@ -204,6 +245,11 @@ impl AdvancedPanel {
         request.parameters = self.fields.resolve(document)?;
         request.profiles = self.inputs.profiles.clone();
         request.path = self.inputs.path.clone();
+        if let (Some(loft), model::AdvancedParameters::Loft(parameters)) =
+            (&self.loft, &mut request.parameters)
+        {
+            loft.persist(&mut request.profiles, &mut parameters.seams)?;
+        }
         request.parameters.validate().map_err(|e| e.to_string())?;
         // Input readiness is separate from geometric validity. Canonical prepare
         // and the complete native preview remain authoritative for the shape.
@@ -219,11 +265,6 @@ impl AdvancedPanel {
             {
                 return Err(
                     "Choose one closed section and an ordered open straight-line path".into(),
-                );
-            }
-            AdvancedKind::Loft if request.profiles.len() < 2 => {
-                return Err(
-                    "Add at least two ordered closed sections and choose their start curves".into(),
                 );
             }
             _ => {}
@@ -263,8 +304,10 @@ impl AdvancedPanel {
                 .changed();
         }
         changed |= self.fields.show(ui);
-        if matches!(self.kind, AdvancedKind::Sweep | AdvancedKind::Loft) {
-            changed |= self.inputs.show(ui, document, self.kind, &mut self.fields);
+        if let Some(loft) = &mut self.loft {
+            changed |= loft.show(ui, document, self.inputs.choices());
+        } else if self.kind == AdvancedKind::Sweep {
+            changed |= self.inputs.show(ui, document);
         }
         if self.kind.face_tool() {
             ui.separator();
@@ -306,14 +349,23 @@ impl AdvancedPanel {
             }
         }
         let validation = self.request(document, enabled);
-        if let Err(error) = &validation {
+        let picking = self.loft_profile_picking();
+        if let Err(error) = &validation
+            && !picking
+        {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
                 crate::localization::feedback(error),
             );
         }
         form::preview_status(ui, self.stamp, preview);
-        let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
+        let action = form::actions(
+            ui,
+            validation.is_ok() && !picking,
+            changed,
+            self.stamp,
+            preview,
+        );
         if action == Some(FormAction::Cancel) {
             return Some(ModelEvent::Cancel);
         }

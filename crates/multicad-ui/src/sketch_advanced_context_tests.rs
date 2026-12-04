@@ -230,6 +230,9 @@ impl Host {
             })
             .unwrap_or_else(|| panic!("Missing Inspector control {label}"));
         out.drop_without_applying_deltas();
+        self.click_point(point);
+    }
+    fn click_point(&mut self, point: Pos2) {
         for pressed in [true, false] {
             self.frame(vec![
                 egui::Event::PointerMoved(point),
@@ -242,6 +245,25 @@ impl Host {
             ])
             .drop_without_applying_deltas();
         }
+    }
+    fn pick_loft_section(&mut self, button: &str, section: usize, z: f32) {
+        self.click(button);
+        assert!(self.editor.model.loft_profile_picking());
+        let rect = self.editor.viewport_rect.unwrap();
+        let [x, y, _] = self.editor.camera.project([0., 0., z], rect);
+        self.click_point(Pos2::new(x, y));
+        let until = Instant::now() + Duration::from_secs(5);
+        while self.editor.model.loft_profile_picking() {
+            self.frame(vec![]).drop_without_applying_deltas();
+            assert!(Instant::now() < until, "{}", self.editor.message);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            self.editor
+                .model
+                .loft_profiles()
+                .any(|profile| profile.sketch == self.sections[section])
+        );
     }
     fn dismiss_popup(&mut self) {
         for pressed in [true, false] {
@@ -393,14 +415,16 @@ fn solved_choices_reach_sweep_and_loft_inspectors_and_source_changes_reject_old_
     h.dismiss_popup();
     h.click("Cancel");
     h.begin(AdvancedKind::Loft);
-    for label in [
-        "First circle · profile 1 (1 boundary curves)",
-        "Second circle · profile 1 (1 boundary curves)",
-    ] {
-        h.click("Add section (ordered)");
-        h.click(label);
-        h.dismiss_popup();
-    }
+    h.editor.camera = Camera {
+        target: [0., 0., 10.],
+        scale: 14.,
+        yaw: Camera::PLAN_YAW + 0.6,
+        pitch: 0.62,
+        perspective: false,
+        ..Default::default()
+    };
+    h.pick_loft_section("Select start", 0, 0.);
+    h.pick_loft_section("Select end", 1, 20.);
     h.ready();
     assert!(
         h.editor

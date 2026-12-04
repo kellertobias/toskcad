@@ -4983,3 +4983,20 @@ Seam to edit	Fuge zum Bearbeiten
 Choose a seam	Fuge wählen
 Clear seam selection	Fugenauswahl aufheben
 Joint at seam	Verbindung an der Fuge
+Select start	Startprofil auswählen
+Select end	Endprofil auswählen
+Add intermediate section	Zwischenprofil hinzufügen
+Cancel selection	Auswahl abbrechen
+Click a closed sketch profile in the viewport.	Ein geschlossenes Skizzenprofil in der Ansicht anklicken.
+Select a start and an end profile	Ein Start- und ein Endprofil auswählen.
+Start a Loft profile selection first	Zuerst die Profilauswahl für den Loft starten.
+This profile is already assigned to a Loft section	Dieses Profil ist bereits einem Loft-Querschnitt zugeordnet.
+Select a closed sketch profile with an outer boundary	Ein geschlossenes Skizzenprofil mit Außenkontur auswählen.
+Open Loft before choosing a profile	Loft vor der Profilauswahl öffnen.
+Move section earlier	Querschnitt nach vorne verschieben
+Move section later	Querschnitt nach hinten verschieben
+Loft section selected.	Loft-Querschnitt ausgewählt.
+Click inside a visible closed sketch profile.	In ein sichtbares geschlossenes Skizzenprofil klicken.
+Click inside the profile, away from its boundary.	In das Profil klicken, mit Abstand zu seiner Begrenzung.
+Loft profile selection cancelled.	Loft-Profilauswahl abgebrochen.
+Closed sketch profile	Geschlossenes Skizzenprofil

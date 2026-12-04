@@ -3098,6 +3098,14 @@ impl Application {
                         self.message_error = false;
                         ctx.request_repaint();
                         continue;
+                    } else if self.mode == Mode::Model
+                        && self.current_mut().sketch.cancel_loft_profile_pick()
+                    {
+                        self.message =
+                            crate::localization::text("Loft profile selection cancelled.").into();
+                        self.message_error = false;
+                        ctx.request_repaint();
+                        continue;
                     } else if self.mode == Mode::Sketch && self.current().sketch.picking {
                         self.execute(Command::AbortSketch, &[], Channel::Ui);
                         continue;
@@ -5732,6 +5740,9 @@ mod gear_placement_tests;
 #[cfg(test)]
 #[path = "application/inspector_tests.rs"]
 mod inspector_tests;
+#[cfg(test)]
+#[path = "application/loft_profile_pick_tests.rs"]
+mod loft_profile_pick_tests;
 #[cfg(test)]
 #[path = "application/model_tool_lifecycle_tests.rs"]
 mod model_tool_lifecycle_tests;

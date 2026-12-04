@@ -105,7 +105,9 @@ impl SketchEditor {
             if !matches!(entity.data, EntityData::Sketch { .. })
                 || super::developed_sheet::chart(document, id).is_some()
                 || !self.overlay_visible(id)
-                || !self.tree.show_sources() && self.solid_source_sketches.contains(&id)
+                || !self.tree.show_sources()
+                    && self.solid_source_sketches.contains(&id)
+                    && !self.loft_reveals_sketch(id)
             {
                 continue;
             }

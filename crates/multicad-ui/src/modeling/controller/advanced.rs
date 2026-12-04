@@ -64,6 +64,60 @@ impl ModelToolController {
     pub fn advanced_picking(&self) -> bool {
         matches!(&self.form,Some(ModelForm::Advanced(p))if p.picking())
     }
+    pub(crate) fn loft_profile_picking(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Advanced(panel)) if panel.loft_profile_picking())
+    }
+
+    pub(crate) fn loft_profile_pick_revision(&self) -> Option<(FormStamp, u64)> {
+        let Some(ModelForm::Advanced(panel)) = &self.form else {
+            return None;
+        };
+        Some((panel.stamp(), panel.loft_profile_pick_revision()?))
+    }
+
+    pub(crate) fn loft_profiles(&self) -> impl Iterator<Item = &ProfileSource> {
+        let panel = match &self.form {
+            Some(ModelForm::Advanced(panel)) => Some(panel),
+            _ => None,
+        };
+        panel.into_iter().flat_map(|panel| panel.loft_profiles())
+    }
+
+    pub(crate) fn loft_edit_feature(&self) -> Option<EntityId> {
+        match self.scope.as_ref()?.execution {
+            Execution::Edit { feature } if self.loft_profile_picking() => Some(feature),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn cancel_loft_profile_pick(&mut self) -> bool {
+        match &mut self.form {
+            Some(ModelForm::Advanced(panel)) => panel.cancel_loft_profile_pick(),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn pick_loft_profile(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        profile: ProfileSource,
+    ) -> Result<(), String> {
+        self.current(session, resources, true)?;
+        if self.advanced_context.as_ref().is_none_or(|context| {
+            session.validate_stamp(&context.guard).is_err() || !context.profiles.contains(&profile)
+        }) {
+            return Err("The selected closed profile is no longer current".into());
+        }
+        let Some(ModelForm::Advanced(panel)) = &mut self.form else {
+            return Err("Open Loft before selecting its profiles".into());
+        };
+        if panel.pick_loft_profile(session.document(), profile)? {
+            self.invalidate();
+        }
+        Ok(())
+    }
+
     pub fn set_advanced_captures(
         &mut self,
         session: &Session,

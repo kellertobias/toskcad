@@ -197,6 +197,7 @@ impl ModelToolController {
             || self.placement_point_picking()
             || self.panel_point_picking()
             || self.thread_receiver_picking()
+            || self.loft_profile_picking()
     }
     /// The active form's repeatable settings, if it has any.
     pub(crate) fn tool_settings(&self) -> Option<ToolSettings> {
@@ -1232,6 +1233,7 @@ impl ModelToolController {
                 }
             }
             ModelForm::SurfaceStructure(_) if self.surface_structure_picking() => "Surface",
+            ModelForm::Advanced(panel) if panel.loft_profile_picking() => "Closed sketch profile",
             ModelForm::Advanced(panel) if panel.picking() => "Surface",
             ModelForm::FdmAid(_) if self.fdm_aid_picking() => "Contact surface",
             ModelForm::Architecture(_) if self.level_elevation_picking() => "Wall",
@@ -2917,7 +2919,8 @@ impl ModelToolController {
         }
     }
     pub fn can_apply(&self, session: &Session, resources: &ProjectResources) -> bool {
-        !self.preview_waits_for_input()
+        !self.loft_profile_picking()
+            && !self.preview_waits_for_input()
             && !self.transform_dragging()
             && self.preview_visible(session, resources)
             && self
@@ -3281,7 +3284,7 @@ impl ModelToolController {
             || matches!(&self.form, Some(ModelForm::Sheet(panel)) if panel.waiting_for_edge())
             || self.scale_origin_picking()
             || matches!(&self.form, Some(ModelForm::EdgeTreatment(panel)) if panel.awaiting_pick())
-            || matches!(&self.form, Some(ModelForm::Advanced(panel)) if panel.picking() && panel.captures().is_empty())
+            || matches!(&self.form, Some(ModelForm::Advanced(panel)) if panel.loft_sections_missing() || panel.picking() && panel.captures().is_empty())
             || matches!(&self.form, Some(ModelForm::SurfaceStructure(panel)) if panel.picking() && panel.faces().is_empty())
             || self.termination_picking()
             || self.alignment_picking()
@@ -3715,6 +3718,7 @@ impl ModelToolController {
             || self.placement_point_picking()
             || self.panel_point_picking()
             || self.thread_receiver_picking()
+            || self.loft_profile_picking()
         {
             self.keyboard_confirm = None;
         }

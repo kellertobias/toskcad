@@ -1,7 +1,8 @@
 //! Advanced tools share current sketch evaluation and native source acquisition.
 use super::*;
 use crate::{
-    modeling::{AdvancedKind, AdvancedSelection},
+    modeling::{AdvancedKind, AdvancedSelection, FormStamp},
+    sketch_evaluation::{ProfileHit, ProfilePickStamp},
     viewport::{PickFilter, PickOptions, Scene, SceneFeed, Selection},
 };
 use multicad_core::{
@@ -12,7 +13,235 @@ use multicad_core::{
 };
 use std::{collections::BTreeMap, sync::Arc};
 
+#[derive(Default)]
+pub(super) struct LoftProfilePick {
+    mode: Option<(FormStamp, u64)>,
+    pending: Option<ProfilePickStamp>,
+    feedback: Option<String>,
+}
+
+pub(super) struct LoftProfilePickScene {
+    feature: EntityId,
+    source: Arc<Scene>,
+    view: Arc<Scene>,
+}
+
 impl SketchEditor {
+    pub(crate) fn cancel_loft_profile_pick(&mut self) -> bool {
+        if !self.model.cancel_loft_profile_pick() {
+            return false;
+        }
+        self.clear_pending_loft_profile_pick();
+        self.loft_profile_pick = Default::default();
+        true
+    }
+
+    fn clear_pending_loft_profile_pick(&mut self) {
+        if self.loft_profile_pick.pending.take().is_some() {
+            self.sketch_evaluation.cancel_profile_pick();
+        }
+    }
+
+    pub(super) fn loft_reveals_sketch(&self, sketch: EntityId) -> bool {
+        self.model.loft_profile_picking() && self.model.loft_profiles().any(|p| p.sketch == sketch)
+    }
+
+    /// The edited Loft's output would hide its own input contours. Keep the
+    /// rest of the canonical display and its occlusion intact while picking.
+    pub(super) fn loft_pick_source_scene(
+        &mut self,
+        document: &Document,
+        source: &Arc<Scene>,
+    ) -> Result<Arc<Scene>, String> {
+        let Some(feature) = self.model.loft_edit_feature() else {
+            return Ok(source.clone());
+        };
+        if let Some(cache) = &self.loft_profile_pick_scene
+            && cache.feature == feature
+            && Arc::ptr_eq(&cache.source, source)
+        {
+            return Ok(cache.view.clone());
+        }
+        let (definition, _) = model::read_advanced(document, feature).map_err(|e| e.to_string())?;
+        let body = definition.output.body;
+        let producer = source.source_producer(body);
+        let visible = source
+            .instances()
+            .iter()
+            .filter(|i| i.id != body && Some(i.geometry) != producer && i.geometry != feature)
+            .map(|i| i.id)
+            .collect::<std::collections::BTreeSet<_>>();
+        let view = if visible.len() == source.instances().len() {
+            source.clone()
+        } else {
+            source.visible_subset(&visible)?
+        };
+        self.loft_profile_pick_scene = Some(LoftProfilePickScene {
+            feature,
+            source: source.clone(),
+            view: view.clone(),
+        });
+        Ok(view)
+    }
+
+    pub(super) fn loft_profile_viewport(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: Option<&Scene>,
+    ) -> Option<(EntityId, [f64; 2])> {
+        let mode = self.model.loft_profile_pick_revision();
+        if self.loft_profile_pick.mode != mode {
+            self.clear_pending_loft_profile_pick();
+            self.loft_profile_pick = LoftProfilePick {
+                mode,
+                ..Default::default()
+            };
+        }
+        mode?;
+        if self.measurement.active() || self.editing {
+            return None;
+        }
+        if self.poll_loft_profile_pick(session, resources) {
+            // The Inspector was already painted with the previous selection.
+            ui.ctx().request_repaint();
+        }
+        self.model.loft_profile_pick_revision()?;
+        let pointer = response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked())
+            .or_else(|| response.hover_pos());
+        let target = pointer.and_then(|pointer| {
+            self.sketch_area_under_pointer(session, scene, response.rect, pointer)
+        });
+        if target.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if response.clicked() {
+            self.clear_pending_loft_profile_pick();
+            self.loft_profile_pick.feedback = None;
+            if let Some((sketch, point)) = target
+                && let Some(pick) = self.sketch_evaluation.request_profile_pick(sketch, point)
+            {
+                self.loft_profile_pick.pending = Some(pick);
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(16));
+            } else {
+                self.loft_profile_pick.feedback =
+                    Some("Click inside a visible closed sketch profile.".into());
+            }
+        }
+        target
+    }
+
+    fn poll_loft_profile_pick(&mut self, session: &Session, resources: &ProjectResources) -> bool {
+        let Some(pick) = self.loft_profile_pick.pending else {
+            return false;
+        };
+        if pick.evaluation.document != session.document().id()
+            || pick.evaluation.revision != session.revision()
+            || self
+                .sketch_evaluation
+                .current(pick.sketch)
+                .is_none_or(|present| present.stamp != pick.evaluation)
+        {
+            self.clear_pending_loft_profile_pick();
+            return false;
+        }
+        if let Some(reply) = self
+            .sketch_evaluation
+            .profile_pick()
+            .filter(|reply| reply.stamp == pick)
+        {
+            let result = reply.result.clone();
+            self.clear_pending_loft_profile_pick();
+            let result = match result {
+                Ok(ProfileHit::Inside(region)) => {
+                    let profile = ProfileSource {
+                        sketch: pick.sketch,
+                        region,
+                    };
+                    self.model.pick_loft_profile(session, resources, profile)
+                }
+                Ok(ProfileHit::Boundary) => {
+                    Err("Click inside the profile, away from its boundary.".into())
+                }
+                Ok(ProfileHit::Outside) => {
+                    Err("Click inside a visible closed sketch profile.".into())
+                }
+                Err(error) => Err(error),
+            };
+            match result {
+                Ok(()) => self.message = crate::localization::text("Loft section selected.").into(),
+                Err(error) => self.loft_profile_pick.feedback = Some(error),
+            }
+            return true;
+        }
+        if !self.sketch_evaluation.pick_pending() {
+            self.clear_pending_loft_profile_pick();
+        }
+        false
+    }
+
+    pub(super) fn paint_loft_profile_picks(
+        &self,
+        ui: &egui::Ui,
+        session: &Session,
+        overlay: &egui::Painter,
+        rect: Rect,
+        passive: &[super::viewport_panes::PaneView],
+        hover: Option<(EntityId, [f64; 2])>,
+    ) {
+        if let Some(feedback) = self.loft_profile_pick.feedback.as_deref()
+            && self.model.loft_profile_picking()
+            && !self.measurement.active()
+        {
+            overlay.text(
+                rect.left_top() + Vec2::new(12., 28.),
+                Align2::LEFT_TOP,
+                crate::localization::feedback(feedback),
+                FontId::proportional(12.),
+                Color32::LIGHT_YELLOW,
+            );
+        }
+        let current = |sketch| {
+            self.sketch_evaluation.current(sketch).filter(|present| {
+                present
+                    .evaluated
+                    .is_current(session.document(), session.revision())
+            })
+        };
+        if let Some((sketch, point)) = hover
+            && let Some(present) = current(sketch)
+        {
+            let frame = self.display_frame(sketch, present.evaluated.frame);
+            for fill in present.fills.iter().filter(|fill| fill.contains(point)) {
+                fill.paint(overlay, self.camera, rect, frame, false);
+            }
+        }
+        let stroke = Stroke::new(2.5, Color32::from_rgb(255, 195, 80));
+        for profile in self.model.loft_profiles() {
+            let Some(present) = current(profile.sketch) else {
+                continue;
+            };
+            let Some(fill) = present
+                .fills
+                .iter()
+                .find(|fill| fill.intent == profile.region)
+            else {
+                continue;
+            };
+            let frame = self.display_frame(profile.sketch, present.evaluated.frame);
+            fill.paint_outline(overlay, self.camera, rect, frame, stroke);
+            for pane in passive {
+                let overlay = crate::viewport::overlay_painter(ui, pane.rect);
+                fill.paint_outline(&overlay, pane.camera, pane.rect, frame, stroke);
+            }
+        }
+    }
+
     pub(super) fn refresh_advanced_sketch_context(
         &mut self,
         session: &Session,

@@ -156,6 +156,17 @@ impl RegionFill {
                 Color32::from_rgb(125, 235, 240)
             },
         );
+        self.paint_outline(painter, camera, rect, frame, stroke);
+    }
+
+    pub(crate) fn paint_outline(
+        &self,
+        painter: &egui::Painter,
+        camera: Camera,
+        rect: Rect,
+        frame: Frame,
+        stroke: egui::Stroke,
+    ) {
         for [a, b] in &self.outlines {
             if let Some(segment) = camera.segment(frame.point(*a), frame.point(*b), rect) {
                 painter.line_segment(segment, stroke);

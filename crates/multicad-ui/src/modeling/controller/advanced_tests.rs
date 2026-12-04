@@ -148,13 +148,12 @@ fn every_advanced_inspector_receives_native_geometry_commits_once_and_reopens_ed
             click(&ctx, &mut controller, &mut session, "Path · Curve 1");
         }
         if kind == AdvancedKind::Loft {
-            click(&ctx, &mut controller, &mut session, "Add section (ordered)");
-            click(
-                &ctx,
-                &mut controller,
-                &mut session,
-                "Second section · profile 1 (4 boundary curves)",
-            );
+            click(&ctx, &mut controller, &mut session, "Select end");
+            assert!(controller.loft_profile_picking());
+            controller
+                .pick_loft_profile(&session, &Default::default(), profiles[1].clone())
+                .unwrap();
+            assert!(!controller.loft_profile_picking());
         }
         assert!(!controller.can_apply(&session, &Default::default()));
         click(&ctx, &mut controller, &mut session, "Preview");
