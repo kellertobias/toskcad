@@ -12,6 +12,8 @@ pub const WELD_KIND: &str = "weldment.weld";
 pub const WELD_CAPABILITY: &str = "weldment.weld.1";
 pub const SEQUENCE_KIND: &str = "weldment.sequence";
 pub const SEQUENCE_CAPABILITY: &str = "weldment.sequence.1";
+pub const WELD_SCHEDULE_ORDER_KIND: &str = "weldment.schedule_order";
+pub const WELD_SCHEDULE_ORDER_CAPABILITY: &str = "weldment.schedule_order.1";
 pub const MAX_SEQUENCE_STEPS: usize = 512;
 const MAX_TEXT: usize = 1000;
 
@@ -86,6 +88,59 @@ pub struct SequenceStep {
 #[serde(deny_unknown_fields)]
 pub struct SequenceDefinition {
     pub steps: Vec<SequenceStep>,
+}
+
+/// A row in the evaluated weld schedule editor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WeldScheduleRow {
+    pub weld: EntityId,
+    pub mark: String,
+    pub joint: String,
+    pub notes: String,
+    pub status: WeldScheduleStatus,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WeldScheduleStatus {
+    Saved,
+    Suggested,
+    Inserted,
+}
+
+/// Manual order of weld IDs across the whole schedule, independent of the
+/// named sequences that hold their step notes.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct WeldScheduleOrder {
+    pub welds: Vec<EntityId>,
+}
+
+impl WeldScheduleOrder {
+    fn validate(&self) -> Result<(), DocumentError> {
+        let mut seen = BTreeSet::new();
+        for &weld in &self.welds {
+            if weld.is_nil() || !seen.insert(weld) {
+                return Err(invalid(
+                    "Each weld appears at most once in the schedule order",
+                ));
+            }
+        }
+        Ok(())
+    }
+    fn inputs(&self) -> Vec<Link> {
+        self.welds
+            .iter()
+            .enumerate()
+            .map(|(i, &weld)| Link::new(weld, format!("step/{i}")))
+            .collect()
+    }
+    pub(super) fn entity_data(&self) -> Result<EntityData, DocumentError> {
+        self.validate()?;
+        Ok(EntityData::Extension {
+            definition: definition(WELD_SCHEDULE_ORDER_KIND, self)?,
+            inputs: self.inputs(),
+        })
+    }
 }
 
 fn text_ok(value: &str, what: &str, max: usize) -> Result<(), DocumentError> {
@@ -194,6 +249,40 @@ pub fn read_sequence(
     value.validate()?;
     Ok(value)
 }
+pub(super) fn schedule_order_record(
+    document: &Document,
+) -> Result<Option<(&Entity, WeldScheduleOrder)>, DocumentError> {
+    let mut records = of_kind(document, WELD_SCHEDULE_ORDER_KIND);
+    let Some(entity) = records.next() else {
+        return Ok(None);
+    };
+    if records.next().is_some() {
+        return Err(invalid("A document can have only one weld schedule order"));
+    }
+    let EntityData::Extension { definition, inputs } = &entity.data else {
+        unreachable!("schedule order kind identifies an extension");
+    };
+    let order: WeldScheduleOrder = parse(definition, WELD_SCHEDULE_ORDER_KIND)?;
+    order.validate()?;
+    if *inputs != order.inputs() {
+        return Err(invalid("Weld schedule order links must match its steps"));
+    }
+    for &weld in &order.welds {
+        if document.get(weld).is_some() {
+            extension(document, weld, WELD_KIND)?;
+        }
+    }
+    Ok(Some((entity, order)))
+}
+
+/// The saved global schedule order, omitting welds removed by another edit.
+pub fn weld_schedule_order(document: &Document) -> Result<Option<Vec<EntityId>>, DocumentError> {
+    Ok(schedule_order_record(document)?.map(|(_, mut order)| {
+        order.welds.retain(|weld| document.get(*weld).is_some());
+        order.welds
+    }))
+}
+
 pub(super) fn validate_welds(document: &Document) -> Result<(), DocumentError> {
     let mut marks = BTreeSet::new();
     for e in welds(document) {
@@ -236,6 +325,7 @@ pub(super) fn validate_welds(document: &Document) -> Result<(), DocumentError> {
             }
         }
     }
+    schedule_order_record(document)?;
     Ok(())
 }
 

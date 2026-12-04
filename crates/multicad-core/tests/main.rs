@@ -72,6 +72,7 @@ mod model_threads;
 mod model_transfer;
 mod model_transform;
 mod model_unified_threads;
+mod model_weld_schedule_order;
 mod model_wood_screws;
 mod model_worm_gears;
 mod occurrence_external;

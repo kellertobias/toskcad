@@ -954,6 +954,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::CONNECTION_KIND,
                     super::WELD_KIND,
                     super::SEQUENCE_KIND,
+                    super::WELD_SCHEDULE_ORDER_KIND,
                     super::FRAME_KIND,
                     super::FIXTURE_TABLE_KIND,
                     super::FIXTURE_SETUP_KIND,

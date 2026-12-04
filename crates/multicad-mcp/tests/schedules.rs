@@ -288,6 +288,7 @@ fn mcp_schedules_for_a_welded_frame_and_csv_files() {
     let created = run(
         "create_members",
         json!({ "expected_revision": 1, "stock": shs,
+        "extend_start": { "value": 20, "unit": "mm" },
         "segments": [
             { "name": "Rail", "start_mm": [0, 0, 0], "end_mm": [800, 0, 0] },
             { "name": "Left leg", "start_mm": [0, 0, 0], "end_mm": [0, 0, -600] },
@@ -296,7 +297,13 @@ fn mcp_schedules_for_a_welded_frame_and_csv_files() {
     )
     .unwrap();
     let part = |i: usize| created["parts"][i]["part"].clone();
-    let mut revision = 2;
+    run(
+        "edit_member",
+        json!({ "expected_revision": 2, "member": part(0),
+        "extend_end": { "value": 20, "unit": "mm" } }),
+    )
+    .unwrap();
+    let mut revision = 3;
     let mut connections = vec![];
     for (name, leg) in [("Left", 1), ("Right", 2)] {
         let c = run(
@@ -308,7 +315,7 @@ fn mcp_schedules_for_a_welded_frame_and_csv_files() {
         revision += 1;
         connections.push(c["connection"].clone());
     }
-    for (mark, c) in [("W1", &connections[0]), ("W2", &connections[1])] {
+    for (mark, c) in [("W2", &connections[0]), ("W1", &connections[1])] {
         run(
             "set_weld",
             json!({ "expected_revision": revision, "connection": c, "mark": mark,
@@ -340,7 +347,9 @@ fn mcp_schedules_for_a_welded_frame_and_csv_files() {
         .iter()
         .map(|r| r[1].clone())
         .collect();
-    assert_eq!(marks, vec![json!("W1"), json!("W2")]);
+    assert_eq!(marks, vec![json!("W2"), json!("W1")]);
+    assert_eq!(welds["rows"][0][0], "1");
+    assert_eq!(welds["rows"][1][0], "2");
     assert_eq!(welds["rows"][0][4], "fillet");
 
     let bom = run("schedule", json!({ "kind": "bom", "file_name": "bom.csv" })).unwrap();

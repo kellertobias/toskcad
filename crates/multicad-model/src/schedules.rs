@@ -647,7 +647,7 @@ pub fn member_cut_schedule(
             .collect(),
     })
 }
-/// The weld schedule in authored sequence order.
+/// The current suggested or saved weld schedule.
 pub fn weld_schedule(
     document: &Document,
     revision: u64,
@@ -659,7 +659,7 @@ pub fn weld_schedule(
         revision,
         source: ContentHash::document(document).map_err(|e| error(None, e))?,
         notes: vec![
-            "Millimeters; welds in authored sequence order, then unsequenced".into(),
+            "Millimeters. New welds are placed by their joint positions.".into(),
             "Documentation only, not a welding procedure or structural calculation".into(),
         ],
         columns: [
@@ -669,20 +669,17 @@ pub fn weld_schedule(
         .to_vec(),
         rows: welds
             .iter()
-            .map(|w| {
+            .enumerate()
+            .map(|(index, w)| {
                 vec![
-                    w.step.map(|s| s.to_string()).unwrap_or_default(),
+                    (index + 1).to_string(),
                     w.mark.clone(),
                     w.kind.label().into(),
                     w.member_names.join(" / "),
                     format!("{:?}", w.symbol).to_lowercase(),
                     w.size_mm.map(mm).unwrap_or_default(),
                     w.process.clone(),
-                    [w.step_note.as_str(), w.notes.as_str()]
-                        .into_iter()
-                        .filter(|s| !s.is_empty())
-                        .collect::<Vec<_>>()
-                        .join("; "),
+                    crate::weld_schedule::join_notes(&w.step_note, &w.notes, "; "),
                 ]
             })
             .collect(),

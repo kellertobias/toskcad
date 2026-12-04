@@ -182,11 +182,12 @@ impl Model {
         let welds = self
             .weld_schedule(document)?
             .into_iter()
-            .filter(|w: &WeldRecord| w.members.iter().all(|m| parts.contains(m)))
-            .map(|w| TableWeld {
+            .enumerate()
+            .filter(|(_, w): &(usize, WeldRecord)| w.members.iter().all(|m| parts.contains(m)))
+            .map(|(index, w)| TableWeld {
                 weld: w.weld,
                 mark: w.mark,
-                step: w.step,
+                step: Some(index + 1),
                 step_note: w.step_note,
                 position_mm: map.apply(w.position),
             })

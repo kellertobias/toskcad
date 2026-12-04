@@ -920,9 +920,15 @@ pub(super) fn set_weld_sequence(host: &dyn Host, call: &Request, args: SequenceA
     })?
 }
 
-fn weld_json(r: &multicad_model::WeldRecord) -> Value {
+fn weld_json(r: &multicad_model::WeldRecord, schedule_step: usize) -> Value {
+    let status = match r.schedule_status {
+        model::WeldScheduleStatus::Saved => "saved",
+        model::WeldScheduleStatus::Suggested => "suggested",
+        model::WeldScheduleStatus::Inserted => "inserted",
+    };
     json!({
         "weld": r.weld, "mark": r.mark, "sequence": r.sequence, "step": r.step,
+        "schedule_step": schedule_step, "schedule_status": status,
         "step_note": r.step_note, "connection": r.connection,
         "connection_name": r.connection_name, "joint": r.kind.label(),
         "members": r.members, "member_names": r.member_names,
@@ -951,8 +957,8 @@ pub(super) fn weld_schedule(host: &dyn Host, call: &Request, _: super::NoArgs) -
     let groups = multicad_model::group_cuts(&model.member_cut_list(&document)?);
     Ok(json!({
         "revision": revision,
-        "scope": "Welds in authored sequence order with joint positions resolved from the current members, and identical member cuts grouped with quantities. Documentation only: not a welding procedure, distortion, strength, heat-input or structural-safety calculation. Joint perimeters are measured on plane cuts (round tubes by Ramanujan's ellipse approximation); copes report none.",
-        "welds": welds.iter().map(weld_json).collect::<Vec<_>>(),
+        "scope": "Welds in the suggested or saved schedule with joint positions resolved from the current members, and identical member cuts grouped with quantities. Documentation only: not a welding procedure, distortion, strength, heat-input or structural-safety calculation. Joint perimeters are measured on plane cuts (round tubes by Ramanujan's ellipse approximation); copes report none.",
+        "welds": welds.iter().enumerate().map(|(i, row)| weld_json(row, i + 1)).collect::<Vec<_>>(),
         "cut_groups": groups.iter().map(|g| json!({
             "quantity": g.quantity, "parts": g.parts, "names": g.names,
             "stock": g.stock, "designation": g.designation, "length_mm": g.length_mm,

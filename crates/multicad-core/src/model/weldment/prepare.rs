@@ -1,6 +1,7 @@
 //! Transactions creating and editing weldment members. They are source-only:
 //! a native evaluator must still solve sketch paths and build every member
 //! solid before the transaction is offered for Apply.
+use super::weld::{WeldScheduleOrder, schedule_order_record};
 use super::*;
 use crate::model::read_sheet_stock;
 use crate::{
@@ -479,23 +480,43 @@ pub fn prepare_weld_remove(
     if weld.frame_joint.is_some() {
         return Err(error("Turn off this weld in the frame joint editor"));
     }
+    session.prepare(Request {
+        expected_revision,
+        actor,
+        label: format!("Remove weld {}", weld.mark.trim()),
+        edits: weld_removal_edits(document, BTreeSet::from([id]))?,
+    })
+}
+
+fn weld_removal_edits(
+    document: &Document,
+    removed: BTreeSet<EntityId>,
+) -> Result<Vec<Mutation>, CommandError> {
     let mut edits = Vec::new();
+    if removed.is_empty() {
+        return Ok(edits);
+    }
     for entity in sequences(document) {
         let mut sequence = read_sequence(document, entity.id)?;
-        if let Some(step) = sequence.steps.iter().position(|step| step.weld == id) {
-            sequence.steps.remove(step);
+        let count = sequence.steps.len();
+        sequence.steps.retain(|step| !removed.contains(&step.weld));
+        if sequence.steps.len() != count {
             let mut updated = entity.clone();
             updated.data = sequence.entity_data()?;
             edits.push(Mutation::Replace(updated));
         }
     }
-    edits.push(Mutation::Remove(id));
-    session.prepare(Request {
-        expected_revision,
-        actor,
-        label: format!("Remove weld {}", weld.mark.trim()),
-        edits,
-    })
+    if let Some((entity, mut order)) = schedule_order_record(document)? {
+        let count = order.welds.len();
+        order.welds.retain(|weld| !removed.contains(weld));
+        if order.welds.len() != count {
+            let mut updated = entity.clone();
+            updated.data = order.entity_data()?;
+            edits.push(Mutation::Replace(updated));
+        }
+    }
+    edits.extend(removed.into_iter().map(Mutation::Remove));
+    Ok(edits)
 }
 /// Create a weld sequence (`existing` none) or replace an existing
 /// sequence's steps, for example to reorder them.
@@ -542,6 +563,37 @@ pub fn prepare_sequence(
         edits: vec![edit],
     })?;
     Ok((id, prepared))
+}
+
+/// Save the global weld schedule order without changing named sequences.
+pub fn prepare_weld_schedule_order(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    welds: &[EntityId],
+) -> Result<crate::commands::Prepared, CommandError> {
+    revision(session, expected_revision)?;
+    let document = session.document();
+    for &weld in welds {
+        read_weld(document, weld).map_err(|_| error("Schedule steps must name existing welds"))?;
+    }
+    let data = WeldScheduleOrder {
+        welds: welds.to_vec(),
+    }
+    .entity_data()?;
+    let edit = if let Some((entity, _)) = schedule_order_record(document)? {
+        let mut updated = entity.clone();
+        updated.data = data;
+        Mutation::Replace(updated)
+    } else {
+        Mutation::Insert(Entity::new("Weld schedule order", data))
+    };
+    session.prepare(Request {
+        expected_revision,
+        actor,
+        label: "Set weld schedule order".into(),
+        edits: vec![edit],
+    })
 }
 
 /// The member feature and Part of one new frame member. `member` names the
@@ -624,11 +676,14 @@ pub fn prepare_frame(
         vec![]
     };
     // Welds documenting a node or member that goes are removed with it.
-    for (joint, weld) in frame_welds(document, request.frame) {
-        if definition.node(joint.node).is_none() || definition.member(joint.member).is_none() {
-            edits.push(Mutation::Remove(weld));
-        }
-    }
+    let removed = frame_welds(document, request.frame)
+        .into_iter()
+        .filter_map(|(joint, weld)| {
+            (definition.node(joint.node).is_none() || definition.member(joint.member).is_none())
+                .then_some(weld)
+        })
+        .collect();
+    edits.extend(weld_removal_edits(document, removed)?);
     let mut frame = Entity::new(request.name.clone(), definition.entity_data()?);
     frame.id = request.frame;
     edits.push(if existing.is_some() {
@@ -774,12 +829,11 @@ fn frame_weld_edits(
             groove,
         );
     }
-    let mut edits = vec![];
-    for (joint, id) in &existing {
-        if !wanted.contains_key(joint) {
-            edits.push(Mutation::Remove(*id));
-        }
-    }
+    let removed = existing
+        .iter()
+        .filter_map(|(joint, id)| (!wanted.contains_key(joint)).then_some(*id))
+        .collect();
+    let mut edits = weld_removal_edits(candidate, removed)?;
     let mut marks: BTreeSet<String> = welds(candidate)
         .filter_map(|e| read_weld(candidate, e.id).ok())
         .map(|w| w.mark.trim().to_owned())

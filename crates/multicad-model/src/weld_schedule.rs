@@ -1,6 +1,6 @@
 //! Weld schedule, member cut groups and weld-plan drawing annotations. The
-//! schedule lists every weld in authored sequence order with the position
-//! of its joint resolved from the current members, so it follows path edits.
+//! schedule shows every solved weld in authored order with new rows placed
+//! by the current world positions of their joints.
 //! These records are documentation for drawings and schedules (CAD-89), not
 //! welding procedures, distortion, strength or heat-input calculations.
 use crate::{MemberRecord, Model, ModelError, error};
@@ -8,10 +8,14 @@ use multicad_core::{
     constraint_sketch::Dimension,
     document::{Document, DocumentError, EntityId},
     drawings::{Annotation, AnnotationKind, DrawingView, WeldSide, WeldSymbol, view_coordinates},
-    model::{self, ConnectionKind, EndCut, ResolvedConnection, ResolvedMember, WeldDefinition},
+    model::{
+        self, ConnectionKind, EndCut, ResolvedConnection, ResolvedMember, WeldDefinition,
+        WeldScheduleRow, WeldScheduleStatus,
+    },
     parameters::{EvaluatedParameters, Unit},
 };
 use multicad_precision::PortableMath as _;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "weld_display.rs"]
 mod display;
@@ -24,6 +28,7 @@ pub struct WeldRecord {
     pub sequence: Option<EntityId>,
     pub step: Option<usize>,
     pub step_note: String,
+    pub schedule_status: WeldScheduleStatus,
     pub connection: EntityId,
     pub connection_name: String,
     pub kind: ConnectionKind,
@@ -99,7 +104,7 @@ fn end_label(e: &crate::EndRecord) -> String {
     }
 }
 /// A sequenced weld's sequence, 1-based step and note.
-type Step = Option<(EntityId, usize, String)>;
+type Step = (EntityId, usize, String);
 fn end_key(r: &MemberRecord) -> EndKey {
     let key = |e: &crate::EndRecord| (end_label(e), (e.angle_deg * 100.).round() as i64);
     let mut ends = [key(&r.ends[0]), key(&r.ends[1])];
@@ -258,35 +263,30 @@ impl Model {
             prep: None,
         })
     }
-    /// Every weld in authored order: sequenced welds by sequence and step,
-    /// then unsequenced welds by mark.
+    /// Every weld in suggested or saved schedule order.
     pub fn weld_schedule(&self, document: &Document) -> Result<Vec<WeldRecord>, ModelError> {
         let parameters =
             multicad_core::parameters::evaluate(document).map_err(|e| error(None, e))?;
-        let mut order: Vec<(EntityId, Step)> = vec![];
+        let mut authored_order = Vec::new();
+        let mut authored_steps = BTreeMap::<EntityId, Step>::new();
         for s in model::sequences(document) {
             let sequence =
                 model::read_sequence(document, s.id).map_err(|e| error(Some(s.id), e))?;
-            for (i, step) in sequence.steps.into_iter().enumerate() {
-                order.push((step.weld, Some((s.id, i + 1, step.note))));
+            for (i, step) in sequence
+                .steps
+                .into_iter()
+                .filter(|step| document.get(step.weld).is_some())
+                .enumerate()
+            {
+                authored_order.push(step.weld);
+                authored_steps.insert(step.weld, (s.id, i + 1, step.note));
             }
         }
-        // Unsequenced welds follow, ordered by mark so the schedule does not
-        // depend on entity identities.
-        let mut rest = vec![];
-        for w in model::welds(document) {
-            if !order.iter().any(|(id, _)| *id == w.id) {
-                let mark = model::read_weld(document, w.id)
-                    .map(|weld| weld.mark.trim().to_owned())
-                    .unwrap_or_default();
-                rest.push((mark, w.id));
-            }
-        }
-        rest.sort();
-        order.extend(rest.into_iter().map(|(_, id)| (id, None)));
+        let saved_order = model::weld_schedule_order(document).map_err(|e| error(None, e))?;
+        let anchors = saved_order.as_deref().unwrap_or(&authored_order);
         let name = |id: EntityId| document.get(id).map(|e| e.name.clone()).unwrap_or_default();
         let mut out = vec![];
-        for (id, step) in order {
+        for id in model::welds(document).map(|entity| entity.id) {
             let e = |e: DocumentError| error(Some(id), e);
             let weld = model::read_weld(document, id).map_err(e)?;
             let solved = self.solve_weld(document, &parameters, id, &weld)?;
@@ -302,7 +302,7 @@ impl Model {
                 },
                 None => None,
             };
-            let (sequence, step, step_note) = match step {
+            let (sequence, step, step_note) = match authored_steps.remove(&id) {
                 Some((s, i, note)) => (Some(s), Some(i), note),
                 None => (None, None, String::new()),
             };
@@ -312,6 +312,7 @@ impl Model {
                 sequence,
                 step,
                 step_note,
+                schedule_status: WeldScheduleStatus::Suggested,
                 connection: weld.connection,
                 connection_name: name(weld.connection),
                 kind: solved.kind,
@@ -331,8 +332,97 @@ impl Model {
                 notes: weld.notes,
             });
         }
-        Ok(out)
+        Ok(schedule_order(
+            out,
+            anchors,
+            saved_order.is_some() || !authored_order.is_empty(),
+        ))
     }
+
+    pub fn weld_schedule_rows(
+        &self,
+        document: &Document,
+    ) -> Result<Vec<WeldScheduleRow>, ModelError> {
+        Ok(self
+            .weld_schedule(document)?
+            .into_iter()
+            .map(|record| WeldScheduleRow {
+                weld: record.weld,
+                mark: record.mark,
+                joint: record.connection_name,
+                notes: join_notes(&record.step_note, &record.notes, "\n"),
+                status: record.schedule_status,
+            })
+            .collect())
+    }
+}
+
+fn schedule_order(
+    mut records: Vec<WeldRecord>,
+    anchors: &[EntityId],
+    has_saved_order: bool,
+) -> Vec<WeldRecord> {
+    if records.is_empty() {
+        return records;
+    }
+    let mut axes = [0, 1, 2];
+    let spreads: [f64; 3] = std::array::from_fn(|axis| {
+        let (min, max) =
+            records
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), record| {
+                    (
+                        min.min(record.position[axis]),
+                        max.max(record.position[axis]),
+                    )
+                });
+        max - min
+    });
+    // Visit joints along the longest extent of the work, using the other
+    // coordinates and the unique weld mark to break ties deterministically.
+    axes.sort_by(|&a, &b| spreads[b].total_cmp(&spreads[a]).then(a.cmp(&b)));
+    records.sort_by(|a, b| {
+        axes.iter()
+            .map(|&axis| a.position[axis].total_cmp(&b.position[axis]))
+            .find(|ordering| !ordering.is_eq())
+            .unwrap_or_else(|| a.mark.cmp(&b.mark))
+    });
+    if !has_saved_order {
+        return records;
+    }
+    let anchored: BTreeSet<_> = anchors.iter().copied().collect();
+    let mut before = BTreeMap::new();
+    let mut saved = BTreeMap::new();
+    let mut inserted = Vec::new();
+    // Gather new rows before their next spatial neighbor. Visiting the saved
+    // anchors below keeps every authored relative order intact.
+    for mut record in records {
+        if anchored.contains(&record.weld) {
+            record.schedule_status = WeldScheduleStatus::Saved;
+            before.insert(record.weld, std::mem::take(&mut inserted));
+            saved.insert(record.weld, record);
+        } else {
+            record.schedule_status = WeldScheduleStatus::Inserted;
+            inserted.push(record);
+        }
+    }
+    let mut ordered = Vec::new();
+    for anchor in anchors {
+        if let Some(record) = saved.remove(anchor) {
+            ordered.extend(before.remove(anchor).unwrap_or_default());
+            ordered.push(record);
+        }
+    }
+    ordered.extend(inserted);
+    ordered
+}
+
+pub(crate) fn join_notes(step_note: &str, weld_note: &str, separator: &str) -> String {
+    [step_note, weld_note]
+        .into_iter()
+        .filter(|note| !note.is_empty())
+        .collect::<Vec<_>>()
+        .join(separator)
 }
 
 fn number(v: Option<f64>) -> String {
@@ -388,20 +478,17 @@ pub fn weld_plan_annotations(
         .collect();
     let rows = records
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(index, r)| {
             vec![
-                r.step.map_or("–".into(), |s| s.to_string()),
+                (index + 1).to_string(),
                 r.mark.clone(),
                 r.kind.label().into(),
                 format!("{} / {}", r.member_names[0], r.member_names[1]),
                 symbol_label(r.symbol).into(),
                 number(r.size_mm),
                 r.process.clone(),
-                [r.notes.as_str(), r.step_note.as_str()]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("; "),
+                join_notes(&r.notes, &r.step_note, "; "),
             ]
         })
         .collect();

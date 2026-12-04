@@ -725,7 +725,7 @@ tools! {
         "Create a weld sequence listing welds in the order they are to be made, with optional step notes, or replace an existing sequence's steps to reorder them. Welds and their connections keep their identities. Documentation only; no distortion or heat-input calculation.",
         set_weld_sequence;
     "weld_schedule" => NoArgs, "Weld schedule", true,
-        "Welds in authored sequence order with marks, connections, members, joint positions and plane-cut joint perimeters resolved from the current members, plus identical member cuts grouped with quantities, lengths and end treatments.",
+        "Welds in suggested or saved schedule order, with marks, schedule steps, placement status, connections, members, joint positions and plane-cut joint perimeters. Identical member cuts are grouped with quantities, lengths and end treatments.",
         weld_schedule;
     "cope_templates" => NoArgs, "Cope templates", true,
         "Cope wrap templates of every coped round member end: the cut line measured on the exact cut solid every 0.5° and unrolled on the outside circumference, with the cut-group mark, outside diameter, circumference, deepest cut and a depth-per-angle table every 15°.",

@@ -1321,7 +1321,12 @@ fn rust_bundled_workbench_members_preserve_geometry_and_schedules() {
     let welds = rust.weld_schedule(document).unwrap();
     assert_eq!(welds.len(), 22);
     assert_eq!(welds.len(), expected.welds.len());
-    for (actual, expected) in welds.iter().zip(&expected.welds) {
+    for actual in &welds {
+        let expected = expected
+            .welds
+            .iter()
+            .find(|weld| weld.weld == actual.weld)
+            .unwrap();
         let ids = |w: &multicad_model::WeldRecord| {
             (
                 w.weld,
@@ -1700,6 +1705,128 @@ fn steps(welds: &[EntityId]) -> SequenceDefinition {
             })
             .collect(),
     }
+}
+
+#[test]
+fn weld_schedule_suggests_by_layout_and_keeps_saved_rows_in_exports_when_a_weld_is_added() {
+    use multicad_core::{
+        model::WeldScheduleStatus::{Inserted, Saved, Suggested},
+        schedules::{ScheduleKind, ScheduleSpec},
+    };
+    use multicad_model::schedules;
+
+    let mut f = fixture();
+    let (sketch, _, _) = path_sketch(
+        &mut f.s,
+        Datum::Xy,
+        &[[0., 0.], [1000., 0.], [1000., 600.], [0., 600.]],
+        true,
+    );
+    let rails =
+        model::frame_member_requests(f.s.document(), sketch, "Rail", &template(f.shs)).unwrap();
+    create(&mut f, &rails);
+    let post = MemberRequest::new("Post", points(f.shs, [500., 0., 0.], [500., 0., 700.]));
+    create(&mut f, std::slice::from_ref(&post));
+    let corners: Vec<_> = (0..4)
+        .map(|i| {
+            connect(
+                &mut f,
+                &format!("Corner {}", i + 1),
+                ConnectionKind::Miter,
+                [rails[i].body, rails[(i + 1) % 4].body],
+                0.,
+            )
+        })
+        .collect();
+    let tee = connect(
+        &mut f,
+        "Post foot",
+        ConnectionKind::Butt,
+        [post.body, rails[0].body],
+        0.,
+    );
+    let mut right_front = weld(corners[0], "W10", 4.);
+    right_front.notes = "Keep the corner clean, inside and out".into();
+    let w10 = add_weld(&mut f, &right_front);
+    let w20 = add_weld(&mut f, &weld(corners[1], "W20", 4.));
+    let w30 = add_weld(&mut f, &weld(corners[3], "W30", 4.));
+
+    let suggested = compile(&f.s).weld_schedule_rows(f.s.document()).unwrap();
+    assert_eq!(
+        suggested
+            .iter()
+            .map(|row| (row.weld, row.status))
+            .collect::<Vec<_>>(),
+        [(w30, Suggested), (w10, Suggested), (w20, Suggested)]
+    );
+    assert_eq!(
+        compile(&f.s).weld_schedule_rows(f.s.document()).unwrap(),
+        suggested
+    );
+
+    let mut legacy = steps(&[w30, w10, w20]);
+    legacy.steps[1].note = "Check root fit first".into();
+    let (sequence, p) = model::prepare_sequence(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        None,
+        "Frame sequence",
+        &legacy,
+    )
+    .unwrap();
+    checked(&mut f.s, p);
+    let p = model::prepare_weld_schedule_order(&f.s, f.s.revision(), actor(), &[w20, w30, w10])
+        .unwrap();
+    checked(&mut f.s, p);
+    let spec = ScheduleSpec::new(ScheduleKind::WeldSchedule);
+    let saved_drawing = schedules::build(&compile(&f.s), f.s.document(), f.s.revision(), spec)
+        .unwrap()
+        .placed_table(spec, [20., 25.]);
+
+    let w40 = add_weld(&mut f, &weld(tee, "W40", 3.));
+    let compiled = compile(&f.s);
+    let rows = compiled.weld_schedule_rows(f.s.document()).unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|row| (row.weld, row.status))
+            .collect::<Vec<_>>(),
+        [(w20, Saved), (w30, Saved), (w40, Inserted), (w10, Saved)]
+    );
+    assert_eq!(
+        rows[3].notes,
+        "Check root fit first\nKeep the corner clean, inside and out"
+    );
+    assert_eq!(
+        model::read_sequence(f.s.document(), sequence).unwrap(),
+        legacy
+    );
+
+    let exported = schedules::build(&compiled, f.s.document(), f.s.revision(), spec).unwrap();
+    assert!(
+        exported
+            .check_table(&saved_drawing)
+            .unwrap_err()
+            .contains("stale")
+    );
+    let fresh_drawing = exported.placed_table(spec, [20., 25.]);
+    let AnnotationKind::Table { rows, schedule, .. } = &fresh_drawing else {
+        panic!("A weld schedule should place a linked table");
+    };
+    assert_eq!(*schedule, Some(spec));
+    assert_eq!(
+        rows.iter()
+            .map(|row| (row[0].as_str(), row[1].as_str()))
+            .collect::<Vec<_>>(),
+        [("1", "W20"), ("2", "W30"), ("3", "W40"), ("4", "W10")]
+    );
+    assert_eq!(
+        rows[3][7],
+        "Check root fit first; Keep the corner clean, inside and out"
+    );
+    let (_, csv) = schedules::read_csv(&exported.csv()).unwrap();
+    assert_eq!(csv[0], exported.columns);
+    assert_eq!(&csv[1..], rows);
 }
 
 #[test]
@@ -2220,6 +2347,7 @@ mod workbench {
                         sequence,
                         step,
                         step_note,
+                        schedule_status: model::WeldScheduleStatus::Suggested,
                         connection: weld.connection,
                         connection_name: name(weld.connection),
                         kind: connection.kind,

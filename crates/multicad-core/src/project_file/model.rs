@@ -707,6 +707,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::STOCK_MITER_CAPABILITY.into(),
         crate::model::WELD_CAPABILITY.into(),
         crate::model::SEQUENCE_CAPABILITY.into(),
+        crate::model::WELD_SCHEDULE_ORDER_CAPABILITY.into(),
         crate::model::FRAME_CAPABILITY.into(),
         crate::model::JOINT_KINDS_CAPABILITY.into(),
         crate::model::PLATE_CAPABILITY.into(),
