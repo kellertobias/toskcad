@@ -148,6 +148,7 @@ fn request(
         feature,
         name: args.name,
         definition: CompoundCutoutDefinition {
+            outline: None,
             boxes,
             receivers,
             extent: z(args.bottom, args.top)?.map_or(

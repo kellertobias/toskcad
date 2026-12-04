@@ -317,39 +317,7 @@ impl<'a> Profiles<'a> {
         let curves = match route {
             model::WallRoute::Drawn { curves } => curves.clone(),
             model::WallRoute::Sketch { sketch, .. } => {
-                let external = self.external_sources(solids, topologies);
-                let source = self.context.document();
-                let legacy = matches!(source.get(*sketch).map(|e| &e.data),
-                    Some(EntityData::Sketch { definition, .. }) if definition.type_id == multicad_core::sketch::TYPE);
-                let (frame, solved) = if legacy {
-                    let report = Self::sketch_reference_report(
-                        self.context,
-                        &mut self.references,
-                        &external,
-                        *sketch,
-                        interrupt,
-                    )?;
-                    let (geometry, frame, _) = multicad_core::sketch::Sketch::read_evaluated(
-                        source,
-                        *sketch,
-                        self.context.stamp().revision,
-                        &report,
-                    )
-                    .map_err(|e| error(Some(*sketch), e))?;
-                    (frame, geometry.geometry)
-                } else {
-                    let evaluated = Self::evaluate_sketch(
-                        self.context,
-                        &mut self.references,
-                        &external,
-                        *sketch,
-                        interrupt,
-                    )?;
-                    (
-                        evaluated.frame,
-                        evaluated.geometry().map_err(|e| error(e.source, e))?,
-                    )
-                };
+                let (frame, solved) = self.route_sketch(*sketch, solids, topologies, interrupt)?;
                 let curves = route
                     .selected_curves(&solved)
                     .map_err(|e| error(Some(feature), e))?;
@@ -358,6 +326,73 @@ impl<'a> Profiles<'a> {
             }
         };
         model::resolve_wall_route(&curves).map_err(|e| error(Some(feature), e))
+    }
+
+    fn route_sketch(
+        &mut self,
+        sketch: EntityId,
+        solids: &BTreeMap<EntityId, Solid>,
+        topologies: &BTreeMap<EntityId, TopologySnapshot>,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<
+        (
+            multicad_core::sketch::Frame,
+            Vec<multicad_core::sketch::Geometry>,
+        ),
+        ModelError,
+    > {
+        let external = self.external_sources(solids, topologies);
+        let source = self.context.document();
+        let legacy = matches!(source.get(sketch).map(|e| &e.data),
+            Some(EntityData::Sketch { definition, .. }) if definition.type_id == multicad_core::sketch::TYPE);
+        if legacy {
+            let report = Self::sketch_reference_report(
+                self.context,
+                &mut self.references,
+                &external,
+                sketch,
+                interrupt,
+            )?;
+            let (geometry, frame, _) = multicad_core::sketch::Sketch::read_evaluated(
+                source,
+                sketch,
+                self.context.stamp().revision,
+                &report,
+            )
+            .map_err(|e| error(Some(sketch), e))?;
+            Ok((frame, geometry.geometry))
+        } else {
+            let evaluated = Self::evaluate_sketch(
+                self.context,
+                &mut self.references,
+                &external,
+                sketch,
+                interrupt,
+            )?;
+            Ok((
+                evaluated.frame,
+                evaluated.geometry().map_err(|e| error(e.source, e))?,
+            ))
+        }
+    }
+
+    fn cutout_outline(
+        &mut self,
+        route: &model::WallRoute,
+        feature: EntityId,
+        solids: &BTreeMap<EntityId, Solid>,
+        topologies: &BTreeMap<EntityId, TopologySnapshot>,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<model::ResolvedWallRoute, ModelError> {
+        let (frame, curves) = match route {
+            model::WallRoute::Drawn { .. } => (None, vec![]),
+            model::WallRoute::Sketch { sketch, .. } => {
+                let (frame, curves) = self.route_sketch(*sketch, solids, topologies, interrupt)?;
+                (Some(frame), curves)
+            }
+        };
+        model::resolve_compound_cutout_outline(route, &curves, frame)
+            .map_err(|cause| error(Some(feature), cause))
     }
 
     fn modeled_fence_evaluation(
@@ -1560,16 +1595,28 @@ impl Compiler {
                     self.policy,
                     backend,
                 )?,
-                (model::COMPOUND_CUTOUT_TYPE, model::COMPOUND_CUTOUT_SCHEMA) => compound_cutouts
-                    .build(
+                (model::COMPOUND_CUTOUT_TYPE, model::COMPOUND_CUTOUT_SCHEMA) => {
+                    let source = model::read_compound_cutout(document, id)
+                        .map_err(|cause| error(Some(id), cause))?;
+                    let outline = source
+                        .outline
+                        .as_ref()
+                        .map(|route| {
+                            profiles.cutout_outline(route, id, &solids, &topologies, interrupt)
+                        })
+                        .transpose()?;
+                    compound_cutouts.build(
                         document,
                         context.parameters(),
                         id,
+                        &source,
+                        outline.as_ref(),
                         &solids,
                         self.policy,
                         backend,
                         interrupt,
-                    )?,
+                    )?
+                }
                 (model::COMPOUND_CUTOUT_RECEIVER_TYPE, model::COMPOUND_CUTOUT_SCHEMA) => {
                     compound_cutouts.take(id)?
                 }

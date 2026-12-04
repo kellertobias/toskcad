@@ -992,6 +992,14 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
         })
         .collect();
     if saved_feature_matches(document, |type_id, data| {
+        type_id == super::COMPOUND_CUTOUT_TYPE
+            && data
+                .get("outline")
+                .is_some_and(|outline| !outline.is_null())
+    }) {
+        capabilities.insert(super::COMPOUND_CUTOUT_OUTLINE_CAPABILITY.into());
+    }
+    if saved_feature_matches(document, |type_id, data| {
         type_id == super::PRIMITIVE_TYPE
             && data
                 .pointer("/parameters/kind")

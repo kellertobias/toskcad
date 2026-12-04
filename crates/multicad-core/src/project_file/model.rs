@@ -662,6 +662,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::WALL_CAPABILITY.into(),
         crate::model::CURVED_WALL_CAPABILITY.into(),
         crate::model::COMPOUND_CUTOUT_CAPABILITY.into(),
+        crate::model::COMPOUND_CUTOUT_OUTLINE_CAPABILITY.into(),
         crate::model::COMPOUND_CUTOUT_RECEIVER_CAPABILITY.into(),
         crate::model::WALL_TYPE_CAPABILITY.into(),
         crate::model::FENCE_TYPE_CAPABILITY.into(),

@@ -3,21 +3,28 @@
 use crate::{GeometryBackend, ModelError, error};
 use multicad_core::{
     document::{Document, EntityId},
-    model::{self, CompoundReceiverKind, ResolvedCompoundBox},
+    model::{
+        self, CompoundCutoutDefinition, CompoundReceiverKind, ResolvedCompoundBox,
+        ResolvedCompoundReceiver, ResolvedWallRoute,
+    },
     parameters::EvaluatedParameters,
     references::Origin,
 };
 use multicad_kernel::{
-    BooleanOperation, CurvedEdge2d, CurvedProfile, GeometryErrorKind, GeometryPolicy, PlaneFrame,
-    RigidTransform, Solid,
+    BooleanOperation, CurvedEdge2d, CurvedProfile, GeometryError, GeometryErrorKind,
+    GeometryPolicy, PlaneFrame, RigidTransform, Solid,
 };
 use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
+
+mod outline;
+use outline::{Outline, SlabProfile};
 
 #[derive(Default)]
 pub(crate) struct Context {
     results: BTreeMap<EntityId, Solid>,
     planar_receivers: BTreeSet<EntityId>,
+    slab_profiles: BTreeMap<EntityId, SlabProfile>,
 }
 fn checkpoint(id: EntityId, interrupt: Option<&dyn Fn() -> bool>) -> Result<(), ModelError> {
     if interrupt.is_some_and(|f| f()) {
@@ -129,8 +136,20 @@ fn subtract(
     tools: &[Solid],
     id: EntityId,
     policy: GeometryPolicy,
-) -> Result<(Option<Solid>, bool), ModelError> {
-    let result = if target.uses_rust_geometry() {
+    has_outline: bool,
+) -> Result<(Option<Solid>, bool), GeometryError> {
+    if target.uses_rust_geometry() && has_outline {
+        // The parallel profile Boolean retains analytic cut surfaces rather than
+        // reducing the opening to the rectangular occupied-cell representation.
+        let mut result = target.transformed(Default::default())?;
+        for tool in tools {
+            let Some(cut) = result.boolean(tool, BooleanOperation::Subtract, policy)? else {
+                return Ok((None, false));
+            };
+            result = cut;
+        }
+        Ok((Some(result), false))
+    } else if target.uses_rust_geometry() {
         match target.rust_subtract_orthogonal_tools(tools, policy) {
             Err(cause) if cause.kind == GeometryErrorKind::Unsupported => target
                 .rust_subtract_planar_tools(&tools.iter().collect::<Vec<_>>(), id, policy)
@@ -141,8 +160,41 @@ fn subtract(
         target
             .boolean(&tools[0], BooleanOperation::Subtract, policy)
             .map(|solid| (solid, false))
+    }
+}
+
+fn subtract_outlined_wall(
+    component: Solid,
+    tools: &[Solid],
+    outline: &Outline,
+    range: [f64; 2],
+    member: EntityId,
+    policy: GeometryPolicy,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<(Option<Solid>, bool), GeometryError> {
+    let replays_history = tools.len() > 1;
+    if !outline.contains_spline() {
+        match subtract(&component, tools, member, policy, true) {
+            Ok((cut, planar)) => return Ok((cut, replays_history || planar)),
+            Err(cause) if cause.kind == GeometryErrorKind::Unsupported => {}
+            Err(cause) => return Err(cause),
+        }
+    }
+    // Keep earlier planar cuts when the outline needs an exact full-height
+    // arrangement instead of the regular analytic Boolean.
+    let stock = if replays_history {
+        subtract(&component, &tools[..tools.len() - 1], member, policy, false)?
+            .0
+            .ok_or_else(|| GeometryError {
+                operation: "wall cutout",
+                kind: GeometryErrorKind::InvalidResult,
+                message: "Earlier cutouts removed this wall component".into(),
+            })?
+    } else {
+        component
     };
-    result.map_err(|e| error(Some(id), e))
+    let cut = outline.cut_through_wall(stock, range, member, interrupt)?;
+    Ok((Some(cut), false))
 }
 impl Context {
     pub(crate) fn take(&mut self, id: EntityId) -> Result<Solid, ModelError> {
@@ -159,21 +211,29 @@ impl Context {
         document: &Document,
         parameters: &EvaluatedParameters,
         id: EntityId,
+        source: &CompoundCutoutDefinition,
+        chosen: Option<&ResolvedWallRoute>,
         solids: &BTreeMap<EntityId, Solid>,
         policy: GeometryPolicy,
         backend: GeometryBackend,
         interrupt: Option<&dyn Fn() -> bool>,
     ) -> Result<Solid, ModelError> {
         checkpoint(id, interrupt)?;
-        let source = model::read_compound_cutout(document, id).map_err(|e| error(Some(id), e))?;
-        let resolved = model::resolve_compound_cutout(document, parameters, &source)
+        let resolved = model::resolve_compound_cutout(document, parameters, source)
             .map_err(|e| error(Some(id), e))?;
+        let outline = chosen.map(|route| Outline::new(route, id)).transpose()?;
+        let wall_outline = outline
+            .as_ref()
+            .filter(|_| backend == GeometryBackend::Rust);
         let boxes = resolved
             .boxes
             .iter()
             .map(|item| box_solid(item, id, policy, backend))
             .collect::<Result<Vec<_>, _>>()?;
-        let cutter = union(&boxes, id, policy, interrupt)?;
+        let cutter = match &outline {
+            Some(profile) => profile.solid(id, resolved.shared_z_mm, policy, backend, interrupt)?,
+            None => union(&boxes, id, policy, interrupt)?,
+        };
         if cutter.solid_count().map_err(|e| error(Some(id), e))? != 1 {
             return Err(error(
                 Some(id),
@@ -183,6 +243,7 @@ impl Context {
         let mut hits = vec![false; boxes.len()];
         let mut results = BTreeMap::new();
         let mut planar_receivers = BTreeSet::new();
+        let mut slab_profiles = BTreeMap::new();
         for receiver in &resolved.receivers {
             checkpoint(id, interrupt)?;
             let member = receiver.receiver.feature;
@@ -194,6 +255,80 @@ impl Context {
                         "Cutout receiver input is missing; repair its frozen producer",
                     )
                 })?;
+            let old_profile = self.slab_profiles.get(&receiver.receiver.target.producer);
+            if receiver.base.kind == CompoundReceiverKind::Slab
+                && (outline.is_some() || old_profile.is_some())
+            {
+                let [bottom, top] = [receiver.bottom_mm, receiver.top_mm];
+                let range = [bottom, top];
+                let mut profile = match old_profile {
+                    Some(previous) => previous.clone(),
+                    None => slab_history(
+                        document, parameters, receiver, solids, policy, backend, interrupt,
+                    )?,
+                };
+                let tolerance = policy.linear_tolerance_mm;
+                if let Some(outline) = &outline {
+                    let [start, end] = resolved.shared_z_mm;
+                    if start > bottom + tolerance || end < top - tolerance {
+                        return Err(error(
+                            Some(member),
+                            "Slab cutout must pass completely through its thickness; adjust the cut extent",
+                        ));
+                    }
+                    profile.add_outline(outline);
+                } else {
+                    for (hit, item) in hits.iter_mut().zip(&resolved.boxes) {
+                        *hit |=
+                            item.top_mm > bottom + tolerance && item.bottom_mm < top - tolerance;
+                    }
+                    profile.add_boxes(&resolved.boxes, range, id, policy, backend, interrupt)?;
+                }
+                let result = profile.build(
+                    receiver.base.feature,
+                    range,
+                    member,
+                    policy,
+                    backend,
+                    interrupt,
+                )?;
+                let volume = |solid: &Solid| solid.volume_mm3().map_err(|e| error(Some(member), e));
+                let removed = volume(target)? - volume(&result)?;
+                if removed <= 1e-6 {
+                    return Err(error(
+                        Some(member),
+                        "Chosen slab is not cut by this outline or extent",
+                    ));
+                }
+                if outline.is_some() {
+                    let [start, end] = resolved.shared_z_mm;
+                    let expected = volume(&cutter)? * (top - bottom) / (end - start);
+                    if (expected - removed).abs() > 1e-3_f64.max(expected * 1e-8) {
+                        return Err(error(
+                            Some(member),
+                            "Keep the cutout outline strictly inside the slab and away from existing openings",
+                        ));
+                    }
+                } else {
+                    // The certified profile has already proved that the new
+                    // footprint is disjoint from all existing holes. Verify the
+                    // actual 3D box union against the original slab so a blind
+                    // part of that footprint cannot be turned into a through cut.
+                    let base = solids.get(&receiver.base.feature).ok_or_else(|| {
+                        error(Some(member), "Original compound cutout slab is unavailable")
+                    })?;
+                    let cut = overlap(base, &cutter, id, policy)?;
+                    if (cut - removed).abs() > 1e-3_f64.max(removed * 1e-8) {
+                        return Err(error(
+                            Some(member),
+                            "Slab cutout must pass completely through its thickness; adjust box heights",
+                        ));
+                    }
+                }
+                results.insert(member, result);
+                slab_profiles.insert(member, profile);
+                continue;
+            }
             // A planar difference publishes an exact boundary rather than a
             // positive cell decomposition. Previous and current cutters are
             // disjoint by the receiver proof, so replay their union on the
@@ -230,15 +365,19 @@ impl Context {
                         .map_err(|e| error(Some(id), e))?,
                 )
                 .map_err(|e| error(Some(id), e))?;
-                let plan = wall.plan().map_err(|e| error(Some(id), e))?;
                 let wall_id = receiver.base.feature;
-                let mut previous = match backend {
-                    GeometryBackend::OpenCascade => {
-                        crate::walls::cut_tools(&wall, &plan, wall_id, policy, interrupt)?
+                let mut previous = if wall.openings.is_empty() && wall.cutouts.is_empty() {
+                    vec![]
+                } else {
+                    let plan = wall.plan().map_err(|e| error(Some(id), e))?;
+                    match backend {
+                        GeometryBackend::OpenCascade => {
+                            crate::walls::cut_tools(&wall, &plan, wall_id, policy, interrupt)?
+                        }
+                        GeometryBackend::Rust => crate::walls::cut_tools_with_backend(
+                            &wall, &plan, wall_id, policy, interrupt, backend,
+                        )?,
                     }
-                    GeometryBackend::Rust => crate::walls::cut_tools_with_backend(
-                        &wall, &plan, wall_id, policy, interrupt, backend,
-                    )?,
                 };
                 for previous_id in &receiver.base.previous {
                     previous.push(
@@ -302,20 +441,51 @@ impl Context {
                     })
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|e| error(Some(id), e))?;
-                let (cut, planar) = subtract(&component, &tools, member, policy)?;
+                let cut_error = |cause: GeometryError| {
+                    if cause.kind == GeometryErrorKind::Unsupported
+                        && receiver.base.kind == CompoundReceiverKind::Wall
+                        && !receiver.base.previous.is_empty()
+                    {
+                        error(
+                            Some(member),
+                            format!(
+                                "This cut cannot be combined with the earlier openings on the selected wall. Reopen or remove an earlier cut, or choose another receiver: {cause}"
+                            ),
+                        )
+                    } else {
+                        error(Some(member), cause)
+                    }
+                };
+                let (cut, replay) = if let Some(profile) = wall_outline {
+                    subtract_outlined_wall(
+                        component,
+                        &tools,
+                        profile,
+                        resolved.shared_z_mm,
+                        member,
+                        policy,
+                        interrupt,
+                    )
+                    .map_err(cut_error)?
+                } else {
+                    let (cut, planar) =
+                        subtract(&component, &tools, member, policy, outline.is_some())
+                            .map_err(cut_error)?;
+                    (cut, from_base || planar)
+                };
                 let cut = cut.ok_or_else(|| {
                     error(
                         Some(id),
-                        "Cutout removes an entire receiving solid; change its boxes",
+                        "Cutout removes an entire receiving solid; adjust its outline or extent",
                     )
                 })?;
-                if from_base || planar {
+                if replay {
                     planar_receivers.insert(member);
                 }
                 if cut.solid_count().map_err(|e| error(Some(id), e))? != 1 {
                     return Err(error(
                         Some(id),
-                        "Cutout would split a receiving wall/slab solid; change its boxes",
+                        "Cutout would split a receiving wall/slab solid; adjust its outline or extent",
                     ));
                 }
                 pieces.push(cut);
@@ -330,7 +500,7 @@ impl Context {
             if removed <= 1e-6 {
                 return Err(error(
                     Some(member),
-                    "Chosen receiver is not cut by these boxes; repair the explicit target or extent",
+                    "Chosen receiver is not cut by this opening; adjust the selected receiver or cut extent",
                 ));
             }
             if receiver.base.kind == CompoundReceiverKind::Slab {
@@ -374,6 +544,60 @@ impl Context {
         }
         self.results.extend(results);
         self.planar_receivers.extend(planar_receivers);
+        self.slab_profiles.extend(slab_profiles);
         Ok(cutter)
     }
+}
+
+fn slab_history(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    receiver: &ResolvedCompoundReceiver,
+    solids: &BTreeMap<EntityId, Solid>,
+    policy: GeometryPolicy,
+    backend: GeometryBackend,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<SlabProfile, ModelError> {
+    let mut profile = SlabProfile::source(document, parameters, receiver)?;
+    for &previous_id in receiver.base.previous.iter().rev() {
+        checkpoint(previous_id, interrupt)?;
+        let e = |cause| error(Some(previous_id), cause);
+        let previous = model::read_compound_cutout(document, previous_id).map_err(e)?;
+        let boxes = model::compound_cutout_layout(document, parameters, &previous)
+            .map_err(e)?
+            .boxes;
+        let expected = profile.add_boxes(
+            &boxes,
+            [receiver.bottom_mm, receiver.top_mm],
+            previous_id,
+            policy,
+            backend,
+            interrupt,
+        )?;
+        let prior_receiver = previous
+            .receivers
+            .iter()
+            .find(|old| old.target.body == receiver.receiver.target.body)
+            .ok_or_else(|| {
+                error(
+                    Some(previous_id),
+                    "Earlier cutout is missing this slab receiver",
+                )
+            })?;
+        let volume = |feature| {
+            solids
+                .get(&feature)
+                .ok_or_else(|| error(Some(previous_id), "Earlier slab geometry is unavailable"))?
+                .volume_mm3()
+                .map_err(|cause| error(Some(previous_id), cause))
+        };
+        let removed = volume(prior_receiver.target.producer)? - volume(prior_receiver.feature)?;
+        if (expected - removed).abs() > 1e-3_f64.max(expected * 1e-8) {
+            return Err(error(
+                Some(previous_id),
+                "Adjust the earlier box heights so the opening passes completely through this slab",
+            ));
+        }
+    }
+    Ok(profile)
 }

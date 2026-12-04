@@ -1174,16 +1174,26 @@ impl OpeningPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         crate::controls::inspector_tool_label(ui, self.kind.title());
-        if self.kind == RoomOpening::Cutout
-            && self.editing.is_none()
-            && ui
-                .button(crate::localization::text("Use multiple boxes"))
-                .on_hover_text(crate::localization::text(
-                    "Compose one cutout from editable boxes with explicit wall/slab receivers",
-                ))
-                .clicked()
-        {
-            return Some(ModelEvent::CompoundCutout);
+        if self.kind == RoomOpening::Cutout && self.editing.is_none() {
+            use super::route::Mode;
+            use crate::localization::text;
+            ui.label(text("Outline source"));
+            let mut source = None;
+            ui.horizontal_wrapped(|ui| {
+                for (mode, label) in [
+                    (Mode::Sketch, "Select sketch outline"),
+                    (Mode::Draw, "Draw outline"),
+                    (Mode::Straight, "Use multiple boxes"),
+                ] {
+                    if ui.button(text(label)).clicked() {
+                        source = Some(mode);
+                    }
+                }
+            });
+            if let Some(mode) = source {
+                return Some(ModelEvent::CompoundCutout(mode));
+            }
+            ui.separator();
         }
         let mut changed = false;
         match self.kind {
@@ -1203,39 +1213,48 @@ impl OpeningPanel {
                 ui.small("Place an opening of a reusable type in one wall segment. Click a wall in the viewport or enter the segment and offset.");
             }
             RoomOpening::Cutout => {
-                ui.small("Choose what the cutout cuts: a full-height cutout in the wall (through it, or a chase from one face), the floor slabs under it on a range of levels (a shaft or floor penetration), or both.");
+                changed |= ui
+                    .add_enabled_ui(!self.remove, |ui| {
+                        let targets = self.show_cut_targets(ui, document);
+                        let extent = self.show_cut_extent(ui);
+                        targets || extent
+                    })
+                    .inner;
+                ui.separator();
             }
         }
         let walls: Vec<_> = model::walls(document)
             .map(|e| (e.id, e.name.clone()))
             .collect();
-        if walls.is_empty() {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                "No wall yet. Draw one with Room → Wall first.",
-            );
-        }
-        ui.label(crate::localization::text("Wall"));
-        let selected = self
-            .wall
-            .and_then(|id| walls.iter().find(|(w, _)| *w == id).map(|(_, n)| n.clone()))
-            .unwrap_or_else(|| "Choose a wall".into());
-        controls::inspector_combo(ui, "opening-wall")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for (id, name) in &walls {
-                    if ui
-                        .selectable_value(&mut self.wall, Some(*id), name)
-                        .changed()
-                    {
-                        self.editing = None;
-                        self.rehost = None;
-                        self.remove = false;
-                        self.hover = None;
-                        changed = true;
+        if self.kind != RoomOpening::Cutout || self.cut_wall {
+            if walls.is_empty() {
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    "No wall yet. Draw one with Room → Wall first.",
+                );
+            }
+            ui.label(crate::localization::text("Wall"));
+            let selected = self
+                .wall
+                .and_then(|id| walls.iter().find(|(w, _)| *w == id).map(|(_, n)| n.clone()))
+                .unwrap_or_else(|| "Choose a wall".into());
+            controls::inspector_combo(ui, "opening-wall")
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    for (id, name) in &walls {
+                        if ui
+                            .selectable_value(&mut self.wall, Some(*id), name)
+                            .changed()
+                        {
+                            self.editing = None;
+                            self.rehost = None;
+                            self.remove = false;
+                            self.hover = None;
+                            changed = true;
+                        }
                     }
-                }
-            });
+                });
+        }
         // Existing openings of this kind in the chosen wall can be reopened.
         let existing: Vec<(EntityId, String)> = self
             .wall
@@ -1374,11 +1393,18 @@ impl OpeningPanel {
         }
         if !self.remove {
             let label = if self.picking {
-                "Picking: click a wall face in the viewport"
+                if self.kind == RoomOpening::Cutout && !self.cut_wall {
+                    "Picking: click a floor slab in the viewport"
+                } else {
+                    "Picking: click a wall face in the viewport"
+                }
             } else {
                 "Pick location in viewport"
             };
-            if ui.selectable_label(self.picking, label).clicked() {
+            if ui
+                .selectable_label(self.picking, crate::localization::text(label))
+                .clicked()
+            {
                 self.picking = !self.picking;
                 self.hover = None;
             }
@@ -1393,9 +1419,6 @@ impl OpeningPanel {
         }
         ui.separator();
         ui.add_enabled_ui(!self.remove, |ui| {
-            if self.kind == RoomOpening::Cutout {
-                changed |= self.show_cut_targets(ui, document);
-            }
             if self.kind == RoomOpening::Cutout && !self.cut_wall {
                 changed |= self.show_plan_rectangle(ui);
                 return;
@@ -1424,35 +1447,6 @@ impl OpeningPanel {
                         crate::localization::text("Width"),
                         crate::localization::text("Cutout width along the wall"),
                     );
-                    changed |= ui
-                        .checkbox(
-                            &mut self.through,
-                            crate::localization::text("Through the full wall thickness"),
-                        )
-                        .changed();
-                    if !self.through {
-                        changed |= self.depth.show(
-                            ui,
-                            crate::localization::text("Chase depth"),
-                            crate::localization::text("Depth into the wall from the chosen face"),
-                        );
-                        ui.horizontal(|ui| {
-                            changed |= ui
-                                .radio_value(
-                                    &mut self.face,
-                                    WallFace::Left,
-                                    crate::localization::text("Left face"),
-                                )
-                                .changed();
-                            changed |= ui
-                                .radio_value(
-                                    &mut self.face,
-                                    WallFace::Right,
-                                    crate::localization::text("Right face"),
-                                )
-                                .changed();
-                        });
-                    }
                 }
                 RoomOpening::Door => changed |= self.show_type(ui, document, RoomOpening::Door).0,
                 RoomOpening::Window => {}
@@ -1532,7 +1526,7 @@ impl OpeningPanel {
     /// What the cutout cuts, and the level range for slabs.
     fn show_cut_targets(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         let mut changed = false;
-        ui.label(crate::localization::text("Cuts"));
+        ui.strong(crate::localization::text("Receiving parts"));
         ui.horizontal(|ui| {
             changed |= ui
                 .checkbox(&mut self.cut_wall, crate::localization::text("Wall"))
@@ -1561,7 +1555,9 @@ impl OpeningPanel {
             v.and_then(|v| levels.iter().find(|(l, _)| *l == v).map(|(_, n)| n.clone()))
                 .unwrap_or_else(|| none.into())
         };
-        ui.horizontal(|ui| {
+        egui::CollapsingHeader::new(crate::localization::text("Floor level range"))
+            .id_salt("vertical_cutout_floor_range")
+            .show(ui, |ui| {
             ui.label(crate::localization::text("From level"));
             controls::inspector_combo(ui, "cutout-from-level")
                 .selected_text(name(self.from_level, "Choose a level"))
@@ -1572,8 +1568,6 @@ impl OpeningPanel {
                             .changed();
                     }
                 });
-        });
-        ui.horizontal(|ui| {
             ui.label(crate::localization::text("To level"));
             controls::inspector_combo(ui, "cutout-to-level")
                 .selected_text(name(self.to_level, "Same level"))
@@ -1591,12 +1585,42 @@ impl OpeningPanel {
                             .changed();
                     }
                 });
+            ui.small(if self.cut_wall {
+                "Every floor slab on these levels under the wall cutout's footprint gets a matching hole."
+            } else {
+                "Every floor slab on these levels under the rectangle gets a hole (a shaft through several levels)."
+            });
         });
-        ui.small(if self.cut_wall {
-            "Every floor slab on these levels under the wall cutout's footprint gets a matching hole."
-        } else {
-            "Every floor slab on these levels under the rectangle gets a hole (a shaft through several levels)."
-        });
+        changed
+    }
+
+    fn show_cut_extent(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::localization::text;
+        ui.strong(text("Cut extent"));
+        if self.cut_slabs {
+            ui.small(text("Through the selected floor slabs."));
+        }
+        if !self.cut_wall {
+            return false;
+        }
+        let mut changed = ui
+            .checkbox(&mut self.through, text("Through the full wall thickness"))
+            .changed();
+        if !self.through {
+            changed |= self.depth.show(
+                ui,
+                text("Chase depth"),
+                text("Depth into the wall from the chosen face"),
+            );
+            ui.horizontal(|ui| {
+                changed |= ui
+                    .radio_value(&mut self.face, WallFace::Left, text("Left face"))
+                    .changed();
+                changed |= ui
+                    .radio_value(&mut self.face, WallFace::Right, text("Right face"))
+                    .changed();
+            });
+        }
         changed
     }
     /// The plan rectangle of a slab-only cutout.

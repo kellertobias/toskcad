@@ -74,7 +74,7 @@ fn route_wall(
     request
 }
 
-fn publish(session: &Session) -> Arc<viewport::Scene> {
+pub(super) fn publish(session: &Session) -> Arc<viewport::Scene> {
     let mut feed = viewport::SceneFeed::default();
     feed.set_backend(Backend::factory(GeometryBackend::Rust).unwrap()());
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -83,12 +83,8 @@ fn publish(session: &Session) -> Arc<viewport::Scene> {
         if feed.is_current(session.document().id(), session.revision()) {
             return feed.visible().unwrap().clone();
         }
-        assert!(
-            feed.error().is_none(),
-            "native wall scene: {:?}",
-            feed.error()
-        );
-        assert!(Instant::now() < deadline, "native wall scene timed out");
+        assert!(feed.error().is_none(), "native scene: {:?}", feed.error());
+        assert!(Instant::now() < deadline, "native scene timed out");
         std::thread::sleep(Duration::from_millis(2));
     }
 }

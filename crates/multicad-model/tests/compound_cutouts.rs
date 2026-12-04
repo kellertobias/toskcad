@@ -7,6 +7,9 @@ use multicad_kernel::{GeometryPolicy, PlaneFrame, RigidTransform, Solid, rust_ke
 use multicad_model::{Compiler, GeometryBackend};
 use multicad_precision::PortableMath as _;
 
+#[path = "compound_cutouts/outlines.rs"]
+mod outlines;
+
 const BACKEND: GeometryBackend = GeometryBackend::Rust;
 
 fn actor() -> Actor {
@@ -69,6 +72,7 @@ fn fixture_with_outline(outline: [[f64; 2]; 4]) -> (Session, CompoundCutoutReque
     let request = CompoundCutoutRequest::new(
         "L shaft",
         CompoundCutoutDefinition {
+            outline: None,
             boxes: vec![
                 box_at([2000., 2000.], 1000., 400.),
                 box_at([1700., 2300.], 400., 1000.),
@@ -237,6 +241,7 @@ fn chained_cutouts_rebuild_downstream_when_a_constituent_changes_and_restore_his
     let second = CompoundCutoutRequest::new(
         "Second penetration",
         CompoundCutoutDefinition {
+            outline: None,
             boxes: vec![box_at([4300., 2000.], 500., 500.)],
             receivers: first
                 .definition
@@ -803,6 +808,7 @@ fn rotated_compound_cutouts_match_native_and_rebuild_chained_receivers() {
     let second = CompoundCutoutRequest::new(
         "Second penetration",
         CompoundCutoutDefinition {
+            outline: None,
             boxes: vec![box_at([4300., 2000.], 500., 500.)],
             receivers: request
                 .definition

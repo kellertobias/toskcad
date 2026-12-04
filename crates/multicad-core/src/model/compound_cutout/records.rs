@@ -1,5 +1,5 @@
 use super::super::{
-    BodyInput, BodyOutput, PlanRectangle,
+    BodyInput, BodyOutput, PlanRectangle, WallRoute,
     common::parameter_links,
     source::{check_dimension, invalid},
 };
@@ -15,6 +15,7 @@ pub const COMPOUND_CUTOUT_TYPE: &str = "architecture.compound_cutout";
 pub const COMPOUND_CUTOUT_RECEIVER_TYPE: &str = "architecture.compound_cutout_receiver";
 pub const COMPOUND_CUTOUT_SCHEMA: u32 = 1;
 pub const COMPOUND_CUTOUT_CAPABILITY: &str = "architecture.compound_cutout.1";
+pub const COMPOUND_CUTOUT_OUTLINE_CAPABILITY: &str = "architecture.compound_cutout_outline.1";
 pub const COMPOUND_CUTOUT_RECEIVER_CAPABILITY: &str = "architecture.compound_cutout_receiver.1";
 pub const MAX_COMPOUND_CUTOUT_BOXES: usize = 32;
 pub const MAX_COMPOUND_CUTOUT_RECEIVERS: usize = 64;
@@ -93,6 +94,8 @@ pub struct CutoutLevelRange {
 #[serde(deny_unknown_fields)]
 pub struct CompoundCutoutDefinition {
     pub boxes: Vec<CompoundCutoutBox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<WallRoute>,
     pub receivers: Vec<CompoundCutoutReceiver>,
     #[serde(default)]
     pub extent: CompoundCutoutExtent,
@@ -101,8 +104,24 @@ pub struct CompoundCutoutDefinition {
 }
 impl CompoundCutoutDefinition {
     pub fn validate(&self) -> Result<(), DocumentError> {
-        if self.boxes.is_empty() || self.boxes.len() > MAX_COMPOUND_CUTOUT_BOXES {
-            return Err(invalid("A compound cutout needs 1–32 boxes"));
+        if let Some(outline) = &self.outline {
+            if !self.boxes.is_empty() {
+                return Err(invalid("Choose either cutout boxes or one closed outline"));
+            }
+            match outline {
+                WallRoute::Drawn { .. } => {
+                    super::resolve_compound_cutout_outline(outline, &[], None)?;
+                }
+                WallRoute::Sketch { .. } => {
+                    outline.validate().map_err(|_| {
+                        invalid("Select distinct curves from one sketch to form the closed cutout outline")
+                    })?;
+                }
+            }
+        } else if self.boxes.is_empty() || self.boxes.len() > MAX_COMPOUND_CUTOUT_BOXES {
+            return Err(invalid(
+                "Choose one closed outline or enter 1–32 cutout boxes",
+            ));
         }
         if self.receivers.is_empty() || self.receivers.len() > MAX_COMPOUND_CUTOUT_RECEIVERS {
             return Err(invalid("Choose 1–64 explicit compound cutout receivers"));
@@ -193,7 +212,19 @@ impl CompoundCutoutDefinition {
                 links.push(Link::new(to, "to_level"));
             }
         }
+        if let Some(WallRoute::Sketch { sketch, .. }) = &self.outline {
+            links.push(Link::new(*sketch, "outline_sketch"));
+        }
         Ok(links)
+    }
+
+    pub(super) fn check_outline_source(&self, document: &Document) -> Result<(), DocumentError> {
+        if let Some(outline) = &self.outline {
+            outline.check_source(document).map_err(|_| {
+                invalid("Choose an existing supported sketch for the cutout outline")
+            })?;
+        }
+        Ok(())
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,6 +305,7 @@ pub fn read_compound_cutout(
 ) -> Result<CompoundCutoutDefinition, DocumentError> {
     let (definition, inputs) = feature(document, id)?;
     let source = CompoundCutoutDefinition::from_definition(definition)?;
+    source.check_outline_source(document)?;
     if !links_match(inputs, &source.inputs()?) {
         return Err(invalid(
             "Compound cutout source and dependency links disagree; repair the source",

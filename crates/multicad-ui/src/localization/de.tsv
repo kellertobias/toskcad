@@ -5122,3 +5122,27 @@ The selected fence section has no current native solid	Das ausgewählte Zaunfeld
 Create a material before defining a fence construction	Erstellen Sie zuerst ein Material für die Zaunkonstruktion.
 Draw at least two route points	Zeichnen Sie mindestens zwei Punkte für den Verlauf.
 Sketch route changed	Der Skizzenverlauf wurde geändert.
+Outline source	Umrissquelle
+Select sketch outline	Skizzenumriss wählen
+Draw outline	Umriss zeichnen
+Rectangular boxes	Rechteckige Quader
+Cut extent	Schnittbereich
+More settings	Weitere Einstellungen
+Continue outline	Umriss fortsetzen
+Closed outline	Geschlossener Umriss
+Click the first point to close the outline.	Zum Schließen des Umrisses auf den ersten Punkt klicken.
+Remove last outline point	Letzten Umrisspunkt entfernen
+Pick outline	Umriss wählen
+Click inside a closed outline or on its edge. If it has branches, pick its curves individually.	In einen geschlossenen Umriss oder auf seine Kante klicken. Bei Abzweigungen die Kurven einzeln wählen.
+Clear outline	Umriss zurücksetzen
+Finish the current curve and close the outline before previewing	Die aktuelle Kurve abschließen und den Umriss vor der Vorschau schließen
+Draw one closed outline in the viewport	Einen geschlossenen Umriss im Ansichtsfenster zeichnen
+Select one closed outline in a horizontal sketch	Einen geschlossenen Umriss in einer horizontalen Skizze wählen
+Closed sketch outline	Geschlossener Skizzenumriss
+Click a closed outline in a horizontal sketch	Auf einen geschlossenen Umriss in einer horizontalen Skizze klicken
+Cutout outline selected	Ausschnittumriss ausgewählt
+Cutout outline selection changed	Auswahl des Ausschnittumrisses geändert
+Remove complete cutout from all receiving parts	Gesamten Ausschnitt aus allen Aufnahmebauteilen entfernen
+Receiving parts	Aufnahmebauteile
+Picking: click a floor slab in the viewport	Auswahl: Im Ansichtsfenster auf eine Bodenplatte klicken
+Through the selected floor slabs.	Durch die ausgewählten Bodenplatten.

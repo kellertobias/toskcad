@@ -2,8 +2,10 @@ use super::{
     FormStamp, PreviewState, TerminationViewport,
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
+    outline::{OutlineEditor, OutlineKey, OutlineKind, WallSnapTargets, plan_targets},
+    route::{Mode as OutlineSource, RoutePanel},
 };
-use crate::{controls, egui};
+use crate::{controls, egui, localization::text};
 use multicad_core::{
     document::{Document, EntityData, EntityId},
     model::{self, *},
@@ -23,6 +25,14 @@ struct BoxFields {
 }
 fn mm(value: f64) -> DimensionField {
     DimensionField::from_dimension(&length(value), "mm").expect("literal mm")
+}
+fn initial_box() -> CompoundCutoutBox {
+    CompoundCutoutBox::new(PlanRectangle {
+        center: [length(0.), length(0.)],
+        width: length(500.),
+        depth: length(500.),
+        rotation_deg: 0.,
+    })
 }
 impl BoxFields {
     fn source(value: &CompoundCutoutBox) -> Result<Self, String> {
@@ -82,11 +92,14 @@ enum Placement {
     Move,
     Resize,
 }
-type Diagnostic = Result<Option<ResolvedCompoundCutout>, String>;
+type Diagnostic = Result<(), String>;
 pub(super) struct CompoundCutoutPanel {
     stamp: FormStamp,
     id: EntityId,
     name: String,
+    route: RoutePanel,
+    outline_snap: OutlineEditor,
+    targets: WallSnapTargets,
     boxes: Vec<BoxFields>,
     selected: usize,
     receivers: Vec<CompoundCutoutReceiver>,
@@ -98,7 +111,6 @@ pub(super) struct CompoundCutoutPanel {
     placement: Placement,
     anchor: Option<[f64; 2]>,
     remove: bool,
-    error: Option<String>,
     diagnostic: Option<(FormStamp, Diagnostic)>,
     source_revision: Option<u64>,
 }
@@ -109,18 +121,25 @@ impl CompoundCutoutPanel {
             EntityId::new(),
             "Compound cutout".into(),
             CompoundCutoutDefinition {
-                boxes: vec![CompoundCutoutBox::new(PlanRectangle {
-                    center: [length(0.), length(0.)],
-                    width: length(500.),
-                    depth: length(500.),
-                    rotation_deg: 0.,
-                })],
+                boxes: vec![initial_box()],
+                outline: None,
                 receivers: vec![],
                 extent: CompoundCutoutExtent::ThroughReceivers,
                 levels: None,
             },
             true,
         )
+    }
+    pub(super) fn with_outline_source(
+        document: &Document,
+        mode: OutlineSource,
+    ) -> Result<Self, String> {
+        let mut panel = Self::new(document)?;
+        panel.route.activate(mode);
+        if panel.route.active() {
+            panel.placement = Placement::Idle;
+        }
+        Ok(panel)
     }
     pub fn existing(document: &Document, id: EntityId) -> Result<Self, String> {
         let source = model::read_compound_cutout(document, id).map_err(|e| e.to_string())?;
@@ -183,15 +202,24 @@ impl CompoundCutoutPanel {
                 DimensionField::from_dimension(&z.top, "mm")?,
             ),
         };
+        let mut boxes = source
+            .boxes
+            .iter()
+            .map(BoxFields::source)
+            .collect::<Result<Vec<_>, _>>()?;
+        if boxes.is_empty() {
+            boxes.push(BoxFields::source(&initial_box()).expect("literal box"));
+        }
+        let mut outline_snap = OutlineEditor::from_mm(OutlineKind::SlabOutline, &[], true);
+        outline_snap.ortho = false;
         Ok(Self {
             stamp: FormStamp::new(),
             id,
             name,
-            boxes: source
-                .boxes
-                .iter()
-                .map(BoxFields::source)
-                .collect::<Result<_, _>>()?,
+            route: RoutePanel::closed_outline(source.outline),
+            outline_snap,
+            targets: WallSnapTargets::default(),
+            boxes,
             selected: 0,
             receivers: source.receivers,
             choices,
@@ -206,7 +234,6 @@ impl CompoundCutoutPanel {
             },
             anchor: None,
             remove: false,
-            error: None,
             diagnostic: None,
             source_revision: None,
         })
@@ -218,10 +245,11 @@ impl CompoundCutoutPanel {
         if self.source_revision != Some(session.revision()) {
             self.source_revision = Some(session.revision());
             self.diagnostic = None;
+            self.targets = plan_targets(session.document(), None).into();
         }
     }
     pub fn label(&self) -> &'static str {
-        "Cutout · Multiple boxes"
+        "Cutout"
     }
     pub fn request(
         &self,
@@ -231,16 +259,13 @@ impl CompoundCutoutPanel {
         if !enabled {
             return Err("Native modeling is unavailable".into());
         }
-        self.diagnose(document).map(|(change, _)| change)
+        self.checked_request(document)
     }
-    fn diagnose(
-        &self,
-        document: &Document,
-    ) -> Result<(CompoundCutoutChange, Option<ResolvedCompoundCutout>), String> {
+    fn checked_request(&self, document: &Document) -> Result<CompoundCutoutChange, String> {
         if self.remove {
-            return Ok((CompoundCutoutChange::Remove(self.id), None));
+            return Ok(CompoundCutoutChange::Remove(self.id));
         }
-        if self.placement != Placement::Idle {
+        if !self.route.active() && self.placement != Placement::Idle {
             return Err("Finish placing the box in the viewport".into());
         }
         if self.name.trim().is_empty() || self.name.len() > 1000 {
@@ -249,24 +274,26 @@ impl CompoundCutoutPanel {
         let definition = self.definition(document)?;
         let parameters =
             multicad_core::parameters::evaluate(document).map_err(|e| e.to_string())?;
-        let resolved = model::resolve_compound_cutout(document, &parameters, &definition)
+        model::resolve_compound_cutout(document, &parameters, &definition)
             .map_err(|e| e.to_string())?;
-        Ok((
-            CompoundCutoutChange::Set(Box::new(CompoundCutoutRequest {
-                feature: self.id,
-                name: self.name.clone(),
-                definition,
-            })),
-            Some(resolved),
-        ))
+        Ok(CompoundCutoutChange::Set(Box::new(CompoundCutoutRequest {
+            feature: self.id,
+            name: self.name.clone(),
+            definition,
+        })))
     }
     fn definition(&self, document: &Document) -> Result<CompoundCutoutDefinition, String> {
+        let outline = self.route.request()?;
         Ok(CompoundCutoutDefinition {
-            boxes: self
-                .boxes
-                .iter()
-                .map(|item| item.value(document))
-                .collect::<Result<_, _>>()?,
+            boxes: if outline.is_some() {
+                vec![]
+            } else {
+                self.boxes
+                    .iter()
+                    .map(|item| item.value(document))
+                    .collect::<Result<_, _>>()?
+            },
+            outline,
             receivers: self.receivers.clone(),
             extent: if self.fixed {
                 CompoundCutoutExtent::Fixed(CutoutZRange {
@@ -287,137 +314,123 @@ impl CompoundCutoutPanel {
         preview: PreviewState<'_>,
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
-        crate::controls::inspector_tool_label(ui, self.label());
-        ui.small(crate::localization::text(
-            "One cutout from overlapping boxes.",
-        ));
-        let mut changed = ui.text_edit_singleline(&mut self.name).changed();
+        controls::inspector_tool_label(ui, self.label());
+        let mut changed = self.route.show_sources(ui, "Outline source", None);
         ui.separator();
-        let receiving = egui::CollapsingHeader::new(crate::localization::localized_format!(
+        changed |= self.show_receivers(ui);
+        ui.separator();
+        changed |= self.show_extent(ui);
+        ui.separator();
+        changed |= if self.route.active() {
+            self.route.show_tools(ui, &mut self.outline_snap)
+        } else {
+            self.show_boxes(ui)
+        };
+        egui::CollapsingHeader::new(text("More settings"))
+            .id_salt("compound_cutout_settings")
+            .show(ui, |ui| {
+                ui.label(text("Name"));
+                changed |= ui
+                    .add(controls::inspector_text_edit(&mut self.name))
+                    .changed();
+                changed |= self.show_floor_range(ui, document);
+                if document.get(self.id).is_some() {
+                    changed |= ui
+                        .checkbox(
+                            &mut self.remove,
+                            text("Remove complete cutout from all receiving parts"),
+                        )
+                        .changed();
+                }
+            });
+        if self
+            .diagnostic
+            .as_ref()
+            .is_none_or(|(stamp, _)| *stamp != self.stamp)
+            || changed
+        {
+            self.diagnostic = Some((self.stamp, self.checked_request(document).map(|_| ())));
+        }
+        let diagnostic = &self.diagnostic.as_ref().expect("diagnosed").1;
+        let valid = diagnostic.is_ok() && enabled;
+        if let Err(error) = diagnostic {
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                crate::localization::feedback(error),
+            );
+        }
+        form::preview_status(ui, self.stamp, preview);
+        let action = form::actions(ui, valid, changed, self.stamp, preview);
+        if action == Some(FormAction::Cancel) {
+            return Some(ModelEvent::Cancel);
+        }
+        if changed {
+            self.stamp.changed();
+            if action != Some(FormAction::Preview) {
+                return Some(ModelEvent::Changed);
+            }
+        }
+        match action {
+            Some(FormAction::Preview) => {
+                self.request(document, enabled)
+                    .ok()
+                    .map(|request| ModelEvent::Preview {
+                        stamp: self.stamp,
+                        request: ModelRequest::CompoundCutout(Box::new(request)),
+                    })
+            }
+            Some(FormAction::Apply) if preview.ready(self.stamp) => Some(ModelEvent::Apply),
+            _ => None,
+        }
+    }
+
+    fn show_receivers(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.strong(crate::localization::localized_format!(
             "Receiving parts ({})",
             "Aufnahmebauteile ({})",
             self.receivers.len()
-        ))
-        .id_salt("compound_receiver_options")
-        .default_open(document.get(self.id).is_none() || self.receivers.is_empty())
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("compound_receivers")
-                .max_height(100.)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    for kind in [CompoundReceiverKind::Wall, CompoundReceiverKind::Slab] {
-                        for (name, receiver, receiver_kind) in &self.choices {
-                            if *receiver_kind != kind {
-                                continue;
+        ));
+        let mut changed = false;
+        egui::ScrollArea::vertical()
+            .id_salt("compound_receivers")
+            .max_height(92.)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for kind in [CompoundReceiverKind::Wall, CompoundReceiverKind::Slab] {
+                    for (name, receiver, receiver_kind) in &self.choices {
+                        if *receiver_kind != kind {
+                            continue;
+                        }
+                        let mut selected = self
+                            .receivers
+                            .iter()
+                            .any(|old| old.target.body == receiver.target.body);
+                        if ui
+                            .push_id(receiver.target.body, |ui| ui.checkbox(&mut selected, name))
+                            .inner
+                            .changed()
+                        {
+                            self.receivers
+                                .retain(|old| old.target.body != receiver.target.body);
+                            if selected {
+                                self.receivers.push(receiver.clone());
                             }
-                            let mut selected = self
-                                .receivers
-                                .iter()
-                                .any(|old| old.target.body == receiver.target.body);
-                            if ui
-                                .push_id(receiver.target.body, |ui| {
-                                    ui.checkbox(&mut selected, name)
-                                })
-                                .inner
-                                .changed()
-                            {
-                                self.receivers
-                                    .retain(|old| old.target.body != receiver.target.body);
-                                if selected {
-                                    self.receivers.push(receiver.clone());
-                                }
-                                changed = true;
-                            }
+                            changed = true;
                         }
                     }
-                });
-            if self.choices.is_empty() {
-                ui.label(crate::localization::text(
-                    "Create a receiving wall or slab first.",
-                ));
-            }
-            let levels: Vec<_> = model::levels(document)
-                .map(|entity| (entity.id, entity.name.clone()))
-                .collect();
-            let mut ranged = self.levels.is_some();
-            if ui
-                .checkbox(&mut ranged, crate::localization::text("Floor level range"))
-                .changed()
-            {
-                self.levels = if ranged {
-                    levels.first().map(|(id, _)| CutoutLevelRange {
-                        from: *id,
-                        to: None,
-                    })
-                } else {
-                    None
-                };
-                changed = true;
-            }
-            if let Some(range) = &mut self.levels {
-                let mut from = range.from;
-                let mut to = range.to.unwrap_or(from);
-                let mut range_changed = false;
-                for (label, value) in [("From level", &mut from), ("To level", &mut to)] {
-                    let old = *value;
-                    ui.label(label);
-                    egui::ComboBox::from_id_salt(label)
-                        .selected_text(
-                            levels
-                                .iter()
-                                .find(|(id, _)| *id == *value)
-                                .map_or("Missing level", |(_, name)| name.as_str()),
-                        )
-                        .show_ui(ui, |ui| {
-                            for (id, name) in &levels {
-                                ui.selectable_value(value, *id, name);
-                            }
-                        });
-                    range_changed |= old != *value;
                 }
-                if range_changed {
-                    range.from = from;
-                    range.to = Some(to);
-                    changed = true;
-                }
-                ui.small(crate::localization::text(
-                    "Receivers remain explicit. Uncheck slabs outside this range.",
-                ));
-            }
-        });
-        if receiving.body_response.is_none() {
-            let names = self
-                .receivers
-                .iter()
-                .map(|receiver| {
-                    document
-                        .get(receiver.target.body)
-                        .map_or("Missing part", |entity| entity.name.as_str())
-                })
-                .collect::<Vec<_>>();
-            ui.small(if names.is_empty() {
-                "No receivers selected".into()
-            } else {
-                names.join(" · ")
             });
-            if let Some(range) = &self.levels {
-                let name = |id| {
-                    document
-                        .get(id)
-                        .map_or("Missing level", |entity| entity.name.as_str())
-                };
-                ui.small(crate::localization::localized_format!(
-                    "Levels: {} … {}",
-                    "Geschosse: {} … {}",
-                    name(range.from),
-                    name(range.to.unwrap_or(range.from))
-                ));
-            }
+        if self.choices.is_empty() {
+            ui.label(crate::localization::text(
+                "Create a receiving wall or slab first.",
+            ));
         }
-        ui.separator();
-        ui.strong(crate::localization::text("Vertical extent"));
-        changed |= ui
+        changed
+    }
+
+    fn show_extent(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.strong(text("Cut extent"));
+        let mut changed = ui
             .checkbox(
                 &mut self.fixed,
                 crate::localization::text("Use fixed bottom and top"),
@@ -439,32 +452,68 @@ impl CompoundCutoutPanel {
                 "Through the complete height of the selected receivers.",
             ));
         }
-        if self
-            .diagnostic
-            .as_ref()
-            .is_none_or(|(stamp, _)| *stamp != self.stamp)
-            || changed
-        {
-            self.diagnostic = Some((
-                self.stamp,
-                self.diagnose(document).map(|(_, resolved)| resolved),
-            ));
+
+        changed
+    }
+
+    fn show_floor_range(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        let mut changed = false;
+        let levels: Vec<_> = model::levels(document)
+            .map(|entity| (entity.id, entity.name.clone()))
+            .collect();
+        let mut ranged = self.levels.is_some();
+        if levels.is_empty() {
+            return false;
         }
-        if let Some((stamp, Ok(Some(resolved)))) = &self.diagnostic
-            && *stamp == self.stamp
+        if ui
+            .checkbox(&mut ranged, crate::localization::text("Floor level range"))
+            .changed()
         {
-            ui.small(crate::localization::localized_format!(
-                "Shared Z: {:.1} … {:.1} mm",
-                "Gemeinsamer Z-Bereich: {:.1} … {:.1} mm",
-                resolved.shared_z_mm[0],
-                resolved.shared_z_mm[1]
-            ));
-        } else {
+            self.levels = if ranged {
+                levels.first().map(|(id, _)| CutoutLevelRange {
+                    from: *id,
+                    to: None,
+                })
+            } else {
+                None
+            };
+            changed = true;
+        }
+        if let Some(range) = &mut self.levels {
+            let mut from = range.from;
+            let mut to = range.to.unwrap_or(from);
+            let mut range_changed = false;
+            for (label, value) in [("From level", &mut from), ("To level", &mut to)] {
+                let old = *value;
+                ui.label(label);
+                egui::ComboBox::from_id_salt(label)
+                    .selected_text(
+                        levels
+                            .iter()
+                            .find(|(id, _)| *id == *value)
+                            .map_or("Missing level", |(_, name)| name.as_str()),
+                    )
+                    .show_ui(ui, |ui| {
+                        for (id, name) in &levels {
+                            ui.selectable_value(value, *id, name);
+                        }
+                    });
+                range_changed |= old != *value;
+            }
+            if range_changed {
+                range.from = from;
+                range.to = Some(to);
+                changed = true;
+            }
             ui.small(crate::localization::text(
-                "Shared Z: waiting for valid inputs",
+                "Receivers remain explicit. Uncheck slabs outside this range.",
             ));
         }
-        ui.separator();
+        changed
+    }
+
+    fn show_boxes(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
         ui.strong(crate::localization::text("Boxes"));
         ui.horizontal_wrapped(|ui| {
             for (index, item) in self.boxes.iter().enumerate() {
@@ -491,14 +540,8 @@ impl CompoundCutoutPanel {
                 )
                 .clicked()
             {
-                let value = CompoundCutoutBox::new(PlanRectangle {
-                    center: [length(0.), length(0.)],
-                    width: length(500.),
-                    depth: length(500.),
-                    rotation_deg: 0.,
-                });
                 self.boxes
-                    .push(BoxFields::source(&value).expect("literal box"));
+                    .push(BoxFields::source(&initial_box()).expect("literal box"));
                 self.selected = self.boxes.len() - 1;
                 self.placement = Placement::Add;
                 self.anchor = None;
@@ -596,58 +639,84 @@ impl CompoundCutoutPanel {
                 }
             }
         });
-        let diagnostic = &self.diagnostic.as_ref().expect("diagnosed").1;
-        let valid = diagnostic.is_ok() && enabled;
-        if let Err(error) = diagnostic {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                crate::localization::feedback(error),
-            );
-        }
-        if document.get(self.id).is_some() {
-            changed |= ui
-                .checkbox(
-                    &mut self.remove,
-                    "Remove complete cutout from all receiving parts",
-                )
-                .changed();
-        }
-        form::preview_status(ui, self.stamp, preview);
-        let action = form::actions(ui, valid, changed, self.stamp, preview);
-        if let Some(error) = &self.error {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                crate::localization::feedback(error),
-            );
-        }
-        if action == Some(FormAction::Cancel) {
-            return Some(ModelEvent::Cancel);
-        }
+
+        changed
+    }
+
+    pub(super) fn route_sketch_selection(&self) -> Option<(Option<EntityId>, &[EntityId])> {
+        self.route.sketch_selection()
+    }
+
+    pub(super) fn select_route_curve(&mut self, sketch: EntityId, curve: EntityId) -> bool {
+        let changed = self.route.select(sketch, curve);
         if changed {
             self.stamp.changed();
-            if action != Some(FormAction::Preview) {
-                return Some(ModelEvent::Changed);
-            }
         }
-        match action {
-            Some(FormAction::Preview) => {
-                self.request(document, enabled)
-                    .ok()
-                    .map(|request| ModelEvent::Preview {
-                        stamp: self.stamp,
-                        request: ModelRequest::CompoundCutout(Box::new(request)),
-                    })
-            }
-            Some(FormAction::Apply) if preview.ready(self.stamp) => Some(ModelEvent::Apply),
-            _ => None,
-        }
+        changed
     }
+
+    pub(super) fn select_outline(&mut self, sketch: EntityId, curves: Vec<EntityId>) -> bool {
+        let changed = self.route.select_outline(sketch, curves);
+        if changed {
+            self.stamp.changed();
+        }
+        changed
+    }
+
+    pub(super) fn outline_key(&mut self, key: OutlineKey) -> Option<bool> {
+        let changed = self.route.key(key)?;
+        if changed {
+            self.stamp.changed();
+        }
+        Some(changed)
+    }
+
+    fn draw_plane_z(
+        &self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+        camera: crate::camera::Camera,
+    ) -> f64 {
+        let target = f64::from(camera.target[2]);
+        // A plan may look at a different floor from one of the selected
+        // receivers. Draw on the currently viewed plane even in that case.
+        if camera.pitch.abs() >= std::f32::consts::FRAC_PI_2 - 1e-4 {
+            return target;
+        }
+        if let Some(range) = &self.levels
+            && let Ok(level) = model::resolve_level(document, parameters, range.from)
+        {
+            return level.elevation_mm;
+        }
+        self.receivers
+            .iter()
+            .filter_map(|receiver| model::receiver_base(document, &receiver.target).ok())
+            .filter(|base| base.kind == CompoundReceiverKind::Slab)
+            .filter_map(|base| {
+                let slab = model::read_slab(document, base.feature).ok()?;
+                let slab = model::resolve_slab(document, parameters, &slab).ok()?;
+                Some(slab.top_mm)
+            })
+            .min_by(|a, b| (a - target).abs().total_cmp(&(b - target).abs()))
+            .unwrap_or(target)
+    }
+
     pub fn viewport(
         &mut self,
         document: &Document,
         parameters: &EvaluatedParameters,
         view: TerminationViewport<'_>,
     ) -> bool {
+        if self.route.active() {
+            let z = self.draw_plane_z(document, parameters, view.camera);
+            let changed = self
+                .route
+                .viewport(&view, z, &mut self.outline_snap, &self.targets);
+            if changed {
+                self.stamp.changed();
+            }
+            return changed;
+        }
         let Ok(definition) = self.definition(document) else {
             return false;
         };
@@ -851,6 +920,90 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn standard_cutout_inspector_keeps_common_controls_accessible() {
+        let (session, _, _, _) = crate::architecture_view::tests::building();
+        let document = session.document();
+        let mut panel =
+            CompoundCutoutPanel::with_outline_source(document, OutlineSource::Sketch).unwrap();
+        let ctx = egui::Context::default();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(248., 625.));
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ui| {
+                panel.show(ui, document, true, PreviewState::Idle);
+            },
+        );
+        let painted_labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|clip| {
+                let egui::Shape::Text(text) = &clip.shape else {
+                    return None;
+                };
+                let center = text.pos + text.galley.size() * 0.5;
+                (rect.contains(center) && clip.clip_rect.contains(center))
+                    .then(|| text.galley.text())
+            })
+            .collect();
+        for label in [
+            "Outline source",
+            "Select sketch outline",
+            "Draw outline",
+            "Receiving parts (0)",
+            "Cut extent",
+            "Preview",
+            "Apply",
+            "More settings",
+        ] {
+            assert!(
+                painted_labels.contains(&label),
+                "{label} missing from {painted_labels:?}"
+            );
+        }
+        assert!(!painted_labels.contains(&"Floor level range"));
+        output.drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn viewport_outline_rejects_an_open_path_before_closing_and_preparation() {
+        let (session, _, _, _) = crate::architecture_view::tests::building();
+        let document = session.document();
+        let before = document.clone();
+        let mut panel =
+            CompoundCutoutPanel::with_outline_source(document, OutlineSource::Draw).unwrap();
+        panel.receivers = panel
+            .choices
+            .iter()
+            .map(|(_, receiver, _)| receiver.clone())
+            .collect();
+        let point = |panel: &mut CompoundCutoutPanel, p| {
+            super::super::panel_fixture::click(&session, p, |view| {
+                panel.viewport(document, session.parameters(), view)
+            })
+        };
+        for [x, y] in [[200., 100.], [550., 100.], [550., 400.], [200., 400.]] {
+            assert!(point(&mut panel, [x, y, 0.]), "draw point [{x}, {y}]");
+        }
+        let Err(error) = panel.request(document, true) else {
+            panic!("the open outline preview should be refused")
+        };
+        assert!(error.to_lowercase().contains("clos"), "{error}");
+        assert!(point(&mut panel, [200., 100., 0.]));
+        let CompoundCutoutChange::Set(request) = panel.request(document, true).unwrap() else {
+            panic!("the closed outline should prepare one cutout")
+        };
+        assert!(request.definition.boxes.is_empty());
+        assert!(
+            matches!(request.definition.outline, Some(WallRoute::Drawn { curves }) if curves.len() == 4)
+        );
+        assert_eq!(document, &before);
+    }
+
     #[test]
     fn painted_box_controls_and_native_viewport_clicks_preserve_one_compound_source() {
         let (session, _, _, _) = crate::architecture_view::tests::building();

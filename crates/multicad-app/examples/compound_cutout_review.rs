@@ -106,6 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = CompoundCutoutRequest::new(
         "L-shaped shaft and wall chase",
         CompoundCutoutDefinition {
+            outline: None,
             boxes: [([2000., 2000.], 1000., 400.), ([1700., 2300.], 400., 1000.)]
                 .into_iter()
                 .map(|(center, width, depth)| {

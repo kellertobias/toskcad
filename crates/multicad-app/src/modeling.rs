@@ -21,6 +21,9 @@ mod architecture_authoring_tests;
 #[path = "modeling/architecture_plan.rs"]
 mod architecture_plan;
 #[cfg(test)]
+#[path = "modeling/curved_cutout_tests.rs"]
+mod curved_cutout_tests;
+#[cfg(test)]
 #[path = "modeling/curved_wall_tests.rs"]
 mod curved_wall_tests;
 #[cfg(test)]

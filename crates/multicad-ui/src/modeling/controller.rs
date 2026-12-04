@@ -1248,6 +1248,9 @@ impl ModelToolController {
             ModelForm::Fence(panel) if panel.route_sketch_selection().is_some() => {
                 "Sketch route curves"
             }
+            ModelForm::CompoundCutout(panel) if panel.route_sketch_selection().is_some() => {
+                "Closed sketch outline"
+            }
             ModelForm::Opening(panel) if panel.picking() => panel.pick_target(planar),
             ModelForm::Machining(panel) if panel.picking() => "Position on a surface",
             ModelForm::Joint(panel) if panel.picking_panel() => "Panel surface",
@@ -1281,6 +1284,7 @@ impl ModelToolController {
         match &self.form {
             Some(ModelForm::Wall(panel)) => panel.route_sketch_selection(),
             Some(ModelForm::Fence(panel)) => panel.route_sketch_selection(),
+            Some(ModelForm::CompoundCutout(panel)) => panel.route_sketch_selection(),
             _ => None,
         }
     }
@@ -1289,6 +1293,26 @@ impl ModelToolController {
         let changed = match self.form.as_mut() {
             Some(ModelForm::Wall(panel)) => panel.select_route_curve(sketch, curve),
             Some(ModelForm::Fence(panel)) => panel.select_route_curve(sketch, curve),
+            Some(ModelForm::CompoundCutout(panel)) => panel.select_route_curve(sketch, curve),
+            _ => false,
+        };
+        if changed {
+            self.invalidate();
+        }
+        changed
+    }
+
+    pub(crate) fn cutout_outline_picking(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::CompoundCutout(panel)) if panel.route_sketch_selection().is_some())
+    }
+
+    pub(crate) fn select_cutout_outline(
+        &mut self,
+        sketch: EntityId,
+        curves: Vec<EntityId>,
+    ) -> bool {
+        let changed = match &mut self.form {
+            Some(ModelForm::CompoundCutout(panel)) => panel.select_outline(sketch, curves),
             _ => false,
         };
         if changed {
@@ -1321,6 +1345,7 @@ impl ModelToolController {
             Some(ModelForm::Wall(panel)) => panel.outline_key(key),
             Some(ModelForm::Frame(panel)) => panel.outline_key(key),
             Some(ModelForm::Fence(panel)) => panel.outline_key(key),
+            Some(ModelForm::CompoundCutout(panel)) => panel.outline_key(key),
             Some(ModelForm::Architecture(panel)) => panel.outline_key(key),
             _ => None,
         }?;
@@ -3802,10 +3827,13 @@ impl ModelToolController {
             Some(ModelEvent::SaveWindowType { name, value }) => self
                 .save_window_type(session, resources, &name, &value)
                 .map(|()| None),
-            Some(ModelEvent::CompoundCutout) => {
+            Some(ModelEvent::CompoundCutout(mode)) => {
                 self.invalidate();
                 self.form = Some(ModelForm::CompoundCutout(Box::new(
-                    super::compound_cutout::CompoundCutoutPanel::new(session.document())?,
+                    super::compound_cutout::CompoundCutoutPanel::with_outline_source(
+                        session.document(),
+                        mode,
+                    )?,
                 )));
                 Ok(None)
             }

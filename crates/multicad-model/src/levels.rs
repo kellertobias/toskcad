@@ -46,20 +46,7 @@ pub(crate) fn build_slab(
         &model::read_slab(document, id).map_err(e)?,
     )
     .map_err(e)?;
-    let profile = CurvedProfile {
-        frame: PlaneFrame {
-            origin: [0., 0., slab.bottom_mm],
-            u: [1., 0., 0.],
-            v: [0., 1., 0.],
-        },
-        outer: closed(&slab.outline),
-        holes: slab.holes.iter().map(|h| closed(&h.corners)).collect(),
-    };
-    // Hole sides carry the cutout identity so shafts are traceable per slab.
-    let mut roles = named(id, "slab.edge", slab.outline.len());
-    for hole in &slab.holes {
-        roles.extend(named(id, &format!("cutout.{}.side", hole.id), 4));
-    }
+    let (profile, roles) = slab_profile(&slab, id);
     let height = slab.top_mm - slab.bottom_mm;
     if backend == GeometryBackend::Rust {
         let rectilinear = std::iter::once(slab.outline.as_slice())
@@ -87,6 +74,27 @@ pub(crate) fn build_slab(
     }
     Solid::extrude_curved_profile_vector_named(&profile, [0., 0., height], id, &roles, policy)
         .map_err(|e| error(Some(id), e))
+}
+
+pub(crate) fn slab_profile(
+    slab: &model::ResolvedSlab,
+    id: EntityId,
+) -> (CurvedProfile, Vec<Origin>) {
+    let profile = CurvedProfile {
+        frame: PlaneFrame {
+            origin: [0., 0., slab.bottom_mm],
+            u: [1., 0., 0.],
+            v: [0., 1., 0.],
+        },
+        outer: closed(&slab.outline),
+        holes: slab.holes.iter().map(|h| closed(&h.corners)).collect(),
+    };
+    // Hole sides carry the cutout identity so shafts are traceable per slab.
+    let mut roles = named(id, "slab.edge", slab.outline.len());
+    for hole in &slab.holes {
+        roles.extend(named(id, &format!("cutout.{}.side", hole.id), 4));
+    }
+    (profile, roles)
 }
 
 pub(crate) fn build_stair(

@@ -156,6 +156,7 @@ fn boxes(
     source: &CompoundCutoutDefinition,
 ) -> Result<ResolvedCompoundCutout, DocumentError> {
     source.validate()?;
+    source.check_outline_source(document)?;
     let receivers = receivers(document, parameters, source)?;
     let shared = match &source.extent {
         CompoundCutoutExtent::ThroughReceivers => [
@@ -243,6 +244,11 @@ pub fn resolve_compound_cutout(
                     "Chosen slab is outside the explicit floor level range",
                 ));
             }
+        }
+        // The native evaluator checks exact clearance for curved outlines.
+        // These rectangle rules remain unchanged for saved box cutouts.
+        if boxes.is_empty() {
+            continue;
         }
         let mut prior = vec![];
         for id in &receiver.base.previous {

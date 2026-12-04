@@ -8,6 +8,7 @@ fn native_compound_preview_cancel_atomic_apply_undo_and_generated_member_reopen(
     let resources = ProjectResources::default();
     let id = EntityId::new();
     let definition = CompoundCutoutDefinition {
+        outline: None,
         boxes: [([350., 200.], 300., 200.), ([275., 350.], 150., 300.)]
             .into_iter()
             .map(|(center, width, depth)| {

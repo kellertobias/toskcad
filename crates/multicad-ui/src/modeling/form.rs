@@ -525,7 +525,7 @@ impl ModelRequest {
     }
 }
 pub(super) enum ModelEvent {
-    CompoundCutout,
+    CompoundCutout(super::route::Mode),
     JoiningBlock([EntityId; 2]),
     AddJointWeld(EntityId),
     CreateStock(crate::materials::ToolStock),

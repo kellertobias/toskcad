@@ -1,5 +1,4 @@
-//! Wall and Fence share exact sketch routes separately from the
-//! legacy straight path editor and its corner controls.
+//! Exact sketch route capture for Wall, Fence, and the closed Cutout outline.
 use super::{
     TerminationViewport,
     outline::{OutlineEditor, OutlineKey, WallSnapTargets},
@@ -14,7 +13,7 @@ use multicad_core::{
 use multicad_precision::PortableMath as _;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Mode {
+pub(super) enum Mode {
     #[default]
     Straight,
     Draw,
@@ -32,6 +31,7 @@ enum Tool {
 
 #[derive(Default)]
 pub(super) struct RoutePanel {
+    closed_outline: bool,
     mode: Mode,
     tool: Tool,
     capturing: bool,
@@ -43,6 +43,26 @@ pub(super) struct RoutePanel {
 }
 
 impl RoutePanel {
+    pub(super) fn closed_outline(route: Option<WallRoute>) -> Self {
+        let mut panel = Self {
+            closed_outline: true,
+            ..Default::default()
+        };
+        panel.restore(route);
+        panel
+    }
+
+    pub(super) fn activate(&mut self, mode: Mode) -> bool {
+        if self.mode == mode {
+            return false;
+        }
+        self.mode = mode;
+        self.capturing = self.active();
+        self.input.clear();
+        self.error = None;
+        true
+    }
+
     pub(super) fn restore(&mut self, route: Option<WallRoute>) {
         match route {
             None => {}
@@ -60,6 +80,22 @@ impl RoutePanel {
 
     pub(super) fn active(&self) -> bool {
         self.mode != Mode::Straight
+    }
+
+    pub(super) fn picking_outline(&self) -> bool {
+        self.closed_outline && self.sketch_selection().is_some()
+    }
+
+    pub(super) fn select_outline(&mut self, sketch: EntityId, curves: Vec<EntityId>) -> bool {
+        if !self.picking_outline() || curves.is_empty() || curves.len() > model::MAX_WALL_POINTS {
+            return false;
+        }
+        if self.sketch == Some(sketch) && self.selected == curves {
+            return false;
+        }
+        self.sketch = Some(sketch);
+        self.selected = curves;
+        true
     }
 
     pub(super) fn sketch_selection(&self) -> Option<(Option<EntityId>, &[EntityId])> {
@@ -91,15 +127,33 @@ impl RoutePanel {
             Mode::Straight => None,
             Mode::Draw => {
                 if !self.input.is_empty() {
-                    return Err("Finish the current route curve before applying".into());
+                    return Err(if self.closed_outline {
+                        "Finish the current curve and close the outline before previewing"
+                    } else {
+                        "Finish the current route curve before applying"
+                    }
+                    .into());
                 }
-                model::resolve_wall_route(&self.drawn).map_err(|error| error.to_string())?;
-                Some(WallRoute::Drawn {
+                let route = WallRoute::Drawn {
                     curves: self.drawn.clone(),
-                })
+                };
+                if self.closed_outline {
+                    if self.drawn.is_empty() {
+                        return Err("Draw one closed outline in the viewport".into());
+                    }
+                    model::resolve_compound_cutout_outline(&route, &[], None)
+                        .map_err(|error| error.to_string())?;
+                } else {
+                    model::resolve_wall_route(&self.drawn).map_err(|error| error.to_string())?;
+                }
+                Some(route)
             }
             Mode::Sketch => Some(WallRoute::Sketch {
-                sketch: self.sketch.ok_or("Select curves in a horizontal sketch")?,
+                sketch: self.sketch.ok_or(if self.closed_outline {
+                    "Select one closed outline in a horizontal sketch"
+                } else {
+                    "Select curves in a horizontal sketch"
+                })?,
                 curves: self.selected.clone(),
             }),
         })
@@ -112,29 +166,52 @@ impl RoutePanel {
         label: &str,
         disabled_reason: Option<&str>,
     ) -> bool {
+        let changed = self.show_sources(ui, label, disabled_reason);
+        changed | self.show_tools(ui, outline)
+    }
+
+    pub(super) fn show_sources(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        disabled_reason: Option<&str>,
+    ) -> bool {
         ui.label(text(label));
-        let before = self.mode;
+        let mut mode = self.mode;
+        if self.closed_outline {
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut mode, Mode::Sketch, text("Select sketch outline"));
+                ui.selectable_value(&mut mode, Mode::Draw, text("Draw outline"));
+            });
+            ui.selectable_value(&mut mode, Mode::Straight, text("Rectangular boxes"));
+            return self.activate(mode);
+        }
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.mode, Mode::Straight, text("Straight path"));
+            ui.selectable_value(&mut mode, Mode::Straight, text("Straight path"));
             ui.add_enabled_ui(disabled_reason.is_none(), |ui| {
-                ui.selectable_value(&mut self.mode, Mode::Draw, text("Draw curved route"));
-                ui.selectable_value(&mut self.mode, Mode::Sketch, text("Use sketch path"));
+                ui.selectable_value(&mut mode, Mode::Draw, text("Draw curved route"));
+                ui.selectable_value(&mut mode, Mode::Sketch, text("Use sketch path"));
             })
             .response
             .on_disabled_hover_text(text(disabled_reason.unwrap_or_default()));
         });
-        let mut changed = self.mode != before;
-        if changed {
-            self.capturing = self.active();
-            self.input.clear();
-            self.error = None;
-        }
+        self.activate(mode)
+    }
+
+    pub(super) fn show_tools(&mut self, ui: &mut egui::Ui, outline: &mut OutlineEditor) -> bool {
+        let mut changed = false;
         match self.mode {
-            Mode::Straight => return changed,
+            Mode::Straight => return false,
             Mode::Draw => {
                 if !self.capturing
                     && !self.complete()
-                    && ui.button(text("Continue route")).clicked()
+                    && ui
+                        .button(text(if self.closed_outline {
+                            "Continue outline"
+                        } else {
+                            "Continue route"
+                        }))
+                        .clicked()
                 {
                     self.capturing = true;
                 }
@@ -171,9 +248,16 @@ impl RoutePanel {
                     }
                 };
                 if self.complete() {
-                    ui.small(text("Closed route"));
+                    ui.small(text(if self.closed_outline {
+                        "Closed outline"
+                    } else {
+                        "Closed route"
+                    }));
                 } else if self.capturing {
                     ui.small(text(instruction));
+                    if self.closed_outline && anchor {
+                        ui.small(text("Click the first point to close the outline."));
+                    }
                 }
                 if self.tool == Tool::Spline
                     && ui
@@ -188,7 +272,11 @@ impl RoutePanel {
                 if ui
                     .add_enabled(
                         !self.input.is_empty() || !self.drawn.is_empty(),
-                        egui::Button::new(text("Remove last route point")),
+                        egui::Button::new(text(if self.closed_outline {
+                            "Remove last outline point"
+                        } else {
+                            "Remove last route point"
+                        })),
                     )
                     .clicked()
                 {
@@ -197,11 +285,23 @@ impl RoutePanel {
                 outline.show_snap(ui);
             }
             Mode::Sketch => {
-                if !self.capturing && ui.button(text("Pick sketch curves")).clicked() {
+                if !self.capturing
+                    && ui
+                        .button(text(if self.closed_outline {
+                            "Pick outline"
+                        } else {
+                            "Pick sketch curves"
+                        }))
+                        .clicked()
+                {
                     self.capturing = true;
                 }
                 if self.capturing {
-                    ui.small(text("Click the curves that form the route in one horizontal sketch. Click a selected curve again to remove it."));
+                    ui.small(text(if self.closed_outline {
+                        "Click inside a closed outline or on its edge. If it has branches, pick its curves individually."
+                    } else {
+                        "Click the curves that form the route in one horizontal sketch. Click a selected curve again to remove it."
+                    }));
                 }
                 ui.label(crate::localization::localized_format!(
                     "Selected curves: {}",
@@ -216,7 +316,14 @@ impl RoutePanel {
             Mode::Straight => false,
         };
         if ui
-            .add_enabled(clearable, egui::Button::new(text("Clear route")))
+            .add_enabled(
+                clearable,
+                egui::Button::new(text(if self.closed_outline {
+                    "Clear outline"
+                } else {
+                    "Clear route"
+                })),
+            )
             .clicked()
         {
             self.capturing = true;
@@ -306,6 +413,9 @@ impl RoutePanel {
         }
         let anchors = self.anchors();
         let at = outline.snap_route_point(raw, &anchors, targets, pointer, frame, view);
+        let at = self
+            .first_outline_point_near_pointer(pointer, frame, view)
+            .unwrap_or(at);
         if let Some(curve) = self.ghost(at) {
             paint(
                 view,
@@ -330,6 +440,31 @@ impl RoutePanel {
         view.painter
             .circle_filled(egui::pos2(x, y), 3., egui::Color32::LIGHT_YELLOW);
         view.clicked && self.add_point(at)
+    }
+
+    fn first_outline_point_near_pointer(
+        &self,
+        pointer: egui::Pos2,
+        frame: Frame,
+        view: &TerminationViewport<'_>,
+    ) -> Option<[f64; 2]> {
+        if !self.closed_outline || self.drawn.is_empty() {
+            return None;
+        }
+        let closing = match self.tool {
+            Tool::Line => true,
+            Tool::Arc => self.input.len() == 1,
+            Tool::Spline => self.spline_points() >= 3,
+            Tool::Circle => false,
+        };
+        if !closing {
+            return None;
+        }
+        let first = start(self.drawn.first()?)?;
+        let [x, y, _] = view
+            .camera
+            .project(frame.point(first).map(|v| v as f32), view.rect);
+        (pointer.distance(egui::pos2(x, y)) <= 9.).then_some(first)
     }
 
     fn points(&self, pointer: Option<[f64; 2]>) -> Vec<[f64; 2]> {

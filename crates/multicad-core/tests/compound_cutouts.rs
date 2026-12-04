@@ -1,8 +1,9 @@
 use multicad_core::{
-    commands::{Actor, Channel, Session},
-    document::{Document, EntityData, EntityId},
+    commands::{Actor, Channel, Request, Session},
+    document::{Document, EntityData, EntityId, Link},
     model::*,
     project_file::ProjectFile,
+    sketch::{self, Datum, Geometry, Sketch},
 };
 
 fn actor() -> Actor {
@@ -63,6 +64,7 @@ fn fixture() -> (Session, CompoundCutoutRequest) {
     let request = CompoundCutoutRequest::new(
         "L-shaped shaft",
         CompoundCutoutDefinition {
+            outline: None,
             boxes: vec![
                 rectangle([2000., 2000.], 1000., 400.),
                 rectangle([1700., 2300.], 400., 1000.),
@@ -131,6 +133,20 @@ fn one_source_retains_both_boxes_and_every_receiver_across_edit_undo_and_roundtr
     let file = ProjectFile::new(session.document().clone()).unwrap();
     assert!(file.capabilities().contains(COMPOUND_CUTOUT_CAPABILITY));
     assert!(
+        !file
+            .capabilities()
+            .contains(COMPOUND_CUTOUT_OUTLINE_CAPABILITY)
+    );
+    assert!(
+        request
+            .definition
+            .definition()
+            .unwrap()
+            .data
+            .get("outline")
+            .is_none()
+    );
+    assert!(
         file.capabilities()
             .contains(COMPOUND_CUTOUT_RECEIVER_CAPABILITY)
     );
@@ -147,6 +163,122 @@ fn one_source_retains_both_boxes_and_every_receiver_across_edit_undo_and_roundtr
         read_compound_cutout(&reopened.document, request.feature).unwrap(),
         request.definition
     );
+}
+
+#[test]
+fn selected_cutout_outline_keeps_only_the_chosen_geometry_and_roundtrips_with_its_sketch() {
+    let (mut session, mut request) = fixture();
+    let (sketch, edits) = sketch::create(Datum::Xy, "Two possible openings").unwrap();
+    session
+        .apply(Request {
+            expected_revision: session.revision(),
+            actor: actor(),
+            label: "Create a sketch with two possible openings".into(),
+            edits,
+        })
+        .unwrap();
+    let desired = Geometry::Circle {
+        id: EntityId::new(),
+        center: [2000., 1750.],
+        radius_mm: 350.,
+    };
+    let unrelated = Geometry::Circle {
+        id: EntityId::new(),
+        center: [3500., 2000.],
+        radius_mm: 375.,
+    };
+    for curve in [&unrelated, &desired] {
+        let edits = sketch::append(session.document(), sketch, curve.clone()).unwrap();
+        session
+            .apply(Request {
+                expected_revision: session.revision(),
+                actor: actor(),
+                label: "Add outline geometry".into(),
+                edits,
+            })
+            .unwrap();
+    }
+
+    let selected = WallRoute::Sketch {
+        sketch,
+        curves: vec![desired.id()],
+    };
+    let (source, frame, _) = Sketch::read(session.document(), sketch).unwrap();
+    let resolved = resolve_compound_cutout_outline(&selected, &source.geometry, Some(frame))
+        .expect("exact selected circle");
+    assert_eq!(resolved.curves, [desired]);
+    assert!(resolved.closed);
+
+    request.definition.boxes.clear();
+    request.definition.outline = Some(selected);
+    apply(
+        &mut session,
+        CompoundCutoutChange::Set(Box::new(request.clone())),
+    );
+    let EntityData::Feature { inputs, .. } = &session.document().get(request.feature).unwrap().data
+    else {
+        panic!("missing compound cutout feature");
+    };
+    assert!(inputs.contains(&Link::new(sketch, "outline_sketch")));
+    assert!(inputs.iter().all(|input| input.target != unrelated.id()));
+
+    let project = ProjectFile::new(session.document().clone()).unwrap();
+    assert!(
+        project
+            .capabilities()
+            .contains(COMPOUND_CUTOUT_OUTLINE_CAPABILITY)
+    );
+    let mut encoded = vec![];
+    multicad_core::project_file::write(&project, &mut encoded, Default::default()).unwrap();
+    let supported = multicad_core::project_file::supported_capabilities();
+    let mut legacy = supported.clone();
+    legacy.remove(COMPOUND_CUTOUT_OUTLINE_CAPABILITY);
+    assert!(
+        multicad_core::project_file::read(&mut &encoded[..], Default::default(), &legacy).is_err()
+    );
+    let reopened =
+        multicad_core::project_file::read(&mut &encoded[..], Default::default(), &supported)
+            .unwrap()
+            .project;
+    assert_eq!(
+        read_compound_cutout(&reopened.document, request.feature).unwrap(),
+        request.definition
+    );
+}
+
+#[test]
+fn unfinished_drawn_outline_or_mixed_sources_preserve_receiver_history() {
+    let (session, mut request) = fixture();
+    let original = session.document().clone();
+    request.definition.outline = Some(WallRoute::Drawn {
+        curves: vec![Geometry::Line {
+            id: EntityId::new(),
+            a: [1200., 2000.],
+            b: [2500., 2300.],
+        }],
+    });
+    assert!(
+        request
+            .definition
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("either cutout boxes or one closed outline")
+    );
+    request.definition.boxes.clear();
+    let error = prepare_compound_cutout(
+        &session,
+        session.revision(),
+        actor(),
+        &CompoundCutoutChange::Set(Box::new(request)),
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("joining its first and last endpoints")
+    );
+    assert_eq!(session.document(), &original);
 }
 
 #[test]

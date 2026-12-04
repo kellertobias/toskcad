@@ -141,6 +141,7 @@ fn compound_cutout_retains_every_wall_layers_material_on_new_cut_faces() {
     let source = model::CompoundCutoutRequest::new(
         "Compound penetration",
         model::CompoundCutoutDefinition {
+            outline: None,
             boxes: [2000., 1900.]
                 .into_iter()
                 .map(|x| {
