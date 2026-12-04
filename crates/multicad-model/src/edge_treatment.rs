@@ -1,7 +1,7 @@
 use crate::{ModelError, error};
 use multicad_core::{
     document::EntityId,
-    model::{EdgeTreatmentDefinition, EdgeTreatmentProfile, ResolvedChamfer},
+    model::{EdgeTreatmentDefinition, EdgeTreatmentProfile, FilletTermination, ResolvedChamfer},
     parameters::EvaluatedParameters,
     references::{self, GeometryIntent, Origin, Resolution, TopologyKind, TopologySnapshot},
 };
@@ -112,6 +112,17 @@ pub(crate) fn build(
         };
         return solid
             .chamfer_edges_sided_named(&sided, treatment, feature, inputs.policy)
+            .map_err(|e| error(Some(feature), e));
+    }
+    if source.termination == Some(FilletTermination::Smooth) {
+        return solid
+            .fillet_edges_with_smooth_runout_named(
+                &edges,
+                size,
+                feature,
+                inputs.policy,
+                inputs.interrupt,
+            )
             .map_err(|e| error(Some(feature), e));
     }
     let treatment = match source.parameters.profile {

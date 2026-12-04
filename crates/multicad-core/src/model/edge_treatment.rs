@@ -24,6 +24,8 @@ pub const EDGE_TREATMENT_V2_SCHEMA: u32 = 2;
 pub const EDGE_TREATMENT_V2_CAPABILITY: &str = "model.edge_treatment.2";
 pub const EDGE_TREATMENT_V3_SCHEMA: u32 = 3;
 pub const EDGE_TREATMENT_V3_CAPABILITY: &str = "model.edge_treatment.3";
+pub const EDGE_TREATMENT_V4_SCHEMA: u32 = 4;
+pub const EDGE_TREATMENT_V4_CAPABILITY: &str = "model.edge_treatment.4";
 pub const MAX_TREATMENT_EDGES: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +34,13 @@ pub enum EdgeTreatmentProfile {
     Fillet,
     G2Fillet,
     Chamfer,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilletTermination {
+    Smooth,
+    #[default]
+    Cut,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,10 +82,14 @@ pub struct EdgeTreatmentDefinition {
     pub edges: Vec<EntityId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chamfer: Option<ChamferSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination: Option<FilletTermination>,
 }
 impl EdgeTreatmentDefinition {
     fn schema(&self) -> u32 {
-        if self.parameters.profile == EdgeTreatmentProfile::G2Fillet {
+        if self.termination.is_some() {
+            EDGE_TREATMENT_V4_SCHEMA
+        } else if self.parameters.profile == EdgeTreatmentProfile::G2Fillet {
             EDGE_TREATMENT_V3_SCHEMA
         } else if self.chamfer.is_some() {
             EDGE_TREATMENT_V2_SCHEMA
@@ -108,6 +121,11 @@ impl EdgeTreatmentDefinition {
             }
             chamfer.validate(&self.edges)?;
         }
+        if self.termination.is_some() && self.parameters.profile != EdgeTreatmentProfile::Fillet {
+            return Err(invalid(
+                "End termination requires the circular Fillet profile",
+            ));
+        }
         self.parameters.validate()
     }
     pub fn definition(&self) -> Result<Definition, DocumentError> {
@@ -122,7 +140,10 @@ impl EdgeTreatmentDefinition {
         if definition.type_id != EDGE_TREATMENT_TYPE
             || !matches!(
                 definition.schema_version,
-                EDGE_TREATMENT_SCHEMA | EDGE_TREATMENT_V2_SCHEMA | EDGE_TREATMENT_V3_SCHEMA
+                EDGE_TREATMENT_SCHEMA
+                    | EDGE_TREATMENT_V2_SCHEMA
+                    | EDGE_TREATMENT_V3_SCHEMA
+                    | EDGE_TREATMENT_V4_SCHEMA
             )
         {
             return Err(invalid("Unsupported edge-treatment provider or schema"));

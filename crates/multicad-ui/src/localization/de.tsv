@@ -4622,6 +4622,10 @@ Blend distance	Übergangsabstand
 Distance from the original edge along both faces, or =$parameter	Abstand von der ursprünglichen Kante entlang beider Flächen oder =$parameter
 G2 fillets require full-length, parallel straight edges of a rectangular box	G2-Abrundungen erfordern gerade, parallele Kanten über die volle Länge eines Quaders.
 G2 fillets require the Rust geometry backend	G2-Abrundungen erfordern den Rust-Geometriekern.
+Fillet termination	Ende der Abrundung
+Smooth	Weich auslaufend
+Cut termination	Scharf begrenzt
+Smooth tapers one straight edge into its original endpoints. Cut keeps a full-radius section up to the adjoining faces.	Beim weichen Auslauf verjüngt sich die Abrundung an den Enden einer geraden Kante. Die scharfe Begrenzung führt den vollen Radius bis zu den angrenzenden Flächen.
 The G2 blend distance leaves a straight box face below the minimum feature size	Der G2-Übergangsabstand würde die verbleibende Quaderfläche unter die zulässige Mindestgröße verkleinern.
 Enter a positive length or =$parameter	Eine positive Länge oder =$parameter eingeben.
 Pick edges to fillet	Kanten zum Abrunden auswählen

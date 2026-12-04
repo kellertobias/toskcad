@@ -75,7 +75,8 @@ pub(crate) fn validate_document(
                         model::EDGE_TREATMENT_TYPE,
                         model::EDGE_TREATMENT_SCHEMA
                             | model::EDGE_TREATMENT_V2_SCHEMA
-                            | model::EDGE_TREATMENT_V3_SCHEMA,
+                            | model::EDGE_TREATMENT_V3_SCHEMA
+                            | model::EDGE_TREATMENT_V4_SCHEMA,
                     )
                     | (
                         model::PANEL_TYPE,

@@ -16,19 +16,19 @@ use multicad_core::{
     document::{Document, EntityId},
     model::{
         self, BodyInput, ChamferSettings, EdgeSide, EdgeTreatmentParameters, EdgeTreatmentProfile,
-        EdgeTreatmentRequest,
+        EdgeTreatmentRequest, FilletTermination,
     },
     project_file::ContentHash,
     references::{self, GeometryIntent, Resolution, TopologyKind},
 };
 use std::collections::BTreeSet;
 
-fn continuity_focus() -> egui::Id {
-    egui::Id::new("edge-treatment-continuity-focus")
+fn fillet_choice_focus() -> egui::Id {
+    egui::Id::new("edge-treatment-fillet-choice-focus")
 }
 
-pub(crate) fn continuity_focused(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp::<egui::Id>(continuity_focus()))
+pub(crate) fn fillet_choice_focused(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<egui::Id>(fillet_choice_focus()))
         .is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)))
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +50,7 @@ impl ChamferMode {
 #[derive(Clone, Debug)]
 pub(crate) struct EdgeTreatmentSettings {
     profile: EdgeTreatmentProfile,
+    termination: Option<FilletTermination>,
     mode: ChamferMode,
     size: DimensionField,
     second: DimensionField,
@@ -61,6 +62,7 @@ pub(super) struct EdgeTreatmentPanel {
     editing: bool,
     edges: Vec<GeometryIntent>,
     profile: EdgeTreatmentProfile,
+    termination: Option<FilletTermination>,
     size: DimensionField,
     stamp: FormStamp,
     picking_available: bool,
@@ -78,6 +80,7 @@ impl EdgeTreatmentPanel {
     pub(super) fn settings(&self) -> EdgeTreatmentSettings {
         EdgeTreatmentSettings {
             profile: self.profile,
+            termination: self.termination,
             mode: self.mode,
             size: self.size.clone(),
             second: self.second.clone(),
@@ -91,6 +94,7 @@ impl EdgeTreatmentPanel {
     /// Start from a previous treatment's profile and sizes (CAD-413).
     pub(super) fn restore(&mut self, settings: &EdgeTreatmentSettings) {
         self.profile = settings.profile;
+        self.termination = settings.termination;
         self.mode = settings.mode;
         self.size = settings.size.clone();
         self.second = settings.second.clone();
@@ -136,7 +140,7 @@ impl EdgeTreatmentPanel {
             .get(source.input.body)
             .map_or("Missing Part", |e| e.name.as_str())
             .to_owned();
-        Self::from_source(
+        let mut panel = Self::from_source(
             source.input,
             feature,
             true,
@@ -144,7 +148,9 @@ impl EdgeTreatmentPanel {
             source.chamfer,
             captures,
             name,
-        )
+        )?;
+        panel.termination = source.termination;
+        Ok(panel)
     }
     fn from_source(
         input: BodyInput,
@@ -178,6 +184,7 @@ impl EdgeTreatmentPanel {
             editing,
             edges,
             profile: parameters.profile,
+            termination: None,
             size: DimensionField::from_dimension(&parameters.size, "mm")?,
             stamp: FormStamp::new(),
             picking_available: false,
@@ -429,6 +436,9 @@ impl EdgeTreatmentPanel {
             parameters,
             edges: captures,
             chamfer,
+            termination: self
+                .termination
+                .filter(|_| self.profile == EdgeTreatmentProfile::Fillet),
         };
         Ok(if self.editing {
             EdgeTreatmentCommand::Edit(request)
@@ -494,7 +504,7 @@ impl EdgeTreatmentPanel {
                         }
                     });
                     if response.has_focus() {
-                        ui.data_mut(|data| data.insert_temp(continuity_focus(), response.id));
+                        ui.data_mut(|data| data.insert_temp(fillet_choice_focus(), response.id));
                     }
                     changed |= response.changed();
                 }
@@ -521,6 +531,34 @@ impl EdgeTreatmentPanel {
             self.sides.clear();
             self.side_faces.clear();
             self.face_for = None;
+        }
+        if self.profile == EdgeTreatmentProfile::Fillet {
+            let help = text(
+                "Smooth tapers one straight edge into its original endpoints. Cut keeps a full-radius section up to the adjoining faces.",
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(text("Fillet termination"));
+                let mut termination = self.termination.unwrap_or_default();
+                for (value, label) in [
+                    (FilletTermination::Smooth, "Smooth"),
+                    (FilletTermination::Cut, "Cut termination"),
+                ] {
+                    let response = ui.radio_value(&mut termination, value, text(label));
+                    if response.has_focus() {
+                        ui.data_mut(|data| data.insert_temp(fillet_choice_focus(), response.id));
+                    }
+                    if response.changed() {
+                        self.termination = Some(termination);
+                        changed = true;
+                    }
+                }
+                controls::inspector_help(
+                    ui,
+                    "fillet-termination",
+                    text("Fillet termination"),
+                    help,
+                );
+            });
         }
         let (label, help) = match self.profile {
             EdgeTreatmentProfile::Fillet => ("Radius", "Enter a positive length or =$parameter"),

@@ -716,6 +716,94 @@ fn vertically_rounded_box_accepts_exact_top_rim_fillets() {
     }
     let oversized = vertical.treat_edges_named(&edges, fillet(4.), feature, Default::default());
     assert!(matches!(oversized, Err(error) if error.message.contains("too large for the radius")));
+    let smooth = vertical
+        .fillet_edges_with_smooth_runout_named(
+            &straight_only,
+            1.,
+            feature,
+            Default::default(),
+            None,
+        )
+        .unwrap();
+    let smooth_expected = unchanged - inset * (20. + 4. * 181. / 462.);
+    assert_eq!(smooth.solid_count().unwrap(), 1);
+    near(smooth.volume_mm3().unwrap(), smooth_expected);
+    closed_mesh(&smooth);
+    let retained = assert_retained(&smooth);
+    for region in ["start", "middle", "end"] {
+        let origin = Origin {
+            source: feature,
+            role: format!("smooth-runout/{region}"),
+        };
+        let face = retained
+            .elements
+            .iter()
+            .find(|element| {
+                element.key.kind == TopologyKind::Face && element.origins.contains(&origin)
+            })
+            .expect("individually named fillet face");
+        let intent = GeometryIntent::capture(&retained, face.key).unwrap();
+        assert!(
+            matches!(resolve(&intent, &retained, 1), Resolution::Resolved { key, .. } if key == face.key)
+        );
+    }
+    for (center, radius, sweep) in rim.iter().filter_map(|edge| match edge.geometry {
+        Some(AnalyticGeometry::CircularArc {
+            frame,
+            radius_mm,
+            sweep_rad,
+            ..
+        }) => Some((frame.origin_mm, radius_mm, sweep_rad.abs())),
+        _ => None,
+    }) {
+        assert!(
+            retained.elements.iter().any(|edge| matches!(
+                edge.geometry,
+                Some(AnalyticGeometry::CircularArc { frame, radius_mm, sweep_rad, .. })
+                    if frame.origin_mm == center && (radius_mm - radius).abs() < 1e-8
+                        && (sweep_rad.abs() - sweep).abs() < 1e-8
+            )),
+            "lost untreated arc at {center:?}"
+        );
+    }
+    let (step, reopened) = step_text(&smooth);
+    assert_eq!(step.matches("RATIONAL_B_SPLINE_SURFACE").count(), 2);
+    near(reopened.volume_mm3().unwrap(), smooth_expected);
+    let bottom_edge = source
+        .elements
+        .iter()
+        .find(|edge| {
+            matches!(
+                edge.geometry,
+                Some(AnalyticGeometry::Line { a_mm, b_mm })
+                    if [a_mm, b_mm].iter().all(|p| p[1] == 0. && p[2] == 0.)
+            )
+        })
+        .unwrap();
+    let bottom = vertical
+        .fillet_edges_with_smooth_runout_named(
+            &[TreatmentEdge {
+                key: bottom_edge.key,
+                origin: straight_only[0].origin.clone(),
+            }],
+            1.,
+            feature,
+            Default::default(),
+            None,
+        )
+        .unwrap();
+    near(bottom.volume_mm3().unwrap(), smooth_expected);
+    closed_mesh(&bottom);
+    let unsupported = vertical
+        .fillet_edges_with_smooth_runout_named(&with_corner, 1., feature, Default::default(), None)
+        .err()
+        .expect("Smooth requires one straight rim edge");
+    assert!(
+        unsupported
+            .message
+            .contains("start near (3.000, 0.000, 10.000) mm"),
+        "{unsupported}"
+    );
     assert_eq!(vertical.volume_mm3().unwrap(), unchanged);
 }
 

@@ -3063,7 +3063,7 @@ impl Application {
             && self.current().sketch.model_active()
             && !self.current().sketch.operation_handles_enter()
             && !crate::controls::inspector_help_focused(ctx)
-            && !crate::modeling::continuity_focused(ctx)
+            && !crate::modeling::fillet_choice_focused(ctx)
             && !crate::modeling::diagram::choice_grid_focused(ctx)
             && let Some(modifiers) = ctx.input_mut(|input| {
                 if !input.focused

@@ -34,6 +34,7 @@
 //! deviation from the exact curve and from both surfaces stays below a
 //! sixteenth of the tolerance. The boundary validates and integrates itself
 //! and must reproduce the section integral of its volume.
+mod smooth;
 use super::super::authored_sweep::{AuthoredNaming, FaceName};
 use super::super::imported_brep_body::failure;
 use super::super::*;
@@ -41,6 +42,7 @@ use super::profile::{self, Carrier, Corner, P2, Seg};
 use multicad_rust_kernel::brep::{
     self, Boundary, Curve, Edge, Face, Frame, Loop, NurbsCurve, Shell, Surface,
 };
+pub(super) use smooth::build_smooth;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
 type P3 = [f64; 3];
@@ -56,6 +58,7 @@ pub(super) enum Kind {
 }
 
 /// A cap-treated prism in its local chart.
+#[derive(Clone)]
 pub(super) struct Plan {
     pub(super) frame: PlaneFrame,
     /// The edges of every profile ring, outer ring first. Each ring keeps
@@ -242,6 +245,14 @@ pub(super) fn build(
     feature: EntityId,
     policy: GeometryPolicy,
 ) -> Result<Solid, GeometryError> {
+    let (boundary, names) = build_boundary(plan, policy)?;
+    finish_boundary(boundary, names, feature, policy, section_volume(plan))
+}
+
+fn build_boundary(
+    plan: &Plan,
+    policy: GeometryPolicy,
+) -> Result<(Boundary, Vec<FaceName>), GeometryError> {
     let n = plan.ring.len();
     let size = plan.size;
     let tolerance = policy.linear_tolerance_mm;
@@ -804,8 +815,17 @@ pub(super) fn build(
         }],
         faces,
     };
-    let solid = brep::Solid::new(boundary, tolerance, None).map_err(failure)?;
-    let expected = section_volume(plan);
+    Ok((boundary, names))
+}
+
+fn finish_boundary(
+    boundary: Boundary,
+    names: Vec<FaceName>,
+    feature: EntityId,
+    policy: GeometryPolicy,
+    expected: f64,
+) -> Result<Solid, GeometryError> {
+    let solid = brep::Solid::new(boundary, policy.linear_tolerance_mm, None).map_err(failure)?;
     if (solid.volume_mm3() - expected).abs() > solid.volume_error_mm3().max(1e-9 * expected) {
         return Err(invalid());
     }

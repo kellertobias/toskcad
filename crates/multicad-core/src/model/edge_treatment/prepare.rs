@@ -18,6 +18,8 @@ pub struct EdgeTreatmentRequest {
     pub edges: Vec<GeometryIntent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chamfer: Option<ChamferSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination: Option<FilletTermination>,
 }
 impl EdgeTreatmentRequest {
     pub fn new(
@@ -31,6 +33,7 @@ impl EdgeTreatmentRequest {
             parameters,
             edges,
             chamfer: None,
+            termination: None,
         }
     }
     pub fn existing(
@@ -44,6 +47,7 @@ impl EdgeTreatmentRequest {
             parameters: source.parameters,
             edges,
             chamfer: source.chamfer,
+            termination: source.termination,
         })
     }
 }
@@ -80,6 +84,7 @@ pub fn prepare_edge_treatment(
             .map(|e| e.id)
             .collect(),
         chamfer: request.chamfer.clone(),
+        termination: request.termination,
     };
     let mut feature = Entity::new(
         "Fillet / Chamfer",
@@ -143,6 +148,9 @@ pub fn prepare_edge_treatment_edit(
     if parameters.profile != EdgeTreatmentProfile::Chamfer {
         request.chamfer = None;
     }
+    if parameters.profile != EdgeTreatmentProfile::Fillet {
+        request.termination = None;
+    }
     prepare_edge_treatment_edit_request(session, expected_revision, actor, &request)
 }
 pub fn prepare_edge_treatment_edit_request(
@@ -169,6 +177,7 @@ pub fn prepare_edge_treatment_edit_request(
         .map(|e| e.id)
         .collect();
     source.chamfer = request.chamfer.clone();
+    source.termination = request.termination;
     let mut entity = session
         .document()
         .get(feature)

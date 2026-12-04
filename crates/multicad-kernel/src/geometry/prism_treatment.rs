@@ -479,6 +479,7 @@ impl Solid {
         feature: EntityId,
         policy: GeometryPolicy,
         topology: &TopologySnapshot,
+        smooth: bool,
     ) -> Option<Result<Self, GeometryError>> {
         if self.policy != policy || policy.boolean_fuzzy_mm != 0. {
             return None;
@@ -491,7 +492,7 @@ impl Solid {
                     Err(cause) => return Some(Err(cause)),
                 };
                 return source
-                    .rust_treat_prism_edges(edges, treatment, feature, policy, &local)
+                    .rust_treat_prism_edges(edges, treatment, feature, policy, &local, smooth)
                     .map(|result| result.and_then(|solid| solid.transformed(placement)));
             }
             Ok(None) => {}
@@ -520,7 +521,10 @@ impl Solid {
             Some((sides, prism, picks))
         });
         let (_, prism, picks) = classified.min_by_key(|(sides, ..)| *sides)?;
-        if prism.stock_frames.is_some()
+        if smooth && picks.iter().any(|pick| matches!(pick, Pick::Side(_))) {
+            return None;
+        }
+        if !smooth && prism.stock_frames.is_some()
             && (!matches!(treatment, EdgeTreatment::Fillet { .. })
                 || !matches!(picks.first(), Some(Pick::Cap(level, _))
                     if picks.iter().all(|pick| matches!(pick, Pick::Cap(other, _) if other == level))))
@@ -528,7 +532,7 @@ impl Solid {
             return Some(Err(self.edge_treatment_refusal(treatment)));
         }
         Some(treat_prism(
-            prism, edges, &picks, treatment, feature, policy,
+            prism, edges, &picks, treatment, feature, policy, smooth,
         ))
     }
 }
@@ -540,6 +544,7 @@ fn treat_prism(
     treatment: EdgeTreatment,
     feature: EntityId,
     policy: GeometryPolicy,
+    smooth: bool,
 ) -> Result<Solid, GeometryError> {
     let (kind, size) = match treatment {
         EdgeTreatment::Fillet { radius_mm } => (Kind::Fillet, radius_mm),
@@ -642,23 +647,24 @@ fn treat_prism(
     }
     let lengths: Vec<usize> = rings.iter().map(Vec::len).collect();
     let (next, prev, loops) = blend::ring_links(&lengths);
-    let mut result = blend::build(
-        &Plan {
-            frame: prism.frame,
-            ring: rings.concat(),
-            next,
-            prev,
-            loops,
-            span: prism.span,
-            kind,
-            size,
-            caps: cap_origins,
-            cap_names: prism.cap_names.clone(),
-            side_names: names,
-        },
-        feature,
-        policy,
-    )?;
+    let plan = Plan {
+        frame: prism.frame,
+        ring: rings.concat(),
+        next,
+        prev,
+        loops,
+        span: prism.span,
+        kind,
+        size,
+        caps: cap_origins,
+        cap_names: prism.cap_names.clone(),
+        side_names: names,
+    };
+    let mut result = if smooth {
+        blend::build_smooth(&plan, feature, policy)?
+    } else {
+        blend::build(&plan, feature, policy)?
+    };
     if let Some(stock_frames) = &prism.stock_frames {
         // The cap-only blend keeps the two caps and original sides in this
         // order. Keep all their attachment frames, including stock aliases.

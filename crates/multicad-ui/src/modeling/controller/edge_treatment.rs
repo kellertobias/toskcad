@@ -422,6 +422,201 @@ mod tests {
         .drop_without_applying_deltas();
     }
 
+    fn choose_fillet_termination(
+        controller: &mut ModelToolController,
+        session: &mut Session,
+        resources: &ProjectResources,
+        label: &str,
+    ) {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut frame = |events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(360., 650.),
+                    )),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    inspector_actions::scope(
+                        ui,
+                        Some(inspector_actions::Owner::Model),
+                        Mode::Model.color(),
+                        |ui| assert!(controller.show(ui, session, resources).unwrap().is_none()),
+                    );
+                },
+            )
+        };
+        frame(vec![]).drop_without_applying_deltas();
+        let output = frame(vec![]);
+        let bounds = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .and_then(|(_, node)| node.bounds())
+            .expect("Fillet termination radio");
+        let pos = egui::pos2(
+            ((bounds.x0 + bounds.x1) * 0.5) as f32,
+            ((bounds.y0 + bounds.y1) * 0.5) as f32,
+        );
+        output.drop_without_applying_deltas();
+        for pressed in [true, false] {
+            frame(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ])
+            .drop_without_applying_deltas();
+        }
+    }
+
+    #[test]
+    fn fillet_termination_inspector_applies_both_choices_and_retries_without_repicking() {
+        use multicad_core::{model::FilletTermination, project_file, references::AnalyticGeometry};
+        use std::f64::consts::FRAC_PI_4;
+
+        let mut session = Session::new(Document::new("Fillet ends").unwrap()).unwrap();
+        let stock = model::PrimitiveRequest::new(
+            "Stock",
+            model::PrimitiveParameters::Box {
+                size: [30., 20., 10.].map(model::length),
+                frame: Default::default(),
+            },
+        );
+        let actor = Actor::local(Channel::Ui);
+        session
+            .commit(
+                model::prepare_primitive(&session, 0, actor.clone(), &stock)
+                    .unwrap()
+                    .prepared,
+            )
+            .unwrap();
+        let before = session.document().clone();
+        let resources = ProjectResources::default();
+        let build_scene = |session: &Session| {
+            let native = Compiler::default()
+                .compile(session.document(), session.revision())
+                .unwrap();
+            native_fixture::scene(session.document(), native.snapshot(), 0).unwrap()
+        };
+        let preview = |controller: &mut ModelToolController, session: &Session| {
+            controller
+                .preview(session, &resources, Channel::Ui)
+                .unwrap();
+            let until = Instant::now() + Duration::from_secs(30);
+            while controller.pending() {
+                controller.poll(session, &resources);
+                assert!(Instant::now() < until, "fillet preview timed out");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        for (termination, label, expected) in [
+            (
+                FilletTermination::Smooth,
+                "Smooth",
+                6000. - (30. - 8. + 8. * 181. / 462.) * 4. * (1. - FRAC_PI_4),
+            ),
+            (
+                FilletTermination::Cut,
+                "Cut termination",
+                6000. - 30. * 4. * (1. - FRAC_PI_4),
+            ),
+        ] {
+            let scene = build_scene(&session);
+            let topology = scene.geometry_snapshot(stock.feature).unwrap();
+            let edge = |y: f64| {
+                let element = topology.elements.iter().find(|e| matches!(e.geometry,
+                    Some(AnalyticGeometry::Line { a_mm, b_mm })
+                    if [a_mm, b_mm].iter().all(|p| (p[1] - y).abs() < 1e-8 && (p[2] - 10.).abs() < 1e-8)
+                )).unwrap();
+                GeometryIntent::capture(&topology, element.key).unwrap()
+            };
+            let straight = edge(0.);
+            let edges = [straight.clone(), edge(20.)];
+            let mut controller = ModelToolController::default();
+            controller.set_backend(Box::new(native_fixture::NativeBackend::new()));
+            controller
+                .begin_edge_treatment(
+                    &session,
+                    &resources,
+                    &scene,
+                    stock.body,
+                    edges.to_vec(),
+                    Channel::Ui,
+                )
+                .unwrap();
+            choose_fillet_termination(&mut controller, &mut session, &resources, "Smooth");
+            preview(&mut controller, &session);
+            let error = controller
+                .error()
+                .expect("two disparate edges cannot share one runout");
+            assert!(
+                error.contains("start near") && error.contains("Choose Cut"),
+                "{error}"
+            );
+            assert_eq!(controller.edge_treatment_edges(), Some(edges.as_slice()));
+            assert!(!controller.can_apply(&session, &resources));
+            assert_eq!(session.document(), &before);
+            choose_fillet_termination(&mut controller, &mut session, &resources, "Cut termination");
+            preview(&mut controller, &session);
+            assert_eq!(controller.error(), None);
+            assert!(controller.can_apply(&session, &resources));
+            assert_eq!(controller.edge_treatment_edges(), Some(edges.as_slice()));
+            controller
+                .set_edge_treatment_edges(&session, &resources, &scene, vec![straight.clone()])
+                .unwrap();
+            if termination == FilletTermination::Smooth {
+                choose_fillet_termination(&mut controller, &mut session, &resources, label);
+            }
+            assert_eq!(
+                controller.edge_treatment_edges(),
+                Some([straight].as_slice())
+            );
+            preview(&mut controller, &session);
+            assert_eq!(controller.error(), None);
+            assert!(controller.can_apply(&session, &resources));
+            assert_eq!(session.document(), &before);
+            let revision = session.revision();
+            let outputs = controller.apply(&mut session, &resources).unwrap();
+            assert_eq!(session.revision(), revision + 1);
+            let feature = outputs[0].feature;
+            let project = project_file::ProjectFile::new(session.document().clone()).unwrap();
+            let mut bytes = vec![];
+            project_file::write(&project, &mut bytes, Default::default()).unwrap();
+            let reopened = project_file::read(
+                &mut bytes.as_slice(),
+                Default::default(),
+                &project_file::supported_capabilities(),
+            )
+            .unwrap();
+            let document = &reopened.project.document;
+            let (source, _) = model::read_edge_treatment(document, feature).unwrap();
+            assert_eq!(source.termination, Some(termination));
+            let native = Compiler::default().compile(document, 0).unwrap();
+            let shape = &native.snapshot().shapes[&feature];
+            assert_eq!(shape.solid_count, 1);
+            assert!(
+                (shape.volume_mm3 - expected).abs() < 1e-6,
+                "{} != {expected}",
+                shape.volume_mm3
+            );
+            session.undo(session.revision(), actor.clone()).unwrap();
+            assert_eq!(session.document(), &before);
+        }
+    }
+
     #[test]
     fn rounded_box_top_rim_fillets_preview_apply_and_reopen() {
         use multicad_core::{project_file, references::AnalyticGeometry};

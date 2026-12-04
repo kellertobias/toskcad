@@ -255,7 +255,7 @@ impl Solid {
             // selection on a plain prism is treated edge by edge.
             return match existing {
                 Err(cause) if cause.kind == GeometryErrorKind::Unsupported => self
-                    .rust_treat_prism_edges(edges, treatment, feature, policy, &topology)
+                    .rust_treat_prism_edges(edges, treatment, feature, policy, &topology, false)
                     .unwrap_or_else(|| {
                         // The box paths' own refusal only names boxes; say
                         // what is supported and why this body is not.
@@ -280,6 +280,61 @@ impl Solid {
         result.inherit_treatment_provenance(self, edges, feature)?;
         Ok(result)
     }
+    /// Taper a circular fillet to the original sharp edge at both ends.
+    pub fn fillet_edges_with_smooth_runout_named(
+        &self,
+        edges: &[TreatmentEdge],
+        radius_mm: f64,
+        feature: EntityId,
+        policy: GeometryPolicy,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<Self, GeometryError> {
+        if interrupt.is_some_and(|cancelled| cancelled()) {
+            return Err(failure(
+                GeometryErrorKind::Cancelled,
+                "Edge treatment superseded",
+            ));
+        }
+        policy.validate()?;
+        policy.length(radius_mm)?;
+        let (_, topology) = self.validate_treatment_edges(edges, feature)?;
+        if self.uses_rust_geometry()
+            && let Some(result) = self.rust_treat_prism_edges(
+                edges,
+                EdgeTreatment::Fillet { radius_mm },
+                feature,
+                policy,
+                &topology,
+                true,
+            )
+        {
+            return result;
+        }
+        let location = topology
+            .elements
+            .iter()
+            .find(|element| element.key == edges[0].key)
+            .and_then(|element| element.geometry)
+            .map(|geometry| match geometry {
+                AnalyticGeometry::Line { a_mm, b_mm } => format!(
+                    " between ({:.3}, {:.3}, {:.3}) and ({:.3}, {:.3}, {:.3}) mm",
+                    a_mm[0], a_mm[1], a_mm[2], b_mm[0], b_mm[1], b_mm[2]
+                ),
+                AnalyticGeometry::CircularArc { frame, .. } => format!(
+                    " on the curved edge centered at ({:.3}, {:.3}, {:.3}) mm",
+                    frame.origin_mm[0], frame.origin_mm[1], frame.origin_mm[2]
+                ),
+                _ => String::new(),
+            })
+            .unwrap_or_default();
+        Err(failure(
+            GeometryErrorKind::Unsupported,
+            format!(
+                "Smooth termination is unavailable{location}. Choose Cut or select one straight rim edge on a supported prism."
+            ),
+        ))
+    }
+
     fn validate_treatment_edges(
         &self,
         edges: &[TreatmentEdge],
