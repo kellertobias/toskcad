@@ -49,12 +49,16 @@ pub enum CabinetCommand {
         /// CAD-430: a position/orientation typed or picked in the
         /// inspector, applied with the panel edit in one step.
         placement: Option<Box<model::PanelPlacementRequest>>,
-        /// A new panel's viewport orientation and its reserved Move / rotate feature.
-        orientation: Option<([[f64; 3]; 2], EntityId)>,
-        /// A sketch-outline panel uses the same rigid draft pose as a base sheet.
-        profile_pose: Option<(RigidPose, EntityId)>,
+        /// A new panel's viewport placement and its reserved Move / rotate feature.
+        draft_pose: Option<(Box<PanelDraftPose>, EntityId)>,
     },
 }
+#[derive(Clone, Debug)]
+pub enum PanelDraftPose {
+    Rectangle([[f64; 3]; 2]),
+    Outline(RigidPose),
+}
+
 impl CabinetCommand {
     pub(super) fn prepare(&self, session: &Session, actor: Actor) -> Result<ModelPrepared, String> {
         let revision = session.revision();
@@ -88,8 +92,7 @@ impl CabinetCommand {
                 feature,
                 name,
                 panel,
-                orientation,
-                profile_pose,
+                draft_pose,
                 ..
             } => {
                 let request = PanelRequest {
@@ -98,26 +101,31 @@ impl CabinetCommand {
                     name: name.clone(),
                     panel: (**panel).clone(),
                 };
-                if let Some((pose, placement_feature)) = profile_pose {
-                    model::prepare_panel_with_profile_pose(
-                        session,
-                        revision,
-                        actor,
-                        &request,
-                        *pose,
-                        *placement_feature,
-                    )
-                } else if let Some((basis, placement_feature)) = orientation {
-                    model::prepare_panel_with_orientation(
-                        session,
-                        revision,
-                        actor,
-                        &request,
-                        *basis,
-                        *placement_feature,
-                    )
-                } else {
-                    model::prepare_panel(session, revision, actor, &request)
+                match draft_pose
+                    .as_ref()
+                    .map(|(pose, feature)| (&**pose, *feature))
+                {
+                    Some((PanelDraftPose::Outline(pose), placement_feature)) => {
+                        model::prepare_panel_with_profile_pose(
+                            session,
+                            revision,
+                            actor,
+                            &request,
+                            *pose,
+                            placement_feature,
+                        )
+                    }
+                    Some((PanelDraftPose::Rectangle(basis), placement_feature)) => {
+                        model::prepare_panel_with_orientation(
+                            session,
+                            revision,
+                            actor,
+                            &request,
+                            *basis,
+                            placement_feature,
+                        )
+                    }
+                    None => model::prepare_panel(session, revision, actor, &request),
                 }
             }
         }
@@ -684,12 +692,11 @@ impl CabinetPanel {
                 };
                 Ok(CabinetCommand::Panel {
                     placement,
-                    orientation: self
-                        .draft_basis
-                        .map(|basis| (basis, self.placement_feature)),
-                    profile_pose: self
+                    draft_pose: self
                         .profile_placement
-                        .map(|pose| (pose, self.placement_feature)),
+                        .map(PanelDraftPose::Outline)
+                        .or_else(|| self.draft_basis.map(PanelDraftPose::Rectangle))
+                        .map(|pose| (Box::new(pose), self.placement_feature)),
                     editing: self.existing.is_some(),
                     feature: self.feature,
                     name: self.name.clone(),
