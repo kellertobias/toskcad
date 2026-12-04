@@ -287,6 +287,12 @@ fn render_native_gpu(material_palette: bool) {
         .unwrap()
         .key
         .ordinal;
+    let edge = geometry
+        .edges()
+        .iter()
+        .find(|edge| edge.points_mm.iter().all(|p| p[2] == 18.))
+        .unwrap()
+        .index;
     let mut images = vec![];
     for ((perspective, reverse, selection, oblique, style), section) in [
         (false, false, None, false, DisplayStyle::Filled),
@@ -327,6 +333,26 @@ fn render_native_gpu(material_palette: bool) {
             false,
             DisplayStyle::Filled,
         ),
+        (
+            false,
+            false,
+            Some(Selection::Edge {
+                instance: near.id,
+                ordinal: edge,
+            }),
+            false,
+            DisplayStyle::Filled,
+        ),
+        (
+            false,
+            false,
+            Some(Selection::Face {
+                instance: near.id,
+                ordinal: cap,
+            }),
+            false,
+            DisplayStyle::Wire,
+        ),
         (true, false, None, true, DisplayStyle::Filled),
         (true, false, None, true, DisplayStyle::AllEdges),
         (true, false, None, true, DisplayStyle::VisibleEdges),
@@ -365,7 +391,7 @@ fn render_native_gpu(material_palette: bool) {
         let camera = Camera {
             roll: 0.0,
             target: [50., 30., 48.],
-            yaw: if oblique { -0.6 } else { 0. },
+            yaw: if oblique { -0.6 } else { Camera::PLAN_YAW },
             pitch: if oblique {
                 0.6
             } else {
@@ -404,6 +430,7 @@ fn render_native_gpu(material_palette: bool) {
         first_buffer = Some(renderer.meshes[&id].vertices.clone());
         let pixels = capture(&device, &queue, &renderer, &color, &depth, &readback, style);
         let center = &pixels[(128 * 256 + 128) * 4..(128 * 256 + 128) * 4 + 4];
+        let is_highlight = |pixel: &[u8]| pixel[0] > 210 && pixel[1] > 130 && pixel[2] < 80;
         let coverage = pixels
             .as_chunks::<4>()
             .0
@@ -444,20 +471,39 @@ fn render_native_gpu(material_palette: bool) {
                 );
             }
         } else if style == DisplayStyle::Wire {
-            assert!(
-                (200..5000).contains(&coverage),
-                "Wireframe coverage is invalid: {coverage}"
-            );
+            if matches!(selection, Some(Selection::Face { .. })) {
+                assert!(
+                    is_highlight(center),
+                    "Selected wireframe face is not visible: {center:?}"
+                );
+            } else {
+                assert!(
+                    (200..5000).contains(&coverage),
+                    "Wireframe coverage is invalid: {coverage}"
+                );
+            }
         } else {
             assert!(
-                if material_palette && selection.is_none() {
+                if material_palette
+                    && (selection.is_none() || matches!(selection, Some(Selection::Edge { .. })))
+                {
                     u16::from(center[1]) > u16::from(center[0]) * 2
                 } else {
                     u16::from(center[0]) > u16::from(center[2]) * 2
                 },
                 "Front red solid disappeared: {center:?}"
             );
-            if selection.is_some() {
+            if matches!(selection, Some(Selection::Edge { .. })) {
+                assert!(
+                    pixels
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|pixel| is_highlight(pixel)),
+                    "Selected edge is not visible in filled mode"
+                );
+                assert!(!is_highlight(center), "Edge selection colored the face");
+            } else if selection.is_some() {
                 assert!(center[1] > 80, "Selection highlight missing: {center:?}");
             }
             assert!(coverage > 5000, "Viewport is mostly empty");

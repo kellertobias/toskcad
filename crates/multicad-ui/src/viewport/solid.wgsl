@@ -76,6 +76,11 @@ struct AxisFragment {
     if v.emphasis==4u {return vec4(0.55,0.6,0.66,1.0);}
     return vec4(0.07,0.1,0.15,1.0);
 }
+@fragment fn highlight_fragment(v: Fragment) -> @location(0) vec4<f32> {
+    if dot(camera.section.xyz, v.world) < camera.section.w { discard; }
+    if v.emphasis != 1u && v.emphasis != 2u { discard; }
+    return v.color;
+}
 @fragment fn fragment(v: Fragment) -> @location(0) vec4<f32> {
     let normal = normalize(cross(dpdx(v.world),dpdy(v.world)));
     let stock_dx = dpdx(v.stock_mm);

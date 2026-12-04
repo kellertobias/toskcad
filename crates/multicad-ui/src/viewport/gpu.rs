@@ -6,7 +6,9 @@ use eframe::{
     egui_wgpu::{self, CallbackResources, CallbackTrait},
     wgpu::{self, util::DeviceExt},
 };
-use multicad_core::{document::EntityId, materials::StockPattern, response_trace as trace};
+use multicad_core::{
+    document::EntityId, materials::StockPattern, references::TopologyKind, response_trace as trace,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -39,6 +41,16 @@ pub enum Selection {
         instance: EntityId,
         ordinal: u32,
     },
+}
+impl Selection {
+    fn highlights(&self, kind: TopologyKind) -> bool {
+        match self {
+            Self::Face { .. } | Self::Faces(_) => kind == TopologyKind::Face,
+            Self::Edge { .. } => kind == TopologyKind::Edge,
+            Self::References(references) => references.iter().flatten().any(|r| r.key.kind == kind),
+            _ => false,
+        }
+    }
 }
 fn reference_code(reference: Option<ReferenceSelection>, instance: EntityId) -> u32 {
     reference
@@ -90,6 +102,8 @@ pub(crate) const ORIGIN_AXES: [([f64; 3], [u8; 3]); 3] = [
 struct Renderer {
     pipelines: [wgpu::RenderPipeline; 3],
     stock_pipeline: wgpu::RenderPipeline,
+    highlight_faces: [wgpu::RenderPipeline; 2],
+    highlight_edges: wgpu::RenderPipeline,
     axes_pipeline: wgpu::RenderPipeline,
     axes_vertices: wgpu::Buffer,
     panes: [Pane; PANE_COUNT],
@@ -233,6 +247,24 @@ impl Renderer {
             Default::default(),
             true,
         );
+        let highlight_faces = [false, true].map(|stock| {
+            pipeline(
+                wgpu::PrimitiveTopology::TriangleList,
+                "highlight_fragment",
+                wgpu::CompareFunction::LessEqual,
+                true,
+                Default::default(),
+                stock,
+            )
+        });
+        let highlight_edges = pipeline(
+            wgpu::PrimitiveTopology::LineList,
+            "highlight_fragment",
+            wgpu::CompareFunction::LessEqual,
+            false,
+            Default::default(),
+            false,
+        );
         let axes_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("CAD world origin axes"),
             layout: Some(&pipeline_layout),
@@ -286,6 +318,8 @@ impl Renderer {
         Self {
             pipelines,
             stock_pipeline,
+            highlight_faces,
+            highlight_edges,
             axes_pipeline,
             axes_vertices,
             panes,
@@ -600,32 +634,43 @@ impl Renderer {
     fn paint(&self, pass: &mut wgpu::RenderPass<'_>, style: DisplayStyle, slot: usize) {
         let pane = &self.panes[slot];
         pass.set_bind_group(0, &pane.bind_group, &[]);
-        let mut patterned = None;
+        let selection = pane
+            .scene
+            .as_ref()
+            .and_then(|scene| scene.selection.as_ref());
+        let face_highlight = style == DisplayStyle::Wire
+            && selection.is_some_and(|selection| selection.highlights(TopologyKind::Face));
+        let mut surface_pipeline = None;
         for draw in self.draws(slot) {
             let mesh = &draw.mesh;
-            if style != DisplayStyle::Wire || mesh.source.mesh_reference() {
+            let highlight_only = style == DisplayStyle::Wire && !mesh.source.mesh_reference();
+            if !highlight_only || face_highlight {
                 let stock = mesh.source.has_stock_surfaces();
-                if patterned != Some(stock) {
-                    pass.set_pipeline(if stock {
+                if surface_pipeline != Some((stock, highlight_only)) {
+                    pass.set_pipeline(if highlight_only {
+                        &self.highlight_faces[usize::from(stock)]
+                    } else if stock {
                         &self.stock_pipeline
                     } else {
                         &self.pipelines[0]
                     });
-                    patterned = Some(stock);
+                    surface_pipeline = Some((stock, highlight_only));
                 }
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_vertex_buffer(1, draw.instances.slice(..));
                 pass.draw(0..mesh.count, 0..draw.count);
             }
         }
-        if style != DisplayStyle::Filled {
-            pass.set_pipeline(
-                &self.pipelines[if style == DisplayStyle::VisibleEdges {
-                    1
-                } else {
-                    2
-                }],
-            );
+        let edge_highlight = style == DisplayStyle::Filled
+            && selection.is_some_and(|selection| selection.highlights(TopologyKind::Edge));
+        if style != DisplayStyle::Filled || edge_highlight {
+            pass.set_pipeline(if edge_highlight {
+                &self.highlight_edges
+            } else if style == DisplayStyle::VisibleEdges {
+                &self.pipelines[1]
+            } else {
+                &self.pipelines[2]
+            });
             for draw in self.draws(slot) {
                 let mesh = &draw.mesh;
                 if let Some(edges) = &mesh.edges {
