@@ -663,6 +663,15 @@ fn checked_projects_reproduce_all_148_curated_default_recipes() {
     }
     assert!(rows.is_empty());
     assert_eq!(unrelated, 25);
+    // The package includes retained project archives as requirements. Only
+    // active entries participate in the card and curated recipe checks above.
+    file_names.extend(
+        array(&bundle["requires"])
+            .iter()
+            .map(text)
+            .filter(|name| !name.contains('/') && name.ends_with(".tcd"))
+            .map(str::to_owned),
+    );
     let actual = fs::read_dir(&root)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
