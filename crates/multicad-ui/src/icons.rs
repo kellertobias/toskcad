@@ -153,6 +153,29 @@ fn icon_button(
 pub fn compact_button(ui: &mut egui::Ui, icon: Icon, label: &str) -> egui::Response {
     icon_button(ui, icon, crate::localization::text(label), 24.0, false)
 }
+pub(crate) fn compact_button_with_badge(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    badge: &str,
+) -> egui::Response {
+    let response = compact_button(ui, icon, label);
+    let center = response.rect.right_top() + Vec2::new(-5.5, 5.5);
+    let badge_rect = egui::Rect::from_center_size(center, Vec2::splat(11.));
+    ui.painter().rect_filled(badge_rect, 2, crate::theme::PANEL);
+    ui.painter().text(
+        center,
+        egui::Align2::CENTER_CENTER,
+        badge,
+        egui::FontId::monospace(9.),
+        if ui.is_enabled() {
+            Color32::from_rgb(201, 214, 232)
+        } else {
+            Color32::from_gray(126)
+        },
+    );
+    response
+}
 pub fn labeled_button(ui: &mut egui::Ui, icon: Icon, label: &str) -> egui::Response {
     labeled_button_sized(ui, icon, label, Vec2::ZERO)
 }

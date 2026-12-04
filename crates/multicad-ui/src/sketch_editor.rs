@@ -7967,11 +7967,19 @@ impl SketchEditor {
                 } else {
                     None
                 };
-                let coordinate_label = if solid_placement {
-                    model_frame.unwrap_or(fallback).label()
+                let selected_frame = if solid_placement {
+                    model_frame.unwrap_or(fallback)
                 } else {
-                    coordinates.label()
+                    fallback
                 };
+                let active_frame = if reshape
+                    || (self.model.mesh_placement_active() && selected_frame == TransformFrame::Object)
+                {
+                    TransformFrame::World
+                } else {
+                    selected_frame
+                };
+                let coordinate_label = active_frame.toolbar_label(reference_name, orientation_error.is_none());
                 let mut coordinate_action = None;
                 let mut opened_custom = false;
                 let actions = navigation::toolbar_for_model(
@@ -8005,18 +8013,18 @@ impl SketchEditor {
                         ui.add_enabled_ui(!self.architecture.planar(),|ui| {
                             self.solid.section.control(ui,scene.as_ref().and_then(|s|s.world_bounds()));
                         }).response.on_disabled_hover_text(crate::localization::text("2D plans use native wall plan cuts. Switch to 3D model for section planes."));
-                        let transform = ui.add_enabled_ui((self.model.placement_active() || self.model.scaling_active() || (self.selected.is_some() && !self.model.active() && self.acquisition.is_none())) && !self.measurement.active() && (!solid_placement || !self.model.gesture_active()),|ui|icons::compact_button(
-                            ui,
-                            Icon::Transform,
-                            &if reshape {
-                                crate::localization::text("Drag a world axis to preview the reshaped part.").into()
+                        let transform = ui.add_enabled_ui((self.model.placement_active() || self.model.scaling_active() || (self.selected.is_some() && !self.model.active() && self.acquisition.is_none())) && !self.measurement.active() && (!solid_placement || !self.model.gesture_active()),|ui|{
+                            if self.model.scaling_active() {
+                                icons::compact_button(ui, Icon::Transform, &coordinate_label)
                             } else {
-                                format!(
-                                    "Transform gizmo · {} coordinates · right-click to choose axes",
-                                    coordinate_label
-                                )
-                            },
-                        )).inner.on_disabled_hover_text(crate::localization::text("Select a sketch to transform"));
+                                let tooltip = if reshape {
+                                    crate::localization::text("Drag a world axis to preview the reshaped part.")
+                                } else {
+                                    &coordinate_label
+                                };
+                                icons::compact_button_with_badge(ui, Icon::Transform, tooltip, active_frame.badge())
+                            }
+                        }).inner.on_disabled_hover_text(crate::localization::text("Select a sketch to transform"));
                         if transform.clicked() && !self.model.placement_active() && !self.model.scaling_active() {
                             moving = !moving;
                         }

@@ -28,6 +28,51 @@ impl TransformFrame {
             Self::Reference(_) => "Reference object",
         }
     }
+
+    pub(crate) fn badge(self) -> &'static str {
+        match self {
+            Self::World => "W",
+            Self::Object => "O",
+            Self::Datum(_) | Self::Custom(_) | Self::Reference(_) => "C",
+        }
+    }
+
+    pub(crate) fn toolbar_label(
+        self,
+        reference_name: Option<&str>,
+        reference_ready: bool,
+    ) -> String {
+        let frame = match self {
+            Self::Datum(datum) => localization::localized_format!(
+                "Custom {} datum",
+                "Benutzerdefinierte {}-Ebene",
+                datum.label()
+            ),
+            Self::Reference(_) => match (reference_name, reference_ready) {
+                (Some(name), true) => localization::localized_format!(
+                    "Custom coordinates · Reference object {name}",
+                    "Benutzerdefinierte Koordinaten · Bezugsobjekt {name}"
+                ),
+                (Some(name), false) => localization::localized_format!(
+                    "Custom coordinates · Reference object {name} unavailable",
+                    "Benutzerdefinierte Koordinaten · Bezugsobjekt {name} nicht verfügbar"
+                ),
+                (None, _) => localization::localized_format!(
+                    "Custom coordinates · Reference object unavailable",
+                    "Benutzerdefinierte Koordinaten · Bezugsobjekt nicht verfügbar"
+                ),
+            },
+            frame => localization::localized_format!(
+                "{} coordinates",
+                "{}-Koordinaten",
+                localization::text(frame.label())
+            ),
+        };
+        localization::localized_format!(
+            "Transform gizmo · {frame} · right-click to choose axes",
+            "Transformationsgriff · {frame} · Rechtsklick zur Achsenauswahl"
+        )
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -59,7 +59,11 @@ fn objects() -> (Document, EntityId, EntityId) {
 
 fn move_window(source: &Document) -> Harness {
     let mut h = Harness::with_size(source.clone(), egui::vec2(1440., 960.));
-    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.ctx.all_styles_mut(|style| {
+        style.animation_time = 0.;
+        style.interaction.tooltip_delay = 0.;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
     h.click_label("Common");
     h.click_label("Move this box");
     h.click_label("Move / Copy");
@@ -94,6 +98,44 @@ fn choose_coordinates(h: &mut Harness, mode: &str) {
     coordinates_menu(h);
     h.click_label(mode);
     h.frame(vec![]);
+}
+
+fn assert_coordinate_badge(h: &mut Harness, badge: &str, description: &str) {
+    let expected = format!("Transform gizmo · {description} · right-click to choose axes");
+    let output = h.render(vec![]);
+    let bounds = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some(expected.as_str()))
+        .and_then(|(_, node)| node.bounds())
+        .unwrap_or_else(|| panic!("missing gizmo button named {expected}"));
+    let rect = egui::Rect::from_min_max(
+        egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+        egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+    );
+    assert!(
+        output.shapes.iter().any(|shape| matches!(
+            &shape.shape, egui::Shape::Text(glyph) if glyph.galley.text() == badge
+                && rect.contains(glyph.visual_bounding_rect().center())
+        )),
+        "the gizmo control should paint {badge}"
+    );
+    output.drop_without_applying_deltas();
+    // egui deliberately suppresses hover text just after a click.
+    h.frame(vec![Event::PointerGone]);
+    for _ in 0..8 {
+        h.frame(vec![]);
+    }
+    h.frame(vec![Event::PointerMoved(rect.center())]);
+    assert!(
+        h.texts().contains(&expected),
+        "the gizmo tooltip should say {expected}"
+    );
+    h.frame(vec![Event::PointerGone]);
 }
 
 fn set_custom(h: &mut Harness) {
@@ -360,8 +402,10 @@ fn world_and_object_gizmos_switch_and_drag_in_each_frame() {
     for (mode, basis) in [("World", WORLD), ("Object", object)] {
         let mut h = move_window(&source);
         let pivot = center(&current_scene(&h), target);
+        assert_coordinate_badge(&mut h, "W", "World coordinates");
         let world_shaft = assert_x_shaft(&mut h, pivot, WORLD[0]);
         choose_coordinates(&mut h, "Object");
+        assert_coordinate_badge(&mut h, "O", "Object coordinates");
         let object_shaft = assert_x_shaft(&mut h, pivot, object[0]);
         assert!(world_shaft[1].distance(object_shaft[1]) > 15.);
         choose_coordinates(&mut h, mode);
@@ -387,6 +431,7 @@ fn custom_gizmo_orientation_changes_both_handles_without_editing_the_model() {
     choose_coordinates(&mut h, "Object");
     let object_shaft = assert_x_shaft(&mut h, pivot, rotated_basis(0., TARGET_DEGREES)[0]);
     set_custom(&mut h);
+    assert_coordinate_badge(&mut h, "C", "Custom coordinates");
     let custom_shaft = assert_x_shaft(&mut h, pivot, custom[0]);
     assert_xy_plane(&mut h, pivot, custom);
     assert!(custom_shaft[1].distance(world_shaft[1]) > 15.);
@@ -418,6 +463,11 @@ fn reference_pick_uses_the_second_objects_axes_without_retargeting() {
     assert!(h.app.current().sketch.gizmo_reference_picking());
     h.click_at(project(&h, center(&before, reference)));
     h.frame(vec![]);
+    assert_coordinate_badge(
+        &mut h,
+        "C",
+        "Custom coordinates · Reference object Reference box",
+    );
     let reference_shaft = assert_x_shaft(&mut h, pivot, expected[0]);
     assert_eq!(h.app.current().session.document(), &source);
     assert_eq!(h.revision(), 0);
