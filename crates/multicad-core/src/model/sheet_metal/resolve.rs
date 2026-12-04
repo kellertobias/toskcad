@@ -48,6 +48,10 @@ pub enum StripSegment {
 pub struct ResolvedFlange {
     pub index: usize,
     pub edge: usize,
+    pub reference: FlangeReference,
+    pub position: Option<FlangePosition>,
+    /// Inward distance from the input reference line to the bend tangent.
+    pub bend_start_offset_mm: f64,
     /// "bend", "hem" or "jog".
     pub kind: &'static str,
     pub direction: BendDirection,
@@ -253,14 +257,22 @@ pub fn resolve_sheet(
         if radius < 0. || leg < 0. || start < 0. || end < 0. {
             return Err(what("radius, length and insets cannot be negative"));
         }
-        let sign = match f.direction {
+        let direction = match &f.kind {
+            FlangeKind::PositionedBend { angle, .. } if deg(angle)? < 0. => BendDirection::Down,
+            _ => f.direction,
+        };
+        let sign = match direction {
             BendDirection::Up => 1.,
             BendDirection::Down => -1.,
         };
         let pi = std::f64::consts::PI;
         let (kind, radius, segments) = match &f.kind {
-            FlangeKind::Bend { angle } => {
-                let a = deg(angle)?;
+            FlangeKind::Bend { angle } | FlangeKind::PositionedBend { angle, .. } => {
+                let a = if matches!(f.kind, FlangeKind::PositionedBend { .. }) {
+                    deg(angle)?.abs()
+                } else {
+                    deg(angle)?
+                };
                 if !(a > 1e-9 && a <= pi + 1e-12) {
                     return Err(what("the bend angle must be above 0° and at most 180°"));
                 }
@@ -340,11 +352,28 @@ pub fn resolve_sheet(
             }
             None => None,
         };
+        let position = match f.kind {
+            FlangeKind::PositionedBend { position, .. } => Some(position),
+            _ => None,
+        };
+        let bend_start_offset_mm = match (position, segments.first()) {
+            (
+                Some(position),
+                Some(StripSegment::Bend {
+                    angle_rad,
+                    radius_mm,
+                }),
+            ) => position.bend_start_offset_mm(*angle_rad, *radius_mm, thickness_mm),
+            _ => 0.,
+        };
         flanges.push(ResolvedFlange {
             index,
             edge: f.edge as usize,
+            reference: f.reference(),
+            position,
+            bend_start_offset_mm,
             kind,
-            direction: f.direction,
+            direction,
             segments,
             inside_radius_mm: radius,
             leg_mm: leg,

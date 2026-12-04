@@ -188,6 +188,8 @@ pub struct PlacedFlange {
     pub flange: ResolvedFlange,
     /// Index in the evaluated outline; the authored bend edge is unchanged.
     pub(crate) base_edge: usize,
+    /// Unshifted selection line in the original flat base frame.
+    pub(crate) reference_span: [[f64; 2]; 2],
     pub start: [f64; 2],
     pub along: [f64; 2],
     pub outward: [f64; 2],

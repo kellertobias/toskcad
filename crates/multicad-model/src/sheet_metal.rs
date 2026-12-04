@@ -24,6 +24,8 @@ use multicad_precision::PortableMath as _;
 
 mod channel;
 mod inset;
+mod positioned;
+pub(crate) use positioned::{SketchBendLine, SketchBendLines};
 mod profile_cut;
 mod profile_extension;
 pub(crate) use profile_cut::{CutProfile, build_profile_cut};
@@ -91,6 +93,8 @@ pub struct BendRecord {
     pub flange: usize,
     pub bend: usize,
     pub edge: usize,
+    pub reference: model::FlangeReference,
+    pub position: Option<model::FlangePosition>,
     /// "up" toward the material side, "down" away from it.
     pub direction: &'static str,
     pub angle_deg: f64,
@@ -156,14 +160,14 @@ pub(crate) fn build(
     id: EntityId,
     policy: GeometryPolicy,
     backend: GeometryBackend,
+    (source, lines): (&SheetDefinition, &SketchBendLines),
     profile: impl FnOnce(EntityId, &RegionIntent) -> Result<(CurvedProfile, Vec<Origin>), ModelError>,
 ) -> Result<(Solid, SheetLayout), ModelError> {
     let e = |e: DocumentError| error(Some(id), e);
     let m = |m: String| error(Some(id), m);
     let g = |e: multicad_kernel::GeometryError| error(Some(id), e);
-    let source = model::read_sheet(document, id).map_err(e)?;
-    let sheet = model::resolve_sheet(document, parameters, &source).map_err(e)?;
-    let (base, origins) = match &sheet.base {
+    let sheet = model::resolve_sheet(document, parameters, source).map_err(e)?;
+    let (mut base, mut origins) = match &sheet.base {
         ResolvedBase::Rectangle {
             frame,
             length_mm,
@@ -212,7 +216,8 @@ pub(crate) fn build(
     let n = base.frame.normal();
     let direction = if sheet.reverse { scale(n, -1.) } else { n };
     let t = sheet.thickness_mm;
-    let flanges = place_flanges(&base, &sheet.flanges).map_err(m)?;
+    let positioned = positioned::prepare(&mut base, &mut origins, &sheet, lines).map_err(m)?;
+    let flanges = place_flanges(&base, &sheet.flanges, positioned.as_deref()).map_err(m)?;
     let mut layout = SheetLayout {
         forming_feature: id,
         frame: base.frame,
@@ -407,6 +412,7 @@ fn subtract(solid: Solid, tool: &Solid, policy: GeometryPolicy) -> Result<Solid,
 fn place_flanges(
     base: &CurvedProfile,
     flanges: &[model::ResolvedFlange],
+    positioned: Option<&[positioned::Located]>,
 ) -> Result<Vec<PlacedFlange>, String> {
     // Winding from the edge endpoints and arc midpoints; it decides which
     // side of an edge is outward.
@@ -448,7 +454,9 @@ fn place_flanges(
     let mut out = vec![];
     for f in flanges {
         let which = format!("Flange {}", f.index + 1);
-        let Some(edge) = base.outer.get(f.edge) else {
+        let located = positioned.map(|references| &references[f.index]);
+        let base_edge = located.map_or(f.edge, |reference| reference.edge);
+        let Some(edge) = base.outer.get(base_edge) else {
             return Err(format!(
                 "{which}: the base has no edge {} (it has {})",
                 f.edge,
@@ -469,6 +477,14 @@ fn place_flanges(
         } else {
             [-along[1], along[0]]
         };
+        let reference_span = located.map_or([*a, *b], |reference| reference.reference);
+        let mut f = f.clone();
+        let [start, end] = reference_span;
+        if matches!(f.reference, model::FlangeReference::SketchLine { .. })
+            && (end[0] - start[0]) * along[0] + (end[1] - start[1]) * along[1] < 0.
+        {
+            std::mem::swap(&mut f.start_inset_mm, &mut f.end_inset_mm);
+        }
         let width = length - f.start_inset_mm - f.end_inset_mm;
         if width <= TOLERANCE_MM {
             return Err(format!(
@@ -485,8 +501,9 @@ fn place_flanges(
             }
         }
         out.push(PlacedFlange {
+            base_edge,
+            reference_span,
             flange: f.clone(),
-            base_edge: f.edge,
             start: [
                 a[0] + along[0] * f.start_inset_mm,
                 a[1] + along[1] * f.start_inset_mm,
@@ -667,6 +684,8 @@ pub(crate) fn bend_records(layout: &SheetLayout) -> Vec<BendRecord> {
                         flange: f.flange.index,
                         bend,
                         edge: f.flange.edge,
+                        reference: f.flange.reference,
+                        position: f.flange.position,
                         direction: if angle_rad > 0. { "up" } else { "down" },
                         angle_deg: angle_rad.abs().to_degrees(),
                         inside_radius_mm: radius_mm,
@@ -766,6 +785,39 @@ impl Model {
     pub fn sheet_bend_schedules(&self, document: &Document) -> Vec<(EntityId, Vec<BendRecord>)> {
         self.final_sheet_layouts(document)
             .map(|(part, layout)| (part, bend_records(layout)))
+            .collect()
+    }
+
+    /// Cross-section guides from the exact folded geometry of current sheet Parts.
+    pub fn sheet_flange_guides(
+        &self,
+        document: &Document,
+    ) -> std::collections::BTreeMap<EntityId, Vec<model::FlangeGuide>> {
+        self.final_sheet_layouts(document)
+            .map(|(part, layout)| {
+                let guides = layout
+                    .flanges
+                    .iter()
+                    .map(|flange| {
+                        let end = std::array::from_fn(|i| {
+                            flange.start[i] + flange.along[i] * flange.width
+                        });
+                        let outward = std::array::from_fn(|i| {
+                            layout.frame.u[i] * flange.outward[0]
+                                + layout.frame.v[i] * flange.outward[1]
+                        });
+                        model::FlangeGuide::from_spans(
+                            &flange.flange,
+                            [flange.start, end].map(|p| layout.frame.point(p)),
+                            flange.reference_span.map(|p| layout.frame.point(p)),
+                            outward,
+                            layout.thickness_direction,
+                            layout.thickness_mm,
+                        )
+                    })
+                    .collect();
+                (part, guides)
+            })
             .collect()
     }
 

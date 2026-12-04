@@ -46,6 +46,7 @@ pub const SHEET_TYPE: &str = "sheet_metal.part";
 pub const SHEET_SCHEMA: u32 = 1;
 pub const SHEET_CAPABILITY: &str = "sheet_metal.part.1";
 pub const SHEET_PLACEMENT_CAPABILITY: &str = "sheet_metal.placement.1";
+pub const SHEET_POSITIONED_BEND_CAPABILITY: &str = "sheet_metal.positioned_bend.1";
 /// Captured contour budget for converted bases.
 pub const MAX_CONTOUR_LOOPS: usize = 64;
 pub const MAX_CONTOUR_EDGES: usize = 4096;
@@ -138,7 +139,7 @@ pub struct SheetDefinition {
     /// value when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub k_factor: Option<Dimension>,
-    /// Flanges, hems and jogs on straight edges of the base outline.
+    /// Flanges, hems and jogs on a straight outline edge or a sketch bend line.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flanges: Vec<Flange>,
     /// Through-cuts in the base or a flange leg, in that face's coordinates.
@@ -162,12 +163,63 @@ pub enum BendDirection {
     Up,
     Down,
 }
+/// A straight outline edge or one exact authored straight sketch curve.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FlangeReference {
+    /// The original straight outline edge at `Flange.edge`.
+    #[default]
+    Edge,
+    SketchLine {
+        sketch: EntityId,
+        curve: EntityId,
+        side: FlangeFoldSide,
+    },
+}
+
+/// Which in-plane side folds, as seen along the sheet's normal, looking
+/// along the sketch line from its authored start point to its end point.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlangeFoldSide {
+    #[default]
+    Left,
+    Right,
+}
+
+/// The projected tangent point on the leg that stays on the selected line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlangePosition {
+    Inside,
+    #[default]
+    Center,
+    Outside,
+}
+impl FlangePosition {
+    pub fn bend_start_offset_mm(self, angle_rad: f64, radius_mm: f64, thickness_mm: f64) -> f64 {
+        let surface_mm = match self {
+            Self::Inside => 0.,
+            Self::Center => thickness_mm / 2.,
+            Self::Outside => thickness_mm,
+        };
+        (radius_mm + surface_mm) * angle_rad.portable_sin().abs()
+    }
+}
+
 /// The forming intent of a flange. Each kind keeps its own editable values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FlangeKind {
     /// One bend of `angle` (0–180°, exclusive of 0) followed by a straight leg.
     Bend { angle: Dimension },
+    /// A straight leg with a positioned bend. A negative angle turns Down;
+    /// otherwise the flange's direction is used.
+    PositionedBend {
+        angle: Dimension,
+        reference: FlangeReference,
+        position: FlangePosition,
+    },
     /// A 180° fold whose leg lies `gap` from the base face; the inside
     /// radius is half the gap.
     Hem { gap: Dimension },
@@ -187,7 +239,7 @@ pub struct Relief {
 #[serde(deny_unknown_fields)]
 pub struct Flange {
     /// Index of a straight edge in the base outer loop. Rectangle edges are
-    /// 0: v = 0, 1: u = length, 2: v = width, 3: u = 0.
+    /// 0: v = 0, 1: u = length, 2: v = width, 3: u = 0. Sketch bends ignore it.
     pub edge: u32,
     pub kind: FlangeKind,
     #[serde(default)]
@@ -207,12 +259,19 @@ pub struct Flange {
     pub relief: Option<Relief>,
 }
 impl Flange {
+    pub fn reference(&self) -> FlangeReference {
+        match self.kind {
+            FlangeKind::PositionedBend { reference, .. } => reference,
+            _ => FlangeReference::Edge,
+        }
+    }
+
     fn lengths(&self) -> Vec<&Dimension> {
         let mut out = vec![&self.length];
         match &self.kind {
             FlangeKind::Hem { gap } => out.push(gap),
             FlangeKind::Jog { offset, .. } => out.push(offset),
-            FlangeKind::Bend { .. } => {}
+            FlangeKind::Bend { .. } | FlangeKind::PositionedBend { .. } => {}
         }
         out.extend(&self.inside_radius);
         out.extend(&self.start_inset);
@@ -224,7 +283,9 @@ impl Flange {
     }
     fn angles(&self) -> Vec<&Dimension> {
         match &self.kind {
-            FlangeKind::Bend { angle } | FlangeKind::Jog { angle, .. } => vec![angle],
+            FlangeKind::Bend { angle }
+            | FlangeKind::PositionedBend { angle, .. }
+            | FlangeKind::Jog { angle, .. } => vec![angle],
             FlangeKind::Hem { .. } => vec![],
         }
     }
@@ -352,12 +413,23 @@ impl SheetDefinition {
             )));
         }
         let mut edges = std::collections::BTreeSet::new();
+        let mut lines = std::collections::BTreeSet::new();
         for f in &self.flanges {
-            if !edges.insert(f.edge) {
-                return Err(invalid(format!(
-                    "Base edge {} carries more than one flange",
-                    f.edge
-                )));
+            match f.reference() {
+                FlangeReference::Edge if !edges.insert(f.edge) => {
+                    return Err(invalid(format!(
+                        "Base edge {} carries more than one flange",
+                        f.edge
+                    )));
+                }
+                FlangeReference::SketchLine { sketch, curve, .. }
+                    if sketch.is_nil() || curve.is_nil() || !lines.insert((sketch, curve)) =>
+                {
+                    return Err(invalid(
+                        "Each sketch flange needs a distinct straight sketch line",
+                    ));
+                }
+                _ => {}
             }
         }
         if self.fasteners.len() > MAX_PATTERNS {
@@ -430,6 +502,11 @@ impl SheetDefinition {
         links.push(Link::new(self.stock, "stock"));
         if let SheetBase::Profile { profile } = &self.base {
             links.push(Link::new(profile.sketch, "profile"));
+        }
+        for (index, flange) in self.flanges.iter().enumerate() {
+            if let FlangeReference::SketchLine { sketch, .. } = flange.reference() {
+                links.push(Link::new(sketch, format!("flange/{index}/sketch")));
+            }
         }
         links
     }

@@ -448,3 +448,377 @@ fn hems_jogs_corners_reliefs_and_cutouts_keep_their_intent() {
         vec![record(&f.s)]
     );
 }
+
+#[test]
+fn positioned_sketch_flange_tracks_its_authored_line_in_fold_and_flat() {
+    use multicad_core::{
+        constraint_sketch::source::Source,
+        model::{FlangeFoldSide, FlangePosition, FlangeReference},
+        sketch::Datum,
+    };
+
+    let mut f = fixture(0.5);
+    let (sketch, edits) = Source::create(Datum::Xy, "Bend lines").unwrap();
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Create bend sketch".into(),
+        edits,
+    })
+    .unwrap();
+    let mut source = Source::read(f.s.document(), sketch).unwrap().0;
+    let [a, b] = [[12., 35.], [84., 35.]].map(|at| source.add_point(at));
+    let selected = source.add_line(a, b);
+    source.sketch.curves.last_mut().unwrap().construction = true;
+    let [c, d] = [[0., 25.], [100., 25.]].map(|at| source.add_point(at));
+    let other = source.add_line(c, d);
+    let edits = source.replace(f.s.document(), sketch).unwrap();
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Draw bend candidates".into(),
+        edits,
+    })
+    .unwrap();
+
+    let mut sheet = tray(&f);
+    sheet.flanges.clear();
+    let request = SheetRequest::new("Sketch bend", sheet);
+    let prepared = model::prepare_sheet(&f.s, f.s.revision(), actor(), &request).unwrap();
+    f.s.commit(prepared.prepared).unwrap();
+    let mut sheet = request.sheet.clone();
+    let reference = FlangeReference::SketchLine {
+        sketch,
+        curve: selected,
+        side: FlangeFoldSide::Left,
+    };
+    let flange = |position, degrees| Flange {
+        kind: FlangeKind::PositionedBend {
+            angle: angle(degrees),
+            reference,
+            position,
+        },
+        ..bend(0, angle(90.), 20.)
+    };
+    let allowance = (PI / 2.) * 3.;
+    for (position, root_y, max_y) in [
+        (FlangePosition::Inside, 33., 37.),
+        (FlangePosition::Center, 32., 36.),
+        (FlangePosition::Outside, 31., 35.),
+    ] {
+        sheet.flanges = vec![flange(position, 90.)];
+        apply(&mut f, request.feature, &sheet);
+        let model = compile(&f.s);
+        let solid = model.solid(model.snapshot().bodies[&request.body]).unwrap();
+        near(solid.bounds().unwrap().max[1], max_y);
+        near(solid.bounds().unwrap().max[2], 24.);
+        let guides = &model.sheet_flange_guides(f.s.document())[&request.body];
+        assert_eq!(guides.len(), 1);
+        let guide = &guides[0];
+        assert_eq!(guide.reference, reference);
+        for p in guide.span_mm {
+            near(p[1], root_y);
+        }
+        for p in guide.reference_span_mm {
+            near(p[1], 35.);
+        }
+        near(guide.width_mm(), 100.);
+        near(guide.point_mm(guide.leg[1], 50.)[2], 24.);
+        let flat = model.unfold(f.s.document(), request.body).unwrap();
+        let [[_, min_y], [_, max_y]] = flat.cut.bounds_mm().unwrap();
+        near(min_y, 0.);
+        near(max_y, root_y + allowance + 20.);
+        near(flat.area_mm2 * 2., solid.volume_mm3().unwrap());
+        for p in flat.bends[0].record.line {
+            near(p[1], root_y + allowance / 2.);
+        }
+    }
+
+    sheet.flanges = vec![flange(FlangePosition::Center, -90.)];
+    apply(&mut f, request.feature, &sheet);
+    let mut source = Source::read(f.s.document(), sketch).unwrap().0;
+    for point in &mut source.sketch.points {
+        if [a, b].contains(&point.id) {
+            point.position_mm[1] += 4.;
+        }
+    }
+    assert!(source.sketch.curves.iter().any(|curve| curve.id == other));
+    let edits = source.replace(f.s.document(), sketch).unwrap();
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Move the selected bend line".into(),
+        edits,
+    })
+    .unwrap();
+
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(f.s.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let opened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let saved = model::read_sheet(&opened, request.feature).unwrap();
+    assert_eq!(
+        saved.flanges[0].kind,
+        flange(FlangePosition::Center, -90.).kind
+    );
+    let evaluated = Compiler::default().compile(&opened, 0).unwrap();
+    let guides = evaluated.sheet_flange_guides(&opened);
+    let guide = &guides[&request.body][0];
+    assert_eq!(guide.reference, reference);
+    assert_eq!(guide.direction, BendDirection::Down);
+    for p in guide.span_mm {
+        near(p[1], 36.);
+    }
+    for p in guide.reference_span_mm {
+        near(p[1], 39.);
+    }
+    let solid = evaluated
+        .solid(evaluated.snapshot().bodies[&request.body])
+        .unwrap();
+    near(solid.bounds().unwrap().max[1], 40.);
+    near(solid.bounds().unwrap().min[2], -22.);
+    let flat = evaluated.unfold(&opened, request.body).unwrap();
+    assert_eq!(flat.bends[0].record.direction, "down");
+    assert_eq!(flat.bends[0].record.reference, reference);
+    assert_eq!(flat.bends[0].record.position, Some(FlangePosition::Center));
+    near(flat.bends[0].record.angle_deg, 90.);
+    for p in flat.bends[0].record.line {
+        near(p[1], 36. + allowance / 2.);
+    }
+    near(flat.cut.bounds_mm().unwrap()[1][1], 36. + allowance + 20.);
+}
+
+#[test]
+fn positioned_oblique_flange_keeps_other_edges_and_refuses_a_moving_opening() {
+    use multicad_core::{
+        constraint_sketch::source::Source,
+        model::{FlangeFoldSide, FlangePosition, FlangeReference},
+        sketch::Datum,
+    };
+    let mut f = fixture(0.5);
+    let (sketch, edits) = Source::create(Datum::Xy, "Oblique bend").unwrap();
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Create an oblique bend sketch".into(),
+        edits,
+    })
+    .unwrap();
+    let mut source = Source::read(f.s.document(), sketch).unwrap().0;
+    let [a, b] = [[-15., 35.], [115., 27.]].map(|at| source.add_point(at));
+    let selected = source.add_line(a, b);
+    let edits = source.replace(f.s.document(), sketch).unwrap();
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Draw an oblique bend across the sheet".into(),
+        edits,
+    })
+    .unwrap();
+
+    let mut sheet = tray(&f);
+    sheet.flanges.truncate(1);
+    let request = SheetRequest::new("Oblique formed sheet", sheet);
+    let prepared = model::prepare_sheet(&f.s, f.s.revision(), actor(), &request).unwrap();
+    f.s.commit(prepared.prepared).unwrap();
+    let mut sheet = request.sheet.clone();
+    sheet.flanges.push(Flange {
+        kind: FlangeKind::PositionedBend {
+            angle: angle(75.),
+            reference: FlangeReference::SketchLine {
+                sketch,
+                curve: selected,
+                side: FlangeFoldSide::Left,
+            },
+            position: FlangePosition::Center,
+        },
+        ..bend(0, angle(75.), 18.)
+    });
+    let opening = |center_y| Cutout {
+        face: CutoutFace::Base,
+        shape: CutoutShape::Circle {
+            center: [length(50.), length(center_y)],
+            diameter: length(4.),
+        },
+    };
+    sheet.cutouts = vec![opening(12.)];
+    apply(&mut f, request.feature, &sheet);
+    let evaluated = compile(&f.s);
+    let flat = evaluated.unfold(f.s.document(), request.body).unwrap();
+    assert_eq!(flat.bends.len(), 2);
+    assert_eq!(flat.cut.loops.len(), 2);
+    let guides = &evaluated.sheet_flange_guides(f.s.document())[&request.body];
+    assert_eq!(guides.len(), 2);
+    let [p, q] = guides[1].reference_span_mm;
+    let mut x = [p[0], q[0]];
+    x.sort_by(f64::total_cmp);
+    near(x[0], 0.);
+    near(x[1], 100.);
+    assert!(guides[1].outward[0] > 0. && guides[1].outward[1] > 0.);
+    let before = f.s.document().clone();
+    sheet.cutouts = vec![opening(45.)];
+    let message = refused(&f, request.feature, &sheet);
+    assert!(message.contains("inside its face"), "{message}");
+    assert_eq!(f.s.document(), &before);
+
+    let (cut_sketch, edits) = Source::create(Datum::Xy, "Downstream cut").unwrap();
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Create a cut sketch after the fold".into(),
+        edits,
+    })
+    .unwrap();
+    let mut source = Source::read(f.s.document(), cut_sketch).unwrap().0;
+    let center = source.add_point([20., 10.]);
+    source.add_circle(center, 1.5);
+    let region = multicad_core::sketch_regions::extract(&source).regions[0].intent();
+    let edits = source.replace(f.s.document(), cut_sketch).unwrap();
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Draw the cut profile".into(),
+        edits,
+    })
+    .unwrap();
+    let cut = model::SheetProfileCutDefinition {
+        output: BodyOutput { body: request.body },
+        input: model::BodyInput {
+            body: request.body,
+            producer: request.feature,
+        },
+        profile: model::ProfileSource {
+            sketch: cut_sketch,
+            region,
+        },
+        face: CutoutFace::Base,
+    };
+    let prepared =
+        model::prepare_sheet_profile_cut(&f.s, f.s.revision(), actor(), EntityId::new(), &cut)
+            .unwrap();
+    f.s.commit(prepared.prepared).unwrap();
+    let pierced = compile(&f.s);
+    let pierced_flat = pierced.unfold(f.s.document(), request.body).unwrap();
+    assert_eq!(pierced_flat.cut.loops.len(), 3);
+    near(flat.area_mm2 - pierced_flat.area_mm2, PI * 1.5f64.powi(2));
+    assert_eq!(flat.bends, pierced_flat.bends);
+}
+
+#[test]
+fn same_sheet_sketch_must_detach_before_it_can_drive_the_fold() {
+    use multicad_core::{
+        constraint_sketch::source::Source,
+        model::{FlangeFoldSide, FlangePosition, FlangeReference},
+        references::{AnalyticGeometry, TopologyKind},
+        sketch::{self, CreationPlane, PlaneOptions},
+    };
+    let mut f = fixture(0.5);
+    let mut sheet = tray(&f);
+    sheet.flanges.clear();
+    let request = SheetRequest::new("Flat sheet for a fold sketch", sheet);
+    let prepared = model::prepare_sheet(&f.s, f.s.revision(), actor(), &request).unwrap();
+    f.s.commit(prepared.prepared).unwrap();
+    let evaluated = compile(&f.s);
+    let topology = &evaluated.snapshot().shapes[&request.feature].topology;
+    let face = topology
+        .elements
+        .iter()
+        .find(|element| {
+            element.key.kind == TopologyKind::Face
+                && matches!(element.geometry, Some(AnalyticGeometry::Plane { frame })
+                if frame.normal()[2].abs() > 0.99 && (frame.origin_mm[2] - 2.).abs() < 1e-6)
+                && !element.frames.is_empty()
+        })
+        .unwrap();
+    let created = sketch::prepare_new(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        "Bend lines on the sheet face",
+        CreationPlane::Face {
+            snapshot: topology,
+            key: face.key,
+            anchor: Some(&face.frames[0].origin),
+        },
+        PlaneOptions::default(),
+    )
+    .unwrap();
+    let id = created.sketch;
+    let frame = created.frame;
+    f.s.commit(created.prepared).unwrap();
+    let EntityData::Sketch { definition, .. } = &f.s.document().get(id).unwrap().data else {
+        panic!("Expected a sketch");
+    };
+    let mut source = Source::from_definition(definition).unwrap();
+    let [a, b] =
+        [[12., 35., 2.], [84., 35., 2.]].map(|point| source.add_point(frame.coordinates(point)));
+    let selected = source.add_line(a, b);
+    let edits = source.replace(f.s.document(), id).unwrap();
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Draw the attached bend line".into(),
+        edits,
+    })
+    .unwrap();
+
+    let mut sheet = request.sheet.clone();
+    sheet.flanges.push(Flange {
+        kind: FlangeKind::PositionedBend {
+            angle: angle(90.),
+            reference: FlangeReference::SketchLine {
+                sketch: id,
+                curve: selected,
+                side: FlangeFoldSide::Left,
+            },
+            position: FlangePosition::Center,
+        },
+        ..bend(0, angle(90.), 20.)
+    });
+    let before = f.s.document().clone();
+    let error = model::prepare_sheet_edit(&f.s, f.s.revision(), actor(), request.feature, &sheet)
+        .expect_err("The clipped source would close a dependency cycle");
+    assert!(
+        error.to_string().contains("independent datum plane"),
+        "{error}"
+    );
+    assert_eq!(f.s.document(), &before);
+    let attached = compile(&f.s);
+    let detached = sketch::translate_with_report(
+        f.s.document(),
+        id,
+        f.s.revision(),
+        Some(&attached.snapshot().references),
+        [0.; 3],
+    )
+    .unwrap();
+    f.s.apply(Request {
+        expected_revision: f.s.revision(),
+        actor: actor(),
+        label: "Detach bend sketch with zero translation".into(),
+        edits: detached,
+    })
+    .unwrap();
+    apply(&mut f, request.feature, &sheet);
+    let folded = compile(&f.s);
+    let guide = &folded.sheet_flange_guides(f.s.document())[&request.body][0];
+    assert!(
+        matches!(guide.reference, FlangeReference::SketchLine { sketch, curve, .. }
+        if sketch == id && curve == selected)
+    );
+    for point in guide.reference_span_mm {
+        near(point[1], 35.);
+        near(point[2], 0.);
+    }
+}

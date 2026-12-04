@@ -53,6 +53,7 @@ pub fn prepare_sheet(
             return Err(error("Sheet identities must be new, distinct and non-nil"));
         }
     }
+    check_sketch_bend_dependencies(document, request.feature, &request.sheet)?;
     resolve_sheet(document, session.parameters(), &request.sheet)?;
     let spec = read_sheet_stock(document, request.sheet.stock)?;
     let mut feature = Entity::new(
@@ -103,6 +104,38 @@ pub fn prepare_sheet(
     })
 }
 
+/// Check the actual evaluation graph before importing a bend dependency.
+fn check_sketch_bend_dependencies(
+    document: &Document,
+    feature: EntityId,
+    sheet: &SheetDefinition,
+) -> Result<(), CommandError> {
+    let mut pending = BTreeSet::new();
+    for flange in &sheet.flanges {
+        if let FlangeReference::SketchLine { sketch, .. } = flange.reference() {
+            if !matches!(
+                document.get(sketch).map(|e| &e.data),
+                Some(EntityData::Sketch { .. })
+            ) {
+                return Err(error("Choose an existing sketch for the bend line"));
+            }
+            pending.insert(sketch);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(node) = pending.pop_first() {
+        if node == feature {
+            return Err(error(
+                "This bend sketch depends on the sheet it would fold. Use Move sketch with zero offsets to detach its plane without moving the bend line.",
+            ));
+        }
+        if seen.insert(node) {
+            pending.extend(document.evaluation_dependencies(node)?);
+        }
+    }
+    Ok(())
+}
+
 /// Edit a sheet part in place: the feature and Part identities are kept. A
 /// stock change moves the Part's material and stock assignment with it.
 pub fn prepare_sheet_edit(
@@ -118,6 +151,7 @@ pub fn prepare_sheet_edit(
     if previous.output != sheet.output {
         return Err(error("A sheet edit keeps its output Part"));
     }
+    check_sketch_bend_dependencies(document, feature, sheet)?;
     resolve_sheet(document, session.parameters(), sheet)?;
     let mut entity = document
         .get(feature)

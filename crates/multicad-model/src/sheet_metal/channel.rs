@@ -20,7 +20,8 @@ pub(super) fn fits(layout: &SheetLayout) -> bool {
     }
     let plain = layout.flanges.iter().all(|flange| {
         let f = &flange.flange;
-        f.start_inset_mm == 0.
+        f.position.is_none()
+            && f.start_inset_mm == 0.
             && f.end_inset_mm == 0.
             && f.relief_mm.is_none()
             && matches!(

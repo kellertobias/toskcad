@@ -1015,6 +1015,22 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
     }) {
         capabilities.insert(super::SHEET_PLACEMENT_CAPABILITY.into());
     }
+    if saved_feature_matches(document, |type_id, data| {
+        type_id == super::SHEET_TYPE
+            && data
+                .get("flanges")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|flanges| {
+                    flanges.iter().any(|flange| {
+                        flange
+                            .pointer("/kind/kind")
+                            .and_then(serde_json::Value::as_str)
+                            == Some("positioned_bend")
+                    })
+                })
+    }) {
+        capabilities.insert(super::SHEET_POSITIONED_BEND_CAPABILITY.into());
+    }
     fn has_face_grip(value: &serde_json::Value) -> bool {
         match value {
             serde_json::Value::Object(fields) => {

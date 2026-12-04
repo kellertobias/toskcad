@@ -715,12 +715,12 @@ pub(super) fn sheet_metal(host: &dyn Host, call: &Request, _: super::NoArgs) -> 
             "volume_mm3": r.volume_mm3, "solid_count": r.solid_count,
             "flat_size_mm": r.flat_size_mm, "flat_area_mm2": r.flat_area_mm2,
             "flat": r.flat,
-            "bends": r.bends.iter().map(|b| json!({
+            "bends": r.bends.iter().map(|b| with_bend_reference(json!({
                 "flange": b.flange, "bend": b.bend, "edge": b.edge, "direction": b.direction,
                 "angle_deg": b.angle_deg, "inside_radius_mm": b.inside_radius_mm,
                 "allowance_mm": b.allowance_mm, "zone_mm": b.zone_mm, "line_mm": b.line,
                 "length_mm": b.length_mm,
-            })).collect::<Vec<_>>(),
+            }), b)).collect::<Vec<_>>(),
             "issues": r.issues,
         })).collect::<Vec<_>>(),
     }))
@@ -733,6 +733,14 @@ pub struct UnfoldSheetArgs {
     pub part: String,
 }
 
+fn with_bend_reference(mut value: Value, bend: &multicad_model::BendRecord) -> Value {
+    if let Some(position) = bend.position {
+        value["reference"] = json!(bend.reference);
+        value["position"] = json!(position);
+    }
+    value
+}
+
 /// The developed pattern as JSON: the producer contract for flat outputs.
 pub(super) fn pattern_json(p: &multicad_model::DevelopedPattern) -> Value {
     json!({
@@ -742,13 +750,13 @@ pub(super) fn pattern_json(p: &multicad_model::DevelopedPattern) -> Value {
         "k_factor_source": p.k_factor_source,
         "size_mm": p.size_mm, "area_mm2": p.area_mm2,
         "cut": p.cut,
-        "bends": p.bends.iter().map(|b| json!({
+        "bends": p.bends.iter().map(|b| with_bend_reference(json!({
             "id": b.id, "order": b.order, "flange": b.record.flange, "edge": b.record.edge,
             "direction": b.record.direction, "angle_deg": b.record.angle_deg,
             "inside_radius_mm": b.record.inside_radius_mm,
             "allowance_mm": b.record.allowance_mm, "zone_mm": b.record.zone_mm,
             "line_mm": b.record.line, "length_mm": b.record.length_mm,
-        })).collect::<Vec<_>>(),
+        }), &b.record)).collect::<Vec<_>>(),
         "drills": p.drills.iter().map(|d| json!({
             "id": d.id, "center_mm": d.center, "diameter_mm": d.diameter_mm,
         })).collect::<Vec<_>>(),

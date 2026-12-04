@@ -37,6 +37,8 @@ impl SheetEdge {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetOutline {
     pub edges: Vec<SheetEdge>,
+    /// Normal of the authored sheet plane, independent of material side.
+    pub normal: [f64; 3],
     /// Unit thickness direction from the base face (u × v, or its opposite
     /// when the part is reversed). An `Up` flange bends toward it.
     pub material: [f64; 3],
@@ -51,6 +53,12 @@ pub struct FlangeGuide {
     /// The flange span on the base edge: start and end of the flange after
     /// its insets, on the base face.
     pub span_mm: [[f64; 3]; 2],
+    /// The line originally selected in the plane of the stationary web.
+    pub reference_span_mm: [[f64; 3]; 2],
+    pub reference: FlangeReference,
+    pub position: Option<FlangePosition>,
+    pub outward: [f64; 3],
+    pub material: [f64; 3],
     /// Mid-thickness cross-section polyline in section coordinates:
     /// x outward from the edge, y along the material direction.
     pub section: Vec<[f64; 2]>,
@@ -67,16 +75,48 @@ pub struct FlangeGuide {
 impl FlangeGuide {
     /// A section point in world millimeters at `along_mm` from the span
     /// start.
-    pub fn world(&self, outline: &SheetOutline, point: [f64; 2], along_mm: f64) -> [f64; 3] {
-        let edge = &outline.edges[self.edge];
-        let base = add(self.span_mm[0], scale(edge.along(), along_mm));
+    pub fn world(&self, _outline: &SheetOutline, point: [f64; 2], along_mm: f64) -> [f64; 3] {
+        self.point_mm(point, along_mm)
+    }
+    pub fn point_mm(&self, point: [f64; 2], along_mm: f64) -> [f64; 3] {
+        let along = scale(sub(self.span_mm[1], self.span_mm[0]), 1. / self.width_mm());
+        let base = add(self.span_mm[0], scale(along, along_mm));
         add(
             base,
             add(
-                scale(edge.outward, point[0]),
-                scale(outline.material, point[1]),
+                scale(self.outward, point[0]),
+                scale(self.material, point[1]),
             ),
         )
+    }
+    /// Build the same section guide for an exact native located bend or a
+    /// resolved input outline. The root span excludes the end insets.
+    pub fn from_spans(
+        flange: &ResolvedFlange,
+        span_mm: [[f64; 3]; 2],
+        reference_span_mm: [[f64; 3]; 2],
+        outward: [f64; 3],
+        material: [f64; 3],
+        thickness_mm: f64,
+    ) -> Self {
+        let section = flange_section(flange, thickness_mm);
+        Self {
+            flange: flange.index,
+            edge: flange.edge,
+            span_mm,
+            reference_span_mm,
+            reference: flange.reference,
+            position: flange.position,
+            outward,
+            material,
+            section: section.points,
+            leg: section.leg,
+            bends: section.bends,
+            leg_mm: flange.leg_mm,
+            inside_radius_mm: flange.inside_radius_mm,
+            direction: flange.direction,
+            kind: flange.kind,
+        }
     }
     pub fn width_mm(&self) -> f64 {
         norm(sub(self.span_mm[1], self.span_mm[0]))
@@ -103,8 +143,11 @@ fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 fn scale(a: [f64; 3], s: f64) -> [f64; 3] {
     [a[0] * s, a[1] * s, a[2] * s]
 }
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
 fn norm(a: [f64; 3]) -> f64 {
-    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+    dot(a, a).sqrt()
 }
 fn lerp(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
     add(a, scale(sub(b, a), t))
@@ -145,8 +188,33 @@ pub fn sheet_outline(sheet: &ResolvedSheet) -> Option<SheetOutline> {
         ),
         ResolvedBase::Profile { .. } => return None,
     };
+    Some(sheet_outline_from_frame(
+        frame,
+        &loop2d,
+        sheet.reverse,
+        sheet.thickness_mm,
+    ))
+}
+
+/// Outline registration shared with native profile evaluation. World-space
+/// annotations keep the original authored edge ordinals.
+pub fn sheet_outline_from_frame(
+    frame: SheetFrame,
+    loop2d: &[([f64; 2], [f64; 2], bool)],
+    reverse: bool,
+    thickness_mm: f64,
+) -> SheetOutline {
     let n = frame.normal();
-    let material = if sheet.reverse { scale(n, -1.) } else { n };
+    let material = if reverse { scale(n, -1.) } else { n };
+    let area: f64 = loop2d
+        .iter()
+        .map(|(a, b, _)| a[0] * b[1] - a[1] * b[0])
+        .sum();
+    let handedness = if area < 0. && loop2d.iter().all(|edge| edge.2) {
+        -1.
+    } else {
+        1.
+    };
     let world = |p: [f64; 2]| {
         add(
             frame.origin,
@@ -154,14 +222,15 @@ pub fn sheet_outline(sheet: &ResolvedSheet) -> Option<SheetOutline> {
         )
     };
     let edges = loop2d
-        .into_iter()
+        .iter()
+        .copied()
         .enumerate()
         .map(|(index, (a, b, straight))| {
             let d = [b[0] - a[0], b[1] - a[1]];
             let length_mm = d[0].portable_hypot(d[1]);
             let along = [d[0] / length_mm.max(1e-12), d[1] / length_mm.max(1e-12)];
             // Outer loops run counterclockwise, so outward is to the right.
-            let out = [along[1], -along[0]];
+            let out = [handedness * along[1], -handedness * along[0]];
             SheetEdge {
                 index,
                 start_mm: world(a),
@@ -172,11 +241,12 @@ pub fn sheet_outline(sheet: &ResolvedSheet) -> Option<SheetOutline> {
             }
         })
         .collect();
-    Some(SheetOutline {
+    SheetOutline {
         edges,
+        normal: n,
         material,
-        thickness_mm: sheet.thickness_mm,
-    })
+        thickness_mm,
+    }
 }
 
 /// The mid-thickness cross-section of a resolved flange. A bend of inside
@@ -241,29 +311,154 @@ pub fn flange_guides(sheet: &ResolvedSheet, outline: &SheetOutline) -> Vec<Flang
     sheet
         .flanges
         .iter()
-        .filter_map(|f| {
-            let edge = outline.edges.get(f.edge).filter(|e| e.straight)?;
-            let along = edge.along();
-            let width = edge.length_mm - f.start_inset_mm - f.end_inset_mm;
-            if width <= 0. {
-                return None;
-            }
-            let start = add(edge.start_mm, scale(along, f.start_inset_mm));
-            let section = flange_section(f, sheet.thickness_mm);
-            Some(FlangeGuide {
-                flange: f.index,
-                edge: f.edge,
-                span_mm: [start, add(start, scale(along, width))],
-                section: section.points,
-                leg: section.leg,
-                bends: section.bends,
-                leg_mm: f.leg_mm,
-                inside_radius_mm: f.inside_radius_mm,
-                direction: f.direction,
-                kind: f.kind,
-            })
-        })
+        .filter_map(|flange| edge_flange_guide(outline, flange).ok())
         .collect()
+}
+
+const LINE_TOLERANCE_MM: f64 = 1e-6;
+
+/// Locate the full span of a shifted straight edge, retaining authored direction.
+pub fn edge_flange_guide(
+    outline: &SheetOutline,
+    flange: &ResolvedFlange,
+) -> Result<FlangeGuide, DocumentError> {
+    if flange.reference != FlangeReference::Edge {
+        return Err(invalid("Choose an existing straight sheet edge"));
+    }
+    let edge = outline
+        .edges
+        .get(flange.edge)
+        .filter(|edge| edge.straight)
+        .ok_or_else(|| invalid("Choose an existing straight sheet edge"))?;
+    let reference = [edge.start_mm, edge.end_mm];
+    let span = if flange.bend_start_offset_mm <= LINE_TOLERANCE_MM {
+        reference
+    } else {
+        cross_outline(
+            outline,
+            add(
+                edge.start_mm,
+                scale(edge.outward, -flange.bend_start_offset_mm),
+            ),
+            edge.along(),
+            edge.outward,
+        )?
+    };
+    inset_guide(outline, flange, span, reference, edge.outward)
+}
+
+/// Resolve an authored line's fold side and full-span bend from a solved
+/// world segment. The finite segment must overlap the sheet interior; the
+/// supporting line sets the fold across both sides of the stock.
+pub fn sketch_flange_guide(
+    outline: &SheetOutline,
+    flange: &ResolvedFlange,
+    authored_segment: [[f64; 3]; 2],
+) -> Result<FlangeGuide, DocumentError> {
+    let FlangeReference::SketchLine { side, .. } = flange.reference else {
+        return Err(invalid("Choose one straight sketch line"));
+    };
+    let anchor = outline
+        .edges
+        .first()
+        .ok_or_else(|| invalid("The sheet outline is empty"))?
+        .start_mm;
+    let [start, end] = authored_segment.map(|p| {
+        sub(
+            p,
+            scale(outline.normal, dot(sub(p, anchor), outline.normal)),
+        )
+    });
+    let d = sub(end, start);
+    let length = norm(d);
+    if !length.is_finite() || length <= LINE_TOLERANCE_MM {
+        return Err(invalid(
+            "Choose a nonzero straight sketch line parallel to the sheet",
+        ));
+    }
+    let along = scale(d, 1. / length);
+    let left = resolve::cross(outline.normal, along);
+    let outward = match side {
+        FlangeFoldSide::Left => left,
+        FlangeFoldSide::Right => scale(left, -1.),
+    };
+    let reference = cross_outline(outline, start, along, outward)?;
+    let [lower, upper] = reference.map(|p| dot(sub(p, start), along));
+    if upper.min(length) - lower.max(0.) <= LINE_TOLERANCE_MM {
+        return Err(invalid(
+            "The selected sketch line must pass through the sheet interior",
+        ));
+    }
+    let span = cross_outline(
+        outline,
+        add(start, scale(outward, -flange.bend_start_offset_mm)),
+        along,
+        outward,
+    )?;
+    inset_guide(outline, flange, span, reference, outward)
+}
+
+fn cross_outline(
+    outline: &SheetOutline,
+    at: [f64; 3],
+    along: [f64; 3],
+    outward: [f64; 3],
+) -> Result<[[f64; 3]; 2], DocumentError> {
+    if outline.edges.iter().any(|edge| !edge.straight) {
+        return Err(invalid(
+            "Positioned bends need a straight-sided sheet outline",
+        ));
+    }
+    let mut hits = vec![];
+    let mut has_each_side = [false; 2];
+    let distance = |p| dot(sub(p, at), outward);
+    for edge in &outline.edges {
+        let [a, b] = [edge.start_mm, edge.end_mm].map(distance);
+        has_each_side[0] |= a < -LINE_TOLERANCE_MM;
+        has_each_side[1] |= a > LINE_TOLERANCE_MM;
+        if a.abs() <= LINE_TOLERANCE_MM {
+            hits.push(dot(sub(edge.start_mm, at), along));
+        }
+        if (a < -LINE_TOLERANCE_MM && b > LINE_TOLERANCE_MM)
+            || (a > LINE_TOLERANCE_MM && b < -LINE_TOLERANCE_MM)
+        {
+            hits.push(dot(
+                sub(lerp(edge.start_mm, edge.end_mm, a / (a - b)), at),
+                along,
+            ));
+        }
+    }
+    hits.sort_by(f64::total_cmp);
+    hits.dedup_by(|a, b| (*a - *b).abs() <= LINE_TOLERANCE_MM);
+    match hits.as_slice() {
+        &[a, b] if has_each_side == [true, true] => Ok([a, b].map(|s| add(at, scale(along, s)))),
+        _ => Err(invalid("The bend line must cross two sides of the sheet")),
+    }
+}
+
+fn inset_guide(
+    outline: &SheetOutline,
+    flange: &ResolvedFlange,
+    [start, end]: [[f64; 3]; 2],
+    reference: [[f64; 3]; 2],
+    outward: [f64; 3],
+) -> Result<FlangeGuide, DocumentError> {
+    let length = norm(sub(end, start));
+    if length - flange.start_inset_mm - flange.end_inset_mm <= LINE_TOLERANCE_MM {
+        return Err(invalid("The flange insets consume the entire bend span"));
+    }
+    let along = scale(sub(end, start), 1. / length);
+    Ok(FlangeGuide::from_spans(
+        flange,
+        [
+            add(start, scale(along, flange.start_inset_mm)),
+            add(end, scale(along, -flange.end_inset_mm)),
+        ],
+        reference,
+        outward,
+        outline.material,
+        outline.thickness_mm,
+    ))
 }
 
 fn strip_prefix(message: &str) -> String {
@@ -317,7 +512,9 @@ pub fn review_flanges(
     let mut issues = vec![];
     let mut seen = std::collections::BTreeMap::new();
     for (i, f) in sheet.flanges.iter().enumerate() {
-        if let Some(other) = seen.insert(f.edge, i) {
+        if f.reference() == FlangeReference::Edge
+            && let Some(other) = seen.insert(f.edge, i)
+        {
             issues.push(FlangeIssue {
                 flanges: vec![other, i],
                 edges: vec![f.edge as usize],
@@ -372,7 +569,11 @@ pub fn review_flanges(
         });
     };
     let n = outline.edges.len();
-    for f in flanges.iter().flatten() {
+    for f in flanges
+        .iter()
+        .flatten()
+        .filter(|f| f.reference == FlangeReference::Edge)
+    {
         let what = |m: String| FlangeIssue {
             flanges: vec![f.index],
             edges: vec![f.edge],
@@ -407,7 +608,12 @@ pub fn review_flanges(
             }
         }
     }
-    let on_edge = |e: usize| flanges.iter().flatten().find(|f| f.edge == e);
+    let on_edge = |e: usize| {
+        flanges
+            .iter()
+            .flatten()
+            .find(|f| f.reference == FlangeReference::Edge && f.edge == e)
+    };
     for e in 0..n {
         let next = (e + 1) % n;
         if next == e {

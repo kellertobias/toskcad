@@ -169,7 +169,7 @@ enum SketchRegionMode {
     Authored,
 }
 
-impl Profiles<'_> {
+impl<'a> Profiles<'a> {
     fn get(
         &mut self,
         sketch: EntityId,
@@ -200,30 +200,15 @@ impl Profiles<'_> {
     ) -> Result<(CurvedProfile, Vec<Origin>), ModelError> {
         let (sketch, intent) = source;
         let key = (sketch, mode);
+        let external = self.external_sources(solids, topologies);
         if let std::collections::btree_map::Entry::Vacant(entry) = self.cache.entry(key) {
-            let mut report = self
-                .references
-                .get_or_insert_with(|| {
-                    references::ReferenceInspector::new(
-                        self.context.document(),
-                        self.context.stamp().revision,
-                    )
-                })
-                .inspect(topologies);
-            crate::external::Sources {
-                document: self.context.document(),
-                revision: self.context.stamp().revision,
-                parameters: self.context.parameters(),
-                body_heads: self.body_heads,
-                solids,
-                topologies,
-                policy: self.policy,
-            }
-            .populate(&mut report, Some(sketch), interrupt)?;
-            let evaluated = self
-                .context
-                .evaluate(sketch, Some(&report), interrupt)
-                .map_err(|e| error(e.source, e))?;
+            let evaluated = Self::evaluate_sketch(
+                self.context,
+                &mut self.references,
+                &external,
+                sketch,
+                interrupt,
+            )?;
             let regions = match mode {
                 SketchRegionMode::Supported => {
                     evaluated.regions_with_queries_and_interrupt(self.queries, interrupt)
@@ -267,6 +252,110 @@ impl Profiles<'_> {
             origins,
         ))
     }
+    fn external_sources<'s>(
+        &self,
+        solids: &'s BTreeMap<EntityId, Solid>,
+        topologies: &'s BTreeMap<EntityId, TopologySnapshot>,
+    ) -> crate::external::Sources<'s>
+    where
+        'a: 's,
+    {
+        crate::external::Sources {
+            document: self.context.document(),
+            revision: self.context.stamp().revision,
+            parameters: self.context.parameters(),
+            body_heads: self.body_heads,
+            solids,
+            topologies,
+            policy: self.policy,
+        }
+    }
+
+    fn evaluate_sketch(
+        context: &SketchEvaluationContext<'_>,
+        references: &mut Option<references::ReferenceInspector>,
+        external: &crate::external::Sources<'_>,
+        sketch: EntityId,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<multicad_solver::EvaluatedSketch, ModelError> {
+        let mut report = references
+            .get_or_insert_with(|| {
+                references::ReferenceInspector::new(context.document(), context.stamp().revision)
+            })
+            .inspect(external.topologies);
+        external.populate(&mut report, Some(sketch), interrupt)?;
+        context
+            .evaluate(sketch, Some(&report), interrupt)
+            .map_err(|e| error(e.source, e))
+    }
+
+    fn bend_lines(
+        &mut self,
+        sheet: &model::SheetDefinition,
+        solids: &BTreeMap<EntityId, Solid>,
+        topologies: &BTreeMap<EntityId, TopologySnapshot>,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<crate::sheet_metal::SketchBendLines, ModelError> {
+        use multicad_core::constraint_sketch::CurveKind;
+        let mut lines = BTreeMap::new();
+        let mut sketches = BTreeMap::<EntityId, multicad_solver::EvaluatedSketch>::new();
+        let external = self.external_sources(solids, topologies);
+        for flange in &sheet.flanges {
+            let model::FlangeReference::SketchLine { sketch, curve, .. } = flange.reference()
+            else {
+                continue;
+            };
+            let evaluated = match sketches.entry(sketch) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(Self::evaluate_sketch(
+                        self.context,
+                        &mut self.references,
+                        &external,
+                        sketch,
+                        interrupt,
+                    )?)
+                }
+            };
+            let fail = |message| error(Some(sketch), message);
+            let solved = evaluated
+                .solved()
+                .ok_or_else(|| fail("The bend sketch has no current solved geometry"))?;
+            let Some(CurveKind::Line { start, end }) = solved
+                .curves
+                .iter()
+                .find(|c| c.id == curve)
+                .map(|c| &c.kind)
+            else {
+                return Err(fail(
+                    "The selected bend curve is no longer a straight sketch line",
+                ));
+            };
+            let point = |id| {
+                solved
+                    .points
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| evaluated.frame.point(p.position_mm))
+                    .ok_or_else(|| fail("The selected bend line has a missing endpoint"))
+            };
+            let normal = model::SheetFrame {
+                origin: evaluated.frame.origin,
+                u: evaluated.frame.u,
+                v: evaluated.frame.v,
+            }
+            .normal();
+            lines.insert(
+                (sketch, curve),
+                crate::sheet_metal::SketchBendLine {
+                    ends_mm: [point(*start)?, point(*end)?],
+                    normal,
+                },
+            );
+        }
+        Ok(lines)
+    }
+
     /// Sketch regions or an exact current planar model face (CAD-146).
     fn model(
         &mut self,
@@ -1539,12 +1628,15 @@ impl Compiler {
                     backend,
                 )?,
                 (model::SHEET_TYPE, model::SHEET_SCHEMA) => {
+                    let sheet = model::read_sheet(document, id).map_err(|e| error(Some(id), e))?;
+                    let lines = profiles.bend_lines(&sheet, &solids, &topologies, interrupt)?;
                     let (solid, layout) = crate::sheet_metal::build(
                         document,
                         context.parameters(),
                         id,
                         self.policy,
                         backend,
+                        (&sheet, &lines),
                         |sketch, region| {
                             profiles.get(sketch, region, id, &solids, &topologies, interrupt)
                         },
