@@ -14,6 +14,8 @@ use multicad_kernel::{
 };
 use multicad_precision::PortableMath as _;
 
+mod stairwell;
+
 fn closed(points: &[[f64; 2]]) -> Vec<CurvedEdge2d> {
     let n = points.len();
     (0..n)
@@ -38,24 +40,19 @@ pub(crate) fn build_slab(
     id: EntityId,
     policy: GeometryPolicy,
     backend: GeometryBackend,
+    interrupt: Option<&dyn Fn() -> bool>,
 ) -> Result<Solid, ModelError> {
-    let e = |e: multicad_core::document::DocumentError| error(Some(id), e);
-    let slab = model::resolve_slab(
-        document,
-        parameters,
-        &model::read_slab(document, id).map_err(e)?,
-    )
-    .map_err(e)?;
-    let (profile, roles) = slab_profile(&slab, id);
+    let (slab, profile, roles) =
+        resolved_slab_profile(document, parameters, id, policy, interrupt)?;
     let height = slab.top_mm - slab.bottom_mm;
     if backend == GeometryBackend::Rust {
-        let rectilinear = std::iter::once(slab.outline.as_slice())
-            .chain(slab.holes.iter().map(|hole| hole.corners.as_slice()))
-            .all(|ring| {
-                ring.iter()
-                    .zip(ring.iter().cycle().skip(1))
-                    .all(|(a, b)| a[0] == b[0] || a[1] == b[1])
-            });
+        let rectilinear = profile
+            .outer
+            .iter()
+            .chain(profile.holes.iter().flatten())
+            .all(
+                |edge| matches!(edge, CurvedEdge2d::Line { a, b } if a[0] == b[0] || a[1] == b[1]),
+            );
         if !rectilinear {
             // A rotated outline has derived floating-point coordinates.
             // Preserve its straight edges directly without rationalizing
@@ -76,10 +73,34 @@ pub(crate) fn build_slab(
         .map_err(|e| error(Some(id), e))
 }
 
-pub(crate) fn slab_profile(
-    slab: &model::ResolvedSlab,
+pub(crate) fn resolved_slab_profile(
+    document: &Document,
+    parameters: &EvaluatedParameters,
     id: EntityId,
-) -> (CurvedProfile, Vec<Origin>) {
+    policy: GeometryPolicy,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<(model::ResolvedSlab, CurvedProfile, Vec<Origin>), ModelError> {
+    let e = |e: multicad_core::document::DocumentError| error(Some(id), e);
+    let source = model::read_slab(document, id).map_err(e)?;
+    let slab = model::resolve_slab(document, parameters, &source).map_err(e)?;
+    if source.kind == model::SlabKind::Slab
+        && let Some((profile, roles)) = stairwell::cut_profile(
+            document,
+            parameters,
+            source.level,
+            &slab,
+            id,
+            policy,
+            interrupt,
+        )?
+    {
+        return Ok((slab, profile, roles));
+    }
+    let (profile, roles) = slab_profile(&slab, id);
+    Ok((slab, profile, roles))
+}
+
+fn slab_profile(slab: &model::ResolvedSlab, id: EntityId) -> (CurvedProfile, Vec<Origin>) {
     let profile = CurvedProfile {
         frame: PlaneFrame {
             origin: [0., 0., slab.bottom_mm],

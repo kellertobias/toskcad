@@ -224,6 +224,7 @@ mod spline_cap_relief;
 mod spline_trim;
 mod split;
 mod split_explicit;
+mod stairwells;
 mod standard_section_member;
 mod surface_drawings;
 mod surface_exports;

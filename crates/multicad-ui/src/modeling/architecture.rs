@@ -259,6 +259,7 @@ pub(super) struct ArchitecturePanel {
     /// vertical-cutout tool edits them.
     holes: Vec<model::SlabHole>,
     to_level: Option<EntityId>,
+    automatic_stairwell: bool,
     form: StairForm,
     start: [f64; 2],
     direction_deg: f64,
@@ -396,6 +397,7 @@ impl ArchitecturePanel {
             thickness: mm(200.)?,
             holes: vec![],
             to_level: None,
+            automatic_stairwell: kind == ArchitectureKind::Stair,
             form: StairForm::Straight,
             start: [0., 0.],
             direction_deg: 0.,
@@ -444,6 +446,7 @@ impl ArchitecturePanel {
         panel.body = stair.output.body;
         panel.level = Some(stair.level);
         panel.to_level = stair.to_level;
+        panel.automatic_stairwell = stair.automatic_stairwell;
         panel.form = stair.form;
         panel.start = [number(&stair.start[0])?, number(&stair.start[1])?];
         panel.direction_deg = stair.direction_deg;
@@ -708,6 +711,7 @@ impl ArchitecturePanel {
             output: BodyOutput { body: self.body },
             level: self.level.ok_or("Choose the stair's base level")?,
             to_level: self.to_level,
+            automatic_stairwell: self.automatic_stairwell,
             form: self.form,
             start: [length(self.start[0]), length(self.start[1])],
             direction_deg: self.direction_deg,

@@ -7,7 +7,7 @@ use crate::{
     modeling::diagram::{self, Choice, Key},
 };
 use multicad_core::{
-    document::{Document, EntityId},
+    document::{Document, EntityData, EntityId},
     model, parameters,
 };
 
@@ -248,14 +248,19 @@ impl ArchitecturePanel {
         let evaluated = parameters::evaluate(document).ok();
         let upper_levels = evaluated.as_ref().and_then(|parameters| {
             let base = model::resolve_level(document, parameters, self.level?).ok()?;
+            let mut floors: Vec<_> = levels
+                .iter()
+                .filter_map(|(id, name)| {
+                    let upper = model::resolve_level(document, parameters, *id).ok()?;
+                    (upper.elevation_mm - base.elevation_mm > 1.)
+                        .then(|| (upper.elevation_mm, (*id, name.clone())))
+                })
+                .collect();
+            floors.sort_by(|(a, (id_a, _)), (b, (id_b, _))| a.total_cmp(b).then(id_a.cmp(id_b)));
             Some(
-                levels
-                    .iter()
-                    .filter(|(id, _)| {
-                        model::resolve_level(document, parameters, *id)
-                            .is_ok_and(|upper| upper.elevation_mm > base.elevation_mm)
-                    })
-                    .cloned()
+                floors
+                    .into_iter()
+                    .map(|(_, floor)| floor)
                     .collect::<Vec<_>>(),
             )
         });
@@ -265,19 +270,71 @@ impl ArchitecturePanel {
                 .to_level
                 .filter(|id| upper_levels.iter().any(|(upper, _)| upper == id));
         }
-        let destination_label = ui.label(crate::localization::text("To level"));
-        if self.feature.is_none() {
-            destination_label.on_hover_text(crate::localization::text(
-                "Without a selected destination, Apply uses a level at the stair’s top or creates one.",
-            ));
-        }
+        let next = if self.automatic_stairwell {
+            evaluated.as_ref().and_then(|parameters| {
+                model::nearest_stair_destination(document, parameters, self.level?)
+                    .ok()
+                    .flatten()
+            })
+        } else {
+            None
+        };
+        let automatic_name = next.and_then(|id| document.get(id)).map(|level| {
+            crate::localization::localized_format!(
+                "Next floor: {}",
+                "Nächstes Geschoss: {}",
+                level.name,
+            )
+        });
+        let automatic_label = automatic_name.as_deref().unwrap_or_else(|| {
+            crate::localization::text(if self.automatic_stairwell {
+                "Create next floor"
+            } else {
+                "Floor-to-floor height of the base level"
+            })
+        });
+        ui.label(crate::localization::text("To level"));
         changed |= Self::level_combo(
             ui,
             "stair-to-level",
             upper_levels,
             &mut self.to_level,
-            Some("Floor-to-floor height of the base level"),
+            Some(automatic_label),
         );
+        let resolved = self
+            .stair(document)
+            .ok()
+            .and_then(|stair| model::resolve_stair(document, evaluated.as_ref()?, &stair).ok());
+        if let Some(resolved) = &resolved {
+            ui.small(crate::localization::localized_format!(
+                "Rise {:.0} mm",
+                "Höhendifferenz {:.0} mm",
+                resolved.check.rise_mm
+            ));
+        }
+        if self.automatic_stairwell {
+            let destination = self.to_level.or(next);
+            let has_slab = destination.is_some_and(|destination| {
+                model::slabs(document).any(|feature| {
+                    matches!(
+                        feature.data,
+                        EntityData::Feature {
+                            suppressed: false,
+                            ..
+                        }
+                    ) && model::read_slab(document, feature.id).is_ok_and(|slab| {
+                        slab.level == destination && slab.kind == model::SlabKind::Slab
+                    })
+                })
+            });
+            ui.small(crate::localization::text(if has_slab {
+                "Preview checks the opening in the destination slab."
+            } else if destination.is_some() {
+                "The opening cuts a slab when one is added at the destination."
+            } else {
+                "Apply creates the destination level and saves the opening for a future slab."
+            }));
+        }
         if ui
             .selectable_label(
                 self.stair_placing,
@@ -371,13 +428,15 @@ impl ArchitecturePanel {
             );
         });
         self.link = link;
-        if let Ok(stair) = self.stair(document)
-            && let Some(parameters) = evaluated
-            && let Ok(resolved) = model::resolve_stair(document, &parameters, &stair)
-        {
+        if let Some(resolved) = resolved {
             let c = resolved.check;
-            ui.small(crate::localization::localized_format!("Rise {:.0} mm · riser {:.1} mm · going {:.0} mm · 2R+G {:.0} mm · run {:.0} mm", "Höhendifferenz {:.0} mm · Steigungshöhe {:.1} mm · Auftritt {:.0} mm · 2R+G {:.0} mm · Lauflänge {:.0} mm",
-                c.rise_mm, c.riser_mm, c.going_mm, c.step_measure_mm, c.run_mm
+            ui.small(crate::localization::localized_format!(
+                "Riser {:.1} mm · going {:.0} mm · 2R+G {:.0} mm · run {:.0} mm",
+                "Steigungshöhe {:.1} mm · Auftritt {:.0} mm · 2R+G {:.0} mm · Lauflänge {:.0} mm",
+                c.riser_mm,
+                c.going_mm,
+                c.step_measure_mm,
+                c.run_mm
             ));
             for note in &c.notes {
                 ui.small(note);

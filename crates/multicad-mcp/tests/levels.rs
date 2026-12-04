@@ -70,6 +70,54 @@ fn rust_mcp_rebuilds_the_stair_when_its_upper_level_changes() {
 }
 
 #[test]
+fn stair_tool_defaults_to_the_nearest_floor_and_keeps_a_linked_override_on_move() {
+    let host = Headless::with_geometry_backend(
+        Workspace::new(Document::new("Stair destination overrides").unwrap()).unwrap(),
+        None,
+        false,
+        multicad_model::GeometryBackend::Rust,
+    );
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments).unwrap();
+    let ground = run(
+        "set_level",
+        json!({"expected_revision":0,"name":"Ground","elevation":mm(0.),
+            "height":mm(3000.),"slab_thickness":mm(200.)}),
+    );
+    run(
+        "set_level",
+        json!({"expected_revision":1,"name":"First","elevation":mm(2600.),
+            "height":mm(3000.),"slab_thickness":mm(200.)}),
+    );
+    let second = run(
+        "set_level",
+        json!({"expected_revision":2,"name":"Second","elevation":mm(5200.),
+            "height":mm(3000.),"slab_thickness":mm(200.)}),
+    );
+    let placed = run(
+        "set_stair",
+        json!({"expected_revision":3,"name":"Stair","level":ground["level"],
+            "form":"straight","start_mm":[500,500],"width":mm(1000.),"risers":16,
+            "going":mm(280.)}),
+    );
+    assert_eq!(placed["geometric_check"]["rise_mm"], 2600.);
+    let edited = run(
+        "set_stair",
+        json!({"expected_revision":4,"stair":placed["stair"],"level":ground["level"],
+            "to_level":second["level"],"form":"straight","start_mm":[500,500],
+            "width":mm(1000.),"risers":16,"going":mm(280.)}),
+    );
+    assert_eq!(edited["geometric_check"]["rise_mm"], 5200.);
+    let moved = run(
+        "set_stair",
+        json!({"expected_revision":5,"stair":placed["stair"],"level":ground["level"],
+            "form":"straight","start_mm":[500,800],"width":mm(1000.),"risers":16,
+            "going":mm(280.)}),
+    );
+    assert_eq!(moved["part"], placed["part"]);
+    assert_eq!(moved["geometric_check"]["rise_mm"], 5200.);
+}
+
+#[test]
 fn mcp_builds_levels_stairs_and_envelopes_and_reports_clearances() {
     let host = Headless::new(
         Workspace::new(Document::new("Levels").unwrap()).unwrap(),

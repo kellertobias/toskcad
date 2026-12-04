@@ -43,6 +43,9 @@ mod screw_connections;
 mod settings;
 mod shared_symbol_geometry;
 mod sheet_metal;
+#[cfg(test)]
+#[path = "application/stairwell_tests.rs"]
+mod stairwell_tests;
 mod symbol_files;
 mod welcome;
 #[cfg(test)]

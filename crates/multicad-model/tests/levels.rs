@@ -63,6 +63,7 @@ fn stair(level: EntityId, top: EntityId, form: StairForm) -> StairDefinition {
         },
         level,
         to_level: Some(top),
+        automatic_stairwell: false,
         form,
         start: pt(500., 500.),
         direction_deg: 0.,

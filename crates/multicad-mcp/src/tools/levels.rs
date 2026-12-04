@@ -71,7 +71,9 @@ pub struct StairArgs {
     #[serde(default)]
     pub stair: Option<String>,
     pub level: String,
-    /// Upper level; omit to rise by the base level's floor-to-floor height.
+    /// Omit on creation to use the nearest higher level or create one at the
+    /// base level's floor-to-floor height. An existing automatic stair keeps
+    /// its linked destination when this field is omitted on edit.
     #[serde(default)]
     pub to_level: Option<String>,
     pub form: StairFormArg,
@@ -207,19 +209,29 @@ pub(super) fn set_stair(host: &dyn Host, call: &Request, args: StairArgs) -> Too
     guard(revision, args.expected_revision)?;
     let q = |q: &Quantity| q.dimension(&document, &evaluated).map(|d| d.0);
     let existing = args.stair.as_deref().map(id).transpose()?;
-    let body = match existing {
-        Some(f) => {
-            model::read_stair(&document, f)
-                .map_err(|e| ToolError::from(e).involving(f))?
-                .output
-                .body
-        }
-        None => EntityId::new(),
-    };
+    let previous = existing
+        .map(|feature| {
+            model::read_stair(&document, feature)
+                .map_err(|error| ToolError::from(error).involving(feature))
+        })
+        .transpose()?;
+    let automatic_stairwell = previous
+        .as_ref()
+        .is_none_or(|stair| stair.automatic_stairwell);
+    let body = previous
+        .as_ref()
+        .map_or_else(EntityId::new, |stair| stair.output.body);
+    let to_level = args.to_level.as_deref().map(id).transpose()?.or_else(|| {
+        previous
+            .as_ref()
+            .filter(|stair| stair.automatic_stairwell)
+            .and_then(|stair| stair.to_level)
+    });
     let stair = StairDefinition {
         output: BodyOutput { body },
         level: id(&args.level)?,
-        to_level: args.to_level.as_deref().map(id).transpose()?,
+        to_level,
+        automatic_stairwell,
         form: match args.form {
             StairFormArg::Straight => StairForm::Straight,
             StairFormArg::QuarterLeft => StairForm::QuarterTurn { turn: Turn::Left },

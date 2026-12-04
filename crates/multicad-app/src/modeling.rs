@@ -40,6 +40,9 @@ mod panel_bands;
 #[path = "modeling/planting_tests.rs"]
 mod planting_tests;
 #[cfg(test)]
+#[path = "modeling/stairwell_tests.rs"]
+mod stairwell_tests;
+#[cfg(test)]
 #[path = "modeling/tests.rs"]
 mod tests;
 

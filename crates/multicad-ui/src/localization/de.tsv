@@ -900,6 +900,7 @@ Create	Erstellen
 Create Assembly	Baugruppe erstellen
 Create Assembly · review the name and parent in the Inspector	Baugruppe anlegen · Name und übergeordnetes Element im Inspektor prüfen
 Create Ground floor	Erdgeschoss erstellen
+Create next floor	Nächstes Geschoss erstellen
 Create a Level in Model / Architecture, then select it as the equipment Floor datum before placing equipment.	Unter Modell / Architektur ein Geschoss erstellen und es als Fußbodenbezug wählen, bevor die Ausstattung platziert wird.
 Create a drawing first	Zuerst eine Zeichnung erstellen
 Create a drawing to add its first sheet.	Erstellen Sie eine Zeichnung für das erste Blatt.
@@ -919,6 +920,7 @@ Share one project-local symbol. Edits to the symbol update all its occurrences.	
 Apply creates an independent copy	Beim Übernehmen wird eine unabhängige Kopie erstellt.
 Apply creates independent copies	Beim Übernehmen werden unabhängige Kopien erstellt.
 Apply creates a linked copy	Beim Übernehmen wird eine verknüpfte Kopie erstellt.
+Apply creates the destination level and saves the opening for a future slab.	Übernehmen erstellt das Zielgeschoss und speichert die Öffnung für eine spätere Deckenplatte.
 Apply creates linked copies	Beim Übernehmen werden verknüpfte Kopien erstellt.
 Create group	Gruppe erstellen
 Create hardware	Normteil erstellen
@@ -1524,6 +1526,7 @@ Floor plans	Grundrisse
 Floor slab	Deckenplatte
 Floor slabs	Geschossdecken
 Floor-to-floor height	Geschosshöhe
+Floor-to-floor height of the base level	Geschosshöhe des Ausgangsgeschosses
 Floor-to-floor height and slab thickness must be positive	Geschosshöhe und Deckendicke müssen positiv sein.
 Floors	Geschosse
 Fold the sheet to use other Model tools	Blech zurückfalten, um andere Modellwerkzeuge zu verwenden
@@ -2672,6 +2675,7 @@ Preview and Apply to embed this immutable revision. Then use Library to place it
 Preview checks native solids. Apply changes the document only after that preview succeeds.	Die Vorschau prüft die nativen Volumenkörper. Übernehmen ändert das Dokument erst nach einer erfolgreichen Prüfung.
 Preview checks the affected model. Height and reference overrides remain on their instances. Cancel leaves all walls unchanged.	Die Vorschau prüft das betroffene Modell. Eigene Höhen- und Bezugseinstellungen bleiben an den Instanzen erhalten. Abbrechen lässt alle Wände unverändert.
 Preview checks the chosen endpoint and affected constraints before Apply.	Die Vorschau prüft den ausgewählten Endpunkt und betroffene Zwangsbedingungen vor dem Übernehmen.
+Preview checks the opening in the destination slab.	Die Vorschau prüft die Öffnung in der Deckenplatte des Zielgeschosses.
 Preview checks the complete native solid before one undoable Apply. End geometry is explicit; no automatic runout.	Die Vorschau prüft den vollständigen nativen Volumenkörper vor dem rückgängig machbaren Übernehmen. Die Endgeometrie wird ausdrücklich festgelegt. Ein Gewindeauslauf wird nicht automatisch erzeugt.
 Preview checks the current mating pose and sampled phases. It does not certify continuous motion, strength or physical fit.	Die Vorschau prüft die aktuelle Eingriffsposition und ausgewählte Phasen. Kontinuierliche Bewegung, Festigkeit und tatsächlicher Sitz sind nicht zertifiziert.
 Preview derives grip from the current native entry and far faces.	Die Vorschau leitet die Klemmlänge aus der aktuellen nativen Eintrittsfläche und der gegenüberliegenden Fläche ab.
@@ -4296,7 +4300,7 @@ Window start from the view origin (model mm)	Fensteranfang ab Ansichtsursprung (
 With no explicit targets, Join finds the one body the extrusion touches face-to-face or overlaps, including the body the sketch face belongs to.	Ohne ausdrückliche Zielauswahl sucht „Vereinen“ genau einen Körper, den die Extrusion flächig berührt oder überschneidet. Dazu kann auch der Körper gehören, auf dessen Fläche die Skizze liegt.
 With the Z lock on, click the node the member rises from	Bei aktiver Z-Sperre den Knoten anklicken, von dem das Profil nach oben verläuft.
 With the Z lock on, click the node the member rises from first	Bei aktiver Z-Sperre zuerst den Knoten anklicken, von dem das Profil nach oben verläuft.
-Without a selected destination, Apply uses a level at the stair’s top or creates one.	Ohne gewähltes Ziel verwendet Übernehmen ein Geschoss auf Höhe des oberen Treppenendes oder legt es an.
+The opening cuts a slab when one is added at the destination.	Die Öffnung wird beim Hinzufügen einer Deckenplatte am Zielgeschoss übernommen.
 Wood	Holz
 Wood Box	Holzkasten
 Wood Box · choose stock, outside dimensions and individual faces; Preview and Apply	Holzkasten · Rohmaterial, Außenmaße und einzelne Flächen wählen, dann Vorschau berechnen und übernehmen

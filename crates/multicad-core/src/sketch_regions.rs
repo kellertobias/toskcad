@@ -13,7 +13,7 @@ use control::check_control;
 pub use control::{QueryControl, QueryControlError};
 
 mod arrangement;
-pub use arrangement::{extract_cells, extract_line_cells};
+pub use arrangement::{extract_cells, extract_line_cells, extract_overlapping_line_cells};
 mod support;
 
 /// A native receipt for the finite face supporting a sketch. Coordinates are

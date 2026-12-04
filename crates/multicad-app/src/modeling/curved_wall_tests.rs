@@ -77,6 +77,13 @@ fn route_wall(
 pub(super) fn publish(session: &Session) -> Arc<viewport::Scene> {
     let mut feed = viewport::SceneFeed::default();
     feed.set_backend(Backend::factory(GeometryBackend::Rust).unwrap()());
+    refresh_scene(&mut feed, session)
+}
+
+pub(super) fn refresh_scene(
+    feed: &mut viewport::SceneFeed,
+    session: &Session,
+) -> Arc<viewport::Scene> {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         feed.tick(session.document(), session.revision());

@@ -1594,6 +1594,7 @@ impl Compiler {
                     id,
                     self.policy,
                     backend,
+                    interrupt,
                 )?,
                 (model::COMPOUND_CUTOUT_TYPE, model::COMPOUND_CUTOUT_SCHEMA) => {
                     let source = model::read_compound_cutout(document, id)

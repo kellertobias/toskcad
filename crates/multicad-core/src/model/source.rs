@@ -992,6 +992,15 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
         })
         .collect();
     if saved_feature_matches(document, |type_id, data| {
+        type_id == super::STAIR_TYPE
+            && data
+                .get("automatic_stairwell")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+    }) {
+        capabilities.insert(super::STAIRWELL_CAPABILITY.into());
+    }
+    if saved_feature_matches(document, |type_id, data| {
         type_id == super::COMPOUND_CUTOUT_TYPE
             && data
                 .get("outline")

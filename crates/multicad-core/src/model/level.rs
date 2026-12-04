@@ -20,6 +20,10 @@ use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+#[path = "level/stair_destination_tests.rs"]
+mod stair_destination_tests;
+
 pub const LEVEL_KIND: &str = "architecture.level";
 pub const LEVEL_CAPABILITY: &str = "architecture.level.1";
 pub const GROUND_FLOOR_NAME: &str = "Ground floor";
@@ -33,6 +37,9 @@ pub const MAX_SLAB_HOLES: usize = 256;
 pub const MAX_SLAB_POINTS: usize = 256;
 pub const STAIR_TYPE: &str = "architecture.stair";
 pub const STAIR_CAPABILITY: &str = "architecture.stair.1";
+/// A stair automatically cuts the slabs at its linked destination level.
+pub const STAIRWELL_CAPABILITY: &str = "architecture.stairwell.1";
+const MIN_STAIR_RISE_MM: f64 = 1.;
 pub const ENVELOPE_KIND: &str = "architecture.envelope";
 pub const ENVELOPE_CAPABILITY: &str = "architecture.envelope.1";
 pub const MAX_RISERS: u32 = 64;
@@ -117,6 +124,9 @@ pub struct StairDefinition {
     pub level: EntityId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_level: Option<EntityId>,
+    /// Derive the opening from this staircase when its destination has a slab.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic_stairwell: bool,
     pub form: StairForm,
     /// Start of the first riser's centerline, world X/Y.
     pub start: [Dimension; 2],
@@ -447,6 +457,11 @@ pub fn read_slab(document: &Document, id: EntityId) -> Result<SlabDefinition, Do
 pub fn read_stair(document: &Document, id: EntityId) -> Result<StairDefinition, DocumentError> {
     let (v, inputs): (StairDefinition, _) = feature(document, id, STAIR_TYPE)?;
     v.validate()?;
+    if v.automatic_stairwell && v.to_level.is_none() {
+        return Err(invalid(
+            "An automatic stairwell requires a linked destination level",
+        ));
+    }
     check_links(&inputs, &v.inputs())?;
     for l in std::iter::once(v.level).chain(v.to_level) {
         if document.get(l).is_some() {
@@ -466,6 +481,10 @@ fn features_of<'a>(
 pub fn slabs(document: &Document) -> impl Iterator<Item = &Entity> {
     features_of(document, SLAB_TYPE)
 }
+/// Every stair feature, including suppressed features.
+pub fn stairs(document: &Document) -> impl Iterator<Item = &Entity> {
+    features_of(document, STAIR_TYPE)
+}
 impl SlabDefinition {
     /// The canonical feature definition of this slab.
     pub fn definition(&self) -> Result<Definition, DocumentError> {
@@ -483,7 +502,7 @@ pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError
     for e in features_of(document, SLAB_TYPE) {
         read_slab(document, e.id)?;
     }
-    for e in features_of(document, STAIR_TYPE) {
+    for e in stairs(document) {
         read_stair(document, e.id)?;
     }
     Ok(())
@@ -817,11 +836,18 @@ pub fn resolve_stair(
     stair: &StairDefinition,
 ) -> Result<ResolvedStair, DocumentError> {
     let base = resolve_level(document, parameters, stair.level)?;
-    let rise = match stair.to_level {
+    let destination = stair.to_level.or_else(|| {
+        if stair.automatic_stairwell {
+            nearest_level_above(document, parameters, base.elevation_mm)
+        } else {
+            None
+        }
+    });
+    let rise = match destination {
         Some(top) => resolve_level(document, parameters, top)?.elevation_mm - base.elevation_mm,
         None => base.height_mm,
     };
-    if rise <= 1. {
+    if rise <= MIN_STAIR_RISE_MM {
         return Err(invalid(
             "The stair's upper level must be above its base level",
         ));
@@ -1128,6 +1154,7 @@ fn edit(
     definition: Definition,
     inputs: Vec<Link>,
     body: EntityId,
+    mut edits: Vec<Mutation>,
 ) -> Result<ModelPrepared, CommandError> {
     revision(session, expected_revision)?;
     let mut entity = session
@@ -1140,11 +1167,12 @@ fn edit(
         inputs,
         suppressed: false,
     };
+    edits.push(Mutation::Replace(entity));
     let prepared = session.prepare(Request {
         expected_revision,
         actor,
         label: label.into(),
-        edits: vec![Mutation::Replace(entity)],
+        edits,
     })?;
     Ok(ModelPrepared {
         prepared,
@@ -1205,26 +1233,65 @@ pub fn prepare_slab_edit(
         definition(SLAB_TYPE, slab)?,
         slab.inputs(),
         slab.output.body,
+        vec![],
     )
 }
+
+fn nearest_level_above(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    elevation_mm: f64,
+) -> Option<EntityId> {
+    levels(document)
+        .filter_map(|entity| {
+            let level = resolve_level(document, parameters, entity.id).ok()?;
+            let rise = level.elevation_mm - elevation_mm;
+            (rise > MIN_STAIR_RISE_MM).then_some((rise, entity.id))
+        })
+        .min_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then_with(|| a_id.cmp(b_id)))
+        .map(|(_, id)| id)
+}
+
+/// Default destination for a new automatic stair. When there is no suitable
+/// higher level, authoring creates one at the base's floor-to-floor height.
+pub fn nearest_stair_destination(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    base: EntityId,
+) -> Result<Option<EntityId>, DocumentError> {
+    let lower = resolve_level(document, parameters, base)?;
+    Ok(nearest_level_above(
+        document,
+        parameters,
+        lower.elevation_mm,
+    ))
+}
+
 /// Plan the default destination without committing it separately from the stair.
 fn automatic_stair_destination(
     document: &Document,
     parameters: &EvaluatedParameters,
     base: EntityId,
+    nearest: bool,
 ) -> Result<(EntityId, Option<Entity>), DocumentError> {
     const MATCH_MM: f64 = 1e-6;
     let lower = resolve_level(document, parameters, base)?;
     let elevation = lower.elevation_mm + lower.height_mm;
-    let existing = levels(document)
-        .filter_map(|entity| {
-            let level = resolve_level(document, parameters, entity.id).ok()?;
-            let distance = (level.elevation_mm - elevation).abs();
-            (distance <= MATCH_MM && level.elevation_mm - lower.elevation_mm > 1.)
-                .then_some((distance, entity.id))
-        })
-        .min_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then_with(|| a_id.cmp(b_id)));
-    if let Some((_, id)) = existing {
+    let existing = if nearest {
+        nearest_level_above(document, parameters, lower.elevation_mm)
+    } else {
+        levels(document)
+            .filter_map(|entity| {
+                let level = resolve_level(document, parameters, entity.id).ok()?;
+                let distance = (level.elevation_mm - elevation).abs();
+                (distance <= MATCH_MM
+                    && level.elevation_mm - lower.elevation_mm > MIN_STAIR_RISE_MM)
+                    .then_some((distance, entity.id))
+            })
+            .min_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then_with(|| a_id.cmp(b_id)))
+            .map(|(_, id)| id)
+    };
+    if let Some(id) = existing {
         return Ok((id, None));
     }
 
@@ -1249,8 +1316,26 @@ fn automatic_stair_destination(
     Ok((level.id, Some(level)))
 }
 
+fn link_stair_destination(
+    session: &Session,
+    stair: &mut StairDefinition,
+) -> Result<Vec<Mutation>, DocumentError> {
+    if stair.to_level.is_some() {
+        return Ok(vec![]);
+    }
+    let (destination, new_level) = automatic_stair_destination(
+        session.document(),
+        session.parameters(),
+        stair.level,
+        stair.automatic_stairwell,
+    )?;
+    stair.to_level = Some(destination);
+    Ok(new_level.into_iter().map(Mutation::Insert).collect())
+}
+
 /// Create a stair and link its destination in the same transaction. An
-/// omitted destination uses or creates a level at the base floor-to-floor height.
+/// automatic stair without an override uses the nearest higher level or
+/// creates one at the base floor-to-floor height.
 pub fn prepare_stair(
     session: &Session,
     expected_revision: u64,
@@ -1261,13 +1346,7 @@ pub fn prepare_stair(
 ) -> Result<ModelPrepared, CommandError> {
     stair.validate()?;
     let mut stair = stair.clone();
-    let mut edits = Vec::new();
-    if stair.to_level.is_none() {
-        let (destination, new_level) =
-            automatic_stair_destination(session.document(), session.parameters(), stair.level)?;
-        stair.to_level = Some(destination);
-        edits.extend(new_level.map(Mutation::Insert));
-    }
+    let edits = link_stair_destination(session, &mut stair)?;
     let prepared = create(
         session,
         expected_revision,
@@ -1283,7 +1362,11 @@ pub fn prepare_stair(
         },
         edits,
     )?;
-    resolve_stair(prepared.prepared.document(), session.parameters(), &stair)?;
+    resolve_stair(
+        prepared.prepared.document(),
+        prepared.prepared.parameters(),
+        &stair,
+    )?;
     Ok(prepared)
 }
 pub fn prepare_stair_edit(
@@ -1298,15 +1381,27 @@ pub fn prepare_stair_edit(
         return Err(error("A stair edit keeps its output Part"));
     }
     stair.validate()?;
-    resolve_stair(session.document(), session.parameters(), stair)?;
-    edit(
+    let mut stair = stair.clone();
+    let edits = if stair.automatic_stairwell {
+        link_stair_destination(session, &mut stair)?
+    } else {
+        vec![]
+    };
+    let prepared = edit(
         session,
         expected_revision,
         actor,
         "Edit stair",
         feature,
-        definition(STAIR_TYPE, stair)?,
+        definition(STAIR_TYPE, &stair)?,
         stair.inputs(),
         stair.output.body,
-    )
+        edits,
+    )?;
+    resolve_stair(
+        prepared.prepared.document(),
+        prepared.prepared.parameters(),
+        &stair,
+    )?;
+    Ok(prepared)
 }

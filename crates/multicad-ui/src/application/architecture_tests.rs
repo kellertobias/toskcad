@@ -628,7 +628,7 @@ fn enter_confirms_visible_half_turn_stair_heading_and_keeps_a_blocked_draft_edit
 }
 
 #[test]
-fn applying_stairs_creates_or_reuses_the_destination_level_and_reopens_the_link() {
+fn applying_stairs_uses_the_next_floor_or_override_and_reopens_the_link() {
     use super::ui_harness::Harness;
     use crate::camera::Camera;
     use multicad_core::{
@@ -655,13 +655,18 @@ fn applying_stairs_creates_or_reuses_the_destination_level_and_reopens_the_link(
         id
     };
 
-    for existing in [false, true] {
+    for (existing, override_next, elevation) in [
+        (false, false, 3600.),
+        (true, false, 2200.),
+        (true, true, 3600.),
+    ] {
         let mut session =
             Session::new(Document::new("Stair destination fixture").unwrap()).unwrap();
         let base = add_level(&mut session, "Base", 500., 3100.);
-        let matching = existing.then(|| {
-            add_level(&mut session, "Other upper", 2200., 2500.);
-            add_level(&mut session, "Existing destination", 3600., 2700.)
+        let upper = existing.then(|| {
+            let next = add_level(&mut session, "Mezzanine", 2200., 2500.);
+            let higher = add_level(&mut session, "Top floor", 3600., 2700.);
+            if override_next { higher } else { next }
         });
         let before = session.document().clone();
         let mut h = Harness::new(before.clone());
@@ -682,7 +687,19 @@ fn applying_stairs_creates_or_reuses_the_destination_level_and_reopens_the_link(
             perspective: false,
         };
         h.frame(vec![]);
-        // Leave the To level selector in its automatic state.
+        let automatic = if existing {
+            "Next floor: Mezzanine"
+        } else {
+            "Create next floor"
+        };
+        assert!(h.texts().iter().any(|label| label == automatic));
+        if override_next {
+            h.click_label(automatic);
+            h.click_label("Top floor");
+            assert!(h.texts().iter().any(|label| label == "Top floor"));
+        }
+        let rise = format!("Rise {:.0} mm", elevation - 500.);
+        assert!(h.texts().iter().any(|label| label == &rise));
         for point in [[1500., 1800., 500.], [2500., 1800., 500.]] {
             let sketch = &h.app.current().sketch;
             let rect = sketch.viewport_rect.unwrap();
@@ -719,6 +736,7 @@ fn applying_stairs_creates_or_reuses_the_destination_level_and_reopens_the_link(
             .to_level
             .expect("the committed stair's destination level");
         assert_eq!(stair.level, base);
+        assert!(stair.automatic_stairwell);
         assert!(
             step.references()
                 .iter()
@@ -728,9 +746,9 @@ fn applying_stairs_creates_or_reuses_the_destination_level_and_reopens_the_link(
             model::levels(&committed).count(),
             if existing { 3 } else { 2 }
         );
-        if let Some(matching) = matching {
-            assert_eq!(destination, matching);
-            assert_eq!(committed.get(matching), before.get(matching));
+        if let Some(upper) = upper {
+            assert_eq!(destination, upper);
+            assert_eq!(committed.get(upper), before.get(upper));
         } else {
             assert!(before.get(destination).is_none());
         }
@@ -740,14 +758,17 @@ fn applying_stairs_creates_or_reuses_the_destination_level_and_reopens_the_link(
             destination,
         )
         .unwrap();
-        assert_eq!(resolved.elevation_mm, 3600.);
-        let label = format!("{} · 3600 mm", committed.get(destination).unwrap().name);
+        assert_eq!(resolved.elevation_mm, elevation);
+        let label = format!(
+            "{} · {elevation:.0} mm",
+            committed.get(destination).unwrap().name
+        );
         h.click_label(&label);
         assert_eq!(
             h.app.current().sketch.architecture_recall().level,
             Some(destination)
         );
-        assert_eq!(h.app.current().sketch.camera.target[2], 3600.);
+        assert_eq!(h.app.current().sketch.camera.target[2], elevation as f32);
         assert_eq!(h.revision(), 1);
 
         let temp = tempfile::tempdir().unwrap();
@@ -777,7 +798,7 @@ fn applying_stairs_creates_or_reuses_the_destination_level_and_reopens_the_link(
         assert_eq!(native.bodies[&stair.output.body], step.id);
         assert_eq!(solid.solid_count, 1);
         assert!((solid.bounds.min[2] - 500.).abs() < 1e-6);
-        assert!((solid.bounds.max[2] - 3600.).abs() < 1e-6);
+        assert!((solid.bounds.max[2] - elevation).abs() < 1e-6);
         loaded.click_label("Architecture");
         loaded.click_label("3D");
         loaded.click_label(&label);

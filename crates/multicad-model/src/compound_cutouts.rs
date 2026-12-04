@@ -558,7 +558,7 @@ fn slab_history(
     backend: GeometryBackend,
     interrupt: Option<&dyn Fn() -> bool>,
 ) -> Result<SlabProfile, ModelError> {
-    let mut profile = SlabProfile::source(document, parameters, receiver)?;
+    let mut profile = SlabProfile::source(document, parameters, receiver, policy, interrupt)?;
     for &previous_id in receiver.base.previous.iter().rev() {
         checkpoint(previous_id, interrupt)?;
         let e = |cause| error(Some(previous_id), cause);

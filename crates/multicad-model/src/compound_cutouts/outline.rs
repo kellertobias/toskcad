@@ -4,7 +4,7 @@ use crate::{GeometryBackend, ModelError, error};
 use multicad_core::{
     document::{Document, EntityId},
     manufacturing::PlanarEdge,
-    model::{self, ResolvedCompoundBox, ResolvedCompoundReceiver, ResolvedWallRoute},
+    model::{ResolvedCompoundBox, ResolvedCompoundReceiver, ResolvedWallRoute},
     parameters::EvaluatedParameters,
     references::Origin,
     sketch::Geometry,
@@ -187,16 +187,12 @@ impl SlabProfile {
         document: &Document,
         parameters: &EvaluatedParameters,
         receiver: &ResolvedCompoundReceiver,
+        policy: GeometryPolicy,
+        interrupt: Option<&dyn Fn() -> bool>,
     ) -> Result<Self, ModelError> {
         let base = receiver.base.feature;
-        let cause = |e| error(Some(base), e);
-        let slab = model::resolve_slab(
-            document,
-            parameters,
-            &model::read_slab(document, base).map_err(cause)?,
-        )
-        .map_err(cause)?;
-        let (profile, origins) = crate::levels::slab_profile(&slab, base);
+        let (_, profile, origins) =
+            crate::levels::resolved_slab_profile(document, parameters, base, policy, interrupt)?;
         Ok(Self { profile, origins })
     }
 

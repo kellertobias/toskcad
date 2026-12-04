@@ -506,6 +506,7 @@ pub fn build() -> Result<Scenario, Error> {
         },
         level: ground,
         to_level: Some(mezzanine),
+        automatic_stairwell: false,
         form: StairForm::Straight,
         start: corner(&session, "=6740 mm", "=$room_depth - 2150 mm")?,
         direction_deg: 180.,

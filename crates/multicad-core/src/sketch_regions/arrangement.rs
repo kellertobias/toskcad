@@ -29,6 +29,31 @@ pub fn extract_line_cells(
     extract_cells(edges, tolerance_mm, &AnalyticQueries, interrupt)
 }
 
+/// Extract exact straight-edged cells, retaining only one derived segment
+/// where inputs share a line span. The authored inputs remain unchanged.
+pub fn extract_overlapping_line_cells(
+    edges: &[Edge],
+    tolerance_mm: f64,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<Extraction, QueryError> {
+    if edges
+        .iter()
+        .any(|edge| !matches!(edge.curve, ExactCurve::Line { .. }))
+    {
+        return Err(fail("Overlapping line cells require exact straight edges"));
+    }
+    let control = QueryControl::new(interrupt);
+    let result = extract_overlapping_cells_with_control(
+        edges,
+        tolerance_mm,
+        &AnalyticQueries,
+        interrupt,
+        &control,
+    );
+    control.finish()?;
+    result
+}
+
 /// Exact arrangement with a worker-owned query service for curved boundaries.
 /// No tessellated coordinates participate in splitting, area or containment.
 pub fn extract_cells(

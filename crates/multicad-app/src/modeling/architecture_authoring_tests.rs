@@ -77,7 +77,7 @@ fn click_control(
         );
     }
 }
-fn plan_click(
+pub(super) fn plan_click(
     ctx: &egui::Context,
     controller: &mut ModelToolController,
     session: &Session,
@@ -114,7 +114,10 @@ fn plan_click(
     });
     output.textures_delta.clear();
 }
-fn preview(controller: &mut ModelToolController, session: &Session) -> Arc<viewport::Scene> {
+pub(super) fn preview(
+    controller: &mut ModelToolController,
+    session: &Session,
+) -> Arc<viewport::Scene> {
     let resources = ProjectResources::default();
     let source = session.document().clone();
     controller
@@ -241,12 +244,7 @@ fn native_stair_workflow_continues_after_creating_a_missing_base_and_uses_the_se
                 None
             );
         } else {
-            click_control(
-                &ctx,
-                &mut controller,
-                &mut session,
-                "Floor-to-floor height of the base level",
-            );
+            click_control(&ctx, &mut controller, &mut session, "Next floor: Upper");
             click_control(&ctx, &mut controller, &mut session, "Upper");
         }
         let base = model::levels(session.document())
