@@ -54,6 +54,7 @@ mod model_npt_threads;
 mod model_pipe_threads;
 mod model_primitives_revolve;
 mod model_rack_gears;
+mod model_reshape;
 mod model_round_threads;
 mod model_rounded_threads;
 mod model_scale;

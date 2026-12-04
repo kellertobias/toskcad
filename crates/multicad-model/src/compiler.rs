@@ -1743,6 +1743,26 @@ impl Compiler {
                         &captures,
                     )?
                 }
+                (model::RESHAPE_TYPE, model::RESHAPE_SCHEMA) => {
+                    if backend != GeometryBackend::Rust {
+                        return Err(error(
+                            Some(id),
+                            "Moving an edge or vertex requires the Rust geometry backend",
+                        ));
+                    }
+                    crate::reshape::build(
+                        crate::reshape::Inputs {
+                            document,
+                            revision,
+                            parameters: context.parameters(),
+                            solids: &solids,
+                            topologies: &topologies,
+                            policy: self.policy,
+                            interrupt,
+                        },
+                        id,
+                    )?
+                }
                 (model::HELICAL_TUBE_CUT_TYPE, model::HELICAL_TUBE_CUT_SCHEMA) => {
                     if backend != GeometryBackend::Rust {
                         return Err(error(

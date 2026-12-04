@@ -740,6 +740,9 @@ pub(crate) fn validate(document: &Document) -> Result<(), DocumentError> {
                 super::TRANSFORM_TYPE => {
                     super::read_transform(document, entity.id)?;
                 }
+                super::RESHAPE_TYPE => {
+                    super::read_reshape(document, entity.id)?;
+                }
                 super::SCALE_TYPE => {
                     super::read_scale(document, entity.id)?;
                 }
@@ -885,6 +888,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::SPLIT_TYPE,
                     super::SURFACE_SPLIT_TYPE,
                     super::TRANSFORM_TYPE,
+                    super::RESHAPE_TYPE,
                     super::SCALE_TYPE,
                     super::EDGE_TREATMENT_TYPE,
                     super::HELICAL_TUBE_CUT_TYPE,

@@ -49,6 +49,7 @@ pub use pair_cycle_proofs::{
 mod plant_plans;
 mod profile_connections;
 pub mod project_references;
+mod reshape;
 mod runtime;
 mod scale;
 pub mod schedules;

@@ -27,6 +27,7 @@ mod intrinsic_query;
 mod loft;
 mod miter_sweep;
 mod multi_chamfer;
+mod reshape;
 mod scale;
 mod straight_profile;
 
@@ -40,6 +41,7 @@ pub(crate) struct PlanarBooleanBody {
     pub(super) geometry: Union,
     material: Option<Material>,
     scaled_ancestry: Option<scale::Ancestry>,
+    reshaped_ancestry: BTreeMap<TopologyKey, reshape::FiniteAncestry>,
     finite_origins: BTreeMap<TopologyKey, Origin>,
     faces: Vec<Boundary>,
     edges: Vec<(Key, Vec<usize>)>,
@@ -1041,6 +1043,7 @@ impl PlanarBooleanBody {
             geometry,
             material,
             scaled_ancestry: None,
+            reshaped_ancestry: BTreeMap::new(),
             finite_origins: BTreeMap::new(),
             faces,
             edges,
@@ -1231,6 +1234,13 @@ impl PlanarBooleanBody {
         for element in &mut elements {
             if let Some(origin) = self.finite_origins.get(&element.key) {
                 element.origins.insert(origin.clone());
+            }
+        }
+        if !self.reshaped_ancestry.is_empty() {
+            for element in &mut elements {
+                if let Some(ancestry) = self.reshaped_ancestry.get(&element.key) {
+                    ancestry.restore(element);
+                }
             }
         }
         if let Some(ancestry) = &self.scaled_ancestry {
