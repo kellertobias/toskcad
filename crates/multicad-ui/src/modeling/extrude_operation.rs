@@ -49,7 +49,6 @@ pub(super) struct OperationControls {
     context_error: Option<String>,
     sheet_sketch: Option<EntityId>,
     developed: bool,
-    folded_extension: bool,
     extension_only: bool,
     pub sheet_target: Result<SheetProfileTarget, String>,
     pub sheet_extension_profile: Option<multicad_core::sketch_regions::RegionIntent>,
@@ -117,9 +116,6 @@ impl OperationControls {
         });
         let support = sketch.and_then(|id| sheet_support(document, id));
         let sheet_sketch = sketch.filter(|_| developed || support.is_some());
-        let folded_extension = support
-            .and_then(|feature| model::read_sheet(document, feature).ok())
-            .is_some_and(|sheet| !sheet.flanges.is_empty());
         let names = document
             .entities()
             .filter(|entity| matches!(entity.data, EntityData::Part { .. }))
@@ -145,7 +141,6 @@ impl OperationControls {
             ),
             sheet_sketch,
             developed,
-            folded_extension,
             extension_only: false,
             sheet_target: Err("Wait for the current sheet to resolve its sketch support".into()),
             sheet_extension_profile: None,
@@ -319,9 +314,7 @@ impl OperationControls {
         self.sheet_sketch?;
         match self.operation {
             Operation::Cut => Some(SheetExtrusion::Cut),
-            Operation::Join if self.folded_extension && !self.developed => {
-                Some(SheetExtrusion::Join)
-            }
+            Operation::Join if !self.developed => Some(SheetExtrusion::Join),
             _ => None,
         }
     }
@@ -331,7 +324,6 @@ impl OperationControls {
         profile: Option<multicad_core::sketch_regions::RegionIntent>,
     ) -> bool {
         if self.sheet_sketch != Some(sketch)
-            || !self.folded_extension
             || self.developed
             || self.sheet_extension_profile == profile
         {

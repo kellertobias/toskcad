@@ -3,6 +3,7 @@
 use super::{
     CutProfile, SheetLayout, curved, flat_contours, inset, polygon_edges,
     profile_cut::{project_folded_profile, transform},
+    rebuild_rust_flat,
 };
 use crate::{GeometryBackend, ModelError, error, sheet_forming::FlatFrame};
 use multicad_core::{
@@ -30,10 +31,9 @@ pub(crate) fn build_profile_extension(
     policy: GeometryPolicy,
 ) -> Result<(Solid, SheetLayout), ModelError> {
     let fail = |message: String| error(Some(feature), message);
-    if profile.backend != GeometryBackend::Rust || profile.developed || previous.flanges.is_empty()
-    {
+    if profile.backend != GeometryBackend::Rust || profile.developed {
         return Err(fail(
-            "Choose a live planar face of a bent sheet for a developable extension".into(),
+            "Choose a live planar sheet face for a developable extension".into(),
         ));
     }
     if !profile.geometry.holes.is_empty() {
@@ -137,9 +137,13 @@ pub(crate) fn build_profile_extension(
     next.has_profile_extension = true;
     next.developed = None;
     next.developed_refusal = None;
-    let base_origins = next.rust_base_origins.clone().unwrap_or_default();
-    let folded = inset::build(&mut next, &base_origins, policy)
-        .map_err(|cause| fail(format!("{EDGE}. {cause}")))?;
+    let folded = if next.flanges.is_empty() {
+        rebuild_rust_flat(&mut next, feature, policy)?
+    } else {
+        let base_origins = next.rust_base_origins.clone().unwrap_or_default();
+        inset::build(&mut next, &base_origins, policy)
+            .map_err(|cause| fail(format!("{EDGE}. {cause}")))?
+    };
     let before = sheet.volume_mm3().map_err(|e| fail(e.to_string()))?;
     let after = folded.volume_mm3().map_err(|e| fail(e.to_string()))?;
     if folded.solid_count().map_err(|e| fail(e.to_string()))? != 1

@@ -603,10 +603,23 @@ fn begin_sheet_edge_join(
     original: &model::BodyInput,
     corners: [[f32; 2]; 2],
 ) -> EntityId {
+    let sketch = draw_on_sheet(h, original, [100., 50.], corners);
+    open_sheet_edge_join(h);
+    sketch
+}
+
+fn draw_on_sheet(
+    h: &mut Harness,
+    original: &model::BodyInput,
+    face_pick: [f32; 2],
+    corners: [[f32; 2]; 2],
+) -> EntityId {
+    h.click_label("Common");
     h.click_label("Add Sketch");
     top_sheet_camera(h);
-    click_sheet_world(h, [100., 50., 2.]);
-    h.until("the sketch on the folded sheet base", |app| {
+    let [x, y] = face_pick;
+    click_sheet_world(h, [x, y, 2.]);
+    h.until("the sketch on the live sheet face", |app| {
         app.current().sketch.editing
     });
     let sketch = h.app.current().sketch.selected.unwrap();
@@ -628,7 +641,7 @@ fn begin_sheet_edge_join(
     for [x, y] in corners {
         click_sheet_world(h, [x, y, 2.]);
     }
-    h.until("the exact drawn extension profile", |app| {
+    h.until("the exact drawn sheet profile", |app| {
         app.current().session.revision() == revision + 1
             && app
                 .current()
@@ -639,7 +652,6 @@ fn begin_sheet_edge_join(
     h.click_label("Finish sketch");
     h.click_label("Common");
     h.click_label(&name);
-    open_sheet_edge_join(h);
     sketch
 }
 
@@ -704,6 +716,135 @@ fn wait_for_sheet_join_outcome(h: &mut Harness) {
         h.frame(vec![]);
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
+}
+
+#[test]
+fn flat_outline_sheet_can_extend_and_cut_new_stock_with_the_same_body_after_reopen() {
+    use multicad_core::project_file::{self, FileLimits, ProjectFile};
+
+    let (document, outline, stock) = notched_sketch_document();
+    let mut h = Harness::new(document);
+    h.click_label("Metal");
+    h.click_label(NOTCHED_SKETCH);
+    h.click_label("Create sheet part");
+    apply_sheet(&mut h);
+    let (producer, sheet) = sheet_source(&h);
+    let part = sheet.output.body;
+    let base = model::BodyInput {
+        body: part,
+        producer,
+    };
+    assert_eq!(sheet.stock, stock);
+    assert!(matches!(sheet.base, SheetBase::Profile { profile } if profile.sketch == outline));
+    assert_eq!(
+        bent_sheet_height(current_scene(&mut h), part, [35., 130.]),
+        None
+    );
+    let initial_area = unfolded(&h, part).area_mm2;
+
+    let extension_sketch = draw_on_sheet(&mut h, &base, [35., 110.], [[20., 110.], [50., 150.]]);
+    open_sheet_edge_join(&mut h);
+    let before_join = h.app.current().session.document().clone();
+    wait_for_sheet_join_outcome(&mut h);
+    assert!(
+        sheet_preview_ready(&h.app),
+        "{}",
+        sheet_join_diagnostic(&mut h)
+    );
+    assert_eq!(
+        bent_sheet_height(&sheet_preview(&mut h), part, [35., 130.]),
+        Some(2.)
+    );
+    assert_eq!(h.app.current().session.document(), &before_join);
+    apply_sheet(&mut h);
+    let document = h.app.current().session.document();
+    let extended = model::sheet_profile_head(document, part).unwrap();
+    let join = model::read_sheet_profile_join(document, extended).unwrap();
+    assert_eq!(join.input, base);
+    assert_eq!(join.output.body, part);
+    assert_eq!(join.profile.sketch, extension_sketch);
+    assert!((unfolded(&h, part).area_mm2 - (initial_area + 900.)).abs() < 1e-5);
+    current_scene(&mut h);
+
+    let joined = model::BodyInput {
+        body: part,
+        producer: extended,
+    };
+    let cut_sketch = draw_on_sheet(&mut h, &joined, [35., 135.], [[30., 130.], [40., 140.]]);
+    top_sheet_camera(&mut h);
+    h.app.current_mut().sketch.camera.scale = 2.;
+    h.frame(vec![]);
+    click_sheet_world(&mut h, [35., 135., 2.]);
+    h.until("the selected cut area", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .selected_profiles(project.session.document(), project.session.revision())
+            .is_ok_and(|(sketch, profiles)| sketch == cut_sketch && profiles.len() == 1)
+    });
+    h.click_label("Extrude");
+    let labels = h.texts();
+    assert!(
+        labels.iter().any(|label| label == "New body"),
+        "{}",
+        sheet_join_diagnostic(&mut h)
+    );
+    h.click_label("New body");
+    h.click_label("Cut / remove material");
+    assert!(h.texts().iter().any(|label| label == "Through sheet"));
+    let assert_cut = |scene: &Scene| {
+        assert_eq!(scene.instances().len(), 1);
+        assert_eq!(bent_sheet_height(scene, part, [35., 135.]), None);
+        assert_eq!(bent_sheet_height(scene, part, [25., 130.]), Some(2.));
+        assert_eq!(bent_sheet_height(scene, part, [35., 110.]), Some(2.));
+    };
+    let before_cut = h.app.current().session.document().clone();
+    wait_for_sheet_join_outcome(&mut h);
+    assert!(
+        sheet_preview_ready(&h.app),
+        "{}",
+        sheet_join_diagnostic(&mut h)
+    );
+    assert_cut(&sheet_preview(&mut h));
+    assert_eq!(h.app.current().session.document(), &before_cut);
+    apply_sheet(&mut h);
+    assert_cut(current_scene(&mut h));
+    let document = h.app.current().session.document();
+    let cut = model::sheet_profile_head(document, part).unwrap();
+    let cut_source = model::read_sheet_profile_cut(document, cut).unwrap();
+    assert_eq!(cut_source.input, joined);
+    assert_eq!(cut_source.output.body, part);
+    assert_eq!(cut_source.profile.sketch, cut_sketch);
+    assert_eq!(cut_source.face, model::CutoutFace::Base);
+    let flat = unfolded(&h, part);
+    assert!(
+        (flat.area_mm2 - (initial_area + 800.)).abs() < 1e-5,
+        "{flat:?}"
+    );
+    assert!(flat.bends.is_empty());
+
+    let mut file = std::io::Cursor::new(Vec::new());
+    project_file::write(
+        &ProjectFile::new(document.clone()).unwrap(),
+        &mut file,
+        FileLimits::default(),
+    )
+    .unwrap();
+    file.set_position(0);
+    let reopened_document = project_file::read(
+        &mut file,
+        FileLimits::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(&reopened_document, document);
+    let mut reopened = Harness::new(reopened_document);
+    let scene = current_scene(&mut reopened);
+    assert_cut(scene);
+    assert_eq!(scene.source_producer(part), Some(cut));
+    assert_eq!(unfolded(&reopened, part).cut, flat.cut);
 }
 
 #[test]

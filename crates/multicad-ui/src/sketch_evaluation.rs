@@ -4,7 +4,7 @@ use crate::viewport::SceneStamp;
 use multicad_core::{
     constraint_sketch::source::TYPE,
     document::{Document, EntityData, EntityId},
-    model::{read_sheet, sheet_feature},
+    model::sheet_feature,
     project_file::ContentHash,
     references::ReferenceReport,
     sketch::Geometry,
@@ -236,15 +236,14 @@ fn evaluate(job: &Job, cancelled: &dyn Fn() -> bool) -> Result<Batch, String> {
     )
     .map_err(|e| e.to_string())?;
     let document = &job.source.document;
-    let bent_sheet_producers: BTreeSet<_> = document
+    let sheet_producers: BTreeSet<_> = document
         .entities()
         .filter_map(|entity| {
             let EntityData::Part { features, .. } = &entity.data else {
                 return None;
             };
-            let forming = sheet_feature(document, entity.id)?;
-            let sheet = read_sheet(document, forming).ok()?;
-            (!sheet.flanges.is_empty()).then_some(features)
+            sheet_feature(document, entity.id)?;
+            Some(features)
         })
         .flatten()
         .copied()
@@ -307,7 +306,7 @@ fn evaluate(job: &Job, cancelled: &dyn Fn() -> bool) -> Result<Batch, String> {
                     evaluated.regions_with_queries_and_interrupt(queries.as_ref(), Some(cancelled)),
                 )?;
                 let authored_sheet_regions = supporting_face(document, id)
-                    .filter(|(_, link)| bent_sheet_producers.contains(&link.target))
+                    .filter(|(_, link)| sheet_producers.contains(&link.target))
                     .map(|_| {
                         publish_regions(evaluated.authored_regions_with_queries_and_interrupt(
                             queries.as_ref(),

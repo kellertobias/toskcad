@@ -1,4 +1,4 @@
-//! A live extension through the stock thickness of one folded sheet face.
+//! A live extension through the stock thickness of one sheet face.
 //! The sketch depends on an upstream producer, never the extended Part.
 use super::{
     BodyOutput, CutoutFace, Definition, Document, DocumentError, Entity, EntityData, EntityId,
@@ -81,7 +81,7 @@ impl SheetProfileJoinDefinition {
             ));
         }
         if developed_sheet_sketch(document, self.profile.sketch)?.is_some() {
-            return Err(invalid("Draw the extension on a folded sheet face"));
+            return Err(invalid("Draw the extension on a live sheet face"));
         }
         let (_, anchor) = supporting_face(document, self.profile.sketch)
             .filter(|(_, link)| {
@@ -89,7 +89,7 @@ impl SheetProfileJoinDefinition {
                     .as_ref()
                     .is_some_and(|intent| intent.kind == TopologyKind::Face)
             })
-            .ok_or_else(|| invalid("Draw the extension on a folded sheet face"))?;
+            .ok_or_else(|| invalid("Draw the extension on a live sheet face"))?;
         let Some(EntityData::Part { features, .. }) =
             document.get(self.input.body).map(|entity| &entity.data)
         else {
