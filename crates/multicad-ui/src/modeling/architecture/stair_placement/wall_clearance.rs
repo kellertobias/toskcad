@@ -8,6 +8,14 @@ pub(super) type Footprint = [Point; 4];
 
 const CONTACT_TOLERANCE_MM: f64 = 1e-6;
 const OVERLAP_TOLERANCE_MM2: f64 = 1e-4;
+const SQUARE_TOLERANCE: f64 = 1e-9;
+
+pub(super) struct CornerSnap {
+    pub(super) point: Point,
+    pub(super) faces: [[Point; 2]; 2],
+    pub(super) direction_deg: f64,
+    pub(super) offset: Point,
+}
 
 pub(in crate::modeling::architecture) struct WallClearance {
     pub(super) revision: u64,
@@ -132,6 +140,93 @@ impl WallClearance {
         })
     }
 
+    pub(super) fn corner_snap(
+        &self,
+        footprints: &[Footprint],
+        start: Point,
+        direction_deg: f64,
+        turn: model::Turn,
+        radius: f64,
+    ) -> Option<CornerSnap> {
+        let reach = footprints
+            .iter()
+            .flatten()
+            .map(|&point| distance(point, start))
+            .fold(0., f64::max)
+            + radius;
+        let nearby: Vec<_> = self
+            .faces
+            .iter()
+            .filter(|face| distance(start, face.closest_point(start)) <= reach)
+            .collect();
+        let mut best = None;
+        for (index, &a) in nearby.iter().enumerate() {
+            for &b in &nearby[index + 1..] {
+                let Some(point) = a.square_intersection(b) else {
+                    continue;
+                };
+                if distance(point, start) > reach {
+                    continue;
+                }
+                let turn_left = turn == model::Turn::Left;
+                let towards_b = b.normal.map(|value| -value);
+                let direction = if (cross(towards_b, a.normal) > 0.) == turn_left {
+                    towards_b
+                } else {
+                    a.normal.map(|value| -value)
+                };
+                let degrees = direction[1].portable_atan2(direction[0]).to_degrees();
+                let radians = (degrees - direction_deg).to_radians();
+                let (sine, cosine) = radians.portable_sin_cos();
+                let rotated: Vec<_> = footprints
+                    .iter()
+                    .map(|footprint| {
+                        footprint.map(|point| {
+                            let [x, y] = sub(point, start);
+                            add(start, [cosine * x - sine * y, sine * x + cosine * y])
+                        })
+                    })
+                    .collect();
+                // Solve the two support-line equations together so that moving
+                // onto one face preserves contact with the other.
+                let gap_a = -a.minimum_clearance(&rotated);
+                let gap_b = -b.minimum_clearance(&rotated);
+                let determinant = cross(a.normal, b.normal);
+                let offset = [
+                    (gap_a * b.normal[1] - gap_b * a.normal[1]) / determinant,
+                    (a.normal[0] * gap_b - b.normal[0] * gap_a) / determinant,
+                ];
+                let correction = distance(offset, [0., 0.]);
+                let rotation = ((degrees - direction_deg + 180.).rem_euclid(360.) - 180.).abs();
+                let score = (correction, rotation);
+                if correction > radius
+                    || best
+                        .as_ref()
+                        .is_some_and(|(previous, _)| score >= *previous)
+                    || !rotated
+                        .iter()
+                        .flatten()
+                        .any(|&corner| distance(add(corner, offset), point) <= CONTACT_TOLERANCE_MM)
+                    || !a.touches(&rotated, offset)
+                    || !b.touches(&rotated, offset)
+                    || self.intersects(&rotated, offset)
+                {
+                    continue;
+                }
+                best = Some((
+                    score,
+                    CornerSnap {
+                        point,
+                        faces: [a.ends(), b.ends()],
+                        direction_deg: degrees,
+                        offset,
+                    },
+                ));
+            }
+        }
+        best.map(|(_, snap)| snap)
+    }
+
     /// Translate the whole stair to a nearby finite face. When the draft
     /// penetrates a wall, try a wider correction before refusing the click.
     pub(super) fn start_offset(
@@ -231,6 +326,52 @@ impl WallOutline {
 }
 
 impl Face {
+    fn closest_point(&self, point: Point) -> Point {
+        let along = dot(sub(point, self.start), self.tangent).clamp(0., self.length);
+        add(self.start, self.tangent.map(|value| value * along))
+    }
+
+    fn ends(&self) -> [Point; 2] {
+        [
+            self.start,
+            add(self.start, self.tangent.map(|value| value * self.length)),
+        ]
+    }
+
+    fn square_intersection(&self, other: &Self) -> Option<Point> {
+        if dot(self.tangent, other.tangent).abs() > SQUARE_TOLERANCE {
+            return None;
+        }
+        let along =
+            cross(sub(other.start, self.start), other.tangent) / cross(self.tangent, other.tangent);
+        let point = add(self.start, self.tangent.map(|value| value * along));
+        (distance(point, self.closest_point(point)) <= CONTACT_TOLERANCE_MM
+            && distance(point, other.closest_point(point)) <= CONTACT_TOLERANCE_MM)
+            .then_some(point)
+    }
+
+    fn minimum_clearance(&self, footprints: &[Footprint]) -> f64 {
+        footprints
+            .iter()
+            .flatten()
+            .map(|&point| dot(sub(point, self.start), self.normal))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    fn touches(&self, footprints: &[Footprint], offset: Point) -> bool {
+        footprints.iter().any(|footprint| {
+            let (lo, hi) = footprint
+                .iter()
+                .map(|&point| sub(add(point, offset), self.start))
+                .filter(|&point| dot(point, self.normal).abs() <= CONTACT_TOLERANCE_MM)
+                .map(|point| dot(point, self.tangent))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), pos| {
+                    (lo.min(pos), hi.max(pos))
+                });
+            hi.min(self.length) - lo.max(0.) > CONTACT_TOLERANCE_MM
+        })
+    }
+
     fn offset(
         &self,
         footprints: &[Footprint],
@@ -244,12 +385,7 @@ impl Face {
         if across(start) < -radius {
             return None;
         }
-        let low = footprints
-            .iter()
-            .flatten()
-            .copied()
-            .map(across)
-            .fold(f64::INFINITY, f64::min);
+        let low = self.minimum_clearance(footprints);
         if low.abs() > limit {
             return None;
         }
@@ -349,8 +485,21 @@ fn dot(a: Point, b: Point) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
 
+fn cross(a: Point, b: Point) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+fn add(a: Point, b: Point) -> Point {
+    [a[0] + b[0], a[1] + b[1]]
+}
+
 fn sub(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1]]
+}
+
+fn distance(a: Point, b: Point) -> f64 {
+    let [x, y] = sub(a, b);
+    x.portable_hypot(y)
 }
 
 fn signed_area(points: &[Point]) -> f64 {

@@ -271,6 +271,7 @@ pub(super) struct ArchitecturePanel {
     stair_placing: bool,
     /// Pointer hit before grid or wall snapping, until the direction is chosen.
     stair_start_pick: Option<[f64; 2]>,
+    stair_corner_picked: bool,
     stair_enter: Option<stair_placement::StairEnter>,
     stair_snap: bool,
     stair_walls: Option<stair_placement::WallClearance>,
@@ -410,6 +411,7 @@ impl ArchitecturePanel {
             stair_base_mode: StairBaseMode::Select,
             stair_placing: false,
             stair_start_pick: None,
+            stair_corner_picked: false,
             stair_enter: None,
             stair_snap: true,
             stair_walls: None,

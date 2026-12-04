@@ -254,6 +254,7 @@ impl ArchitecturePanel {
         let base_changed = Self::level_combo(ui, "stair-level", levels, &mut self.level, None);
         if base_changed {
             self.stair_start_pick = None;
+            self.stair_corner_picked = false;
             self.stair_enter = None;
             changed = true;
         }
@@ -388,6 +389,7 @@ impl ArchitecturePanel {
         {
             self.stair_placing = !self.stair_placing;
             self.stair_start_pick = None;
+            self.stair_corner_picked = false;
             self.stair_enter = None;
             changed = true;
         }

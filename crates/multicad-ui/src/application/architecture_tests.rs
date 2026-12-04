@@ -364,6 +364,187 @@ fn stair_viewport_snaps_angles_and_wall_clearance_and_applies_its_drawn_footprin
 }
 
 #[test]
+fn quarter_turn_stair_previews_and_applies_against_both_finite_wall_faces() {
+    use super::ui_harness::Harness;
+    use crate::camera::Camera;
+    use multicad_core::{model, parameters, sketch::Datum};
+    use multicad_model::Compiler;
+    use multicad_precision::PortableMath as _;
+
+    let assert_near = |actual: f64, expected: f64| {
+        assert!((actual - expected).abs() < 0.02, "{actual} != {expected}");
+    };
+    for angle in [0_f64, 30.] {
+        let (sine, cosine) = angle.to_radians().portable_sin_cos();
+        let rotate = |[x, y]: [f64; 2]| [cosine * x - sine * y, sine * x + cosine * y];
+        let unrotate = |[x, y]: [f64; 2]| [cosine * x + sine * y, -sine * x + cosine * y];
+        let (mut session, level, mut wall) = stair_wall_fixture();
+        wall.wall.path = [[0., 0.], [8000., 0.]]
+            .map(|point| rotate(point).map(model::length))
+            .to_vec();
+        let actor = || Actor::local(Channel::Ui);
+        let update = model::prepare_wall_change(
+            &session,
+            session.revision(),
+            actor(),
+            &[],
+            &model::WallChange::Edit {
+                feature: wall.feature,
+                wall: &wall.wall,
+            },
+        )
+        .unwrap();
+        session.commit(update.prepared).unwrap();
+        let mut return_wall = model::WallRequest::new("Return wall", wall.wall.clone());
+        return_wall.wall.path = [[6000., 100.], [6000., 5000.]]
+            .map(|point| rotate(point).map(model::length))
+            .to_vec();
+        let addition = model::prepare_wall_change(
+            &session,
+            session.revision(),
+            actor(),
+            &[],
+            &model::WallChange::Create(&return_wall),
+        )
+        .unwrap();
+        session.commit(addition.prepared).unwrap();
+
+        let mut h = Harness::with_size(session.document().clone(), egui::vec2(1360., 960.));
+        h.click_label("Architecture");
+        h.click_label("3D");
+        h.click_label("Stairs");
+        h.click_label("Quarter turn left");
+        let target = rotate([3450., 1900.]).map(|value| value as f32);
+        h.app.current_mut().sketch.camera = Camera {
+            roll: 0.,
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            target: [target[0], target[1], 0.],
+            scale: 0.075,
+            perspective: false,
+        };
+        h.frame(vec![]);
+        let screen = |h: &Harness, point| {
+            let sketch = &h.app.current().sketch;
+            let rect = sketch.viewport_rect.unwrap();
+            let [x, y] = rotate(point).map(|value| value as f32);
+            let pixel = sketch.camera.project([x, y, 0.], rect);
+            let pos = egui::pos2(pixel[0], pixel[1]);
+            assert!(rect.contains(pos));
+            pos
+        };
+        let hover = |h: &mut Harness, point, modifiers, snapped| {
+            let out = h.render(vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::PointerMoved(screen(h, point)),
+            ]);
+            let sketch = &h.app.current().sketch;
+            let rect = sketch.viewport_rect.unwrap();
+            let world = |pixel| {
+                sketch
+                    .camera
+                    .on_plane(pixel, rect, Datum::Xy.frame())
+                    .unwrap()
+            };
+            let mut first_riser = None;
+            let mut wall_guides = 0;
+            let mut corner_label = false;
+            for entry in &out.shapes {
+                match &entry.shape {
+                    egui::Shape::LineSegment { stroke, .. }
+                        if stroke.color == egui::Color32::LIGHT_BLUE && stroke.width == 3. =>
+                    {
+                        wall_guides += 1;
+                    }
+                    egui::Shape::Text(text) if text.galley.text() == "Wall corner" => {
+                        corner_label = true;
+                    }
+                    egui::Shape::Path(path) if path.points.len() == 5 => {
+                        let [a, b, _, d] = std::array::from_fn(|i| world(path.points[i]));
+                        if ((b[0] - a[0]).portable_hypot(b[1] - a[1]) - 2890.).abs() < 0.02 {
+                            first_riser = Some(std::array::from_fn(|i| (a[i] + d[i]) * 0.5));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(
+                corner_label, snapped,
+                "wall corner label at {angle} degrees"
+            );
+            assert_eq!(wall_guides, if snapped { 2 } else { 0 });
+            out.drop_without_applying_deltas();
+            unrotate(first_riser.expect("the first flight and landing in the viewport"))
+        };
+        if angle == 0. {
+            let [x, y] = hover(&mut h, [1500., 640.], egui::Modifiers::NONE, false);
+            assert_near(x, 1500.);
+            assert_near(y, 600.);
+            let [x, y] = hover(&mut h, [2973., 643.], egui::Modifiers::SHIFT, false);
+            assert_near(x, 2973.);
+            assert_near(y, 643.);
+        }
+        let raw = [2970., 640.];
+        let [x, y] = hover(&mut h, raw, egui::Modifiers::NONE, true);
+        assert_near(x, 3010.);
+        assert_near(y, 600.);
+        let pos = screen(&h, raw);
+        h.click_at(pos);
+        assert!(
+            h.texts()
+                .iter()
+                .any(|text| text.contains("Click to confirm the wall corner"))
+        );
+        assert_eq!(h.revision(), 0);
+        let confirm = screen(&h, [3970., 900.]);
+        h.click_at(confirm);
+        h.until("a native stair preview ready to apply", |app| {
+            let project = app.current();
+            project
+                .sketch
+                .model_can_apply(&project.session, &project.resources)
+        });
+        h.click_label("Apply");
+        h.until("the corner stair is applied", |app| {
+            app.current().session.revision() == 1
+        });
+        let document = h.app.current().session.document();
+        let feature = document
+            .entities()
+            .find(|entity| {
+                matches!(&entity.data, EntityData::Feature { definition, .. }
+                    if definition.type_id == model::STAIR_TYPE)
+            })
+            .unwrap()
+            .id;
+        let stair = model::read_stair(document, feature).unwrap();
+        assert_eq!(stair.level, level);
+        assert_near(stair.direction_deg, angle);
+        let resolved =
+            model::resolve_stair(document, &parameters::evaluate(document).unwrap(), &stair)
+                .unwrap();
+        let points: Vec<_> = resolved
+            .pieces
+            .iter()
+            .flat_map(|piece| piece.plan_corners().map(unrotate))
+            .collect();
+        assert_near(
+            points
+                .iter()
+                .map(|p| p[0])
+                .fold(f64::NEG_INFINITY, f64::max),
+            5900.,
+        );
+        assert_near(
+            points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min),
+            100.,
+        );
+        let compiled = Compiler::default().compile(document, h.revision()).unwrap();
+        assert_eq!(compiled.snapshot().shapes[&feature].solid_count, 1);
+    }
+}
+
+#[test]
 fn enter_confirms_visible_half_turn_stair_heading_and_keeps_a_blocked_draft_editable() {
     use super::ui_harness::Harness;
     use crate::camera::Camera;

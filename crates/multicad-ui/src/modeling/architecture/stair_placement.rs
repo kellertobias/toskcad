@@ -6,6 +6,7 @@ mod wall_clearance;
 pub(super) use wall_clearance::WallClearance;
 
 const WALL_SNAP_RADIUS_POINTS: f64 = 12.;
+const CORNER_RECHECK_MM: f64 = 1e-6;
 const WALL_COLLISION: &str =
     "Stair footprint overlaps a wall. Move it clear or hold Shift for free placement.";
 
@@ -92,6 +93,8 @@ impl ArchitecturePanel {
     pub(super) fn stair_step(&self) -> &'static str {
         if !self.stair_placing {
             "Preview and Apply the stair"
+        } else if self.stair_corner_picked {
+            "Click to confirm the wall corner"
         } else if self.stair_start_pick.is_some() {
             "Click to set the walking direction"
         } else {
@@ -159,6 +162,7 @@ impl ArchitecturePanel {
         };
         let mut position = None;
         let picking_start = self.stair_start_pick.is_none();
+        let hold_corner = self.stair_corner_picked && self.stair_snap && !free;
         if self.stair_placing
             && let Some(raw) = hit
         {
@@ -167,7 +171,9 @@ impl ArchitecturePanel {
             } else {
                 raw
             };
-            if let Some(picked) = self.stair_start_pick {
+            if hold_corner {
+                position = Some(self.start);
+            } else if let Some(picked) = self.stair_start_pick {
                 let delta = [point[0] - self.start[0], point[1] - self.start[1]];
                 let motion = [raw[0] - picked[0], raw[1] - picked[1]];
                 if motion[0].portable_hypot(motion[1]) > 1e-6
@@ -188,7 +194,7 @@ impl ArchitecturePanel {
                 position = Some(point);
             }
         }
-        if confirm && position.is_none() {
+        if (confirm || hold_corner) && position.is_none() {
             // A stationary pointer or a pointer outside the canvas leaves
             // the provisional heading visible and ready to choose.
             position = Some(self.start);
@@ -204,6 +210,8 @@ impl ArchitecturePanel {
         };
         let mut blocked = false;
         let mut changed = false;
+        let mut corner = None;
+        let mut corner_lost = false;
         if let Some(mut point) = position {
             if !free {
                 let scene = view.scene.filter(|scene| {
@@ -220,18 +228,45 @@ impl ArchitecturePanel {
                     *walls =
                         WallClearance::new(document, parameters, revision, level, elevation, scene);
                 }
+                if self.stair_snap
+                    && (picking_start || hold_corner)
+                    && let StairForm::QuarterTurn { turn } = definition.form
+                {
+                    let radius = if picking_start {
+                        (WALL_SNAP_RADIUS_POINTS / f64::from(view.camera.scale)).min(250.)
+                    } else {
+                        CORNER_RECHECK_MM
+                    };
+                    let footprints: Vec<_> = resolved
+                        .pieces
+                        .iter()
+                        .map(model::StairPiece::plan_corners)
+                        .collect();
+                    corner = walls.corner_snap(
+                        &footprints,
+                        point,
+                        definition.direction_deg,
+                        turn,
+                        radius,
+                    );
+                }
                 if picking_start {
                     let radius = (WALL_SNAP_RADIUS_POINTS / f64::from(view.camera.scale)).min(250.);
-                    match fit_start(
-                        document,
-                        parameters,
-                        walls,
-                        radius,
-                        &mut definition,
-                        &mut resolved,
-                    ) {
-                        Some([0., 0.]) => {}
-                        Some([x, y]) => {
+                    let offset = if let Some(snap) = &corner {
+                        definition.direction_deg = snap.direction_deg;
+                        Some(snap.offset)
+                    } else {
+                        fit_start(
+                            document,
+                            parameters,
+                            walls,
+                            radius,
+                            &mut definition,
+                            &mut resolved,
+                        )
+                    };
+                    match offset {
+                        Some([x, y]) if corner.is_some() || x != 0. || y != 0. => {
                             point = [point[0] + x, point[1] + y];
                             definition.start = point.map(length);
                             let Ok(snapped) =
@@ -241,6 +276,7 @@ impl ArchitecturePanel {
                             };
                             resolved = snapped;
                         }
+                        Some(_) => {}
                         None => blocked = true,
                     }
                 } else {
@@ -250,18 +286,24 @@ impl ArchitecturePanel {
                         .map(model::StairPiece::plan_corners)
                         .collect();
                     blocked = walls.intersects(&footprints, [0., 0.]);
+                    corner_lost = hold_corner && corner.is_none();
+                    if corner_lost {
+                        self.stair_corner_picked = false;
+                    }
                 }
             }
             if view.clicked || confirm {
                 if blocked {
                     self.error = Some(WALL_COLLISION.into());
-                } else {
+                } else if !corner_lost {
                     if picking_start {
                         self.start = point;
                         self.stair_start_pick = hit;
+                        self.stair_corner_picked = corner.is_some();
                     } else {
                         self.stair_placing = false;
                         self.stair_start_pick = None;
+                        self.stair_corner_picked = false;
                         if confirm {
                             self.stair_enter = Some(StairEnter::Apply);
                         }
@@ -306,6 +348,21 @@ impl ArchitecturePanel {
                 egui::pos2(pixel[0], pixel[1])
             };
             let stroke = egui::Stroke::new(1.5, color);
+            if let Some(snap) = corner {
+                let wall_stroke = egui::Stroke::new(3., egui::Color32::LIGHT_BLUE);
+                for face in snap.faces {
+                    view.painter.line_segment(face.map(project), wall_stroke);
+                }
+                let at = project(snap.point);
+                view.painter.circle_stroke(at, 5., wall_stroke);
+                view.painter.text(
+                    at + egui::vec2(8., -8.),
+                    egui::Align2::LEFT_BOTTOM,
+                    crate::localization::text("Wall corner"),
+                    egui::FontId::proportional(11.),
+                    wall_stroke.color,
+                );
+            }
             for piece in &resolved.pieces {
                 let corners = piece.plan_corners();
                 view.painter.add(egui::Shape::line(
