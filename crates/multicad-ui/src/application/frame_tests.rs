@@ -726,9 +726,16 @@ fn wood_joint_keeps_both_parts_named_for_valid_and_invalid_mixed_pairs() {
     }
 
     h.click_label("Apply");
-    h.until("the applied panel and batten joint", |app| {
-        !app.current().sketch.model_active()
-    });
+    h.until(
+        "the applied panel and batten joint in the native scene",
+        |app| {
+            let project = app.current();
+            !project.sketch.model_active()
+                && project
+                    .scene
+                    .is_current(project.session.document().id(), project.session.revision())
+        },
+    );
     let doc = h.app.current().session.document();
     let cuts: Vec<_> = model::panel_joint_cuts(doc)
         .map(|entity| {
