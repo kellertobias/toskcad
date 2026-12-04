@@ -53,7 +53,6 @@ pub enum DrawingTool {
     Detail,
     Dimension,
     Leader,
-    Weld,
     Table,
     ScheduleTable,
     DraftLine,
@@ -63,10 +62,9 @@ pub enum DrawingTool {
     DraftDimension,
 }
 impl DrawingTool {
-    pub const ANNOTATIONS: [Self; 9] = [
+    pub const ANNOTATIONS: [Self; 8] = [
         Self::Dimension,
         Self::Leader,
-        Self::Weld,
         Self::Table,
         Self::DraftLine,
         Self::DraftCircle,
@@ -74,7 +72,7 @@ impl DrawingTool {
         Self::Hatch,
         Self::DraftDimension,
     ];
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 24] = [
         Self::NewDocument,
         Self::AddPage,
         Self::Duplicate,
@@ -92,7 +90,6 @@ impl DrawingTool {
         Self::Detail,
         Self::Dimension,
         Self::Leader,
-        Self::Weld,
         Self::Table,
         Self::ScheduleTable,
         Self::DraftLine,
@@ -120,7 +117,6 @@ impl DrawingTool {
             Self::Detail => "drawing-detail",
             Self::Dimension => "drawing-dimension",
             Self::Leader => "drawing-leader",
-            Self::Weld => "drawing-weld",
             Self::Table => "drawing-table",
             Self::ScheduleTable => "drawing-schedule",
             Self::DraftLine => "draft-line",
@@ -149,7 +145,6 @@ impl DrawingTool {
             Self::Detail => "Detail view",
             Self::Dimension => "Model dimension",
             Self::Leader => "Leader",
-            Self::Weld => "Weld symbol",
             Self::Table => "Table",
             Self::ScheduleTable => "Schedule table",
             Self::DraftLine => "Sheet line",
@@ -175,7 +170,7 @@ impl DrawingTool {
             Self::Section => Icon::Section,
             Self::Detail => Icon::Fit,
             Self::Dimension | Self::DraftDimension => Icon::Measure,
-            Self::Leader | Self::Weld => Icon::Line,
+            Self::Leader => Icon::Line,
             Self::Table | Self::ScheduleTable => Icon::Grid,
             Self::DraftLine => Icon::Line,
             Self::DraftCircle => Icon::Circle,
@@ -202,7 +197,6 @@ impl DrawingTool {
             Self::Detail => &["drawingdetail"],
             Self::Dimension => &["drawingdim", "modeldim"],
             Self::Leader => &["leader"],
-            Self::Weld => &["weld"],
             Self::Table => &["table"],
             Self::ScheduleTable => &["schedule", "bom", "cutlist"],
             Self::DraftLine => &["sheetline"],

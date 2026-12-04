@@ -104,6 +104,7 @@ fn plan_pdf_keeps_single_and_wrapped_text_at_their_left_baselines() {
         )]
         .into(),
         annotations: Default::default(),
+        model_weld_symbols: Default::default(),
     };
     let sheet = render::render_page(document, revision, book, page_id, &evaluation).unwrap();
     let pdf = pdf::book_pdf(document, revision, &[(book, page_id)], &evaluation).unwrap();
@@ -827,4 +828,189 @@ fn view_part_filters_follow_tags_and_toggles_and_validate() {
             .unwrap()
             .contains("part_filters")
     );
+}
+
+#[test]
+fn weld_visibility_defaults_to_off_and_survives_page_copy_and_reopen() {
+    let (mut session, book, _) = fixture();
+    let mut page = read(session.document(), book).unwrap().pages.remove(0);
+    let page_id = page.id;
+    let view = page.views[0].id;
+    let unavailable = EntityId::new();
+    let legacy_json = serde_json::to_string(&page).unwrap();
+    assert!(!legacy_json.contains("weld_symbol_views"));
+    let legacy: Page = serde_json::from_str(&legacy_json).unwrap();
+    assert!(legacy.weld_symbol_views.is_empty());
+    assert!(
+        !ProjectFile::new(session.document().clone())
+            .unwrap()
+            .capabilities()
+            .contains(MODEL_WELD_SYMBOL_CAPABILITY)
+    );
+    assert!(page.set_weld_symbols(unavailable, true).is_err());
+    page.weld_symbol_views.insert(unavailable);
+    assert!(
+        DrawingBook {
+            pages: vec![page.clone()]
+        }
+        .validate()
+        .is_err()
+    );
+    page.weld_symbol_views.remove(&unavailable);
+
+    page.set_weld_symbols(view, true).unwrap();
+    let edit = prepare(&session, 0, actor(), book, PageAction::Replace(page)).unwrap();
+    session.commit(edit).unwrap();
+    let duplicate = prepare(
+        &session,
+        1,
+        actor(),
+        book,
+        PageAction::Duplicate {
+            page: page_id,
+            new_page: EntityId::new(),
+        },
+    )
+    .unwrap();
+    session.commit(duplicate).unwrap();
+
+    let project = ProjectFile::new(session.document().clone()).unwrap();
+    assert!(
+        project
+            .capabilities()
+            .contains(MODEL_WELD_SYMBOL_CAPABILITY)
+    );
+    let mut bytes = vec![];
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let supported = project_file::supported_capabilities();
+    let mut older = supported.clone();
+    older.remove(MODEL_WELD_SYMBOL_CAPABILITY);
+    assert!(project_file::read(&mut bytes.as_slice(), Default::default(), &older).is_err());
+    let saved = project_file::read(&mut bytes.as_slice(), Default::default(), &supported)
+        .unwrap()
+        .project;
+    let mut pages = read(&saved.document, book).unwrap().pages;
+    assert_eq!(pages[0].weld_symbol_views, [view].into());
+    let mut duplicate = pages.pop().unwrap();
+    let duplicate_view = duplicate.views[0].id;
+    assert_ne!(view, duplicate_view);
+    assert_eq!(duplicate.weld_symbol_views, [duplicate_view].into());
+    remove_view(&mut duplicate, duplicate_view);
+    assert!(duplicate.weld_symbol_views.is_empty());
+}
+
+#[test]
+fn generated_weld_callouts_follow_the_view_and_pdf_visibility_keeps_legacy_symbols() {
+    let (mut session, book, source) = fixture();
+    let mut page = read(session.document(), book).unwrap().pages.remove(0);
+    let page_id = page.id;
+    let visible = page.views[0].id;
+    let mut other = view(source);
+    other.position_mm = [180., 95.];
+    let hidden = other.id;
+    page.views.push(other);
+    let weld = |mark: &str, points_mm, side| Annotation {
+        id: EntityId::new(),
+        kind: AnnotationKind::Weld {
+            points_mm,
+            symbol: WeldSymbol::Fillet,
+            side,
+            size: "a3".into(),
+            length: String::new(),
+            all_around: false,
+            field: side == WeldSide::Both,
+            tail: mark.into(),
+        },
+    };
+    page.annotations.push(weld(
+        "LEGACY-MARK",
+        vec![[40., 35.], [50., 30.]],
+        WeldSide::Arrow,
+    ));
+    let first = weld("MODEL-W01", vec![[2., 4.], [10., -4.]], WeldSide::Both);
+    let second = weld("MODEL-W02", vec![[1., 1.], [6., -5.]], WeldSide::Arrow);
+    let render = |session: &Session| {
+        let document = session.document();
+        let revision = session.revision();
+        let result = || ViewEvaluation::Ready {
+            vectors: vec![],
+            labels: vec![],
+            warnings: vec![],
+        };
+        let evaluation = DrawingEvaluation {
+            stamp: DrawingStamp {
+                document: document.id(),
+                revision,
+                source_hash: project_file::ContentHash::document(document).unwrap(),
+            },
+            views: [(visible, result()), (hidden, result())].into(),
+            annotations: Default::default(),
+            model_weld_symbols: [
+                (visible, vec![first.clone()]),
+                (hidden, vec![second.clone()]),
+            ]
+            .into(),
+        };
+        let sheet = render::render_page(document, revision, book, page_id, &evaluation).unwrap();
+        let pdf = pdf::book_pdf(document, revision, &[(book, page_id)], &evaluation).unwrap();
+        (evaluation, sheet, pdf)
+    };
+    let edit = |page: &Page, checked: bool, session: &mut Session| {
+        let mut page = page.clone();
+        page.set_weld_symbols(visible, checked).unwrap();
+        let edit = prepare(
+            session,
+            session.revision(),
+            actor(),
+            book,
+            PageAction::Replace(page.clone()),
+        )
+        .unwrap();
+        session.commit(edit).unwrap();
+        page
+    };
+
+    let enabled = edit(&page, true, &mut session);
+    let (evaluation, sheet, pdf) = render(&session);
+    let pdf = String::from_utf8_lossy(&pdf);
+    assert!(pdf.contains("MODEL-W01"));
+    assert!(!pdf.contains("MODEL-W02"));
+    assert!(pdf.contains("LEGACY-MARK"));
+    assert!(sheet.polylines.iter().any(|line| {
+        line.layer == render::Layer::Weld && line.points == [[102., 84.], [110., 76.]]
+    }));
+
+    // The preview may display a dragged view before new geometry is evaluated.
+    let mut moved = enabled.views[0].clone();
+    moved.position_mm = [125., 90.];
+    let callout = evaluation
+        .placed_weld_symbols(&enabled, &moved)
+        .next()
+        .unwrap();
+    assert_eq!(callout.id, first.id);
+    assert_eq!(callout.anchor_points(), [[127., 94.], [135., 86.]]);
+    let graphic = sheet_graphic(&callout);
+    assert!(
+        graphic
+            .lines
+            .iter()
+            .flatten()
+            .all(|point| graphic.text_mm[1] < point[1]),
+        "the two-sided symbol and field flag stay below the label"
+    );
+    assert_eq!(enabled.annotations, page.annotations);
+
+    let disabled = edit(&page, false, &mut session);
+    let (_, sheet, pdf) = render(&session);
+    let pdf = String::from_utf8_lossy(&pdf);
+    assert!(!pdf.contains("MODEL-W01"));
+    assert!(!pdf.contains("MODEL-W02"));
+    assert!(pdf.contains("LEGACY-MARK"));
+    assert!(sheet.polylines.iter().any(|line| {
+        line.layer == render::Layer::Weld && line.points == [[40., 35.], [50., 30.]]
+    }));
+    assert_eq!(disabled.annotations, page.annotations);
+    edit(&page, true, &mut session);
+    let (_, _, restored) = render(&session);
+    assert!(String::from_utf8_lossy(&restored).contains("MODEL-W01"));
 }

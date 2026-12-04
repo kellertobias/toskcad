@@ -188,6 +188,7 @@ pub fn cutting_sheet_page(page: Option<&Page>, number_: &str, source: &SheetSour
     out.views.clear();
     out.projections.clear();
     out.part_filters.clear();
+    out.weld_symbol_views.clear();
     out.notes.clear();
     out.info.title = CUTTING_SHEET_TITLE.into();
     let mut annotations = vec![note(

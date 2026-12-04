@@ -3367,6 +3367,7 @@ Show everything	Alles anzeigen
 Show footprint in planting plans	Grundfläche in Pflanzplänen anzeigen
 Show hardware only	Nur Verbinder und Befestigungsmittel anzeigen
 Show hidden edges	Verdeckte Kanten anzeigen
+Show symbols and sequence numbers from model welds in this view	Symbole und Folgenummern der Modellschweißnähte in dieser Ansicht anzeigen
 Show lengths and read unqualified length input in {unit}	Längen in {unit} anzeigen und Längenangaben ohne Einheit in {unit} einlesen
 Show only the exact plane intersection and its hatching	Nur den exakten Ebenenschnitt mit seiner Schraffur anzeigen
 Show or hide the Inspector while keeping the current tool and selection	Inspektor ein- oder ausblenden. Werkzeug und Auswahl bleiben erhalten.
@@ -4289,6 +4290,7 @@ Weld preparation	Nahtvorbereitung
 Weld schedule	Schweißplan
 Weld sequence	Schweißfolge
 Weld symbol	Schweißsymbol
+Weld symbols	Schweißsymbole
 What is this part or project for?	Wofür ist dieses Bauteil oder Projekt gedacht?
 Wheel A / Worm B	Schneckenrad A / Schnecke B
 Whole project	Gesamtes Projekt

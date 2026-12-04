@@ -252,6 +252,7 @@ fn site_plan_text_uses_the_exported_left_baselines_and_wrap_positions() {
         )]
         .into(),
         annotations: Default::default(),
+        model_weld_symbols: Default::default(),
     };
 
     let exported = render_page(document, session.revision(), book, page.id, &evaluation).unwrap();

@@ -59,6 +59,11 @@ pub fn prepare(
             for filter in &mut copy.part_filters {
                 filter.view = ids[&filter.view];
             }
+            copy.weld_symbol_views = copy
+                .weld_symbol_views
+                .iter()
+                .map(|view| ids[view])
+                .collect();
             book.pages.insert(i + 1, copy);
             "Duplicate drawing page"
         }

@@ -154,6 +154,7 @@ mod tests {
             },
             views: Default::default(),
             annotations: Default::default(),
+            model_weld_symbols: Default::default(),
         };
         cache.write(&doc, 1, &result);
         assert_eq!(cache.read(&doc, 0, 1).unwrap().stamp.revision, 0);

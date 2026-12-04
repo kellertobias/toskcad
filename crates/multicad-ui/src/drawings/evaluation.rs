@@ -2,7 +2,7 @@
 //! evaluates native geometry or accepts a reply for a different source snapshot.
 use multicad_core::{
     document::{Document, EntityId},
-    drawings::{DrawingEvaluation, DrawingStamp},
+    drawings::{DrawingEvaluation, DrawingStamp, MODEL_WELD_POINT_UNITS, MODEL_WELD_VECTOR_UNITS},
     project_file::ContentHash,
     response_trace as trace,
 };
@@ -209,7 +209,13 @@ impl DrawingFeed {
                         while self.cache.len() > 8 || {
                             let (vectors, points) =
                                 self.cache.iter().fold((0, 0), |(v, p), (_, r)| {
-                                    r.views.values().fold((v, p), |(v, p), view| match view {
+                                    let welds =
+                                        r.model_weld_symbols.values().map(Vec::len).sum::<usize>();
+                                    let cost = (
+                                        v + welds * MODEL_WELD_VECTOR_UNITS,
+                                        p + welds * MODEL_WELD_POINT_UNITS,
+                                    );
+                                    r.views.values().fold(cost, |(v, p), view| match view {
                                         multicad_core::drawings::ViewEvaluation::Ready {
                                             vectors,
                                             ..
@@ -336,6 +342,7 @@ mod page_tests {
                     stamp,
                     views,
                     annotations: Default::default(),
+                    model_weld_symbols: Default::default(),
                 })),
             });
             Ok(())

@@ -11,6 +11,8 @@ use multicad_core::{
     materials::{LibraryDefinition, ProfileShape, Stock, StockKind, prepare_library},
     model::{self, ConnectionKind, NodePosition},
 };
+#[path = "weld_drawing_tests.rs"]
+mod weld_drawing_tests;
 
 const LENGTH: &str = "Segment length";
 const TURN: &str = "Turn angle";

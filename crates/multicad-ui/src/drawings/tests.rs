@@ -361,6 +361,7 @@ impl DrawingBackend for TestPublisher {
                 stamp,
                 views,
                 annotations: Default::default(),
+                model_weld_symbols: Default::default(),
             })),
         });
         Ok(())
@@ -987,9 +988,27 @@ fn sheet_annotations_add_edit_move_copy_and_apply_as_one_page_edit() {
         .invoke(&mut session, DrawingTool::Dimension, Channel::Ui)
         .unwrap_err();
     assert!(error.contains("Pin a measurement"), "{error}");
+    // Legacy weld annotations still render and persist as ordinary page content.
+    editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .annotations
+        .push(drawings::Annotation {
+            id: EntityId::new(),
+            kind: AnnotationKind::Weld {
+                points_mm: vec![[104., 74.], [116., 62.]],
+                symbol: drawings::WeldSymbol::Fillet,
+                side: drawings::WeldSide::Arrow,
+                size: "a3".into(),
+                length: String::new(),
+                all_around: false,
+                field: false,
+                tail: String::new(),
+            },
+        });
     for tool in [
         DrawingTool::Leader,
-        DrawingTool::Weld,
         DrawingTool::Table,
         DrawingTool::DraftLine,
         DrawingTool::DraftCircle,
@@ -1294,4 +1313,193 @@ fn compact_drawing_table_scrolls_to_later_columns_without_source_edits() {
     assert!(text(&out, "Add row").is_some());
     out.drop_without_applying_deltas();
     assert_eq!(session.document(), &source);
+}
+
+#[test]
+fn weld_symbols_checkbox_applies_per_view_and_keeps_other_views_during_preview() {
+    let (mut editor, mut session, source) = view_editor(false);
+    for _ in 0..2 {
+        editor.add_view(drawings::ViewKind::Projection).unwrap();
+        editor
+            .draft
+            .as_mut()
+            .unwrap()
+            .views
+            .last_mut()
+            .unwrap()
+            .source = drawings::ViewSource::Model {
+            entities: vec![source],
+        };
+    }
+    publish_editor(&mut editor, &session);
+    editor
+        .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+        .unwrap();
+    let first = editor.draft.as_ref().unwrap().views[0].id;
+    let second = editor.draft.as_ref().unwrap().views[1].id;
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    editor.selected_view = Some(first);
+    publish_editor(&mut editor, &session);
+    editor.tick_views(&ctx, &session);
+
+    let frame = |editor: &mut DrawingEditor, session: &mut Session, events| {
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900., 750.),
+                )),
+                events,
+                focused: true,
+                ..Default::default()
+            },
+            |ui| editor.views_inspector(ui, session),
+        )
+    };
+    frame(&mut editor, &mut session, vec![]).drop_without_applying_deltas();
+    let output = frame(&mut editor, &mut session, vec![]);
+    let bounds = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .find_map(|(_, node)| {
+            (node.role() == egui::accesskit::Role::CheckBox && node.label() == Some("Weld symbols"))
+                .then(|| node.bounds())
+                .flatten()
+        });
+    output.drop_without_applying_deltas();
+    let bounds = bounds.expect("accessible per-view Weld symbols checkbox");
+    let pos = egui::pos2(
+        ((bounds.x0 + bounds.x1) * 0.5) as f32,
+        ((bounds.y0 + bounds.y1) * 0.5) as f32,
+    );
+    let revision = session.revision();
+    for pressed in [true, false] {
+        frame(
+            &mut editor,
+            &mut session,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        )
+        .drop_without_applying_deltas();
+    }
+    assert_eq!(session.revision(), revision);
+    assert_eq!(
+        editor.draft.as_ref().unwrap().weld_symbol_views,
+        [first].into()
+    );
+    assert!(
+        !editor.enabled(DrawingTool::Apply, &session),
+        "wait for the enabled view's publication"
+    );
+    editor.tick_views(&ctx, &session);
+    assert!(matches!(
+        editor
+            .shown_evaluation(&session)
+            .unwrap()
+            .views
+            .get(&second),
+        Some(drawings::ViewEvaluation::Ready { .. })
+    ));
+    publish_editor(&mut editor, &session);
+    editor
+        .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+        .unwrap();
+    let book = editor.book.unwrap();
+    let saved = |session: &Session| {
+        drawings::read(session.document(), book)
+            .unwrap()
+            .pages
+            .remove(0)
+    };
+    assert_eq!(saved(&session).weld_symbol_views, [first].into());
+    assert!(saved(&session).annotations.is_empty());
+    editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .set_weld_symbols(first, false)
+        .unwrap();
+    assert!(editor.enabled(DrawingTool::Apply, &session));
+    editor
+        .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+        .unwrap();
+    assert!(saved(&session).weld_symbol_views.is_empty());
+    session
+        .undo(session.revision(), Actor::local(Channel::Ui))
+        .unwrap();
+    assert_eq!(saved(&session).weld_symbol_views, [first].into());
+}
+
+#[test]
+fn canvas_hides_derived_weld_symbols_without_hiding_legacy_sheet_annotations() {
+    let (mut editor, mut session, source) = view_editor(false);
+    editor
+        .invoke(&mut session, DrawingTool::Projection, Channel::Ui)
+        .unwrap();
+    let view = &mut editor.draft.as_mut().unwrap().views[0];
+    view.source = drawings::ViewSource::Model {
+        entities: vec![source],
+    };
+    let view = view.id;
+    publish_editor(&mut editor, &session);
+    let mut evaluation = editor.feed.result.as_deref().unwrap().clone();
+    let mut page = editor.draft.take().unwrap();
+    let symbol = |tail: &str, points_mm| drawings::Annotation {
+        id: EntityId::new(),
+        kind: drawings::AnnotationKind::Weld {
+            points_mm,
+            symbol: drawings::WeldSymbol::Fillet,
+            side: drawings::WeldSide::Arrow,
+            size: "a3".into(),
+            length: String::new(),
+            all_around: false,
+            field: false,
+            tail: tail.into(),
+        },
+    };
+    page.annotations
+        .push(symbol("LEGACY-R17", vec![[42., 26.], [54., 38.]]));
+    evaluation
+        .model_weld_symbols
+        .insert(view, vec![symbol("MODEL-R21", vec![[0., 0.], [8., -8.]])]);
+    let render = |page: &Page| {
+        painted_text(|ui| {
+            canvas::show(
+                ui,
+                &mut canvas::SheetView::default(),
+                page,
+                1,
+                1,
+                Some(&evaluation),
+                None,
+                None,
+                None,
+                loading::PreviewState::Idle,
+            );
+        })
+    };
+    page.set_weld_symbols(view, true).unwrap();
+    let on = render(&page);
+    assert!(
+        on.contains("MODEL-R21") && on.contains("LEGACY-R17"),
+        "{on}"
+    );
+    page.set_weld_symbols(view, false).unwrap();
+    let off = render(&page);
+    assert!(
+        !off.contains("MODEL-R21") && off.contains("LEGACY-R17"),
+        "{off}"
+    );
 }

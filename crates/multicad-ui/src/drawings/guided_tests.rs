@@ -98,6 +98,7 @@ impl DrawingBackend for BoxPublisher {
                 stamp,
                 views,
                 annotations: Default::default(),
+                model_weld_symbols: Default::default(),
             })),
         });
         Ok(())

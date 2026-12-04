@@ -11,6 +11,7 @@ use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
 mod grain;
 mod surface_edges;
+mod weld_symbols;
 pub use grain::{GRAIN_LINE_MM, GRAIN_RGB, GRAIN_SPACING_MM};
 
 pub enum DrawingShape<'a> {
@@ -70,6 +71,12 @@ pub fn drawing_preview_sources(document: &Document, page: EntityId) -> Option<Ve
             .into_iter()
             .find(|p| p.id == page)
     })?;
+    // Weld steps come from the complete schedule, even if a view shows only
+    // a subset of its welds. Use the same model scope as drawing export.
+    if !page.weld_symbol_views.is_empty() && multicad_core::model::welds(document).next().is_some()
+    {
+        return None;
+    }
     let mut roots = BTreeSet::new();
     let mut heads = BTreeSet::new();
     let members = multicad_core::model::assembly_member_instances(document).ok()?;
@@ -400,7 +407,15 @@ impl Model {
                 "A source-only inspection model cannot generate drawings",
             ));
         }
-        self.project_drawing_view(document, revision, view, providers, None)
+        self.project_drawing_view(
+            document,
+            revision,
+            view,
+            providers,
+            None,
+            Default::default(),
+        )
+        .map(|(evaluation, _)| evaluation)
     }
     fn project_drawing_view(
         &self,
@@ -409,7 +424,8 @@ impl Model {
         view: &DrawingView,
         providers: &DrawingProviders,
         filter: Option<&ViewPartFilter>,
-    ) -> Result<ViewEvaluation, ModelError> {
+        welds: weld_symbols::Projection<'_>,
+    ) -> Result<(ViewEvaluation, Vec<Annotation>), ModelError> {
         // A guided view takes its frame, cut and sources from the current
         // guide and levels; a deleted guide or level is reported here.
         let guided;
@@ -734,11 +750,14 @@ impl Model {
         if layer_widths.iter().flatten().any(|width| *width < 0.5) {
             warnings.push("Wall layers under 0.5 mm on paper retain true boundaries with fine lines and no hatch; use a larger-scale construction detail to inspect their material.".into());
         }
-        Ok(ViewEvaluation::Ready {
-            vectors,
-            labels,
-            warnings,
-        })
+        Ok((
+            ViewEvaluation::Ready {
+                vectors,
+                labels,
+                warnings,
+            },
+            weld_symbols::project(self, view, &bodies, welds)?,
+        ))
     }
     pub fn drawings(
         &self,
@@ -841,6 +860,8 @@ impl Model {
             }
         }
         let mut views = BTreeMap::new();
+        let mut model_weld_symbols = BTreeMap::new();
+        let mut schedule = None;
         let (mut vectors_used, mut points_used) = (0usize, 0usize);
         let mut exhausted = false;
         for id in books(document) {
@@ -851,12 +872,32 @@ impl Model {
                 .filter(|p| selected_page.is_none_or(|id| p.id == id))
                 .flat_map(|p| p.views.iter().map(move |v| (p, v)))
             {
-                let mut evaluation = if exhausted || views.len() >= budget.views {
-                    ViewEvaluation::Unresolved{message:"Drawing publication budget exceeded; reduce the number or complexity of views".into()}
+                let (mut evaluation, symbols) = if exhausted || views.len() >= budget.views {
+                    (
+                        ViewEvaluation::Unresolved {
+                            message: "Drawing publication budget exceeded; reduce the number or complexity of views".into(),
+                        },
+                        vec![],
+                    )
                 } else {
                     let filter = page.part_filter(view.id);
-                    self.project_drawing_view(document, revision, view, providers, filter)
-                        .and_then(|mut evaluation| {
+                    let welds = if page.weld_symbol_views.contains(&view.id)
+                        && matches!(view.source, ViewSource::Model { .. })
+                    {
+                        if schedule.is_none() {
+                            schedule = Some(self.weld_schedule(document)?);
+                        }
+                        schedule.as_deref().unwrap_or_default()
+                    } else {
+                        &[]
+                    };
+                    let welds = weld_symbols::Projection {
+                        records: welds,
+                        max_symbols: ((budget.vectors - vectors_used) / MODEL_WELD_VECTOR_UNITS)
+                            .min((budget.preview_points - points_used) / MODEL_WELD_POINT_UNITS),
+                    };
+                    self.project_drawing_view(document, revision, view, providers, filter, welds)
+                        .and_then(|(mut evaluation, symbols)| {
                             // Display-only grain draws first, beneath outlines.
                             if page.settings.panel_grain
                                 && let ViewEvaluation::Ready { vectors, .. } = &mut evaluation
@@ -866,22 +907,39 @@ impl Model {
                                 grain.append(vectors);
                                 *vectors = grain;
                             }
-                            Ok(evaluation)
+                            Ok((evaluation, symbols))
                         })
-                        .unwrap_or_else(|e| ViewEvaluation::Unresolved {
-                            message: e.to_string(),
+                        .unwrap_or_else(|e| {
+                            (
+                                ViewEvaluation::Unresolved {
+                                    message: e.to_string(),
+                                },
+                                vec![],
+                            )
                         })
                 };
                 if let ViewEvaluation::Ready { vectors, .. } = &evaluation {
-                    let points: usize = vectors.iter().map(|v| v.preview_mm.len()).sum();
-                    if vectors.len() > budget.vectors - vectors_used
+                    // Bound the publication of generated callouts as well as native
+                    // edges. A weld has at most 16 lines/arrows/arcs and two labels.
+                    let lines = vectors
+                        .len()
+                        .saturating_add(symbols.len().saturating_mul(MODEL_WELD_VECTOR_UNITS));
+                    let points = vectors
+                        .iter()
+                        .map(|vector| vector.preview_mm.len())
+                        .sum::<usize>()
+                        .saturating_add(symbols.len().saturating_mul(MODEL_WELD_POINT_UNITS));
+                    if lines > budget.vectors - vectors_used
                         || points > budget.preview_points - points_used
                     {
                         exhausted = true;
                         evaluation=ViewEvaluation::Unresolved{message:"Drawing vector/point publication budget exceeded; simplify the page".into()};
                     } else {
-                        vectors_used += vectors.len();
+                        vectors_used += lines;
                         points_used += points;
+                        if !symbols.is_empty() {
+                            model_weld_symbols.insert(view.id, symbols);
+                        }
                     }
                 }
                 views.insert(view.id, evaluation);
@@ -914,6 +972,7 @@ impl Model {
             },
             views,
             annotations,
+            model_weld_symbols,
         })
     }
     /// Evaluate a model dimension from its current persistent references.

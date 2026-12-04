@@ -54,16 +54,6 @@ impl DrawingEditor {
                 points_mm: vec![[x, y], [x + 15., y - 10.]],
                 text: "Note".into(),
             },
-            DrawingTool::Weld => AnnotationKind::Weld {
-                points_mm: vec![[x, y], [x + 12., y - 12.]],
-                symbol: WeldSymbol::Fillet,
-                side: WeldSide::Arrow,
-                size: "a3".into(),
-                length: String::new(),
-                all_around: false,
-                field: false,
-                tail: String::new(),
-            },
             DrawingTool::Table => AnnotationKind::Table {
                 position_mm: [x, y],
                 title: "Schedule".into(),

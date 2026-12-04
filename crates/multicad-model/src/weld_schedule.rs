@@ -442,6 +442,31 @@ fn symbol_label(s: WeldSymbol) -> &'static str {
         WeldSymbol::Seam => "seam",
     }
 }
+pub(crate) fn weld_annotation(
+    record: &WeldRecord,
+    id: EntityId,
+    points_mm: [[f64; 2]; 2],
+    mark: String,
+) -> Annotation {
+    let tail = if record.process.is_empty() {
+        mark
+    } else {
+        format!("{mark} {}", record.process)
+    };
+    Annotation {
+        id,
+        kind: AnnotationKind::Weld {
+            points_mm: points_mm.to_vec(),
+            symbol: record.symbol,
+            side: record.side,
+            size: number(record.size_mm),
+            length: number(record.length_mm),
+            all_around: record.all_around,
+            field: record.field,
+            tail,
+        },
+    }
+}
 /// Weld-plan annotations for one drawing view: a weld symbol whose arrow
 /// points at each weld's joint projected into the view, tailed with the
 /// weld mark and process, and a sequence table at `table_mm`. They are page
@@ -456,24 +481,12 @@ pub fn weld_plan_annotations(
         .iter()
         .map(|r| {
             let p = view.paper_point(view_coordinates(view, r.position));
-            let tail = if r.process.is_empty() {
-                r.mark.clone()
-            } else {
-                format!("{} {}", r.mark, r.process)
-            };
-            Annotation {
-                id: EntityId::new(),
-                kind: AnnotationKind::Weld {
-                    points_mm: vec![p, [p[0] + 8., p[1] - 8.]],
-                    symbol: r.symbol,
-                    side: r.side,
-                    size: number(r.size_mm),
-                    length: number(r.length_mm),
-                    all_around: r.all_around,
-                    field: r.field,
-                    tail,
-                },
-            }
+            weld_annotation(
+                r,
+                EntityId::new(),
+                [p, [p[0] + 8., p[1] - 8.]],
+                r.mark.clone(),
+            )
         })
         .collect();
     let rows = records

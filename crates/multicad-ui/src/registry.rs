@@ -828,7 +828,6 @@ impl Default for Registry {
                             "drawing-note",
                             "drawing-dimension",
                             "drawing-leader",
-                            "drawing-weld",
                             "drawing-table",
                             "drawing-schedule",
                         ],
@@ -1066,6 +1065,26 @@ impl Registry {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+    #[test]
+    fn drawing_weld_authoring_is_absent_and_model_weld_tools_stay_available() {
+        let registry = Registry::default();
+        assert!(registry.tool("drawing-weld").is_none());
+        assert!(
+            !registry
+                .resolve("weld")
+                .is_some_and(|tool| matches!(tool.action, Command::Drawing(_)))
+        );
+        assert!(
+            registry
+                .workspace(Mode::Drawings)
+                .tabs
+                .iter()
+                .all(|tab| !tab.tools.contains(&"drawing-weld"))
+        );
+        assert!(registry.tool("weld-joint").is_some());
+        assert!(registry.tool("weld-list").is_some());
+    }
+
     #[test]
     fn assembly_and_library_compatibility_commands_are_not_specialist_ribbon_homes() {
         let registry = Registry::default();

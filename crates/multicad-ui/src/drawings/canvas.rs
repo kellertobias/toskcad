@@ -390,6 +390,22 @@ pub(super) fn show(
         }
     }
     section_guides(&view_painter, page, evaluation, paper.min, scale);
+    if let Some(evaluation) = evaluation {
+        for view in &page.views {
+            for annotation in evaluation.placed_weld_symbols(page, view) {
+                let graphic = drawings::sheet_graphic(&annotation);
+                paint_annotation_graphic(
+                    &view_painter,
+                    paper.min,
+                    scale,
+                    &annotation.kind,
+                    &graphic,
+                    0.18,
+                    egui::Color32::BLACK,
+                );
+            }
+        }
+    }
     let annotation = annotations(
         ui,
         &view_painter,
@@ -569,40 +585,15 @@ fn annotations(
         } else {
             color
         };
-        let stroke = egui::Stroke::new((width as f32 * scale).max(0.6), color);
-        for [a, b] in &graphic.lines {
-            painter.line_segment([to(*a), to(*b)], stroke);
-        }
-        for (center, r, start, end) in &graphic.arcs {
-            let steps = 48;
-            let points: Vec<_> = (0..=steps)
-                .map(|i| {
-                    let t = start + (end - start) * i as f64 / steps as f64;
-                    to([
-                        center[0] + r * t.portable_cos(),
-                        center[1] + r * t.portable_sin(),
-                    ])
-                })
-                .collect();
-            painter.add(egui::Shape::line(points, stroke));
-        }
-        for (tip, dir) in &graphic.arrows {
-            let length = drawings::ARROW_MM;
-            let back = [tip[0] - dir[0] * length, tip[1] - dir[1] * length];
-            let n = [-dir[1] * 0.45, dir[0] * 0.45];
-            painter.add(egui::Shape::convex_polygon(
-                vec![
-                    to(*tip),
-                    to([back[0] + n[0], back[1] + n[1]]),
-                    to([back[0] - n[0], back[1] - n[1]]),
-                ],
-                color,
-                egui::Stroke::NONE,
-            ));
-        }
-        for text in render::annotation_texts(&annotation.kind, &graphic) {
-            paint_paper_text(painter, paper.min, scale, text, color);
-        }
+        paint_annotation_graphic(
+            painter,
+            paper.min,
+            scale,
+            &annotation.kind,
+            &graphic,
+            width,
+            color,
+        );
         let bounds =
             drawings::table_bounds(annotation).or_else(|| drawings::graphic_bounds(&graphic));
         if let Some([x0, y0, x1, y1]) = bounds {
@@ -620,6 +611,52 @@ fn annotations(
         }
     }
     clicked
+}
+
+fn paint_annotation_graphic(
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    scale: f32,
+    kind: &drawings::AnnotationKind,
+    graphic: &drawings::AnnotationGraphic,
+    width: f64,
+    color: egui::Color32,
+) {
+    let to = |p: [f64; 2]| origin + egui::vec2(p[0] as f32, p[1] as f32) * scale;
+    let stroke = egui::Stroke::new((width as f32 * scale).max(0.6), color);
+    for [a, b] in &graphic.lines {
+        painter.line_segment([to(*a), to(*b)], stroke);
+    }
+    for (center, r, start, end) in &graphic.arcs {
+        let steps = 48;
+        let points: Vec<_> = (0..=steps)
+            .map(|i| {
+                let t = start + (end - start) * i as f64 / steps as f64;
+                to([
+                    center[0] + r * t.portable_cos(),
+                    center[1] + r * t.portable_sin(),
+                ])
+            })
+            .collect();
+        painter.add(egui::Shape::line(points, stroke));
+    }
+    for (tip, dir) in &graphic.arrows {
+        let length = drawings::ARROW_MM;
+        let back = [tip[0] - dir[0] * length, tip[1] - dir[1] * length];
+        let n = [-dir[1] * 0.45, dir[0] * 0.45];
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                to(*tip),
+                to([back[0] + n[0], back[1] + n[1]]),
+                to([back[0] - n[0], back[1] - n[1]]),
+            ],
+            color,
+            egui::Stroke::NONE,
+        ));
+    }
+    for text in render::annotation_texts(kind, graphic) {
+        paint_paper_text(painter, origin, scale, text, color);
+    }
 }
 
 fn paint_paper_text(

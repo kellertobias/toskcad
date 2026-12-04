@@ -324,6 +324,9 @@ impl DrawingStamp {
 }
 /// Font height for model-derived labels, in paper millimeters.
 pub const SOURCE_LABEL_MM: f64 = 3.5;
+/// Work assigned to each generated weld callout in drawing publication and cache budgets.
+pub const MODEL_WELD_VECTOR_UNITS: usize = 16;
+pub const MODEL_WELD_POINT_UNITS: usize = 32;
 /// Model-derived label at a model-space view coordinate.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -353,8 +356,46 @@ pub struct DrawingEvaluation {
     /// Evaluated model dimensions, by annotation identity.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub annotations: std::collections::BTreeMap<EntityId, super::AnnotationEvaluation>,
+    /// Generated weld callouts, by view. Leader points are paper millimeters
+    /// relative to the owning view's position. They are never saved as page annotations.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub model_weld_symbols: std::collections::BTreeMap<EntityId, Vec<super::Annotation>>,
 }
 impl DrawingEvaluation {
+    /// Place the visible callouts at the view's current position, including
+    /// during a preview drag of the view.
+    pub fn placed_weld_symbols<'a>(
+        &'a self,
+        page: &'a super::Page,
+        view: &'a DrawingView,
+    ) -> impl Iterator<Item = super::Annotation> + 'a {
+        let show = page.weld_symbol_views.contains(&view.id)
+            && matches!(self.views.get(&view.id), Some(ViewEvaluation::Ready { .. }));
+        self.model_weld_symbols
+            .get(&view.id)
+            .filter(|_| show)
+            .into_iter()
+            .flatten()
+            .filter_map(move |annotation| {
+                let mut placed = annotation.clone();
+                let super::AnnotationKind::Weld { points_mm, .. } = &mut placed.kind else {
+                    return None;
+                };
+                if !(2..=16).contains(&points_mm.len()) {
+                    return None;
+                }
+                for point in points_mm.iter_mut() {
+                    point[0] += view.position_mm[0];
+                    point[1] += view.position_mm[1];
+                }
+                points_mm
+                    .iter()
+                    .flatten()
+                    .all(|v| v.is_finite())
+                    .then_some(placed)
+            })
+    }
+
     pub fn checked_page<'a>(
         &'a self,
         document: &crate::document::Document,

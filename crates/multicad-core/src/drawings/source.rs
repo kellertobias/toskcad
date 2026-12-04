@@ -83,6 +83,11 @@ pub const PANEL_GRAIN_CAPABILITY: &str = "drawings.panel_grain.1";
 pub fn shows_panel_grain(book: &DrawingBook) -> bool {
     book.pages.iter().any(|p| p.settings.panel_grain)
 }
+/// Files with view weld-symbol settings need a reader that derives them from the model.
+pub const MODEL_WELD_SYMBOL_CAPABILITY: &str = "drawings.model_weld_symbols.1";
+pub fn shows_model_weld_symbols(book: &DrawingBook) -> bool {
+    book.pages.iter().any(|p| !p.weld_symbol_views.is_empty())
+}
 impl Default for PageSettings {
     fn default() -> Self {
         Self {
@@ -144,6 +149,9 @@ pub struct Page {
     /// Which parts each view shows; views without one show everything.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub part_filters: Vec<super::ViewPartFilter>,
+    /// Views that display weld callouts derived from the current model.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub weld_symbol_views: BTreeSet<EntityId>,
 }
 impl Page {
     pub fn new(number: impl Into<String>) -> Self {
@@ -157,7 +165,21 @@ impl Page {
             annotations: vec![],
             projections: vec![],
             part_filters: vec![],
+            weld_symbol_views: BTreeSet::new(),
         }
+    }
+
+    /// Toggle model weld callouts for one view on this page.
+    pub fn set_weld_symbols(&mut self, view: EntityId, shown: bool) -> Result<(), DocumentError> {
+        if !self.views.iter().any(|v| v.id == view) {
+            return Err(DocumentError::Missing(view));
+        }
+        if shown {
+            self.weld_symbol_views.insert(view);
+        } else {
+            self.weld_symbol_views.remove(&view);
+        }
+        Ok(())
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -255,6 +277,13 @@ impl DrawingBook {
             }
             super::projections::validate_projections(page)?;
             super::part_filters::validate_part_filters(page)?;
+            if page
+                .weld_symbol_views
+                .iter()
+                .any(|id| !page.views.iter().any(|view| view.id == *id))
+            {
+                return Err(invalid("Weld symbols must belong to a view on their page"));
+            }
             if page.annotations.len() > super::MAX_ANNOTATIONS {
                 return Err(invalid("Too many annotations on a drawing page"));
             }

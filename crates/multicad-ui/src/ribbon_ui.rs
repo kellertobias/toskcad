@@ -218,12 +218,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
             (Mode::Drawings, "Annotate") => &[
                 (
                     "Annotations",
-                    &[
-                        "drawing-note",
-                        "drawing-dimension",
-                        "drawing-leader",
-                        "drawing-weld",
-                    ],
+                    &["drawing-note", "drawing-dimension", "drawing-leader"],
                 ),
                 ("Tables", &["drawing-table", "drawing-schedule"]),
             ],

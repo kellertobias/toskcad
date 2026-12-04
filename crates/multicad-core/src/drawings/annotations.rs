@@ -844,17 +844,14 @@ pub fn sheet_graphic(annotation: &Annotation) -> AnnotationGraphic {
                 parts.push(format!("· {tail}"));
             }
             g.text = parts.join(" ");
-            g.text_mm = add(
-                start,
-                [
-                    1.,
-                    if matches!(side, WeldSide::Other) {
-                        4.
-                    } else {
-                        -1.
-                    },
-                ],
-            );
+            let label_offset = match side {
+                WeldSide::Arrow => -1.,
+                WeldSide::Other => 4.,
+                // Both sides use the space alongside the reference line for
+                // symbols. Place the label above the upper symbol and flag.
+                WeldSide::Both => -7.,
+            };
+            g.text_mm = add(start, [1., label_offset]);
         }
         AnnotationKind::Table {
             position_mm,

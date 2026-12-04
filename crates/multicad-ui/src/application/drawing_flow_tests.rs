@@ -66,11 +66,11 @@ fn first_front_view_takes_new_drawing_add_view_and_one_sheet_click() {
 }
 
 #[derive(Default)]
-struct NativeDrawingFixture {
+pub(super) struct NativeDrawingFixture {
     reply: Option<crate::drawings::DrawingReply>,
 }
 
-fn native_drawing_evaluation(
+pub(super) fn native_drawing_evaluation(
     document: &Document,
     revision: u64,
 ) -> Result<multicad_core::drawings::DrawingEvaluation, multicad_model::ModelError> {

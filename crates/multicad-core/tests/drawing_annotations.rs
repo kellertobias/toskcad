@@ -336,6 +336,7 @@ fn page_conflicts_report_title_block_overlaps_and_off_page_annotations() {
         },
         views: Default::default(),
         annotations: Default::default(),
+        model_weld_symbols: Default::default(),
     };
     page.annotations.push(note([30., 30.], "Clear"));
     assert!(page_conflicts(&page, 1, 1, &evaluation).unwrap().is_empty());
@@ -390,6 +391,7 @@ fn leader_and_weld_labels_can_point_into_a_view_but_still_report_real_conflicts(
             )]
             .into(),
             annotations: Default::default(),
+            model_weld_symbols: Default::default(),
         };
         page.views.push(v);
         let callout = |target, label| Annotation {

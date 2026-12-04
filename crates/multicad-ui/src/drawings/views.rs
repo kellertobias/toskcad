@@ -103,42 +103,53 @@ impl DrawingEditor {
         }
     }
     pub(super) fn changed_views_ready(&self, session: &Session) -> bool {
-        if self
-            .draft
+        let Some(draft) = &self.draft else {
+            return true;
+        };
+        // Moving views changes no generated geometry. Turning weld symbols
+        // on needs a fresh result for that view, but hiding them does not.
+        let same_views = self
+            .original
             .as_ref()
-            .is_some_and(|page| page.views.is_empty())
-        {
-            return true;
-        }
-        // Moving views changes no generated geometry.
-        if self.draft.as_ref().map(|p| unplaced(&p.views))
-            == self.original.as_ref().map(|p| unplaced(&p.views))
-        {
-            return true;
-        }
-        self.preview_matches(session)
-            && self.feed.result.as_ref().is_some_and(|result| {
-                self.draft.as_ref().is_some_and(|p| {
-                    p.views.iter().all(|v| {
-                        matches!(result.views.get(&v.id), Some(ViewEvaluation::Ready { .. }))
+            .is_some_and(|page| unplaced(&page.views) == unplaced(&draft.views));
+        let needs_preview = |view: &&DrawingView| {
+            !same_views
+                || (draft.weld_symbol_views.contains(&view.id)
+                    && self
+                        .original
+                        .as_ref()
+                        .is_none_or(|page| !page.weld_symbol_views.contains(&view.id)))
+        };
+        let mut changed = draft.views.iter().filter(needs_preview).peekable();
+        changed.peek().is_none()
+            || (self.preview_matches(session)
+                && self.feed.result.as_ref().is_some_and(|result| {
+                    changed.all(|view| {
+                        matches!(
+                            result.views.get(&view.id),
+                            Some(ViewEvaluation::Ready { .. })
+                        )
                     })
-                })
-            })
+                }))
     }
-    /// The preview to draw: the current one, or while a page that only moved
-    /// views regenerates, the last current one for the same views.
+    /// Draw the current result, or keep the same view geometry while a
+    /// sheet position or weld visibility change is being evaluated.
     pub(super) fn shown_evaluation(
         &self,
         session: &Session,
     ) -> Option<std::sync::Arc<drawings::DrawingEvaluation>> {
-        if self.preview_matches(session) {
-            return self.feed.result.clone();
+        if self.preview_matches(session)
+            && let Some(result) = &self.feed.result
+        {
+            return Some(result.clone());
         }
         let (page, revision, result) = self.last_shown.as_ref()?;
         let draft = self.draft.as_ref()?;
         (*revision == session.revision()
             && result.stamp.document == session.document().id()
             && page.id == draft.id
+            && page.settings.panel_grain == draft.settings.panel_grain
+            && page.part_filters == draft.part_filters
             && unplaced(&page.views) == unplaced(&draft.views))
         .then(|| result.clone())
     }
@@ -573,23 +584,37 @@ impl DrawingEditor {
                 self.selected_view = Some(view.id);
             }
         }
-        let Some(view) = page
+        let Some(index) = page
             .views
-            .iter_mut()
-            .find(|v| Some(v.id) == self.selected_view)
+            .iter()
+            .position(|view| Some(view.id) == self.selected_view)
         else {
             self.selected_view = None;
             return;
         };
-        let id = view.id;
+        let id = page.views[index].id;
         let picking = self.section_pick.is_some_and(|(parent, _)| parent == id);
         let mut pick = None;
         ui.separator();
         ui.label(crate::localization::text("View name"));
-        ui.text_edit_singleline(&mut view.name)
+        ui.text_edit_singleline(&mut page.views[index].name)
             .on_hover_text(crate::localization::text(
                 "Name of this view; source identity stays unchanged",
             ));
+        if matches!(page.views[index].source, ViewSource::Model { .. }) {
+            let mut shown = page.weld_symbol_views.contains(&id);
+            if ui
+                .checkbox(&mut shown, crate::localization::text("Weld symbols"))
+                .on_hover_text(crate::localization::text(
+                    "Show symbols and sequence numbers from model welds in this view",
+                ))
+                .changed()
+                && let Err(error) = page.set_weld_symbols(id, shown)
+            {
+                self.error = Some(error.to_string());
+            }
+        }
+        let view = &mut page.views[index];
         ui.strong(crate::localization::text("Model sources"));
         if let ViewSource::Model { entities } = &mut view.source {
             let mut chosen: std::collections::BTreeSet<_> = entities.iter().copied().collect();

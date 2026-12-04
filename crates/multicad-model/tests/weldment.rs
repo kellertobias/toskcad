@@ -1830,6 +1830,222 @@ fn weld_schedule_suggests_by_layout_and_keeps_saved_rows_in_exports_when_a_weld_
 }
 
 #[test]
+fn live_drawing_welds_follow_model_edits_and_keep_the_global_order_in_filtered_views() {
+    use multicad_core::drawings::{
+        Annotation, PageAction, ViewPartFilter, pdf, prepare, render::render_page,
+    };
+
+    let mut f = fixture();
+    let (sketch, _, _) = path_sketch(
+        &mut f.s,
+        Datum::Xy,
+        &[[0., 0.], [1000., 0.], [1000., 600.], [0., 600.]],
+        true,
+    );
+    let rails =
+        model::frame_member_requests(f.s.document(), sketch, "Rail", &template(f.shs)).unwrap();
+    create(&mut f, &rails);
+    let mut welds = vec![];
+    for (index, mark) in [(0, "W-A"), (2, "W-B")] {
+        let connection = connect(
+            &mut f,
+            mark,
+            ConnectionKind::Miter,
+            [rails[index].body, rails[index + 1].body],
+            0.,
+        );
+        welds.push(add_weld(&mut f, &weld(connection, mark, 4.)));
+    }
+    let [a, b]: [EntityId; 2] = welds.try_into().unwrap();
+    let set_order = |f: &mut Fixture, welds: &[EntityId]| {
+        let change =
+            model::prepare_weld_schedule_order(&f.s, f.s.revision(), actor(), welds).unwrap();
+        checked(&mut f.s, change);
+    };
+    set_order(&mut f, &[b, a]);
+
+    let view = DrawingView {
+        id: EntityId::new(),
+        name: "Weld plan".into(),
+        source: ViewSource::Model {
+            entities: rails.iter().map(|rail| rail.body).collect(),
+        },
+        frame: ReferenceFrame {
+            origin_mm: [500., 300., 0.],
+            u: [1., 0., 0.],
+            v: [0., 1., 0.],
+        },
+        kind: ViewKind::Projection,
+        position_mm: [90., 130.],
+        scale: Scale {
+            numerator: 1,
+            denominator: 20,
+        },
+        hidden_lines: false,
+        tangent_edges: false,
+        paper_chord_tolerance_mm: 0.01,
+        guide: None,
+        equipment_categories: None,
+    };
+    let filtered = DrawingView {
+        id: EntityId::new(),
+        name: "Selected joint".into(),
+        position_mm: [200., 100.],
+        ..view.clone()
+    };
+    let plain = DrawingView {
+        id: EntityId::new(),
+        name: "Model reference only".into(),
+        position_mm: [210., 55.],
+        ..view.clone()
+    };
+    let mut page = Page::new("W-01");
+    page.views = vec![view.clone(), filtered.clone(), plain.clone()];
+    page.weld_symbol_views = [view.id, filtered.id].into();
+    page.part_filters.push(ViewPartFilter {
+        view: filtered.id,
+        hidden: [rails[2].body].into(),
+        ..Default::default()
+    });
+    let (book, change) = prepare_create(
+        &f.s,
+        f.s.revision(),
+        actor(),
+        "Weld drawings",
+        Some(page.clone()),
+    )
+    .unwrap();
+    checked(&mut f.s, change);
+    assert!(multicad_model::drawing_preview_sources(f.s.document(), page.id).is_none());
+
+    fn symbol(annotation: &Annotation) -> (EntityId, &str, WeldSide, WeldSymbol) {
+        let AnnotationKind::Weld {
+            tail, side, symbol, ..
+        } = &annotation.kind
+        else {
+            panic!("expected a live weld symbol");
+        };
+        (annotation.id, tail, *side, *symbol)
+    }
+    let model = compile(&f.s);
+    let evaluate = |model: &Model, f: &Fixture| {
+        model
+            .drawings(f.s.document(), f.s.revision(), &Default::default())
+            .unwrap()
+    };
+    let initial = evaluate(&model, &f);
+    let preview = model
+        .drawing_page_preview(f.s.document(), f.s.revision(), &Default::default(), page.id)
+        .unwrap();
+    assert_eq!(preview.model_weld_symbols, initial.model_weld_symbols);
+    let limited = model
+        .drawings_with_budget(
+            f.s.document(),
+            f.s.revision(),
+            &Default::default(),
+            multicad_model::DrawingBudget {
+                vectors: multicad_core::drawings::MODEL_WELD_VECTOR_UNITS,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(matches!(
+        &limited.views[&view.id],
+        multicad_core::drawings::ViewEvaluation::Unresolved { message }
+            if message.contains("weld callout publication budget exceeded")
+    ));
+    assert!(!limited.model_weld_symbols.contains_key(&view.id));
+    let shown = &initial.model_weld_symbols[&view.id];
+    assert_eq!(
+        shown.iter().map(symbol).collect::<Vec<_>>(),
+        [
+            (b, "1. W-B 135 MAG", WeldSide::Arrow, WeldSymbol::Fillet),
+            (a, "2. W-A 135 MAG", WeldSide::Arrow, WeldSymbol::Fillet),
+        ]
+    );
+    assert_eq!(
+        initial.model_weld_symbols[&filtered.id]
+            .iter()
+            .map(symbol)
+            .collect::<Vec<_>>(),
+        [(a, "2. W-A 135 MAG", WeldSide::Arrow, WeldSymbol::Fillet)]
+    );
+    assert!(!initial.model_weld_symbols.contains_key(&plain.id));
+    let schedule = model.weld_schedule(f.s.document()).unwrap();
+    for (annotation, record) in shown.iter().zip(schedule) {
+        let AnnotationKind::Weld { points_mm, .. } = &annotation.kind else {
+            unreachable!();
+        };
+        let expected = view.paper_point(view_coordinates(&view, record.joint_plane.0));
+        assert_eq!(
+            points_mm[0],
+            std::array::from_fn(|axis| expected[axis] - view.position_mm[axis])
+        );
+    }
+
+    let mut changed = model::read_weld(f.s.document(), a).unwrap();
+    changed.side = WeldSide::Other;
+    changed.symbol = WeldSymbol::VGroove;
+    let change = model::prepare_weld_edit(&f.s, f.s.revision(), actor(), a, &changed).unwrap();
+    checked(&mut f.s, change);
+    set_order(&mut f, &[a, b]);
+    let rebuilt = evaluate(&compile(&f.s), &f);
+    assert_eq!(
+        rebuilt.model_weld_symbols[&view.id]
+            .iter()
+            .map(symbol)
+            .collect::<Vec<_>>(),
+        [
+            (a, "1. W-A 135 MAG", WeldSide::Other, WeldSymbol::VGroove),
+            (b, "2. W-B 135 MAG", WeldSide::Arrow, WeldSymbol::Fillet),
+        ]
+    );
+    assert_eq!(
+        symbol(&rebuilt.model_weld_symbols[&filtered.id][0]).1,
+        "1. W-A 135 MAG"
+    );
+    let pdf_bytes = |f: &Fixture, output| {
+        let sheet = render_page(f.s.document(), f.s.revision(), book, page.id, output).unwrap();
+        String::from_utf8_lossy(&pdf::render_pdf(&[sheet], "Weld drawings")).into_owned()
+    };
+    let printed = pdf_bytes(&f, &rebuilt);
+    assert!(printed.contains("1. W-A 135 MAG") && printed.contains("2. W-B 135 MAG"));
+    let original_source = f.s.document().get(a).unwrap().clone();
+    let mut disabled = page.clone();
+    disabled.weld_symbol_views.clear();
+    let replace = |f: &mut Fixture, page| {
+        let change = prepare(
+            &f.s,
+            f.s.revision(),
+            actor(),
+            book,
+            PageAction::Replace(page),
+        )
+        .unwrap();
+        checked(&mut f.s, change);
+    };
+    replace(&mut f, disabled);
+    assert!(multicad_model::drawing_preview_sources(f.s.document(), page.id).is_some());
+    let no_symbols = evaluate(&compile(&f.s), &f);
+    assert!(no_symbols.model_weld_symbols.is_empty());
+    let printed = pdf_bytes(&f, &no_symbols);
+    assert!(!printed.contains("W-A 135 MAG") && !printed.contains("W-B 135 MAG"));
+    assert_eq!(f.s.document().get(a), Some(&original_source));
+    assert_eq!(
+        model::weld_schedule_order(f.s.document()).unwrap(),
+        Some(vec![a, b])
+    );
+    replace(&mut f, page.clone());
+    let restored = evaluate(&compile(&f.s), &f);
+    assert_eq!(restored.model_weld_symbols, rebuilt.model_weld_symbols);
+    assert!(
+        read(f.s.document(), book).unwrap().pages[0]
+            .annotations
+            .is_empty()
+    );
+}
+
+#[test]
 fn welds_follow_their_connections_in_authored_order_with_cut_groups_and_a_plan() {
     let mut f = fixture();
     let (sketch, pts, _) = path_sketch(

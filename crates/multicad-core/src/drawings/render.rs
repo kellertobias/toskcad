@@ -347,6 +347,9 @@ pub fn render_page(
                 dashed: vector.role == VectorRole::Hidden,
             });
         }
+        for symbol in evaluation.placed_weld_symbols(page, view) {
+            out.graphic(&symbol.kind, &sheet_graphic(&symbol), 0.18);
+        }
     }
     for caption in super::view_captions(page, &layout, Some(evaluation)) {
         out.texts.extend(Text::lines(
