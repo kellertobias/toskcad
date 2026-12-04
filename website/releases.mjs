@@ -6,18 +6,24 @@ export const platforms = [
 ];
 const versionPattern = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
+function releaseUrl(url, path) {
+  return typeof url === 'string' &&
+    url.slice(0, repository.length).replace(/[A-Z]/g, letter => letter.toLowerCase()) === repository.toLowerCase() &&
+    url.slice(repository.length) === path;
+}
+
 // Accept only GitHub-hosted assets belonging to this exact release.
 export function releaseAsset(release, name) {
   const asset = release.assets?.find(asset => asset.name === name);
   if (!asset || !Number.isSafeInteger(asset.size) || asset.size <= 0) return null;
-  const expected = `${repository}/releases/download/${encodeURIComponent(release.tag_name)}/${encodeURIComponent(name)}`;
-  return asset.browser_download_url === expected ? asset : null;
+  const expected = `/releases/download/${encodeURIComponent(release.tag_name)}/${encodeURIComponent(name)}`;
+  return releaseUrl(asset.browser_download_url, expected) ? asset : null;
 }
 
 export function publishedReleases(data) {
   if (!Array.isArray(data)) throw new Error('Unexpected GitHub response');
   return data.filter(release => !release.draft && versionPattern.test(release.tag_name) &&
-    release.html_url === `${repository}/releases/tag/${encodeURIComponent(release.tag_name)}` &&
+    releaseUrl(release.html_url, `/releases/tag/${encodeURIComponent(release.tag_name)}`) &&
     Number.isFinite(Date.parse(release.published_at)) && Array.isArray(release.assets))
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at)).slice(0, 6);
 }

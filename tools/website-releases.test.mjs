@@ -58,3 +58,23 @@ test('only published releases from this repository are shown, newest first', () 
   assert.deepEqual(publishedReleases([]), []);
   assert.throws(() => publishedReleases({ message: 'rate limited' }));
 });
+test('GitHub repository casing can vary while tag and asset paths stay exact', () => {
+  const release = fixture();
+  const canonical = 'https://github.com/kellertobias/toskcad';
+  release.html_url = release.html_url.replace(base, canonical);
+  for (const asset of release.assets) asset.browser_download_url = asset.browser_download_url.replace(base, canonical);
+  const executable = 'multicad-1.2.3-windows-x64.exe';
+  for (const name of [executable, `${executable}.sha256`]) {
+    release.assets.push({ name, size: 1024, browser_download_url: `${canonical}/releases/download/v1.2.3/${name}` });
+  }
+  assert.deepEqual(publishedReleases([release]), [release]);
+  const downloads = downloadsFor(release);
+  assert(downloads.every(entry => entry.binary && entry.checksum && entry.source));
+  assert.equal(downloads[1].portable.executable.name, executable);
+  release.assets.at(-1).browser_download_url += '?unexpected';
+  assert.equal(downloadsFor(release)[1].portable, null);
+  release.html_url = release.html_url.replace(canonical, `${canonical}-different`);
+  assert.deepEqual(publishedReleases([release]), []);
+  release.html_url = `${canonical}/releases/tag/v1.2.3`.replace('kellertobias', 'Kellertobias');
+  assert.deepEqual(publishedReleases([release]), []);
+});
