@@ -118,6 +118,67 @@ fn stair_tool_defaults_to_the_nearest_floor_and_keeps_a_linked_override_on_move(
 }
 
 #[test]
+fn typed_pedestal_and_stair_share_the_native_clearance_on_creation_and_edit() {
+    let host = Headless::new(
+        Workspace::new(Document::new("Pedestal destination").unwrap()).unwrap(),
+        None,
+        false,
+    );
+    let run = |name: &str, arguments: Value| dispatch(&host, &call(), name, arguments);
+    let ground = run(
+        "set_level",
+        json!({"expected_revision":0,"name":"Ground","elevation":mm(0.),
+            "height":mm(3000.),"slab_thickness":mm(200.)}),
+    )
+    .unwrap();
+    let platform = run(
+        "create_slab",
+        json!({"expected_revision":1,"name":"Platform","level":ground["level"],
+        "kind":"pedestal","thickness":mm(600.),"pedestal":{"footprint":{
+            "kind":"rectangle","center_mm":[1300,0],"width":mm(1000.),"depth":mm(1400.)
+        }}}),
+    )
+    .unwrap();
+    let volume = || {
+        let evaluated = run("evaluate_model", json!({})).unwrap();
+        let part = evaluated["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|part| part["part"] == platform["part"])
+            .unwrap();
+        part["volume_mm3"].as_f64().unwrap()
+    };
+    let full = 1000. * 1400. * 600.;
+    near(volume(), full);
+    let linked = run(
+        "set_stair",
+        json!({"expected_revision":2,"name":"Steps","level":ground["level"],
+            "to_pedestal":platform["slab"],"form":"straight","start_mm":[0,0],
+            "width":mm(600.),"risers":4,"going":mm(270.)}),
+    )
+    .unwrap();
+    assert_eq!(linked["geometric_check"]["rise_mm"], 600.);
+    near(volume(), full - 280. * 600. * 600.);
+    let conflict = run(
+        "set_stair",
+        json!({"expected_revision":3,"stair":linked["stair"],"level":ground["level"],
+            "to_pedestal":platform["slab"],"to_level":ground["level"],
+            "form":"straight","start_mm":[0,0],"width":mm(600.),"risers":4,"going":mm(270.)}),
+    )
+    .unwrap_err();
+    assert_eq!(conflict.code, "invalid_request");
+    let moved = run(
+        "set_stair",
+        json!({"expected_revision":3,"stair":linked["stair"],"level":ground["level"],
+            "form":"straight","start_mm":[-280,0],"width":mm(600.),"risers":4,"going":mm(270.)}),
+    )
+    .unwrap();
+    assert_eq!(moved["geometric_check"]["rise_mm"], 600.);
+    near(volume(), full);
+}
+
+#[test]
 fn mcp_builds_levels_stairs_and_envelopes_and_reports_clearances() {
     let host = Headless::new(
         Workspace::new(Document::new("Levels").unwrap()).unwrap(),

@@ -39,6 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             actor(),
             &format!("{name} floor"),
             &SlabDefinition {
+                pedestal: None,
                 room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),

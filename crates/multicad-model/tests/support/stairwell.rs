@@ -43,6 +43,7 @@ pub fn add_slab(session: &mut Session, level: EntityId, name: &str, x: f64) -> E
         name,
         &SlabDefinition {
             output: BodyOutput { body },
+            pedestal: None,
             room_walls: vec![],
             level,
             kind: SlabKind::Slab,

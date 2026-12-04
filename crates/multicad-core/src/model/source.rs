@@ -1001,6 +1001,13 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
         capabilities.insert(super::STAIRWELL_CAPABILITY.into());
     }
     if saved_feature_matches(document, |type_id, data| {
+        (type_id == super::SLAB_TYPE && data.get("pedestal").is_some_and(|v| !v.is_null()))
+            || (type_id == super::STAIR_TYPE
+                && data.get("to_pedestal").is_some_and(|v| !v.is_null()))
+    }) {
+        capabilities.insert(super::PEDESTAL_CAPABILITY.into());
+    }
+    if saved_feature_matches(document, |type_id, data| {
         type_id == super::COMPOUND_CUTOUT_TYPE
             && data
                 .get("outline")

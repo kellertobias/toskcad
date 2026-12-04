@@ -56,6 +56,7 @@ pub fn slabs() -> (Session, [BodyInput; 2]) {
             actor(),
             name,
             &SlabDefinition {
+                pedestal: None,
                 room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),

@@ -430,6 +430,7 @@ pub(crate) fn reconcile_room_slabs(
             outline: vec![],
             room_walls: boundary.walls,
             thickness: None,
+            pedestal: None,
             holes: vec![],
         };
         super::resolve_slab(stage, after, &slab)?;

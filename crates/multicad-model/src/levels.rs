@@ -14,6 +14,7 @@ use multicad_kernel::{
 };
 use multicad_precision::PortableMath as _;
 
+mod pedestal;
 mod stairwell;
 
 fn closed(points: &[[f64; 2]]) -> Vec<CurvedEdge2d> {
@@ -38,39 +39,23 @@ pub(crate) fn build_slab(
     document: &Document,
     parameters: &EvaluatedParameters,
     id: EntityId,
+    linked_outline: Option<&model::ResolvedWallRoute>,
     policy: GeometryPolicy,
     backend: GeometryBackend,
     interrupt: Option<&dyn Fn() -> bool>,
 ) -> Result<Solid, ModelError> {
-    let (slab, profile, roles) =
-        resolved_slab_profile(document, parameters, id, policy, interrupt)?;
-    let height = slab.top_mm - slab.bottom_mm;
-    if backend == GeometryBackend::Rust {
-        let rectilinear = profile
-            .outer
-            .iter()
-            .chain(profile.holes.iter().flatten())
-            .all(
-                |edge| matches!(edge, CurvedEdge2d::Line { a, b } if a[0] == b[0] || a[1] == b[1]),
-            );
-        if !rectilinear {
-            // A rotated outline has derived floating-point coordinates.
-            // Preserve its straight edges directly without rationalizing
-            // their coordinates before computing areas and intersections.
-            return Solid::rust_extrude_linear_named(
-                &profile,
-                [0., 0., height],
-                0.,
-                id,
-                &roles,
-                policy,
-            )
-            .map_err(|e| error(Some(id), e));
-        }
-        return crate::rust_backend::stock_profile(id, &profile, &roles, height, policy);
-    }
-    Solid::extrude_curved_profile_vector_named(&profile, [0., 0., height], id, &roles, policy)
-        .map_err(|e| error(Some(id), e))
+    let geometry = slab_geometry(document, parameters, id, linked_outline, policy, interrupt)?;
+    let height = geometry.slab.top_mm - geometry.slab.bottom_mm;
+    let solid = slab_stock(
+        &geometry.profile,
+        &geometry.roles,
+        height,
+        id,
+        policy,
+        backend,
+        interrupt,
+    )?;
+    pedestal::apply_clearances(solid, &geometry, id, policy, backend, interrupt)
 }
 
 pub(crate) fn resolved_slab_profile(
@@ -80,24 +65,121 @@ pub(crate) fn resolved_slab_profile(
     policy: GeometryPolicy,
     interrupt: Option<&dyn Fn() -> bool>,
 ) -> Result<(model::ResolvedSlab, CurvedProfile, Vec<Origin>), ModelError> {
+    let geometry = slab_geometry(document, parameters, id, None, policy, interrupt)?;
+    if !geometry.pending_clearances.is_empty() {
+        return Err(error(
+            Some(id),
+            "The pedestal has a partial-depth stair clearance and cannot be rebuilt from a single profile",
+        ));
+    }
+    Ok((geometry.slab, geometry.profile, geometry.roles))
+}
+
+fn slab_stock(
+    profile: &CurvedProfile,
+    roles: &[Origin],
+    height: f64,
+    id: EntityId,
+    policy: GeometryPolicy,
+    backend: GeometryBackend,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<Solid, ModelError> {
+    let fail = |cause| error(Some(id), cause);
+    if backend == GeometryBackend::OpenCascade {
+        return Solid::extrude_curved_profile_vector_named(
+            profile,
+            [0., 0., height],
+            id,
+            roles,
+            policy,
+        )
+        .map_err(fail);
+    }
+    let edges = || profile.outer.iter().chain(profile.holes.iter().flatten());
+    if edges().any(|edge| matches!(edge, CurvedEdge2d::BSpline(_))) {
+        return Solid::rust_extrude_spline_profile_with_interrupt(
+            profile, height, id, roles, policy, interrupt,
+        )
+        .map_err(fail);
+    }
+    if edges().all(|edge| matches!(edge, CurvedEdge2d::Line { .. }))
+        && edges()
+            .any(|edge| matches!(edge, CurvedEdge2d::Line { a, b } if a[0] != b[0] && a[1] != b[1]))
+    {
+        // A rotated outline has derived floating-point coordinates.
+        // Preserve its straight edges without rationalizing the intersections.
+        return Solid::rust_extrude_linear_named(profile, [0., 0., height], 0., id, roles, policy)
+            .map_err(fail);
+    }
+    crate::rust_backend::stock_profile(id, profile, roles, height, policy)
+}
+
+struct SlabGeometry {
+    slab: model::ResolvedSlab,
+    profile: CurvedProfile,
+    roles: Vec<Origin>,
+    pending_clearances: Vec<stairwell::Footprint>,
+}
+
+fn slab_geometry(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    id: EntityId,
+    linked_outline: Option<&model::ResolvedWallRoute>,
+    policy: GeometryPolicy,
+    interrupt: Option<&dyn Fn() -> bool>,
+) -> Result<SlabGeometry, ModelError> {
     let e = |e: multicad_core::document::DocumentError| error(Some(id), e);
     let source = model::read_slab(document, id).map_err(e)?;
     let slab = model::resolve_slab(document, parameters, &source).map_err(e)?;
-    if source.kind == model::SlabKind::Slab
-        && let Some((profile, roles)) = stairwell::cut_profile(
-            document,
-            parameters,
-            source.level,
-            &slab,
-            id,
-            policy,
-            interrupt,
-        )?
-    {
-        return Ok((slab, profile, roles));
+    if slab.outline.is_empty() && linked_outline.is_none() {
+        return Err(error(
+            Some(id),
+            "Evaluate the linked pedestal sketch before rebuilding its outline",
+        ));
     }
-    let (profile, roles) = slab_profile(&slab, id);
-    Ok((slab, profile, roles))
+    let (mut profile, mut roles) = match linked_outline {
+        Some(outline) => pedestal::linked_profile(&slab, outline, id)?,
+        None => slab_profile(&slab, id),
+    };
+    let floor = source.kind == model::SlabKind::Slab;
+    let stairs = if floor {
+        model::stairwells_for_level(document, source.level).map_err(e)?
+    } else {
+        model::stairs_for_pedestal(document, id).map_err(e)?
+    };
+    let mut pending_clearances = Vec::new();
+    if !stairs.is_empty() {
+        let footprints = stairwell::footprints(document, parameters, id, stairs)?;
+        let (through, partial): (Vec<_>, Vec<_>) = footprints.into_iter().partition(|footprint| {
+            floor || footprint.base_mm <= slab.bottom_mm + policy.linear_tolerance_mm
+        });
+        if profile
+            .outer
+            .iter()
+            .all(|edge| matches!(edge, CurvedEdge2d::Line { .. }))
+        {
+            if let Some(changed) = stairwell::cut_profile(
+                &profile,
+                &roles,
+                through.into_iter(),
+                id,
+                policy,
+                interrupt,
+            )? {
+                (profile, roles) = changed;
+            }
+        } else {
+            pending_clearances.extend(through);
+        }
+        pending_clearances.extend(partial);
+    }
+    Ok(SlabGeometry {
+        slab,
+        profile,
+        roles,
+        pending_clearances,
+    })
 }
 
 fn slab_profile(slab: &model::ResolvedSlab, id: EntityId) -> (CurvedProfile, Vec<Origin>) {

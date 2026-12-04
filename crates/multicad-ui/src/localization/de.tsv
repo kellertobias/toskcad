@@ -5154,3 +5154,22 @@ Remove complete cutout from all receiving parts	Gesamten Ausschnitt aus allen Au
 Receiving parts	Aufnahmebauteile
 Picking: click a floor slab in the viewport	Auswahl: Im Ansichtsfenster auf eine Bodenplatte klicken
 Through the selected floor slabs.	Durch die ausgewählten Bodenplatten.
+Footprint	Grundriss
+Footprint size along X	Grundrissmaß entlang X
+Footprint size along Y	Grundrissmaß entlang Y
+Linked sketch outline	Verknüpfter Skizzenumriss
+Place center in view	Mittelpunkt in der Ansicht setzen
+Click the center on the selected level.	Mittelpunkt auf der gewählten Geschossebene anklicken.
+Top material	Material oben
+Side material	Material der Seiten
+Part material	Material des Bauteils
+Add shared materials in Project to choose pedestal finishes.	Für Podestoberflächen gemeinsame Materialien in Projekt anlegen.
+To pedestal	Zum Podest
+No pedestal	Kein Podest
+Preview checks the opening where the stair enters the pedestal.	Die Vorschau prüft die Öffnung am Übergang von der Treppe zum Podest.
+Closed outline selected	Geschlossener Umriss ausgewählt
+Outline selection changed	Umrissauswahl geändert
+Usage: pedestal (choose a level, enter rectangle dimensions or pick a closed sketch outline, then Preview and Apply)	Verwendung: pedestal (Geschoss wählen, Rechteckmaße eingeben oder einen geschlossenen Skizzenumriss wählen, dann Vorschau und Anwenden)
+Pedestal height	Podesthöhe
+Raised above the level's floor	Höhe über der Geschossebene
+Section · raised on the level floor	Schnitt · über der Geschossebene

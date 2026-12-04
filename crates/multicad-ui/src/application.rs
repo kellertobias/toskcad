@@ -33,6 +33,9 @@ mod modeled_fence_tests;
 mod native_picker;
 mod panel_cut_list;
 mod parameter_leave;
+#[cfg(test)]
+#[path = "application/pedestal_tests.rs"]
+mod pedestal_tests;
 mod print;
 mod print_plate;
 mod project;

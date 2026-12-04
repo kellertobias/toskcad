@@ -4,8 +4,9 @@
 //! so a level edit rebuilds every hosted element. Stair checks are geometric
 //! reports only, never building-code, accessibility or structural approval.
 use super::{
-    CreatedBody, ModelPrepared,
+    CreatedBody, ModelPrepared, PedestalFootprint, PedestalOptions,
     common::{error, number, parameter_links, revision},
+    pedestal::{pedestal_height, resolve_pedestal_top},
     source::{BodyOutput, check_dimension, invalid, length},
     wall::WallDefinition,
     wall_construction::{WallTypeConstruction, read_wall_construction},
@@ -75,6 +76,8 @@ pub struct SlabDefinition {
     /// Slab thickness override, or pedestal height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thickness: Option<Dimension>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedestal: Option<PedestalOptions>,
     /// Rectangular holes cut by vertical cutouts (shafts, floor
     /// penetrations). Omitted from the file when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -124,6 +127,10 @@ pub struct StairDefinition {
     pub level: EntityId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_level: Option<EntityId>,
+    /// A raised platform destination in place of a floor level. Its exact
+    /// authored elevation controls rise, and overlapping stair geometry cuts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_pedestal: Option<EntityId>,
     /// Derive the opening from this staircase when its destination has a slab.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub automatic_stairwell: bool,
@@ -248,7 +255,36 @@ pub(crate) fn seed_wall_ground_level(
 }
 impl SlabDefinition {
     pub fn validate(&self) -> Result<(), DocumentError> {
-        if self.room_walls.is_empty() && !(3..=MAX_SLAB_POINTS).contains(&self.outline.len()) {
+        let footprint = self
+            .pedestal
+            .as_ref()
+            .and_then(|options| options.footprint.as_ref());
+        if let Some(options) = &self.pedestal {
+            if self.kind != SlabKind::Pedestal {
+                return Err(invalid(
+                    "Only a pedestal can have pedestal footprint and finishes",
+                ));
+            }
+            if [options.top_material, options.side_material]
+                .into_iter()
+                .flatten()
+                .any(|id| id.is_nil())
+            {
+                return Err(invalid("Pedestal finishes need valid material identities"));
+            }
+        }
+        if let Some(footprint) = footprint {
+            if !self.outline.is_empty() {
+                return Err(invalid("Choose one pedestal footprint source"));
+            }
+            if matches!(footprint, PedestalFootprint::Sketch { .. }) && !self.holes.is_empty() {
+                return Err(invalid(
+                    "A sketch pedestal cannot carry legacy rectangular cutout holes",
+                ));
+            }
+            footprint.validate()?;
+        } else if self.room_walls.is_empty() && !(3..=MAX_SLAB_POINTS).contains(&self.outline.len())
+        {
             return Err(invalid(format!(
                 "A slab outline needs 3–{MAX_SLAB_POINTS} points"
             )));
@@ -284,6 +320,13 @@ impl SlabDefinition {
     fn dimensions(&self) -> Vec<&Dimension> {
         let mut dims: Vec<&Dimension> = self.outline.iter().flatten().collect();
         dims.extend(&self.thickness);
+        if let Some(footprint) = self
+            .pedestal
+            .as_ref()
+            .and_then(|options| options.footprint.as_ref())
+        {
+            dims.extend(footprint.dimensions());
+        }
         dims.extend(self.holes.iter().flat_map(SlabHole::dimensions));
         dims
     }
@@ -295,6 +338,7 @@ impl SlabDefinition {
         let dims = self.dimensions();
         let mut links = parameter_links(dims);
         links.push(Link::new(self.level, "level"));
+        links.extend(self.pedestal.iter().flat_map(PedestalOptions::inputs));
         links.extend(
             self.room_walls
                 .iter()
@@ -318,6 +362,18 @@ impl StairDefinition {
         if !self.direction_deg.is_finite() {
             return Err(invalid("Stair direction must be finite"));
         }
+        if let Some(pedestal) = self.to_pedestal {
+            if pedestal.is_nil() {
+                return Err(invalid(
+                    "Choose an existing pedestal for the stair destination",
+                ));
+            }
+            if self.to_level.is_some() || self.automatic_stairwell {
+                return Err(invalid(
+                    "Choose a destination level or a pedestal for the stair",
+                ));
+            }
+        }
         check_all(&[&self.start[0], &self.start[1], &self.width, &self.going])
     }
     pub fn inputs(&self) -> Vec<Link> {
@@ -329,6 +385,7 @@ impl StairDefinition {
         ]);
         links.push(Link::new(self.level, "level"));
         links.extend(self.to_level.map(|l| Link::new(l, "to_level")));
+        links.extend(self.to_pedestal.map(|id| Link::new(id, "to_pedestal")));
         links
     }
 }
@@ -451,6 +508,9 @@ pub fn read_slab(document: &Document, id: EntityId) -> Result<SlabDefinition, Do
     if document.get(v.level).is_some() {
         read_level(document, v.level)?;
     }
+    if let Some(pedestal) = &v.pedestal {
+        pedestal.check_source(document)?;
+    }
     check_output(document, id, v.output.body)?;
     Ok(v)
 }
@@ -468,8 +528,40 @@ pub fn read_stair(document: &Document, id: EntityId) -> Result<StairDefinition, 
             read_level(document, l)?;
         }
     }
+    if let Some(pedestal) = v.to_pedestal {
+        if read_slab(document, pedestal)?.kind != SlabKind::Pedestal {
+            return Err(invalid("The stair destination must be a pedestal"));
+        }
+        check_attached_stair_transform(document, id, v.output.body)?;
+    }
     check_output(document, id, v.output.body)?;
     Ok(v)
+}
+// A connected stair is moved through its authored start and direction so
+// the receiving pedestal always cuts the same placement.
+fn check_attached_stair_transform(
+    document: &Document,
+    feature: EntityId,
+    body: EntityId,
+) -> Result<(), DocumentError> {
+    let Some(EntityData::Part { features, .. }) = document.get(body).map(|part| &part.data) else {
+        return Ok(());
+    };
+    let has_downstream_transform = features
+        .iter()
+        .skip_while(|id| **id != feature)
+        .skip(1)
+        .filter_map(|id| document.get(*id))
+        .any(|entity| {
+            matches!(&entity.data, EntityData::Feature { definition, suppressed: false, .. }
+                if definition.type_id == super::TRANSFORM_TYPE)
+        });
+    if has_downstream_transform {
+        return Err(invalid(
+            "Edit the stair to move it while it is attached to a pedestal",
+        ));
+    }
+    Ok(())
 }
 fn features_of<'a>(
     document: &'a Document,
@@ -533,7 +625,9 @@ pub fn resolve_level(
     }
     Ok(r)
 }
-/// A slab or pedestal as a closed outline and a vertical span.
+/// A slab or pedestal as a closed outline and a vertical span. The straight
+/// outline is empty only for a pedestal linked to a sketch; the native
+/// evaluator resolves the solved sketch's exact curves separately.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedSlab {
     pub outline: Vec<[f64; 2]>,
@@ -567,36 +661,32 @@ pub fn resolve_slab(
 ) -> Result<ResolvedSlab, DocumentError> {
     let level = resolve_level(document, parameters, slab.level)?;
     let mm = |d: &Dimension| number(d, Unit::Millimeter, parameters);
-    let outline = if slab.room_walls.is_empty() {
-        slab.outline
+    let footprint = slab
+        .pedestal
+        .as_ref()
+        .and_then(|options| options.footprint.as_ref());
+    let outline = match footprint {
+        Some(PedestalFootprint::Rectangle {
+            center,
+            width,
+            depth,
+        }) => {
+            let (width, depth) = (mm(width)?, mm(depth)?);
+            if width <= 1e-3 || depth <= 1e-3 {
+                return Err(invalid("Pedestal width and depth must be positive"));
+            }
+            rectangle_corners([mm(&center[0])?, mm(&center[1])?], width, depth, 0.).to_vec()
+        }
+        Some(PedestalFootprint::Sketch { .. }) => vec![],
+        None if slab.room_walls.is_empty() => slab
+            .outline
             .iter()
             .map(|[x, y]| Ok([mm(x)?, mm(y)?]))
-            .collect::<Result<Vec<_>, DocumentError>>()?
-    } else {
-        super::room_slab::room_outline(document, parameters, slab.level, &slab.room_walls)?
+            .collect::<Result<Vec<_>, DocumentError>>()?,
+        None => super::room_slab::room_outline(document, parameters, slab.level, &slab.room_walls)?,
     };
-    let n = outline.len();
-    let area: f64 = (0..n)
-        .map(|i| outline[i][0] * outline[(i + 1) % n][1] - outline[(i + 1) % n][0] * outline[i][1])
-        .sum::<f64>()
-        / 2.;
-    if area.abs() < 1. {
-        return Err(invalid("Slab outline has no area"));
-    }
-    for i in 0..n {
-        for j in i + 2..n {
-            if i == 0 && j == n - 1 {
-                continue;
-            }
-            if crosses(
-                outline[i],
-                outline[(i + 1) % n],
-                outline[j],
-                outline[(j + 1) % n],
-            ) {
-                return Err(invalid("Slab outline self-intersects"));
-            }
-        }
+    if !matches!(footprint, Some(PedestalFootprint::Sketch { .. })) {
+        validate_slab_outline(&outline)?;
     }
     let (bottom_mm, top_mm) = match slab.kind {
         SlabKind::Slab => {
@@ -608,15 +698,10 @@ pub fn resolve_slab(
                 .unwrap_or(level.slab_mm);
             (level.elevation_mm - t, level.elevation_mm)
         }
-        SlabKind::Pedestal => {
-            let h = slab
-                .thickness
-                .as_ref()
-                .map(mm)
-                .transpose()?
-                .ok_or_else(|| invalid("A pedestal needs a height"))?;
-            (level.elevation_mm, level.elevation_mm + h)
-        }
+        SlabKind::Pedestal => (
+            level.elevation_mm,
+            level.elevation_mm + pedestal_height(parameters, slab)?,
+        ),
     };
     if top_mm - bottom_mm <= 1e-3 {
         return Err(invalid("Slab or pedestal thickness must be positive"));
@@ -655,6 +740,32 @@ pub fn resolve_slab(
         top_mm,
         holes,
     })
+}
+fn validate_slab_outline(outline: &[[f64; 2]]) -> Result<(), DocumentError> {
+    let n = outline.len();
+    let area: f64 = (0..n)
+        .map(|i| outline[i][0] * outline[(i + 1) % n][1] - outline[(i + 1) % n][0] * outline[i][1])
+        .sum::<f64>()
+        / 2.;
+    if area.abs() < 1. {
+        return Err(invalid("Slab outline has no area"));
+    }
+    for i in 0..n {
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            if crosses(
+                outline[i],
+                outline[(i + 1) % n],
+                outline[j],
+                outline[(j + 1) % n],
+            ) {
+                return Err(invalid("Slab outline self-intersects"));
+            }
+        }
+    }
+    Ok(())
 }
 fn distance_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -836,21 +947,28 @@ pub fn resolve_stair(
     stair: &StairDefinition,
 ) -> Result<ResolvedStair, DocumentError> {
     let base = resolve_level(document, parameters, stair.level)?;
-    let destination = stair.to_level.or_else(|| {
-        if stair.automatic_stairwell {
-            nearest_level_above(document, parameters, base.elevation_mm)
-        } else {
-            None
+    let rise = if let Some(destination) = stair.to_pedestal {
+        let pedestal = read_slab(document, destination)?;
+        resolve_pedestal_top(document, parameters, &pedestal)? - base.elevation_mm
+    } else {
+        let destination = stair.to_level.or_else(|| {
+            if stair.automatic_stairwell {
+                nearest_level_above(document, parameters, base.elevation_mm)
+            } else {
+                None
+            }
+        });
+        match destination {
+            Some(top) => resolve_level(document, parameters, top)?.elevation_mm - base.elevation_mm,
+            None => base.height_mm,
         }
-    });
-    let rise = match destination {
-        Some(top) => resolve_level(document, parameters, top)?.elevation_mm - base.elevation_mm,
-        None => base.height_mm,
     };
     if rise <= MIN_STAIR_RISE_MM {
-        return Err(invalid(
-            "The stair's upper level must be above its base level",
-        ));
+        return Err(invalid(if stair.to_pedestal.is_some() {
+            "The pedestal top must be above the stair's base level"
+        } else {
+            "The stair's upper level must be above its base level"
+        }));
     }
     let mm = |d: &Dimension| number(d, Unit::Millimeter, parameters);
     let (width, going) = (mm(&stair.width)?, mm(&stair.going)?);
@@ -1320,7 +1438,7 @@ fn link_stair_destination(
     session: &Session,
     stair: &mut StairDefinition,
 ) -> Result<Vec<Mutation>, DocumentError> {
-    if stair.to_level.is_some() {
+    if stair.to_level.is_some() || stair.to_pedestal.is_some() {
         return Ok(vec![]);
     }
     let (destination, new_level) = automatic_stair_destination(

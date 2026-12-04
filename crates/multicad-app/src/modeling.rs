@@ -4,7 +4,7 @@ use multicad_core::{
     materials::{Resolver, StockPattern},
     model::{EvaluationOptions, ModelEvaluationInfo, OccurrencePath, RigidPose},
     project_file::ProjectResources,
-    references::{TopologyElement, TopologyKind},
+    references::{AnalyticGeometry, TopologyElement, TopologyKind},
 };
 use multicad_model::{
     Compiler, GeometryBackend, ModelError, ModelSnapshot, Runtime, ShapeSnapshot,
@@ -36,6 +36,9 @@ mod opening_display;
 mod opening_display_tests;
 #[path = "modeling/panel_bands.rs"]
 mod panel_bands;
+#[cfg(test)]
+#[path = "modeling/pedestal_tests.rs"]
+mod pedestal_tests;
 #[cfg(test)]
 #[path = "modeling/planting_tests.rs"]
 mod planting_tests;
@@ -420,6 +423,63 @@ fn scene(
     scene_with_display_cache(document, model, generation, &mut DisplayCache::default())
 }
 
+fn pedestal_face_materials(
+    document: &Document,
+    shape: &ShapeSnapshot,
+    parameters: &OnceCell<Option<multicad_core::parameters::EvaluatedParameters>>,
+) -> Result<BTreeMap<u32, EntityId>, String> {
+    use multicad_core::model;
+    let Some(EntityData::Feature { definition, .. }) =
+        document.get(shape.producer).map(|entity| &entity.data)
+    else {
+        return Ok(BTreeMap::new());
+    };
+    if definition.type_id != model::SLAB_TYPE || definition.data.get("pedestal").is_none() {
+        return Ok(BTreeMap::new());
+    }
+    let slab = model::read_slab(document, shape.producer).map_err(|error| error.to_string())?;
+    let Some(finishes) = &slab.pedestal else {
+        return Ok(BTreeMap::new());
+    };
+    if finishes.top_material.is_none() && finishes.side_material.is_none() {
+        return Ok(BTreeMap::new());
+    }
+    let parameters = parameters
+        .get_or_init(|| multicad_core::parameters::evaluate(document).ok())
+        .as_ref()
+        .ok_or("Could not evaluate the pedestal's finish surfaces")?;
+    let top = model::resolve_pedestal_top(document, parameters, &slab)
+        .map_err(|error| error.to_string())?;
+    let tolerance = multicad_kernel::GeometryPolicy::default().linear_tolerance_mm;
+    Ok(shape
+        .topology
+        .elements
+        .iter()
+        .filter(|face| face.key.kind == TopologyKind::Face)
+        .filter_map(|face| {
+            let material = match face.geometry {
+                Some(AnalyticGeometry::Plane { frame })
+                    if (frame.normal()[2].abs() - 1.).abs() <= 1e-8 =>
+                {
+                    if (frame.origin_mm[2] - top).abs() <= tolerance {
+                        finishes.top_material
+                    } else {
+                        None
+                    }
+                }
+                // A pedestal is a vertical extrusion trimmed by vertical stair
+                // landing clearances. Its nonplanar faces are the curved sides.
+                Some(AnalyticGeometry::Plane { frame }) if frame.normal()[2].abs() <= 1e-8 => {
+                    finishes.side_material
+                }
+                None => finishes.side_material,
+                _ => None,
+            };
+            material.map(|material| (face.key.ordinal, material))
+        })
+        .collect())
+}
+
 fn scene_with_display_cache(
     document: &Document,
     model: &ModelSnapshot,
@@ -471,14 +531,18 @@ fn scene_with_display_cache(
         .shapes
         .iter()
         .map(|(id, shape)| {
-            let face_materials =
+            let wall_materials =
                 multicad_core::model::wall_face_materials(document, &shape.topology)
                     .map_err(|e| e.to_string())?;
+            let pedestal_materials = pedestal_face_materials(document, shape, &parameters)?;
             let mut palette = std::collections::BTreeMap::new();
             let mut face_colors = std::collections::BTreeMap::new();
             let mut stock = viewport::StockSurfaces::None;
-            for (face, assignment) in face_materials {
-                let material = assignment.material;
+            for (face, material) in wall_materials
+                .into_iter()
+                .map(|(face, assignment)| (face, assignment.material))
+                .chain(pedestal_materials)
+            {
                 if let std::collections::btree_map::Entry::Vacant(entry) = palette.entry(material) {
                     entry.insert(
                         materials

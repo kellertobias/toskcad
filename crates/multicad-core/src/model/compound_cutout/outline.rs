@@ -14,13 +14,21 @@ pub fn resolve_compound_cutout_outline(
     solved: &[Geometry],
     frame: Option<Frame>,
 ) -> Result<ResolvedWallRoute, DocumentError> {
+    resolve_closed_outline(outline, solved, frame, "cutout")
+}
+pub(in crate::model) fn resolve_closed_outline(
+    outline: &WallRoute,
+    solved: &[Geometry],
+    frame: Option<Frame>,
+    feature: &str,
+) -> Result<ResolvedWallRoute, DocumentError> {
     let mut curves = outline.selected_curves(solved)?;
     if let [rectangle @ Geometry::Rectangle { id, .. }] = curves.as_slice() {
         rectangle.validate()?;
         if id.is_nil() {
-            return Err(invalid(
-                "The cutout rectangle needs a stable sketch identity",
-            ));
+            return Err(invalid(format!(
+                "The {feature} rectangle needs a stable sketch identity"
+            )));
         }
         // A legacy rectangle is one selectable atom. Its four exact edges
         // retain distinct, deterministic identities across repeated rebuilds.
@@ -37,18 +45,19 @@ pub fn resolve_compound_cutout_outline(
             .collect();
     }
     if matches!(outline, WallRoute::Sketch { .. }) {
-        let frame = frame.ok_or_else(|| invalid("Evaluate the selected cutout sketch first"))?;
+        let frame = frame
+            .ok_or_else(|| invalid(format!("Evaluate the selected {feature} sketch first")))?;
         curves = horizontal_route_curves(curves, frame)?;
     }
     let route = resolve_wall_route(&curves).map_err(|error| {
         invalid(format!(
-            "Choose one continuous closed cutout outline. {error}"
+            "Choose one continuous closed {feature} outline. {error}"
         ))
     })?;
     if !route.closed {
-        return Err(invalid(
-            "Close the cutout outline by joining its first and last endpoints, or choose a closed sketch loop",
-        ));
+        return Err(invalid(format!(
+            "Close the {feature} outline by joining its first and last endpoints, or choose a closed sketch loop"
+        )));
     }
     Ok(route)
 }

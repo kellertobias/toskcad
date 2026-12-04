@@ -599,6 +599,7 @@ pub(crate) mod tests {
                 },
                 &SlabDefinition {
                     room_walls: vec![],
+                    pedestal: None,
                     output: BodyOutput { body },
                     level,
                     kind: SlabKind::Slab,

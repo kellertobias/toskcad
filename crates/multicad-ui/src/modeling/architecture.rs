@@ -12,6 +12,7 @@ use super::{
 use crate::{controls, egui};
 mod level_placement;
 mod linked;
+mod pedestal;
 mod stair_placement;
 mod visual;
 #[cfg(test)]
@@ -28,6 +29,7 @@ use multicad_core::{
         SlabKind, StairDefinition, StairForm, length,
     },
 };
+use pedestal::PedestalPanel;
 
 /// What the panel creates or edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,10 +257,12 @@ pub(super) struct ArchitecturePanel {
     targets: Option<(u64, Vec<[f64; 2]>)>,
     override_thickness: bool,
     thickness: DimensionField,
+    pedestal: PedestalPanel,
     /// Vertical-cutout holes of the edited slab, kept as they are; the
     /// vertical-cutout tool edits them.
     holes: Vec<model::SlabHole>,
     to_level: Option<EntityId>,
+    to_pedestal: Option<EntityId>,
     automatic_stairwell: bool,
     form: StairForm,
     start: [f64; 2],
@@ -395,8 +399,10 @@ impl ArchitecturePanel {
             targets: None,
             override_thickness: false,
             thickness: mm(200.)?,
+            pedestal: PedestalPanel::new()?,
             holes: vec![],
             to_level: None,
+            to_pedestal: None,
             automatic_stairwell: kind == ArchitectureKind::Stair,
             form: StairForm::Straight,
             start: [0., 0.],
@@ -433,6 +439,9 @@ impl ArchitecturePanel {
             panel.body = slab.output.body;
             panel.level = Some(slab.level);
             panel.outline = OutlineEditor::new(OutlineKind::SlabOutline, &slab.outline, true)?;
+            if kind == ArchitectureKind::Pedestal {
+                panel.pedestal = PedestalPanel::reopen(&slab)?;
+            }
             panel.override_thickness = slab.thickness.is_some();
             panel.holes = slab.holes.clone();
             if let Some(t) = &slab.thickness {
@@ -446,7 +455,8 @@ impl ArchitecturePanel {
         panel.body = stair.output.body;
         panel.level = Some(stair.level);
         panel.to_level = stair.to_level;
-        panel.automatic_stairwell = stair.automatic_stairwell;
+        panel.to_pedestal = stair.to_pedestal;
+        panel.automatic_stairwell = stair.automatic_stairwell || stair.to_pedestal.is_some();
         panel.form = stair.form;
         panel.start = [number(&stair.start[0])?, number(&stair.start[1])?];
         panel.direction_deg = stair.direction_deg;
@@ -603,12 +613,35 @@ impl ArchitecturePanel {
         if !self.outlines() {
             return None;
         }
-        let changed = self.outline.key(key)?;
+        let changed = if self.kind == ArchitectureKind::Pedestal && !self.pedestal.draws_outline() {
+            self.pedestal.key(key)?
+        } else {
+            self.outline.key(key)?
+        };
         if changed {
             self.stamp.changed();
             self.error = None;
         }
         Some(changed)
+    }
+    pub(super) fn route_sketch_selection(&self) -> Option<(Option<EntityId>, &[EntityId])> {
+        self.pedestal.sketch_selection()
+    }
+    pub(super) fn select_route_curve(&mut self, sketch: EntityId, curve: EntityId) -> bool {
+        let changed = self.pedestal.select_curve(sketch, curve);
+        if changed {
+            self.stamp.changed();
+            self.error = None;
+        }
+        changed
+    }
+    pub(super) fn select_outline(&mut self, sketch: EntityId, curves: Vec<EntityId>) -> bool {
+        let changed = self.pedestal.select_outline(sketch, curves);
+        if changed {
+            self.stamp.changed();
+            self.error = None;
+        }
+        changed
     }
     pub fn viewport(
         &mut self,
@@ -652,6 +685,15 @@ impl ArchitecturePanel {
         }
         if !self.outlines() {
             return false;
+        }
+        if self.kind == ArchitectureKind::Pedestal && !self.pedestal.draws_outline() {
+            let z = self.plane_z(document);
+            let changed = self.pedestal.place_center(document, parameters, z, &view);
+            if changed {
+                self.stamp.changed();
+                self.error = None;
+            }
+            return changed;
         }
         if self.targets.as_ref().is_none_or(|(r, _)| *r != revision) {
             self.targets = Some((revision, plan_targets(document, self.feature).corners));
@@ -710,8 +752,13 @@ impl ArchitecturePanel {
         Ok(StairDefinition {
             output: BodyOutput { body: self.body },
             level: self.level.ok_or("Choose the stair's base level")?,
-            to_level: self.to_level,
-            automatic_stairwell: self.automatic_stairwell,
+            to_level: if self.to_pedestal.is_some() {
+                None
+            } else {
+                self.to_level
+            },
+            to_pedestal: self.to_pedestal,
+            automatic_stairwell: self.automatic_stairwell && self.to_pedestal.is_none(),
             form: self.form,
             start: [length(self.start[0]), length(self.start[1])],
             direction_deg: self.direction_deg,
@@ -841,6 +888,19 @@ impl ArchitecturePanel {
             }
             ArchitectureKind::Slab | ArchitectureKind::Pedestal => {
                 let pedestal = self.kind == ArchitectureKind::Pedestal;
+                let options = if pedestal {
+                    self.pedestal.options(document)?
+                } else {
+                    None
+                };
+                let outline = if options
+                    .as_ref()
+                    .is_some_and(|options| options.footprint.is_some())
+                {
+                    vec![]
+                } else {
+                    self.outline.dimensions(document)?
+                };
                 ArchitectureCommand::Slab {
                     edit: self.feature,
                     name,
@@ -853,7 +913,8 @@ impl ArchitecturePanel {
                         } else {
                             SlabKind::Slab
                         },
-                        outline: self.outline.dimensions(document)?,
+                        outline,
+                        pedestal: options,
                         thickness: (pedestal || self.override_thickness)
                             .then(|| self.thickness.resolve(document))
                             .transpose()?,
@@ -875,22 +936,36 @@ impl ArchitecturePanel {
         value: &mut Option<EntityId>,
         none: Option<&str>,
     ) -> bool {
+        Self::choice_combo(ui, id, levels, value, none).1
+    }
+    fn choice_combo(
+        ui: &mut egui::Ui,
+        id: &str,
+        choices: &[(EntityId, String)],
+        value: &mut Option<EntityId>,
+        none: Option<&str>,
+    ) -> (egui::Response, bool) {
         let mut changed = false;
         let selected = value
-            .and_then(|v| levels.iter().find(|(l, _)| *l == v).map(|(_, n)| n.clone()))
+            .and_then(|v| {
+                choices
+                    .iter()
+                    .find(|(id, _)| *id == v)
+                    .map(|(_, n)| n.clone())
+            })
             .or(none.map(str::to_owned))
             .unwrap_or_else(|| "Choose a level".into());
-        controls::inspector_combo(ui, id)
+        let combo = controls::inspector_combo(ui, id)
             .selected_text(selected)
             .show_ui(ui, |ui| {
                 if let Some(none) = none {
                     changed |= ui.selectable_value(value, None, none).changed();
                 }
-                for (level, name) in levels {
-                    changed |= ui.selectable_value(value, Some(*level), name).changed();
+                for (id, name) in choices {
+                    changed |= ui.selectable_value(value, Some(*id), name).changed();
                 }
             });
-        changed
+        (combo.response, changed)
     }
     pub fn show(
         &mut self,
@@ -976,9 +1051,8 @@ impl ArchitecturePanel {
                 }
                 changed |= self.show_level_dimensions(ui, !relative);
             }
-            ArchitectureKind::Slab | ArchitectureKind::Pedestal => {
-                changed |= self.show_slab(ui, document, &levels);
-            }
+            ArchitectureKind::Slab => changed |= self.show_slab(ui, document, &levels),
+            ArchitectureKind::Pedestal => changed |= self.show_pedestal(ui, document, &levels),
             ArchitectureKind::Stair => {
                 changed |= self.show_stair(ui, document, &levels);
             }

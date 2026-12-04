@@ -42,6 +42,7 @@ fn fixture() -> (Session, CompoundCutoutRequest) {
                     .map(|p| p.map(length))
                     .to_vec(),
                 thickness: None,
+                pedestal: None,
                 holes: vec![],
             },
             None,

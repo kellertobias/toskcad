@@ -15,6 +15,11 @@ impl ArchitecturePanel {
     /// The slab, pedestal or stair fields linked to callouts, in display order.
     pub(super) fn linked_fields(&self) -> Vec<(Key, &super::DimensionField)> {
         match self.kind {
+            ArchitectureKind::Pedestal if self.pedestal.rectangular() => vec![
+                (visual::PEDESTAL_WIDTH, &self.pedestal.width),
+                (visual::PEDESTAL_DEPTH, &self.pedestal.depth),
+                (visual::PEDESTAL_HEIGHT, &self.thickness),
+            ],
             ArchitectureKind::Pedestal => vec![(visual::PEDESTAL_HEIGHT, &self.thickness)],
             ArchitectureKind::Slab if self.override_thickness => {
                 vec![(visual::SLAB_THICKNESS, &self.thickness)]
@@ -34,9 +39,22 @@ impl ArchitecturePanel {
     }
     pub(super) fn slab_values(&self, document: &Document) -> visual::SlabValues {
         let evaluated = parameters::evaluate(document).ok();
+        let pedestal = self.kind == ArchitectureKind::Pedestal;
+        let rectangle = pedestal && self.pedestal.rectangular();
         visual::SlabValues {
-            outline: self.outline.positions(document).ok(),
-            pedestal: self.kind == ArchitectureKind::Pedestal,
+            outline: if rectangle {
+                evaluated
+                    .as_ref()
+                    .and_then(|parameters| self.pedestal.rectangle_points(document, parameters))
+                    .map(Vec::from)
+            } else if pedestal && !self.pedestal.draws_outline() {
+                None
+            } else {
+                self.outline.positions(document).ok()
+            },
+            pedestal,
+            rectangle,
+            sketch_selected: pedestal && self.pedestal.linked_sketch_selected(),
             override_thickness: self.override_thickness,
             thickness: evaluated
                 .as_ref()
@@ -78,7 +96,7 @@ impl ArchitecturePanel {
             _ => String::new(),
         }
     }
-    fn paint_diagram(&mut self, ui: &mut egui::Ui, document: &Document) {
+    pub(super) fn paint_diagram(&mut self, ui: &mut egui::Ui, document: &Document) {
         let mut link = std::mem::take(&mut self.link);
         link.invalid = diagram::first_invalid(document, self.linked_fields());
         let schematic = if self.kind == ArchitectureKind::Stair {
@@ -119,6 +137,42 @@ impl ArchitecturePanel {
         self.paint_diagram(ui, document);
         ui.label(crate::localization::text("Level"));
         changed |= Self::level_combo(ui, "slab-level", levels, &mut self.level, None);
+        changed |= self.show_room_outline(ui, document);
+        let plane = format!("the level floor (z = {} mm)", self.plane_z(document));
+        changed |= self.outline.show(ui, document, &plane);
+        let mut link = std::mem::take(&mut self.link);
+        let title = if self.override_thickness {
+            format!("Thickness · {}", diagram::field_value(&self.thickness))
+        } else {
+            format!(
+                "Thickness · level {}",
+                self.callout_value(document, visual::SLAB_OVERRIDE)
+            )
+        };
+        let reveal = link.reveals(&[visual::SLAB_OVERRIDE, visual::SLAB_THICKNESS]);
+        diagram::section(ui, "slab-thickness-section", &title, reveal, |ui| {
+            let response = ui.checkbox(
+                &mut self.override_thickness,
+                "Override the level's slab thickness",
+            );
+            link.track(visual::SLAB_OVERRIDE, &response);
+            changed |= response.changed();
+            if self.override_thickness {
+                changed |= link.field(
+                    ui,
+                    visual::SLAB_THICKNESS,
+                    &mut self.thickness,
+                    "slab-thickness",
+                    "Thickness",
+                    "Below the floor",
+                );
+            }
+        });
+        self.link = link;
+        changed
+    }
+    pub(super) fn show_room_outline(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+        let mut changed = false;
         let rooms = rooms(document);
         let room = rooms
             .iter()
@@ -161,48 +215,6 @@ impl ArchitecturePanel {
                 }
             },
         );
-        let plane = format!("the level floor (z = {} mm)", self.plane_z(document));
-        changed |= self.outline.show(ui, document, &plane);
-        let mut link = std::mem::take(&mut self.link);
-        if self.kind == ArchitectureKind::Pedestal {
-            changed |= link.field(
-                ui,
-                visual::PEDESTAL_HEIGHT,
-                &mut self.thickness,
-                "pedestal-height",
-                "Pedestal height",
-                "Raised above the level's floor",
-            );
-        } else {
-            let title = if self.override_thickness {
-                format!("Thickness · {}", diagram::field_value(&self.thickness))
-            } else {
-                format!(
-                    "Thickness · level {}",
-                    self.callout_value(document, visual::SLAB_OVERRIDE)
-                )
-            };
-            let reveal = link.reveals(&[visual::SLAB_OVERRIDE, visual::SLAB_THICKNESS]);
-            diagram::section(ui, "slab-thickness-section", &title, reveal, |ui| {
-                let response = ui.checkbox(
-                    &mut self.override_thickness,
-                    "Override the level's slab thickness",
-                );
-                link.track(visual::SLAB_OVERRIDE, &response);
-                changed |= response.changed();
-                if self.override_thickness {
-                    changed |= link.field(
-                        ui,
-                        visual::SLAB_THICKNESS,
-                        &mut self.thickness,
-                        "slab-thickness",
-                        "Thickness",
-                        "Below the floor",
-                    );
-                }
-            });
-        }
-        self.link = link;
         changed
     }
     pub(super) fn show_stair(
@@ -265,10 +277,24 @@ impl ArchitecturePanel {
             )
         });
         let upper_levels = upper_levels.as_deref().unwrap_or(levels);
+        let pedestals = evaluated
+            .as_ref()
+            .and_then(|parameters| {
+                let base = model::resolve_level(document, parameters, self.level?).ok()?;
+                Some(pedestal_destinations(
+                    document,
+                    parameters,
+                    base.elevation_mm,
+                ))
+            })
+            .unwrap_or_default();
         if base_changed {
             self.to_level = self
                 .to_level
                 .filter(|id| upper_levels.iter().any(|(upper, _)| upper == id));
+            self.to_pedestal = self
+                .to_pedestal
+                .filter(|id| pedestals.iter().any(|(pedestal, _)| pedestal == id));
         }
         let next = if self.automatic_stairwell {
             evaluated.as_ref().and_then(|parameters| {
@@ -293,14 +319,28 @@ impl ArchitecturePanel {
                 "Floor-to-floor height of the base level"
             })
         });
-        ui.label(crate::localization::text("To level"));
-        changed |= Self::level_combo(
-            ui,
-            "stair-to-level",
-            upper_levels,
-            &mut self.to_level,
-            Some(automatic_label),
-        );
+        if self.to_pedestal.is_none() {
+            ui.label(crate::localization::text("To level"));
+            changed |= Self::level_combo(
+                ui,
+                "stair-to-level",
+                upper_levels,
+                &mut self.to_level,
+                Some(automatic_label),
+            );
+        }
+        if self.to_pedestal.is_some() || !pedestals.is_empty() {
+            let caption = ui.label(crate::localization::text("To pedestal"));
+            let (response, edited) = Self::choice_combo(
+                ui,
+                "stair-to-pedestal",
+                &pedestals,
+                &mut self.to_pedestal,
+                Some(crate::localization::text("No pedestal")),
+            );
+            response.labelled_by(caption.id);
+            changed |= edited;
+        }
         let resolved = self
             .stair(document)
             .ok()
@@ -312,7 +352,11 @@ impl ArchitecturePanel {
                 resolved.check.rise_mm
             ));
         }
-        if self.automatic_stairwell {
+        if self.to_pedestal.is_some() {
+            ui.small(crate::localization::text(
+                "Preview checks the opening where the stair enters the pedestal.",
+            ));
+        } else if self.automatic_stairwell {
             let destination = self.to_level.or(next);
             let has_slab = destination.is_some_and(|destination| {
                 model::slabs(document).any(|feature| {
@@ -447,4 +491,30 @@ impl ArchitecturePanel {
         }
         changed
     }
+}
+
+fn pedestal_destinations(
+    document: &Document,
+    parameters: &parameters::EvaluatedParameters,
+    base_z: f64,
+) -> Vec<(EntityId, String)> {
+    let mut pedestals = model::slabs(document)
+        .filter_map(|feature| {
+            if !matches!(
+                feature.data,
+                EntityData::Feature {
+                    suppressed: false,
+                    ..
+                }
+            ) {
+                return None;
+            }
+            let slab = model::read_slab(document, feature.id).ok()?;
+            let top_z = model::resolve_pedestal_top(document, parameters, &slab).ok()?;
+            let body = document.get(slab.output.body).unwrap_or(feature);
+            (top_z - base_z > 1.).then(|| (feature.id, body.name.clone()))
+        })
+        .collect::<Vec<_>>();
+    pedestals.sort_by(|(a_id, a), (b_id, b)| a.cmp(b).then(a_id.cmp(b_id)));
+    pedestals
 }

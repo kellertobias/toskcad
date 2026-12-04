@@ -6856,13 +6856,13 @@ impl SketchEditor {
             .model
             .route_sketch_selection()
             .map(|(sketch, curves)| (sketch, curves.to_vec()));
-        let cutout_outline_picking = self.model.cutout_outline_picking();
-        if !cutout_outline_picking {
+        let closed_outline_picking = self.model.closed_outline_picking();
+        if !closed_outline_picking {
             self.cutout_outline_cache.get_mut().clear();
         }
         let route_pointer = sketch_route.as_ref().and(response.hover_pos());
         let mut route_hit: Option<(f32, EntityId, EntityId)> = None;
-        let mut cutout_interior_hit: Option<(f32, EntityId, Vec<EntityId>)> = None;
+        let mut closed_outline_interior_hit: Option<(f32, EntityId, Vec<EntityId>)> = None;
         let mut double_clicked_sketch = None;
         for e in doc.entities().filter(|e| {
             !self.measurement.active()
@@ -6873,7 +6873,7 @@ impl SketchEditor {
                     || self.selected == Some(e.id)
                     || !self.solid_source_sketches.contains(&e.id)
                     || self.loft_reveals_sketch(e.id)
-                    || cutout_outline_picking
+                    || closed_outline_picking
                     || sketch_route
                         .as_ref()
                         .is_some_and(|(sketch, _)| sketch.is_none_or(|id| id == e.id)))
@@ -6943,24 +6943,26 @@ impl SketchEditor {
                 }
                 let constrained = self.read_solved_source(doc, e.id, session.revision()).ok();
                 if let (Some((owner, _)), Some(pointer)) = (&sketch_route, route_pointer)
-                    && (cutout_outline_picking || owner.is_none_or(|id| id == e.id))
+                    && (closed_outline_picking || owner.is_none_or(|id| id == e.id))
                     && frame.n[2].abs() >= 1. - 1e-10
                     && self
                         .contexts
                         .get(&e.id)
                         .is_none_or(|pose| *pose == crate::viewport::Transform::default())
                 {
-                    if cutout_outline_picking
+                    if closed_outline_picking
                         && let Some((depth, curves)) =
                             self.cutout_outline_at_point(session, e.id, frame, rect, pointer)
-                        && cutout_interior_hit.as_ref().is_none_or(|(best, id, _)| {
-                            depth.total_cmp(best).then(e.id.cmp(id)).is_lt()
-                        })
+                        && closed_outline_interior_hit
+                            .as_ref()
+                            .is_none_or(|(best, id, _)| {
+                                depth.total_cmp(best).then(e.id.cmp(id)).is_lt()
+                            })
                     {
-                        cutout_interior_hit = Some((depth, e.id, curves));
+                        closed_outline_interior_hit = Some((depth, e.id, curves));
                     }
                     let curves = source.geometry.iter().filter(|geometry| {
-                        (cutout_outline_picking || !matches!(geometry, Geometry::Rectangle { .. }))
+                        (closed_outline_picking || !matches!(geometry, Geometry::Rectangle { .. }))
                             && !constrained.as_ref().is_some_and(|(source, _, _)| {
                                 source
                                     .sketch
@@ -7120,13 +7122,15 @@ impl SketchEditor {
             }
         }
         self.hovered_profile = hovered_profile;
-        if cutout_outline_picking {
+        if closed_outline_picking {
             let outline = route_hit
                 .and_then(|(_, sketch, curve)| {
                     self.cutout_outline_for_edge(session, sketch, curve)
                         .map(|curves| (sketch, curves))
                 })
-                .or_else(|| cutout_interior_hit.map(|(_, sketch, curves)| (sketch, curves)));
+                .or_else(|| {
+                    closed_outline_interior_hit.map(|(_, sketch, curves)| (sketch, curves))
+                });
             if route_hit.is_some() || outline.is_some() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
@@ -7139,15 +7143,15 @@ impl SketchEditor {
                         session, sketch, &curves, &painter, rect, &passive,
                     );
                 }
-                if response.clicked() && self.model.select_cutout_outline(sketch, curves) {
-                    self.message = crate::localization::text("Cutout outline selected").into();
+                if response.clicked() && self.model.select_closed_outline(sketch, curves) {
+                    self.message = crate::localization::text("Closed outline selected").into();
                     ui.ctx().request_repaint();
                 }
             } else if response.clicked() {
                 if let Some((_, sketch, curve)) = route_hit {
                     if self.model.select_route_curve(sketch, curve) {
                         self.message =
-                            crate::localization::text("Cutout outline selection changed").into();
+                            crate::localization::text("Outline selection changed").into();
                         ui.ctx().request_repaint();
                     }
                 } else {

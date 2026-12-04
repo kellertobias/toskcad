@@ -9,8 +9,8 @@ use multicad_core::{
     commands::Prepared,
     document::EntityId,
     model::{
-        self, BodyOutput, EnvelopeDefinition, LevelDefinition, SlabDefinition, SlabKind,
-        StairDefinition, StairForm, Turn, length,
+        self, BodyOutput, EnvelopeDefinition, LevelDefinition, PedestalFootprint, PedestalOptions,
+        SlabDefinition, SlabKind, StairDefinition, StairForm, Turn, length,
     },
 };
 use schemars::JsonSchema;
@@ -39,17 +39,41 @@ pub enum SlabKindArg {
     Pedestal,
 }
 #[derive(Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum PedestalFootprintArg {
+    Rectangle {
+        center_mm: [f64; 2],
+        width: Quantity,
+        depth: Quantity,
+    },
+    Sketch {
+        sketch: String,
+        /// The IDs of curves forming one closed, horizontal outline.
+        curves: Vec<String>,
+    },
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PedestalOptionsArg {
+    /// Omit to use outline_mm.
+    footprint: Option<PedestalFootprintArg>,
+    top_material: Option<String>,
+    side_material: Option<String>,
+}
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SlabArgs {
     pub expected_revision: u64,
     pub name: String,
     pub level: String,
     pub kind: SlabKindArg,
-    /// Closed outline in world X/Y millimeters.
+    /// Closed outline in world X/Y millimeters. Omit for a typed pedestal footprint.
+    #[serde(default)]
     pub outline_mm: Vec<[f64; 2]>,
     /// Slab thickness override, or the pedestal height (required for pedestals).
     #[serde(default)]
     pub thickness: Option<Quantity>,
+    pedestal: Option<PedestalOptionsArg>,
 }
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -76,6 +100,9 @@ pub struct StairArgs {
     /// its linked destination when this field is omitted on edit.
     #[serde(default)]
     pub to_level: Option<String>,
+    /// Destination pedestal feature ID. The stair rises to its top and clears
+    /// the area it occupies. Supply either to_level or to_pedestal.
+    pub to_pedestal: Option<String>,
     pub form: StairFormArg,
     /// Centerline start of the first riser, world X/Y mm.
     pub start_mm: [f64; 2],
@@ -162,7 +189,40 @@ pub(super) fn set_level(host: &dyn Host, call: &Request, args: LevelArgs) -> Too
 pub(super) fn create_slab(host: &dyn Host, call: &Request, args: SlabArgs) -> ToolResult {
     let (document, revision, evaluated) = snapshot(host)?;
     guard(revision, args.expected_revision)?;
+    let q = |quantity: &Quantity| quantity.dimension(&document, &evaluated).map(|d| d.0);
+    let pedestal = args
+        .pedestal
+        .map(|options| -> Result<PedestalOptions, ToolError> {
+            let footprint = match options.footprint {
+                Some(PedestalFootprintArg::Rectangle {
+                    center_mm,
+                    width,
+                    depth,
+                }) => Some(PedestalFootprint::Rectangle {
+                    center: Box::new(center_mm.map(length)),
+                    width: q(&width)?,
+                    depth: q(&depth)?,
+                }),
+                Some(PedestalFootprintArg::Sketch { sketch, curves }) => {
+                    Some(PedestalFootprint::Sketch {
+                        sketch: id(&sketch)?,
+                        curves: curves
+                            .iter()
+                            .map(|curve| id(curve))
+                            .collect::<Result<_, _>>()?,
+                    })
+                }
+                None => None,
+            };
+            Ok(PedestalOptions {
+                footprint,
+                top_material: options.top_material.as_deref().map(id).transpose()?,
+                side_material: options.side_material.as_deref().map(id).transpose()?,
+            })
+        })
+        .transpose()?;
     let slab = SlabDefinition {
+        pedestal,
         room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),
@@ -177,11 +237,7 @@ pub(super) fn create_slab(host: &dyn Host, call: &Request, args: SlabArgs) -> To
             .iter()
             .map(|[x, y]| [length(*x), length(*y)])
             .collect(),
-        thickness: args
-            .thickness
-            .as_ref()
-            .map(|q| q.dimension(&document, &evaluated).map(|d| d.0))
-            .transpose()?,
+        thickness: args.thickness.as_ref().map(q).transpose()?,
         holes: vec![],
     };
     let (body, name, actor) = (slab.output.body, args.name, call.actor.clone());
@@ -215,22 +271,36 @@ pub(super) fn set_stair(host: &dyn Host, call: &Request, args: StairArgs) -> Too
                 .map_err(|error| ToolError::from(error).involving(feature))
         })
         .transpose()?;
-    let automatic_stairwell = previous
-        .as_ref()
-        .is_none_or(|stair| stair.automatic_stairwell);
+    let to_level = args.to_level.as_deref().map(id).transpose()?;
+    let to_pedestal = args.to_pedestal.as_deref().map(id).transpose()?;
+    if to_level.is_some() && to_pedestal.is_some() {
+        return Err(ToolError::invalid(
+            "Choose either a level or a pedestal destination",
+        ));
+    }
+    let (to_level, to_pedestal) = if to_level.is_none() && to_pedestal.is_none() {
+        (
+            previous
+                .as_ref()
+                .filter(|stair| stair.automatic_stairwell)
+                .and_then(|stair| stair.to_level),
+            previous.as_ref().and_then(|stair| stair.to_pedestal),
+        )
+    } else {
+        (to_level, to_pedestal)
+    };
+    let automatic_stairwell = to_pedestal.is_none()
+        && previous
+            .as_ref()
+            .is_none_or(|stair| stair.automatic_stairwell || stair.to_pedestal.is_some());
     let body = previous
         .as_ref()
         .map_or_else(EntityId::new, |stair| stair.output.body);
-    let to_level = args.to_level.as_deref().map(id).transpose()?.or_else(|| {
-        previous
-            .as_ref()
-            .filter(|stair| stair.automatic_stairwell)
-            .and_then(|stair| stair.to_level)
-    });
     let stair = StairDefinition {
         output: BodyOutput { body },
         level: id(&args.level)?,
         to_level,
+        to_pedestal,
         automatic_stairwell,
         form: match args.form {
             StairFormArg::Straight => StairForm::Straight,

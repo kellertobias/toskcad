@@ -3,7 +3,7 @@
 use crate::{ModelError, error};
 use multicad_core::{
     document::{Document, EntityId},
-    model::{self, ResolvedSlab},
+    model::{self, StairDefinition},
     parameters::EvaluatedParameters,
     project_file::ContentHash,
     references::Origin,
@@ -12,7 +12,7 @@ use multicad_core::{
         RegionQueries, extract_overlapping_line_cells,
     },
 };
-use multicad_kernel::{CurvedEdge2d, CurvedProfile, GeometryPolicy, PlaneFrame};
+use multicad_kernel::{CurvedEdge2d, CurvedProfile, GeometryPolicy};
 use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,31 +31,23 @@ struct BoundaryInput {
 }
 
 impl BoundaryInput {
-    fn ring(&mut self, points: &[Point], source: EntityId, prefix: &str) -> Vec<Edge> {
-        points
-            .iter()
-            .zip(points.iter().cycle().skip(1))
-            .enumerate()
-            .map(|(index, (&a, &b))| {
-                let role = format!("{prefix}.{index}");
-                let hash = ContentHash::of(format!("{source}/{role}").as_bytes());
-                let authored = EntityId::from_uuid_bits(u128::from_be_bytes(
-                    hash.0[..16].try_into().expect("16 hash bytes"),
-                ));
-                self.names.insert(authored, Origin { source, role });
-                Edge {
-                    authored,
-                    reversed: false,
-                    fragment: None,
-                    curve: ExactCurve::Line { a, b },
-                }
-            })
-            .collect()
+    fn edge(&mut self, a: Point, b: Point, origin: Origin) -> Edge {
+        let hash = ContentHash::of(format!("{}/{}", origin.source, origin.role).as_bytes());
+        let authored = EntityId::from_uuid_bits(u128::from_be_bytes(
+            hash.0[..16].try_into().expect("16 hash bytes"),
+        ));
+        self.names.insert(authored, origin);
+        Edge {
+            authored,
+            reversed: false,
+            fragment: None,
+            curve: ExactCurve::Line { a, b },
+        }
     }
 }
 
-fn bounds(points: &[Point]) -> [Point; 2] {
-    points.iter().fold(
+fn bounds(points: impl Iterator<Item = Point>) -> [Point; 2] {
+    points.fold(
         [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]],
         |[min, max], point| {
             [
@@ -64,6 +56,52 @@ fn bounds(points: &[Point]) -> [Point; 2] {
             ]
         },
     )
+}
+
+pub(super) struct Footprint {
+    pub id: EntityId,
+    pub role: String,
+    pub corners: [Point; 4],
+    pub base_mm: f64,
+}
+
+impl Footprint {
+    pub fn outline(&self) -> impl Iterator<Item = (Point, Point, Origin)> + '_ {
+        self.corners
+            .iter()
+            .zip(self.corners.iter().cycle().skip(1))
+            .enumerate()
+            .map(|(index, (&a, &b))| {
+                (
+                    a,
+                    b,
+                    Origin {
+                        source: self.id,
+                        role: format!("stairwell.{}.side.{index}", self.role),
+                    },
+                )
+            })
+    }
+}
+
+pub(super) fn footprints(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    receiver: EntityId,
+    stairs: Vec<(EntityId, StairDefinition)>,
+) -> Result<Vec<Footprint>, ModelError> {
+    let mut footprints = Vec::new();
+    for (id, stair) in stairs {
+        let stair = model::resolve_stair(document, parameters, &stair)
+            .map_err(|cause| error(Some(receiver), cause))?;
+        footprints.extend(stair.pieces.into_iter().map(|piece| Footprint {
+            id,
+            corners: piece.plan_corners(),
+            role: piece.role,
+            base_mm: piece.base_z_mm,
+        }));
+    }
+    Ok(footprints)
 }
 
 fn overlaps(a: [Point; 2], b: [Point; 2], tolerance: f64) -> bool {
@@ -229,41 +267,54 @@ fn closed_boundaries(
 }
 
 pub(super) fn cut_profile(
-    document: &Document,
-    parameters: &EvaluatedParameters,
-    level: EntityId,
-    slab: &ResolvedSlab,
+    profile: &CurvedProfile,
+    origins: &[Origin],
+    footprints: impl Iterator<Item = Footprint>,
     slab_id: EntityId,
     policy: GeometryPolicy,
     interrupt: Option<&dyn Fn() -> bool>,
 ) -> Result<Option<(CurvedProfile, Vec<Origin>)>, ModelError> {
-    let source_error = |cause| error(Some(slab_id), cause);
-    let stairs = model::stairwells_for_level(document, level).map_err(source_error)?;
-    if stairs.is_empty() {
-        return Ok(None);
-    }
     let tolerance = policy.linear_tolerance_mm;
-    let slab_bounds = bounds(&slab.outline);
+    let slab_bounds = bounds(profile.outer.iter().flat_map(|edge| match edge {
+        CurvedEdge2d::Line { a, b } => [*a, *b],
+        _ => unreachable!("stairwell line arrangements require straight stock"),
+    }));
     let mut inputs = BoundaryInput {
         names: BTreeMap::new(),
     };
-    let mut cutters = vec![];
-    for (id, stair) in stairs {
-        let stair = model::resolve_stair(document, parameters, &stair).map_err(source_error)?;
-        for piece in stair.pieces {
-            let corners = piece.plan_corners();
-            if overlaps(slab_bounds, bounds(&corners), tolerance) {
-                cutters.push(inputs.ring(&corners, id, &format!("stairwell.{}.side", piece.role)));
-            }
-        }
-    }
+    let cutters: Vec<Vec<_>> = footprints
+        .filter(|footprint| {
+            overlaps(
+                slab_bounds,
+                bounds(footprint.corners.into_iter()),
+                tolerance,
+            )
+        })
+        .map(|footprint| {
+            footprint
+                .outline()
+                .map(|(a, b, origin)| inputs.edge(a, b, origin))
+                .collect()
+        })
+        .collect();
     if cutters.is_empty() {
         return Ok(None);
     }
-    let mut stock = vec![inputs.ring(&slab.outline, slab_id, "slab.edge")];
-    for hole in &slab.holes {
-        stock.push(inputs.ring(&hole.corners, slab_id, &format!("cutout.{}.side", hole.id)));
-    }
+    let mut origins = origins.iter();
+    let stock: Vec<Vec<_>> = std::iter::once(&profile.outer)
+        .chain(&profile.holes)
+        .map(|ring| {
+            ring.iter()
+                .map(|edge| {
+                    let CurvedEdge2d::Line { a, b } = edge else {
+                        unreachable!("stairwell line arrangements require straight stock");
+                    };
+                    let origin = origins.next().expect("profile edges carry origins");
+                    inputs.edge(*a, *b, origin.clone())
+                })
+                .collect()
+        })
+        .collect();
     let edges: Vec<_> = stock.iter().chain(&cutters).flatten().cloned().collect();
     let query_error = |cause: QueryError| error(Some(slab_id), &cause.message);
     let arrangement =
@@ -341,10 +392,7 @@ pub(super) fn cut_profile(
             .collect()
     };
     let profile = CurvedProfile {
-        frame: PlaneFrame {
-            origin: [0., 0., slab.bottom_mm],
-            ..Default::default()
-        },
+        frame: profile.frame,
         outer: ring(outer),
         holes: holes.iter().map(|hole| ring(hole)).collect(),
     };

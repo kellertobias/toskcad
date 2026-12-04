@@ -510,6 +510,7 @@ pub fn build(output: &Path) -> Result<Scenario, Error> {
     )?;
 
     let floor = SlabDefinition {
+        pedestal: None,
         room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),

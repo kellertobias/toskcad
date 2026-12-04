@@ -1588,14 +1588,31 @@ impl Compiler {
                             .map_err(|e| error(Some(id), e))?
                     }
                 }
-                (model::SLAB_TYPE, 1) => crate::levels::build_slab(
-                    document,
-                    context.parameters(),
-                    id,
-                    self.policy,
-                    backend,
-                    interrupt,
-                )?,
+                (model::SLAB_TYPE, 1) => {
+                    let source = model::read_slab(document, id).map_err(|e| error(Some(id), e))?;
+                    let outline = match source.pedestal.and_then(|pedestal| pedestal.footprint) {
+                        Some(model::PedestalFootprint::Sketch { sketch, curves }) => {
+                            let (frame, solved) =
+                                profiles.route_sketch(sketch, &solids, &topologies, interrupt)?;
+                            Some(
+                                model::resolve_pedestal_sketch_outline(
+                                    sketch, &curves, &solved, frame,
+                                )
+                                .map_err(|cause| error(Some(id), cause))?,
+                            )
+                        }
+                        _ => None,
+                    };
+                    crate::levels::build_slab(
+                        document,
+                        context.parameters(),
+                        id,
+                        outline.as_ref(),
+                        self.policy,
+                        backend,
+                        interrupt,
+                    )?
+                }
                 (model::COMPOUND_CUTOUT_TYPE, model::COMPOUND_CUTOUT_SCHEMA) => {
                     let source = model::read_compound_cutout(document, id)
                         .map_err(|cause| error(Some(id), cause))?;

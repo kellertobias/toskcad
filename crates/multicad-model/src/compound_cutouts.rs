@@ -17,7 +17,7 @@ use multicad_kernel::{
 use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
 
-mod outline;
+pub(crate) mod outline;
 use outline::{Outline, SlabProfile};
 
 #[derive(Default)]

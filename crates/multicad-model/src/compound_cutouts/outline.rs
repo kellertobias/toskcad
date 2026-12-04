@@ -21,46 +21,53 @@ pub(super) struct Outline {
     origins: Vec<Origin>,
 }
 
+pub(crate) fn native_outline_edges(
+    route: &ResolvedWallRoute,
+    owner: EntityId,
+) -> Result<Vec<CurvedEdge2d>, ModelError> {
+    route
+        .curves
+        .iter()
+        .map(|curve| {
+            let exact = match curve {
+                Geometry::Line { a, b, .. } => ExactCurve::Line { a: *a, b: *b },
+                Geometry::Arc {
+                    center,
+                    a,
+                    b,
+                    clockwise,
+                    ..
+                } => ExactCurve::Arc {
+                    center: *center,
+                    a: *a,
+                    b: *b,
+                    clockwise: *clockwise,
+                },
+                Geometry::Circle {
+                    center, radius_mm, ..
+                } => ExactCurve::Circle {
+                    center: *center,
+                    radius_mm: *radius_mm,
+                },
+                Geometry::BSpline { poles, basis, .. } => ExactCurve::BSpline {
+                    poles: poles.clone(),
+                    basis: basis.clone(),
+                },
+                Geometry::Rectangle { .. } => {
+                    return Err(error(
+                        Some(owner),
+                        "Choose a closed outline of exact sketch curves",
+                    ));
+                }
+            };
+            Ok(NativeRegionQueries::curve(&exact))
+        })
+        .collect()
+}
+
 impl Outline {
     pub fn new(route: &ResolvedWallRoute, owner: EntityId) -> Result<Self, ModelError> {
-        let edges = route
-            .curves
-            .iter()
-            .map(|curve| {
-                let exact = match curve {
-                    Geometry::Line { a, b, .. } => ExactCurve::Line { a: *a, b: *b },
-                    Geometry::Arc {
-                        center,
-                        a,
-                        b,
-                        clockwise,
-                        ..
-                    } => ExactCurve::Arc {
-                        center: *center,
-                        a: *a,
-                        b: *b,
-                        clockwise: *clockwise,
-                    },
-                    Geometry::Circle {
-                        center, radius_mm, ..
-                    } => ExactCurve::Circle {
-                        center: *center,
-                        radius_mm: *radius_mm,
-                    },
-                    Geometry::BSpline { poles, basis, .. } => ExactCurve::BSpline {
-                        poles: poles.clone(),
-                        basis: basis.clone(),
-                    },
-                    Geometry::Rectangle { .. } => {
-                        return Err(error(
-                            Some(owner),
-                            "Choose a closed outline of exact sketch curves",
-                        ));
-                    }
-                };
-                Ok(NativeRegionQueries::curve(&exact))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let edges = native_outline_edges(route, owner)?;
         let origins = route
             .curves
             .iter()

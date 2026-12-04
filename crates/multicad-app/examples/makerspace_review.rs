@@ -449,6 +449,7 @@ pub fn build() -> Result<Scenario, Error> {
     // Floor slab under the whole room and a mezzanine deck in the back-left
     // corner, both following the room parameters.
     let floor = SlabDefinition {
+        pedestal: None,
         room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),
@@ -474,6 +475,7 @@ pub fn build() -> Result<Scenario, Error> {
     )?;
     checked(&mut session, prepared.prepared)?;
     let deck = SlabDefinition {
+        pedestal: None,
         room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),
@@ -506,6 +508,7 @@ pub fn build() -> Result<Scenario, Error> {
         },
         level: ground,
         to_level: Some(mezzanine),
+        to_pedestal: None,
         automatic_stairwell: false,
         form: StairForm::Straight,
         start: corner(&session, "=6740 mm", "=$room_depth - 2150 mm")?,

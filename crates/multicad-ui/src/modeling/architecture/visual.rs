@@ -8,6 +8,8 @@ use multicad_core::model::{StairForm, Turn};
 pub(in crate::modeling) const SLAB_THICKNESS: Key = "slab.thickness";
 pub(in crate::modeling) const SLAB_OVERRIDE: Key = "slab.override";
 pub(in crate::modeling) const PEDESTAL_HEIGHT: Key = "pedestal.height";
+pub(in crate::modeling) const PEDESTAL_WIDTH: Key = "pedestal.width";
+pub(in crate::modeling) const PEDESTAL_DEPTH: Key = "pedestal.depth";
 pub(in crate::modeling) const STAIR_WIDTH: Key = "stair.width";
 pub(in crate::modeling) const STAIR_GOING: Key = "stair.going";
 pub(in crate::modeling) const STAIR_RISERS: Key = "stair.risers";
@@ -208,6 +210,8 @@ pub(in crate::modeling) struct SlabValues {
     /// Resolved outline corners in millimetres, when the outline resolves.
     pub outline: Option<Vec<[f64; 2]>>,
     pub pedestal: bool,
+    pub rectangle: bool,
+    pub sketch_selected: bool,
     pub override_thickness: bool,
     pub thickness: Option<f64>,
     /// The level's own slab thickness, when the level resolves.
@@ -224,11 +228,16 @@ pub(in crate::modeling) fn slab(v: &SlabValues) -> Diagram {
         .map(|p| p.iter().map(|q| [q[0] as f32, q[1] as f32]).collect())
         .unwrap_or_default();
     let mut d = Diagram::new();
-    let (x0, x1, y0) = if points.is_empty() {
-        d = d
-            .outline_rect(0., 0., 6000., 4000., Line::Hidden)
-            .note([3000., 2000.], "Outline incomplete");
-        (0., 6000., 0.)
+    let (x0, x1, y0, y1) = if points.is_empty() {
+        d = d.outline_rect(0., 0., 6000., 4000., Line::Hidden).note(
+            [3000., 2000.],
+            if v.sketch_selected {
+                "Linked sketch outline"
+            } else {
+                "Outline incomplete"
+            },
+        );
+        (0., 6000., 0., 4000.)
     } else {
         let fold =
             |f: fn(f32, f32) -> f32, i: usize, init: f32| points.iter().map(|p| p[i]).fold(init, f);
@@ -237,8 +246,28 @@ pub(in crate::modeling) fn slab(v: &SlabValues) -> Diagram {
             fold(f32::min, 0, f32::INFINITY),
             fold(f32::max, 0, f32::NEG_INFINITY),
             fold(f32::min, 1, f32::INFINITY),
+            fold(f32::max, 1, f32::NEG_INFINITY),
         )
     };
+    if v.rectangle {
+        d = d
+            .dim(
+                PEDESTAL_WIDTH,
+                [x0, y1],
+                [x1, y1],
+                16.,
+                Notation::Length,
+                "Width",
+            )
+            .dim(
+                PEDESTAL_DEPTH,
+                [x0, y0],
+                [x0, y1],
+                16.,
+                Notation::Length,
+                "Depth",
+            );
+    }
     let span = (x1 - x0).max(1.);
     let floor = y0 - 0.22 * span;
     let value = if v.pedestal || v.override_thickness {

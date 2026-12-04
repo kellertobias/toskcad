@@ -177,6 +177,94 @@ fn clicking_the_pedestal_height_callout_edits_its_height_at_both_widths() {
 }
 
 #[test]
+fn rectangular_pedestal_dimensions_are_direct_fields_and_survive_reopening() {
+    use multicad_core::model::PedestalFootprint;
+
+    let mut session = leveled();
+    let mut p = panel(&session, ArchitectureKind::Pedestal);
+    let ctx = egui::Context::default();
+    let document = session.document();
+    let painted = harness::edit_through_callout(
+        &ctx,
+        360.,
+        "Width 1800 mm",
+        "1500",
+        &mut show(&mut p, document),
+    );
+    assert!(painted.has("Width 1500 mm"));
+    assert!(painted.has("Depth 1200 mm"));
+    assert!(painted.has("Place center in view"));
+    assert!(painted.has("Top material") && painted.has("Side material"));
+    let command = p.request(document, true).unwrap();
+    let ArchitectureCommand::Slab { slab, .. } = &command else {
+        panic!("pedestal");
+    };
+    assert!(slab.outline.is_empty());
+    assert_eq!(
+        slab.pedestal.as_ref().unwrap().footprint,
+        Some(PedestalFootprint::Rectangle {
+            center: Box::new([length(0.), length(0.)]),
+            width: length(1500.),
+            depth: length(1200.),
+        })
+    );
+
+    let prepared = command
+        .prepare(&session, Actor::local(Channel::Ui))
+        .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let document = session.document();
+    let feature = model::slabs(document).next().unwrap();
+    let mut reopened =
+        ArchitecturePanel::existing(document, feature.id, feature.name.clone()).unwrap();
+    let painted = harness::settle(
+        &egui::Context::default(),
+        360.,
+        &mut show(&mut reopened, document),
+    );
+    assert!(painted.has("Width 1500 mm"));
+    assert!(painted.has("Depth 1200 mm"));
+}
+
+#[test]
+fn pedestal_destination_replaces_level_destination_and_clearing_it_restores_floors() {
+    let mut session = leveled();
+    let p = panel(&session, ArchitectureKind::Pedestal);
+    let prepared = p
+        .request(session.document(), true)
+        .unwrap()
+        .prepare(&session, Actor::local(Channel::Ui))
+        .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let document = session.document();
+    let destination = model::slabs(document).next().unwrap().id;
+    let mut stair_panel = panel(&session, ArchitectureKind::Stair);
+    let ctx = egui::Context::default();
+
+    let painted = harness::settle(&ctx, 360., &mut show(&mut stair_panel, document));
+    assert!(painted.has("To level") && painted.has("To pedestal"));
+    stair_panel.to_pedestal = Some(destination);
+    let painted = harness::settle(&ctx, 360., &mut show(&mut stair_panel, document));
+    assert!(!painted.has("To level") && painted.has("To pedestal"));
+    assert!(painted.has("Rise 200 mm"));
+    let ArchitectureCommand::Stair { stair, .. } = stair_panel.request(document, true).unwrap()
+    else {
+        panic!("stair");
+    };
+    assert_eq!(stair.to_pedestal, Some(destination));
+    assert_eq!(stair.to_level, None);
+    assert!(!stair.automatic_stairwell);
+
+    stair_panel.to_pedestal = None;
+    let ArchitectureCommand::Stair { stair, .. } = stair_panel.request(document, true).unwrap()
+    else {
+        panic!("stair");
+    };
+    assert!(stair.automatic_stairwell);
+    assert_eq!(stair.to_pedestal, None);
+}
+
+#[test]
 fn slab_thickness_override_is_collapsed_retained_and_revealed_by_validation() {
     let session = leveled();
     let document = session.document();

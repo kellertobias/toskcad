@@ -63,6 +63,7 @@ fn stair(level: EntityId, top: EntityId, form: StairForm) -> StairDefinition {
         },
         level,
         to_level: Some(top),
+        to_pedestal: None,
         automatic_stairwell: false,
         form,
         start: pt(500., 500.),
@@ -200,6 +201,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
             actor(),
             "Ground slab",
             &SlabDefinition {
+                pedestal: None,
                 room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),
@@ -221,6 +223,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
             actor(),
             "Pedestal",
             &SlabDefinition {
+                pedestal: None,
                 room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),
@@ -391,6 +394,7 @@ fn levels_host_slabs_pedestals_stairs_and_walls_that_follow_level_edits() {
         .to_string();
     assert!(msg.contains("above its base level"), "{msg}");
     let bow = SlabDefinition {
+        pedestal: None,
         room_walls: vec![],
         output: BodyOutput {
             body: EntityId::new(),

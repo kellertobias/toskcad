@@ -50,6 +50,7 @@ fn fixture_with_outline(outline: [[f64; 2]; 4]) -> (Session, CompoundCutoutReque
             actor(),
             name,
             &SlabDefinition {
+                pedestal: None,
                 room_walls: vec![],
                 output: BodyOutput {
                     body: EntityId::new(),

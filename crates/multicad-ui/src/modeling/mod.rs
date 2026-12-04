@@ -577,7 +577,7 @@ impl ModelingTool {
             }
             Self::Slab => "Usage: floor-slab (choose a level and draw or reuse a room outline)",
             Self::Pedestal => {
-                "Usage: pedestal (choose a level, draw the outline and set the height)"
+                "Usage: pedestal (choose a level, enter rectangle dimensions or pick a closed sketch outline, then Preview and Apply)"
             }
             Self::ServiceEnvelope => {
                 "Usage: service-envelope (choose a Part or Instance and set its clearances)"

@@ -2317,6 +2317,7 @@ mod tests {
                 "Slab",
                 &model::SlabDefinition {
                     room_walls: vec![],
+                    pedestal: None,
                     output: BodyOutput {
                         body: EntityId::new(),
                     },

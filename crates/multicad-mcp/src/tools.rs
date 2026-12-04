@@ -507,10 +507,10 @@ tools! {
         "Create a building level (elevation, floor-to-floor height, slab thickness) or edit one by ID. Every hosted slab, pedestal, stair and wall rebuilds and is evaluated natively before commit.",
         set_level;
     "create_slab" => SlabArgs, "Create slab or pedestal", false,
-        "Create a slab (top at the level, down by the slab thickness) or a pedestal (standing on the level, thickness = height) from a closed outline. Evaluated natively before commit.",
+        "Create a slab below its level or a raised pedestal. Use a closed outline, or give a pedestal dimensions for a rectangle or a closed sketch outline. Pedestals can assign independent top and side materials. Evaluated natively before commit.",
         create_slab;
-    "set_stair" => StairArgs, "Create or edit a level-connected stair.", false,
-        "Create a straight, quarter-turn or half-turn stair or edit one by ID. On creation, the nearest higher level is the default destination. If none exists, one is created at the base level's floor-to-floor height. Returns geometric riser/going/2R+G notes that are not a code approval. Evaluated natively before commit.",
+    "set_stair" => StairArgs, "Create or edit a stair", false,
+        "Create a straight, quarter-turn or half-turn stair or edit one by ID. Choose a floor or pedestal destination. A connected pedestal is cut where it would obstruct the stair. With no destination, use the next floor or create one at the base level's floor-to-floor height. Returns geometric riser, going and 2R+G notes. Evaluated natively before commit.",
         set_stair;
     "create_envelope" => EnvelopeArgs, "Add service envelope", false,
         "Add a service/clearance envelope around a placed Part or Instance: its own bounds plus front/back/left/right/top clearances in its local frame, moving with it.",

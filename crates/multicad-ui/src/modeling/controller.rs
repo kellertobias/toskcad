@@ -1251,6 +1251,9 @@ impl ModelToolController {
             ModelForm::CompoundCutout(panel) if panel.route_sketch_selection().is_some() => {
                 "Closed sketch outline"
             }
+            ModelForm::Architecture(panel) if panel.route_sketch_selection().is_some() => {
+                "Closed sketch outline"
+            }
             ModelForm::Opening(panel) if panel.picking() => panel.pick_target(planar),
             ModelForm::Machining(panel) if panel.picking() => "Position on a surface",
             ModelForm::Joint(panel) if panel.picking_panel() => "Panel surface",
@@ -1285,6 +1288,7 @@ impl ModelToolController {
             Some(ModelForm::Wall(panel)) => panel.route_sketch_selection(),
             Some(ModelForm::Fence(panel)) => panel.route_sketch_selection(),
             Some(ModelForm::CompoundCutout(panel)) => panel.route_sketch_selection(),
+            Some(ModelForm::Architecture(panel)) => panel.route_sketch_selection(),
             _ => None,
         }
     }
@@ -1294,6 +1298,7 @@ impl ModelToolController {
             Some(ModelForm::Wall(panel)) => panel.select_route_curve(sketch, curve),
             Some(ModelForm::Fence(panel)) => panel.select_route_curve(sketch, curve),
             Some(ModelForm::CompoundCutout(panel)) => panel.select_route_curve(sketch, curve),
+            Some(ModelForm::Architecture(panel)) => panel.select_route_curve(sketch, curve),
             _ => false,
         };
         if changed {
@@ -1302,17 +1307,22 @@ impl ModelToolController {
         changed
     }
 
-    pub(crate) fn cutout_outline_picking(&self) -> bool {
-        matches!(&self.form, Some(ModelForm::CompoundCutout(panel)) if panel.route_sketch_selection().is_some())
+    pub(crate) fn closed_outline_picking(&self) -> bool {
+        match &self.form {
+            Some(ModelForm::CompoundCutout(panel)) => panel.route_sketch_selection().is_some(),
+            Some(ModelForm::Architecture(panel)) => panel.route_sketch_selection().is_some(),
+            _ => false,
+        }
     }
 
-    pub(crate) fn select_cutout_outline(
+    pub(crate) fn select_closed_outline(
         &mut self,
         sketch: EntityId,
         curves: Vec<EntityId>,
     ) -> bool {
         let changed = match &mut self.form {
             Some(ModelForm::CompoundCutout(panel)) => panel.select_outline(sketch, curves),
+            Some(ModelForm::Architecture(panel)) => panel.select_outline(sketch, curves),
             _ => false,
         };
         if changed {
