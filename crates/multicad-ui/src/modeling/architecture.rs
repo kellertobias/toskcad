@@ -338,10 +338,20 @@ impl ArchitecturePanel {
     pub(super) fn equipment_existing(
         document: &Document,
         record: EntityId,
+        move_in_view: bool,
     ) -> Result<Self, String> {
         let mut panel = Self::equipment(document)?;
         panel.equipment = super::equipment::EquipmentPanel::existing(document, record)?;
+        if move_in_view {
+            panel.equipment.begin_move();
+        }
         Ok(panel)
+    }
+    pub(super) fn equipment_floor(&self) -> Option<EntityId> {
+        match self.kind {
+            ArchitectureKind::Equipment => self.equipment.floor(),
+            _ => None,
+        }
     }
     pub(super) fn seed_new_level(&mut self, document: &Document, level: Option<EntityId>) {
         if self.feature.is_some() || self.existing.is_some() {
@@ -486,6 +496,9 @@ impl ArchitecturePanel {
         true
     }
     pub(crate) fn inspector_title(&self) -> &'static str {
+        if self.kind == ArchitectureKind::Equipment {
+            return self.equipment.title();
+        }
         self.level_placement
             .as_ref()
             .map_or_else(|| self.label(), |level| level.direction().action())

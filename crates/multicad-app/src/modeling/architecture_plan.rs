@@ -3,7 +3,7 @@
 use multicad_core::{
     document::{Document, EntityData, EntityId},
     drawings::{DrawingView, Scale, ViewEvaluation, ViewKind, ViewSource},
-    model,
+    equipment, model,
     references::ReferenceFrame,
 };
 use multicad_model::{DrawingProviders, Model};
@@ -55,6 +55,11 @@ fn build(document: &Document, model: &Model) -> Result<ArchitecturePlan, String>
                 .map(|plan| plan.instance)
                 .filter(|instance| snapshot.occurrences.contains_key(instance)),
         )
+        .chain(snapshot.occurrences.keys().copied().filter(|instance| {
+            matches!(document.get(*instance).map(|entity| &entity.data),
+                Some(EntityData::Instance { placement_source: Some(attachment), .. })
+                    if equipment::read_attachment(document, *attachment).is_ok())
+        }))
         .collect::<std::collections::BTreeSet<_>>();
     if sources.is_empty() {
         return Ok(ArchitecturePlan {
@@ -101,5 +106,77 @@ fn build(document: &Document, model: &Model) -> Result<ArchitecturePlan, String>
             vectors,
         }),
         _ => Err("The native Architecture plan did not produce current geometry".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use multicad_core::{
+        commands::{Actor, Channel, Session},
+        drawings::VectorCurve,
+        equipment::{EquipmentPlaceRequest, HostPlacement, Kind},
+    };
+
+    #[test]
+    fn architecture_plan_publishes_resize_aware_hosted_appliance_symbols() {
+        let mut session =
+            Session::new(Document::new("Architecture equipment plan").unwrap()).unwrap();
+        let actor = || Actor::local(Channel::Ui);
+        let (floor, prepared) = model::prepare_level(
+            &session,
+            0,
+            actor(),
+            "Ground",
+            &model::LevelDefinition {
+                elevation: model::length(0.),
+                height: model::length(3000.),
+                slab_thickness: model::length(200.),
+            },
+        )
+        .unwrap();
+        session.commit(prepared).unwrap();
+        let placements = [
+            (Kind::WashingMachine, [0., 0.]),
+            (Kind::Dishwasher, [1000., 0.]),
+        ]
+        .map(|(kind, xy)| {
+            let request = EquipmentPlaceRequest::new(
+                &session,
+                equipment::generic_definition(kind).unwrap(),
+                kind.preset().name.into(),
+                [410., 720., 930.],
+                floor,
+                HostPlacement::Floor {
+                    xy: xy.map(model::length),
+                    height: model::length(80.),
+                    rotation: model::angle(0.),
+                },
+            )
+            .unwrap();
+            let prepared =
+                equipment::prepare_place(&session, session.revision(), actor(), &request).unwrap();
+            session.commit(prepared).unwrap();
+            request.placement.instance
+        });
+        let model = multicad_model::Compiler::default()
+            .compile(session.document(), session.revision())
+            .unwrap();
+        let plan = build(session.document(), &model).unwrap();
+        for (index, id) in placements.into_iter().enumerate() {
+            assert!(plan.sources.contains(&id));
+            let vectors: Vec<_> = plan
+                .vectors
+                .iter()
+                .filter(|vector| vector.source == id)
+                .collect();
+            let rings = vectors
+                .iter()
+                .filter(|vector| matches!(vector.curve, VectorCurve::Ellipse { .. }))
+                .count();
+            assert_eq!(rings, if index == 0 { 2 } else { 0 });
+            assert!(vectors.iter().any(|vector| matches!(vector.curve,
+                VectorCurve::Line { a, b } if a[1] < -450. && b[1] < -450.)));
+        }
     }
 }

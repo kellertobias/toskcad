@@ -1853,6 +1853,7 @@ impl ModelToolController {
         session: &Session,
         resources: &ProjectResources,
         record: EntityId,
+        move_in_view: bool,
         channel: Channel,
     ) -> Result<(), String> {
         self.begin_form(
@@ -1863,9 +1864,16 @@ impl ModelToolController {
                 super::architecture::ArchitecturePanel::equipment_existing(
                     session.document(),
                     record,
+                    move_in_view,
                 )?,
             )),
         )
+    }
+    pub(crate) fn equipment_floor(&self) -> Option<EntityId> {
+        match self.form.as_ref()? {
+            ModelForm::Architecture(panel) => panel.equipment_floor(),
+            _ => None,
+        }
     }
     pub fn begin_equipment_preset(
         &mut self,

@@ -59,6 +59,7 @@ use std::{
 };
 pub struct Project {
     architecture_category: Option<crate::architecture_navigation::Category>,
+    equipment_catalog: Option<architecture::EquipmentCatalog>,
     view: crate::recent_projects::RecentView,
     view_restore_pending: bool,
     view_needs_record: bool,
@@ -94,6 +95,7 @@ impl Project {
         let editor = ParameterEditor::new(&session);
         Ok(Self {
             architecture_category: None,
+            equipment_catalog: None,
             view: Default::default(),
             view_restore_pending: false,
             view_needs_record: false,
@@ -1586,6 +1588,15 @@ impl Application {
                 if !matches!(self.mode, Mode::Sketch | Mode::Model) {
                     return Err("Open Sketch or Model before starting a modeling tool".into());
                 }
+                if tool == crate::modeling::ModelingTool::Equipment && equipment_preset.is_none() {
+                    if !self.current().sketch.modeling_available()
+                        || !self.current().sketch.primitive_ready()
+                    {
+                        return Err("Apply or cancel pending edits before placing equipment".into());
+                    }
+                    self.current_mut().equipment_catalog = Some(Default::default());
+                    return Ok(());
+                }
                 let installed = self.library.entries.clone();
                 let project = self.current_mut();
                 if let Some(preset) = wood_preset {
@@ -2693,6 +2704,7 @@ impl Application {
                 || self.library_management_open
                 || self.render_preview.is_some()
                 || self.current().sketch.symbol_library_active()
+                || self.current().equipment_catalog.is_some()
                 || self.shortcut_help
                 || self.current().exchange.drawing_pdf_open()
                 || self.current().exchange.panel_cut_list_open()
@@ -2748,7 +2760,8 @@ impl Application {
             || self.parameter_leave.is_some();
         let shell_interaction = shell_interaction
             || self.current().exchange.drawing_pdf_open()
-            || self.current().exchange.panel_cut_list_open();
+            || self.current().exchange.panel_cut_list_open()
+            || self.current().equipment_catalog.is_some();
         let exact_gizmo_entry = crate::modeling::exact_gizmo_entry_open(ctx);
         if (!shell_interaction && !exact_gizmo_entry) || self.settings_open {
             crate::controls::dismiss_inspector_help(
@@ -2784,6 +2797,8 @@ impl Application {
                 self.current_mut().exchange.cancel_drawing_pdf();
             } else if self.current().exchange.panel_cut_list_open() {
                 self.current_mut().exchange.close_panel_cut_list();
+            } else if self.current().equipment_catalog.is_some() {
+                self.current_mut().equipment_catalog = None;
             } else if self.find_open {
                 self.find_open = false;
             } else if self.shortcut_help {
@@ -3216,7 +3231,8 @@ impl Application {
                 || self.replacement.is_some()
                 || (!self.welcome
                     && (self.current().exchange.panel_cut_list_open()
-                        || self.current().sketch.symbol_library_active())),
+                        || self.current().sketch.symbol_library_active()
+                        || self.current().equipment_catalog.is_some())),
         );
         if self.welcome {
             self.show_welcome(ui);
@@ -3547,6 +3563,7 @@ impl Application {
             }
         }
         self.poll_symbol_actions();
+        self.show_equipment_catalog(&ctx);
         self.drawing_pdf_dialog(&ctx);
         self.panel_cut_list_dialog(&ctx);
         self.file_windows(&ctx);

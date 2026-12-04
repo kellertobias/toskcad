@@ -349,7 +349,7 @@ impl ModelingTool {
             Self::ServiceEnvelope => "Service envelope",
             Self::DrawingGuide => "Drawing guide",
             Self::Plant => "Planting",
-            Self::Equipment => "Equipment",
+            Self::Equipment => "Add Equipment",
             Self::WoodBox => "Box",
             Self::Paneling => "Wall paneling",
             Self::AttachedPaneling => "Paneling",
@@ -555,7 +555,7 @@ impl ModelingTool {
                 "Usage: choose explicit source geometry and controls in the Inspector, then Preview and Apply"
             }
             Self::Equipment => {
-                "Usage: equipment (choose a family and floor/wall host, place in the apartment view, Preview and Apply)"
+                "Usage: equipment (choose a catalog preset, set dimensions and floor, then place, Preview and Apply)"
             }
             Self::Plant => {
                 "Usage: plant (choose tree or shrub, click the garden plane, configure height/spread, Preview and Apply)"

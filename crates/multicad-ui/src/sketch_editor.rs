@@ -2481,7 +2481,8 @@ impl SketchEditor {
                 perspective: false,
             };
         }
-        self.message = "Equipment · choose a family and host, click in the apartment view".into();
+        self.message =
+            "Equipment · set the size and floor, then click in the view to place it".into();
         Ok(())
     }
     pub(crate) fn begin_architecture(
@@ -4564,6 +4565,7 @@ impl SketchEditor {
                                 feed.visible(),
                             );
                             let label=self.model.label();
+                            let equipment_floor_before = self.model.equipment_floor();
                             let paneling_source = self.model.attached_paneling_source();
                             let fit = !self.model.placement_active() && !self.model.scaling_active() && paneling_source.is_none();
                             match self.model.show(ui,session,resources) {
@@ -4575,6 +4577,16 @@ impl SketchEditor {
                                 Ok(Some(crate::modeling::ModelToolOutcome::Cancelled))=>{self.acquisition=None;self.message="Modeling cancelled · document unchanged".into();},
                                 Err(error)=>self.message=error,
                                 Ok(None)=>{}
+                            }
+                            if let Some(floor) = self.model.equipment_floor()
+                                && Some(floor) != equipment_floor_before
+                                && self.architecture.recall.level != Some(floor)
+                            {
+                                self.architecture.recall.level = Some(floor);
+                                if self.architecture.planar() {
+                                    self.architecture.constrain(&mut self.camera);
+                                }
+                                ui.ctx().request_repaint();
                             }
                             if self.model.pending() {ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));}
                             return;

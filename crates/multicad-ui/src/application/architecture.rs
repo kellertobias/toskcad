@@ -1,6 +1,114 @@
 use super::*;
 use crate::{architecture_navigation::Category, modeling::ModelingTool};
+use multicad_core::equipment::{Category as EquipmentCategory, Kind};
+
+pub(super) struct EquipmentCatalog {
+    category: EquipmentCategory,
+    search: String,
+}
+
+impl Default for EquipmentCatalog {
+    fn default() -> Self {
+        Self {
+            category: EquipmentCategory::Appliances,
+            search: String::new(),
+        }
+    }
+}
+
 impl Application {
+    pub(super) fn show_equipment_catalog(&mut self, ctx: &egui::Context) {
+        let Some(mut catalog) = self.current_mut().equipment_catalog.take() else {
+            return;
+        };
+        let mut selected = None;
+        let entries = &self.library.entries;
+        let thumbnails = &mut self.library.textures;
+        let modal = controls::modal(ctx, "equipment-catalog", "Equipment catalog", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut catalog.search)
+                    .hint_text(crate::localization::text("Search equipment"))
+                    .desired_width(ui.available_width())
+                    .id(egui::Id::new("equipment-catalog-query")),
+            );
+            ui.horizontal_wrapped(|ui| {
+                for category in EquipmentCategory::ALL {
+                    if ui
+                        .selectable_value(
+                            &mut catalog.category,
+                            category,
+                            crate::localization::text(category.label()),
+                        )
+                        .changed()
+                    {
+                        catalog.search.clear();
+                    }
+                }
+            });
+            let query = catalog.search.trim().to_lowercase();
+            egui::ScrollArea::vertical()
+                .id_salt((
+                    "equipment-catalog-results",
+                    catalog.category.label(),
+                    &query,
+                ))
+                .max_height((ctx.content_rect().height() - 230.).clamp(128., 390.))
+                .show(ui, |ui| {
+                    let mut found = false;
+                    for kind in Kind::ALL {
+                        let preset = kind.preset();
+                        let label = crate::localization::text(
+                            crate::architecture_navigation::equipment_label(kind),
+                        );
+                        let included = if query.is_empty() {
+                            preset.category == catalog.category
+                        } else {
+                            label.to_lowercase().contains(&query)
+                                || preset.name.to_lowercase().contains(&query)
+                                || kind.search_terms().contains(&query)
+                        };
+                        if !included {
+                            continue;
+                        }
+                        found = true;
+                        let preview = entries
+                            .iter()
+                            .find(|entry| {
+                                entry.origin == crate::library::LibraryOrigin::Bundled
+                                    && entry.name == preset.name
+                            })
+                            .and_then(|entry| entry.preview.as_ref());
+                        ui.horizontal(|ui| {
+                            if let Some(preview) = preview {
+                                let thumbnail = ui.scope(|ui| {
+                                    thumbnails.show(ui, Some(preview), egui::vec2(78., 52.), label);
+                                });
+                                if thumbnail.response.interact(egui::Sense::click()).clicked() {
+                                    selected = Some(kind);
+                                }
+                            }
+                            if ui
+                                .add_sized([ui.available_width(), 52.], egui::Button::new(label))
+                                .clicked()
+                            {
+                                selected = Some(kind);
+                            }
+                        });
+                    }
+                    if !found {
+                        ui.label(crate::localization::text("No matching equipment"));
+                    }
+                });
+            ui.separator();
+            ui.button(crate::localization::text("Cancel")).clicked()
+        });
+        if let Some(kind) = selected {
+            self.execute(Command::EquipmentPreset(kind), &[], Channel::Ui);
+        } else if !modal.inner && !modal.should_close() {
+            self.current_mut().equipment_catalog = Some(catalog);
+        }
+    }
+
     pub(super) fn active_architecture_category(&self) -> Option<Category> {
         (self.mode == Mode::Model
             && self

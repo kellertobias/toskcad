@@ -187,6 +187,13 @@ presets!(
         ["junction-box"]
     ),
 );
+pub(crate) fn equipment_label(kind: Kind) -> &'static str {
+    PRESETS
+        .iter()
+        .find(|preset| preset.kind == kind)
+        .map_or_else(|| kind.preset().name, |preset| preset.label)
+}
+
 fn equipment_icon(kind: Kind) -> Icon {
     match kind {
         Kind::CeilingLuminaire | Kind::WallLuminaire | Kind::LampHolderE27 => Icon::Light,

@@ -248,7 +248,9 @@ impl SketchEditor {
                     ..Default::default()
                 },
             );
-            if edit && let Err(error) = self.edit_architecture_member(session, resources, feed, id)
+            if edit
+                && let Err(error) =
+                    self.edit_architecture_member(session, resources, feed, id, false)
             {
                 self.message = error;
             }
@@ -288,13 +290,47 @@ impl SketchEditor {
                 .rows
                 .iter()
                 .flat_map(|level| &level.members)
-                .find(|member| self.tree_selection.contains(&member.id))
+                .find(|member| {
+                    self.tree_selection.contains(&member.id)
+                        || self.solid.selected_id() == Some(member.id)
+                })
         }) {
             ui.label(crate::localization::localized_format!(
                 "Object · {}",
                 "Objekt · {}",
                 member.kind
             ));
+            if member.kind == "Equipment"
+                && self
+                    .tree_selection
+                    .iter()
+                    .copied()
+                    .chain(self.solid.selected_ids())
+                    .all(|id| id == member.id)
+            {
+                let id = member.id;
+                ui.horizontal_wrapped(|ui| {
+                    for (label, move_in_view) in [("Edit equipment", false), ("Move in view", true)]
+                    {
+                        if ui
+                            .add_enabled(
+                                can_author,
+                                egui::Button::new(crate::localization::text(label)),
+                            )
+                            .clicked()
+                            && let Err(error) = self.edit_architecture_member(
+                                session,
+                                resources,
+                                feed,
+                                id,
+                                move_in_view,
+                            )
+                        {
+                            self.message = error;
+                        }
+                    }
+                });
+            }
         }
         ui.separator();
     }
@@ -304,6 +340,7 @@ impl SketchEditor {
         resources: &ProjectResources,
         feed: &crate::viewport::SceneFeed,
         id: EntityId,
+        move_in_view: bool,
     ) -> Result<(), String> {
         if crate::modeling::ModelToolController::editable(session.document(), id) {
             return self.begin_feature_edit(session, resources, feed, id, Channel::Ui);
@@ -334,10 +371,19 @@ impl SketchEditor {
                 "Planting · edit its saved controls or choose Place in view, then Preview".into();
             return Ok(());
         }
-        self.model
-            .begin_equipment_existing(session, resources, record, Channel::Ui)?;
-        self.message =
-            "Equipment · edit its saved controls or choose Place in view, then Preview".into();
+        self.model.begin_equipment_existing(
+            session,
+            resources,
+            record,
+            move_in_view,
+            Channel::Ui,
+        )?;
+        self.message = if move_in_view {
+            "Equipment · click the new position in the view, then Apply"
+        } else {
+            "Equipment · edit its saved controls or choose Move in view"
+        }
+        .into();
         Ok(())
     }
 }

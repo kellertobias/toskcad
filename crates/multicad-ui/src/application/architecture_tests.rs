@@ -1727,7 +1727,6 @@ fn architecture_ribbon_opens_only_the_chosen_inspector() {
                 Some("Guides & clearances"),
                 "Target Part or Instance",
             ),
-            (ModelingTool::Equipment, None, "Floor datum"),
             (ModelingTool::Plant, Some("Landscaping"), "Canopy / spread"),
         ] {
             let mut out = paint(&mut app, &ctx, size, vec![]);
@@ -1773,6 +1772,157 @@ fn architecture_ribbon_opens_only_the_chosen_inspector() {
         assert_eq!(app.current().session.document(), &source);
         assert_eq!(app.current().session.revision(), 0);
     }
+}
+
+#[test]
+fn equipment_catalog_places_and_moves_the_same_resized_appliance_in_plan_and_3d() {
+    use super::ui_harness::Harness;
+    use crate::camera::Camera;
+    use multicad_core::equipment::{self, Kind};
+
+    let (source, [_, upper], _, _) = crate::architecture_view::tests::building();
+    let mut h = Harness::with_size(source.document().clone(), egui::vec2(1360., 960.));
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Architecture");
+    h.click_label("3D");
+    assert!(h.app.current().sketch.architecture_recall().plan);
+
+    h.click_label("Add Equipment");
+    assert!(h.texts().iter().any(|text| text == "Equipment catalog"));
+    assert!(!h.app.current().sketch.model_active());
+    h.key(egui::Key::Escape);
+    h.frame(vec![]);
+    assert!(h.app.current().equipment_catalog.is_none());
+    assert_eq!(h.revision(), 0);
+    assert_eq!(h.app.current().session.document(), source.document());
+
+    h.click_label("Add Equipment");
+    h.click_label("Washing machine");
+    assert!(
+        h.app
+            .tool_active(Command::EquipmentPreset(Kind::WashingMachine))
+    );
+    let captions = h.texts();
+    for label in ["Width", "Depth", "Height", "Floor", "Bottom above floor"] {
+        assert!(
+            captions.iter().any(|caption| caption == label),
+            "{label}: {captions:?}"
+        );
+    }
+    assert!(!captions.iter().any(|text| text == "Search equipment"));
+    for (field, value) in [
+        ("Width", "410"),
+        ("Depth", "720"),
+        ("Height", "930"),
+        ("Bottom above floor", "80"),
+    ] {
+        h.type_into_field_and_enter(field, value);
+    }
+    h.click_label("Ground");
+    h.click_label("Upper");
+    assert_eq!(
+        h.app.current().sketch.architecture_recall().level,
+        Some(upper)
+    );
+    h.click_label("Placement settings");
+    h.type_into_field_and_enter("Rotation", "30");
+
+    let position = |h: &mut Harness, plan: bool, [x, y]: [f32; 2]| {
+        h.app.current_mut().sketch.camera = Camera {
+            yaw: Camera::PLAN_YAW + if plan { 0. } else { 0.45 },
+            pitch: if plan {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.9
+            },
+            roll: 0.,
+            target: [630., 390., 3000.],
+            scale: 0.4,
+            perspective: false,
+        };
+        h.frame(vec![]);
+        let sketch = &h.app.current().sketch;
+        let rect = sketch.viewport_rect.unwrap();
+        let [x, y, _] = sketch.camera.project([x, y, 3000.], rect);
+        let pos = egui::pos2(x, y);
+        assert!(rect.contains(pos));
+        h.click_at(pos);
+        h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+        h.until("the checked equipment preview", |app| {
+            let project = app.current();
+            project
+                .sketch
+                .model_can_apply(&project.session, &project.resources)
+        });
+        let revision = h.revision();
+        h.click_label("Apply");
+        h.until("the applied hosted equipment scene", |app| {
+            let project = app.current();
+            project.session.revision() == revision + 1
+                && !project.sketch.model_active()
+                && project
+                    .scene
+                    .is_current(project.session.document().id(), project.session.revision())
+        });
+    };
+    let check = |h: &Harness, [x, y]: [f64; 2]| {
+        let project = h.app.current();
+        let document = project.session.document();
+        let parameters = project.session.parameters();
+        let equipment: Vec<_> = document
+            .entities()
+            .filter(|entity| {
+                matches!(&entity.data, EntityData::Extension { definition, .. }
+                    if definition.type_id == multicad_core::symbols::INSTANCE_TYPE)
+            })
+            .filter_map(|entity| {
+                equipment::resolve(document, parameters, entity.id).unwrap_or_else(|error| {
+                    panic!("equipment record {} did not resolve: {error}", entity.name)
+                })
+            })
+            .collect();
+        let [placed] = equipment.as_slice() else {
+            panic!(
+                "expected one retained appliance, got {} at revision {} ({})",
+                equipment.len(),
+                project.session.revision(),
+                h.app.status().0
+            )
+        };
+        assert_eq!(placed.size_mm, [410., 720., 930.]);
+        let (_, attachment) = placed.attachment.as_ref().unwrap();
+        assert_eq!(attachment.floor, upper);
+        let pose = attachment.resolve(document, parameters).unwrap().pose;
+        assert_eq!(pose.point([0.; 3]), [x, y, 3080.]);
+        let x_axis = pose.vector([1., 0., 0.]);
+        assert!((x_axis[0] - 3_f64.sqrt() / 2.).abs() < 1e-8);
+        assert!((x_axis[1] - 0.5).abs() < 1e-8);
+        assert!(
+            project
+                .scene
+                .visible()
+                .unwrap()
+                .instance_bounds(placed.instance)
+                .is_some()
+        );
+        (placed.record, placed.instance)
+    };
+
+    position(&mut h, true, [300., 300.]);
+    let identity = check(&h, [300., 300.]);
+    let row = format!("Equipment · {}", Kind::WashingMachine.preset().name);
+    h.click_label(&row);
+    h.click_label("Move in view");
+    position(&mut h, true, [600., 400.]);
+    h.click_label("2D");
+    assert!(!h.app.current().sketch.architecture_recall().plan);
+    assert_eq!(check(&h, [600., 400.]), identity);
+    h.click_label(&row);
+    h.click_label("Move in view");
+    position(&mut h, false, [1000., 500.]);
+    h.click_label("3D");
+    assert!(h.app.current().sketch.architecture_recall().plan);
+    assert_eq!(check(&h, [1000., 500.]), identity);
 }
 
 #[test]
@@ -1899,6 +2049,9 @@ fn preset_commands_open_the_chosen_native_form_and_navigation_preserves_it_until
     );
     paint(&mut app, &ctx, size, vec![]).drop_without_applying_deltas();
     let out = paint(&mut app, &ctx, size, vec![]);
+    let settings = bounds(&out, "Placement settings").center();
+    out.drop_without_applying_deltas();
+    let out = click(&mut app, &ctx, size, settings);
     assert!(
         out.platform_output
             .accesskit_update
