@@ -2430,6 +2430,7 @@ Panel B	Platte B
 Panel and batten joint	Platten- und Kantholzverbindung
 Panel and batten joint · Preview, then Apply	Platten- und Kantholzverbindung · Vorschau erstellen und dann übernehmen
 Panel edit changed its producer identity	Beim Bearbeiten der Platte hat sich die Identität des erzeugenden Formelements geändert.
+Panel edges aligned	Plattenkanten ausgerichtet
 Panel face placed · check the axes and offsets in the viewport and Inspector	Plattenfläche platziert · Achsen und Versätze im 3D-Fenster und Inspektor prüfen
 Panel joint	Plattenverbindung
 Panel pairs	Plattenpaare
@@ -4910,6 +4911,7 @@ Exact Move Z	Z-Position exakt eingeben
 Exact Rotate X	X-Winkel exakt eingeben
 Exact Rotate Y	Y-Winkel exakt eingeben
 Exact Rotate Z	Z-Winkel exakt eingeben
+edge snap · Shift for free	Kantenfang · mit Umschalttaste frei platzieren
 Stage	Übernehmen
 Click to enter an exact value	Klicken, um einen exakten Wert einzugeben
 Enter a value to set it. Add a plus or minus to adjust it.	Eine Zahl setzt den Wert. Mit Plus oder Minus wird der aktuelle Wert geändert.

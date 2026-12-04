@@ -5885,6 +5885,9 @@ mod move_copy_tests;
 #[path = "application/numeric_field_tests.rs"]
 mod numeric_field_tests;
 #[cfg(test)]
+#[path = "application/panel_edge_snap_tests.rs"]
+mod panel_edge_snap_tests;
+#[cfg(test)]
 #[path = "application/panel_placement_tests.rs"]
 mod panel_placement_tests;
 

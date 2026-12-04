@@ -3,11 +3,19 @@
 use multicad_precision::PortableMath as _;
 mod exact_entry;
 pub(crate) mod math;
+use super::placement::edge_snap::{EdgeSnap, EdgeSnapTargets};
 use crate::{camera::Camera, egui, viewport::Scene};
 use egui::{Color32, Pos2, Rect, Stroke};
 pub(crate) use exact_entry::exact_gizmo_entry_open;
 use math::*;
-use multicad_core::{model::NumericTransform, parameters::EvaluatedParameters};
+use multicad_core::{
+    document::{Document, EntityId},
+    model::NumericTransform,
+    parameters::EvaluatedParameters,
+};
+use std::collections::BTreeSet;
+
+const DRAG_THRESHOLD: f32 = 4.;
 
 /// Right-handed orthonormal world directions for World, Object or a datum.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,6 +81,12 @@ pub struct PlacementViewport<'a> {
     pub start_allowed: bool,
     /// Increments for new gestures; a running gesture keeps its own.
     pub snap: TransformSnap,
+}
+
+pub(super) struct PanelSnap<'a> {
+    pub document: &'a Document,
+    pub scene: &'a Scene,
+    pub selected: &'a BTreeSet<EntityId>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Handle {
@@ -245,6 +259,7 @@ struct Drag {
     rect: Rect,
     basis: GizmoBasis,
     start: Point,
+    start_pointer: Pos2,
     last_angle: f64,
     /// Unsnapped accumulated rotation; the staged angle is derived from it.
     angle: f64,
@@ -254,6 +269,9 @@ struct Drag {
     /// Shift held: increments are released until Shift is let go.
     free: bool,
     readout: Option<String>,
+    /// Gather visible native edges at most once per captured gesture.
+    edge_targets: Option<Option<EdgeSnapTargets>>,
+    edge_snap: Option<EdgeSnap>,
 }
 impl Drag {
     fn new(
@@ -295,19 +313,28 @@ impl Drag {
             rect: input.rect,
             basis: input.basis,
             start,
+            start_pointer: pointer,
             last_angle: 0.,
             angle: 0.,
             changed: false,
             snap: input.snap,
             free: false,
             readout: None,
+            edge_targets: None,
+            edge_snap: None,
         })
     }
     fn update(
         &mut self,
         pointer: Pos2,
         parameters: &EvaluatedParameters,
+        panel_snap: Option<&PanelSnap<'_>>,
     ) -> Result<Option<NumericTransform>, String> {
+        // A click on a plane handle starts capture without moving the Part.
+        // Edge alignment needs the same deliberate motion as an axis drag.
+        let panel_snap = panel_snap.filter(|_| {
+            self.changed || pointer.distance_sq(self.start_pointer) > DRAG_THRESHOLD.powi(2)
+        });
         let ray = self
             .camera
             .ray(pointer, self.rect)
@@ -317,32 +344,43 @@ impl Drag {
             Handle::Axis(i) => {
                 let end =
                     axis_parameter(ray, origin, self.basis.axes[i]).ok_or("Axis became edge-on")?;
-                let distance = snap_step(end - self.start[0], self.grid());
+                let raw = end - self.start[0];
+                let axis = self.basis.axes[i];
+                let delta = self.translation_delta(
+                    mul(axis, raw),
+                    mul(axis, snap_step(raw, self.grid())),
+                    &[axis],
+                    parameters,
+                    panel_snap,
+                )?;
                 self.readout = Some(format!(
                     "{} {} · {}",
                     self.handle.label(),
-                    crate::preferences::format_mm(distance),
-                    self.grid_label()
+                    crate::preferences::format_mm(dot(delta, axis)),
+                    self.move_snap_label()
                 ));
-                translated(&self.source, self.values, mul(self.basis.axes[i], distance))?
+                translated(&self.source, self.values, delta)?
             }
             Handle::Plane(i) => {
                 let end =
                     plane_point(ray, origin, self.basis.axes[i]).ok_or("Plane became edge-on")?;
                 let (a, b) = ((i + 1) % 3, (i + 2) % 3);
-                let delta = snap_planar(
-                    sub(end, self.start),
-                    self.basis.axes[a],
-                    self.basis.axes[b],
-                    self.grid(),
-                );
+                let [a_axis, b_axis] = [self.basis.axes[a], self.basis.axes[b]];
+                let displacement = sub(end, self.start);
+                let delta = self.translation_delta(
+                    snap_planar(displacement, a_axis, b_axis, None),
+                    snap_planar(displacement, a_axis, b_axis, self.grid()),
+                    &[a_axis, b_axis],
+                    parameters,
+                    panel_snap,
+                )?;
                 self.readout = Some(format!(
                     "{} {}, {} {} · {}",
                     ["X", "Y", "Z"][a],
                     crate::preferences::format_mm(dot(delta, self.basis.axes[a])),
                     ["X", "Y", "Z"][b],
                     crate::preferences::format_mm(dot(delta, self.basis.axes[b])),
-                    self.grid_label()
+                    self.move_snap_label()
                 ));
                 translated(&self.source, self.values, delta)?
             }
@@ -394,10 +432,40 @@ impl Drag {
     }
 }
 impl Drag {
+    fn translation_delta(
+        &mut self,
+        raw: Point,
+        grid_delta: Point,
+        axes: &[Point],
+        parameters: &EvaluatedParameters,
+        panel_snap: Option<&PanelSnap<'_>>,
+    ) -> Result<Point, String> {
+        self.edge_snap = None;
+        if !self.free
+            && let Some(input) = panel_snap
+            && let Some(targets) = self.edge_targets.get_or_insert_with(|| {
+                EdgeSnapTargets::new(input.document, input.scene, input.selected)
+            })
+        {
+            let source = self
+                .source
+                .resolve(parameters)
+                .map_err(|error| error.to_string())?;
+            self.edge_snap = targets.acquire(source, raw, axes, self.camera, self.rect);
+        }
+        Ok(self
+            .edge_snap
+            .as_ref()
+            .map_or(grid_delta, |snap| snap.delta))
+    }
+
     fn grid(&self) -> Option<f64> {
         (!self.free).then_some(self.snap.grid_mm).flatten()
     }
-    fn grid_label(&self) -> String {
+    fn move_snap_label(&self) -> String {
+        if self.edge_snap.is_some() {
+            return crate::localization::text("edge snap · Shift for free").into();
+        }
         match self.grid() {
             Some(step) => format!(
                 "grid {} · Shift for free",
@@ -417,6 +485,11 @@ struct HandlePress {
     basis: GizmoBasis,
     snap: TransformSnap,
 }
+struct HandleOptions<'a> {
+    help: &'a str,
+    axes_only: bool,
+    panel_snap: Option<PanelSnap<'a>>,
+}
 
 #[derive(Default)]
 pub(crate) struct Interaction {
@@ -425,6 +498,7 @@ pub(crate) struct Interaction {
     exact: Option<exact_entry::ExactEntry>,
     dismissing_button: Option<egui::PointerButton>,
     exact_rotation_reference: Option<(Point, f64)>,
+    staged_edge_snap: Option<(NumericTransform, EdgeSnap)>,
 }
 #[derive(Default)]
 pub(crate) struct Gesture {
@@ -437,6 +511,8 @@ pub(crate) struct Gesture {
     pub pointer_drag: bool,
 }
 impl Interaction {
+    const MOVE_HELP: &str = "drag to stage, Enter to apply, Escape to cancel. Moves step by the grid and rotations by 45°; hold Shift while dragging for free placement. Option / Alt copies.";
+
     pub fn active(&self) -> bool {
         self.drag.is_some()
             || self.press.is_some()
@@ -447,6 +523,32 @@ impl Interaction {
     pub(crate) fn set_exact_rotation_reference(&mut self, reference: Option<(Point, f64)>) {
         self.exact_rotation_reference = reference;
     }
+    pub(super) fn clear_edge_snap(&mut self) {
+        self.staged_edge_snap = None;
+    }
+
+    pub(super) fn show_with_panel_snap(
+        &mut self,
+        ui: &mut egui::Ui,
+        input: &PlacementViewport<'_>,
+        source: &NumericTransform,
+        parameters: &EvaluatedParameters,
+        panel_snap: Option<PanelSnap<'_>>,
+    ) -> Result<Gesture, String> {
+        self.show_handles(
+            ui,
+            input,
+            source,
+            parameters,
+            HandleOptions {
+                help: Self::MOVE_HELP,
+                axes_only: false,
+                panel_snap,
+            },
+        )
+    }
+
+    #[cfg(test)]
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -454,13 +556,7 @@ impl Interaction {
         source: &NumericTransform,
         parameters: &EvaluatedParameters,
     ) -> Result<Gesture, String> {
-        self.show_with_help(
-            ui,
-            input,
-            source,
-            parameters,
-            "drag to stage, Enter to apply, Escape to cancel. Moves step by the grid and rotations by 45°; hold Shift while dragging for free placement. Option / Alt copies.",
-        )
+        self.show_with_help(ui, input, source, parameters, Self::MOVE_HELP)
     }
     pub fn show_with_help(
         &mut self,
@@ -470,7 +566,17 @@ impl Interaction {
         parameters: &EvaluatedParameters,
         help: &str,
     ) -> Result<Gesture, String> {
-        self.show_handles(ui, input, source, parameters, help, false)
+        self.show_handles(
+            ui,
+            input,
+            source,
+            parameters,
+            HandleOptions {
+                help,
+                axes_only: false,
+                panel_snap: None,
+            },
+        )
     }
 
     pub(super) fn show_translation_axes(
@@ -481,7 +587,17 @@ impl Interaction {
         parameters: &EvaluatedParameters,
         help: &str,
     ) -> Result<Gesture, String> {
-        self.show_handles(ui, input, source, parameters, help, true)
+        self.show_handles(
+            ui,
+            input,
+            source,
+            parameters,
+            HandleOptions {
+                help,
+                axes_only: true,
+                panel_snap: None,
+            },
+        )
     }
 
     fn show_handles(
@@ -490,10 +606,22 @@ impl Interaction {
         input: &PlacementViewport<'_>,
         source: &NumericTransform,
         parameters: &EvaluatedParameters,
-        help: &str,
-        axes_only: bool,
+        options: HandleOptions<'_>,
     ) -> Result<Gesture, String> {
+        let HandleOptions {
+            help,
+            axes_only,
+            panel_snap,
+        } = options;
         input.basis.validate()?;
+        if panel_snap.is_none()
+            || self
+                .staged_edge_snap
+                .as_ref()
+                .is_some_and(|(transform, _)| transform != source)
+        {
+            self.clear_edge_snap();
+        }
         if let Some(button) = self.dismissing_button {
             if !ui.input(|events| events.pointer.button_down(button)) {
                 self.dismissing_button = None;
@@ -512,9 +640,9 @@ impl Interaction {
             );
         }
         let (pointer, press, pressed, released, down, alt, shift, motion) = ui.input(|i| {
-            // Mouse-up may precede an Option/Alt key-up in the same frame.
-            // The copy intent belongs to the gesture's pointer event.
-            let alt = i
+            // Mouse-up may precede a modifier key-up in the same frame.
+            // The staged result uses modifiers from the gesture's pointer event.
+            let drag_modifiers = i
                 .events
                 .iter()
                 .rev()
@@ -523,10 +651,10 @@ impl Interaction {
                         button: egui::PointerButton::Primary,
                         modifiers,
                         ..
-                    } => Some(modifiers.alt),
+                    } => Some(*modifiers),
                     _ => None,
                 })
-                .unwrap_or(i.modifiers.alt);
+                .unwrap_or(i.modifiers);
             let press = i
                 .events
                 .iter()
@@ -564,8 +692,8 @@ impl Interaction {
                 i.pointer.primary_pressed(),
                 i.pointer.primary_released(),
                 i.pointer.primary_down(),
-                alt,
-                i.modifiers.shift,
+                drag_modifiers.alt,
+                drag_modifiers.shift,
                 motion,
             )
         });
@@ -607,6 +735,7 @@ impl Interaction {
             && pressed
             && let (Some(handle), Some(pointer)) = (hovered, press.or(pointer))
         {
+            self.clear_edge_snap();
             if handle.exact_label().is_some() {
                 self.press = Some(HandlePress {
                     handle,
@@ -634,7 +763,6 @@ impl Interaction {
                         .into(),
                 );
             }
-            const DRAG_THRESHOLD: f32 = 4.;
             let moved = motion
                 .iter()
                 .copied()
@@ -745,7 +873,9 @@ impl Interaction {
                 motion
             };
             for point in points {
-                if let Some(next) = drag.update(point, parameters)? {
+                if let Some(next) =
+                    drag.update(point, parameters, panel_snap.as_ref().filter(|_| !alt))?
+                {
                     changed = Some(next);
                 }
             }
@@ -765,7 +895,16 @@ impl Interaction {
         let pointer_drag = self.drag.is_some();
         let owned = pointer_drag || had_press;
         let released = owned && released;
+        let edge = self.drag.as_ref().and_then(|drag| drag.edge_snap.as_ref());
+        if let Some(snap) = edge.or_else(|| self.staged_edge_snap.as_ref().map(|(_, snap)| snap)) {
+            paint_aligned_edges(&painter, input.camera, input.rect, snap);
+        }
         if released {
+            self.staged_edge_snap = self.drag.as_ref().and_then(|drag| {
+                drag.edge_snap
+                    .as_ref()
+                    .map(|edge| (drag.last.clone(), *edge))
+            });
             self.drag = None;
         }
         Ok(Gesture {
@@ -814,6 +953,29 @@ impl Interaction {
             .close(ui.ctx());
         ui.ctx().request_repaint();
         Some(gesture)
+    }
+}
+
+fn paint_aligned_edges(painter: &egui::Painter, camera: Camera, rect: Rect, snap: &EdgeSnap) {
+    let target = camera.segment(snap.target[0], snap.target[1], rect);
+    let moving = camera.segment(snap.moving[0], snap.moving[1], rect);
+    if let Some(segment) = target {
+        painter.line_segment(segment, Stroke::new(6., Color32::from_rgb(46, 209, 184)));
+    }
+    if let Some(segment) = moving {
+        let color = Color32::from_rgb(252, 205, 105);
+        painter.line_segment(segment, Stroke::new(2.5, color));
+        for endpoint in segment {
+            painter.circle_filled(endpoint, 3.5, color);
+        }
+    }
+    if let Some([a, b]) = moving.or(target) {
+        paint_readout(
+            painter,
+            rect,
+            a.lerp(b, 0.5) + egui::vec2(12., -24.),
+            crate::localization::text("Panel edges aligned"),
+        );
     }
 }
 

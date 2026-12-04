@@ -1,6 +1,7 @@
 //! Explicit definition transforms and independent placed copies share the
 //! modeling candidate lane; these controls never alter display geometry.
 mod command;
+pub(in crate::modeling) mod edge_snap;
 #[cfg(test)]
 mod native_bounds_tests;
 pub(crate) mod points;
@@ -543,6 +544,13 @@ impl PlacementPanel {
     }
     fn copy_requested(&self) -> bool {
         self.create_copy || self.copy_modifier
+    }
+    pub(super) fn edge_snap_enabled(&self) -> bool {
+        // A new Move applies a delta to the canonical geometry. Reopening
+        // a saved Move already includes that Move in the canonical scene.
+        matches!(&self.command, PlacementCommand::Batch(_))
+            && !self.create_copy
+            && self.point_pick.is_none()
     }
     fn active_command(&self) -> &PlacementCommand {
         if self.copy_requested() != self.command.is_copy() {

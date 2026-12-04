@@ -177,6 +177,17 @@ impl Resolver<'_> {
                         .map_err(error)?,
                 ))
             }
+            model::PANEL_TYPE => {
+                let source = model::read_panel(self.document, feature).map_err(error)?;
+                let panel =
+                    model::resolve_panel(self.document, self.parameters, &source).map_err(error)?;
+                match panel.shape {
+                    model::PanelShape::Box(panel) => Ok(GizmoBasis {
+                        axes: [panel.u, panel.v, panel.normal()],
+                    }),
+                    model::PanelShape::Profile { profile, .. } => self.sketch(profile.sketch),
+                }
+            }
             model::THREAD_TYPE => {
                 let source = model::read_thread(self.document, feature).map_err(error)?;
                 if let Some(target) = source.target {

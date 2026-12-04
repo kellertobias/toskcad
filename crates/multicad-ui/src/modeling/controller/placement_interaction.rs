@@ -169,6 +169,7 @@ impl ModelToolController {
             return Ok(());
         }
         panel.retarget(session.document(), session.revision(), scene, selected)?;
+        self.placement_interaction.clear_edge_snap();
         self.invalidate();
         Ok(())
     }
@@ -239,8 +240,21 @@ impl ModelToolController {
                 crate::localization::text("Drag a world axis to preview the reshaped part."),
             )?
         } else {
-            self.placement_interaction
-                .show(ui, &input, &parameters, evaluated)?
+            let panel_snap =
+                panel
+                    .edge_snap_enabled()
+                    .then_some(crate::modeling::gizmo::PanelSnap {
+                        document: session.document(),
+                        scene,
+                        selected: panel.selected(),
+                    });
+            self.placement_interaction.show_with_panel_snap(
+                ui,
+                &input,
+                &parameters,
+                evaluated,
+                panel_snap,
+            )?
         };
         let Some(ModelForm::Placement(panel)) = &mut self.form else {
             unreachable!()
