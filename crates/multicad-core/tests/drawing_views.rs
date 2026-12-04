@@ -53,6 +53,92 @@ fn view(source: EntityId) -> DrawingView {
     }
 }
 #[test]
+fn plan_pdf_keeps_single_and_wrapped_text_at_their_left_baselines() {
+    let (mut session, book, source) = fixture();
+    let mut page = read(session.document(), book).unwrap().pages.remove(0);
+    page.settings.title_block = false;
+    page.notes.push(TextNote {
+        id: EntityId::new(),
+        // A4 landscape leaves 15 characters here. The next source
+        // character is the space between OPEN and FOR.
+        position_mm: [263., 38.],
+        text: "KEEP GATES OPEN FOR CREWS".into(),
+    });
+    page.annotations.push(Annotation {
+        id: EntityId::new(),
+        kind: AnnotationKind::Note {
+            position_mm: [22., 30.],
+            text: "ACCESS GATE".into(),
+        },
+    });
+    page.annotations.push(Annotation {
+        id: EntityId::new(),
+        kind: AnnotationKind::Leader {
+            points_mm: vec![[75., 61.], [83., 55.]],
+            text: "SERVICE ACCESS\nKEEP CLEAR".into(),
+        },
+    });
+    let view = page.views[0].id;
+    let page_id = page.id;
+    let prepared = prepare(&session, 0, actor(), book, PageAction::Replace(page)).unwrap();
+    session.commit(prepared).unwrap();
+    let document = session.document();
+    let revision = session.revision();
+    let evaluation = DrawingEvaluation {
+        stamp: DrawingStamp {
+            document: document.id(),
+            revision,
+            source_hash: project_file::ContentHash::document(document).unwrap(),
+        },
+        views: [(
+            view,
+            ViewEvaluation::Ready {
+                vectors: vec![],
+                labels: vec![SourceLabel {
+                    source,
+                    at_mm: [18., 30.],
+                    text: "STORAGE SHED\nLOW ROOF".into(),
+                }],
+                warnings: vec![],
+            },
+        )]
+        .into(),
+        annotations: Default::default(),
+    };
+    let sheet = render::render_page(document, revision, book, page_id, &evaluation).unwrap();
+    let pdf = pdf::book_pdf(document, revision, &[(book, page_id)], &evaluation).unwrap();
+    let operators = String::from_utf8_lossy(&pdf);
+    for (label, at) in [
+        ("KEEP GATES OPEN", [263., 40.2]),
+        ("FOR CREWS", [263., 43.2]),
+        ("ACCESS GATE", [22., 30.]),
+        ("SERVICE ACCESS", [84., 54.]),
+        ("KEEP CLEAR", [84., 57.]),
+        ("STORAGE SHED", [109., 65.]),
+        ("LOW ROOF", [109., 68.]),
+    ] {
+        let line = sheet
+            .texts
+            .iter()
+            .find(|line| line.text == label)
+            .unwrap_or_else(|| panic!("missing sheet line {label}"));
+        assert_eq!(line.at, at, "{label}");
+
+        let suffix = format!(" Tm ({label}) Tj ET");
+        let matrix = operators
+            .lines()
+            .find_map(|line| line.strip_suffix(&suffix))
+            .unwrap_or_else(|| panic!("missing PDF text matrix for {label}"));
+        let mut operands = matrix.split_ascii_whitespace().rev();
+        let y = operands.next().unwrap().parse::<f64>().unwrap();
+        let x = operands.next().unwrap().parse::<f64>().unwrap();
+        let expected = [at[0], sheet.size_mm[1] - at[1]].map(|mm| mm * pdf::PT_PER_MM);
+        for (coordinate, expected) in [x, y].into_iter().zip(expected) {
+            assert!((coordinate - expected).abs() <= 0.0005, "{label}");
+        }
+    }
+}
+#[test]
 fn linked_view_roundtrips_and_invalidates_from_source_without_serializing_vectors() {
     let (mut session, id, source) = fixture();
     let book = read(session.document(), id).unwrap();

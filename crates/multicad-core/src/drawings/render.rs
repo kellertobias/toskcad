@@ -2,8 +2,8 @@
 //! millimeters with y down. The SVG, PDF and drawing-DXF writers all consume
 //! it, so every format shows the same geometry, text and line weights.
 use super::{
-    AnnotationEvaluation, AnnotationGraphic, AnnotationKind, DrawingEvaluation, FONT_MM, LINE_MM,
-    VectorRole, ViewEvaluation, draft_dimension, layout_page, sheet_graphic,
+    AnnotationEvaluation, AnnotationGraphic, AnnotationKind, DrawingEvaluation, LINE_MM,
+    PageLayout, VectorRole, ViewEvaluation, draft_dimension, layout_page, sheet_graphic,
 };
 use crate::document::{Document, EntityId};
 use multicad_precision::PortableMath as _;
@@ -83,6 +83,100 @@ pub struct Text {
     pub angle_deg: f64,
     pub text: String,
 }
+impl Text {
+    /// Place each row at the left end of its own baseline in paper coordinates.
+    pub fn lines(
+        layer: Layer,
+        at: [f64; 2],
+        height_mm: f64,
+        angle_deg: f64,
+        value: &str,
+    ) -> impl Iterator<Item = Self> + '_ {
+        let (s, c) = angle_deg.to_radians().portable_sin_cos();
+        value.lines().enumerate().map(move |(i, line)| {
+            let down = i as f64 * LINE_MM;
+            Self {
+                layer,
+                at: [at[0] - s * down, at[1] + c * down],
+                height_mm,
+                angle_deg,
+                text: line.to_owned(),
+            }
+        })
+    }
+}
+
+/// Shared paper baselines for a sheet's title fields and free text notes.
+pub fn layout_texts(layout: &PageLayout) -> Vec<Text> {
+    use super::{LABEL_MM, PITCH};
+    let mut texts = Vec::new();
+    for cell in &layout.title_cells {
+        let [x, y, _, _] = cell.rect_mm;
+        let left = x + 1.2;
+        texts.push(Text {
+            layer: Layer::Title,
+            at: [left, y + 1.2 + LABEL_MM],
+            height_mm: LABEL_MM,
+            angle_deg: 0.,
+            text: cell.label.clone(),
+        });
+        let h = cell.height_mm;
+        for (i, line) in cell.lines.iter().enumerate() {
+            texts.push(Text {
+                layer: Layer::Title,
+                at: [left, y + 1.2 + LABEL_MM + 1.0 + h + i as f64 * h * PITCH],
+                height_mm: h,
+                angle_deg: 0.,
+                text: line.trim_end().to_owned(),
+            });
+        }
+    }
+    for cell in &layout.notes {
+        let [x, y, _, _] = cell.rect_mm;
+        for (i, line) in cell.lines.iter().enumerate() {
+            texts.push(Text {
+                layer: Layer::Note,
+                at: [x, y + cell.height_mm + i as f64 * LINE_MM],
+                height_mm: cell.height_mm,
+                angle_deg: 0.,
+                text: line.trim_end().to_owned(),
+            });
+        }
+    }
+    texts
+}
+
+pub fn annotation_texts<'a>(
+    kind: &AnnotationKind,
+    graphic: &'a AnnotationGraphic,
+) -> impl Iterator<Item = Text> + 'a {
+    let layer = annotation_layer(kind);
+    Text::lines(
+        layer,
+        graphic.text_mm,
+        super::ANNOTATION_TEXT_MM,
+        graphic.text_angle_deg,
+        &graphic.text,
+    )
+    .chain(
+        graphic.labels.iter().flat_map(move |(at, label)| {
+            Text::lines(layer, *at, super::ANNOTATION_TEXT_MM, 0., label)
+        }),
+    )
+}
+
+fn annotation_layer(kind: &AnnotationKind) -> Layer {
+    match kind {
+        AnnotationKind::Dimension { .. } | AnnotationKind::DraftDimension { .. } => {
+            Layer::Dimension
+        }
+        AnnotationKind::Note { .. } => Layer::Note,
+        AnnotationKind::Leader { .. } => Layer::Leader,
+        AnnotationKind::Weld { .. } => Layer::Weld,
+        AnnotationKind::Table { .. } => Layer::Table,
+        AnnotationKind::Draft { .. } => Layer::Draft,
+    }
+}
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct PageRender {
     pub id: EntityId,
@@ -98,20 +192,8 @@ pub struct PageRender {
     pub logos: Vec<[f64; 4]>,
 }
 impl PageRender {
-    fn text(&mut self, layer: Layer, at: [f64; 2], height: f64, angle: f64, value: &str) {
-        for (i, line) in value.lines().enumerate() {
-            let (s, c) = angle.to_radians().portable_sin_cos();
-            let down = i as f64 * LINE_MM;
-            self.texts.push(Text {
-                layer,
-                at: [at[0] - s * down, at[1] + c * down],
-                height_mm: height,
-                angle_deg: angle,
-                text: line.to_owned(),
-            });
-        }
-    }
-    fn graphic(&mut self, layer: Layer, g: &AnnotationGraphic, width: f64) {
+    fn graphic(&mut self, kind: &AnnotationKind, g: &AnnotationGraphic, width: f64) {
+        let layer = annotation_layer(kind);
         for [a, b] in &g.lines {
             self.polylines.push(Polyline {
                 color_rgb: None,
@@ -148,18 +230,7 @@ impl PageRender {
                 ],
             });
         }
-        if !g.text.is_empty() {
-            self.text(
-                layer,
-                g.text_mm,
-                super::ANNOTATION_TEXT_MM,
-                g.text_angle_deg,
-                &g.text,
-            );
-        }
-        for (at, label) in &g.labels {
-            self.text(layer, *at, super::ANNOTATION_TEXT_MM, 0., label);
-        }
+        self.texts.extend(annotation_texts(kind, g));
     }
     /// Bounds of everything drawn, for clipping checks.
     pub fn content_bounds(&self) -> Option<[f64; 4]> {
@@ -219,6 +290,7 @@ pub fn render_page(
         number: page.number.clone(),
         title: page.info.title.clone(),
         size_mm: layout.paper_mm,
+        texts: layout_texts(&layout),
         ..Default::default()
     };
     let [x0, y0, x1, y1] = layout.printable_mm;
@@ -231,16 +303,6 @@ pub fn render_page(
         dashed: false,
     });
     title_block(&mut out, &layout);
-    for cell in &layout.notes {
-        let [cx0, cy0, _, _] = cell.rect_mm;
-        out.text(
-            Layer::Note,
-            [cx0, cy0 + FONT_MM],
-            FONT_MM,
-            0.,
-            &cell.lines.join("\n"),
-        );
-    }
     for (result, view) in &checked {
         let ViewEvaluation::Ready {
             vectors, labels, ..
@@ -249,13 +311,13 @@ pub fn render_page(
             continue;
         };
         for label in labels {
-            out.text(
+            out.texts.extend(Text::lines(
                 Layer::Note,
                 view.paper_point(label.at_mm),
                 super::SOURCE_LABEL_MM,
                 0.,
                 &label.text,
-            );
+            ));
         }
         for vector in vectors {
             if let super::VectorCurve::HatchTriangle { points } = vector.curve {
@@ -287,25 +349,15 @@ pub fn render_page(
         }
     }
     for caption in super::view_captions(page, &layout, Some(evaluation)) {
-        out.text(
+        out.texts.extend(Text::lines(
             Layer::ViewLabel,
             caption.at,
             caption.height_mm,
             0.,
             &caption.text,
-        );
+        ));
     }
     for annotation in &page.annotations {
-        let layer = match &annotation.kind {
-            AnnotationKind::Dimension { .. } | AnnotationKind::DraftDimension { .. } => {
-                Layer::Dimension
-            }
-            AnnotationKind::Note { .. } => Layer::Note,
-            AnnotationKind::Leader { .. } => Layer::Leader,
-            AnnotationKind::Weld { .. } => Layer::Weld,
-            AnnotationKind::Table { .. } => Layer::Table,
-            AnnotationKind::Draft { .. } => Layer::Draft,
-        };
         let (g, width) = match &annotation.kind {
             AnnotationKind::Dimension { .. } => match evaluation.annotations.get(&annotation.id) {
                 Some(AnnotationEvaluation::Ready { graphic }) => (graphic.clone(), 0.18),
@@ -322,15 +374,14 @@ pub fn render_page(
             }
             _ => (sheet_graphic(annotation), 0.18),
         };
-        out.graphic(layer, &g, width);
+        out.graphic(&annotation.kind, &g, width);
     }
     Ok(out)
 }
 
-/// The title block: a heavier outer frame, thin cell rules, small labels and
-/// values at their cell's text height, and the optional logo.
+/// The title block's frame, cell rules, and optional logo.
 fn title_block(out: &mut PageRender, layout: &super::PageLayout) {
-    use super::{CELL_MM, FRAME_MM, LABEL_MM, PITCH};
+    use super::{CELL_MM, FRAME_MM};
     let rect = |r: [f64; 4], width: f64| Polyline {
         color_rgb: None,
         layer: Layer::Title,
@@ -341,25 +392,6 @@ fn title_block(out: &mut PageRender, layout: &super::PageLayout) {
     };
     for cell in &layout.title_cells {
         out.polylines.push(rect(cell.rect_mm, CELL_MM));
-        let [x, y, _, _] = cell.rect_mm;
-        let left = x + 1.2;
-        out.texts.push(Text {
-            layer: Layer::Title,
-            at: [left, y + 1.2 + LABEL_MM],
-            height_mm: LABEL_MM,
-            angle_deg: 0.,
-            text: cell.label.clone(),
-        });
-        let h = cell.height_mm;
-        for (i, line) in cell.lines.iter().enumerate() {
-            out.texts.push(Text {
-                layer: Layer::Title,
-                at: [left, y + 1.2 + LABEL_MM + 1.0 + h + i as f64 * h * PITCH],
-                height_mm: h,
-                angle_deg: 0.,
-                text: line.clone(),
-            });
-        }
     }
     if let Some(frame) = super::title_block_rect(layout) {
         out.polylines.push(rect(frame, FRAME_MM));

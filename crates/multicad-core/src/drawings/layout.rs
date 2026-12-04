@@ -87,6 +87,7 @@ pub(super) fn wrap_text(value: &str, width: usize) -> Vec<String> {
         } else {
             let mut current = String::new();
             let mut cells = 0;
+            let mut continued = false;
             for character in line.replace('\t', "    ").chars() {
                 // Reserve two monospaced cells for non-ASCII fallback glyphs,
                 // including East Asian text and emoji. Combining sequences may
@@ -95,6 +96,15 @@ pub(super) fn wrap_text(value: &str, width: usize) -> Vec<String> {
                 if cells + used > width && !current.is_empty() {
                     lines.push(std::mem::take(&mut current));
                     cells = 0;
+                    continued = true;
+                }
+                if continued && current.is_empty() && character.is_whitespace() {
+                    // Keep the separator in the text, at the end of the
+                    // preceding row so it cannot indent the continuation.
+                    if let Some(previous) = lines.last_mut() {
+                        previous.push(character);
+                    }
+                    continue;
                 }
                 current.push(character);
                 cells += used;

@@ -150,3 +150,194 @@ fn an_unavailable_provider_reports_failure_instead_of_an_endless_generation() {
     );
     assert!(!feed.tick(1.));
 }
+
+#[test]
+fn site_plan_text_uses_the_exported_left_baselines_and_wrap_positions() {
+    use drawings::{
+        Annotation, AnnotationKind, DrawingStamp, SourceLabel, TextNote, VectorCurve, VectorRole,
+        ViewEvaluation,
+        render::{Layer, render_page},
+    };
+
+    let (mut editor, mut session, source) = tests::view_editor(false);
+    editor
+        .invoke(&mut session, DrawingTool::Projection, Channel::Ui)
+        .unwrap();
+    let mut page = editor.draft.take().unwrap();
+    page.info.title = "Planting and access plan".into();
+    let view = &mut page.views[0];
+    view.name = "Site plan".into();
+    view.source = drawings::ViewSource::Model {
+        entities: vec![source],
+    };
+    view.frame.u = [1., 0., 0.];
+    view.frame.v = [0., 1., 0.];
+    view.position_mm = [112., 100.];
+    let view_id = view.id;
+    page.notes.extend([
+        TextNote {
+            id: EntityId::new(),
+            position_mm: [156., 50.],
+            text: "North gate access".into(),
+        },
+        TextNote {
+            id: EntityId::new(),
+            position_mm: [256., 60.],
+            text: "Protect existing oak and keep the path clear".into(),
+        },
+    ]);
+    page.annotations.extend([
+        Annotation {
+            id: EntityId::new(),
+            kind: AnnotationKind::Leader {
+                points_mm: vec![[29., 116.], [39., 128.], [47., 128.]],
+                text: "Existing path\nRetain concrete edge".into(),
+            },
+        },
+        Annotation {
+            id: EntityId::new(),
+            kind: AnnotationKind::DraftDimension {
+                a: [52., 117.],
+                b: [57., 140.],
+                offset_mm: 6.,
+                precision: 1,
+            },
+        },
+    ]);
+    let book = editor.book.unwrap();
+    let prepared = drawings::prepare(
+        &session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        book,
+        PageAction::Replace(page.clone()),
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+
+    let corners = [[-40., -24.], [34., -24.], [34., 28.], [-40., 28.]];
+    let vectors = (0..corners.len())
+        .map(|index| {
+            let a = corners[index];
+            let b = corners[(index + 1) % corners.len()];
+            drawings::DrawingVector {
+                color_rgb: None,
+                source,
+                material_part: source,
+                role: VectorRole::Visible,
+                curve: VectorCurve::Line { a, b },
+                preview_mm: vec![a, b],
+                line_width_mm: 0.2,
+            }
+        })
+        .collect();
+    let document = session.document();
+    let evaluation = DrawingEvaluation {
+        stamp: DrawingStamp {
+            document: document.id(),
+            revision: session.revision(),
+            source_hash: multicad_core::project_file::ContentHash::document(document).unwrap(),
+        },
+        views: [(
+            view_id,
+            ViewEvaluation::Ready {
+                vectors,
+                labels: vec![SourceLabel {
+                    source,
+                    at_mm: [-18., 16.],
+                    text: "Existing oak\nRoot protection area".into(),
+                }],
+                warnings: vec![],
+            },
+        )]
+        .into(),
+        annotations: Default::default(),
+    };
+
+    let exported = render_page(document, session.revision(), book, page.id, &evaluation).unwrap();
+    let expected = exported.texts.iter().filter(|text| {
+        matches!(
+            text.layer,
+            Layer::Note | Layer::Leader | Layer::Dimension | Layer::ViewLabel
+        )
+    });
+    let ctx = egui::Context::default();
+    let mut paper = None;
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440., 980.),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            paper = canvas::show(
+                ui,
+                &mut canvas::SheetView::default(),
+                &page,
+                1,
+                1,
+                Some(&evaluation),
+                None,
+                None,
+                None,
+                loading::PreviewState::Idle,
+            )
+            .paper;
+        },
+    );
+    let (paper, scale) = paper.unwrap();
+    let painted: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some(text),
+            _ => None,
+        })
+        .flat_map(|text| {
+            text.galley.rows.iter().filter_map(|row| {
+                let glyph = row.glyphs.first()?;
+                let line: String = row.glyphs.iter().map(|glyph| glyph.chr).collect();
+                let rotation = egui::emath::Rot2::from_angle(text.angle);
+                let baseline = text.pos + rotation * (row.pos.to_vec2() + glyph.pos.to_vec2());
+                Some((line, (baseline - paper.min) / scale, text.angle))
+            })
+        })
+        .collect();
+    output.drop_without_applying_deltas();
+
+    for text in expected.clone() {
+        let (_, baseline, angle) = painted
+            .iter()
+            .find(|(row, _, _)| row == &text.text)
+            .unwrap_or_else(|| {
+                panic!(
+                    "The drawing canvas did not paint {:?} as one row",
+                    text.text
+                )
+            });
+        let want = egui::vec2(text.at[0] as f32, text.at[1] as f32);
+        assert!(
+            (*baseline - want).length() < 0.05,
+            "{:?} was drawn at {baseline:?} mm but exported at {want:?} mm",
+            text.text
+        );
+        assert!(
+            (*angle - (text.angle_deg as f32).to_radians()).abs() < 1e-5,
+            "{:?} rotated differently on screen and in the PDF",
+            text.text
+        );
+    }
+
+    let wrapped: Vec<_> = expected
+        .clone()
+        .filter(|text| text.layer == Layer::Note && text.at[0] == 256.)
+        .collect();
+    assert!(
+        wrapped.len() >= 2,
+        "the long note wraps at its authored left edge"
+    );
+    assert_eq!(wrapped[0].text, "Protect existing oak");
+    assert!(wrapped.iter().all(|text| !text.text.starts_with(' ')));
+}

@@ -2,7 +2,10 @@ use super::loading::{self, PreviewState};
 use crate::egui;
 use multicad_core::{
     document::EntityId,
-    drawings::{self, DrawingEvaluation, Page, VectorRole, ViewEvaluation},
+    drawings::{
+        self, DrawingEvaluation, Page, VectorRole, ViewEvaluation,
+        render::{self, Layer, Text},
+    },
 };
 use multicad_precision::PortableMath as _;
 
@@ -211,26 +214,6 @@ pub(super) fn show(
             ),
             egui::StrokeKind::Inside,
         );
-        let left = r.left() + 1.2 * scale;
-        painter.text(
-            egui::pos2(left, r.top() + 1.2 * scale),
-            egui::Align2::LEFT_TOP,
-            &cell.label,
-            egui::FontId::monospace(drawings::LABEL_MM as f32 * scale),
-            egui::Color32::from_gray(90),
-        );
-        let h = cell.height_mm as f32;
-        let mut y = r.top() + (1.2 + drawings::LABEL_MM as f32 + 1.0) * scale;
-        for line in &cell.lines {
-            painter.text(
-                egui::pos2(left, y),
-                egui::Align2::LEFT_TOP,
-                line,
-                egui::FontId::monospace(h * scale),
-                egui::Color32::BLACK,
-            );
-            y += h * drawings::PITCH as f32 * scale;
-        }
     }
     if let Some(frame) = drawings::title_block_rect(&layout) {
         painter.rect_stroke(
@@ -253,19 +236,8 @@ pub(super) fn show(
             egui::Color32::WHITE,
         );
     }
-    for cell in &layout.notes {
-        let r = rect(cell.rect_mm);
-        let mut y = r.top() + scale;
-        for line in &cell.lines {
-            painter.text(
-                egui::pos2(r.left() + scale, y),
-                egui::Align2::LEFT_TOP,
-                line,
-                egui::FontId::monospace(drawings::FONT_MM as f32 * scale),
-                egui::Color32::BLACK,
-            );
-            y += drawings::LINE_MM as f32 * scale;
-        }
+    for text in render::layout_texts(&layout) {
+        paint_paper_text(&painter, paper.min, scale, text, egui::Color32::BLACK);
     }
     let mut clicked = None;
     let mut dragged = None;
@@ -286,15 +258,21 @@ pub(super) fn show(
                 vectors, labels, ..
             }) => {
                 for label in labels {
-                    view_painter.text(
-                        to_screen(label.at_mm),
-                        egui::Align2::LEFT_BOTTOM,
+                    for text in Text::lines(
+                        Layer::Note,
+                        view.paper_point(label.at_mm),
+                        drawings::SOURCE_LABEL_MM,
+                        0.,
                         &label.text,
-                        egui::FontId::proportional(
-                            (multicad_core::drawings::SOURCE_LABEL_MM as f32 * scale).max(1.),
-                        ),
-                        egui::Color32::BLACK,
-                    );
+                    ) {
+                        paint_paper_text(
+                            &view_painter,
+                            paper.min,
+                            scale,
+                            text,
+                            egui::Color32::BLACK,
+                        );
+                    }
                 }
                 let mut bounds = egui::Rect::NOTHING;
                 for vector in vectors {
@@ -401,14 +379,15 @@ pub(super) fn show(
         {
             continue;
         }
-        let at = paper.min + egui::vec2(caption.at[0] as f32, caption.at[1] as f32) * scale;
-        view_painter.text(
-            at,
-            egui::Align2::LEFT_BOTTOM,
+        for text in Text::lines(
+            Layer::ViewLabel,
+            caption.at,
+            caption.height_mm,
+            0.,
             &caption.text,
-            egui::FontId::monospace(caption.height_mm as f32 * scale),
-            egui::Color32::BLACK,
-        );
+        ) {
+            paint_paper_text(&view_painter, paper.min, scale, text, egui::Color32::BLACK);
+        }
     }
     section_guides(&view_painter, page, evaluation, paper.min, scale);
     let annotation = annotations(
@@ -621,28 +600,8 @@ fn annotations(
                 egui::Stroke::NONE,
             ));
         }
-        if !graphic.text.is_empty() {
-            let galley = painter.layout_no_wrap(
-                graphic.text.clone(),
-                egui::FontId::monospace(drawings::ANNOTATION_TEXT_MM as f32 * scale),
-                color,
-            );
-            let mut shape = egui::epaint::TextShape::new(
-                to(graphic.text_mm) - egui::vec2(0., galley.size().y),
-                galley,
-                color,
-            );
-            shape.angle = (graphic.text_angle_deg as f32).to_radians();
-            painter.add(shape);
-        }
-        for (at, label) in &graphic.labels {
-            let galley = painter.layout_no_wrap(
-                label.clone(),
-                egui::FontId::monospace(drawings::ANNOTATION_TEXT_MM as f32 * scale),
-                color,
-            );
-            let corner = to(*at) - egui::vec2(0., galley.size().y);
-            painter.galley(corner, galley, color);
+        for text in render::annotation_texts(&annotation.kind, &graphic) {
+            paint_paper_text(painter, paper.min, scale, text, color);
         }
         let bounds =
             drawings::table_bounds(annotation).or_else(|| drawings::graphic_bounds(&graphic));
@@ -661,6 +620,32 @@ fn annotations(
         }
     }
     clicked
+}
+
+fn paint_paper_text(
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    scale: f32,
+    text: Text,
+    color: egui::Color32,
+) {
+    let galley = painter.layout_no_wrap(
+        text.text,
+        egui::FontId::monospace((text.height_mm as f32 * scale).max(1.)),
+        color,
+    );
+    let Some((row, glyph)) = galley
+        .rows
+        .first()
+        .and_then(|row| row.glyphs.first().map(|glyph| (row, glyph)))
+    else {
+        return;
+    };
+    let angle = (text.angle_deg as f32).to_radians();
+    let from_top = egui::vec2(row.pos.x, row.pos.y + glyph.pos.y);
+    let anchor = origin + egui::vec2(text.at[0] as f32, text.at[1] as f32) * scale;
+    let corner = anchor - egui::emath::Rot2::from_angle(angle) * from_top;
+    painter.add(egui::epaint::TextShape::new(corner, galley, color).with_angle(angle));
 }
 
 /// The bundled title-block logo as a texture, decoded once per context.
