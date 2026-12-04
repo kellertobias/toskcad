@@ -113,6 +113,26 @@ fn world_direction(frame: PlaneFrame, direction: Point) -> Point {
     std::array::from_fn(|i| dot(direction, basis.map(|axis| axis[i])))
 }
 
+// A solved cap may give its axis endpoint and rim slightly different levels.
+// Snap only the center of a disk adjoining an axis edge to its physical rim.
+fn align_disk_centers(ring: &mut [MeridianPoint], tolerance_mm: f64) {
+    let count = ring.len();
+    for i in 0..count {
+        let [radius, level] = ring[i];
+        if radius != 0. {
+            continue;
+        }
+        let neighbors = [ring[(i + count - 1) % count], ring[(i + 1) % count]];
+        let rim = match neighbors {
+            [[0., _], rim] | [rim, [0., _]] if rim[0] > 0. => rim,
+            _ => continue,
+        };
+        if (rim[1] - level).abs() <= tolerance_mm {
+            ring[i][1] = rim[1];
+        }
+    }
+}
+
 impl Solid {
     /// Construct the solid directly from straight, closed sketch wires.
     pub fn rust_revolve_curved_profile_named(
@@ -212,6 +232,9 @@ impl Solid {
                 if r.abs() <= policy.linear_tolerance_mm {
                     *r = 0.;
                 }
+            }
+            if index == 0 && angle_rad.abs() == std::f64::consts::TAU {
+                align_disk_centers(ring, policy.linear_tolerance_mm);
             }
             let mut edges: Vec<_> = ring
                 .iter()

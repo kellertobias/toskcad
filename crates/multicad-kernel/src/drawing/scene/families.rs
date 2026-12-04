@@ -25,6 +25,7 @@ pub(in crate::drawing) fn member(
         .or_else(|| super::bevel::member(solid, view))
         .or_else(|| super::helix::member(solid, view))
         .or_else(|| super::pipe::member(solid, view))
+        .or_else(|| super::revolution::member(solid, view).map(Ok))
 }
 
 /// Draw whole solids through the scene engine when every leaf has a member.

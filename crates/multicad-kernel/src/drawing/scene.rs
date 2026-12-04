@@ -134,6 +134,7 @@ mod pipe_tests;
 mod prism;
 mod profile;
 mod publish;
+mod revolution;
 #[cfg(test)]
 mod tests;
 mod twisted;
