@@ -82,6 +82,8 @@ use std::{
     path::PathBuf,
 };
 pub struct Project {
+    model_guide_dismissed: bool,
+    model_guide_remember_dismissal: bool,
     architecture_category: Option<crate::architecture_navigation::Category>,
     equipment_catalog: Option<architecture::EquipmentCatalog>,
     planting_catalog: bool,
@@ -120,6 +122,8 @@ impl Project {
         let session = Session::new(document).map_err(|e| e.to_string())?;
         let editor = ParameterEditor::new(&session);
         Ok(Self {
+            model_guide_dismissed: false,
+            model_guide_remember_dismissal: false,
             architecture_category: None,
             equipment_catalog: None,
             planting_catalog: false,
@@ -3598,10 +3602,13 @@ impl Application {
                     let architecture = mode == Mode::Model
                         && self.registry.workspace(Mode::Model).tabs[self.tab].title
                             == "Architecture";
-                    let model_start_enabled = [
-                        self.enabled(Command::NewSketch),
-                        self.enabled(Command::Modeling(crate::modeling::ModelingTool::Box)),
+                    let model_start_commands = [
+                        Command::NewSketch,
+                        Command::Modeling(crate::modeling::ModelingTool::Box),
                     ];
+                    let model_start_enabled =
+                        model_start_commands.map(|command| self.enabled(command));
+                    let guide_visible = !self.preferences.hide_model_start_guide;
                     let p = self.current_mut();
                     p.sketch.set_architecture_active(architecture, &p.session);
                     p.sketch.set_workspace_mode(mode);
@@ -3620,7 +3627,10 @@ impl Application {
                         sketch_mode,
                         &mut p.scene,
                         &p.resources,
-                        Some(model_start_enabled),
+                        (guide_visible && !p.model_guide_dismissed).then_some((
+                            model_start_enabled,
+                            &mut p.model_guide_remember_dismissal,
+                        )),
                     );
                     let sheet_view_requested = p.sketch.take_sheet_view_request();
                     let prerequisite_model_requested = p.sketch.take_prerequisite_model_request();
@@ -3682,8 +3692,20 @@ impl Application {
                         self.execute(Command::Mode(Mode::Model), &[], Channel::Ui);
                         ctx.request_repaint();
                     }
-                    if let Some(command) = model_start {
-                        self.execute(command, &[], Channel::Ui);
+                    if let Some(action) = model_start {
+                        match action {
+                            crate::controls::WorkspaceEmptyAction::Start(index) => {
+                                self.execute(model_start_commands[index], &[], Channel::Ui);
+                            }
+                            crate::controls::WorkspaceEmptyAction::Dismiss { remember } => {
+                                self.current_mut().model_guide_dismissed = true;
+                                if remember {
+                                    let mut preferences = self.preferences.clone();
+                                    preferences.hide_model_start_guide = true;
+                                    self.apply_preferences(preferences);
+                                }
+                            }
+                        }
                         ctx.request_repaint();
                     }
                     // CAD-413: remember the Model tool's repeatable settings

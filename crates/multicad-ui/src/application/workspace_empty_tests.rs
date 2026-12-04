@@ -195,6 +195,68 @@ fn empty_model_starts_a_sketch_or_a_box_in_english_and_german() {
 }
 
 #[test]
+fn model_start_guide_can_be_dismissed_once_or_hidden_after_restart() {
+    use crate::preferences::{PreferenceStore, Preferences};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Store(Arc<Mutex<Option<Preferences>>>);
+    impl PreferenceStore for Store {
+        fn load(&mut self) -> Result<Option<Preferences>, String> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+        fn save(&mut self, preferences: &Preferences) -> Result<(), String> {
+            *self.0.lock().unwrap() = Some(preferences.clone());
+            Ok(())
+        }
+    }
+
+    for size in SIZES {
+        let store = Store::default();
+        let mut h = Harness::with_size(Document::new("First project").unwrap(), size);
+        h.app.set_preference_store(Box::new(store.clone()));
+        for caption in ["Start your model", "Dismiss", "Never show this again"] {
+            assert_visible(&mut h, caption);
+        }
+        h.click_label("Dismiss");
+        assert!(!h.texts().iter().any(|text| text == "Start your model"));
+        assert!(h.app.enabled(Command::NewSketch));
+        assert_eq!(h.revision(), 0);
+        assert!(store.0.lock().unwrap().is_none());
+
+        h.app.invoke(Command::New, &[], Channel::Ui).unwrap();
+        h.app
+            .invoke(Command::Mode(Mode::Model), &[], Channel::Ui)
+            .unwrap();
+        h.until("the second project's scene", |app| {
+            let project = app.current();
+            project
+                .scene
+                .is_current(project.session.document().id(), project.session.revision())
+        });
+        assert_visible(&mut h, "Start your model");
+        h.click_label("Never show this again");
+        assert_visible(&mut h, "Start your model");
+        assert!(!h.app.preferences().hide_model_start_guide);
+        h.click_label("Dismiss");
+        assert!(h.app.preferences().hide_model_start_guide);
+        assert!(!h.texts().iter().any(|text| text == "Start your model"));
+        drop(h);
+
+        let mut restarted = Harness::with_size(Document::new("After restart").unwrap(), size);
+        restarted.app.set_preference_store(Box::new(store));
+        assert!(restarted.app.preferences().hide_model_start_guide);
+        assert!(
+            !restarted
+                .texts()
+                .iter()
+                .any(|text| text == "Start your model")
+        );
+        assert!(restarted.app.enabled(Command::NewSketch));
+    }
+}
+
+#[test]
 fn empty_materials_creates_a_shared_draft_and_existing_definitions_can_be_selected() {
     let mut populated = Document::new("Existing materials").unwrap();
     populated.insert(material()).unwrap();

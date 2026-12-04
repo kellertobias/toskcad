@@ -4,7 +4,6 @@ use crate::{
     icons::{self, Icon},
     modeling::transform_coordinates::{CoordinatesAction, TransformCoordinates, TransformFrame},
     navigation::{self, DisplayStyle},
-    registry::Command,
     sketch_plane::{PlaneChoice, PlaneContext, PlanePicker, PlanePreview},
     sketch_snap as snap,
 };
@@ -4298,8 +4297,8 @@ impl SketchEditor {
         sketch_mode: bool,
         feed: &mut crate::viewport::SceneFeed,
         resources: &multicad_core::project_file::ProjectResources,
-        model_start_enabled: Option<[bool; 2]>,
-    ) -> Option<Command> {
+        model_guide: Option<([bool; 2], &mut bool)>,
+    ) -> Option<crate::controls::WorkspaceEmptyAction> {
         self.architecture
             .set_world_context(self.model.stair_keeps_world_context());
         if self.architecture.enabled {
@@ -5361,13 +5360,9 @@ impl SketchEditor {
                 } else if model_idle
                     && !self.viewport_panes.is_split()
                     && !has_model_sources
-                    && let (Some(rect), Some([sketch_enabled, box_enabled])) =
-                        (self.viewport_rect, model_start_enabled)
+                    && let (Some(rect), Some(([sketch_enabled, box_enabled], remember))) =
+                        (self.viewport_rect, model_guide)
                 {
-                    let commands = [
-                        Command::NewSketch,
-                        Command::Modeling(crate::modeling::ModelingTool::Box),
-                    ];
                     model_start = crate::controls::workspace_empty_actions(
                         ui,
                         rect,
@@ -5377,8 +5372,8 @@ impl SketchEditor {
                             ("Start a sketch", sketch_enabled),
                             ("Create a box", box_enabled),
                         ],
-                    )
-                    .map(|index| commands[index]);
+                        Some(remember),
+                    );
                 }
             });
         if !self.measurement.active() {

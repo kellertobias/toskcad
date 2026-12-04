@@ -57,6 +57,7 @@ pub struct Preferences {
     /// Default of the per-page "Show app logo in title block" option for
     /// new drawing pages (CAD-177). Existing pages keep their own setting.
     pub title_logo: bool,
+    pub hide_model_start_guide: bool,
 }
 impl Preferences {
     /// Millimetres and every workbench visible in the established order.
@@ -67,6 +68,7 @@ impl Preferences {
             scale_step_percent: DEFAULT_SCALE_STEP_PERCENT,
             workbenches: BTreeMap::new(),
             title_logo: true,
+            hide_model_start_guide: false,
         };
         preferences.normalize(registry);
         preferences
@@ -625,6 +627,7 @@ mod tests {
         let mut preferences = Preferences {
             language: LanguagePreference::System,
             title_logo: true,
+            hide_model_start_guide: false,
             length_unit: LengthUnit::Inch,
             scale_step_percent: DEFAULT_SCALE_STEP_PERCENT,
             workbenches: BTreeMap::from([(

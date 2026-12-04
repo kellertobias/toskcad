@@ -64,6 +64,9 @@ fn decode(bytes: &[u8]) -> Result<Preferences, String> {
     if value.get("language").is_some() {
         expected.push("language");
     }
+    if value.get("hide_model_start_guide").is_some() {
+        expected.push("hide_model_start_guide");
+    }
     fields(&value, &expected)?;
     if value["application"].as_str() != Some(APPLICATION)
         || value["version"].as_u64() != Some(VERSION)
@@ -119,6 +122,12 @@ fn decode(bytes: &[u8]) -> Result<Preferences, String> {
     let preferences = Preferences {
         language,
         title_logo,
+        hide_model_start_guide: match value.get("hide_model_start_guide") {
+            Some(value) => value
+                .as_bool()
+                .ok_or_else(|| invalid("hide_model_start_guide must be a boolean"))?,
+            None => false,
+        },
         length_unit,
         scale_step_percent,
         workbenches,
@@ -138,7 +147,7 @@ fn encode(preferences: &Preferences) -> Result<Vec<u8>, String> {
                 .collect(),
         );
     }
-    let bytes = serde_json::to_vec_pretty(&json!({
+    let mut value = json!({
         "application": APPLICATION,
         "version": VERSION,
         "language": preferences.language.stored_name(),
@@ -146,8 +155,11 @@ fn encode(preferences: &Preferences) -> Result<Vec<u8>, String> {
         "workbenches": modes,
         "title_logo": preferences.title_logo,
         "scale_step_percent": preferences.scale_step_percent,
-    }))
-    .map_err(invalid)?;
+    });
+    if preferences.hide_model_start_guide {
+        value["hide_model_start_guide"] = Value::Bool(true);
+    }
+    let bytes = serde_json::to_vec_pretty(&value).map_err(invalid)?;
     if bytes.len() > MAX_BYTES {
         return Err(invalid("file exceeds 64 KiB"));
     }
@@ -234,6 +246,9 @@ mod tests {
         let mut old: Value = serde_json::from_slice(&encode(&expected).unwrap()).unwrap();
         old.as_object_mut().unwrap().remove("scale_step_percent");
         old.as_object_mut().unwrap().remove("language");
+        old.as_object_mut()
+            .unwrap()
+            .remove("hide_model_start_guide");
         let modes = old["workbenches"].as_object_mut().unwrap();
         let project = modes.remove("Project").unwrap();
         modes.insert("Parameters".into(), project);
@@ -261,6 +276,7 @@ mod tests {
         preferences.length_unit = LengthUnit::Inch;
         preferences.scale_step_percent = 25;
         preferences.title_logo = false;
+        preferences.hide_model_start_guide = true;
         preferences.set_visible(Mode::Model, "Wood", false).unwrap();
         preferences
             .move_workbench(Mode::Model, "Mechanical", -2)
@@ -277,6 +293,11 @@ mod tests {
         // Restore defaults overwrites the stored choice.
         let defaults = Preferences::defaults(&registry);
         restarted.save(&defaults).unwrap();
+        assert!(
+            !fs::read_to_string(&path)
+                .unwrap()
+                .contains("hide_model_start_guide")
+        );
         assert_eq!(
             PreferenceFileStore::new(path).load().unwrap(),
             Some(defaults)

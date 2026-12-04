@@ -147,7 +147,12 @@ pub(crate) fn workspace_empty(
     description: &str,
     action: Option<(&str, bool)>,
 ) -> bool {
-    workspace_empty_actions(ui, region, title, description, action.as_slice()).is_some()
+    workspace_empty_actions(ui, region, title, description, action.as_slice(), None).is_some()
+}
+
+pub(crate) enum WorkspaceEmptyAction {
+    Start(usize),
+    Dismiss { remember: bool },
 }
 
 pub(crate) fn workspace_empty_actions(
@@ -156,11 +161,16 @@ pub(crate) fn workspace_empty_actions(
     title: &str,
     description: &str,
     actions: &[(&str, bool)],
-) -> Option<usize> {
+    dismiss_preference: Option<&mut bool>,
+) -> Option<WorkspaceEmptyAction> {
     let width = (region.width() - 24.).clamp(0., 370.);
     let height = match actions.len() {
         0 => 96.,
         count => 136. + 44. * (count - 1) as f32,
+    } + if dismiss_preference.is_some() {
+        56.
+    } else {
+        0.
     };
     if !region.is_finite() || width < 64. || region.height() < height {
         return None;
@@ -195,10 +205,20 @@ pub(crate) fn workspace_empty_actions(
                             .min_size(Vec2::new((width - 34.).min(156.), 36.)),
                     );
                     if button.clicked() {
-                        selected = Some(index);
+                        selected = Some(WorkspaceEmptyAction::Start(index));
                     }
                     if enabled {
                         first_enabled.get_or_insert(button.id);
+                    }
+                }
+                if let Some(remember) = dismiss_preference {
+                    ui.add_space(8.);
+                    ui.checkbox(remember, crate::localization::text("Never show this again"));
+                    if ui.button(crate::localization::text("Dismiss")).clicked() {
+                        selected = Some(WorkspaceEmptyAction::Dismiss {
+                            remember: *remember,
+                        });
+                        first_enabled = None;
                     }
                 }
                 (selected, first_enabled)
