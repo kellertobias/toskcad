@@ -86,6 +86,7 @@ fn repeated_equipment_keeps_its_chosen_floor_when_the_active_level_changes() {
         )
         .unwrap();
     let ctx = egui::Context::default();
+    ctx.all_styles_mut(|style| style.animation_time = 0.);
     let mut paint = |controller: &mut ModelToolController, events: Vec<Event>| {
         ctx.run_ui(
             egui::RawInput {
@@ -99,32 +100,34 @@ fn repeated_equipment_keeps_its_chosen_floor_when_the_active_level_changes() {
         )
     };
     paint(&mut controller, vec![]).drop_without_applying_deltas();
-    let output = paint(&mut controller, vec![]);
-    let at = output
-        .shapes
-        .iter()
-        .find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text() == "Keep placing this type" => {
-                Some(text.pos + text.galley.size() * 0.5)
-            }
-            _ => None,
-        })
-        .expect("repeat checkbox is painted");
-    output.drop_without_applying_deltas();
-    for pressed in [true, false] {
-        paint(
-            &mut controller,
-            vec![
-                Event::PointerMoved(at),
-                Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        )
-        .drop_without_applying_deltas();
+    for label in ["Placement settings", "Keep placing this type"] {
+        let output = paint(&mut controller, vec![]);
+        let at = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    Some(text.pos + text.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {label}"));
+        output.drop_without_applying_deltas();
+        for pressed in [true, false] {
+            paint(
+                &mut controller,
+                vec![
+                    Event::PointerMoved(at),
+                    Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            )
+            .drop_without_applying_deltas();
+        }
     }
     for (index, x) in [400., 800.].into_iter().enumerate() {
         assert!(

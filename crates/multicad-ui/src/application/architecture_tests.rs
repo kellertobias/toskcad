@@ -1832,20 +1832,24 @@ fn equipment_catalog_places_and_moves_the_same_resized_appliance_in_plan_and_3d(
     let mut h = Harness::with_size(source.document().clone(), egui::vec2(1360., 960.));
     h.ctx.all_styles_mut(|style| style.animation_time = 0.);
     h.click_label("Architecture");
+    let architecture_tab = h.app.tab;
     h.click_label("3D");
     assert!(h.app.current().sketch.architecture_recall().plan);
 
     h.click_label("Add Equipment");
     assert!(h.texts().iter().any(|text| text == "Equipment catalog"));
     assert!(!h.app.current().sketch.model_active());
+    assert_eq!((h.app.mode, h.app.tab), (Mode::Model, architecture_tab));
     h.key(egui::Key::Escape);
     h.frame(vec![]);
     assert!(h.app.current().equipment_catalog.is_none());
+    assert_eq!((h.app.mode, h.app.tab), (Mode::Model, architecture_tab));
     assert_eq!(h.revision(), 0);
     assert_eq!(h.app.current().session.document(), source.document());
 
     h.click_label("Add Equipment");
     h.click_label("Washing machine");
+    assert_eq!((h.app.mode, h.app.tab), (Mode::Model, architecture_tab));
     assert!(
         h.app
             .tool_active(Command::EquipmentPreset(Kind::WashingMachine))
@@ -1912,6 +1916,7 @@ fn equipment_catalog_places_and_moves_the_same_resized_appliance_in_plan_and_3d(
                     .scene
                     .is_current(project.session.document().id(), project.session.revision())
         });
+        assert_eq!((h.app.mode, h.app.tab), (Mode::Model, architecture_tab));
     };
     let check = |h: &Harness, [x, y]: [f64; 2]| {
         let project = h.app.current();
