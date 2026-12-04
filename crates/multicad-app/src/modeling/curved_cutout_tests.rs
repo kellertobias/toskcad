@@ -133,10 +133,27 @@ fn selected_circle_changes_only_its_checked_slab_and_reopens_with_an_exact_round
     let scene = publish(&session);
     assert_eq!(face_at(&scene, fixture::CENTER), None);
     assert_eq!(face_at(&scene, fixture::MIXED_INTERIOR), Some(main.body));
-    assert!(projection(&native, &session, main.body).iter().any(|curve| matches!(curve,
-        VectorCurve::Ellipse { center, major_mm, minor_mm, .. } if center.into_iter().zip(fixture::CENTER).all(|(a, b)| (a-b).abs() < 1e-5)
-            && (major_mm - fixture::RADIUS).abs() < 1e-5 && (minor_mm - fixture::RADIUS).abs() < 1e-5
-    )));
+    assert!(
+        projection(&native, &session, main.body)
+            .iter()
+            .any(|curve| {
+                let VectorCurve::Ellipse {
+                    center,
+                    major_mm,
+                    minor_mm,
+                    ..
+                } = curve
+                else {
+                    return false;
+                };
+                center
+                    .iter()
+                    .zip(fixture::CENTER)
+                    .all(|(a, b)| (a - b).abs() < 1e-5)
+                    && (major_mm - fixture::RADIUS).abs() < 1e-5
+                    && (minor_mm - fixture::RADIUS).abs() < 1e-5
+            })
+    );
 }
 
 #[test]
