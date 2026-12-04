@@ -787,7 +787,8 @@ mod tests {
         let actor = || Actor::local(Channel::Ui);
         s.commit(prepare_library(&s, 0, actor(), &[steel, shs]).unwrap())
             .unwrap();
-        let member = |name: &str, a: [f64; 3], b: [f64; 3]| {
+        let member = |name: &str, a: [f64; 3], b: [f64; 3], extensions: [Option<f64>; 2]| {
+            let [extend_start, extend_end] = extensions.map(|extension| extension.map(length));
             MemberRequest::new(
                 name,
                 MemberDefinition {
@@ -801,14 +802,14 @@ mod tests {
                     },
                     anchor: Default::default(),
                     rotation: None,
-                    extend_start: None,
-                    extend_end: None,
+                    extend_start,
+                    extend_end,
                 },
             )
         };
         let requests = [
-            member("A", [0., 0., 0.], [500., 0., 0.]),
-            member("B", [500., 0., 0.], [500., 400., 0.]),
+            member("A", [0., 0., 0.], [500., 0., 0.], [None, Some(20.)]),
+            member("B", [500., 0., 0.], [500., 400., 0.], [Some(20.), None]),
         ];
         let p = model::prepare_members(&s, s.revision(), actor(), &requests, None).unwrap();
         s.commit(p.prepared).unwrap();
@@ -824,8 +825,11 @@ mod tests {
             .member_cut_list(prepared.prepared.document())
             .unwrap();
         let a = list.iter().find(|r| r.name == "A").unwrap();
+        let b = list.iter().find(|r| r.name == "B").unwrap();
         assert_eq!(a.ends[1].kind, Some(ConnectionKind::Miter));
+        assert_eq!(b.ends[0].kind, Some(ConnectionKind::Miter));
         assert!((a.length_mm - 515.).abs() < 1e-6);
+        assert!((b.length_mm - 415.).abs() < 1e-6);
         s.commit(prepared.prepared).unwrap();
 
         // Reopening the connection edits it in place.
@@ -833,6 +837,7 @@ mod tests {
         let mut edit = ConnectionPanel::new(s.document(), String::new());
         edit.open(s.document(), id).unwrap();
         assert_eq!(edit.name, "Corner");
+        assert!(edit.drafts[0].fit_miters_to_stock);
         edit.drafts[0].kind = ConnectionKind::Butt;
         let WeldmentCommand::Connection { existing, .. } =
             edit.request(s.document(), true).unwrap()
