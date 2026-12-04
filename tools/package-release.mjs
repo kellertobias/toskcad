@@ -67,7 +67,15 @@ function verifyPortable(directory,version,descriptor){
   verifyWindowsIcon(file);
   const archive=join(directory,descriptor.archive),entry=descriptor.archive.slice(0,-4)+'/multicad.exe';
   const hash=process.platform==='win32'
-    ?windowsZip(archive,"$entries=@($zip.Entries | Where-Object { $_.FullName.Replace([char]92,[char]47) -ceq $env:MULTICAD_ENTRY }); if($entries.Count -ne 1) { throw 'Missing or duplicated Windows executable' }; $stream=$entries[0].Open(); try { (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant() } finally { $stream.Dispose() }",entry)
+    ?windowsZip(archive,[
+      '$entries=@($zip.Entries | Where-Object { $_.FullName.Replace([char]92,[char]47) -ceq $env:MULTICAD_ENTRY });',
+      "if($entries.Count -ne 1) { throw 'Missing or duplicated Windows executable' };",
+      '$stream=$entries[0].Open(); try {',
+      '  $algorithm=[System.Security.Cryptography.SHA256]::Create(); try {',
+      "    [System.BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-','').ToLowerInvariant()",
+      '  } finally { $algorithm.Dispose() }',
+      '} finally { $stream.Dispose() }',
+    ].join(' '),entry)
     :createHash('sha256').update(execFileSync('unzip',['-p',archive,entry],{maxBuffer:statSync(file).size+1024})).digest('hex');
   if(hash!==portable.sha256)throw new Error('Standalone executable differs from the verified Windows runtime archive');
 }

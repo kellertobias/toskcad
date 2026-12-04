@@ -74,6 +74,8 @@ test('Windows standalone verification requires its checksum and the exact binary
     const descriptorFile=join(dir,archiveName(version,'windows-x64')+'.json');
     const descriptor=JSON.parse(readFileSync(descriptorFile,'utf8'));
     const verify=()=>verifyPackage(dir,version,commit,'windows-x64');
+    // On Windows this reads and hashes the ZIP entry through the real PowerShell process.
+    assert.deepEqual(verify().portable,descriptor.portable);
     writeFileSync(file+'.sha256','stale checksum');
     assert.throws(verify,/Checksum mismatch/);
     writeFileSync(file,Buffer.concat([readFileSync(file),Buffer.from('different binary')]));
