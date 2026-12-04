@@ -4768,7 +4768,7 @@ impl SketchEditor {
                             && model::is_paneling_group(session.document(), group)
                         {
                             let ready = self.primitive_ready();
-                            if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit paneling layout"))).clicked()
+                            if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit 2D piece layout"))).clicked()
                                 && let Err(error) = self.model.begin_paneling(session, resources, Some(group), Channel::Ui)
                             {
                                 self.message = error;
@@ -4779,7 +4779,7 @@ impl SketchEditor {
                             && let Some(part) = model::paneling_source(session.document(), *selection)
                         {
                             let label = if model::has_attached_paneling(session.document(), part) {
-                                "Edit paneling layout"
+                                "Edit 2D piece layout"
                             } else {
                                 "Define Paneling"
                             };
@@ -4809,17 +4809,21 @@ impl SketchEditor {
                         let placement_feature = part_inspector_idle.then(|| self.selected_panel_placement_feature(session)).flatten();
                         if let Some(feature) = placement_feature {
                             let ready = self.feature_edit_ready(session, feed, feature);
-                            let (label, help) = if Some(feature) == latest_feature {
-                                ("Edit panel size and placement", "Change size, position, face direction and rotation")
+                            let can_resize = Some(feature) == latest_feature;
+                            let (label, help) = if can_resize {
+                                ("Resize, move or rotate panel", "Change size, position, face direction and rotation")
                             } else {
-                                ("Edit panel placement", "Change position, face direction and rotation")
+                                ("Move or rotate panel", "Change position, face direction and rotation")
                             };
                             if ui.add_enabled(ready, egui::Button::new(crate::localization::text(label)))
                                 .on_hover_text(crate::localization::text(help))
                                 .clicked()
-                                && let Err(error) = self.begin_feature_edit(session, resources, feed, feature, Channel::Ui)
                             {
-                                self.message = error;
+                                match self.begin_feature_edit(session, resources, feed, feature, Channel::Ui) {
+                                    Ok(()) if !can_resize => self.model.limit_panel_edit_to_placement(),
+                                    Ok(()) => {},
+                                    Err(error) => self.message = error,
+                                }
                             }
                             if self.model_active() {return;}
                         }

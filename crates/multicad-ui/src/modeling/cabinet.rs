@@ -284,6 +284,7 @@ pub(super) struct CabinetPanel {
     oversize: DimensionField,
     /// Where an existing panel is (CAD-430); None while creating.
     placement: Option<placement::PlacementFields>,
+    placement_only: bool,
     error: Option<String>,
     /// Display-only envelope guide for (stamp, source revision).
     guide: Option<(FormStamp, u64, Option<CabinetGuide>)>,
@@ -357,6 +358,7 @@ impl CabinetPanel {
             saved_panel_edges: PanelEdges::default(),
             oversize: field(0., "mm"),
             placement: None,
+            placement_only: false,
             error: None,
             guide: None,
             link: DiagramLink::default(),
@@ -558,10 +560,14 @@ impl CabinetPanel {
     pub(super) fn panel_body(&self) -> Option<EntityId> {
         (self.kind == Kind::Panel).then_some(self.body)
     }
+    pub(super) fn limit_to_placement(&mut self) {
+        self.placement_only = self.placement.is_some();
+    }
     pub fn label(&self) -> &'static str {
         match self.kind {
             Kind::Carcass if self.options.is_some() => "Cabinet",
             Kind::Carcass => "Carcass",
+            Kind::Panel if self.placement_only => "Move or rotate panel",
             Kind::Panel => "Panel",
         }
     }
@@ -650,6 +656,22 @@ impl CabinetPanel {
                 })
             }
             Kind::Panel => {
+                let placement = match &self.placement {
+                    Some(fields) => fields.request(document)?.map(Box::new),
+                    None => None,
+                };
+                if self.placement_only {
+                    let panel = model::read_panel(document, self.feature)
+                        .map_err(|error| error.to_string())?;
+                    return Ok(CabinetCommand::Panel {
+                        placement,
+                        draft_pose: None,
+                        editing: true,
+                        feature: self.feature,
+                        name: self.name.clone(),
+                        panel: Box::new(panel),
+                    });
+                }
                 let source = if let Some(profile) = &self.profile {
                     PanelSource::Profile {
                         stock,
@@ -686,10 +708,6 @@ impl CabinetPanel {
                 };
                 let oversize = self.oversize.resolve(document)?;
                 let zero = matches!(oversize, Dimension::Literal { value, .. } if value == 0.);
-                let placement = match &self.placement {
-                    Some(fields) => fields.request(document)?.map(Box::new),
-                    None => None,
-                };
                 Ok(CabinetCommand::Panel {
                     placement,
                     draft_pose: self
@@ -725,6 +743,7 @@ impl CabinetPanel {
     ) -> Option<ModelEvent> {
         let mut changed = false;
         match self.kind {
+            Kind::Panel if self.placement_only => controls::inspector_form(ui, self.label()),
             Kind::Panel => {
                 controls::inspector_form(ui, self.label());
                 if self.profile.is_some() {
@@ -755,31 +774,35 @@ impl CabinetPanel {
                 changed |= self.show_name(ui);
             }
         }
-        let stocks = panel_stocks(document);
-        ui.label(crate::localization::text(match self.kind {
-            Kind::Carcass if self.options.is_some() => "Main body material / stock",
-            Kind::Carcass => "Carcass stock",
-            Kind::Panel => "Panel stock",
-        }));
-        let stock_kind = crate::materials::ToolStock::Panel;
-        let (selected, create) = if stocks.is_empty() {
-            (false, stock_kind.show_empty_state(ui))
+        if self.placement_only {
+            changed |= self.show_panel_placement(ui, document);
         } else {
-            stock_combo(ui, "cabinet-stock", &stocks, &mut self.stock, true)
-        };
-        if create {
-            return Some(ModelEvent::CreateStock(stock_kind));
-        }
-        if selected {
-            self.stock_changed(document);
-        }
-        changed |= selected;
-        match self.kind {
-            Kind::Carcass => {
-                ui.separator();
-                changed |= self.show_carcass(ui, document, &stocks);
+            let stocks = panel_stocks(document);
+            ui.label(crate::localization::text(match self.kind {
+                Kind::Carcass if self.options.is_some() => "Main body material / stock",
+                Kind::Carcass => "Carcass stock",
+                Kind::Panel => "Panel stock",
+            }));
+            let stock_kind = crate::materials::ToolStock::Panel;
+            let (selected, create) = if stocks.is_empty() {
+                (false, stock_kind.show_empty_state(ui))
+            } else {
+                stock_combo(ui, "cabinet-stock", &stocks, &mut self.stock, true)
+            };
+            if create {
+                return Some(ModelEvent::CreateStock(stock_kind));
             }
-            Kind::Panel => changed |= self.show_panel(ui, document),
+            if selected {
+                self.stock_changed(document);
+            }
+            changed |= selected;
+            match self.kind {
+                Kind::Carcass => {
+                    ui.separator();
+                    changed |= self.show_carcass(ui, document, &stocks);
+                }
+                Kind::Panel => changed |= self.show_panel(ui, document),
+            }
         }
         ui.separator();
         if self.kind == Kind::Carcass {

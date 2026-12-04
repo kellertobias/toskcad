@@ -96,7 +96,7 @@ impl CabinetPanel {
     }
 
     pub(in crate::modeling) fn open_dimension_inputs(&mut self) {
-        if self.kind == Kind::Panel {
+        if self.kind == Kind::Panel && !self.placement_only {
             self.corner_inputs.open(7);
         }
     }
@@ -130,6 +130,10 @@ impl CabinetPanel {
         guide: bool,
     ) -> PrimitiveViewportResult {
         if self.kind != Kind::Panel {
+            return PrimitiveViewportResult::default();
+        }
+        if self.placement_only {
+            self.paint_alignment(session, &ui.painter_at(rect), camera, rect);
             return PrimitiveViewportResult::default();
         }
         if let Some(profile) = &self.profile_preview {

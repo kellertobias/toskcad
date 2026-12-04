@@ -114,15 +114,23 @@ fn manual_wall_editor_places_trims_applies_and_reopens_a_profiled_seam() {
         .current_mut()
         .sketch
         .set_tree_selection_for_tests([*pieces.first_key_value().unwrap().0].into());
-    assert!(
-        !h.texts()
-            .iter()
-            .any(|label| label == "Edit panel placement")
-    );
+    let labels = h.texts();
+    for action in [
+        "Move or rotate panel",
+        "Resize, move or rotate panel",
+        "Edit 2D piece layout",
+    ] {
+        assert!(!labels.iter().any(|label| label == action), "{labels:?}");
+    }
     h.app
         .current_mut()
         .sketch
         .set_tree_selection_for_tests([wall].into());
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Edit 2D piece layout")
+    );
     h.click_label("Assistance");
     h.click_label("Wall paneling");
     assert!(h.texts().iter().any(|label| label == "2D paneling layout"));
@@ -497,8 +505,42 @@ fn optional_paneling_uses_an_existing_oversized_panel_and_preserves_its_native_m
     if h.app.current().sketch.tree_selection_for_tests().is_empty() {
         h.click_label(PANEL);
     }
-    h.click_label("Edit paneling layout");
+    let labels = h.texts();
+    for action in ["Edit 2D piece layout", "Move or rotate panel"] {
+        assert_eq!(
+            labels.iter().filter(|label| *label == action).count(),
+            1,
+            "{action} in {labels:?}"
+        );
+    }
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label == "Resize, move or rotate panel")
+    );
+
+    h.click_label("Move or rotate panel");
+    let placement = h.texts();
+    for field in ["Position X", "Face direction", "Rotation about face"] {
+        assert!(
+            placement.iter().any(|label| label == field),
+            "{placement:?}"
+        );
+    }
+    for unrelated in ["Length", "Width", "Panel stock", "2D paneling layout"] {
+        assert!(
+            !placement.iter().any(|label| label == unrelated),
+            "{placement:?}"
+        );
+    }
+    assert_eq!(h.app.current().session.document(), &with_layout);
+    h.click_label("Cancel");
+    if h.app.current().sketch.tree_selection_for_tests().is_empty() {
+        h.click_label(PANEL);
+    }
+    h.click_label("Edit 2D piece layout");
     assert_2d(&mut h);
+    assert!(!h.texts().iter().any(|label| label == "Position X"));
     h.click_label("Remove paneling");
     verify_native(&checked(&mut h));
     assert_eq!(h.app.current().session.document(), &with_layout);

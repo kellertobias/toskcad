@@ -875,7 +875,7 @@ fn rectangular_panel_grain_and_edge_treatment_keep_values_when_collapsed_and_ree
     assert_eq!(panel.oversize, Some(model::length(3.5)));
 
     let applied = h.app.current().session.document().clone();
-    open(&mut h, panel.output.body, "Edit panel size and placement");
+    open(&mut h, panel.output.body, "Resize, move or rotate panel");
     h.click_label(GRAIN);
     assert_eq!(toggled(&mut h, DIRECTION, Role::RadioButton), Toggled::True);
     h.click_label(GRAIN);
@@ -2695,9 +2695,11 @@ fn applied(h: &mut Harness, what: &str, revision: u64) {
 fn the_panel_inspector_edits_position_face_direction_and_rotation_one_step_each() {
     let (document, _, part) = panel_document();
     let mut h = Harness::new(document);
-    open(&mut h, part, "Edit panel size and placement");
+    open(&mut h, part, "Resize, move or rotate panel");
     let texts = h.texts();
     for shown in [
+        "Length",
+        "Width",
         "Position X",
         "Position Y",
         "Position Z",
@@ -2718,7 +2720,7 @@ fn the_panel_inspector_edits_position_face_direction_and_rotation_one_step_each(
     assert_eq!(history(&h, part), 1);
 
     // Orientation preset: open the combo, pick face down, Enter applies.
-    open(&mut h, part, "Edit panel size and placement");
+    open(&mut h, part, "Resize, move or rotate panel");
     h.click_label("+Z · face up");
     let deadline = Instant::now() + Duration::from_secs(20);
     while !h.texts().iter().any(|t| t == "−Z · face down") {
@@ -2741,7 +2743,7 @@ fn the_panel_inspector_edits_position_face_direction_and_rotation_one_step_each(
     assert_eq!(history(&h, part), 2);
 
     // Rotation about the face: the same Move / rotate changes in place.
-    open(&mut h, part, "Edit panel placement");
+    open(&mut h, part, "Move or rotate panel");
     h.type_into_field_and_enter("Rotation about face", "90");
     applied(&mut h, "the rotation edit", start + 3);
     let read = placement(&h, part);
@@ -2759,7 +2761,7 @@ fn the_panel_inspector_edits_position_face_direction_and_rotation_one_step_each(
     assert!(read.rotation_deg.abs() < 1e-9, "{read:?}");
 
     // Reopened, the inspector shows the placement made so far.
-    open(&mut h, part, "Edit panel placement");
+    open(&mut h, part, "Move or rotate panel");
     let texts = h.texts();
     assert!(texts.iter().any(|t| t == "−Z · face down"), "{texts:?}");
     assert!(texts.iter().any(|t| t == "150"), "{texts:?}");
@@ -2801,12 +2803,21 @@ fn selected_panel_keeps_its_placement_action_and_later_join_action() {
         .set_system_language(crate::localization::Language::German);
     h.click_label("Panel 1");
     let labels = h.texts();
-    assert!(labels.iter().any(|label| label == "Plattenlage bearbeiten"));
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Platte verschieben oder drehen")
+    );
     assert!(labels.iter().any(|label| label == "Join block bearbeiten"));
-    h.click_label("Plattenlage bearbeiten");
+    h.click_label("Platte verschieben oder drehen");
     let labels = h.texts();
     assert!(labels.iter().any(|label| label == "Flächenausrichtung"));
     assert!(labels.iter().any(|label| label == "Drehung in der Ebene"));
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label == "Länge" || label == "Breite")
+    );
     h.type_into_field_and_enter("Position X", "20");
     applied(&mut h, "a panel placement following Join", 1);
     assert_eq!(placement(&h, part).origin_mm, [20., 0., 0.]);
