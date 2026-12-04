@@ -434,6 +434,7 @@ pub(crate) struct Gesture {
     pub released: bool,
     pub moved: bool,
     pub copy_modifier: bool,
+    pub pointer_drag: bool,
 }
 impl Interaction {
     pub fn active(&self) -> bool {
@@ -761,7 +762,8 @@ impl Interaction {
             paint_readout(&painter, input.rect, anchor + egui::vec2(18., 18.), text);
         }
         let moved = self.drag.as_ref().is_some_and(|d| d.changed);
-        let owned = self.drag.is_some() || had_press;
+        let pointer_drag = self.drag.is_some();
+        let owned = pointer_drag || had_press;
         let released = owned && released;
         if released {
             self.drag = None;
@@ -773,6 +775,7 @@ impl Interaction {
             released,
             moved,
             copy_modifier: alt,
+            pointer_drag,
         })
     }
 

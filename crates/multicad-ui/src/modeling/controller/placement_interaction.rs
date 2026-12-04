@@ -246,10 +246,16 @@ impl ModelToolController {
             unreachable!()
         };
         let modifier_changed = gesture.moved && panel.set_copy_modifier(gesture.copy_modifier);
-        let controls_changed = gesture.changed.is_some();
-        if let Some(parameters) = gesture.changed {
-            panel.set_drag_parameters(&parameters)?;
-        }
+        let controls_changed = match gesture.changed {
+            Some(next) if reshaping && gesture.pointer_drag => {
+                panel.set_reshape_drag_parameters(&parameters, &next)
+            }
+            Some(next) => {
+                panel.set_drag_parameters(&next)?;
+                true
+            }
+            None => false,
+        };
         if gesture.released {
             panel.finish_copy_gesture();
         }

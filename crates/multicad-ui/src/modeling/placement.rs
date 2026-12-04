@@ -17,6 +17,7 @@ use crate::{controls, egui, viewport::Scene};
 pub use command::PlacementCommand;
 use multicad_core::{
     commands::Session,
+    constraint_sketch::Dimension,
     document::{Document, EntityData, EntityId},
     model::imports::{
         MeshReference, MeshReferenceMove,
@@ -613,6 +614,33 @@ impl PlacementPanel {
         self.axis = parameters.axis;
         self.stamp.changed();
         Ok(())
+    }
+    pub(super) fn set_reshape_drag_parameters(
+        &mut self,
+        before: &NumericTransform,
+        after: &NumericTransform,
+    ) -> bool {
+        let mut changed = false;
+        for ((field, before), after) in self
+            .translation
+            .iter_mut()
+            .zip(&before.translation)
+            .zip(&after.translation)
+        {
+            if before != after
+                && let Dimension::Literal { value, .. } = after
+            {
+                let text = super::value_entry::format_number(*value);
+                if field.text != text {
+                    field.text = text;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.stamp.changed();
+        }
+        changed
     }
     pub(super) fn remember(&mut self, request: &PlacementCommand) {
         let parameters = match request {

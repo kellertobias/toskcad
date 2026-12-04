@@ -468,6 +468,11 @@ fn drag_reshape_x(h: &mut Harness, part: EntityId, delta: f32) {
                 .is_some_and(|x| (x - (30. + f64::from(delta) / 2.)).abs() < 0.05)
         },
     );
+    let readout = crate::modeling::value_entry::format_number(f64::from(delta) / 2.);
+    assert!(
+        h.texts().contains(&readout),
+        "the pointer offset should read {readout}"
+    );
     let to = from + movement;
     h.frame(vec![egui::Event::PointerMoved(to)]);
     h.frame(vec![button(to, false)]);
@@ -547,18 +552,24 @@ fn the_move_tool_accepts_a_typed_vertex_without_translating_the_part() {
     let mut h = Harness::new(document.clone());
     let part = parts[0];
     begin_topology_move(&mut h, part, true);
-    h.type_into_field("X", "5");
+    h.type_into_field("X", "5.00024");
     h.until("the native vertex preview", |app| {
-        reshape_preview_x(app, part) == Some(35.)
+        reshape_preview_x(app, part).is_some_and(|x| (x - 35.00024).abs() < 1e-8)
+    });
+    let handle = reshape_x_handle(&mut h);
+    h.click_at(handle[0].lerp(handle[1], 0.9));
+    h.type_into_field_and_enter("Exact Move X", "35.00047");
+    h.until("the inline exact entry retains its precision", |app| {
+        reshape_preview_x(app, part).is_some_and(|x| (x - 35.00047).abs() < 1e-8)
     });
     assert_eq!(h.app.current().session.document(), &document);
     h.click_label("Apply");
     wait_scene(&mut h, 1);
     let scene = h.app.current().scene.visible().unwrap();
-    assert_eq!(
-        scene.native_instance_bounds(part).unwrap(),
-        [[0., 0., 0.], [35., 20., 10.]]
-    );
+    let bounds = scene.native_instance_bounds(part).unwrap();
+    assert_eq!(bounds[0], [0., 0., 0.]);
+    assert!((bounds[1][0] - 35.00047).abs() < 1e-8, "{bounds:?}");
+    assert_eq!(bounds[1][1..], [20., 10.]);
     assert_eq!(
         scene.native_instance_bounds(parts[1]).unwrap(),
         [[72., 39., 0.], [102., 59., 10.]]
