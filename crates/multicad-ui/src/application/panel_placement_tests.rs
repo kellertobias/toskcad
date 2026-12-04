@@ -2911,16 +2911,26 @@ fn wood_panel_from_selected_outline_extends_and_keeps_a_face_cut_through_reopen(
     assert_eq!(hit(&initial, opening), None);
     assert_eq!(hit(&initial, [40., 70.]), Some(18.));
 
-    let name = h
-        .app
-        .current()
-        .session
-        .document()
-        .get(part)
-        .unwrap()
-        .name
-        .clone();
-    h.click_label(&name);
+    let camera = |h: &mut Harness| {
+        h.app.current_mut().sketch.camera = Camera {
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            scale: 2.,
+            target: [100., 65., 18.],
+            ..Default::default()
+        };
+        h.frame(vec![]);
+    };
+    let pick = |h: &mut Harness, p: [f32; 3]| {
+        let editor = &h.app.current().sketch;
+        let viewport = editor.viewport_rect.unwrap();
+        let [x, y, _] = editor.camera.project(p, viewport);
+        let point = egui::pos2(x, y);
+        assert!(viewport.contains(point));
+        h.click_at(point);
+    };
+    camera(&mut h);
+    pick(&mut h, [40., 70., 18.]);
     h.click_label("Edit panel outline");
     h.until("the native linked panel sketch", |app| {
         let sketch_editor = &app.current().sketch;
@@ -2943,24 +2953,6 @@ fn wood_panel_from_selected_outline_extends_and_keeps_a_face_cut_through_reopen(
     assert_eq!(hit(&extended, [130., 67.]), None);
     assert_eq!(extended.source_producer(part), Some(feature));
 
-    let camera = |h: &mut Harness| {
-        h.app.current_mut().sketch.camera = Camera {
-            yaw: Camera::PLAN_YAW,
-            pitch: std::f32::consts::FRAC_PI_2,
-            scale: 2.,
-            target: [100., 65., 18.],
-            ..Default::default()
-        };
-        h.frame(vec![]);
-    };
-    let pick = |h: &mut Harness, p: [f32; 3]| {
-        let editor = &h.app.current().sketch;
-        let viewport = editor.viewport_rect.unwrap();
-        let [x, y, _] = editor.camera.project(p, viewport);
-        let point = egui::pos2(x, y);
-        assert!(viewport.contains(point));
-        h.click_at(point);
-    };
     h.click_label("Common");
     h.click_label("Add Sketch");
     camera(&mut h);

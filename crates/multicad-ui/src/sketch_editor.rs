@@ -1130,11 +1130,11 @@ impl SketchEditor {
             && model::panel_placement(document, session.parameters(), part).is_ok())
         .then_some(feature)
     }
-    fn selected_flat_panel_outline(&self, document: &Document) -> Option<EntityId> {
-        if self.tree_selection.len() != 1 {
-            return None;
-        }
-        let selected = *self.tree_selection.first()?;
+    fn selected_flat_panel_outline(
+        document: &Document,
+        selection: &[EntityId],
+    ) -> Option<EntityId> {
+        let [selected] = *selection else { return None };
         let selected = match &document.get(selected)?.data {
             EntityData::Instance { component, .. } => *component,
             _ => selected,
@@ -4762,7 +4762,7 @@ impl SketchEditor {
                         }
                         let latest_feature = self.selected_applied_feature(session.document()).map(|(feature, _)| feature);
                         if part_inspector_idle
-                            && let Some(sketch) = self.selected_flat_panel_outline(session.document())
+                            && let Some(sketch) = Self::selected_flat_panel_outline(session.document(), &part_selection)
                         {
                             let ready = self.primitive_ready() && !self.picking;
                             if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit panel outline")))
