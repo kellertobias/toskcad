@@ -466,6 +466,37 @@ pub fn prepare_weld_edit(
         edits: vec![Mutation::Replace(entity)],
     })
 }
+/// Remove a standalone weld and its steps in any sequences in one change.
+pub fn prepare_weld_remove(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    id: EntityId,
+) -> Result<crate::commands::Prepared, CommandError> {
+    revision(session, expected_revision)?;
+    let document = session.document();
+    let weld = read_weld(document, id)?;
+    if weld.frame_joint.is_some() {
+        return Err(error("Turn off this weld in the frame joint editor"));
+    }
+    let mut edits = Vec::new();
+    for entity in sequences(document) {
+        let mut sequence = read_sequence(document, entity.id)?;
+        if let Some(step) = sequence.steps.iter().position(|step| step.weld == id) {
+            sequence.steps.remove(step);
+            let mut updated = entity.clone();
+            updated.data = sequence.entity_data()?;
+            edits.push(Mutation::Replace(updated));
+        }
+    }
+    edits.push(Mutation::Remove(id));
+    session.prepare(Request {
+        expected_revision,
+        actor,
+        label: format!("Remove weld {}", weld.mark.trim()),
+        edits,
+    })
+}
 /// Create a weld sequence (`existing` none) or replace an existing
 /// sequence's steps, for example to reorder them.
 pub fn prepare_sequence(

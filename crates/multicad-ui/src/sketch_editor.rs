@@ -4720,6 +4720,37 @@ impl SketchEditor {
                             self.external_inspector(ui,session,id,resources);
                             if self.external.active(){return;}
                         }
+                        if let [id] = part_selection.as_slice()
+                            && let Ok(weld) = model::read_weld(session.document(), *id)
+                        {
+                            ui.strong(crate::localization::localized_format!(
+                                "Weld {}", "Schweißnaht {}", weld.mark,
+                            ));
+                            let ready = self.primitive_ready();
+                            if ui.add_enabled(ready, egui::Button::new(crate::localization::text("Edit weld"))).clicked() {
+                                if let Err(error) = self.model.edit_weld(session, resources, *id, Channel::Ui) {
+                                    self.message = error;
+                                }
+                                return;
+                            }
+                            if ui.add_enabled(ready && weld.frame_joint.is_none(), egui::Button::new(crate::localization::text("Remove weld")))
+                                .on_disabled_hover_text(crate::localization::text("Remove frame welds in the frame joint editor."))
+                                .clicked()
+                            {
+                                match model::prepare_weld_remove(session, session.revision(), Actor::local(Channel::Ui), *id)
+                                    .and_then(|prepared| session.commit(prepared))
+                                {
+                                    Ok(_) => {
+                                        self.tree_selection.remove(id);
+                                        self.message = crate::localization::localized_format!(
+                                            "Removed weld {}", "Schweißnaht {} entfernt", weld.mark,
+                                        );
+                                    }
+                                    Err(error) => self.message = error.to_string(),
+                                }
+                                return;
+                            }
+                        }
                         if let Some(recipe)=self.selected_wood_box(session.document()) {
                             let ready=self.feature_edit_ready(session,feed,recipe);
                             if ui.add_enabled(ready,egui::Button::new(crate::localization::text("Edit wood box"))).on_hover_text(crate::localization::text("Reopen the shared box recipe, dimensions, stock and optional faces")).clicked()
@@ -6084,6 +6115,11 @@ impl SketchEditor {
             }
             ui.ctx().request_repaint();
         }
+        let project_welds = !sketch_mode && !self.architecture.planar();
+        let section = self.modeling_section();
+        let active_welds = scene.as_deref().filter(|_| project_welds).map(|scene| {
+            crate::viewport::ViewportWelds::project(scene, self.camera, rect, section)
+        });
         if let Some(scene) = &scene {
             let selectable = !self.measurement.active()
                 && !self.assembly.active()
@@ -6108,7 +6144,13 @@ impl SketchEditor {
                 None
             };
             // Candidate-only paint state keeps the selection available for Cancel.
-            let section = self.modeling_section();
+            let hovered_weld = selectable
+                .then(|| active_welds.as_ref()?.pick(response.hover_pos()?))
+                .flatten();
+            if hovered_weld.is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let clicked_weld = hovered_weld.filter(|_| response.clicked());
             let mut candidate_interaction = model_context.as_ref().and_then(|context| {
                 if let Some(part) = context.panel_preview {
                     Some(self.solid.for_panel_preview(part))
@@ -6139,7 +6181,7 @@ impl SketchEditor {
                 scene.clone(),
                 self.camera,
                 self.style,
-                selectable,
+                selectable && clicked_weld.is_none(),
                 slot,
             );
             let active_axes = solid.origin_axes;
@@ -6175,7 +6217,14 @@ impl SketchEditor {
                     self.solid.selected_openings(),
                 );
             }
-            if response.clicked() && selectable {
+            if let Some(weld) = clicked_weld {
+                self.selected = None;
+                self.whole_sketch = None;
+                self.profiles.clear();
+                self.reset_profile_clicks();
+                self.solid.clear();
+                self.tree_selection = [weld.id].into();
+            } else if response.clicked() && selectable {
                 if face_preselection {
                     self.selected = None;
                     self.whole_sketch = None;
@@ -6251,11 +6300,19 @@ impl SketchEditor {
                 );
             }
         }
-        for (painter, camera, rect) in std::iter::once((&painter, self.camera, rect)).chain(
-            passive
-                .iter()
-                .map(|pane| (&pane.painter, pane.camera, pane.rect)),
-        ) {
+        let weld_selection = self
+            .tree_selection
+            .first()
+            .copied()
+            .filter(|_| self.tree_selection.len() == 1);
+        for (pane, (painter, camera, rect)) in std::iter::once((&painter, self.camera, rect))
+            .chain(
+                passive
+                    .iter()
+                    .map(|pane| (&pane.painter, pane.camera, pane.rect)),
+            )
+            .enumerate()
+        {
             if let Some(scene) = &scene {
                 if self.envelopes {
                     Self::paint_envelopes(painter, scene, rect, camera);
@@ -6263,8 +6320,13 @@ impl SketchEditor {
                 if self.guides {
                     Self::paint_guides(painter, scene, rect, camera);
                 }
-                if !sketch_mode && !self.architecture.planar() {
-                    self.paint_weld_markers(painter, scene, rect, camera);
+                if pane == 0 {
+                    if let Some(welds) = &active_welds {
+                        welds.paint(painter, weld_selection);
+                    }
+                } else if project_welds {
+                    crate::viewport::ViewportWelds::project(scene, camera, rect, section)
+                        .paint(painter, weld_selection);
                 }
             }
             if let Some(guide) = &cabinet_guide {
@@ -7715,63 +7777,6 @@ impl SketchEditor {
             for k in 0..4 {
                 if let Some(segment) = camera.segment(corners[k], corners[(k + 1) % 4], rect) {
                     painter.extend(egui::Shape::dashed_line(&segment, stroke, 10., 5.));
-                }
-            }
-        }
-    }
-    /// Viewport-only callouts at solved weld interfaces.
-    fn paint_weld_markers(
-        &self,
-        painter: &egui::Painter,
-        scene: &crate::viewport::Scene,
-        rect: Rect,
-        camera: Camera,
-    ) {
-        let tint = Color32::from_rgb(102, 225, 231);
-        let backdrop = Color32::from_rgb(16, 39, 47);
-        let section = self.modeling_section();
-        let mut labels = Vec::<Rect>::new();
-        for weld in scene.weld_markers() {
-            if !weld
-                .members
-                .iter()
-                .all(|part| scene.displays_instance(*part))
-                || section.is_some_and(|plane| !plane.contains(weld.position))
-            {
-                continue;
-            }
-            let [x, y, depth] = camera.project(weld.position.map(|v| v as f32), rect);
-            let at = Pos2::new(x, y);
-            if depth < 0.1 || !rect.contains(at) {
-                continue;
-            }
-            let [nx, ny, nz] = weld.normal;
-            let tangent = if nz.abs() < 0.85 {
-                [ny, -nx, 0.]
-            } else {
-                [-nz, 0., nx]
-            };
-            let along = std::array::from_fn(|i| weld.position[i] + tangent[i] * 10.);
-            let [x2, y2, _] = camera.project(along.map(|v| v as f32), rect);
-            let direction = (Pos2::new(x2, y2) - at).normalized();
-            let stroke = Stroke::new(1.5, tint);
-            painter.line_segment([at - direction * 6., at + direction * 6.], stroke);
-            painter.circle(at, 2.6, backdrop, stroke);
-            let text =
-                painter.layout_no_wrap(weld.mark.clone(), egui::FontId::proportional(11.), tint);
-            let size = text.size() + egui::vec2(8., 4.);
-            for offset in [
-                egui::vec2(8., -size.y - 6.),
-                egui::vec2(8., 6.),
-                egui::vec2(-size.x - 8., -size.y - 6.),
-            ] {
-                let label = Rect::from_min_size(at + offset, size);
-                if rect.contains_rect(label) && labels.iter().all(|used| !used.intersects(label)) {
-                    painter.line_segment([at, label.clamp(at)], Stroke::new(0.8, tint));
-                    painter.rect_filled(label, 3., backdrop);
-                    painter.galley(label.min + egui::vec2(4., 2.), text, tint);
-                    labels.push(label.expand(1.));
-                    break;
                 }
             }
         }

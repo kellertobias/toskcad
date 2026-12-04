@@ -3217,6 +3217,306 @@ fn metal_joint_adds_a_weld_to_the_selected_saved_joint_and_schedule() {
     assert_eq!(marker.position, record.joint_plane.0);
 }
 
+#[test]
+fn a_saved_weld_shows_its_sides_can_be_picked_and_disappears_after_removal() {
+    use crate::viewport::Scene;
+    use multicad_core::{
+        drawings::WeldSide,
+        project_file::{self, FileLimits, ProjectFile},
+    };
+
+    let mut source = Session::new(document()).unwrap();
+    let material = source
+        .document()
+        .entities()
+        .find(|entity| matches!(entity.data, EntityData::Material { .. }))
+        .unwrap()
+        .id;
+    let stock = LibraryDefinition::Stock(Stock {
+        material,
+        paneling: None,
+        specification: StockKind::Profile {
+            designation: "SHS 30×30×2".into(),
+            length_mm: 6000.,
+            width_mm: 30.,
+            height_mm: 30.,
+            wall_mm: Some(2.),
+            shape: ProfileShape::Rectangular,
+            section: None,
+            corner_radius_mm: None,
+            web_mm: None,
+            standard_size: None,
+            saw_kerf_mm: None,
+        },
+    })
+    .entity(EntityId::new(), "SHS 30×30×2")
+    .unwrap();
+    let stock_id = stock.id;
+    let actor = Actor::local(Channel::Ui);
+    let edit = prepare_library(&source, source.revision(), actor.clone(), &[stock]).unwrap();
+    source.commit(edit).unwrap();
+
+    let members @ [front_a, front_b, rear_a, rear_b] = joint_members(
+        &mut source,
+        stock_id,
+        [
+            ("Front rail", [0., 0., 0.], [180., 0., 0.]),
+            ("Front return", [180., 0., 0.], [180., 140., 0.]),
+            ("Rear rail", [0., 260., 0.], [180., 260., 0.]),
+            ("Rear return", [180., 260., 0.], [180., 400., 0.]),
+        ],
+    );
+    let connections = [
+        ("Front saved mitre".into(), [front_a, front_b]),
+        ("Rear saved mitre".into(), [rear_a, rear_b]),
+    ]
+    .map(|(name, members)| {
+        (
+            name,
+            model::ConnectionDefinition {
+                trim_to_stock: false,
+                members,
+                kind: ConnectionKind::Miter,
+                gap: None,
+            },
+        )
+    });
+    let edit = model::prepare_connections(&source, source.revision(), actor, &connections).unwrap();
+    source.commit(edit).unwrap();
+    let before = source.document().clone();
+    let front_joint = model::connections(&before)
+        .find(|joint| joint.name == "Front saved mitre")
+        .unwrap()
+        .id;
+
+    let geometry = |scene: &Scene| {
+        assert_eq!(scene.instances().len(), members.len());
+        members.map(|part| {
+            (
+                scene.source_producer(part).unwrap(),
+                scene.native_instance_bounds(part).unwrap(),
+            )
+        })
+    };
+    let marker = |scene: &Scene| {
+        let [weld] = scene.weld_markers() else {
+            panic!(
+                "expected one weld on the two joints, got {:?}",
+                scene.weld_markers()
+            );
+        };
+        assert_eq!(weld.mark, "W1");
+        assert_eq!(weld.members, [front_a, front_b]);
+        assert_eq!(weld.size_mm, Some(4.));
+        assert!(
+            weld.paths
+                .iter()
+                .flatten()
+                .all(|point| point[1].abs() < 30.)
+        );
+        weld.clone()
+    };
+    let preview = |h: &mut Harness| {
+        h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+        h.until("the checked native weld preview", |app| {
+            let p = app.current();
+            p.sketch.model_can_apply(&p.session, &p.resources)
+        });
+        let p = h.app.current();
+        p.sketch
+            .model_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .unwrap()
+    };
+    let apply_preview = |h: &mut Harness| {
+        let revision = h.revision();
+        h.app.invoke(Command::Apply, &[], Channel::Ui).unwrap();
+        h.until("the applied weld transaction", |app| {
+            app.current().session.revision() == revision + 1 && !app.current().sketch.model_active()
+        });
+        settle_view(h);
+        h.app.current().scene.visible().unwrap().clone()
+    };
+    let midpoint = |path: &[[f64; 3]]| {
+        assert_eq!(path.len(), 2);
+        std::array::from_fn(|i| (path[0][i] + path[1][i]) * 0.5)
+    };
+    let project = |h: &mut Harness, camera: Camera, point: [f64; 3]| {
+        h.app.current_mut().sketch.camera = camera;
+        h.frame(vec![]);
+        let sketch = &h.app.current().sketch;
+        let rect = sketch.viewport_rect.unwrap();
+        let [x, y, _] = sketch.camera.project(point.map(|n| n as f32), rect);
+        let at = egui::pos2(x, y);
+        assert!(
+            rect.shrink(80.).contains(at),
+            "weld at {at:?} out of {rect:?}"
+        );
+        at
+    };
+    let top = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        target: [140., 130., 0.],
+        scale: 1.4,
+        ..Default::default()
+    };
+    let tilted = Camera {
+        yaw: Camera::PLAN_YAW + 0.3,
+        pitch: 1.15,
+        scale: 1.9,
+        ..top
+    };
+
+    let mut h = Harness::new(before.clone());
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    settle_view(&mut h);
+    let initial = h.app.current().scene.visible().unwrap();
+    assert!(initial.weld_markers().is_empty());
+    let original_geometry = geometry(initial);
+    h.click_label("Metal");
+    h.click_label("Joint");
+    h.click_label("Edit a saved joint");
+    click_joint_menu_option(&mut h, "Front saved mitre");
+    h.click_label("Add weld");
+
+    let initial_revision = h.revision();
+    let candidate = preview(&mut h);
+    let arrow = marker(&candidate);
+    assert_eq!(arrow.paths.len(), 1);
+    let at = midpoint(&arrow.paths[0]);
+    let length = |path: &[[f64; 3]]| {
+        path.windows(2)
+            .map(|p| {
+                (0..3)
+                    .map(|i| (p[1][i] - p[0][i]).powi(2))
+                    .sum::<f64>()
+                    .sqrt()
+            })
+            .sum::<f64>()
+    };
+    let diagonal = 30. * 2.0_f64.sqrt();
+    assert!((length(&arrow.paths[0]) - diagonal).abs() < 1e-4);
+    assert_eq!(geometry(&candidate), original_geometry);
+    assert_eq!(h.revision(), initial_revision);
+    assert_eq!(h.app.current().session.document(), &before);
+    let committed = apply_preview(&mut h);
+    assert_eq!(marker(&committed), arrow);
+    assert_eq!(geometry(&committed), original_geometry);
+    let document = h.app.current().session.document();
+    let saved = model::read_weld(document, arrow.id).unwrap();
+    assert_eq!(saved.connection, front_joint);
+    assert_eq!(saved.side, WeldSide::Arrow);
+
+    // The corresponding point on the identical rear joint selects no weld.
+    let [x, y, z] = at;
+    let rear = project(&mut h, top, [x, y + 260., z]);
+    assert!(
+        committed
+            .pick_face(
+                top.ray(rear, h.app.current().sketch.viewport_rect.unwrap())
+                    .unwrap()
+            )
+            .is_some()
+    );
+    h.click_at(rear);
+    assert!(!h.texts().iter().any(|label| label == "Edit weld"));
+    let pick = |h: &mut Harness, camera: Camera| {
+        let at = project(h, camera, at);
+        h.click_at(at);
+        let labels = h.texts();
+        assert!(labels.iter().any(|label| label == "Weld W1"), "{labels:?}");
+        assert!(
+            labels.iter().any(|label| label == "Edit weld"),
+            "{labels:?}"
+        );
+    };
+    pick(&mut h, tilted);
+    h.click_label("Edit weld");
+    h.click_label("Both");
+    let before_both = h.app.current().session.document().clone();
+    let candidate = preview(&mut h);
+    let both = marker(&candidate);
+    assert_eq!(both.id, arrow.id);
+    assert_eq!(both.paths.len(), 2);
+    assert!(both.paths.contains(&arrow.paths[0]));
+    for side in &both.paths {
+        assert!((length(side) - diagonal).abs() < 1e-4);
+    }
+    let z = both
+        .paths
+        .iter()
+        .map(|side| midpoint(side)[2])
+        .collect::<Vec<_>>();
+    assert!(((z[0] - z[1]).abs() - 30.).abs() < 1e-4);
+    assert_eq!(h.app.current().session.document(), &before_both);
+    assert_eq!(geometry(&candidate), original_geometry);
+    let committed = apply_preview(&mut h);
+    assert_eq!(marker(&committed), both);
+    assert_eq!(geometry(&committed), original_geometry);
+    assert_eq!(
+        model::read_weld(h.app.current().session.document(), arrow.id)
+            .unwrap()
+            .side,
+        WeldSide::Both
+    );
+
+    pick(&mut h, top);
+    h.click_label("Edit weld");
+    h.click_label("All around");
+    let before_closed = h.app.current().session.document().clone();
+    let candidate = preview(&mut h);
+    let closed = marker(&candidate);
+    assert_eq!(closed.id, arrow.id);
+    let [contour] = closed.paths.as_slice() else {
+        panic!("one all-around outer loop, got {:?}", closed.paths);
+    };
+    assert_eq!(contour.first(), contour.last());
+    assert!((length(contour) - 2. * (diagonal + 30.)).abs() < 1e-4);
+    assert_eq!(h.app.current().session.document(), &before_closed);
+    assert_eq!(geometry(&candidate), original_geometry);
+    let committed = apply_preview(&mut h);
+    assert_eq!(marker(&committed), closed);
+    assert_eq!(geometry(&committed), original_geometry);
+    let document = h.app.current().session.document();
+    assert!(model::read_weld(document, closed.id).unwrap().all_around);
+
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    project_file::write(
+        &ProjectFile::new(document.clone()).unwrap(),
+        &mut bytes,
+        FileLimits::default(),
+    )
+    .unwrap();
+    bytes.set_position(0);
+    let reopened_document = project_file::read(
+        &mut bytes,
+        FileLimits::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(&reopened_document, document);
+    let mut reopened = Harness::new(reopened_document);
+    settle_view(&mut reopened);
+    let scene = reopened.app.current().scene.visible().unwrap();
+    assert_eq!(marker(scene), closed);
+    assert_eq!(geometry(scene), original_geometry);
+    pick(&mut reopened, tilted);
+    let revision = reopened.revision();
+    reopened.click_label("Remove weld");
+    reopened.until("the removal of the selected weld", |app| {
+        app.current().session.revision() == revision + 1
+    });
+    settle_view(&mut reopened);
+    let project = reopened.app.current();
+    assert_eq!(project.session.document(), &before);
+    let scene = project.scene.visible().unwrap();
+    assert!(scene.weld_markers().is_empty());
+    assert_eq!(geometry(scene), original_geometry);
+}
+
 fn add_line8_stock(session: &mut Session) -> EntityId {
     let material = Entity::new(
         "6063 aluminium",

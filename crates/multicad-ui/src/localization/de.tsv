@@ -4229,6 +4229,9 @@ Weld	Schweißen
 Weld all around	Rundum schweißen
 Weld gap (mm, empty = frame default 0 mm)	Schweißspalt (mm, leer = Rahmenvorgabe 0 mm)
 Weld joint	Schweißnaht
+Edit weld	Schweißnaht bearbeiten
+Remove weld	Schweißnaht entfernen
+Remove frame welds in the frame joint editor.	Rahmennähte im Verbindungseditor des Rahmens entfernen.
 Weld joint · choose the connection and weld details in the Inspector	Schweißnaht · Verbindung und Nahtdetails im Inspektor wählen
 Weld preparation	Nahtvorbereitung
 Weld sequence	Schweißfolge

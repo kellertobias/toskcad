@@ -113,6 +113,12 @@ impl WeldPanel {
         panel.fixed_connection = Some(joint);
         Ok(panel)
     }
+    pub(super) fn existing(document: &Document, id: EntityId) -> Result<Self, String> {
+        let mut panel = Self::new(document);
+        panel.open(document, id)?;
+        panel.fixed_connection = panel.connection;
+        Ok(panel)
+    }
     fn open(&mut self, document: &Document, id: EntityId) -> Result<(), String> {
         let w = model::read_weld(document, id).map_err(|e| e.to_string())?;
         self.existing = Some(id);
@@ -148,22 +154,24 @@ impl WeldPanel {
                     .ok_or("Choose a member connection created with Joint.")?;
                 let size = self.size.resolve(document)?;
                 let zero = matches!(size, Dimension::Literal { value, .. } if value == 0.);
+                let saved = self
+                    .existing
+                    .map(|id| model::read_weld(document, id))
+                    .transpose()
+                    .map_err(|error| error.to_string())?;
+                let frame_joint = saved.as_ref().and_then(|weld| weld.frame_joint);
                 let weld = WeldDefinition {
                     connection,
                     mark: self.mark.trim().to_owned(),
                     symbol: self.symbol,
                     side: self.side,
                     size: (!zero).then_some(size),
-                    length: None,
+                    length: saved.and_then(|weld| weld.length),
                     all_around: self.all_around,
                     field: self.field,
                     process: self.process.trim().to_owned(),
                     notes: self.notes.trim().to_owned(),
-                    // A frame weld keeps the frame joint it documents.
-                    frame_joint: self
-                        .existing
-                        .and_then(|w| model::read_weld(document, w).ok())
-                        .and_then(|w| w.frame_joint),
+                    frame_joint,
                 };
                 weld.validate().map_err(|e| e.to_string())?;
                 Ok(WeldmentCommand::Weld {
@@ -508,13 +516,31 @@ mod tests {
         assert_eq!(marks.len(), 2);
         assert!(marks.contains(&"W1".to_owned()) && marks.contains(&"W2".to_owned()));
 
+        let weld_id = model::welds(s.document()).next().unwrap().id;
+        let mut authored = model::read_weld(s.document(), weld_id).unwrap();
+        authored.length = Some(length(12.));
+        let prepared =
+            model::prepare_weld_edit(&s, s.revision(), actor(), weld_id, &authored).unwrap();
+        s.commit(prepared).unwrap();
+        let mut picked = WeldPanel::existing(s.document(), weld_id).unwrap();
+        assert_eq!(picked.fixed_connection, Some(corner));
+        picked.side = WeldSide::Both;
+        let prepared = picked
+            .request(s.document(), true)
+            .unwrap()
+            .prepare(&s, actor())
+            .unwrap();
+        s.commit(prepared.prepared).unwrap();
+        authored.side = WeldSide::Both;
+        assert_eq!(model::read_weld(s.document(), weld_id).unwrap(), authored);
+
         // A sequence of both, then moved: the order changes, the welds do not.
         let mut form = WeldPanel::new(s.document());
         form.kind = Kind::Sequence;
         for w in model::welds(s.document()).map(|e| e.id).collect::<Vec<_>>() {
             form.steps.push(SequenceStep {
                 weld: w,
-                note: String::new(),
+                note: format!("Step for {w}"),
             });
         }
         let first = form.steps[0].weld;
@@ -533,6 +559,34 @@ mod tests {
         assert_eq!(schedule[1].weld, first);
         assert_eq!(schedule[1].step, Some(2));
         assert!(schedule.iter().all(|r| r.connection == corner));
+
+        let previous = s.document().clone();
+        let sequence_id = model::sequences(&previous).next().unwrap().id;
+        let retained_step = form.steps[1].clone();
+        let prepared =
+            model::prepare_weld_remove(&s, s.revision(), actor(), form.steps[0].weld).unwrap();
+        assert_eq!(s.document(), &previous);
+        s.commit(prepared).unwrap();
+        assert_eq!(model::welds(s.document()).count(), 1);
+        assert_eq!(
+            model::read_sequence(s.document(), sequence_id)
+                .unwrap()
+                .steps,
+            vec![retained_step.clone()]
+        );
+        let schedule = Compiler::default()
+            .compile(s.document(), s.revision())
+            .unwrap()
+            .weld_schedule(s.document())
+            .unwrap();
+        assert_eq!(schedule.len(), 1);
+        assert_eq!(schedule[0].weld, retained_step.weld);
+        assert_eq!(schedule[0].step, Some(1));
+        assert_eq!(schedule[0].step_note, retained_step.note);
+        assert_eq!(schedule[0].connection, corner);
+        s.undo(s.revision(), actor()).unwrap();
+        assert_eq!(s.document(), &previous);
+
         // An empty mark is refused before preview.
         let mut bad = WeldPanel::new(s.document());
         bad.mark = " ".into();

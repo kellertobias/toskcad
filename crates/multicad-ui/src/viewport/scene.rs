@@ -658,7 +658,7 @@ pub struct Scene {
     native_bounds: Option<Arc<NativeBounds>>,
     envelope_boxes: Arc<BTreeMap<EntityId, [Point; 8]>>,
     guide_outlines: Arc<BTreeMap<EntityId, Vec<[Point; 4]>>>,
-    weld_markers: Arc<[WeldMarker]>,
+    weld_markers: Arc<[multicad_core::model::WeldDisplay]>,
     display_elements: Arc<[DisplayElement]>,
     sheet_faces: Arc<[multicad_core::model::SheetFaceFrame]>,
     sheet_cut_previews: Arc<BTreeMap<EntityId, multicad_core::manufacturing::PlanarContours>>,
@@ -679,13 +679,6 @@ pub struct DisplayElement {
     pub host: EntityId,
     pub geometry: Arc<Geometry>,
     pub color: [u8; 4],
-}
-/// An authored weld symbol at the solved joint. It carries no solid geometry.
-pub struct WeldMarker {
-    pub mark: String,
-    pub members: [EntityId; 2],
-    pub position: Point,
-    pub normal: Point,
 }
 #[derive(Clone)]
 struct NativeBounds {
@@ -1115,10 +1108,10 @@ impl Scene {
     pub fn guide_outlines(&self) -> &BTreeMap<EntityId, Vec<[Point; 4]>> {
         &self.guide_outlines
     }
-    pub fn set_weld_markers(&mut self, markers: Vec<WeldMarker>) {
+    pub fn set_weld_markers(&mut self, markers: Vec<multicad_core::model::WeldDisplay>) {
         self.weld_markers = markers.into();
     }
-    pub(crate) fn weld_markers(&self) -> &[WeldMarker] {
+    pub(crate) fn weld_markers(&self) -> &[multicad_core::model::WeldDisplay] {
         &self.weld_markers
     }
     pub fn set_sheet_faces(&mut self, faces: Vec<multicad_core::model::SheetFaceFrame>) {
@@ -1920,6 +1913,29 @@ impl Scene {
     }
     pub fn pick_face_section(&self, ray: Ray, section: Option<super::SectionPlane>) -> Option<Hit> {
         self.pick_face_filtered(ray, section, None)
+    }
+
+    pub(super) fn occludes_before(
+        &self,
+        ray: Ray,
+        section: Option<super::SectionPlane>,
+        distance: f64,
+    ) -> bool {
+        let (minimum, far) = match section {
+            Some(section) => match section.ray_interval(ray) {
+                Some(interval) => interval,
+                None => return false,
+            },
+            None => (0., f64::INFINITY),
+        };
+        self.instances.iter().any(|instance| {
+            let geometry = &self.geometries[&instance.geometry];
+            let limit = (distance - geometry.display_error_mm().max(0.08)).min(far);
+            limit > minimum
+                && geometry
+                    .hit(instance.transform.inverse_ray(ray), minimum, limit)
+                    .is_some()
+        })
     }
 
     /// Hit one already chosen, visible receiver even when a separate snap

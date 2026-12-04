@@ -1705,6 +1705,22 @@ impl ModelToolController {
             ))),
         )
     }
+
+    pub(crate) fn edit_weld(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        weld: EntityId,
+        channel: Channel,
+    ) -> Result<(), String> {
+        let panel = super::weld_form::WeldPanel::existing(session.document(), weld)?;
+        self.begin_form(
+            session,
+            resources,
+            channel,
+            ModelForm::Weld(Box::new(panel)),
+        )
+    }
     pub fn begin_weld_connection(
         &mut self,
         session: &Session,

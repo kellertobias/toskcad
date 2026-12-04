@@ -94,20 +94,8 @@ impl Backend {
                             entity: None,
                             message,
                         })?;
-                    if multicad_core::model::welds(document).next().is_some()
-                        && let Ok(welds) = model.weld_schedule(document)
-                    {
-                        published.set_weld_markers(
-                            welds
-                                .into_iter()
-                                .map(|weld| viewport::WeldMarker {
-                                    mark: weld.mark,
-                                    members: weld.members,
-                                    position: weld.joint_plane.0,
-                                    normal: weld.joint_plane.1,
-                                })
-                                .collect(),
-                        );
+                    if multicad_core::model::welds(document).next().is_some() {
+                        published.set_weld_markers(model.weld_displays(document));
                     }
                 }
                 Ok(published)

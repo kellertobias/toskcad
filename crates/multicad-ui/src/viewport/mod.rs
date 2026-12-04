@@ -29,3 +29,5 @@ pub use section::{SectionPlane, SectionView};
 mod visibility;
 pub use visibility::VisibilityFilter;
 pub(crate) use visibility::source_visible;
+mod welds;
+pub(crate) use welds::ViewportWelds;
