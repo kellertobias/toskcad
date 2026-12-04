@@ -106,3 +106,129 @@ fn placement_is_collapsed_retained_and_revealed() {
     assert_eq!(p.link.invalid, Some(visual::ROTATION));
     assert!(painted.has("Rotation"), "validation reveals placement");
 }
+
+#[test]
+fn the_box_joint_controls_edit_one_present_seam_and_restore_its_default() {
+    let (session, _) = super::super::panel_fixture::flat_panel();
+    let document = session.document();
+    let revision = session.revision();
+    let mut panel = WoodBoxPanel::new(document, "Drawer".into()).unwrap();
+    let ctx = egui::Context::default();
+    let width = 250.;
+    let click = |panel: &mut WoodBoxPanel, label: &str| {
+        let painted = harness::settle(&ctx, width, &mut show(panel, document));
+        let button = painted
+            .find(label)
+            .unwrap_or_else(|| panic!("missing {label} in {:?}", painted.texts));
+        assert!(button.left() >= 0. && button.right() <= width, "{label}");
+        harness::frame(
+            &ctx,
+            width,
+            harness::click(button.center()),
+            &mut show(panel, document),
+        );
+        harness::settle(&ctx, width, &mut show(panel, document))
+    };
+
+    click(&mut panel, "Butt");
+    click(&mut panel, "Mitre");
+    assert_eq!(panel.source.definition.joint, WoodBoxJoint::Mitre);
+    let stamp = panel.stamp();
+    let options = click(&mut panel, "Choose a seam");
+    assert!(options.has("Left / Front"));
+    assert!(!options.has("Left / Top"));
+    let painted = click(&mut panel, "Left / Front");
+    assert_eq!(panel.stamp(), stamp);
+    assert_eq!(panel.selected_seam, Some(WoodBoxSeam::LeftFront));
+    assert!(painted.has("A = Left"));
+    assert!(painted.has("B = Front"));
+    assert!(painted.has("Box default (Mitre)"));
+    click(&mut panel, "Box default (Mitre)");
+    click(&mut panel, "Finger joint");
+
+    let WoodBoxChange::Set(request) = panel.request(document, true).unwrap() else {
+        panic!("edit box")
+    };
+    assert_eq!(request.definition.joint, WoodBoxJoint::Mitre);
+    assert_eq!(
+        request.definition.seam_joint(WoodBoxSeam::LeftFront),
+        Some(WoodBoxJoint::Finger)
+    );
+    assert_eq!(
+        request.definition.seam_joint(WoodBoxSeam::RightFront),
+        Some(WoodBoxJoint::Mitre)
+    );
+    assert_eq!(request.definition.seam_joint(WoodBoxSeam::LeftTop), None);
+    assert_eq!(request.definition.width, length(600.));
+    assert_eq!(session.revision(), revision);
+    let mut reopened = WoodBoxPanel::from_source(*request).unwrap();
+    assert_eq!(reopened.selected_seam, Some(WoodBoxSeam::LeftFront));
+    click(&mut reopened, "Finger joint");
+    click(&mut reopened, "Use box default (Mitre)");
+    assert!(reopened.source.definition.seam_overrides.is_empty());
+}
+
+#[test]
+fn the_box_viewport_highlights_only_the_selected_present_edge() {
+    let (session, _) = super::super::panel_fixture::flat_panel();
+    let mut panel = WoodBoxPanel::new(session.document(), "Drawer".into()).unwrap();
+    panel.selected_seam = Some(WoodBoxSeam::LeftFront);
+    let ctx = egui::Context::default();
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640., 480.));
+    let camera = crate::camera::Camera {
+        target: [300., 200., 150.],
+        scale: 0.5,
+        ..Default::default()
+    };
+    let expected = [[0., 0., 0.], [0., 0., 300.]].map(|point| {
+        let [x, y, _] = camera.project(point, rect);
+        egui::pos2(x, y)
+    });
+    let accent = ctx.global_style().visuals.selection.stroke.color;
+    let render = |panel: &mut WoodBoxPanel| {
+        let output = ctx.run_ui(Default::default(), |ui| {
+            assert!(!panel.viewport(
+                &session,
+                crate::modeling::TerminationViewport {
+                    scene: None,
+                    report: None,
+                    camera,
+                    rect,
+                    pointer: None,
+                    clicked: false,
+                    painter: ui.painter(),
+                    section: None,
+                }
+            ));
+        });
+        let lines = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::LineSegment { points, stroke }
+                    if stroke.width == 2.5 && stroke.color == accent =>
+                {
+                    Some(*points)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let guide_lines = output
+            .shapes
+            .iter()
+            .filter(|s| matches!(&s.shape, egui::Shape::LineSegment { stroke, .. } if stroke.width == 0.7))
+            .count();
+        output.drop_without_applying_deltas();
+        (lines, guide_lines)
+    };
+
+    let (selected, butt_guides) = render(&mut panel);
+    assert_eq!(selected, [expected]);
+    panel.source.definition.joint = WoodBoxJoint::Mitre;
+    panel.stamp.changed();
+    let (selected, mitre_guides) = render(&mut panel);
+    assert_eq!(selected, [expected]);
+    assert!(mitre_guides < butt_guides);
+    panel.selected_seam = Some(WoodBoxSeam::LeftTop);
+    assert!(render(&mut panel).0.is_empty());
+}

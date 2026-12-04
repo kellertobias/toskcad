@@ -55,6 +55,22 @@ enum Kind {
     LooseTenon,
     Dowels,
 }
+/// Box seams use the same corner joint schematics. The first face runs
+/// through a butt joint and is identified as A by the inspector.
+pub(super) fn paint_box_seam(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    kind: model::WoodBoxJoint,
+    style: &egui::Style,
+) {
+    let kind = match kind {
+        model::WoodBoxJoint::Butt => Kind::ButtA,
+        model::WoodBoxJoint::Mitre => Kind::Miter,
+        model::WoodBoxJoint::Finger => Kind::Finger,
+    };
+    schematics::paint(painter, rect, kind, style);
+}
+
 /// Loose-tenon settings in the Inspector.
 #[derive(Clone, Debug)]
 pub(super) struct TenonFields {

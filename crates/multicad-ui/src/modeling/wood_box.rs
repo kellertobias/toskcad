@@ -1,3 +1,4 @@
+mod joinery;
 mod linked;
 mod visual;
 #[cfg(test)]
@@ -29,6 +30,7 @@ pub(super) struct WoodBoxPanel {
     revision: Option<u64>,
     /// Callout ↔ field linking of the box schematic.
     link: DiagramLink,
+    selected_seam: Option<WoodBoxSeam>,
 }
 fn stocks(document: &Document) -> Vec<(EntityId, String)> {
     document
@@ -76,6 +78,12 @@ impl WoodBoxPanel {
     }
     pub(super) fn from_source(source: WoodBoxRequest) -> Result<Self, String> {
         let field = |d| DimensionField::from_dimension(d, "mm");
+        let selected_seam = source
+            .definition
+            .seam_overrides
+            .keys()
+            .copied()
+            .find(|&seam| source.definition.seam_joint(seam).is_some());
         Ok(Self {
             stamp: FormStamp::new(),
             size: [
@@ -94,6 +102,7 @@ impl WoodBoxPanel {
             diagnostic: None,
             revision: None,
             link: DiagramLink::default(),
+            selected_seam,
         })
     }
     pub fn stamp(&self) -> FormStamp {
@@ -151,7 +160,17 @@ impl WoodBoxPanel {
             self.diagnostic = Some((self.stamp, self.diagnose(session.document())));
         }
         if let Ok(layout) = &self.diagnostic.as_ref().expect("diagnosed").1 {
-            paint_viewport(layout, view);
+            let source = &self.source.definition;
+            let selected_seam = self
+                .selected_seam
+                .filter(|&seam| source.seam_joint(seam).is_some());
+            // The native preview draws the actual cuts for shaped seams.
+            let show_panel_guides = WoodBoxSeam::ALL.into_iter().all(|seam| {
+                source
+                    .seam_joint(seam)
+                    .is_none_or(|joint| joint == WoodBoxJoint::Butt)
+            });
+            paint_viewport(layout, selected_seam, show_panel_guides, view);
         }
         false
     }
@@ -254,6 +273,7 @@ impl WoodBoxPanel {
                     }
                 }
             });
+        changed |= self.show_joinery(ui);
         let title = format!(
             "Placement · {} · {}",
             self.callout_value(visual::ORIGIN[0]),
@@ -322,9 +342,6 @@ impl WoodBoxPanel {
         if let Ok(layout) = diagnostic {
             ui.collapsing("Panel layout", |ui| diagram(ui, layout));
         }
-        ui.collapsing("Butt corner policy", |ui| {
-            ui.small(crate::localization::text("Sides span full depth and height. Front/back fit between sides; top/bottom fit between vertical faces. Missing faces remove their thickness allowance."));
-        });
         form::preview_status(ui, self.stamp, preview);
         let action = form::actions(
             ui,
@@ -395,14 +412,7 @@ fn diagram(ui: &mut egui::Ui, layout: &ResolvedWoodBox) {
         let corners: Vec<_> = if let Some(panel) = panel {
             panel.corners().to_vec()
         } else {
-            let (bit, present) = match face {
-                WoodBoxFace::Left => (1, false),
-                WoodBoxFace::Right => (1, true),
-                WoodBoxFace::Front => (2, false),
-                WoodBoxFace::Back => (2, true),
-                WoodBoxFace::Bottom => (4, false),
-                WoodBoxFace::Top => (4, true),
-            };
+            let (bit, present) = joinery::face_corner_side(face);
             layout
                 .envelope_corners
                 .iter()
@@ -446,14 +456,19 @@ fn diagram(ui: &mut egui::Ui, layout: &ResolvedWoodBox) {
     }
 }
 
-fn paint_viewport(layout: &ResolvedWoodBox, view: super::TerminationViewport<'_>) {
+fn paint_viewport(
+    layout: &ResolvedWoodBox,
+    selected_seam: Option<WoodBoxSeam>,
+    show_panel_guides: bool,
+    view: super::TerminationViewport<'_>,
+) {
     let painter = view.painter.with_clip_rect(view.rect);
     let screen = |point: [f64; 3]| {
         let p = view.camera.project(point.map(|v| v as f32), view.rect);
         egui::pos2(p[0], p[1])
     };
     let color = egui::Color32::from_rgb(242, 198, 113);
-    for panel in &layout.panels {
+    for panel in layout.panels.iter().filter(|_| show_panel_guides) {
         let corners = panel.corners().map(screen);
         for (a, point) in corners.iter().enumerate() {
             for bit in [1, 2, 4] {
@@ -467,20 +482,23 @@ fn paint_viewport(layout: &ResolvedWoodBox, view: super::TerminationViewport<'_>
             }
         }
     }
+    if let Some(seam) = selected_seam {
+        let line = joinery::seam_endpoints(seam, &layout.envelope_corners).map(screen);
+        let style = painter.ctx().global_style();
+        let visual = &style.visuals;
+        painter.line_segment(line, egui::Stroke::new(5., visual.extreme_bg_color));
+        painter.line_segment(line, egui::Stroke::new(2.5, visual.selection.stroke.color));
+        for end in line {
+            painter.circle_filled(end, 3., visual.selection.stroke.color);
+        }
+    }
     if view.rect.width() < 220. || view.rect.height() < 150. {
         return;
     }
     let bounds = egui::Rect::from_points(&layout.envelope_corners.map(screen));
     for (index, face) in WoodBoxFace::ALL.into_iter().enumerate() {
         let panel = layout.panels.iter().find(|panel| panel.face == face);
-        let (bit, present) = match face {
-            WoodBoxFace::Left => (1, false),
-            WoodBoxFace::Right => (1, true),
-            WoodBoxFace::Front => (2, false),
-            WoodBoxFace::Back => (2, true),
-            WoodBoxFace::Bottom => (4, false),
-            WoodBoxFace::Top => (4, true),
-        };
+        let (bit, present) = joinery::face_corner_side(face);
         let corners: Vec<_> = layout
             .envelope_corners
             .iter()

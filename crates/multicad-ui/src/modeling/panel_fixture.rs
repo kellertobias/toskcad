@@ -25,7 +25,7 @@ use multicad_model::Compiler;
 pub(crate) fn actor() -> Actor {
     Actor::local(Channel::Ui)
 }
-fn stocked() -> (Session, EntityId) {
+pub(crate) fn stocked() -> (Session, EntityId) {
     let mut s = Session::new(Document::new("Machining placement").unwrap()).unwrap();
     let birch = Entity::new(
         "Birch",

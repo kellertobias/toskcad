@@ -5771,6 +5771,9 @@ mod tool_search_tests;
 #[path = "application/ui_harness.rs"]
 mod ui_harness;
 #[cfg(test)]
+#[path = "application/wood_box_tests.rs"]
+mod wood_box_tests;
+#[cfg(test)]
 #[path = "application/workbench_tests.rs"]
 mod workbench_tests;
 #[cfg(test)]
