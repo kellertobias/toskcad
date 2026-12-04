@@ -261,6 +261,7 @@ fn individual_member_helpers_route_to_group_and_inconsistent_raw_changes_fail() 
             actor(),
             boolean,
             &BooleanEdit {
+                result_name: None,
                 operation: Operation::Join,
                 tools: f.state().definition.tools,
                 keep_tools: true
@@ -503,6 +504,7 @@ fn a_single_member_is_still_owned_and_historical_scope_is_not_a_live_dependency(
             actor(),
             state.booleans[0].feature,
             &BooleanEdit {
+                result_name: None,
                 operation: Operation::Join,
                 tools: state.definition.tools.clone(),
                 keep_tools: true

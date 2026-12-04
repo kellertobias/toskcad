@@ -173,7 +173,11 @@ pub fn read_boolean(
 #[serde(deny_unknown_fields)]
 pub struct BooleanRequest {
     pub feature: EntityId,
+    /// The feature's name in the Part history.
     pub name: String,
+    /// An optional new name for the existing result Part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_name: Option<String>,
     pub target: BodyInput,
     pub tools: Vec<BodyInput>,
     pub operation: Operation,
@@ -184,6 +188,7 @@ impl BooleanRequest {
         Self {
             feature: EntityId::new(),
             name: format!("{operation:?} bodies"),
+            result_name: None,
             target,
             tools,
             operation,
@@ -253,6 +258,15 @@ pub(super) fn available(
     }
     Ok(())
 }
+fn rename_result(part: &mut Entity, name: &str) -> Result<(), CommandError> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 1024 {
+        return Err(error("Result name must contain 1–1024 bytes"));
+    }
+    part.name = name.to_owned();
+    Ok(())
+}
+
 pub fn prepare_boolean(
     session: &Session,
     expected_revision: u64,
@@ -333,6 +347,9 @@ pub fn prepare_booleans(
             .get(request.target.body)
             .expect("validated target")
             .clone();
+        if let Some(name) = &request.result_name {
+            rename_result(&mut part, name)?;
+        }
         let EntityData::Part { features, .. } = &mut part.data else {
             unreachable!()
         };
@@ -375,6 +392,8 @@ pub struct BooleanEdit {
     pub operation: Operation,
     pub tools: Vec<BodyInput>,
     pub keep_tools: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_name: Option<String>,
 }
 /// The target's frozen predecessor survives historical edits. New tools may
 /// identify existing history producers, while transactional DAG validation
@@ -397,16 +416,32 @@ pub fn prepare_boolean_edit(
     for tool in &source.tools {
         available(session.document(), tool, false)?;
     }
-    prepare_edit(
-        session,
-        expected_revision,
-        actor,
-        "Edit Boolean operation",
-        CreatedBody {
-            feature,
-            body: source.output.body,
-        },
+    let mut edits = vec![replace_feature_source(
+        session.document(),
+        feature,
         source.definition()?,
         source.inputs()?,
-    )
+    )?];
+    if let Some(name) = &edit.result_name {
+        let mut part = session
+            .document()
+            .get(source.output.body)
+            .expect("validated target")
+            .clone();
+        rename_result(&mut part, name)?;
+        edits.push(Mutation::Replace(part));
+    }
+    let prepared = session.prepare(Request {
+        expected_revision,
+        actor,
+        label: "Edit Boolean operation".into(),
+        edits,
+    })?;
+    Ok(ModelPrepared {
+        prepared,
+        outputs: vec![CreatedBody {
+            feature,
+            body: source.output.body,
+        }],
+    })
 }

@@ -285,6 +285,7 @@ fn historical_edit_preserves_target_predecessor_and_rejects_downstream_tool_cycl
     commit(&mut s, &next);
     let before = s.document().clone();
     let edit = BooleanEdit {
+        result_name: None,
         operation: Operation::Join,
         tools: vec![b[3].clone()],
         keep_tools: true,
@@ -311,6 +312,7 @@ fn historical_edit_preserves_target_predecessor_and_rejects_downstream_tool_cycl
     commit(&mut s, &dependent);
     let before = s.document().clone();
     let cycle = BooleanEdit {
+        result_name: None,
         operation: Operation::Cut,
         tools: vec![head(&s, b[1].body)],
         keep_tools: false,
@@ -488,4 +490,147 @@ fn duplicated_part_metadata_does_not_make_same_producer_a_distinct_boolean_tool(
     let before = s.document().clone();
     assert!(prepare_boolean(&s, s.revision(), actor(), &request).is_err());
     assert_eq!(s.document(), &before);
+}
+
+#[test]
+fn boolean_result_name_is_independent_from_the_feature_label_and_follows_the_target_identity() {
+    for operation in [Operation::Join, Operation::Intersect] {
+        let (s, bodies) = fixture();
+        let before = s.document().clone();
+        for [first, second] in [[0, 1], [1, 0]] {
+            let mut request = BooleanRequest::new(
+                operation,
+                bodies[first].clone(),
+                vec![bodies[second].clone()],
+            );
+            let unnamed = prepare_boolean(&s, s.revision(), actor(), &request).unwrap();
+            assert_eq!(
+                unnamed
+                    .prepared
+                    .document()
+                    .get(bodies[first].body)
+                    .unwrap()
+                    .name,
+                before.get(bodies[first].body).unwrap().name
+            );
+            assert_eq!(
+                unnamed.prepared.document().get(bodies[second].body),
+                before.get(bodies[second].body)
+            );
+
+            request.name = "History operation".into();
+            request.result_name = Some("  Named result  ".into());
+            let named = prepare_boolean(&s, s.revision(), actor(), &request).unwrap();
+            let candidate = named.prepared.document();
+            assert_eq!(
+                candidate.get(request.feature).unwrap().name,
+                "History operation"
+            );
+            assert_eq!(
+                candidate.get(bodies[first].body).unwrap().name,
+                "Named result"
+            );
+            assert_eq!(
+                candidate.get(bodies[second].body),
+                before.get(bodies[second].body)
+            );
+            assert_eq!(named.outputs[0].body, bodies[first].body);
+            assert_eq!(
+                read_boolean(candidate, request.feature).unwrap().target,
+                bodies[first]
+            );
+            assert_eq!(s.document(), &before);
+        }
+    }
+}
+
+#[test]
+fn subtract_result_names_are_atomic_and_a_saved_edit_keeps_downstream_history() {
+    let (mut s, bodies) = fixture();
+    let first = BooleanRequest::new(Operation::Cut, bodies[0].clone(), vec![bodies[2].clone()]);
+    let mut second =
+        BooleanRequest::new(Operation::Cut, bodies[1].clone(), vec![bodies[2].clone()]);
+    let before = s.document().clone();
+
+    for bad_name in [" \t ".into(), "é".repeat(513)] {
+        second.result_name = Some(bad_name);
+        let refused = prepare_booleans(&s, s.revision(), actor(), &[first.clone(), second.clone()])
+            .unwrap_err();
+        assert!(refused.message.contains("Result name"));
+        assert_eq!(s.document(), &before);
+    }
+
+    second.result_name = Some("Right result".into());
+    let mut candidate =
+        prepare_booleans(&s, s.revision(), actor(), &[first, second.clone()]).unwrap();
+    assert_eq!(
+        candidate
+            .outputs
+            .iter()
+            .map(|output| output.body)
+            .collect::<Vec<_>>(),
+        [bodies[0].body, bodies[1].body],
+    );
+    assert_eq!(s.document(), &before);
+    let after_cut = candidate.prepared.document().clone();
+    assert_eq!(after_cut.get(bodies[0].body).unwrap().name, "Body 0");
+    assert_eq!(after_cut.get(bodies[1].body).unwrap().name, "Right result");
+    assert_eq!(after_cut.get(bodies[2].body), before.get(bodies[2].body));
+    s.commit(candidate.prepared).unwrap();
+    s.undo(s.revision(), actor()).unwrap();
+    assert_eq!(s.document(), &before);
+    s.redo(s.revision(), actor()).unwrap();
+    assert_eq!(s.document(), &after_cut);
+
+    let downstream = BooleanRequest::new(
+        Operation::Cut,
+        head(&s, bodies[1].body),
+        vec![bodies[3].clone()],
+    );
+    commit(&mut s, &downstream);
+    let with_history = s.document().clone();
+    let historical = BooleanEdit {
+        result_name: Some("Finished right result".into()),
+        operation: Operation::Intersect,
+        tools: second.tools.clone(),
+        keep_tools: true,
+    };
+    candidate =
+        prepare_boolean_edit(&s, s.revision(), actor(), second.feature, &historical).unwrap();
+    assert_eq!(s.document(), &with_history);
+    let draft = candidate.prepared.document();
+    let renamed = draft.get(bodies[1].body).unwrap();
+    assert_eq!(renamed.name, "Finished right result");
+    assert_eq!(renamed.data, with_history.get(bodies[1].body).unwrap().data);
+    assert_eq!(
+        draft.get(downstream.feature),
+        with_history.get(downstream.feature)
+    );
+    assert_eq!(
+        read_boolean(draft, downstream.feature)
+            .unwrap()
+            .target
+            .producer,
+        second.feature
+    );
+    s.commit(candidate.prepared).unwrap();
+    let applied = s.document().clone();
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(applied.clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    assert_eq!(reopened.project.document, applied);
+    s.undo(s.revision(), actor()).unwrap();
+    assert_eq!(s.document(), &with_history);
+    s.redo(s.revision(), actor()).unwrap();
+    assert_eq!(s.document(), &applied);
 }

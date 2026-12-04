@@ -192,6 +192,7 @@ fn upstream_dimension_edit_rebuilds_the_frozen_boolean_inputs_and_keep_tools_edi
         actor(),
         request.feature,
         &BooleanEdit {
+            result_name: None,
             operation: Operation::Join,
             tools: request.tools.clone(),
             keep_tools: true,

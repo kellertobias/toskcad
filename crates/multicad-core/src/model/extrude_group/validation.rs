@@ -244,6 +244,7 @@ pub(super) fn inspect(
                 .ok_or(DocumentError::Missing(result.feature))?
                 .name
                 .clone(),
+            result_name: None,
             target: source.target,
             tools: source.tools,
             operation: source.operation,

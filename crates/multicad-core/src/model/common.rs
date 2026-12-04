@@ -159,19 +159,14 @@ pub(super) fn prepare_bodies(
     })?;
     Ok(ModelPrepared { prepared, outputs })
 }
-pub(super) fn prepare_edit(
-    session: &Session,
-    expected_revision: u64,
-    actor: Actor,
-    label: &str,
-    output: CreatedBody,
+pub(super) fn replace_feature_source(
+    document: &Document,
+    feature: EntityId,
     definition: Definition,
     inputs: Vec<Link>,
-) -> Result<ModelPrepared, CommandError> {
-    revision(session, expected_revision)?;
-    let mut entity = session
-        .document()
-        .get(output.feature)
+) -> Result<Mutation, CommandError> {
+    let mut entity = document
+        .get(feature)
         .ok_or_else(|| error("Choose an existing model feature"))?
         .clone();
     let EntityData::Feature {
@@ -184,11 +179,25 @@ pub(super) fn prepare_edit(
     };
     *current = definition;
     *links = inputs;
+    Ok(Mutation::Replace(entity))
+}
+
+pub(super) fn prepare_edit(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    label: &str,
+    output: CreatedBody,
+    definition: Definition,
+    inputs: Vec<Link>,
+) -> Result<ModelPrepared, CommandError> {
+    revision(session, expected_revision)?;
+    let edit = replace_feature_source(session.document(), output.feature, definition, inputs)?;
     let prepared = session.prepare(Request {
         expected_revision,
         actor,
         label: label.into(),
-        edits: vec![Mutation::Replace(entity)],
+        edits: vec![edit],
     })?;
     Ok(ModelPrepared {
         prepared,

@@ -36,6 +36,7 @@ fn saved_toolcase_drawer_reinforcements_join_when_all_operands_are_planar() {
         Actor::local(Channel::Ui),
         feature,
         &BooleanEdit {
+            result_name: None,
             operation: definition.operation,
             tools: tools.clone(),
             keep_tools: definition.keep_tools,
