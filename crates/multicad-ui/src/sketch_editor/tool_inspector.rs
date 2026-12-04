@@ -16,10 +16,11 @@ impl SketchEditor {
         }
         if tool == DrawTool::Text {
             self.text_tool_ui(ui, session);
+            return;
         }
         ui.separator();
         self.tool_guide_ui(ui, tool);
-        if !tool.corner() && tool != DrawTool::Text {
+        if !tool.corner() {
             ui.separator();
             ui.label(
                 egui::RichText::new(crate::localization::text("Options"))

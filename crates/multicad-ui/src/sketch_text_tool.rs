@@ -1,9 +1,4 @@
-//! Sketch → Common → Text (CAD-142, CAD-149). A click places the Inspector's
-//! text (font, size, anchor, line alignment, rotation) with its anchor at the
-//! clicked point, through the shared `multicad_solver::prepare_text`
-//! transaction (one Undo step). Clicking a letter of placed text, with no tool
-//! or with the Text tool, selects that text and opens it here for editing;
-//! Apply text is one further transaction. Refusals change nothing.
+//! Sketch text placement and in-place editing through the solver transaction.
 use super::*;
 use multicad_core::constraint_sketch::text::{
     SketchText, TextAlignment, TextAnchor, TextFont, TextOperation, TextStyle, text_at,
@@ -13,7 +8,7 @@ use multicad_core::constraint_sketch::text::{
 pub(super) struct TextTool {
     pub draft: TextStyle,
     /// Existing text element being edited, if any.
-    pub editing: Option<EntityId>,
+    pub editing: Option<SketchText>,
 }
 impl Default for TextTool {
     fn default() -> Self {
@@ -34,22 +29,33 @@ const SELECTED: Color32 = Color32::from_rgb(255, 176, 64);
 impl SketchEditor {
     fn sketch_texts(&self, session: &Session) -> Vec<SketchText> {
         self.selected
-            .and_then(|id| {
-                self.read_source(session.document(), id, session.revision())
-                    .ok()
-            })
-            .map(|(source, _, _)| source.sketch.texts)
+            .and_then(|id| shape_list::canonical(session.document(), id))
+            .map(|source| source.sketch.texts)
             .unwrap_or_default()
     }
     /// Open a placed text in the Text Inspector for editing.
-    fn open_text(&mut self, text: &SketchText) {
-        self.text_tool.editing = Some(text.id);
-        self.text_tool.draft = text.style.clone();
-        self.message = crate::localization::localized_format!(
-            "Text \"{}\" selected · edit it in the Inspector · Apply text commits",
-            "Text „{}“ ausgewählt · Im Inspektor bearbeiten · „Text übernehmen“ speichert die Änderung",
-            text.style.text.replace('\n', " ⏎ ")
-        );
+    pub(super) fn open_text(&mut self, text: &SketchText) {
+        if self.tool != Some(DrawTool::Text)
+            && let Err(error) = self.set_tool(DrawTool::Text)
+        {
+            self.message = error;
+            return;
+        }
+        if self.text_tool.editing.as_ref() != Some(text) {
+            self.text_tool.draft = text.style.clone();
+            self.text_tool.editing = Some(text.clone());
+        }
+        self.select_element(Some(shape_list::ElementKey::Text(text.id)));
+        self.message = crate::localization::text("Editing selected text").into();
+    }
+
+    pub(super) fn clear_text_edit(&mut self) {
+        if let Some(text) = self.text_tool.editing.take() {
+            self.text_tool.draft = text.style;
+        }
+        if matches!(self.shape, Some(shape_list::ElementKey::Text(_))) {
+            self.select_element(None);
+        }
     }
     /// Click selection: a click on a glyph outline (`curve` is one of a
     /// text's derived contours) or inside a letter selects that text, switches
@@ -67,22 +73,38 @@ impl SketchEditor {
         let Some(text) = hit.and_then(|id| texts.into_iter().find(|t| t.id == id)) else {
             return false;
         };
-        if let Err(error) = self.set_tool(DrawTool::Text) {
-            self.message = error;
-            return true;
-        }
         self.open_text(&text);
         true
     }
     pub(super) fn text_tool_ui(&mut self, ui: &mut egui::Ui, session: &mut Session) {
+        if let Some(id) = self.text_tool.editing.as_ref().map(|text| text.id) {
+            let current = self
+                .sketch_texts(session)
+                .into_iter()
+                .find(|text| text.id == id);
+            match current {
+                Some(text) if self.text_tool.editing.as_ref() != Some(&text) => {
+                    self.open_text(&text)
+                }
+                None => self.clear_text_edit(),
+                _ => {}
+            }
+        }
+        let text = crate::localization::text;
+        ui.small(text(if self.text_tool.editing.is_some() {
+            "Editing selected text"
+        } else {
+            "Click in the sketch to place new text"
+        }));
         let draft = &mut self.text_tool.draft;
-        ui.label(crate::localization::text("Text"));
+        let caption = ui.label(text("Text content"));
         ui.add(
             egui::TextEdit::multiline(&mut draft.text)
                 .desired_rows(2)
                 .desired_width(180.),
         )
-        .on_hover_text(crate::localization::text(
+        .labelled_by(caption.id)
+        .on_hover_text(text(
             "Printable ASCII or ÄÖÜäöüßéèàç°±µ · Enter starts a new line",
         ));
         ui.horizontal(|ui| {
@@ -144,10 +166,8 @@ impl SketchEditor {
             .id(ui.make_persistent_id("sketch-text-rotation"))
             .help("Counterclockwise about the anchor")
             .value(ui, &mut draft.rotation_deg, -360.0..=360.0);
-        ui.small(crate::localization::text(
-            "Outlines are exact closed profiles. A click places the anchor.",
-        ));
-        if let Some(editing) = self.text_tool.editing {
+        if let Some(editing) = self.text_tool.editing.as_ref() {
+            let id = editing.id;
             let draft = &mut self.text_tool.draft;
             for (axis, value) in ["Position X", "Position Y"]
                 .into_iter()
@@ -158,66 +178,43 @@ impl SketchEditor {
                     .help("Anchor position in sketch coordinates")
                     .value(ui, value, f64::NEG_INFINITY..=f64::INFINITY);
             }
-            ui.small(crate::localization::text(
-                "Editing the selected text · click empty space to place another",
-            ));
-            ui.horizontal(|ui| {
-                if ui.button(crate::localization::text("Apply text")).clicked() {
-                    let style = self.text_tool.draft.clone();
-                    self.message = match self.apply_text(
-                        session,
-                        TextOperation::Edit {
-                            text: editing,
-                            style,
-                        },
-                    ) {
-                        Ok(_) => "Text updated · Undo restores the previous text".into(),
-                        Err(error) => error,
-                    };
-                }
-                if ui
-                    .button(crate::localization::text("Remove text"))
-                    .clicked()
-                {
-                    self.message =
-                        match self.apply_text(session, TextOperation::Remove { text: editing }) {
-                            Ok(_) => {
-                                self.text_tool.editing = None;
-                                "Text removed · Undo restores it".into()
-                            }
-                            Err(error) => error,
-                        };
-                }
-                if ui.button(crate::localization::text("New text")).clicked() {
-                    self.text_tool.editing = None;
-                }
-            });
-        }
-        let texts = self.sketch_texts(session);
-        if !texts.is_empty() {
-            ui.small(crate::localization::text(
-                "Placed texts · or click a letter in the view",
-            ));
-            for text in texts {
-                ui.horizontal(|ui| {
-                    let selected = self.text_tool.editing == Some(text.id);
-                    if ui
-                        .selectable_label(
-                            selected,
-                            format!(
-                                "\"{}\" · {} mm",
-                                text.style.text.replace('\n', " ⏎ "),
-                                text.style.height_mm
-                            ),
-                        )
-                        .on_hover_text(crate::localization::text(
-                            "Edit this text in the fields above",
-                        ))
-                        .clicked()
-                    {
-                        self.open_text(&text);
+            let changed = *draft != editing.style;
+            if ui.button(text("New text")).clicked() {
+                self.clear_text_edit();
+                self.message = text("Click in the sketch to place new text").into();
+                return;
+            }
+            ui.small(text("Press Delete to remove the selected text"));
+            use crate::inspector_actions::{self, Button, Owner};
+            let actions = inspector_actions::row(
+                ui,
+                Owner::Drawing,
+                None,
+                Button::new(
+                    text("Apply changes"),
+                    changed,
+                    text("Update the selected text"),
+                ),
+                Button::new(text("Cancel edit"), true, text("Discard the text draft")),
+            );
+            if actions.cancel {
+                self.clear_text_edit();
+                self.select_tool();
+            } else if actions.apply {
+                let style = self.text_tool.draft.clone();
+                self.message = match self.apply_text(
+                    session,
+                    TextOperation::Edit {
+                        text: id,
+                        style: style.clone(),
+                    },
+                ) {
+                    Ok(_) => {
+                        self.text_tool.editing = Some(SketchText { id, style });
+                        text("Text updated · Undo restores the previous text").into()
                     }
-                });
+                    Err(error) => error,
+                };
             }
         }
     }
@@ -227,6 +224,15 @@ impl SketchEditor {
         session: &mut Session,
         operation: TextOperation,
     ) -> Result<EntityId, String> {
+        self.apply_text_with_channel(session, operation, Channel::Ui)
+    }
+
+    pub(super) fn apply_text_with_channel(
+        &mut self,
+        session: &mut Session,
+        operation: TextOperation,
+        channel: Channel,
+    ) -> Result<EntityId, String> {
         if !self.editing || self.has_pending_edits() {
             return Err("Open a sketch and apply or discard pending edits first".into());
         }
@@ -234,7 +240,7 @@ impl SketchEditor {
         let prepared = multicad_solver::prepare_text(
             session,
             session.revision(),
-            Actor::local(Channel::Ui),
+            Actor::local(channel),
             id,
             self.evaluated.as_ref(),
             &operation,
@@ -293,17 +299,55 @@ impl SketchEditor {
         if let Some(editing) = self
             .text_tool
             .editing
-            .and_then(|id| texts.iter().find(|t| t.id == id))
+            .as_ref()
+            .and_then(|selected| texts.iter().find(|text| text.id == selected.id))
         {
             self.paint_text(painter, passive, &input, editing, SELECTED);
         }
-        // A letter under the pointer is selected by a click, not overlaid.
-        if let Some(hovered) = text_at(&texts, input.point) {
+        // Selection uses the unsnapped cursor and the same screen tolerance as
+        // other sketch curves. Only new placement uses the snapped point.
+        let hit = self
+            .camera
+            .on_plane(input.screen, input.rect, input.frame)
+            .and_then(|point| text_at(&texts, point))
+            .or_else(|| {
+                if !input.clicked {
+                    return None;
+                }
+                texts
+                    .iter()
+                    .filter_map(|text| {
+                        let curves: Vec<_> = text
+                            .contours()
+                            .ok()?
+                            .into_iter()
+                            .map(|contour| Geometry::BSpline {
+                                id: contour.id,
+                                poles: contour.poles,
+                                basis: contour.basis,
+                            })
+                            .collect();
+                        let (distance, _) = crate::sketch_selection::nearest_curve(
+                            input.screen,
+                            self.camera,
+                            input.rect,
+                            input.frame,
+                            &curves,
+                        )?;
+                        Some((distance, text.id))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                    .map(|(_, id)| id)
+            });
+        if let Some(hovered) = hit {
             if input.clicked
                 && let Some(text) = texts.iter().find(|t| t.id == hovered)
             {
                 self.open_text(text);
             }
+            return;
+        }
+        if self.text_tool.editing.is_some() {
             return;
         }
         let mut style = self.text_tool.draft.clone();
@@ -316,18 +360,16 @@ impl SketchEditor {
         if !input.clicked {
             return;
         }
-        self.message = match self.apply_text(
+        match self.apply_text(
             session,
             TextOperation::Add {
                 style: style.clone(),
             },
         ) {
             Ok(id) => {
-                self.text_tool.editing = Some(id);
-                self.text_tool.draft = style;
-                "Text placed · edit it in the Inspector · Undo removes it".into()
+                self.open_text(&SketchText { id, style });
             }
-            Err(error) => error,
-        };
+            Err(error) => self.message = error,
+        }
     }
 }

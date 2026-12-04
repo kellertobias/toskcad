@@ -169,10 +169,9 @@ impl DrawTool {
                 finish_action: false,
             },
             Self::Text => ToolGuide {
-                step: "Click the anchor position · click a letter to edit existing text".into(),
+                step: "Click the anchor position or select existing text".into(),
                 pending: None,
-                commit: "Each click places the Inspector text immediately; the tool stays active."
-                    .into(),
+                commit: "Click to place new text. Use Apply changes when editing selected text.".into(),
                 escape: ends("Text already placed stays in the sketch; Undo removes it."),
                 escape_short: "Esc ends the tool",
                 finish_action: false,

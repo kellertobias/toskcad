@@ -10,7 +10,7 @@ use crate::{
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Request, Session},
-    constraint_sketch::source::Source,
+    constraint_sketch::{source::Source, text::TextOperation},
     document::{Document, EntityData, EntityId, Mutation},
     model,
     project_file::ContentHash,
@@ -648,6 +648,9 @@ impl SketchEditor {
         self.spline_poles = progress.spline_poles;
     }
     fn clear_drawing_progress(&mut self) {
+        if self.tool != Some(DrawTool::Text) {
+            self.clear_text_edit();
+        }
         self.reset_profile_clicks();
         self.first = None;
         self.first_anchor = None;
@@ -4070,6 +4073,12 @@ impl SketchEditor {
             return Err("Apply or discard pending edits before deleting geometry".into());
         }
         let id = self.selected.ok_or("Select a sketch")?;
+        if let Some(shape_list::ElementKey::Text(text)) = self.shape {
+            self.apply_text_with_channel(session, TextOperation::Remove { text }, channel)?;
+            self.clear_text_edit();
+            self.message = "Text removed · Undo restores it".into();
+            return Ok(());
+        }
         // A shape selected in the element list deletes all of its curves.
         let shape_curves = match (self.element, self.shape) {
             (None, Some(shape_list::ElementKey::Shape(_))) => self
@@ -4475,6 +4484,7 @@ impl SketchEditor {
                 self.editing = false;
                 self.moving = false;
                 self.tool = None;
+                self.clear_text_edit();
             }
         }
         self.poll_profile_pick(session.document(), session.revision());
@@ -4597,7 +4607,7 @@ impl SketchEditor {
                     else if self.picking{Some(Owner::Plane)}
                     else if self.moving{Some(Owner::Move)}
                     else if self.operations.tool().is_some(){Some(Owner::Operation)}
-                    else if self.tool.is_some_and(|tool|tool.guide(0,0).finish_action){Some(Owner::Drawing)}else{None};
+                    else if self.tool.is_some_and(|tool|tool.guide(0,0).finish_action || (tool == DrawTool::Text && self.text_tool.editing.is_some())){Some(Owner::Drawing)}else{None};
                 let accent=if sketch_mode{crate::registry::Mode::Sketch.color()}else{crate::registry::Mode::Model.color()};
                 crate::inspector_actions::scope_with_preview(ui,owner,accent,owner == Some(Owner::Model),|ui| {
                         if self.measurement.active(){let allow=self.measure_pin_allowed && !self.has_pending_edits();self.measurement.show(ui,session,allow);if let Some((notice,_))=self.measurement.take_notice(){self.message=notice;}return;}
@@ -7716,7 +7726,9 @@ impl SketchEditor {
                 );
             // Canvas → element list (CAD-398): a curve selects the shape it
             // was drawn with; anything else clears the shape selection.
-            self.select_element_of_curve(session.document(), id, text_curve);
+            if !opened {
+                self.select_element_of_curve(session.document(), id, text_curve);
+            }
             match hit {
                 _ if opened => {}
                 Some(Hit::Point(point)) => {
@@ -10400,7 +10412,10 @@ mod tests {
         assert_eq!(placed[0].style.height_mm, 8.);
         assert!((placed[0].style.position_mm[0] - 10.).abs() < 1e-6);
         assert!((placed[0].style.position_mm[1] - 5.).abs() < 1e-6);
-        assert_eq!(editor.text_tool.editing, Some(placed[0].id));
+        assert_eq!(
+            editor.text_tool.editing.as_ref().map(|text| text.id),
+            Some(placed[0].id)
+        );
         let after_place = session.document().clone();
         // An Inspector edit is one further transaction.
         let mut style = editor.text_tool.draft.clone();
@@ -10433,6 +10448,7 @@ mod tests {
             "one undo removes the placement"
         );
         // Empty text and unsupported characters are refused without change.
+        editor.clear_text_edit();
         for (text, needle) in [("  ", "empty"), ("A\u{263A}", "not supported")] {
             editor.text_tool.draft.text = text.into();
             click_sketch(&ctx, &mut editor, &mut session, [0., 0.]);
@@ -10493,15 +10509,23 @@ mod tests {
         let before = session.document().clone();
         click_sketch(&ctx, &mut editor, &mut session, stem);
         assert_eq!(editor.tool, Some(DrawTool::Text), "{}", editor.message);
-        assert_eq!(editor.text_tool.editing, Some(placed[0].id));
+        assert_eq!(
+            editor.text_tool.editing.as_ref().map(|text| text.id),
+            Some(placed[0].id)
+        );
         assert_eq!(editor.text_tool.draft, placed[0].style);
         assert_eq!(session.document(), &before, "selection changes nothing");
-        // With the Text tool active, clicking a letter selects instead of
-        // placing a second text; empty space still places one.
-        editor.text_tool.editing = None;
+        // The active tool selects letters. Placement requires New text mode.
+        editor.clear_text_edit();
         click_sketch(&ctx, &mut editor, &mut session, stem);
         assert_eq!(texts(&session).len(), 1);
-        assert_eq!(editor.text_tool.editing, Some(placed[0].id));
+        assert_eq!(
+            editor.text_tool.editing.as_ref().map(|text| text.id),
+            Some(placed[0].id)
+        );
+        click_sketch(&ctx, &mut editor, &mut session, [-60., -40.]);
+        assert_eq!(texts(&session).len(), 1);
+        editor.clear_text_edit();
         click_sketch(&ctx, &mut editor, &mut session, [-60., -40.]);
         assert_eq!(texts(&session).len(), 2, "{}", editor.message);
     }

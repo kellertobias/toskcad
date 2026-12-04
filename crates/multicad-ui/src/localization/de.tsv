@@ -297,6 +297,7 @@ Apply page	Blatt übernehmen
 Apply places the mesh reference	Übernehmen platziert die Netzreferenz
 Apply saved pose	Gespeicherte Stellung anwenden
 Apply text	Text übernehmen
+Apply changes	Änderungen übernehmen
 Apply the flat base before adding flanges.	Zuerst das flache Basisblech übernehmen, dann Blechlaschen hinzufügen.
 Apply them as one undoable step, discard them, or stay in Parameters.	Die Änderungen als einen rückgängig machbaren Schritt übernehmen, sie verwerfen oder in der Parametertabelle bleiben.
 Apply this change as one undoable transaction attributed to the client	Diese Änderung als einen rückgängig machbaren Vorgang übernehmen und dem Client zuordnen
@@ -433,6 +434,7 @@ Cabinet	Schrank
 Cabinet has no editable panel	Der Schrank enthält keine bearbeitbare Platte.
 Cabinet · set the floor datum, panels, individual shelves and connections in the Inspector	Schrank · Bodenbezug, Platten, einzelne Fachböden und Verbindungen im Inspektor einstellen
 Cancel	Abbrechen
+Cancel edit	Bearbeitung abbrechen
 Cancel drawing	Zeichnen abbrechen
 Cancel face pick	Flächenauswahl abbrechen
 Cancel hardware choice	Beschlagauswahl abbrechen
@@ -1218,6 +1220,13 @@ Editing engraving sketch on the selected face · dimensions in millimeters	Gravu
 Editing requires a source-bound native evaluation	Zum Bearbeiten ist eine native Auswertung mit Quellbezug erforderlich.
 Editing sketch · dimensions in millimeters	Skizze wird bearbeitet · Maße in Millimetern
 Editing the selected text · click empty space to place another	Gewählter Text wird bearbeitet · freie Stelle anklicken, um weiteren Text zu platzieren
+Editing selected text	Ausgewählten Text bearbeiten
+Text content	Textinhalt
+Click in the sketch to place new text	Klicken Sie in die Skizze, um neuen Text zu platzieren.
+Press Delete to remove the selected text	Entf löscht den ausgewählten Text.
+Update the selected text	Den ausgewählten Text aktualisieren
+Discard the text draft	Den Textentwurf verwerfen
+Text updated · Undo restores the previous text	Text aktualisiert · Rückgängig stellt den vorherigen Text wieder her.
 Electrical	Elektro
 Elements	Elemente
 Elevation	Höhe

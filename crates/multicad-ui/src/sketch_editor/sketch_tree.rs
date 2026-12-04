@@ -426,9 +426,15 @@ impl SketchEditor {
             self.sketch_sidebar.collapsed.insert(key);
         }
         if let Some(key) = clicked {
-            self.select_element(key);
-            self.tool = None;
-            self.clear_drawing_progress();
+            if let Some(ElementKey::Text(id)) = key
+                && let Some(text) = source.sketch.texts.iter().find(|text| text.id == id)
+            {
+                self.open_text(text);
+            } else {
+                self.tool = None;
+                self.clear_drawing_progress();
+                self.select_element(key);
+            }
         }
     }
 }

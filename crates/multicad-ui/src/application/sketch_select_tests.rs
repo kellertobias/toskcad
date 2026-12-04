@@ -10,6 +10,100 @@ use multicad_precision::PortableMath as _;
 /// Stroke colour of selected sketch curves.
 const HIGHLIGHT: egui::Color32 = egui::Color32::from_rgb(255, 195, 80);
 
+#[test]
+fn sketch_text_edits_the_selected_object_and_delete_is_undoable() {
+    let mut sketch = SketchHarness::new();
+    sketch.tool(DrawTool::Text);
+    sketch.h.type_into_field("Text content", "H");
+    sketch.click([0., 0.], egui::Vec2::ZERO);
+    let original = sketch.source().sketch.texts[0].clone();
+    let revision = sketch.h.revision();
+
+    sketch.h.click_label("New text");
+    sketch.h.type_into_field("Text content", "Unplaced draft");
+    // Click just outside the rendered left contour. The screen-space
+    // tolerance must select the H even with sketch snapping enabled.
+    let contour = &original.contours().unwrap()[0];
+    let left = contour
+        .poles
+        .iter()
+        .map(|p| p[0])
+        .fold(f64::INFINITY, f64::min);
+    let [bottom, top] = contour
+        .poles
+        .iter()
+        .fold([f64::INFINITY, f64::NEG_INFINITY], |[min, max], p| {
+            [min.min(p[1]), max.max(p[1])]
+        });
+    let edge = [left, (bottom + top) * 0.5];
+    let pos = sketch.screen(edge);
+    let outside = (sketch.screen([left - 1., edge[1]]) - pos).normalized();
+    sketch.button(
+        pos + outside * 2.,
+        egui::PointerButton::Primary,
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(sketch.h.revision(), revision);
+    assert_eq!(sketch.selection().element, Some(original.id));
+    let output = sketch.h.render(vec![]);
+    let tree = output.platform_output.accesskit_update.as_ref().unwrap();
+    assert!(
+        tree.nodes.iter().any(|(_, node)| {
+            node.role() == egui::accesskit::Role::MultilineTextInput && node.value() == Some("H")
+        }),
+        "the editor must load the selected text"
+    );
+    output.drop_without_applying_deltas();
+
+    sketch.h.type_into_field("Text content", "HELLO");
+    sketch.click([30., 0.], egui::Vec2::ZERO);
+    assert_eq!(
+        sketch.h.revision(),
+        revision,
+        "empty clicks cannot place text during an edit"
+    );
+    sketch.h.click_label("Apply");
+    sketch.settle();
+    assert_eq!(sketch.h.revision(), revision + 1);
+    let saved = sketch.source().sketch.texts;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, original.id);
+    assert_eq!(saved[0].style.text, "HELLO");
+    assert_eq!(saved[0].style.position_mm, original.style.position_mm);
+
+    sketch.h.type_into_field("Text content", "Discard this");
+    sketch.h.click_label("Cancel");
+    sketch.settle();
+    assert_eq!(sketch.h.revision(), revision + 1);
+    assert_eq!(sketch.source().sketch.texts, saved);
+
+    sketch.h.click_label("Text 1 “HELLO”");
+    sketch.settle();
+    assert_eq!(sketch.selection().element, Some(original.id));
+    assert_eq!(sketch.h.app.current().sketch.tool, Some(DrawTool::Text));
+    sketch.h.key(egui::Key::Delete);
+    sketch.settle();
+    assert_eq!(sketch.h.revision(), revision + 2);
+    assert!(sketch.source().sketch.texts.is_empty());
+    sketch
+        .h
+        .app
+        .invoke(Command::Undo, &[], Channel::Ui)
+        .unwrap();
+    sketch.settle();
+    assert_eq!(sketch.source().sketch.texts, saved);
+
+    sketch.h.click_label("Text 1 “HELLO”");
+    sketch.h.click_label("New text");
+    sketch.h.type_into_field("Text content", "B");
+    sketch.click([30., 0.], egui::Vec2::ZERO);
+    let texts = sketch.source().sketch.texts;
+    assert_eq!(texts.len(), 2);
+    assert_eq!(texts[0], saved[0]);
+    assert_ne!(texts[1].id, original.id);
+    assert_eq!(texts[1].style.text, "B");
+}
+
 pub(super) struct SketchHarness {
     pub(super) h: Harness,
 }
