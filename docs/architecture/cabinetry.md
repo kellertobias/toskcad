@@ -653,9 +653,8 @@ tenons, a vertical cutaway, a cropped Domino detail and the finger-jointed
 drawer box), drilling details (C-103: the left side's inner face, the left
 door with its hinges and a drawer box side), then the hardware schedule,
 BOM, panel cut list and machining schedule, split into pages of at most 36
-rows. Drawings show the current pose. Exploded drawing views have no
-default producer, so the book uses cutaway sections; the viewport's
-Exploded view tool shows an exploded illustration that is not saved.
+rows. Drawings show the current pose. The cutaway sections reveal assembly
+details.
 
 ### Parameters
 

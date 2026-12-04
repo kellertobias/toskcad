@@ -264,12 +264,6 @@
       "status": "Proposal"
     },
     {
-      "group": "Relationships",
-      "id": "explode",
-      "label": "Exploded view",
-      "status": "Proposal"
-    },
-    {
       "group": "Drawings",
       "id": "new-drawing",
       "label": "New drawing"

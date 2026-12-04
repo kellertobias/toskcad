@@ -1070,7 +1070,6 @@ Display cut only · uncapped · no source changes	Nur Darstellungsschnitt · ohn
 Display element triangle budget exceeded	Zu viele Dreiecke für das Darstellungselement
 Display generation limit reached	Maximale Anzahl von Darstellungsaufträgen erreicht
 Display instance has no canonical source entry	Für die Anzeigeinstanz fehlt der maßgebliche Quelleintrag
-Display only · separate physical Part occurrences, including nested members. Inspection uses assembled geometry.	Nur Darstellung · getrennte physische Bauteilinstanzen einschließlich untergeordneter Elemente. Die Prüfung verwendet die zusammengebaute Geometrie.
 Display request has an invalid or stale document stamp	Die Darstellungsanforderung enthält einen ungültigen oder veralteten Dokumentstand
 Display triangle refers to absent source face	Ein Darstellungsdreieck verweist auf eine fehlende Quellfläche
 Displayed hardware has no valid exploded layout	Für die angezeigten Befestigungsteile gibt es keine gültige Explosionsanordnung
@@ -1343,7 +1342,6 @@ Exploded member exceeds the coordinate budget	Ein Element der Explosionsansicht 
 Exploded members exceed the finite 128-leaf display budget	Die Explosionsansicht überschreitet die Grenze von 128 untersten Elementen
 Exploded members require current native leaf geometry	Für die Elemente der Explosionsansicht ist aktuelle native Geometrie der untersten Instanzen erforderlich
 Exploded stack	Explosionsansicht
-Exploded view	Explosionsansicht
 Export	Export
 Export 3MF…	3MF exportieren…
 Export CSV…	CSV exportieren…
@@ -3315,7 +3313,6 @@ Selection cleared	Auswahl aufgehoben
 Selection contains an unavailable sketch point or curve	Die Auswahl enthält einen nicht verfügbaren Skizzenpunkt oder eine nicht verfügbare Kurve.
 Separate from the nominal basic profile. Positive clearance shrinks external material or enlarges an internal cut.	Gilt zusätzlich zum Nennprofil. Positives Spiel verkleinert die Außengeometrie oder vergrößert den Innenschnitt.
 Separate tags with commas	Schlagwörter durch Kommas trennen
-Separation (mm)	Abstand (mm)
 Sequence	Reihenfolge
 Series	Serie
 Service envelope	Wartungsraum

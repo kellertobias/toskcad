@@ -9,7 +9,7 @@ use multicad_core::{
     commands::{Actor, Channel, Session},
     document::Document,
     model::*,
-    project_file::{self, ProjectFile, ProjectResources},
+    project_file::{self, ProjectFile},
 };
 use multicad_model::{Compiler, ModelError, ModelSnapshot, Runtime};
 use std::{
@@ -323,7 +323,7 @@ fn native_controller_joint_motion_named_poses_saved_edit_and_atomic_undo_reopen(
     );
 }
 #[test]
-fn native_controller_reusable_nested_members_have_distinct_receipts_and_source_neutral_explode() {
+fn native_controller_reusable_nested_members_have_distinct_receipts() {
     let (mut s, part, first) = setup();
     let mut c = controller();
     c.begin(
@@ -392,44 +392,19 @@ fn native_controller_reusable_nested_members_have_distinct_receipts_and_source_n
         .compile(s.document(), s.revision())
         .unwrap();
     let current = publish(s.document(), model.snapshot(), 999).unwrap();
-    assert_eq!(current.assembly_evaluation().unwrap().leaves.len(), 4);
-    assert!(
-        current
-            .assembly_evaluation()
-            .unwrap()
-            .leaves
-            .iter()
-            .all(|l| roots.contains(&l.path.root) && l.path.members.len() == 1)
-    );
+    let leaves = &current.assembly_evaluation().unwrap().leaves;
+    assert_eq!(leaves.len(), 4);
+    for root in roots {
+        for member in [first.instance, second] {
+            let path = OccurrencePath {
+                root,
+                members: vec![member],
+            };
+            assert!(leaves.iter().any(|leaf| leaf.path == path));
+        }
+    }
     assert!(scene.is_some());
     let before = s.document().clone();
-    let revision = s.revision();
-    c.begin(
-        AssemblyTool::Explode,
-        &s,
-        &ProjectResources::default(),
-        Some(&current),
-        Default::default(),
-        Channel::Ui,
-    )
-    .unwrap();
-    assert!(!c.dirty());
-    let offsets = c.display_leaf_offsets(&s, &Default::default()).unwrap();
-    assert_eq!(offsets.len(), 4);
-    assert_ne!(
-        offsets[&OccurrencePath {
-            root: roots[0],
-            members: vec![first.instance]
-        }],
-        offsets[&OccurrencePath {
-            root: roots[1],
-            members: vec![second]
-        }]
-    );
-    assert!(!c.can_apply(&s, &Default::default()));
-    c.cancel();
-    assert_eq!(s.document(), &before);
-    assert_eq!(s.revision(), revision);
     c.begin_existing(
         &s,
         &Default::default(),

@@ -15,7 +15,7 @@ use ::dxf::{Drawing, entities::EntityType};
 use multicad_core::{
     commands::Session,
     document::{Document, EntityData, EntityId},
-    drawings::ViewEvaluation,
+    drawings::{self, AnnotationKind, ViewEvaluation},
     project_file,
 };
 use multicad_kernel::{BooleanOperation, GeometryPolicy, Solid};
@@ -335,6 +335,23 @@ fn shipped_example_opens_with_metadata_bends_openings_and_fitted_end_parts() {
         .unwrap();
     assert_eq!(pattern.drills.len(), 6 + 4 + 4);
     assert_eq!(pattern.bends.len(), 2);
+
+    let arrangement = session
+        .document()
+        .entities()
+        .filter_map(|entity| drawings::read(session.document(), entity.id).ok())
+        .flat_map(|book| book.pages)
+        .find(|page| page.number == "FP-102")
+        .expect("the front panel arrangement sheet");
+    let notes: Vec<_> = arrangement
+        .annotations
+        .iter()
+        .filter_map(|annotation| match &annotation.kind {
+            AnnotationKind::Note { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes, demo::EXPLODED_NOTE);
 
     // Every drawing view evaluates, including the exploded arrangement and
     // the print-orientation views of the end parts.

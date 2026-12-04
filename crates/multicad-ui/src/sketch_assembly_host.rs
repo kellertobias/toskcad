@@ -4,13 +4,8 @@ use crate::{
     assembly::{AnchorSide, AssemblyOutcome, AssemblySelection, AssemblyTool},
     viewport::{PickFilter, PickOptions, Scene, SceneFeed, Selection},
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
-pub(super) struct PresentationCache {
-    source: Arc<Scene>,
-    offsets: BTreeMap<OccurrencePath, [f64; 3]>,
-    view: Arc<Scene>,
-}
 pub(super) struct AnchorView {
     canonical: Arc<Scene>,
     instance: EntityId,
@@ -197,43 +192,6 @@ impl SketchEditor {
             view: view.clone(),
         });
         self.fit_requested = true;
-        Ok(Some(view))
-    }
-    pub(super) fn assembly_exploded_scene(
-        &mut self,
-        session: &Session,
-        resources: &ProjectResources,
-        canonical: &Arc<Scene>,
-    ) -> Result<Option<Arc<Scene>>, String> {
-        let Some(offsets) = self.assembly.display_leaf_offsets(session, resources) else {
-            self.assembly_presentation = None;
-            return Ok(None);
-        };
-        if let Some(cache) = &self.assembly_presentation
-            && Arc::ptr_eq(&cache.source, canonical)
-            && cache.offsets == offsets
-        {
-            return Ok(Some(cache.view.clone()));
-        }
-        let resolver = multicad_core::materials::Resolver::new(session.document())
-            .map_err(|e| e.to_string())?;
-        let colors = canonical
-            .assembly_evaluation()
-            .into_iter()
-            .flat_map(|receipt| &receipt.leaves)
-            .map(|leaf| {
-                resolver
-                    .resolve(leaf.component)
-                    .map(|p| (leaf.component, p.appearance.color_rgba))
-            })
-            .collect::<Result<BTreeMap<_, _>, _>>()
-            .map_err(|e| e.to_string())?;
-        let view = canonical.presentation_leaf_offsets(&offsets, &colors)?;
-        self.assembly_presentation = Some(PresentationCache {
-            source: canonical.clone(),
-            offsets,
-            view: view.clone(),
-        });
         Ok(Some(view))
     }
     /// Paint the selected clearance result's witnesses, labeled distance and
@@ -430,7 +388,6 @@ impl SketchEditor {
     pub(super) fn accept_assembly_outcome(&mut self, outcome: AssemblyOutcome) {
         self.assembly_anchor = None;
         self.tree_scene_stamp = None;
-        self.assembly_presentation = None;
         self.solid.clear();
         match outcome {
             AssemblyOutcome::Applied { selected, label } => {

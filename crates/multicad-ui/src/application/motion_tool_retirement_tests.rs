@@ -1,0 +1,233 @@
+use super::{ui_harness::Harness, *};
+use multicad_core::{model::*, project_file};
+
+fn reopened(document: &Document) -> Document {
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(document.clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document
+}
+
+fn motion_project() -> (Document, EntityId, EntityId, EntityId) {
+    let mut session = Session::new(Document::new("Assembly travel").unwrap()).unwrap();
+    let actor = || Actor::local(Channel::Ui);
+    let rail = PrimitiveRequest::new(
+        "Guide rail",
+        PrimitiveParameters::Box {
+            size: [10., 20., 30.].map(length),
+            frame: Default::default(),
+        },
+    );
+    let prepared = prepare_primitive(&session, 0, actor(), &rail).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let mut member = ComponentPlacementRequest::new(rail.body, Default::default());
+    member.name = "Rail member".into();
+    let prepared = prepare_place_component(&session, session.revision(), actor(), &member).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let group = AssemblyRequest::new("Travel mechanism", vec![member.instance], vec![rail.body]);
+    let prepared = prepare_assembly(&session, session.revision(), actor(), &group).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let mut mounted = ComponentPlacementRequest::new(group.assembly, Default::default());
+    mounted.name = "Mounted mechanism".into();
+    let prepared =
+        prepare_place_component(&session, session.revision(), actor(), &mounted).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let values = |z| JointValues {
+        translation: [0., 0., z].map(length),
+        ..Default::default()
+    };
+    let joint = JointRequest::new(
+        mounted.instance,
+        JointParameters {
+            kind: JointKind::Slider,
+            target: JointAnchor::Frame {
+                frame: Box::new(PrimitiveFrame {
+                    origin: [40., 20., 5.].map(length),
+                    ..Default::default()
+                }),
+            },
+            values: values(20.),
+            limits: JointLimits {
+                translation: [
+                    None,
+                    None,
+                    Some(JointLimit {
+                        min: length(0.),
+                        max: length(80.),
+                    }),
+                ],
+                rotation: None,
+            },
+            ..Default::default()
+        },
+        vec![],
+    );
+    let prepared = prepare_joint(&session, session.revision(), actor(), &joint).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let mut service_pose = EntityId::default();
+    for (name, travel) in [("Closed", 0.), ("Service position", 60.)] {
+        let pose = NamedPoseRequest::new(
+            name,
+            vec![JointPoseValue {
+                joint: joint.driver,
+                values: values(travel),
+            }],
+        );
+        let prepared = prepare_named_pose(&session, session.revision(), actor(), &pose).unwrap();
+        session.commit(prepared.prepared).unwrap();
+        if travel > 0. {
+            service_pose = pose.pose;
+        }
+    }
+    (
+        reopened(session.document()),
+        mounted.instance,
+        joint.driver,
+        service_pose,
+    )
+}
+
+#[test]
+fn motion_keeps_authored_relationships_and_saved_poses_after_tool_removal() {
+    let (source, mounted, joint, service_pose) = motion_project();
+    let mut h = Harness::new(source.clone());
+    h.click_label("Motion");
+    h.click_label("Mounted mechanism");
+    assert_eq!(h.app.mode, Mode::Motion);
+    assert!(
+        h.app
+            .current()
+            .sketch
+            .tree_selection_for_tests()
+            .contains(&mounted)
+    );
+    let ribbon = h.texts();
+    assert!(ribbon.iter().any(|label| label == "Relationship"));
+    assert!(ribbon.iter().any(|label| label == "Named pose"));
+    assert!(
+        !ribbon
+            .iter()
+            .any(|label| label.to_lowercase().contains("exploded view"))
+    );
+
+    h.click_label("Find a tool…");
+    h.frame(vec![egui::Event::Text("Exploded View".into())]);
+    assert!(h.texts().iter().any(|label| label == "No matching tools"));
+    h.key(egui::Key::Escape);
+
+    let authored = [[40., 20., 25.], [50., 40., 55.]];
+    let canonical = h.app.current().scene.visible().unwrap().clone();
+    assert_eq!(canonical.native_instance_bounds(mounted), Some(authored));
+    h.click_label("Service position");
+    h.until("the saved motion preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .assembly_for_tests()
+            .display_scene(&project.session, &project.resources)
+            .is_some()
+    });
+    let project = h.app.current();
+    let controller = project.sketch.assembly_for_tests();
+    assert_eq!(controller.saved_view(), Some(service_pose));
+    let scene = controller
+        .display_scene(&project.session, &project.resources)
+        .unwrap();
+    assert_eq!(
+        scene.native_instance_bounds(mounted),
+        Some([[40., 20., 65.], [50., 40., 95.]])
+    );
+    assert_eq!(canonical.native_instance_bounds(mounted), Some(authored));
+    assert_eq!(project.session.document(), &source);
+
+    h.click_label("Cancel");
+    let project = h.app.current();
+    assert!(
+        project
+            .sketch
+            .assembly_for_tests()
+            .display_scene(&project.session, &project.resources)
+            .is_none()
+    );
+    assert_eq!(
+        project
+            .scene
+            .visible()
+            .unwrap()
+            .native_instance_bounds(mounted),
+        Some(authored)
+    );
+    assert_eq!(
+        joint_driver(project.session.document(), mounted).unwrap(),
+        Some(joint)
+    );
+    h.click_label("Edit relationship");
+    assert!(h.app.current().sketch.assembly_for_tests().active());
+    assert!(h.texts().iter().any(|label| label == "Slider"));
+    h.click_label("Cancel");
+    assert_eq!(h.app.current().session.document(), &source);
+}
+
+fn open_stack_control(h: &mut Harness) {
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    for _ in 0..15 {
+        let output = h.render(vec![]);
+        let position = output.shapes.iter().find_map(|clipped| {
+            let egui::Shape::Text(text) = &clipped.shape else {
+                return None;
+            };
+            let center = text.visual_bounding_rect().center();
+            (text.galley.text() == "Exploded stack" && clipped.clip_rect.contains(center))
+                .then_some(center)
+        });
+        output.drop_without_applying_deltas();
+        if let Some(position) = position {
+            h.click_at(position);
+            return;
+        }
+        h.frame(vec![
+            egui::Event::PointerMoved(egui::pos2(viewport.max.x + 120., viewport.center().y)),
+            egui::Event::MouseWheel {
+                phase: egui::TouchPhase::Move,
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0., -100.),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+    }
+    panic!("the Model inspector has no Exploded stack control");
+}
+
+#[test]
+fn model_still_opens_the_saved_screw_stack_inspector() {
+    let (document, connection, _) = crate::modeling::native_fixture::screw_connection::fixture();
+    let mut session = Session::new(document).unwrap();
+    let prepared =
+        prepare_screw_connection(&session, 0, Actor::local(Channel::Ui), &connection).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let source = reopened(session.document());
+    let mut h = Harness::with_size(source.clone(), egui::vec2(1440., 1050.));
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Unrelated receiving stock");
+    h.click_label("Edit screw connection");
+    open_stack_control(&mut h);
+    let project = h.app.current();
+    assert_eq!(h.app.mode, Mode::Model);
+    assert_eq!(
+        project.sketch.model_for_tests().connection_view_options(),
+        Some((false, true))
+    );
+    assert_eq!(project.session.document(), &source);
+    assert_eq!(project.session.revision(), 0);
+}

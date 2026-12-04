@@ -1088,9 +1088,9 @@ pub const COMPONENT_NOTE: [&str; 3] = [
     "purchased parts. Hardware: nominal ISO values (ISO 4762 M3 × 8; M3 hex standoffs, AF 5.5).",
 ];
 pub const EXPLODED_NOTE: [&str; 3] = [
-    "Exploded arrangement: separate views of the left end part, the panel with its components and",
-    "the right end part, spaced apart along X. The viewport Explode tool shows the same separation",
-    "in 3D; exploded drawing views and exploded geometry are not stored in the project.",
+    "Separate front and top views show the left end part, the panel and its components,",
+    "and the right end part in assembly order from left to right.",
+    "See sheet FP-101 for the assembled front, top and left-end views.",
 ];
 
 /// One Note per line, from the top line down (paper millimetres, y down).

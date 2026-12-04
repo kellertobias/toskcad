@@ -1124,6 +1124,18 @@ mod tests {
         }
     }
     #[test]
+    fn motion_no_longer_registers_exploded_view() {
+        let registry = Registry::default();
+        for retired in ["explode", "exploded-view"] {
+            assert!(registry.resolve(retired).is_none());
+        }
+        assert!(registry.search("exploded view").is_empty());
+        assert!(registry.workspace(Mode::Motion).tabs.iter().all(|tab| {
+            !tab.tools.contains(&"explode") && !tab.tools.contains(&"exploded-view")
+        }));
+    }
+
+    #[test]
     fn associative_transfer_is_discoverable_in_model_relations() {
         let registry = Registry::default();
         let model = registry.workspace(Mode::Model);

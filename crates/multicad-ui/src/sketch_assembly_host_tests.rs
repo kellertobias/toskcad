@@ -1,14 +1,9 @@
 //! Assembly commands through the actual SketchEditor ownership and native feed.
 use super::*;
-use crate::{
-    assembly::AssemblyTool,
-    modeling::native_fixture::NativeBackend,
-    viewport::{Ray, SceneFeed},
-};
+use crate::{assembly::AssemblyTool, modeling::native_fixture::NativeBackend, viewport::SceneFeed};
 use multicad_core::model::{self, *};
 use std::{
     collections::BTreeSet,
-    sync::Arc,
     time::{Duration, Instant},
 };
 struct Host {
@@ -262,41 +257,6 @@ fn assembly_host_selected_instance_edits_the_saved_joint_and_fixed_footer_applie
         .unwrap();
     assert_eq!(h.session.document(), &source);
 }
-#[test]
-fn assembly_host_explode_is_cached_source_neutral_and_cannot_authorize_geometry_picks() {
-    let mut h = Host::new();
-    let source = h.session.document().clone();
-    h.start(AssemblyTool::Explode);
-    let canonical = h.feed.visible().unwrap().clone();
-    let first = h
-        .editor
-        .assembly_exploded_scene(&h.session, &Default::default(), &canonical)
-        .unwrap()
-        .unwrap();
-    let second = h
-        .editor
-        .assembly_exploded_scene(&h.session, &Default::default(), &canonical)
-        .unwrap()
-        .unwrap();
-    assert!(Arc::ptr_eq(&first, &second));
-    assert!(!first.is_full_model());
-    assert!(first.assembly_evaluation().is_none());
-    assert!(
-        first
-            .pick_face(Ray::new([75., 10., 100.], [0., 0., -1.]).unwrap())
-            .is_none()
-    );
-    assert!(!h.editor.has_pending_edits());
-    assert_eq!(h.session.document(), &source);
-    h.editor.cancel_model();
-    assert!(
-        h.editor
-            .assembly_exploded_scene(&h.session, &Default::default(), &canonical)
-            .unwrap()
-            .is_none()
-    );
-}
-
 #[test]
 fn assembly_host_nested_member_anchor_pick_uses_its_native_source_not_outer_copy_ids() {
     let mut h = Host::new();

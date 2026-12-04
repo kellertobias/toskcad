@@ -21,10 +21,9 @@ pub enum AssemblyTool {
     NamedPose,
     Interference,
     MotionRange,
-    Explode,
 }
 impl AssemblyTool {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::Place,
         Self::CreateAssembly,
         Self::Relationship,
@@ -32,7 +31,6 @@ impl AssemblyTool {
         Self::NamedPose,
         Self::Interference,
         Self::MotionRange,
-        Self::Explode,
     ];
     pub fn motion_workspace(self) -> bool {
         !matches!(self, Self::Place | Self::CreateAssembly)
@@ -46,7 +44,6 @@ impl AssemblyTool {
             Self::NamedPose => "named-pose",
             Self::Interference => "interference",
             Self::MotionRange => "motion-range",
-            Self::Explode => "explode",
         }
     }
     pub fn label(self) -> &'static str {
@@ -58,7 +55,6 @@ impl AssemblyTool {
             Self::NamedPose => "Named pose",
             Self::Interference => "Interference / Clearance",
             Self::MotionRange => "Sample motion range",
-            Self::Explode => "Exploded view",
         }
     }
     pub fn icon(self) -> Icon {
@@ -67,7 +63,6 @@ impl AssemblyTool {
             Self::Relationship => Icon::Joint,
             Self::Motion | Self::NamedPose | Self::MotionRange => Icon::Motion,
             Self::Interference => Icon::Interference,
-            Self::Explode => Icon::Explode,
         }
     }
     pub fn aliases(self) -> &'static [&'static str] {
@@ -79,7 +74,6 @@ impl AssemblyTool {
             Self::NamedPose => &["pose", "save-pose"],
             Self::Interference => &["clearance", "collision"],
             Self::MotionRange => &["sample-motion"],
-            Self::Explode => &["exploded-view"],
         }
     }
     pub fn usage(self) -> &'static str {

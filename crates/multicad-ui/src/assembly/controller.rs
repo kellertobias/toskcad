@@ -16,7 +16,7 @@ use multicad_core::{
     project_file::{ContentHash, ProjectResources},
     references::{self, Resolution},
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 struct Scope {
     guard: Prepared,
     source: ContentHash,
@@ -654,94 +654,6 @@ impl AssemblyController {
     pub fn clearance_reveal(&self) -> bool {
         self.inspection.as_ref().is_some_and(|p| p.reveal())
     }
-    pub fn display_leaf_offsets(
-        &self,
-        session: &Session,
-        resources: &ProjectResources,
-    ) -> Option<BTreeMap<model::OccurrencePath, [f64; 3]>> {
-        self.current(session, resources).ok()?;
-        let form = self.form.as_ref()?;
-        if form.tool != AssemblyTool::Explode {
-            return None;
-        }
-        let scene = self.base_scene.as_ref()?;
-        let receipt = scene.assembly_evaluation()?;
-        let leaves = receipt
-            .leaves
-            .iter()
-            .map(|leaf| {
-                let bounds = scene.native_instance_bounds(leaf.producer)?;
-                let local = std::array::from_fn(|i| (bounds[0][i] + bounds[1][i]) / 2.);
-                Some((leaf.path.clone(), leaf.pose.point(local)))
-            })
-            .collect::<Option<Vec<_>>>()?;
-        if leaves.is_empty() {
-            return Some(BTreeMap::new());
-        }
-        let center = std::array::from_fn::<_, 3, _>(|i| {
-            leaves.iter().map(|(_, p)| p[i]).sum::<f64>() / leaves.len() as f64
-        });
-        Some(
-            leaves
-                .into_iter()
-                .enumerate()
-                .map(|(index, (path, p))| {
-                    let d = std::array::from_fn::<_, 3, _>(|i| p[i] - center[i]);
-                    let n = d.iter().map(|v| v * v).sum::<f64>().sqrt();
-                    let axis = if n > 1e-12 {
-                        d.map(|v| v / n)
-                    } else {
-                        let mut a = [0.; 3];
-                        a[index % 3] = if index % 2 == 0 { 1. } else { -1. };
-                        a
-                    };
-                    (path, axis.map(|v| v * form.explode_mm))
-                })
-                .collect(),
-        )
-    }
-    pub fn display_offsets(
-        &self,
-        session: &Session,
-        resources: &ProjectResources,
-    ) -> Option<BTreeMap<EntityId, [f64; 3]>> {
-        self.current(session, resources).ok()?;
-        let form = self.form.as_ref()?;
-        if form.tool != AssemblyTool::Explode {
-            return None;
-        }
-        let scene = self.base_scene.as_ref()?;
-        let roots=session.document().entities().filter(|e|matches!(e.data,EntityData::Instance{..})).filter(|e|!session.document().entities().any(|a|matches!(&a.data,EntityData::Assembly{instances}if instances.contains(&e.id)))).filter_map(|e|scene.instance_bounds(e.id).map(|b|(e.id,b))).collect::<Vec<_>>();
-        if roots.is_empty() {
-            return Some(BTreeMap::new());
-        }
-        let centers = roots
-            .iter()
-            .map(|(_, b)| std::array::from_fn::<_, 3, _>(|i| (b[0][i] + b[1][i]) / 2.))
-            .collect::<Vec<_>>();
-        let center = std::array::from_fn::<_, 3, _>(|i| {
-            centers.iter().map(|p| p[i]).sum::<f64>() / centers.len() as f64
-        });
-        Some(
-            roots
-                .iter()
-                .zip(centers)
-                .enumerate()
-                .map(|(index, ((id, _), p))| {
-                    let d = std::array::from_fn::<_, 3, _>(|i| p[i] - center[i]);
-                    let n = d.iter().map(|v| v * v).sum::<f64>().sqrt();
-                    let direction = if n > 1e-12 {
-                        d.map(|v| v / n)
-                    } else {
-                        let mut d = [0.; 3];
-                        d[index % 3] = if index % 2 == 0 { 1. } else { -1. };
-                        d
-                    };
-                    (*id, direction.map(|v| v * form.explode_mm))
-                })
-                .collect(),
-        )
-    }
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -794,18 +706,6 @@ impl AssemblyController {
             self.error = None;
         }
         self.preserve_placement(session)?;
-        let form = self.form.as_mut().expect("active form");
-        if form.tool == AssemblyTool::Explode {
-            ui.small(crate::localization::text("Display only · separate physical Part occurrences, including nested members. Inspection uses assembled geometry."));
-            ui.label(crate::localization::text("Separation (mm)"));
-            ui.spacing_mut().slider_width = (ui.available_width() - 64.).max(48.);
-            if ui
-                .add(egui::Slider::new(&mut form.explode_mm, 0.0..=500.))
-                .changed()
-            {
-                form.changed();
-            }
-        }
         if let Some(p) = &mut self.inspection {
             p.show(ui, session, self.base_scene.as_ref());
         }

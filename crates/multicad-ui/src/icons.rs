@@ -65,7 +65,6 @@ pub enum Icon {
     Joint,
     Motion,
     Interference,
-    Explode,
     Transfer,
     Cut,
     Split,
@@ -806,17 +805,6 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
             line([10., 10.], [14., 14.]);
             line([10., 14.], [14., 10.]);
             path(&[[16., 3.], [20., 3.], [20., 7.]]);
-        }
-        Icon::Explode => {
-            rect(9., 9., 6., 6.);
-            path(&[[7., 7.], [2., 2.], [2., 6.]]);
-            line([2., 2.], [6., 2.]);
-            path(&[[17., 7.], [22., 2.], [18., 2.]]);
-            line([22., 2.], [22., 6.]);
-            path(&[[7., 17.], [2., 22.], [6., 22.]]);
-            line([2., 22.], [2., 18.]);
-            path(&[[17., 17.], [22., 22.], [22., 18.]]);
-            line([22., 22.], [18., 22.]);
         }
         Icon::ArrowUp => path(&[[5., 15.], [12., 8.], [19., 15.]]),
         Icon::ArrowDown => path(&[[5., 9.], [12., 16.], [19., 9.]]),

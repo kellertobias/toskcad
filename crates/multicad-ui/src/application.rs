@@ -33,6 +33,9 @@ mod mesh_files;
 #[cfg(test)]
 #[path = "application/modeled_fence_tests.rs"]
 mod modeled_fence_tests;
+#[cfg(test)]
+#[path = "application/motion_tool_retirement_tests.rs"]
+mod motion_tool_retirement_tests;
 mod native_picker;
 mod panel_cut_list;
 mod parameter_leave;

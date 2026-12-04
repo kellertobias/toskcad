@@ -339,7 +339,6 @@ pub struct SketchEditor {
     artwork: crate::artwork_import::ImportController,
     mechanical: crate::mechanical_import::MechanicalImport,
     assembly_anchor: Option<assembly_host::PendingAnchor>,
-    assembly_presentation: Option<assembly_host::PresentationCache>,
     assembly_pick_view: Option<assembly_host::AnchorView>,
     transfer: crate::transfer::TransferController,
     transfer_source_view: Option<transfer_host::TransferSourceView>,
@@ -473,7 +472,6 @@ impl Default for SketchEditor {
             artwork: Default::default(),
             mechanical: Default::default(),
             assembly_anchor: None,
-            assembly_presentation: None,
             assembly_pick_view: None,
             transfer: Default::default(),
             transfer_source_view: None,
@@ -1476,6 +1474,10 @@ impl SketchEditor {
         };
         self.message = message.into();
         Some(message)
+    }
+    #[cfg(test)]
+    pub(crate) fn assembly_for_tests(&self) -> &crate::assembly::AssemblyController {
+        &self.assembly
     }
     #[cfg(test)]
     pub(crate) fn model_for_tests(&self) -> &crate::modeling::ModelToolController {
@@ -5021,7 +5023,6 @@ impl SketchEditor {
         let mut model_preview = false;
         let mut assembly_view = false;
         let mut symbol_view = false;
-        let mut exploded_view = false;
         let mut anchor_view = false;
         let mut transfer_source_view = false;
         self.solid.highlight_reference(None);
@@ -5195,19 +5196,6 @@ impl SketchEditor {
             scene = Some(source);
             current = false;
         }
-        if !self.measurement.active()
-            && let Some(canonical) = &scene
-        {
-            match self.assembly_exploded_scene(session, resources, canonical) {
-                Ok(Some(view)) => {
-                    scene = Some(view);
-                    current = false;
-                    exploded_view = true;
-                }
-                Ok(None) => {}
-                Err(error) => self.message = error,
-            }
-        }
         if self.architecture.planar()
             && let Some(candidate) = &scene
             && let Some(levels) = self.model.architecture_preview_levels(session, candidate)
@@ -5378,15 +5366,6 @@ impl SketchEditor {
                             crate::localization::text(self.model_label())
                         )
                     }),
-                FontId::proportional(12.),
-                Color32::LIGHT_YELLOW,
-            );
-        }
-        if exploded_view && let Some(rect) = self.viewport_rect {
-            ui.painter().text(
-                rect.left_top() + Vec2::new(14., 12.),
-                Align2::LEFT_TOP,
-                "Exploded display · inspection uses assembled geometry",
                 FontId::proportional(12.),
                 Color32::LIGHT_YELLOW,
             );

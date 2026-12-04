@@ -28,7 +28,6 @@ pub(super) struct Form {
     pub fields: Fields,
     pub version: u64,
     pub pose: Option<EntityId>,
-    pub explode_mm: f64,
     pub preserve_placement: bool,
 }
 
@@ -93,7 +92,7 @@ impl Form {
             AssemblyTool::NamedPose => {
                 Operation::Pose(NamedPoseRequest::new("Closed", joint_values(document)))
             }
-            _ => Operation::ReadOnly,
+            AssemblyTool::Interference | AssemblyTool::MotionRange => Operation::ReadOnly,
         };
         Ok(Self {
             tool,
@@ -103,7 +102,6 @@ impl Form {
             fields: Fields::default(),
             version: 0,
             pose: selection.pose,
-            explode_mm: 40.,
             preserve_placement: tool == AssemblyTool::Relationship && existing_joint.is_none(),
         })
     }
@@ -133,7 +131,6 @@ impl Form {
             fields: Fields::default(),
             version: 0,
             pose: None,
-            explode_mm: 40.,
             preserve_placement: false,
         })
     }
