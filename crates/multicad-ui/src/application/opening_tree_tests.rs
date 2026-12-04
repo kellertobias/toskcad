@@ -172,6 +172,228 @@ fn apply_named(h: &mut Harness, label: &str) {
 }
 
 #[test]
+fn configured_window_types_save_preview_place_reuse_and_reopen_from_the_native_inspector() {
+    use crate::camera::Camera;
+    use multicad_core::{model::WindowPanelMotion, project_file};
+
+    fn click_picker(h: &mut Harness, label: &str) {
+        h.frame(vec![]);
+        let boundary = h.app.current().sketch.viewport_rect.unwrap().max.x;
+        let frame = h.render(vec![]);
+        let position = frame
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.label() == Some(label))
+            .filter_map(|(_, node)| node.bounds())
+            .find(|bounds| bounds.x0 as f32 >= boundary)
+            .map(|bounds| {
+                egui::pos2(
+                    ((bounds.x0 + bounds.x1) * 0.5) as f32,
+                    ((bounds.y0 + bounds.y1) * 0.5) as f32,
+                )
+            })
+            .or_else(|| {
+                frame.shapes.iter().find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label && t.pos.x >= boundary => {
+                        Some(t.pos + t.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+            });
+        frame.drop_without_applying_deltas();
+        h.click_at(position.unwrap_or_else(|| panic!("Missing window inspector control {label}")));
+    }
+
+    fn start_window(h: &mut Harness) {
+        h.click_label("Window");
+        assert!(h.modeling());
+    }
+
+    fn choose_type(h: &mut Harness, choice: &str) {
+        let first = model::opening_types(h.app.current().session.document())
+            .find(|entity| {
+                model::read_opening_type(h.app.current().session.document(), entity.id)
+                    .is_ok_and(|ty| ty.kind.is_window())
+            })
+            .unwrap()
+            .name
+            .clone();
+        if first != choice {
+            click_picker(h, &first);
+            click_picker(h, choice);
+        }
+    }
+
+    fn save_type(h: &mut Harness, name: &str) -> EntityId {
+        let revision = h.revision();
+        let opening_count = model::hosted_openings(h.app.current().session.document()).len();
+        click_picker(h, "Save window type");
+        h.until("the saved named window type", |app| {
+            app.current().session.revision() == revision + 1
+        });
+        assert!(h.modeling());
+        let document = h.app.current().session.document();
+        assert_eq!(model::hosted_openings(document).len(), opening_count);
+        let ty = model::opening_types(document)
+            .find(|entity| entity.name == name)
+            .unwrap()
+            .id;
+        ready(h, "the scene after saving the reusable type");
+        ty
+    }
+
+    fn switch_view(h: &mut Harness, plan: bool) {
+        let current_plan = h.app.current().sketch.architecture_recall().plan;
+        if plan != current_plan {
+            h.click_label(if plan { "3D" } else { "2D" });
+        }
+        assert_eq!(h.app.current().sketch.architecture_recall().plan, plan);
+    }
+
+    fn place(h: &mut Harness, plan: bool, point: [f32; 3]) {
+        assert_eq!(h.app.current().sketch.architecture_recall().plan, plan);
+        h.app.current_mut().sketch.camera = Camera {
+            yaw: Camera::PLAN_YAW,
+            pitch: if plan {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.2
+            },
+            target: point,
+            scale: 0.125,
+            ..Default::default()
+        };
+        h.frame(vec![]);
+        let sketch = &h.app.current().sketch;
+        let rect = sketch.viewport_rect.unwrap();
+        let [x, y, _] = sketch.camera.project(point, rect);
+        assert!(rect.contains(egui::pos2(x, y)));
+        h.click_at(egui::pos2(x, y));
+        h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+        apply(h);
+    }
+
+    let original = room();
+    let legacy_window = model::read_wall(&original.document, original.north)
+        .unwrap()
+        .openings
+        .into_iter()
+        .find(|opening| opening.id == original.window)
+        .unwrap();
+    let mut h = Harness::with_size(original.document, egui::vec2(1360., 1050.));
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Architecture");
+    if h.texts().iter().all(|text| text != "Window") {
+        h.click_label("Room");
+    }
+
+    switch_view(&mut h, true);
+    start_window(&mut h);
+    choose_type(&mut h, "New type…");
+    h.type_into_field("Type name", "Asymmetric casement");
+    h.type_into_field("Panel 1 width", "400");
+    h.type_into_field("Panel 2 width", "900");
+    let texts = h.texts();
+    assert!(texts.iter().any(|label| label == "Hinged left"));
+    assert!(texts.iter().any(|label| label == "Hinged right"));
+    let hinged = save_type(&mut h, "Asymmetric casement");
+    place(&mut h, true, [2050., 0., 0.]);
+
+    switch_view(&mut h, false);
+    start_window(&mut h);
+    choose_type(&mut h, "New type…");
+    h.type_into_field("Type name", "Two-track slider");
+    h.type_into_field("Panel 1 width", "650");
+    h.type_into_field("Panel 2 width", "550");
+    click_picker(&mut h, "Panel 1 motion");
+    click_picker(&mut h, "Sliding right");
+    click_picker(&mut h, "Panel 2 motion");
+    click_picker(&mut h, "Sliding left");
+    let texts = h.texts();
+    assert!(texts.iter().any(|label| label == "Sliding left"));
+    assert!(texts.iter().any(|label| label == "Sliding right"));
+    let slider = save_type(&mut h, "Two-track slider");
+    place(&mut h, false, [4200., -100., 1200.]);
+
+    switch_view(&mut h, true);
+    start_window(&mut h);
+    choose_type(&mut h, "Asymmetric casement");
+    place(&mut h, true, [2650., 3000., 0.]);
+
+    let project =
+        project_file::ProjectFile::new(h.app.current().session.document().clone()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let reloaded = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(reloaded, project.document);
+    for (id, widths, motions) in [
+        (
+            hinged,
+            [400., 900.],
+            [
+                WindowPanelMotion::Hinged {
+                    hinge: Hinge::Start,
+                },
+                WindowPanelMotion::Hinged { hinge: Hinge::End },
+            ],
+        ),
+        (
+            slider,
+            [650., 550.],
+            [
+                WindowPanelMotion::Sliding {
+                    direction: Hinge::End,
+                },
+                WindowPanelMotion::Sliding {
+                    direction: Hinge::Start,
+                },
+            ],
+        ),
+    ] {
+        let definition = model::read_opening_type(&reloaded, id).unwrap();
+        let panels = definition.kind.window_panels().unwrap();
+        assert_eq!(
+            panels
+                .iter()
+                .map(|panel| panel.width_mm)
+                .collect::<Vec<_>>(),
+            widths
+        );
+        assert_eq!(
+            panels.iter().map(|panel| panel.motion).collect::<Vec<_>>(),
+            motions
+        );
+    }
+    let south = model::read_wall(&reloaded, original.south).unwrap();
+    let north = model::read_wall(&reloaded, original.north).unwrap();
+    assert!(north.openings.contains(&legacy_window));
+    for (host, opening_type, offset) in [
+        (&south, hinged, 1400.),
+        (&south, slider, 3600.),
+        (&north, hinged, 2000.),
+    ] {
+        let opening = host
+            .openings
+            .iter()
+            .find(|opening| opening.opening_type == opening_type)
+            .unwrap();
+        assert_eq!(opening.offset, length(offset));
+        assert_eq!(opening.width, None);
+    }
+}
+
+#[test]
 fn german_door_on_closed_room_with_automatic_floor_previews_applies_and_reopens() {
     use crate::localization::Language;
     use multicad_core::project_file;

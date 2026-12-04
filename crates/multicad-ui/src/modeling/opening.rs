@@ -32,6 +32,9 @@ use multicad_core::{
 };
 use multicad_precision::PortableMath as _;
 
+mod window;
+use window::WindowTypeDraft;
+
 /// Which Room tool the panel serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoomOpening {
@@ -57,7 +60,7 @@ impl RoomOpening {
     fn matches(self, kind: &OpeningKind) -> bool {
         match self {
             Self::Door => matches!(kind, OpeningKind::Door { .. }),
-            Self::Window => matches!(kind, OpeningKind::Window),
+            Self::Window => kind.is_window(),
             Self::Cutout => false,
         }
     }
@@ -226,6 +229,7 @@ pub(super) struct OpeningPanel {
     offset: DimensionField,
     opening_type: Option<EntityId>,
     new_type: EntityId,
+    window_type: WindowTypeDraft,
     door_orientation: Option<DoorOrientation>,
     sized: bool,
     width: DimensionField,
@@ -303,6 +307,7 @@ impl OpeningPanel {
             offset: DimensionField::from_dimension(&length(500.), "mm")?,
             opening_type,
             new_type: EntityId::new(),
+            window_type: WindowTypeDraft::new(),
             door_orientation: None,
             sized: false,
             width: DimensionField::from_dimension(&length(w), "mm")?,
@@ -334,7 +339,7 @@ impl OpeningPanel {
         if let Some(o) = source.openings.iter().find(|o| o.id == id) {
             let t =
                 model::read_opening_type(document, o.opening_type).map_err(|e| e.to_string())?;
-            let kind = if matches!(t.kind, OpeningKind::Window) {
+            let kind = if t.kind.is_window() {
                 RoomOpening::Window
             } else {
                 RoomOpening::Door
@@ -494,12 +499,33 @@ impl OpeningPanel {
             })
             .unwrap_or_default()
     }
+    fn new_window_type(
+        &self,
+        document: &Document,
+    ) -> Result<(String, OpeningTypeDefinition), String> {
+        self.window_type
+            .definition(self.height.resolve(document)?, self.sill.resolve(document)?)
+    }
+
+    pub(super) fn select_saved_window_type(&mut self, id: EntityId) {
+        self.opening_type = Some(id);
+        self.sized = false;
+        self.changed();
+    }
+
+    fn selected_type(&self, document: &Document) -> Option<OpeningTypeDefinition> {
+        self.opening_type
+            .and_then(|id| model::read_opening_type(document, id).ok())
+    }
+
     /// Resolve the width in the same units as the wall plan and placed opening.
     fn width_mm(&self, document: &Document, parameters: &EvaluatedParameters) -> Option<f64> {
-        let width = match self.opening_type {
-            Some(id) if self.kind != RoomOpening::Cutout && !self.sized => {
-                model::read_opening_type(document, id).ok()?.width
-            }
+        let selected = self.selected_type(document);
+        if self.kind == RoomOpening::Window && selected.is_none() {
+            return self.window_type.width_mm();
+        }
+        let width = match selected {
+            Some(ty) if !self.sized || ty.kind.window_panels().is_some() => ty.width,
             _ => self.width.resolve(document).ok()?,
         };
         width
@@ -667,25 +693,32 @@ impl OpeningPanel {
                 let opening_type = match self.opening_type {
                     Some(t) => t,
                     None => {
-                        let width = self.width.resolve(document)?;
+                        let (name, value) = if self.kind == RoomOpening::Window {
+                            self.new_window_type(document)?
+                        } else {
+                            let width = self.width.resolve(document)?;
+                            (
+                                format!("{} {}", self.kind.title(), text(&width)),
+                                OpeningTypeDefinition {
+                                    kind: self.door_orientation(document).into(),
+                                    width,
+                                    height: self.height.resolve(document)?,
+                                    sill: self.sill.resolve(document)?,
+                                },
+                            )
+                        };
                         new_types.push(NewType {
                             id: self.new_type,
-                            name: format!("{} {}", self.kind.title(), text(&width)),
-                            kind: NewTypeKind::Opening(OpeningTypeDefinition {
-                                kind: if self.kind == RoomOpening::Window {
-                                    OpeningKind::Window
-                                } else {
-                                    self.door_orientation(document).into()
-                                },
-                                width,
-                                height: self.height.resolve(document)?,
-                                sill: self.sill.resolve(document)?,
-                            }),
+                            name,
+                            kind: NewTypeKind::Opening(value),
                         });
                         self.new_type
                     }
                 };
                 let sized = self.opening_type.is_some() && self.sized;
+                let fixed_width = self
+                    .selected_type(document)
+                    .is_some_and(|ty| ty.kind.window_panels().is_some());
                 let opening = Opening {
                     id,
                     opening_type,
@@ -698,7 +731,9 @@ impl OpeningPanel {
                     },
                     segment,
                     offset,
-                    width: sized.then(|| self.width.resolve(document)).transpose()?,
+                    width: (sized && !fixed_width)
+                        .then(|| self.width.resolve(document))
+                        .transpose()?,
                     height: sized.then(|| self.height.resolve(document)).transpose()?,
                     sill: sized.then(|| self.sill.resolve(document)).transpose()?,
                 };
@@ -706,6 +741,9 @@ impl OpeningPanel {
                     .rehost
                     .filter(|to| self.editing.is_some() && *to != wall)
                 {
+                    if self.kind == RoomOpening::Window && self.opening_type.is_none() {
+                        return Err("Save the window type before moving it to another wall".into());
+                    }
                     return Ok(OpeningCommand {
                         anchor: to,
                         new_types,
@@ -872,8 +910,9 @@ impl OpeningPanel {
         view: TerminationViewport<'_>,
         planar: bool,
     ) -> bool {
-        let plan_door = planar && self.kind == RoomOpening::Door && self.editing.is_none();
-        if !(self.picking() || plan_door && self.hover.is_some()) {
+        let keep_picked = self.editing.is_none()
+            && (self.kind == RoomOpening::Window || planar && self.kind == RoomOpening::Door);
+        if !(self.picking() || keep_picked && self.hover.is_some()) {
             return false;
         }
         let Some(scene) = view.scene else {
@@ -917,7 +956,7 @@ impl OpeningPanel {
             };
         }
         let hovered = hit.and_then(|(part, point)| self.locate(document, part, point));
-        if hovered.is_some() || !plan_door {
+        if hovered.is_some() || !keep_picked {
             self.hover = hovered;
         }
         if let Some(hover) = self.hover {
@@ -926,7 +965,7 @@ impl OpeningPanel {
         match hit {
             Some((part, point)) if view.clicked => {
                 let picked = self.pick(document, part, point);
-                if picked && plan_door {
+                if picked && keep_picked {
                     self.picking = false;
                 }
                 picked
@@ -1030,6 +1069,9 @@ impl OpeningPanel {
             view.painter.circle_filled(leaf[0], 3., stroke.color);
             return;
         }
+        if self.kind == RoomOpening::Window && width.is_none() {
+            return;
+        }
         let width = width.unwrap_or(0.).max(10.);
         let (a, b) = (hover.offset_mm, hover.offset_mm + width);
         let base = resolved.base_z_mm;
@@ -1040,22 +1082,70 @@ impl OpeningPanel {
                 z as f32,
             ]
         };
+        let selected = self.selected_type(document);
         let (z0, z1) = match self.kind {
             RoomOpening::Cutout => (base, base + resolved.height_mm),
-            _ => {
-                let sill = self
-                    .opening_type
-                    .and_then(|t| model::read_opening_type(document, t).ok())
+            RoomOpening::Window => {
+                let dimensions = |field: &DimensionField, saved: Option<&Dimension>| {
+                    if let Some(saved) = saved.filter(|_| !self.sized) {
+                        saved.value_in(Unit::Millimeter, Some(&parameters)).ok()
+                    } else {
+                        field
+                            .resolve(document)
+                            .ok()?
+                            .value_in(Unit::Millimeter, Some(&parameters))
+                            .ok()
+                    }
+                };
+                let Some(sill) = dimensions(&self.sill, selected.as_ref().map(|t| &t.sill)) else {
+                    return;
+                };
+                let Some(height) = dimensions(&self.height, selected.as_ref().map(|t| &t.height))
+                else {
+                    return;
+                };
+                (base + sill, base + sill + height)
+            }
+            RoomOpening::Door => {
+                let sill = selected
+                    .as_ref()
                     .and_then(|t| literal(&t.sill))
                     .unwrap_or(0.);
-                let height = self
-                    .opening_type
-                    .and_then(|t| model::read_opening_type(document, t).ok())
+                let height = selected
+                    .as_ref()
                     .and_then(|t| literal(&t.height))
                     .unwrap_or(2000.);
                 (base + sill, base + sill + height)
             }
         };
+        if self.kind == RoomOpening::Window {
+            let draft;
+            let panels = if let Some(selected) = &selected {
+                selected.kind.window_panels()
+            } else {
+                draft = self.window_type.panels().collect::<Vec<_>>();
+                Some(&draft[..])
+            };
+            if let Some(panels) = panels {
+                let across = (plan.right_mm + plan.left_mm) * 0.5;
+                let symbols =
+                    model::window_panel_plan_symbols(panels, plan.left_mm - plan.right_mm);
+                let project = |[x, y]: [f64; 2]| {
+                    let [x, y, _] = view.camera.project(at(a + x, across + y, z0), view.rect);
+                    egui::pos2(x, y)
+                };
+                for line in symbols.lines {
+                    view.painter.line_segment(line.map(project), stroke);
+                }
+                for arc in symbols.arcs {
+                    let points = window::arc_points(arc).map(project).collect();
+                    view.painter.add(egui::Shape::line(points, stroke));
+                }
+                if planar {
+                    return;
+                }
+            }
+        }
         let face = plan.left_mm;
         let corners = [
             at(a, face, z0),
@@ -1095,13 +1185,27 @@ impl OpeningPanel {
         {
             return Some(ModelEvent::CompoundCutout);
         }
-        ui.small(match self.kind {
-            RoomOpening::Cutout => {
-                "Choose what the cutout cuts: a full-height cutout in the wall (through it, or a chase from one face), the floor slabs under it on a range of levels (a shaft or floor penetration), or both."
-            }
-            _ => "Place an opening of a reusable type in one wall segment. Click a wall in the viewport or enter the segment and offset.",
-        });
         let mut changed = false;
+        match self.kind {
+            RoomOpening::Window => {
+                let (edited, save) = ui
+                    .add_enabled_ui(!self.remove, |ui| {
+                        self.show_type(ui, document, RoomOpening::Window)
+                    })
+                    .inner;
+                changed |= edited;
+                if let Some(event) = save {
+                    return Some(event);
+                }
+                ui.separator();
+            }
+            RoomOpening::Door => {
+                ui.small("Place an opening of a reusable type in one wall segment. Click a wall in the viewport or enter the segment and offset.");
+            }
+            RoomOpening::Cutout => {
+                ui.small("Choose what the cutout cuts: a full-height cutout in the wall (through it, or a chase from one face), the floor slabs under it on a range of levels (a shaft or floor penetration), or both.");
+            }
+        }
         let walls: Vec<_> = model::walls(document)
             .map(|e| (e.id, e.name.clone()))
             .collect();
@@ -1350,7 +1454,8 @@ impl OpeningPanel {
                         });
                     }
                 }
-                kind => changed |= self.show_type(ui, document, kind),
+                RoomOpening::Door => changed |= self.show_type(ui, document, RoomOpening::Door).0,
+                RoomOpening::Window => {}
             }
         });
         ui.separator();
@@ -1529,7 +1634,12 @@ impl OpeningPanel {
                 .changed();
         changed
     }
-    fn show_type(&mut self, ui: &mut egui::Ui, document: &Document, kind: RoomOpening) -> bool {
+    fn show_type(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        kind: RoomOpening,
+    ) -> (bool, Option<ModelEvent>) {
         let mut changed = false;
         ui.label(crate::localization::localized_format!(
             "{} type",
@@ -1545,7 +1655,7 @@ impl OpeningPanel {
         let selected = self
             .opening_type
             .and_then(|id| types.iter().find(|(t, _)| *t == id).map(|(_, n)| n.clone()))
-            .unwrap_or_else(|| "New type…".into());
+            .unwrap_or_else(|| crate::localization::text("New type…").into());
         let previous_type = self.opening_type;
         controls::inspector_combo(ui, "opening-type")
             .selected_text(selected)
@@ -1573,28 +1683,53 @@ impl OpeningPanel {
                 changed = true;
             }
         }
-        if let Some(t) = self
-            .opening_type
-            .and_then(|t| model::read_opening_type(document, t).ok())
-        {
-            ui.small(crate::localization::localized_format!("Type: {} wide · {} high · sill {}. A type edit updates every opening that does not override it.", "Typ: {} breit · {} hoch · Brüstung {}. Änderungen am Typ wirken auf alle Öffnungen ohne eigene Einstellungen.",
-                text(&t.width),
-                text(&t.height),
-                text(&t.sill)
-            ));
+        let selected = self.selected_type(document);
+        let panels = selected.as_ref().and_then(|ty| ty.kind.window_panels());
+        let drafting_window = kind == RoomOpening::Window && selected.is_none();
+        if drafting_window {
+            changed |= self.window_type.show(ui);
+        }
+        if let Some(t) = &selected {
+            if let Some(panels) = panels {
+                if self.opening_type != previous_type && !self.sized {
+                    self.height = DimensionField::from_dimension(&t.height, "mm")
+                        .unwrap_or_else(|_| self.height.clone());
+                    self.sill = DimensionField::from_dimension(&t.sill, "mm")
+                        .unwrap_or_else(|_| self.sill.clone());
+                }
+                window::show_saved_layout(ui, panels);
+                ui.small(crate::localization::localized_format!(
+                    "Height {} · sill {}",
+                    "Höhe {} · Brüstung {}",
+                    text(&t.height),
+                    text(&t.sill)
+                ));
+            } else {
+                ui.small(crate::localization::localized_format!("Type: {} wide · {} high · sill {}. A type edit updates every opening that does not override it.", "Typ: {} breit · {} hoch · Brüstung {}. Änderungen am Typ wirken auf alle Öffnungen ohne eigene Einstellungen.",
+                    text(&t.width),
+                    text(&t.height),
+                    text(&t.sill)
+                ));
+            }
             changed |= ui
                 .checkbox(
                     &mut self.sized,
-                    crate::localization::text("Override size for this opening"),
+                    crate::localization::text(if panels.is_some() {
+                        "Override height and sill for this opening"
+                    } else {
+                        "Override size for this opening"
+                    }),
                 )
                 .changed();
         }
         if self.opening_type.is_none() || self.sized {
-            changed |= self.width.show(
-                ui,
-                crate::localization::text("Width"),
-                crate::localization::text("Opening width along the wall"),
-            );
+            if !drafting_window && panels.is_none() {
+                changed |= self.width.show(
+                    ui,
+                    crate::localization::text("Width"),
+                    crate::localization::text("Opening width along the wall"),
+                );
+            }
             changed |= self.height.show(
                 ui,
                 crate::localization::text("Height"),
@@ -1606,7 +1741,27 @@ impl OpeningPanel {
                 crate::localization::text("Height of the opening bottom above the wall base"),
             );
         }
-        changed
+        let mut save = None;
+        if drafting_window {
+            let draft = self.new_window_type(document);
+            let button = ui.add_enabled(
+                draft.is_ok(),
+                egui::Button::new(crate::localization::text("Save window type")),
+            );
+            match draft {
+                Ok((name, value)) if button.clicked() => {
+                    save = Some(ModelEvent::SaveWindowType {
+                        name,
+                        value: Box::new(value),
+                    });
+                }
+                Err(error) => {
+                    button.on_disabled_hover_text(crate::localization::feedback(error));
+                }
+                _ => {}
+            }
+        }
+        (changed, save)
     }
 }
 

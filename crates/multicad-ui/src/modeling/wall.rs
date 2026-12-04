@@ -335,7 +335,7 @@ impl WallPanel {
         for o in &wall.openings {
             let t =
                 model::read_opening_type(document, o.opening_type).map_err(|e| e.to_string())?;
-            let mut row = OpeningRow::new(matches!(t.kind, OpeningKind::Window))?;
+            let mut row = OpeningRow::new(t.kind.is_window())?;
             row.id = o.id;
             row.existing = Some(o.opening_type);
             row.door_orientation = o.door_orientation;
@@ -663,6 +663,8 @@ impl WallPanel {
                 }
             };
             let sized = row.existing.is_some() && row.sized;
+            let fixed_width = model::read_opening_type(document, opening_type)
+                .is_ok_and(|ty| ty.kind.window_panels().is_some());
             openings.push(Opening {
                 id: row.id,
                 opening_type,
@@ -672,7 +674,9 @@ impl WallPanel {
                     .checked_sub(1)
                     .ok_or("Segments are numbered from 1")?,
                 offset: row.offset.resolve(document)?,
-                width: sized.then(|| row.width.resolve(document)).transpose()?,
+                width: (sized && !fixed_width)
+                    .then(|| row.width.resolve(document))
+                    .transpose()?,
                 height: sized.then(|| row.height.resolve(document)).transpose()?,
                 sill: sized.then(|| row.sill.resolve(document)).transpose()?,
             });
@@ -1174,6 +1178,12 @@ impl WallPanel {
                         });
                     if row.existing != previous_type {
                         row.door_orientation = None;
+                        if let Some(ty) = row
+                            .existing
+                            .and_then(|id| model::read_opening_type(document, id).ok())
+                        {
+                            row.window = ty.kind.is_window();
+                        }
                     }
                     if ui
                         .small_button(crate::localization::text("Remove"))
@@ -1240,20 +1250,30 @@ impl WallPanel {
                         "From the segment start point to the opening's start jamb",
                     ),
                 );
+                let fixed_width = row
+                    .existing
+                    .and_then(|id| model::read_opening_type(document, id).ok())
+                    .is_some_and(|ty| ty.kind.window_panels().is_some());
                 if row.existing.is_some() {
                     changed |= ui
                         .checkbox(
                             &mut row.sized,
-                            crate::localization::text("Override size for this opening"),
+                            crate::localization::text(if fixed_width {
+                                "Override height and sill for this opening"
+                            } else {
+                                "Override size for this opening"
+                            }),
                         )
                         .changed();
                 }
                 if row.existing.is_none() || row.sized {
-                    changed |= row.width.show(
-                        ui,
-                        crate::localization::text("Width"),
-                        crate::localization::text("Opening width along the wall"),
-                    );
+                    if !fixed_width {
+                        changed |= row.width.show(
+                            ui,
+                            crate::localization::text("Width"),
+                            crate::localization::text("Opening width along the wall"),
+                        );
+                    }
                     changed |= row.height.show(
                         ui,
                         crate::localization::text("Height"),

@@ -5070,3 +5070,13 @@ Ground level to the underside of the crown	Höhe vom Boden bis zur Unterkante de
 Required root-space footprint	Erforderliche Grundfläche des Wurzelraums
 Required root space below ground	Erforderlicher Wurzelraum unterhalb des Bodens
 Spread	Breite
+Add panel	Fensterflügel hinzufügen
+Sliding left	Gleitet nach links
+Sliding right	Gleitet nach rechts
+Hinged left	Links angeschlagen
+Hinged right	Rechts angeschlagen
+Save window type	Fenstertyp speichern
+Override height and sill for this opening	Höhe und Brüstung für diese Öffnung überschreiben
+Enter a window type name of 1–256 bytes	Gib einen Fenstertypnamen mit 1–256 Bytes ein
+Enter a numeric width for each window panel	Gib für jeden Fensterflügel eine numerische Breite ein
+Save the window type before moving it to another wall	Speichere den Fenstertyp, bevor du das Fenster in eine andere Wand verschiebst

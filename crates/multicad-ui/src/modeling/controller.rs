@@ -3740,6 +3740,9 @@ impl ModelToolController {
             Some(ModelEvent::CreateStock(kind)) => self
                 .begin_stock_editor(session, resources, kind)
                 .map(|()| None),
+            Some(ModelEvent::SaveWindowType { name, value }) => self
+                .save_window_type(session, resources, &name, &value)
+                .map(|()| None),
             Some(ModelEvent::CompoundCutout) => {
                 self.invalidate();
                 self.form = Some(ModelForm::CompoundCutout(Box::new(
@@ -3805,6 +3808,39 @@ impl ModelToolController {
         }
         result
     }
+
+    fn save_window_type(
+        &mut self,
+        session: &mut Session,
+        resources: &ProjectResources,
+        name: &str,
+        value: &model::OpeningTypeDefinition,
+    ) -> Result<(), String> {
+        self.current(session, resources, true)?;
+        let Some(ModelForm::Opening(panel)) = &mut self.form else {
+            return Err("Open the Window tool before saving its type".into());
+        };
+        let (id, prepared) = model::prepare_opening_type(
+            session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            name,
+            value,
+        )
+        .map_err(|error| error.to_string())?;
+        let source = ContentHash::document(prepared.document())?;
+        session
+            .commit(prepared)
+            .map_err(|error| error.to_string())?;
+        panel.select_saved_window_type(id);
+
+        let scope = self.scope.as_mut().expect("validated modeling scope");
+        scope.session = session.stamp();
+        scope.source = source;
+        self.invalidate();
+        Ok(())
+    }
+
     /// CAD-410: Enter in a numeric field applies the tool exactly like Apply
     /// once the field's value previews. An invalid value shows its error and
     /// nothing is applied.

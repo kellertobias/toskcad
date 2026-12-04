@@ -524,6 +524,10 @@ pub(super) enum ModelEvent {
     JoiningBlock([EntityId; 2]),
     AddJointWeld(EntityId),
     CreateStock(crate::materials::ToolStock),
+    SaveWindowType {
+        name: String,
+        value: Box<model::OpeningTypeDefinition>,
+    },
     Changed,
     Preview {
         stamp: FormStamp,
