@@ -90,10 +90,124 @@ fn apply_wall(h: &mut Harness) -> (model::WallDefinition, [[f64; 3]; 2]) {
 }
 
 #[test]
+fn wall_route_icons_identify_each_workflow_in_the_inspector() {
+    let mut h = open_wall(
+        Document::new("Wall inspector routes").unwrap(),
+        [2200., 800.],
+    );
+    h.ctx.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    let icons = ["Straight path", "Draw curved path", "New sketch path"];
+    let assert_icons = |h: &mut Harness, selected| {
+        let output = h.render(vec![]);
+        let tree = output.platform_output.accesskit_update.as_ref().unwrap();
+        let mut center = egui::Pos2::ZERO;
+        for label in icons {
+            let node = tree
+                .nodes
+                .iter()
+                .find_map(|(_, node)| {
+                    (node.label() == Some(label)
+                        && node.role() == egui::accesskit::Role::RadioButton)
+                        .then_some(node)
+                })
+                .unwrap_or_else(|| panic!("missing route icon {label}"));
+            let bounds = node.bounds().unwrap();
+            assert!((bounds.x1 - bounds.x0 - 30.).abs() < 1.);
+            assert!((bounds.y1 - bounds.y0 - 30.).abs() < 1.);
+            assert_eq!(
+                node.toggled() == Some(egui::accesskit::Toggled::True),
+                label == selected
+            );
+            if label == selected {
+                center = egui::pos2(
+                    ((bounds.x0 + bounds.x1) * 0.5) as f32,
+                    ((bounds.y0 + bounds.y1) * 0.5) as f32,
+                );
+            }
+        }
+        output.drop_without_applying_deltas();
+        h.frame(vec![egui::Event::PointerGone]);
+        for _ in 0..8 {
+            h.frame(vec![]);
+        }
+        h.frame(vec![egui::Event::PointerMoved(center)]);
+        assert!(
+            h.texts().iter().any(|label| label == selected),
+            "missing route tooltip for {selected}"
+        );
+        h.frame(vec![egui::Event::PointerGone]);
+    };
+    assert_icons(&mut h, "Straight path");
+    let labels = h.texts();
+    assert!(labels.iter().any(|label| label == "Layout"));
+    assert!(labels.iter().any(|label| label == "Construction"));
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("hosting level and alignment"))
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("thickness and height"))
+    );
+    assert!(!labels.iter().any(|label| matches!(
+        label.as_str(),
+        "Corner 1" | "Corner 2" | "Add door" | "Add window"
+    )));
+
+    let output = h.render(vec![]);
+    let sketch_route = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .find_map(|(id, node)| (node.label() == Some("New sketch path")).then_some(*id))
+        .unwrap();
+    output.drop_without_applying_deltas();
+    h.frame(vec![egui::Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Focus,
+            target_node: sketch_route,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            data: None,
+        },
+    )]);
+    h.key(egui::Key::Enter);
+    assert_icons(&mut h, "New sketch path");
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label.contains("one horizontal sketch"))
+    );
+    h.click_label("Draw curved path");
+    assert_icons(&mut h, "Draw curved path");
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Click the start of the route")
+    );
+    h.click_label("Straight path");
+    assert_icons(&mut h, "Straight path");
+    assert!(h.texts().iter().any(|label| label == "Finish"));
+    click_plan(&mut h, [600., 600.]);
+    click_plan(&mut h, [2800., 600.]);
+    h.key(egui::Key::Enter);
+    let (wall, _) = apply_wall(&mut h);
+    assert!(wall.route.is_none());
+    assert_eq!(wall.path.len(), 2);
+}
+
+#[test]
 fn wall_route_picks_only_the_required_sketch_curves_and_draws_the_same_mixed_path() {
     let (document, sketch, ids, _) = noisy_sketch();
     let mut selected = open_wall(document.clone(), [2900., 1800.]);
-    selected.click_label("Use sketch path");
+    selected.click_label("New sketch path");
     for point in [[1500., 500.], ARC_THROUGH, [3937.5, 2600.]] {
         click_plan(&mut selected, point);
     }
@@ -107,7 +221,7 @@ fn wall_route_picks_only_the_required_sketch_curves_and_draws_the_same_mixed_pat
     );
 
     let mut direct = open_wall(document, [2900., 1800.]);
-    direct.click_label("Draw curved route");
+    direct.click_label("Draw curved path");
     click_plan(&mut direct, START);
     click_plan(&mut direct, ARC_START);
     direct.click_label("Arc");
@@ -146,7 +260,7 @@ fn wall_route_picks_only_the_required_sketch_curves_and_draws_the_same_mixed_pat
 fn wall_route_selects_one_full_circle_from_a_sketch_with_other_curves() {
     let (document, sketch, _, circle) = noisy_sketch();
     let mut h = open_wall(document, CIRCLE_CENTER.map(|coordinate| coordinate as f32));
-    h.click_label("Use sketch path");
+    h.click_label("New sketch path");
     click_plan(&mut h, [CIRCLE_CENTER[0], CIRCLE_CENTER[1] + CIRCLE_RADIUS]);
     let (wall, bounds) = apply_wall(&mut h);
     assert_eq!(

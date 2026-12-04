@@ -3050,6 +3050,9 @@ impl Application {
                     crate::modeling::OutlineKey::RemoveLast,
                 ),
             ] {
+                if key == egui::Key::Enter && crate::modeling::diagram::choice_grid_focused(ctx) {
+                    continue;
+                }
                 let pressed = ctx.input(|input| {
                     input.events.iter().any(|event| {
                         matches!(

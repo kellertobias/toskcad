@@ -634,7 +634,7 @@ impl ModelingTool {
                 "Usage: fence (choose or define a post and infill construction, draw the run in the viewport, then Preview and Apply)"
             }
             Self::Wall => {
-                "Usage: wall (choose or define a wall type, draw the path in the viewport or enter its corners, add doors/windows in the Inspector, then Preview and Apply)"
+                "Usage: wall (choose a construction and route, then Preview and Apply. Use the dedicated Door and Window tools to place openings.)"
             }
             Self::Door | Self::Window => {
                 "Usage: door / window-tool (click a wall face in the viewport or choose the wall, segment and offset, pick or define a type in the Inspector, then Preview and Apply)"

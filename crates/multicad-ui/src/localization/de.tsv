@@ -5107,6 +5107,11 @@ Enter a numeric width for each window panel	Gib für jeden Fensterflügel eine n
 Save the window type before moving it to another wall	Speichere den Fenstertyp, bevor du das Fenster in eine andere Wand verschiebst
 Wall route	Wandverlauf
 Straight path	Gerader Verlauf
+Draw curved path	Gekrümmten Verlauf zeichnen
+New sketch path	Neuer Skizzenverlauf
+Set where the wall goes with its route, hosting level and alignment.	Verlauf, Bezugsebene und Ausrichtung bestimmen die Lage der Wand.
+Choose the wall type, its thickness and height, and any material layers.	Wählen Sie Wandtyp, Dicke, Höhe und gegebenenfalls die Materialschichten.
+Existing openings	Vorhandene Öffnungen
 Draw curved route	Kurvenverlauf zeichnen
 Use sketch path	Skizzenverlauf verwenden
 Continue route	Verlauf fortsetzen

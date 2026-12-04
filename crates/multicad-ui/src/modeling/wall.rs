@@ -1025,7 +1025,6 @@ impl WallPanel {
                     );
                 }
             }
-            changed |= self.justification_controls(ui, document);
         }
         changed
     }
@@ -1071,53 +1070,20 @@ impl WallPanel {
     ) -> Option<ModelEvent> {
         controls::inspector_layout(ui);
         crate::controls::inspector_tool_label(ui, "Wall");
-        ui.small(if self.route.active() {
-            crate::localization::text("Preview builds the wall along the selected or drawn route.")
-        } else if self.editing {
-            "Edit this wall's path, overrides and openings. Its Part and opening identities are kept."
-        } else {
-            "Draw a wall of a reusable type. Preview builds the mitered solid with cut openings before Apply."
-        });
+        ui.strong(crate::localization::text("Layout"));
+        ui.small(crate::localization::text(
+            "Set where the wall goes with its route, hosting level and alignment.",
+        ));
         let allow_curve = !self.symbol.active()
             && self.layers.is_none()
             && self.openings.is_empty()
             && self.cutouts.is_empty()
             && self.layer_placement.junctions.is_empty();
-        let mut changed = self.route.show(
+        let mut changed = self.route.show_wall_sources(
             ui,
-            &mut self.outline,
-            "Wall route",
             (!allow_curve).then_some("Use a uniform wall without openings, cutouts or joined ends"),
         );
-        if !self.route.active()
-            && self.outline.drawing()
-            && let Ok(points) = self.outline.positions(document)
-            && !points.is_empty()
-        {
-            let unit = crate::preferences::length_unit();
-            egui::ScrollArea::vertical()
-                .id_salt("wall-corner-table-scroll")
-                .max_height(136.)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    egui::Grid::new("wall-corner-table")
-                        .num_columns(3)
-                        .striped(true)
-                        .show(ui, |ui| {
-                            for heading in ["Corner", "X", "Y"] {
-                                ui.strong(heading);
-                            }
-                            ui.end_row();
-                            for (i, &[x, y]) in points.iter().enumerate() {
-                                ui.label((i + 1).to_string());
-                                ui.label(unit.format_mm(x));
-                                ui.label(unit.format_mm(y));
-                                ui.end_row();
-                            }
-                        });
-                });
-            ui.separator();
-        }
+        changed |= self.route.show_tools(ui, &mut self.outline);
         ui.label(crate::localization::text("Wall name"));
         changed |= ui
             .add_enabled(
@@ -1126,7 +1092,51 @@ impl WallPanel {
                     .desired_width(ui.available_width()),
             )
             .changed();
+        ui.label(crate::localization::text("Hosting level"));
+        controls::inspector_combo(ui, "wall-level")
+            .selected_text(
+                self.level
+                    .and_then(|id| self.levels.iter().find(|(key, _)| *key == id))
+                    .map_or("World plane", |(_, name)| name.as_str()),
+            )
+            .show_ui(ui, |ui| {
+                changed |= ui
+                    .selectable_value(
+                        &mut self.level,
+                        None,
+                        crate::localization::text("World plane"),
+                    )
+                    .changed();
+                for (id, name) in &self.levels {
+                    changed |= ui
+                        .selectable_value(&mut self.level, Some(*id), name)
+                        .changed();
+                }
+            });
+        changed |= self.base_z.show(
+            ui,
+            crate::localization::text("Base elevation"),
+            crate::localization::text("Height of the wall base above its level"),
+        );
+        if self.layers.is_none() && !self.symbol.active() {
+            changed |= self.justification_controls(ui, document);
+        }
+        if !self.route.active() {
+            let plane = format!(
+                "the wall base plane (z = {} mm)",
+                self.plane_z(document, None)
+            );
+            changed |= self.outline.show(ui, document, &plane);
+            changed |= ui.checkbox(&mut self.automatic_slab, crate::localization::text("Automatic floor slab"))
+                .on_hover_text(crate::localization::text("Create a floor when the boundary walls close a room on this level. Clear this setting on a boundary wall to leave the room unfloored."))
+                .changed();
+            changed |= self.junction_controls(ui, document);
+        }
         ui.separator();
+        ui.strong(crate::localization::text("Construction"));
+        ui.small(crate::localization::text(
+            "Choose the wall type, its thickness and height, and any material layers.",
+        ));
         match self.symbol.show_choice(ui, document) {
             Ok(value) => changed |= value,
             Err(error) => self.error = Some(error),
@@ -1173,48 +1183,14 @@ impl WallPanel {
             }
             changed |= self.construction_controls(ui, document);
         }
-        ui.separator();
-        ui.label(crate::localization::text("Hosting level"));
-        controls::inspector_combo(ui, "wall-level")
-            .selected_text(
-                self.level
-                    .and_then(|id| self.levels.iter().find(|(key, _)| *key == id))
-                    .map_or("World plane", |(_, name)| name.as_str()),
-            )
-            .show_ui(ui, |ui| {
-                changed |= ui
-                    .selectable_value(
-                        &mut self.level,
-                        None,
-                        crate::localization::text("World plane"),
-                    )
-                    .changed();
-                for (id, name) in &self.levels {
-                    changed |= ui
-                        .selectable_value(&mut self.level, Some(*id), name)
-                        .changed();
-                }
-            });
-        changed |= self.base_z.show(
-            ui,
-            crate::localization::text("Base elevation"),
-            crate::localization::text("Height of the wall base above its level"),
-        );
         if self.route.active() {
             ui.small(crate::localization::text("Curved routes use a uniform wall type and have no segment openings, joined ends or automatic floor slab."));
             return self.show_actions(ui, document, enabled, preview, changed);
         }
-        let plane = format!(
-            "the wall base plane (z = {} mm)",
-            self.plane_z(document, None)
-        );
-        changed |= self.outline.show(ui, document, &plane);
-        changed |= ui.checkbox(&mut self.automatic_slab, crate::localization::text("Automatic floor slab"))
-            .on_hover_text(crate::localization::text("Create a floor when the boundary walls close a room on this level. Clear this setting on a boundary wall to leave the room unfloored."))
-            .changed();
-        changed |= self.junction_controls(ui, document);
-        ui.separator();
-        ui.strong(crate::localization::text("Doors and windows"));
+        if !self.openings.is_empty() {
+            ui.separator();
+            ui.strong(crate::localization::text("Existing openings"));
+        }
         let opening_types: Vec<_> = model::opening_types(document)
             .map(|e| (e.id, e.name.clone()))
             .collect();
@@ -1373,16 +1349,6 @@ impl WallPanel {
             self.openings.remove(k);
             changed = true;
         }
-        ui.horizontal(|ui| {
-            for (label, window) in [("Add door", false), ("Add window", true)] {
-                if ui.button(label).clicked()
-                    && let Ok(row) = OpeningRow::new(window)
-                {
-                    self.openings.push(row);
-                    changed = true;
-                }
-            }
-        });
         if !self.cutouts.is_empty() {
             ui.small(crate::localization::localized_format!("{} vertical cutout(s) are kept. Edit them with Room → Vertical cutout; a path change that no longer fits them is refused.", "Beibehaltene vertikale Ausschnitte: {}. Bearbeitung unter Raum → Vertikaler Ausschnitt. Passt der geänderte Pfad nicht mehr zu den Ausschnitten, wird er nicht übernommen.",
                 self.cutouts.len()
@@ -2696,22 +2662,14 @@ mod tests {
     }
 
     #[test]
-    fn wall_corner_table_tracks_plan_markers_in_the_display_unit() {
-        use crate::preferences::{LengthUnit, length_unit, set_length_unit};
-
-        let session = Session::new(Document::new("Wall corner table").unwrap()).unwrap();
+    fn wall_corners_stay_visible_in_the_plan_without_an_inspector_list() {
+        let session = Session::new(Document::new("Wall corner controls").unwrap()).unwrap();
         let mut panel = WallPanel::new(session.document(), "Wall".into()).unwrap();
         panel.sync_source(&session);
         panel.start_new_path();
         let ctx = egui::Context::default();
         let inspector = egui::Context::default();
-        let original_unit = length_unit();
         let corners = [[-2540., 1270.], [0., 1270.], [0., -1270.]];
-        let rows_in = [
-            ["-100.0000 in", "50.0000 in"],
-            ["0.0000 in", "50.0000 in"],
-            ["0.0000 in", "-50.0000 in"],
-        ];
         let labels = |output: &egui::FullOutput| {
             output
                 .shapes
@@ -2722,39 +2680,34 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        let show = |panel: &mut WallPanel| {
-            let mut output = inspector.run_ui(egui::RawInput::default(), |ui| {
-                panel.show(ui, session.document(), true, PreviewState::Idle);
-            });
-            output.textures_delta.clear();
-            output
-        };
-        set_length_unit(LengthUnit::Inch);
-        for (i, start) in corners.into_iter().enumerate() {
-            let (changed, view) = plan_frame(&ctx, &mut panel, &session, start, true, &[]);
+        for (index, point) in corners.into_iter().enumerate() {
+            let (changed, mut view) = plan_frame(&ctx, &mut panel, &session, point, true, &[]);
             assert!(changed);
-            let view_labels = labels(&view);
-            let inspector_labels = labels(&show(&mut panel));
-            let table = inspector_labels
-                .iter()
-                .position(|label| label == "Corner")
-                .unwrap();
-            let expected = ["Corner".into(), "X".into(), "Y".into()]
-                .into_iter()
-                .chain(rows_in[..=i].iter().enumerate().flat_map(|(j, [x, y])| {
-                    let marker = (j + 1).to_string();
-                    assert!(view_labels.contains(&marker));
-                    [marker, (*x).to_owned(), (*y).to_owned()]
-                }))
-                .collect::<Vec<_>>();
-            assert_eq!(inspector_labels[table..][..expected.len()], expected);
-            assert!(!inspector_labels.contains(&(i + 2).to_string()));
+            assert_eq!(
+                panel.outline.positions(session.document()).unwrap(),
+                corners[..=index]
+            );
+            assert!(labels(&view).contains(&(index + 1).to_string()));
+            view.textures_delta.clear();
         }
-        set_length_unit(LengthUnit::Millimeter);
-        let mm = labels(&show(&mut panel));
-        assert!(mm.contains(&"-2540.000 mm".into()));
-        assert!(mm.contains(&"-1270.000 mm".into()));
-        set_length_unit(original_unit);
+        let output = inspector.run_ui(egui::RawInput::default(), |ui| {
+            panel.show(ui, session.document(), true, PreviewState::Idle);
+        });
+        let labels = labels(&output);
+        for label in [
+            "Corner",
+            "Corner 1",
+            "Corner 2",
+            "Corner 3",
+            "Add door",
+            "Add window",
+        ] {
+            assert!(
+                !labels.iter().any(|text| text == label),
+                "unexpected {label}"
+            );
+        }
+        output.drop_without_applying_deltas();
     }
 
     #[test]

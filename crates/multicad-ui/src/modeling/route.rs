@@ -3,7 +3,11 @@ use super::{
     TerminationViewport,
     outline::{OutlineEditor, OutlineKey, WallSnapTargets},
 };
-use crate::{egui, localization::text};
+use crate::{
+    egui,
+    icons::{self, Icon},
+    localization::text,
+};
 use multicad_core::{
     constraint_sketch::SplineBasis,
     document::EntityId,
@@ -194,6 +198,39 @@ impl RoutePanel {
             })
             .response
             .on_disabled_hover_text(text(disabled_reason.unwrap_or_default()));
+        });
+        self.activate(mode)
+    }
+
+    pub(super) fn show_wall_sources(
+        &mut self,
+        ui: &mut egui::Ui,
+        disabled_reason: Option<&str>,
+    ) -> bool {
+        ui.label(text("Wall route"));
+        let mut mode = self.mode;
+        ui.horizontal(|ui| {
+            for (choice, icon, label) in [
+                (Mode::Straight, Icon::Line, "Straight path"),
+                (Mode::Draw, Icon::Arc, "Draw curved path"),
+                (Mode::Sketch, Icon::Sketch, "New sketch path"),
+            ] {
+                let response = ui
+                    .add_enabled_ui(
+                        choice == Mode::Straight || disabled_reason.is_none(),
+                        |ui| icons::compact_choice_button(ui, icon, label, mode == choice),
+                    )
+                    .inner;
+                let response =
+                    response.on_disabled_hover_text(text(disabled_reason.unwrap_or_default()));
+                super::diagram::mark_choice_focus(&response);
+                if response.clicked() {
+                    ui.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    });
+                    mode = choice;
+                }
+            }
         });
         self.activate(mode)
     }

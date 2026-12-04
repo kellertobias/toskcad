@@ -2478,16 +2478,19 @@ fn the_wall_start_uses_coordinate_entry_before_model_shortcuts() {
     let out = paint(&mut app, &ctx, size, vec![]);
     assert!(app.current().sketch.model_active());
     assert!(control_bounds(&out, "Finish").is_some());
-    let coordinates: Vec<_> = out
-        .shapes
-        .iter()
-        .filter_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) => Some(text.galley.text()),
-            _ => None,
-        })
-        .collect();
-    assert!(coordinates.contains(&"100.000 mm"), "{coordinates:?}");
-    assert!(coordinates.contains(&"200.000 mm"), "{coordinates:?}");
+    let sketch = &app.current().sketch;
+    let [x, y, _] = sketch
+        .camera
+        .project([100., 200., 0.], sketch.viewport_rect.unwrap());
+    let corner = egui::pos2(x, y);
+    assert!(
+        out.shapes.iter().any(|entry| matches!(&entry.shape,
+            egui::Shape::Rect(shape) if shape.rect.center().distance(corner) < 0.1
+                && shape.rect.size() == egui::vec2(8., 8.)
+                && shape.stroke.color == egui::Color32::from_rgb(64, 196, 255)
+        )),
+        "the viewport must mark the exact typed corner"
+    );
     out.drop_without_applying_deltas();
     assert_eq!(app.current().session.revision(), 0);
 }

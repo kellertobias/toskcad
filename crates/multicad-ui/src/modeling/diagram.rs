@@ -729,6 +729,13 @@ pub(crate) fn choice_grid_focused(ctx: &egui::Context) -> bool {
         .is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)))
 }
 
+pub(crate) fn mark_choice_focus(response: &egui::Response) {
+    if response.enabled() && response.has_focus() {
+        response
+            .ctx
+            .data_mut(|data| data.insert_temp(egui::Id::new(FOCUSED_CHOICE_TILE), response.id));
+    }
+}
 /// Illustrated single-choice selector. Tiles reflow into as many columns as
 /// fit; Tab focuses tiles, Space/Enter selects, arrows move the selection.
 pub(crate) fn choice_grid<T: Copy + PartialEq>(
@@ -893,9 +900,7 @@ fn choice_grid_with<T: Copy + PartialEq, Art>(
                 }
             }
             if enabled && response.has_focus() {
-                ui.data_mut(|data| {
-                    data.insert_temp(egui::Id::new(FOCUSED_CHOICE_TILE), response.id)
-                });
+                mark_choice_focus(&response);
                 if response.gained_focus() && !ui.clip_rect().contains_rect(tile) {
                     response.scroll_to_me(None);
                 }

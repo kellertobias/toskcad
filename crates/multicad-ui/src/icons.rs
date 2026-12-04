@@ -109,7 +109,7 @@ pub enum Icon {
     WallCutout,
 }
 pub fn button(ui: &mut egui::Ui, icon: Icon, label: &str) -> egui::Response {
-    icon_button(ui, icon, label, 30.0, false)
+    icon_button(ui, icon, label, 30.0, false, None)
 }
 fn icon_button(
     ui: &mut egui::Ui,
@@ -117,9 +117,15 @@ fn icon_button(
     label: &str,
     size: f32,
     library_link: bool,
+    selected: Option<bool>,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::click());
-    if response.hovered() {
+    if selected == Some(true) {
+        let selection = ui.visuals().selection;
+        ui.painter().rect_filled(rect, 5, selection.bg_fill);
+        ui.painter()
+            .rect_stroke(rect, 5, selection.stroke, egui::StrokeKind::Inside);
+    } else if response.hovered() || (selected.is_some() && response.has_focus()) {
         ui.painter()
             .rect_filled(rect, 5, Color32::from_rgb(53, 64, 80));
     }
@@ -146,12 +152,43 @@ fn icon_button(
         paint_sized(ui, Icon::Link, badge, badge_color, 9.);
     }
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+        if let Some(selected) = selected {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::RadioButton,
+                ui.is_enabled(),
+                selected,
+                label,
+            )
+        } else {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+        }
     });
     response.on_hover_text(label)
 }
 pub fn compact_button(ui: &mut egui::Ui, icon: Icon, label: &str) -> egui::Response {
-    icon_button(ui, icon, crate::localization::text(label), 24.0, false)
+    icon_button(
+        ui,
+        icon,
+        crate::localization::text(label),
+        24.0,
+        false,
+        None,
+    )
+}
+pub(crate) fn compact_choice_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    selected: bool,
+) -> egui::Response {
+    icon_button(
+        ui,
+        icon,
+        crate::localization::text(label),
+        30.,
+        false,
+        Some(selected),
+    )
 }
 pub(crate) fn compact_button_with_badge(
     ui: &mut egui::Ui,
@@ -1404,7 +1441,7 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
 }
 
 pub fn mini_button(ui: &mut egui::Ui, icon: Icon, label: &str) -> egui::Response {
-    icon_button(ui, icon, label, 14., false)
+    icon_button(ui, icon, label, 14., false, None)
 }
 
 pub(crate) fn model_tree_icon(
@@ -1413,7 +1450,7 @@ pub(crate) fn model_tree_icon(
     label: &str,
     library_link: bool,
 ) -> egui::Response {
-    icon_button(ui, icon, label, 14., library_link)
+    icon_button(ui, icon, label, 14., library_link, None)
 }
 #[cfg(test)]
 mod ribbon_tests {

@@ -1274,6 +1274,9 @@ impl OutlineEditor {
         let mut remove = None;
         let mut select = None;
         for i in 0..self.corners.len() {
+            if self.kind == OutlineKind::WallPath && self.selected != Some(Selection::Corner(i)) {
+                continue;
+            }
             ui.push_id(("outline-corner", i), |ui| {
                 ui.horizontal(|ui| {
                     let selected = self.selected == Some(Selection::Corner(i));
