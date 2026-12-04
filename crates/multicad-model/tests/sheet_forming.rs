@@ -4,7 +4,7 @@
 //! pattern and bend records of the same feature; refused forming leaves the
 //! last valid part. Every value is measured from native solids.
 use multicad_core::{
-    commands::{Actor, Channel, Request, Session},
+    commands::{Actor, Channel, ErrorCode, Request, Session},
     constraint_sketch::Dimension,
     document::{Document, Entity, EntityData, EntityId, Mutation},
     materials::*,
@@ -789,8 +789,11 @@ fn same_sheet_sketch_must_detach_before_it_can_drive_the_fold() {
     let before = f.s.document().clone();
     let error = model::prepare_sheet_edit(&f.s, f.s.revision(), actor(), request.feature, &sheet)
         .expect_err("The clipped source would close a dependency cycle");
+    assert_eq!(error.code, ErrorCode::InvalidRequest);
     assert!(
-        error.to_string().contains("independent datum plane"),
+        error.message.contains(
+            "Use Move sketch with zero offsets to detach its plane without moving the bend line"
+        ),
         "{error}"
     );
     assert_eq!(f.s.document(), &before);
