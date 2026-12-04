@@ -49,6 +49,19 @@ pub struct WeldDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_joint: Option<FrameWeld>,
 }
+
+/// Viewport annotation derived from the solved members and a saved weld.
+/// The paths are in world millimeters and have no solid or topology identity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeldDisplay {
+    pub id: EntityId,
+    pub mark: String,
+    pub members: [EntityId; 2],
+    pub position: [f64; 3],
+    pub paths: Vec<Vec<[f64; 3]>>,
+    pub size_mm: Option<f64>,
+}
+
 /// The frame joint a frame-created weld documents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

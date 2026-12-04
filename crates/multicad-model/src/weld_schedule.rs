@@ -8,10 +8,13 @@ use multicad_core::{
     constraint_sketch::Dimension,
     document::{Document, DocumentError, EntityId},
     drawings::{Annotation, AnnotationKind, DrawingView, WeldSide, WeldSymbol, view_coordinates},
-    model::{self, ConnectionKind, EndCut, ResolvedMember},
+    model::{self, ConnectionKind, EndCut, ResolvedConnection, ResolvedMember, WeldDefinition},
     parameters::{EvaluatedParameters, Unit},
 };
 use multicad_precision::PortableMath as _;
+
+#[path = "weld_display.rs"]
+mod display;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WeldRecord {
@@ -179,6 +182,28 @@ fn cut_perimeter(member: &ResolvedMember, point: [f64; 3], normal: [f64; 3], ang
         .sum()
 }
 
+struct SolvedWeld {
+    kind: ConnectionKind,
+    members: [EntityId; 2],
+    first_member: ResolvedMember,
+    joint: ResolvedConnection,
+    prep: Option<model::ResolvedPrep>,
+}
+
+impl SolvedWeld {
+    fn joint_plane(&self) -> ([f64; 3], [f64; 3]) {
+        self.joint.treatments[0].map_or(
+            (self.joint.point, self.first_member.frame.axis),
+            |treatment| match treatment.cut {
+                EndCut::Plane { point, normal }
+                | EndCut::Cope { point, normal, .. }
+                | EndCut::Notch { point, normal, .. }
+                | EndCut::Tabbed { point, normal, .. } => (point, normal),
+            },
+        )
+    }
+}
+
 impl Model {
     fn snapshot_member(
         &self,
@@ -196,6 +221,42 @@ impl Model {
             .get(&feature)
             .ok_or_else(|| error(Some(feature), "The welded member was not evaluated"))?;
         model::resolve_member(document, parameters, &source, *segment).map_err(e)
+    }
+    fn solve_weld(
+        &self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+        id: EntityId,
+        weld: &WeldDefinition,
+    ) -> Result<SolvedWeld, ModelError> {
+        let e = |cause: DocumentError| error(Some(id), cause);
+        if let Some(frame_joint) = weld.frame_joint {
+            let frame = model::frame_weld_joint(document, parameters, weld.connection, frame_joint)
+                .map_err(e)?;
+            let [first_member, _] = frame.members;
+            return Ok(SolvedWeld {
+                kind: frame.pair.kind,
+                members: frame.parts,
+                first_member,
+                joint: frame.connection,
+                prep: frame.prep,
+            });
+        }
+        let source = model::read_connection(document, weld.connection).map_err(e)?;
+        let [first, second] = source.members;
+        let first_member = self.snapshot_member(document, parameters, first)?;
+        let second_member = self.snapshot_member(document, parameters, second)?;
+        let gap = source.gap_mm(parameters).map_err(e)?;
+        let joint = source
+            .resolve(&first_member, &second_member, gap)
+            .map_err(e)?;
+        Ok(SolvedWeld {
+            kind: source.kind,
+            members: source.members,
+            first_member,
+            joint,
+            prep: None,
+        })
     }
     /// Every weld in authored order: sequenced welds by sequence and step,
     /// then unsequenced welds by mark.
@@ -228,42 +289,19 @@ impl Model {
         for (id, step) in order {
             let e = |e: DocumentError| error(Some(id), e);
             let weld = model::read_weld(document, id).map_err(e)?;
-            let (kind, members, a, resolved, prep) = match weld.frame_joint {
-                // A weld a frame node created documents that node's pair.
-                Some(joint) => {
-                    let j = model::frame_weld_joint(document, &parameters, weld.connection, joint)
-                        .map_err(e)?;
-                    let [a, _] = j.members;
-                    (j.pair.kind, j.parts, a, j.connection, j.prep)
-                }
-                None => {
-                    let connection =
-                        model::read_connection(document, weld.connection).map_err(e)?;
-                    let a = self.snapshot_member(document, &parameters, connection.members[0])?;
-                    let b = self.snapshot_member(document, &parameters, connection.members[1])?;
-                    let gap = connection.gap_mm(&parameters).map_err(e)?;
-                    let resolved = connection.resolve(&a, &b, gap).map_err(e)?;
-                    (connection.kind, connection.members, a, resolved, None)
-                }
-            };
-            let joint_perimeter_mm = match resolved.treatments[0] {
+            let solved = self.solve_weld(document, &parameters, id, &weld)?;
+            let joint_perimeter_mm = match solved.joint.treatments[0] {
                 Some(t) => match t.cut {
-                    EndCut::Plane { point, normal } => {
-                        Some(cut_perimeter(&a, point, normal, t.angle_deg))
-                    }
+                    EndCut::Plane { point, normal } => Some(cut_perimeter(
+                        &solved.first_member,
+                        point,
+                        normal,
+                        t.angle_deg,
+                    )),
                     EndCut::Cope { .. } | EndCut::Notch { .. } | EndCut::Tabbed { .. } => None,
                 },
                 None => None,
             };
-            let joint_plane =
-                resolved.treatments[0].map_or((resolved.point, a.frame.axis), |treatment| {
-                    match treatment.cut {
-                        EndCut::Plane { point, normal }
-                        | EndCut::Cope { point, normal, .. }
-                        | EndCut::Notch { point, normal, .. }
-                        | EndCut::Tabbed { point, normal, .. } => (point, normal),
-                    }
-                });
             let (sequence, step, step_note) = match step {
                 Some((s, i, note)) => (Some(s), Some(i), note),
                 None => (None, None, String::new()),
@@ -276,12 +314,12 @@ impl Model {
                 step_note,
                 connection: weld.connection,
                 connection_name: name(weld.connection),
-                kind,
-                members,
-                member_names: members.map(name),
-                prep,
-                position: resolved.point,
-                joint_plane,
+                kind: solved.kind,
+                members: solved.members,
+                member_names: solved.members.map(name),
+                prep: solved.prep,
+                position: solved.joint.point,
+                joint_plane: solved.joint_plane(),
                 joint_perimeter_mm,
                 symbol: weld.symbol,
                 side: weld.side,
