@@ -524,7 +524,8 @@ impl Solid {
         if smooth && picks.iter().any(|pick| matches!(pick, Pick::Side(_))) {
             return None;
         }
-        if !smooth && prism.stock_frames.is_some()
+        if !smooth
+            && prism.stock_frames.is_some()
             && (!matches!(treatment, EdgeTreatment::Fillet { .. })
                 || !matches!(picks.first(), Some(Pick::Cap(level, _))
                     if picks.iter().all(|pick| matches!(pick, Pick::Cap(other, _) if other == level))))
