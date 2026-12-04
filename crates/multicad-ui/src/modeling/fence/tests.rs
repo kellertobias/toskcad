@@ -29,6 +29,21 @@ fn prepare(panel: &FencePanel, s: &Session) -> multicad_core::model::ModelPrepar
 }
 
 #[test]
+fn uncolored_projects_can_open_modeled_fence_controls() {
+    let source = Session::new(Document::new("Fence without materials").unwrap()).unwrap();
+    let mut panel = FencePanel::new(&source, "Boundary".into(), None).unwrap();
+    assert_eq!(
+        panel.request(source.document(), true).unwrap_err(),
+        "Create a material before defining a fence construction",
+    );
+    panel.modeled.selected = true;
+    assert!(matches!(
+        panel.model_request(source.document(), true),
+        Err(error) if error == "Choose a Part or Assembly for the fence section"
+    ));
+}
+
+#[test]
 fn drawn_closed_fence_previews_native_parts_and_cancel_restores_corner_identity() {
     let s = session();
     let before = s.document().clone();

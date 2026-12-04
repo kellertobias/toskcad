@@ -23,6 +23,9 @@ mod architecture_plan;
 #[cfg(test)]
 #[path = "modeling/curved_wall_tests.rs"]
 mod curved_wall_tests;
+#[cfg(test)]
+#[path = "modeling/modeled_fence_tests.rs"]
+mod modeled_fence_tests;
 #[path = "modeling/opening_display.rs"]
 mod opening_display;
 #[cfg(test)]
@@ -702,6 +705,12 @@ fn scene_with_display_cache(
                 source_hash: model.stamp.source_hash,
                 counts: model.transfer_counts.clone(),
             }))
+        })
+        .and_then(|scene| {
+            scene.with_modeled_fence_evaluations(
+                model.stamp.source_hash,
+                model.modeled_fences.clone(),
+            )
         })
         .and_then(|scene| scene.with_native_bounds(model.stamp.source_hash, native_bounds))
         .and_then(|scene| {

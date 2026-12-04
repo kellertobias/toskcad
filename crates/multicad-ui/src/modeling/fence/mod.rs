@@ -1,16 +1,18 @@
 //! One native source-change form for an entire editable fence run.
 use multicad_precision::PortableMath as _;
 mod construction;
+mod modeled;
 #[cfg(test)]
 mod tests;
 use super::{
     FormStamp, PreviewState, TerminationViewport,
     dimension::DimensionField,
     form::{self, FormAction, ModelEvent, ModelRequest},
-    outline::{OutlineEditor, OutlineKind, plan_targets},
+    outline::{OutlineEditor, OutlineKind, WallSnapTargets, plan_targets},
 };
-use crate::{controls, egui};
+use crate::{controls, egui, localization::text, viewport::Scene};
 use construction::ConstructionEditor;
+use modeled::ModeledSectionPanel;
 use multicad_core::{
     commands::{PreparationSnapshot, Session, SessionStamp},
     document::{Document, EntityData, EntityId},
@@ -45,6 +47,7 @@ pub(super) struct FencePanel {
     type_name: String,
     shared: bool,
     construction: ConstructionEditor,
+    modeled: ModeledSectionPanel,
     outline: OutlineEditor,
     level: Option<EntityId>,
     base_z: DimensionField,
@@ -60,7 +63,8 @@ pub(super) struct FencePanel {
     types: Vec<(EntityId, String)>,
     levels: Vec<(EntityId, String)>,
     users: Vec<String>,
-    targets: Vec<[f64; 2]>,
+    targets: WallSnapTargets,
+    legacy_targets: Vec<[f64; 2]>,
     error: Option<String>,
 }
 fn field(value: f64) -> DimensionField {
@@ -114,7 +118,7 @@ impl FencePanel {
                             .map_err(|e| e.to_string())?;
                     ConstructionEditor::existing(&definition.template, &construction)?
                 } else {
-                    ConstructionEditor::new(document)?
+                    ConstructionEditor::new(document)
                 }
             }
         };
@@ -132,6 +136,7 @@ impl FencePanel {
             type_name,
             shared: false,
             construction,
+            modeled: ModeledSectionPanel::default(),
             outline: OutlineEditor::from_mm(
                 OutlineKind::FencePath,
                 &[[0., 0.], [4000., 0.]],
@@ -151,7 +156,8 @@ impl FencePanel {
             types: Vec::new(),
             levels: Vec::new(),
             users: Vec::new(),
-            targets: Vec::new(),
+            targets: WallSnapTargets::default(),
+            legacy_targets: Vec::new(),
             error: None,
         };
         panel.sync_source(session);
@@ -218,6 +224,64 @@ impl FencePanel {
         panel.invalidate();
         Ok(panel)
     }
+    pub fn existing_modeled(session: &Session, run: EntityId) -> Result<Self, String> {
+        let document = session.document();
+        let source = read_modeled_fence(document, run).map_err(|error| error.to_string())?;
+        let mut panel = Self::new(
+            session,
+            document
+                .get(source.assembly)
+                .ok_or("Fence assembly is missing")?
+                .name
+                .clone(),
+            None,
+        )?;
+        panel.run = run;
+        panel.group = source.assembly;
+        panel.editing = true;
+        panel.base_z = field(source.section.base_z_mm);
+        panel.modeled.restore(source.component, source.route);
+        panel.modeled.sync_source(document, panel.group);
+        Ok(panel)
+    }
+
+    pub fn sync_scene(&mut self, session: &Session, scene: Option<&Arc<Scene>>) -> bool {
+        self.sync_source(session);
+        let changed = self.modeled.sync_scene(session, scene);
+        if changed && self.modeled.selected {
+            self.invalidate();
+            return true;
+        }
+        false
+    }
+
+    pub fn uses_modeled_section(&self) -> bool {
+        self.modeled.selected
+    }
+
+    pub fn modeled_waits_for_input(&self) -> bool {
+        self.modeled.selected
+            && self.source.as_ref().is_none_or(|source| {
+                self.modeled.draft(self, source.session()).is_err()
+                    || (!self.modeled.route.active() && self.outline.capturing())
+            })
+    }
+
+    pub fn route_sketch_selection(&self) -> Option<(Option<EntityId>, &[EntityId])> {
+        self.modeled
+            .selected
+            .then(|| self.modeled.route.sketch_selection())
+            .flatten()
+    }
+
+    pub fn select_route_curve(&mut self, sketch: EntityId, curve: EntityId) -> bool {
+        let changed = self.modeled.selected && self.modeled.route.select(sketch, curve);
+        if changed {
+            self.invalidate();
+        }
+        changed
+    }
+
     pub fn target(document: &Document, id: EntityId) -> Option<EntityId> {
         match &document.get(id)?.data {
             EntityData::Extension { definition, .. } if definition.type_id == FENCE_RUN_KIND => {
@@ -240,7 +304,11 @@ impl FencePanel {
         document: &Document,
         definition: EntityId,
     ) -> Result<(), String> {
+        if self.editing && self.modeled.selected {
+            return Err("Edit the modeled fence section in its inspector".into());
+        }
         self.symbol.select(document, Some(definition))?;
+        self.modeled.selected = false;
         self.height_override = false;
         self.spacing_override = false;
         self.shared = false;
@@ -266,6 +334,7 @@ impl FencePanel {
     fn invalidate(&mut self) {
         self.stamp.changed();
         *self.cache.get_mut() = None;
+        self.modeled.clear_draft();
         self.error = None;
     }
     pub fn sync_source(&mut self, session: &Session) {
@@ -302,7 +371,9 @@ impl FencePanel {
             .into_iter()
             .filter_map(|id| document.get(id).map(|e| e.name.clone()))
             .collect();
-        self.targets = plan_targets(document, None).corners;
+        self.targets = plan_targets(document, None).into();
+        self.legacy_targets.clone_from(&self.targets.corners);
+        self.modeled.sync_source(document, self.group);
         for entity in fence_runs(document) {
             if entity.id == self.run {
                 continue;
@@ -312,7 +383,7 @@ impl FencePanel {
                     let x = vertex.point[0].value_in(Unit::Millimeter, Some(session.parameters()));
                     let y = vertex.point[1].value_in(Unit::Millimeter, Some(session.parameters()));
                     if let (Ok(x), Ok(y)) = (x, y) {
-                        self.targets.push([x, y]);
+                        self.legacy_targets.push([x, y]);
                     }
                 }
             }
@@ -495,6 +566,16 @@ impl FencePanel {
         if !enabled {
             return Err("Native modeling is unavailable".into());
         }
+        if self.modeled.selected {
+            let session = self
+                .source
+                .as_ref()
+                .ok_or("Waiting for the current project")?
+                .session();
+            let draft = self.modeled.draft(self, session);
+            let (request, _) = draft.as_ref().as_ref().map_err(Clone::clone)?;
+            return Ok(ModelRequest::ModeledFence(Box::new(request.clone())));
+        }
         let draft = self.draft(document);
         draft.layout.as_ref().map_err(Clone::clone)?;
         match draft.command.clone()? {
@@ -560,7 +641,11 @@ impl FencePanel {
         &mut self,
         key: super::outline::OutlineKey,
     ) -> Option<bool> {
-        let changed = self.outline.key(key)?;
+        let changed = if self.modeled.selected && self.modeled.route.active() {
+            self.modeled.route.key(key)?
+        } else {
+            self.outline.key(key)?
+        };
         if changed {
             self.invalidate();
         }
@@ -569,9 +654,14 @@ impl FencePanel {
     pub fn viewport(&mut self, session: &Session, view: TerminationViewport<'_>) -> bool {
         self.sync_source(session);
         let z = self.plane_z();
-        let changed = self
-            .outline
-            .viewport(session.document(), &view, z, &self.targets);
+        let changed = if self.modeled.selected && self.modeled.route.active() {
+            self.modeled
+                .route
+                .viewport(&view, z, &mut self.outline, &self.targets)
+        } else {
+            self.outline
+                .viewport(session.document(), &view, z, &self.legacy_targets)
+        };
         if changed {
             self.invalidate();
         }
@@ -657,8 +747,32 @@ impl FencePanel {
         enabled: bool,
         preview: PreviewState,
     ) -> Option<ModelEvent> {
-        crate::controls::inspector_tool_label(ui, self.inspector_title());
-        let mut changed = ui.text_edit_singleline(&mut self.name).changed();
+        controls::inspector_layout(ui);
+        controls::inspector_tool_label(ui, self.inspector_title());
+        let mut changed = false;
+        if !self.editing {
+            ui.label(text("Fence source"));
+            ui.horizontal_wrapped(|ui| {
+                changed |= ui
+                    .selectable_value(
+                        &mut self.modeled.selected,
+                        false,
+                        text("Fence construction"),
+                    )
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut self.modeled.selected, true, text("Modeled section"))
+                    .changed();
+            });
+        }
+        let label = ui.label(text("Fence name"));
+        changed |= ui
+            .add(controls::inspector_text_edit(&mut self.name).desired_width(ui.available_width()))
+            .labelled_by(label.id)
+            .changed();
+        if self.modeled.selected {
+            return self.show_modeled(ui, document, enabled, preview, changed);
+        }
         match self.symbol.show_choice(ui, document) {
             Ok(value) => changed |= value,
             Err(error) => self.error = Some(error),
@@ -692,20 +806,16 @@ impl FencePanel {
                     .button(crate::localization::text("New construction"))
                     .clicked()
                 {
-                    match ConstructionEditor::new(document) {
-                        Ok(mut editor) => {
-                            if let Some(source) = &self.source {
-                                editor.sync_source(source.session());
-                            }
-                            self.construction = editor;
-                            self.selected_type = None;
-                            self.new_type = EntityId::new();
-                            self.type_name = "Fence construction".into();
-                            self.shared = false;
-                            changed = true;
-                        }
-                        Err(error) => self.error = Some(error),
+                    let mut editor = ConstructionEditor::new(document);
+                    if let Some(source) = &self.source {
+                        editor.sync_source(source.session());
                     }
+                    self.construction = editor;
+                    self.selected_type = None;
+                    self.new_type = EntityId::new();
+                    self.type_name = "Fence construction".into();
+                    self.shared = false;
+                    changed = true;
                 }
                 if self.selected_type.is_some()
                     && ui
@@ -764,35 +874,7 @@ impl FencePanel {
                 );
             });
         }
-        ui.separator();
-        ui.label(crate::localization::text("Run placement"));
-        egui::ComboBox::from_id_salt("fence-level")
-            .selected_text(
-                self.level
-                    .and_then(|id| self.levels.iter().find(|(key, _)| *key == id))
-                    .map_or("World plane", |(_, name)| name.as_str()),
-            )
-            .show_ui(ui, |ui| {
-                changed |= ui
-                    .selectable_value(
-                        &mut self.level,
-                        None,
-                        crate::localization::text("World plane"),
-                    )
-                    .changed();
-                for (id, name) in &self.levels {
-                    changed |= ui
-                        .selectable_value(&mut self.level, Some(*id), name)
-                        .changed();
-                }
-            });
-        ui.vertical(|ui| {
-            changed |= self.base_z.show(
-                ui,
-                crate::localization::text("Base above level"),
-                crate::localization::text("World Z when no level is selected"),
-            );
-        });
+        changed |= self.show_placement(ui);
         if !self.symbol.active() {
             changed |= ui
                 .checkbox(
@@ -862,9 +944,117 @@ impl FencePanel {
                 crate::localization::feedback(error),
             );
         }
-        form::preview_status(ui, self.stamp, preview);
         let valid =
             enabled && draft.layout.is_ok() && draft.command.is_ok() && !self.outline.capturing();
+        self.show_actions(ui, document, enabled, preview, changed, valid)
+    }
+
+    fn show_placement(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.separator();
+        ui.label(crate::localization::text("Run placement"));
+        egui::ComboBox::from_id_salt("fence-level")
+            .selected_text(
+                self.level
+                    .and_then(|id| self.levels.iter().find(|(key, _)| *key == id))
+                    .map_or("World plane", |(_, name)| name.as_str()),
+            )
+            .show_ui(ui, |ui| {
+                changed |= ui
+                    .selectable_value(
+                        &mut self.level,
+                        None,
+                        crate::localization::text("World plane"),
+                    )
+                    .changed();
+                for (id, name) in &self.levels {
+                    changed |= ui
+                        .selectable_value(&mut self.level, Some(*id), name)
+                        .changed();
+                }
+            });
+        ui.vertical(|ui| {
+            changed |= self.base_z.show(
+                ui,
+                crate::localization::text("Base above level"),
+                crate::localization::text("World Z when no level is selected"),
+            );
+        });
+        changed
+    }
+
+    fn show_modeled(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        enabled: bool,
+        preview: PreviewState,
+        mut changed: bool,
+    ) -> Option<ModelEvent> {
+        changed |= self.modeled.show_component(ui);
+        ui.separator();
+        changed |= self
+            .modeled
+            .route
+            .show(ui, &mut self.outline, "Fence route", None);
+        if !self.modeled.route.active() {
+            changed |= self.outline.show(ui, document, "Horizontal fence plane");
+        }
+        changed |= self.show_placement(ui);
+        if changed {
+            self.modeled.clear_draft();
+        }
+        ui.separator();
+        if let Some(stale) = self.modeled.applied_stale(self.run) {
+            ui.colored_label(
+                egui::Color32::LIGHT_YELLOW,
+                crate::localization::feedback(stale),
+            );
+        }
+        let draft = self
+            .source
+            .as_ref()
+            .map(|source| self.modeled.draft(self, source.session()));
+        let valid = match draft.as_deref() {
+            Some(Ok((request, layout))) => {
+                ui.small(crate::localization::localized_format!(
+                    "{} sections · {} each",
+                    "{} Abschnitte · jeweils {}",
+                    layout.placements.len(),
+                    crate::preferences::format_mm(
+                        request.section.bounds_max_mm[0] - request.section.bounds_min_mm[0]
+                    ),
+                ));
+                for issue in &layout.fit_issues {
+                    ui.colored_label(
+                        egui::Color32::LIGHT_YELLOW,
+                        crate::localization::feedback(issue),
+                    );
+                }
+                enabled && (self.modeled.route.active() || !self.outline.capturing())
+            }
+            Some(Err(error)) => {
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(error),
+                );
+                false
+            }
+            None => false,
+        };
+        self.show_actions(ui, document, enabled, preview, changed, valid)
+    }
+
+    fn show_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        enabled: bool,
+        preview: PreviewState,
+        changed: bool,
+        valid: bool,
+    ) -> Option<ModelEvent> {
+        form::preview_status(ui, self.stamp, preview);
         let action = form::actions(ui, valid, changed, self.stamp, preview);
         if let Some(error) = &self.error {
             ui.colored_label(
@@ -902,4 +1092,6 @@ impl FencePanel {
 
 pub(crate) fn fence_target(document: &Document, id: EntityId) -> Option<EntityId> {
     FencePanel::target(document, id)
+        .or_else(|| modeled_fence_for_assembly(document, id))
+        .or_else(|| read_modeled_fence(document, id).ok().map(|_| id))
 }

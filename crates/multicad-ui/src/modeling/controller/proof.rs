@@ -5,6 +5,10 @@ use multicad_core::document::Document;
 use std::collections::BTreeSet;
 pub(super) enum SceneProof {
     Create,
+    ModeledFence {
+        run: EntityId,
+        assembly: EntityId,
+    },
     PanelingAttachment {
         source: EntityId,
     },
@@ -56,6 +60,41 @@ impl SceneProof {
         outputs: &[CreatedBody],
     ) -> Result<(), String> {
         match self {
+            Self::ModeledFence { run, assembly } => {
+                let source =
+                    model::read_modeled_fence(document, *run).map_err(|error| error.to_string())?;
+                let receipt = scene
+                    .modeled_fence_evaluation(*run)
+                    .ok_or("Native preview did not verify this modeled fence route")?;
+                if let Some(error) = &receipt.stale {
+                    return Err(error.clone());
+                }
+                let Some(EntityData::Assembly { instances }) =
+                    document.get(*assembly).map(|entity| &entity.data)
+                else {
+                    return Err("The modeled fence assembly is missing from its preview".into());
+                };
+                let leaves = scene
+                    .assembly_evaluation()
+                    .ok_or("Modeled fence preview requires native Assembly occurrence evidence")?;
+                let roots = leaves
+                    .leaves
+                    .iter()
+                    .filter(|leaf| leaf.path.root == *assembly);
+                let section_instances = roots
+                    .filter_map(|leaf| leaf.path.members.first().copied())
+                    .collect::<BTreeSet<_>>();
+                let wanted = instances.iter().copied().collect::<BTreeSet<_>>();
+                if source.assembly != *assembly || wanted.is_empty() || wanted != section_instances
+                    || wanted.iter().any(|id| {
+                        !matches!(document.get(*id).map(|entity| &entity.data),
+                            Some(EntityData::Instance { component, .. }) if *component == source.component)
+                    })
+                    || !nonempty(scene, *assembly)
+                {
+                    return Err("Native preview did not produce all sections of the modeled fence".into());
+                }
+            }
             Self::ScrewConnection {
                 connection,
                 removed,

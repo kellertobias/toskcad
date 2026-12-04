@@ -312,7 +312,7 @@ impl ModelToolController {
                 suppressed: true,
                 ..
             })
-        ) && super::fence::FencePanel::target(document, feature).is_some()
+        ) && super::fence::fence_target(document, feature).is_some()
         {
             return true;
         }
@@ -414,6 +414,19 @@ impl ModelToolController {
                 resources,
                 channel,
                 ModelForm::CompoundCutout(Box::new(panel)),
+            );
+        }
+        if let Some(run) = model::modeled_fence_for_assembly(document, feature).or_else(|| {
+            model::read_modeled_fence(document, feature)
+                .ok()
+                .map(|_| feature)
+        }) {
+            let panel = super::fence::FencePanel::existing_modeled(session, run)?;
+            return self.begin_form(
+                session,
+                resources,
+                channel,
+                ModelForm::Fence(Box::new(panel)),
             );
         }
         if let Some(run) = super::fence::FencePanel::target(document, feature) {
@@ -1181,6 +1194,14 @@ impl ModelToolController {
         }
         changed
     }
+    pub(crate) fn sync_fence_scene(&mut self, session: &Session, scene: Option<&Arc<Scene>>) {
+        if let Some(ModelForm::Fence(panel)) = self.form.as_mut()
+            && panel.sync_scene(session, scene)
+        {
+            self.invalidate();
+        }
+    }
+
     /// A wall or slab outline is shown and edited on the plan.
     pub fn outline_active(&self) -> bool {
         match &self.form {
@@ -1224,6 +1245,9 @@ impl ModelToolController {
             ModelForm::Wall(panel) if panel.route_sketch_selection().is_some() => {
                 "Sketch route curves"
             }
+            ModelForm::Fence(panel) if panel.route_sketch_selection().is_some() => {
+                "Sketch route curves"
+            }
             ModelForm::Opening(panel) if panel.picking() => panel.pick_target(planar),
             ModelForm::Machining(panel) if panel.picking() => "Position on a surface",
             ModelForm::Joint(panel) if panel.picking_panel() => "Panel surface",
@@ -1253,16 +1277,18 @@ impl ModelToolController {
     pub(crate) fn stair_keeps_world_context(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.stair_keeps_world_context())
     }
-    pub(crate) fn wall_route_sketch_selection(&self) -> Option<(Option<EntityId>, &[EntityId])> {
+    pub(crate) fn route_sketch_selection(&self) -> Option<(Option<EntityId>, &[EntityId])> {
         match &self.form {
             Some(ModelForm::Wall(panel)) => panel.route_sketch_selection(),
+            Some(ModelForm::Fence(panel)) => panel.route_sketch_selection(),
             _ => None,
         }
     }
 
-    pub(crate) fn select_wall_route_curve(&mut self, sketch: EntityId, curve: EntityId) -> bool {
+    pub(crate) fn select_route_curve(&mut self, sketch: EntityId, curve: EntityId) -> bool {
         let changed = match self.form.as_mut() {
             Some(ModelForm::Wall(panel)) => panel.select_route_curve(sketch, curve),
+            Some(ModelForm::Fence(panel)) => panel.select_route_curve(sketch, curve),
             _ => false,
         };
         if changed {
@@ -2540,6 +2566,7 @@ impl ModelToolController {
                     | ModelRequest::SheetFasteners(_)
                     | ModelRequest::Paneling(_)
                     | ModelRequest::PanelingAttachment(_)
+                    | ModelRequest::ModeledFence(_)
             ) || matches!(
                 request,
                 ModelRequest::Placement(command) if matches!(command.as_ref(), super::placement::PlacementCommand::Mesh { .. })
@@ -2714,6 +2741,7 @@ impl ModelToolController {
             ModelRequest::Alignment(command) => command.instances(),
             ModelRequest::GearPair(command) => command.instances(prepared.prepared.document())?,
             ModelRequest::ScrewConnection(command) => command.instances(),
+            ModelRequest::ModeledFence(request) => vec![request.assembly],
             _ => vec![],
         };
         self.candidate = Some(Candidate {
@@ -2758,6 +2786,7 @@ impl ModelToolController {
                     | ModelRequest::CompoundCutout(_)
                     | ModelRequest::WoodBox(_)
                     | ModelRequest::SheetFasteners(_)
+                    | ModelRequest::ModeledFence(_)
                     | ModelRequest::SheetProfileCut { .. }
                     | ModelRequest::SheetProfileJoin { .. }
             ) || !matches!(execution, Execution::Create)
@@ -2785,6 +2814,10 @@ impl ModelToolController {
                 self.current(session, resources, true)?;
                 let (prepared, content) = reply.result?;
                 let proof = match &reply.request {
+                    ModelRequest::ModeledFence(request) => SceneProof::ModeledFence {
+                        run: request.id,
+                        assembly: request.assembly,
+                    },
                     ModelRequest::ScrewConnection(command) => SceneProof::ScrewConnection {
                         connection: command.connection(),
                         owned: command.removed_outputs(session.document())?,
@@ -3316,6 +3349,7 @@ impl ModelToolController {
             || self.stock_editor.is_some()
             || matches!(&self.form, Some(ModelForm::Joint(panel)) if panel.inspecting_applied_miter())
             || matches!(&self.form, Some(ModelForm::Paneling(panel)) if !panel.has_valid_plan())
+            || matches!(&self.form, Some(ModelForm::Fence(panel)) if panel.modeled_waits_for_input())
             || self.sheet_sketch_reference_picking()
             || matches!(&self.form, Some(ModelForm::Sheet(panel)) if panel.waiting_for_edge())
             || matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.awaiting_plant_placement())
@@ -3732,7 +3766,9 @@ impl ModelToolController {
         }
         if let Some(ModelForm::Fence(panel)) = self.form.as_mut() {
             panel.sync_source(session);
-            self.fence_type = Some(panel.preferred_type());
+            if !panel.uses_modeled_section() {
+                self.fence_type = Some(panel.preferred_type());
+            }
         }
         let edge_cutaway_scene = self
             .candidate

@@ -1,6 +1,6 @@
-//! The Wall tool's curve entry keeps an exact sketch route separate from the
+//! Wall and Fence share exact sketch routes separately from the
 //! legacy straight path editor and its corner controls.
-use super::super::{
+use super::{
     TerminationViewport,
     outline::{OutlineEditor, OutlineKey, WallSnapTargets},
 };
@@ -109,20 +109,19 @@ impl RoutePanel {
         &mut self,
         ui: &mut egui::Ui,
         outline: &mut OutlineEditor,
-        allow_curve: bool,
+        label: &str,
+        disabled_reason: Option<&str>,
     ) -> bool {
-        ui.label(text("Wall route"));
+        ui.label(text(label));
         let before = self.mode;
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.mode, Mode::Straight, text("Straight path"));
-            ui.add_enabled_ui(allow_curve, |ui| {
+            ui.add_enabled_ui(disabled_reason.is_none(), |ui| {
                 ui.selectable_value(&mut self.mode, Mode::Draw, text("Draw curved route"));
                 ui.selectable_value(&mut self.mode, Mode::Sketch, text("Use sketch path"));
             })
             .response
-            .on_disabled_hover_text(text(
-                "Use a uniform wall without openings, cutouts or joined ends",
-            ));
+            .on_disabled_hover_text(text(disabled_reason.unwrap_or_default()));
         });
         let mut changed = self.mode != before;
         if changed {
@@ -302,7 +301,7 @@ impl RoutePanel {
         if !self.capturing || self.complete() {
             return false;
         }
-        if super::super::outline::tool_end_click(view) {
+        if super::outline::tool_end_click(view) {
             return self.key(OutlineKey::Finish).unwrap_or(false);
         }
         let anchors = self.anchors();

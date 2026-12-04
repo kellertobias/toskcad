@@ -70,6 +70,7 @@ pub enum ModelRequest {
     Wall(Box<WallCommand>),
     Frame(Box<FrameCommand>),
     Fence(Box<model::FenceChange>),
+    ModeledFence(Box<model::ModeledFenceRequest>),
     SymbolConstruction(Box<crate::symbols::ArchitecturalSymbolCommand>),
     Opening(Box<OpeningCommand>),
     CompoundCutout(Box<model::CompoundCutoutChange>),
@@ -111,7 +112,7 @@ impl ModelRequest {
                 }
                 return command.prepare(session, actor);
             }
-            Self::Fence(_) => {
+            Self::Fence(_) | Self::ModeledFence(_) => {
                 return Err("Reopen the complete fence run to edit generated members".into());
             }
             Self::SurfaceStructure(request) => {
@@ -324,6 +325,10 @@ impl ModelRequest {
                 return model::prepare_fence_change(session, session.revision(), actor, change)
                     .map(|p| p.model)
                     .map_err(|e| e.to_string());
+            }
+            Self::ModeledFence(request) => {
+                return model::prepare_modeled_fence(session, session.revision(), actor, request)
+                    .map_err(|error| error.to_string());
             }
             Self::Opening(command) => return command.prepare(session, actor),
             Self::WoodBox(change) => {

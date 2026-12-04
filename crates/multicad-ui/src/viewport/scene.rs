@@ -656,6 +656,7 @@ pub struct Scene {
     architecture_plan: Option<Arc<Result<super::ArchitecturePlan, String>>>,
     transfer_evaluation: Option<Arc<multicad_core::model::TransferEvaluationInfo>>,
     native_bounds: Option<Arc<NativeBounds>>,
+    modeled_fences: Arc<BTreeMap<EntityId, multicad_core::model::ModeledFenceEvaluation>>,
     envelope_boxes: Arc<BTreeMap<EntityId, [Point; 8]>>,
     plant_root_spaces: Arc<BTreeMap<EntityId, multicad_core::plants::PlantRootSpace>>,
     guide_outlines: Arc<BTreeMap<EntityId, Vec<[Point; 4]>>>,
@@ -845,6 +846,7 @@ impl Scene {
             architecture_plan: None,
             transfer_evaluation: None,
             native_bounds: None,
+            modeled_fences: Arc::default(),
             envelope_boxes: Arc::new(BTreeMap::new()),
             plant_root_spaces: Arc::default(),
             guide_outlines: Arc::new(BTreeMap::new()),
@@ -1018,6 +1020,27 @@ impl Scene {
         }
         self.reference_aliases = Arc::new(aliases);
         Ok(self)
+    }
+    pub fn with_modeled_fence_evaluations(
+        mut self,
+        source: multicad_core::project_file::ContentHash,
+        evaluations: BTreeMap<EntityId, multicad_core::model::ModeledFenceEvaluation>,
+    ) -> Result<Self, String> {
+        if self
+            .model_evaluation
+            .as_ref()
+            .is_none_or(|info| info.source_hash != source)
+        {
+            return Err("Modeled fence evaluations require matching native model metadata".into());
+        }
+        self.modeled_fences = Arc::new(evaluations);
+        Ok(self)
+    }
+    pub fn modeled_fence_evaluation(
+        &self,
+        id: EntityId,
+    ) -> Option<&multicad_core::model::ModeledFenceEvaluation> {
+        self.modeled_fences.get(&id)
     }
     /// Exact world-axis bounds copied from the native model snapshot. They are
     /// separate from tessellation bounds and require the same source receipt.
@@ -1637,6 +1660,7 @@ impl Scene {
         view.architecture_plan = self.architecture_plan.clone();
         view.transfer_evaluation = self.transfer_evaluation.clone();
         view.native_bounds = self.native_bounds.clone();
+        view.modeled_fences = self.modeled_fences.clone();
         view.weld_markers = self.weld_markers.clone();
         view.weld_schedule = self.weld_schedule.clone();
         view.display_elements = self.display_elements.clone();

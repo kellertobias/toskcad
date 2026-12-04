@@ -5106,3 +5106,19 @@ Preview builds the wall along the selected or drawn route.	Die Vorschau baut die
 Use a uniform wall without openings, cutouts or joined ends	Eine einheitliche Wand ohne Öffnungen, Ausschnitte oder verbundene Enden verwenden
 Left and right follow the route from start to end. A circular route runs counterclockwise.	Links und rechts folgen dem Verlauf vom Anfang zum Ende. Ein Kreisverlauf läuft gegen den Uhrzeigersinn.
 Wall alignment	Wandausrichtung
+Fence source	Zaunquelle
+Fence construction	Zaunkonstruktion
+Modeled section	Modelliertes Zaunfeld
+Fence name	Zaunname
+Fence section	Zaunfeld
+Choose a section	Zaunfeld auswählen
+Fence route	Zaunverlauf
+The section's local X axis follows the route. Its size stays fixed.	Die lokale X-Achse des Zaunfelds folgt dem Verlauf. Die Größe bleibt unverändert.
+Create a Part or Assembly, or add one to this project from Library.	Erstellen Sie ein Bauteil oder eine Baugruppe, oder fügen Sie eines aus der Bibliothek hinzu.
+Choose a Part or Assembly for the fence section	Wählen Sie ein Bauteil oder eine Baugruppe für das Zaunfeld.
+The selected fence section is no longer available	Das ausgewählte Zaunfeld ist nicht mehr verfügbar.
+Waiting for the current native model	Das aktuelle Modell wird geladen.
+The selected fence section has no current native solid	Das ausgewählte Zaunfeld enthält keinen aktuellen Volumenkörper.
+Create a material before defining a fence construction	Erstellen Sie zuerst ein Material für die Zaunkonstruktion.
+Draw at least two route points	Zeichnen Sie mindestens zwei Punkte für den Verlauf.
+Sketch route changed	Der Skizzenverlauf wurde geändert.

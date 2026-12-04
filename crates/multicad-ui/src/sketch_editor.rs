@@ -4430,6 +4430,7 @@ impl SketchEditor {
             }
             self.tree_scene_stamp = Some(current.stamp());
         }
+        self.model.sync_fence_scene(session, feed.visible());
         self.display_scene = scene.clone();
         self.refresh_contexts(session.document(), session.revision());
         self.refresh_external(session, feed);
@@ -6845,12 +6846,12 @@ impl SketchEditor {
         let double_click = response
             .interact_pointer_pos()
             .filter(|_| response.double_clicked() && self.double_click_opens_sketch());
-        let wall_route = self
+        let sketch_route = self
             .model
-            .wall_route_sketch_selection()
+            .route_sketch_selection()
             .map(|(sketch, curves)| (sketch, curves.to_vec()));
-        let wall_route_pointer = wall_route.as_ref().and(response.hover_pos());
-        let mut wall_route_hit: Option<(f32, EntityId, EntityId)> = None;
+        let route_pointer = sketch_route.as_ref().and(response.hover_pos());
+        let mut route_hit: Option<(f32, EntityId, EntityId)> = None;
         let mut double_clicked_sketch = None;
         for e in doc.entities().filter(|e| {
             !self.measurement.active()
@@ -6861,7 +6862,7 @@ impl SketchEditor {
                     || self.selected == Some(e.id)
                     || !self.solid_source_sketches.contains(&e.id)
                     || self.loft_reveals_sketch(e.id)
-                    || wall_route
+                    || sketch_route
                         .as_ref()
                         .is_some_and(|(sketch, _)| sketch.is_none_or(|id| id == e.id)))
                 && if developed_view {
@@ -6929,7 +6930,7 @@ impl SketchEditor {
                     }
                 }
                 let constrained = self.read_solved_source(doc, e.id, session.revision()).ok();
-                if let (Some((owner, _)), Some(pointer)) = (&wall_route, wall_route_pointer)
+                if let (Some((owner, _)), Some(pointer)) = (&sketch_route, route_pointer)
                     && owner.is_none_or(|id| id == e.id)
                     && frame.n[2].abs() >= 1. - 1e-10
                     && self
@@ -6952,13 +6953,13 @@ impl SketchEditor {
                         rect,
                         frame,
                         curves,
-                    ) && wall_route_hit.is_none_or(|(best, owner, prior)| {
+                    ) && route_hit.is_none_or(|(best, owner, prior)| {
                         distance
                             .total_cmp(&best)
                             .then((e.id, curve).cmp(&(owner, prior)))
                             .is_lt()
                     }) {
-                        wall_route_hit = Some((distance, e.id, curve));
+                        route_hit = Some((distance, e.id, curve));
                     }
                 }
                 let conflicted_curves: std::collections::BTreeSet<_> = constrained
@@ -7001,7 +7002,7 @@ impl SketchEditor {
                     let selected = self.selected == Some(e.id);
                     let conflicted =
                         affected.contains(&g.id()) || conflicted_curves.contains(&g.id());
-                    let wall_selected = wall_route.as_ref().is_some_and(|(sketch, curves)| {
+                    let wall_selected = sketch_route.as_ref().is_some_and(|(sketch, curves)| {
                         *sketch == Some(e.id) && curves.contains(&g.id())
                     });
                     let color = if wall_selected {
@@ -7097,10 +7098,10 @@ impl SketchEditor {
             }
         }
         self.hovered_profile = hovered_profile;
-        if let Some((_, sketch, curve)) = wall_route_hit {
+        if let Some((_, sketch, curve)) = route_hit {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            if response.clicked() && self.model.select_wall_route_curve(sketch, curve) {
-                self.message = "Wall sketch route changed".into();
+            if response.clicked() && self.model.select_route_curve(sketch, curve) {
+                self.message = "Sketch route changed".into();
                 ui.ctx().request_repaint();
             }
         }

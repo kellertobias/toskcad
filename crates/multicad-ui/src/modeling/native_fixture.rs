@@ -177,6 +177,7 @@ pub(crate) fn scene(
                 cut_targets: model.cut_targets.clone(),
             }))?
             .with_native_reference_report(model.stamp.source_hash, model.references.clone())?
+            .with_modeled_fence_evaluations(model.stamp.source_hash, model.modeled_fences.clone())?
             .with_native_bounds(model.stamp.source_hash, native_bounds)?;
         if !scene.is_full_model() {
             return Ok(scene);

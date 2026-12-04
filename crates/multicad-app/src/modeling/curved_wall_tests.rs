@@ -9,7 +9,7 @@ use multicad_core::{
 use std::time::{Duration, Instant};
 
 #[path = "../../../multicad-model/tests/support/curved_wall.rs"]
-mod fixture;
+pub(super) mod fixture;
 use fixture::authored_sketch;
 
 fn actor() -> Actor {

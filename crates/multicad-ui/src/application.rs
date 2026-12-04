@@ -24,6 +24,9 @@ mod global_actions;
 mod library;
 mod mechanical_imports;
 mod mesh_files;
+#[cfg(test)]
+#[path = "application/modeled_fence_tests.rs"]
+mod modeled_fence_tests;
 mod native_picker;
 mod panel_cut_list;
 mod parameter_leave;

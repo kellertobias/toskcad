@@ -20,8 +20,7 @@ use multicad_core::{
     parameters::Unit,
 };
 
-mod route;
-use route::RoutePanel;
+use super::route::RoutePanel;
 
 /// The typed wall intent sent to native preview and Apply.
 #[derive(Clone, Debug)]
@@ -1084,7 +1083,12 @@ impl WallPanel {
             && self.openings.is_empty()
             && self.cutouts.is_empty()
             && self.layer_placement.junctions.is_empty();
-        let mut changed = self.route.show(ui, &mut self.outline, allow_curve);
+        let mut changed = self.route.show(
+            ui,
+            &mut self.outline,
+            "Wall route",
+            (!allow_curve).then_some("Use a uniform wall without openings, cutouts or joined ends"),
+        );
         if !self.route.active()
             && self.outline.drawing()
             && let Ok(points) = self.outline.positions(document)

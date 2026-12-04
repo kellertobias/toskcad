@@ -7,7 +7,7 @@ use multicad_core::{
 };
 
 #[path = "../../../multicad-model/tests/support/curved_wall.rs"]
-mod fixture;
+pub(super) mod fixture;
 use fixture::{ARC_START, CIRCLE_CENTER, CIRCLE_RADIUS, POLES, START, authored_sketch};
 
 const ARC_THROUGH: [f64; 2] = [3100., 700.];

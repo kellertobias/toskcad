@@ -164,12 +164,11 @@ pub(super) struct ConstructionEditor {
     example_vertices: [EntityId; 2],
 }
 impl ConstructionEditor {
-    pub fn new(document: &Document) -> Result<Self, String> {
+    pub fn new(document: &Document) -> Self {
         let material = document
             .entities()
             .find(|e| matches!(e.data, EntityData::Material { .. }))
-            .map(|e| e.id)
-            .ok_or("Create a material before defining a fence")?;
+            .map_or_else(EntityId::nil, |e| e.id);
         let mut value = Self {
             post: PostKind::Rectangular,
             post_material: material,
@@ -188,10 +187,10 @@ impl ConstructionEditor {
             example_vertices: [EntityId::new(), EntityId::new()],
         };
         value.refresh_materials(document);
-        Ok(value)
+        value
     }
     pub fn existing(document: &Document, source: &FenceConstruction) -> Result<Self, String> {
-        let mut value = Self::new(document)?;
+        let mut value = Self::new(document);
         value.post_material = source.post_material;
         value.height = DimensionField::from_dimension(&source.height, "mm")?;
         value.spacing = DimensionField::from_dimension(&source.preferred_post_spacing, "mm")?;
@@ -231,6 +230,16 @@ impl ConstructionEditor {
             .filter(|e| matches!(e.data, EntityData::Material { .. }))
             .map(|e| (e.id, e.name.clone()))
             .collect();
+        if self.post_material.is_nil()
+            && let Some(&(id, _)) = self.materials.first()
+        {
+            self.post_material = id;
+            for row in &mut self.rows {
+                if row.material.is_nil() {
+                    row.material = id;
+                }
+            }
+        }
         self.colors.clear();
         if let Ok(resolver) = multicad_core::materials::Resolver::new(document) {
             for (id, _) in &self.materials {
@@ -243,6 +252,9 @@ impl ConstructionEditor {
         }
     }
     pub fn value(&self, document: &Document) -> Result<FenceConstruction, String> {
+        if self.materials.is_empty() {
+            return Err("Create a material before defining a fence construction".into());
+        }
         let value = FenceConstruction {
             height: self.height.resolve(document)?,
             post: match self.post {

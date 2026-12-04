@@ -57,6 +57,7 @@ mod plant;
 mod primitive;
 mod profile_connection;
 mod revolve;
+mod route;
 mod scale_gizmo;
 mod scaling;
 mod screw_connection;
