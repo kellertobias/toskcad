@@ -54,6 +54,12 @@ From a clean committed source checkout, `npm run release:package -- 0.1.0` produ
 
 Completed releases are no-ops on repeated semantic analysis. An interrupted provider upload can leave a tag/draft requiring explicit inspection and repair of that same release; do not move/delete public tags or mint a different version to conceal it. Check the actual workflow run and hosted assets before reporting a release as available. The Windows job exercises the standalone executable through its command-line and MCP interfaces. Interactive launch and workflow checks require a Windows desktop.
 
+## Desktop updates
+
+The desktop app checks GitHub for a newer stable release after starting a stamped installation. Development builds skip the check. The offer matches the installed platform and format, including the standalone Windows executable. **Yes** verifies the published SHA-256, then restarts through the normal unsaved-work prompt. **Later** keeps the release eligible on the next launch. **Don't ask again** dismisses that version and allows a prompt for the next release.
+
+Automatic replacement needs a writable installation location. Keep Linux and Windows ZIP installations in their own directory and save projects outside it. The updater refuses folders with extra data and keeps a rollback copy during replacement.
+
 ## Project website publication
 
 GitHub Pages serves `website/` at https://kellertobias.github.io/TOSKCAD/. The separate `.github/workflows/pages.yml` publishes a static artifact on website changes to `main` or a manual dispatch. Its deployment job has `pages: write` and `id-token: write`; application release activation remains independent.

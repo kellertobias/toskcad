@@ -5170,3 +5170,26 @@ Usage: pedestal (choose a level, enter rectangle dimensions or pick a closed ske
 Pedestal height	Podesthöhe
 Raised above the level's floor	Höhe über der Geschossebene
 Section · raised on the level floor	Schnitt · über der Geschossebene
+ToskCAD update available	Update für ToskCAD verfügbar
+You can keep working during the download. ToskCAD will ask about unsaved work before restarting.	Während des Downloads können Sie weiterarbeiten. ToskCAD fragt vor dem Neustart nach ungespeicherten Änderungen.
+Don’t ask again	Nicht noch einmal fragen
+Skip prompts for this version only.	Nur bei dieser Version nicht erneut fragen.
+Later	Später
+Yes	Ja
+Update ready to install	Update bereit zur Installation
+Restart	Neustart
+Update failed	Update fehlgeschlagen
+The update could not be installed. Your previous version is running.	Das Update konnte nicht installiert werden. Die bisherige Version läuft.
+Downloading update	Update wird heruntergeladen
+Starting download…	Download wird gestartet …
+Verifying update…	Update wird überprüft …
+Saving update preference…	Update-Einstellung wird gespeichert …
+ToskCAD could not save your update preference. This version may be offered again the next time you start ToskCAD.	ToskCAD konnte Ihre Update-Einstellung nicht speichern. Diese Version kann beim nächsten Start erneut angeboten werden.
+Finish the active operation before restarting.	Schließen Sie den laufenden Vorgang vor dem Neustart ab.
+Save your work before restarting ToskCAD?	Änderungen vor dem Neustart von ToskCAD speichern?
+to restart without saving.	um ohne Speichern neu zu starten.
+Save and Restart	Speichern und neu starten
+Restart Without Saving	Ohne Speichern neu starten
+Save every unsaved document, then restart after all writes succeed	Alle ungespeicherten Dokumente speichern und nach erfolgreichem Speichern neu starten
+Restart without saving the unsaved documents	Neu starten, ohne ungespeicherte Dokumente zu speichern
+Restarting discards pending tool edits. To save first, cancel this dialog and apply or discard the edits.	Beim Neustart gehen ausstehende Werkzeugänderungen verloren. Um vorher zu speichern, den Dialog abbrechen und die Änderungen übernehmen oder verwerfen.

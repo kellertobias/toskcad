@@ -4,6 +4,7 @@ mod assembly_inspection;
 mod bundled_examples;
 mod bundled_library;
 mod command;
+mod desktop_update;
 mod drawings;
 mod exchange;
 mod external_queries;
@@ -36,6 +37,7 @@ enum Action {
     Diagnostics,
     Notices,
     SelfTest(PathBuf),
+    FinishUpdate(PathBuf),
     Mcp(mcp::Options),
     Command(command::Options),
 }
@@ -68,6 +70,9 @@ fn parse_action(arguments: impl Iterator<Item = OsString>) -> Result<Action, Str
             )),
         },
         [option, path] if option == "--self-test" => Ok(Action::SelfTest(PathBuf::from(path))),
+        [option, path] if option == "--finish-update" => {
+            Ok(Action::FinishUpdate(PathBuf::from(path)))
+        }
         [option, path]
             if option == "--rust-model"
                 && path.to_str().is_some_and(|path| {
@@ -109,7 +114,11 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
                 record_startup_error(error);
             }
         })?),
-        Action::Help | Action::Version | Action::Diagnostics | Action::Notices => None,
+        Action::Help
+        | Action::Version
+        | Action::Diagnostics
+        | Action::Notices
+        | Action::FinishUpdate(_) => None,
     };
     match action {
         Action::Run(project) => run_application(project, GeometryBackend::default())
@@ -150,6 +159,9 @@ fn perform(action: Action, build: BuildInfo) -> Result<(), String> {
         }
         Action::Notices => portable_notices::write(std::io::stdout().lock()),
         Action::SelfTest(path) => self_test::run(&path).map_err(|e| e.to_string()),
+        Action::FinishUpdate(path) => {
+            desktop_update::finish_update(&path).inspect_err(|error| record_startup_error(error))
+        }
         Action::Mcp(options) => mcp::run(options),
         Action::Command(options) => command::run(options),
     }
@@ -181,6 +193,11 @@ fn run_application(project: Option<PathBuf>, model_backend: GeometryBackend) -> 
     app.set_example_library(bundled_examples::library());
     app.set_preference_store(Box::new(preferences::PreferenceFileStore::default()));
     let pair_proofs = install_backends(&mut app, model_backend)?;
+    let update = desktop_update::startup(BuildInfo::current());
+    let restart = update.map(|(controller, restart)| {
+        app.set_startup_update(Box::new(controller));
+        restart
+    });
     multicad_ui::launch_with(Box::new(move |context| {
         app.set_file_picker(Box::new(file_picker::NativePicker::new(context)));
         app.set_external_control(Box::new(multicad_model::with_pair_cycle_proofs(
@@ -194,7 +211,11 @@ fn run_application(project: Option<PathBuf>, model_backend: GeometryBackend) -> 
             },
         )));
         Ok(Box::new(app))
-    }))
+    }))?;
+    if let Some(restart) = restart {
+        restart.handoff()?;
+    }
+    Ok(())
 }
 
 /// Native geometry, drawing, export and inspection providers for a window.

@@ -55,6 +55,7 @@ mod sheet_metal;
 #[cfg(test)]
 #[path = "application/stairwell_tests.rs"]
 mod stairwell_tests;
+mod startup_update;
 mod symbol_files;
 mod welcome;
 #[cfg(test)]
@@ -75,6 +76,7 @@ use multicad_core::{
     document::{Document, Entity, EntityData, EntityId, Mutation},
     project_file::{ProjectFile, ProjectResources},
 };
+pub use startup_update::{StartupUpdate, StartupUpdateDecision, StartupUpdateEvent};
 use std::{
     collections::{BTreeMap, VecDeque},
     path::PathBuf,
@@ -259,6 +261,7 @@ pub struct Application {
     close_after_recents: bool,
     close_save: Option<closing::CloseSave>,
     close_backdrop: closing_backdrop::Backdrop,
+    startup_update: startup_update::State,
     pub shortcuts: ShortcutMap,
     shortcut_runtime: shortcuts::Runtime,
     shortcut_help: bool,
@@ -343,6 +346,7 @@ impl Application {
             close_after_recents: false,
             close_save: None,
             close_backdrop: Default::default(),
+            startup_update: Default::default(),
             shortcuts: ShortcutMap::standard(),
             shortcut_runtime: shortcuts::Runtime::default(),
             shortcut_help: false,
@@ -2786,6 +2790,7 @@ impl Application {
             viewport: self.mode.top_level() != Mode::Parameters,
             text_input: ctx.text_edit_focused(),
             blocked: self.file_action.is_some()
+                || self.startup_update.modal_visible()
                 || self.recovery_open
                 || self.replacement.is_some()
                 || self.find_open
@@ -2852,7 +2857,9 @@ impl Application {
         }
     }
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.current().sketch.gizmo_custom_orientation_open() {
+        if self.startup_update.modal_visible()
+            || self.current().sketch.gizmo_custom_orientation_open()
+        {
             return;
         }
         let shell_interaction = self.find_open
@@ -3363,9 +3370,11 @@ impl Application {
         }
         self.drive_connection_hardware_reads();
         self.handle_close_request(&ctx);
+        self.prepare_startup_update_frame(&ctx);
         controls::block_modal_background(
             ui,
             self.close_confirm
+                || self.startup_update.modal_visible()
                 || self.close_project_confirm.is_some()
                 || self.parameter_leave.is_some()
                 || self.import_open
@@ -3381,6 +3390,7 @@ impl Application {
         );
         if self.welcome {
             self.show_welcome(ui);
+            self.show_startup_update(&ctx);
             return;
         }
         if let Some(factory) = &self.measurement_backends {
@@ -3756,6 +3766,7 @@ impl Application {
         self.show_parameter_leave_dialog(&ctx);
         self.show_close_project_dialog(&ctx);
         self.show_close_dialog(&ctx);
+        self.show_startup_update(&ctx);
         self.remember_current_view();
         self.text_input_was_focused = ctx.text_edit_focused();
     }

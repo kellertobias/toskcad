@@ -152,6 +152,7 @@ impl Application {
         self.close_after_recents = false;
         self.close_allowed = false;
         self.close_backdrop = Default::default();
+        self.startup_update.cancel_restart();
     }
     fn fail_close_save(&mut self, save: CloseSave, message: String) {
         if self.picker_scope.is_none()
@@ -260,10 +261,7 @@ impl Application {
             self.fail_close_save(save, "Save and Quit stopped: another document changed. Review and save it before quitting.".into());
             return;
         }
-        self.close_confirm = false;
-        self.close_after_recents = false;
-        self.close_allowed = true;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        self.finish_application_close(ctx);
     }
     fn recents_writing(&self) -> bool {
         self.recent_worker
@@ -293,26 +291,36 @@ impl Application {
         }
         if self.close_after_recents && !self.recents_writing() {
             self.close_after_recents = false;
-            if !self.should_defer_close() {
-                self.close_allowed = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            if self.startup_update.restarting() {
+                self.request_application_close(ctx, true);
+            } else if !self.should_defer_close() {
+                self.finish_application_close(ctx);
             }
         }
         if (shortcut || ctx.input(|i| i.viewport().close_requested())) && !self.close_allowed {
-            if self.should_defer_close() {
-                // This guarded attempt supersedes an earlier clean Quit that
-                // was waiting for history. Cancel must revoke both attempts.
-                self.close_after_recents = false;
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.close_confirm = true;
-            } else if self.recents_writing() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.close_after_recents = true;
-            } else if shortcut {
-                self.close_allowed = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            self.request_application_close(ctx, shortcut);
         }
+    }
+    pub(super) fn request_application_close(&mut self, ctx: &egui::Context, programmatic: bool) {
+        if self.should_defer_close() {
+            // This guarded attempt supersedes an earlier clean Quit that
+            // was waiting for history. Cancel must revoke both attempts.
+            self.close_after_recents = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close_confirm = true;
+        } else if self.recents_writing() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close_after_recents = true;
+        } else if programmatic {
+            self.finish_application_close(ctx);
+        }
+    }
+    fn finish_application_close(&mut self, ctx: &egui::Context) {
+        self.close_confirm = false;
+        self.close_after_recents = false;
+        self.close_allowed = true;
+        self.startup_update.authorize_restart();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
     pub(super) fn confirm_close_without_saving(
         &mut self,
@@ -321,9 +329,7 @@ impl Application {
         if self.close_save.is_some() || self.close_busy() {
             return Err("Wait for file and export operations to finish before closing".into());
         }
-        self.close_allowed = true;
-        self.close_confirm = false;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        self.finish_application_close(ctx);
         Ok(())
     }
     pub(super) fn show_close_dialog(&mut self, ctx: &egui::Context) {
@@ -343,6 +349,7 @@ impl Application {
             .collect();
         let busy = self.close_save.is_some() || self.close_busy();
         let drafts = self.projects.iter().any(Project::pending_edits);
+        let restart = self.startup_update.restarting();
         if !self.close_backdrop.prepare(ctx) {
             return;
         }
@@ -365,7 +372,12 @@ impl Application {
         self.close_backdrop.paint(ctx, modal.area.layer());
         let response=modal.show(ctx,|ui| {
             ui.set_width((ctx.content_rect().width()-60.).clamp(240.,520.));
-            let heading=if dirty.is_empty() {"Finish the active operation before quitting."} else {"File is not saved. Do you really want to quit?"};
+            let heading=match (restart,dirty.is_empty()) {
+                (true,true) => crate::localization::text("Finish the active operation before restarting."),
+                (true,false) => crate::localization::text("Save your work before restarting ToskCAD?"),
+                (false,true) => "Finish the active operation before quitting.",
+                (false,false) => "File is not saved. Do you really want to quit?",
+            };
             ui.label(egui::RichText::new(heading).size(20.).strong());
             crate::controls::inspector_layout(ui);
             egui::ScrollArea::vertical()
@@ -376,7 +388,7 @@ impl Application {
                     ui.add_enabled_ui(!busy,|ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.strong(crate::localization::text(repeat_instruction()));
-                            ui.label(crate::localization::text("to quit without saving."));
+                            ui.label(crate::localization::text(if restart {"to restart without saving."} else {"to quit without saving."}));
                         });
                     });
                     if !dirty.is_empty() {
@@ -397,17 +409,20 @@ impl Application {
                         ui.add_space(10.);
                         ui.horizontal(|ui| {ui.spinner();ui.label(if self.close_save.is_some() {"Saving all unsaved documents…"} else {"Wait for the active file or export operation to finish."});});
                     }
-                    if drafts {ui.add_space(10.);ui.label(crate::localization::text("Quit discards pending tool edits. To save first, cancel this dialog and apply or discard the edits."));}
+                    if drafts {ui.add_space(10.);ui.label(crate::localization::text(if restart {"Restarting discards pending tool edits. To save first, cancel this dialog and apply or discard the edits."} else {"Quit discards pending tool edits. To save first, cancel this dialog and apply or discard the edits."}));}
                     if self.message_error {ui.add_space(10.);ui.colored_label(Color32::LIGHT_RED,crate::localization::feedback(&self.message));}
                 });
             ui.add_space(20.);
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(),36.),egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true),|ui| {
                 ui.spacing_mut().item_spacing.x=8.;
-                let save=crate::controls::dialog_action(ui,"Save and Quit","Enter",195.,!busy && !drafts,Some(ui.visuals().selection.bg_fill))
-                    .on_hover_text(crate::localization::text("Save every unsaved document, then quit after all writes succeed")).clicked();
-                let quit=crate::controls::dialog_action(ui,"Quit",quit_shortcut_label(),135.,!busy,None)
-                    .on_hover_text(crate::localization::text("Quit without saving the unsaved documents")).clicked();
-                let cancel=crate::controls::dialog_action(ui,"Cancel","Escape",150.,true,None).clicked();
+                let save_label=if restart {crate::localization::text("Save and Restart")} else {"Save and Quit"};
+                let quit_label=if restart {crate::localization::text("Restart Without Saving")} else {"Quit"};
+                let cancel_label=if restart {crate::localization::text("Cancel")} else {"Cancel"};
+                let save=crate::controls::dialog_action(ui,save_label,if restart {""} else {"Enter"},195.,!busy && !drafts,Some(ui.visuals().selection.bg_fill))
+                    .on_hover_text(crate::localization::text(if restart {"Save every unsaved document, then restart after all writes succeed"} else {"Save every unsaved document, then quit after all writes succeed"})).clicked();
+                let quit=crate::controls::dialog_action(ui,quit_label,if restart {""} else {quit_shortcut_label()},if restart {220.} else {135.},!busy,None)
+                    .on_hover_text(crate::localization::text(if restart {"Restart without saving the unsaved documents"} else {"Quit without saving the unsaved documents"})).clicked();
+                let cancel=crate::controls::dialog_action(ui,cancel_label,if restart {""} else {"Escape"},if restart {85.} else {150.},true,None).clicked();
                 (save,quit,cancel)
             }).inner
         });
