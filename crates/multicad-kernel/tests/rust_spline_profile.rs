@@ -56,6 +56,55 @@ fn compare(a: &Solid, b: &Solid) {
         near(a, b);
     }
 }
+
+#[test]
+fn spline_extrusion_accepts_a_tangent_line_with_a_separated_control_polygon() {
+    let start = [1300., 1700.];
+    let arc_start = [2500., 1700.];
+    let spline_start = [2900., 2100.];
+    let spline_end = [2500., 2500.];
+    let back = [1300., 2500.];
+    let profile = CurvedProfile {
+        frame: PlaneFrame::default(),
+        outer: vec![
+            CurvedEdge2d::Line {
+                a: start,
+                b: arc_start,
+            },
+            CurvedEdge2d::Arc {
+                center: [2500., 2100.],
+                a: arc_start,
+                b: spline_start,
+                clockwise: false,
+            },
+            CurvedEdge2d::BSpline(BSpline2d {
+                degree: 3,
+                poles: vec![spline_start, [2900., 2300.], [2700., 2500.], spline_end],
+                knots: vec![0., 1.],
+                multiplicities: vec![4, 4],
+                weights: None,
+            }),
+            CurvedEdge2d::Line {
+                a: spline_end,
+                b: back,
+            },
+            CurvedEdge2d::Line { a: back, b: start },
+        ],
+        holes: vec![],
+    };
+    let solid = Solid::rust_extrude_spline_profile_named(
+        &profile,
+        5.,
+        EntityId::new(),
+        &origins(EntityId::new(), 5),
+        GeometryPolicy::default(),
+    )
+    .unwrap();
+    let area = 960_000. + 40_000. * std::f64::consts::PI + 122_000.;
+    near(solid.volume_mm3().unwrap(), 5. * area);
+    assert_eq!(solid.solid_count().unwrap(), 1);
+}
+
 #[test]
 fn authored_spline_sweeps_keep_source_origins_cap_charts_and_real_step_in_both_senses() {
     let policy = GeometryPolicy::default();

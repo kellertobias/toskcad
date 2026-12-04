@@ -568,6 +568,30 @@ impl LinearBody {
         }
     }
 
+    /// Only a strictly normal, constant section with parallel cap planes is
+    /// interchangeable with a stationary profile over one axial interval.
+    pub(super) fn profile_stack_section(&self) -> Option<(&[Vec<Point2>], [f64; 2])> {
+        match &self.geometry {
+            Geometry::Ruled(sweep) if sweep.base() == sweep.top() => {
+                Some((sweep.base(), [0., sweep.height_mm()]))
+            }
+            Geometry::Trimmed { sweep, .. } => {
+                let [0., 0., direction] = sweep.direction() else {
+                    return None;
+                };
+                let [[start, 0., 0.], [end, 0., 0.]] = sweep.travel_coefficients() else {
+                    return None;
+                };
+                Some((sweep.rings(), [start * direction, end * direction]))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn side_origins(&self) -> impl Iterator<Item = &Origin> {
+        self.edges.iter().map(|(origin, _)| origin)
+    }
+
     pub(super) fn has_plane_terminations(&self) -> bool {
         matches!(self.geometry, Geometry::Trimmed { .. })
     }

@@ -31,56 +31,6 @@ fn cancelled(interrupt: Option<&dyn Fn() -> bool>) -> Result<(), GeometryError> 
         Ok(())
     }
 }
-/// Certify an authored arc/spline join without asking the numerical root
-/// isolator to separate a tangent coincidence. An arc shorter than a
-/// semicircle lies strictly behind its outgoing endpoint tangent plane.
-/// Positive spline weights place all non-endpoint samples in the strict
-/// half-space occupied by the other poles, proving there is no second hit.
-fn separated_arc_spline_join(before: &CurvedEdge2d, after: &CurvedEdge2d, tolerance: f64) -> bool {
-    let (arc, spline, arc_comes_first) = match (before, after) {
-        (arc @ CurvedEdge2d::Arc { .. }, CurvedEdge2d::BSpline(spline)) => (arc, spline, true),
-        (CurvedEdge2d::BSpline(spline), arc @ CurvedEdge2d::Arc { .. }) => (arc, spline, false),
-        _ => return false,
-    };
-    let CurvedEdge2d::Arc {
-        center,
-        a,
-        b,
-        clockwise,
-    } = *arc
-    else {
-        unreachable!("classified arc")
-    };
-    if crate::curves::arc_sweep(center, a, b, clockwise) >= std::f64::consts::PI - 1e-8 {
-        return false;
-    }
-    let (joint, end, other) = if arc_comes_first {
-        let Some((end, rest)) = spline.poles.split_first() else {
-            return false;
-        };
-        (b, *end, rest)
-    } else {
-        let Some((end, rest)) = spline.poles.split_last() else {
-            return false;
-        };
-        (a, *end, rest)
-    };
-    if joint != end {
-        return false;
-    }
-    let [x, y] = [joint[0] - center[0], joint[1] - center[1]];
-    let direction = if clockwise == arc_comes_first {
-        -1.
-    } else {
-        1.
-    };
-    let separation = x.portable_hypot(y) * tolerance;
-    other.iter().all(|p| {
-        let [dx, dy] = [p[0] - joint[0], p[1] - joint[1]];
-        direction * (-y).mul_add(dx, x * dy) > separation
-    })
-}
-
 fn rational(spline: &crate::BSpline2d) -> bool {
     spline.degree > 1
         && spline
@@ -311,23 +261,6 @@ impl Solid {
                 .expect("source ring range");
             for (other, earlier) in source[..index].iter().enumerate() {
                 cancelled(interrupt)?;
-                let tangent_separated = (range.contains(&other)
-                    && other + 1 == index
-                    && separated_arc_spline_join(
-                        curves[other],
-                        curves[index],
-                        policy.linear_tolerance_mm,
-                    ))
-                    || (other == range.start
-                        && index + 1 == range.end
-                        && separated_arc_spline_join(
-                            curves[index],
-                            curves[other],
-                            policy.linear_tolerance_mm,
-                        ));
-                if tangent_separated {
-                    continue;
-                }
                 let mut joins = Vec::new();
                 if range.contains(&other) && other + 1 == index {
                     let curve = curves[other];
@@ -655,49 +588,5 @@ impl Solid {
             });
         }
         unreachable!("final refinement returns its typed failure")
-    }
-}
-
-#[cfg(test)]
-mod join_tests {
-    use super::*;
-
-    #[test]
-    fn arc_spline_join_proof_requires_an_endpoint_and_strictly_separated_poles() {
-        let arc = |a| CurvedEdge2d::Arc {
-            center: [0., 0.],
-            a,
-            b: [5., 0.],
-            clockwise: false,
-        };
-        let spline = |poles| {
-            CurvedEdge2d::BSpline(crate::BSpline2d {
-                degree: 3,
-                poles,
-                knots: vec![0., 1.],
-                multiplicities: vec![4, 4],
-                weights: Some(vec![1., 0.8, 1.2, 1.]),
-            })
-        };
-        let tolerance = GeometryPolicy::default().linear_tolerance_mm;
-        let near_arc = arc([0., -5.]);
-        let separated = spline(vec![[5., 0.], [5., 1.], [6., 2.], [8., 3.]]);
-        assert!(separated_arc_spline_join(&near_arc, &separated, tolerance));
-        let toward_arc = spline(vec![[5., 0.], [5., 1.], [0., -15.], [0., -7.]]);
-        assert!(!separated_arc_spline_join(
-            &near_arc,
-            &toward_arc,
-            tolerance
-        ));
-        let major_arc = arc([0., 5.]);
-        assert!(!separated_arc_spline_join(
-            &major_arc, &separated, tolerance
-        ));
-        let separate_endpoint = spline(vec![[5., tolerance * 0.5], [5., 1.], [6., 2.], [8., 3.]]);
-        assert!(!separated_arc_spline_join(
-            &near_arc,
-            &separate_endpoint,
-            tolerance
-        ));
     }
 }

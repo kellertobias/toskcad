@@ -166,6 +166,7 @@ mod spherical_bevel;
 mod spline_cap_relief;
 mod spline_counter_loops;
 mod spline_edits;
+mod spline_through_wall;
 mod split;
 mod step_exchange;
 mod step_file_provider;

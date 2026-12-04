@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod arrangement;
 mod face_column;
+mod spline_through;
 use arrangement::{Arrangement, P2, Piece, Refusal, Segment, Shape, Support};
 
 const OPERATION: &str = "profile stack Boolean";
@@ -303,11 +304,61 @@ impl Solid {
         })
     }
 
+    fn linear_extrusion(&self, chart: &Chart, policy: GeometryPolicy) -> Option<Extrusion> {
+        let (body, frame) = self.linear_body()?;
+        let (sections, span) = body.profile_stack_section()?;
+        let mut origins = body.side_origins();
+        let alignment = dot(frame.normal(), chart.n);
+        if (alignment.abs() - 1.).abs() > 1e-12 {
+            return None;
+        }
+        let topology = self.rust_topology()?.ok()?;
+        let mut rings = Vec::new();
+        let mut sides = Vec::new();
+        for section in sections {
+            let points: Vec<_> = section
+                .iter()
+                .map(|&point| {
+                    let [x, y, _] = chart.local(frame.point(point));
+                    [x, y]
+                })
+                .collect();
+            let mut ring = Vec::new();
+            let mut names = Vec::new();
+            for (&a, &b) in points.iter().zip(points.iter().cycle().skip(1)) {
+                ring.push(Shape::Line { a, b });
+                names.push(BTreeSet::from([origins.next()?.clone()]));
+            }
+            if alignment < 0. {
+                ring.reverse();
+                names.reverse();
+                for shape in &mut ring {
+                    *shape = reversed(*shape);
+                }
+            }
+            for (&shape, names) in ring.iter().zip(&mut names) {
+                let (point, outward) = wall_plane(chart, shape);
+                names.extend(plane_origins(&topology, point, outward, policy));
+            }
+            rings.push(ring);
+            sides.push(names);
+        }
+        let base = chart.local(frame.origin)[2];
+        let [a, b] = span.map(|z| base + z * alignment);
+        Some(Extrusion {
+            rings,
+            sides,
+            span: [a.min(b), a.max(b)],
+            topology,
+        })
+    }
+
     fn profile_extrusion(&self, chart: &Chart, policy: GeometryPolicy) -> Option<Extrusion> {
         self.sweep_extrusion(chart, policy)
             .or_else(|| self.cylinder_extrusion(chart, policy))
             .or_else(|| self.box_extrusion(chart, policy))
             .or_else(|| self.polygon_extrusion(chart, policy))
+            .or_else(|| self.linear_extrusion(chart, policy))
     }
 
     /// Union, difference or common part of a box, normal sweep or circular

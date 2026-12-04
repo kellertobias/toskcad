@@ -223,6 +223,60 @@ impl NativeRegionQueries {
             })
             .collect()
     }
+    /// Certify a shared finite endpoint from the source control polygon.
+    /// The line, or an arc shorter than a semicircle, lies forward of the
+    /// joint along its departure direction. Positive spline weights keep its
+    /// interior in the opposite half-plane when every other pole lies there.
+    fn separated_spline_endpoint(
+        spline: &BSpline2d,
+        curve: &ExactCurve,
+        policy: GeometryPolicy,
+    ) -> Result<Option<[f64; 2]>, QueryError> {
+        let [a, b] = match *curve {
+            ExactCurve::Line { a, b } | ExactCurve::Arc { a, b, .. } => [a, b],
+            _ => return Ok(None),
+        };
+        let endpoint = |(point, _): &(&[f64; 2], &[[f64; 2]])| **point == a || **point == b;
+        let Some((&joint, other_poles)) = spline
+            .poles
+            .split_first()
+            .filter(endpoint)
+            .or_else(|| spline.poles.split_last().filter(endpoint))
+        else {
+            return Ok(None);
+        };
+        let other_end = if joint == a { b } else { a };
+        let [x, y] = match *curve {
+            ExactCurve::Arc {
+                center, clockwise, ..
+            } => {
+                if crate::curves::arc_sweep(center, a, b, clockwise) >= std::f64::consts::PI - 1e-8
+                {
+                    return Ok(None);
+                }
+                let [rx, ry] = [joint[0] - center[0], joint[1] - center[1]];
+                if clockwise == (joint == a) {
+                    [ry, -rx]
+                } else {
+                    [-ry, rx]
+                }
+            }
+            _ => [other_end[0] - joint[0], other_end[1] - joint[1]],
+        };
+        let separation = x.portable_hypot(y) * policy.linear_tolerance_mm;
+        if other_poles.iter().all(|pole| {
+            let [dx, dy] = [pole[0] - joint[0], pole[1] - joint[1]];
+            let roundoff = 32. * f64::EPSILON * ((x * dx).abs() + (y * dy).abs());
+            x.mul_add(dx, y * dy) < -(separation + roundoff)
+        }) {
+            spline.validate(policy).map_err(error)?;
+            Self::curve(curve).domain(policy).map_err(error)?;
+            Ok(Some(joint))
+        } else {
+            Ok(None)
+        }
+    }
+
     fn intersections_impl(
         &self,
         a: &ExactCurve,
@@ -236,27 +290,30 @@ impl NativeRegionQueries {
         if !self.native_splines || !crate::OCCT_LINKED {
             let policy = self.policy(tolerance_mm)?;
             return match (a, b) {
-                (ExactCurve::BSpline { poles, basis }, ExactCurve::Line { a, b })
-                | (ExactCurve::Line { a, b }, ExactCurve::BSpline { poles, basis })
+                (ExactCurve::BSpline { poles, basis }, line @ ExactCurve::Line { a, b })
+                | (line @ ExactCurve::Line { a, b }, ExactCurve::BSpline { poles, basis })
                     if basis.degree > 1 =>
                 {
-                    let points = line_contacts::contacts_controlled(
-                        &Self::spline(poles, basis),
-                        [*a, *b],
-                        policy,
-                        checkpoint,
-                    )
-                    .map_err(|cause| {
-                        let ambiguous = line_contacts::is_unresolved_contact(&cause);
-                        QueryError {
-                            kind: if ambiguous {
-                                QueryErrorKind::AmbiguousContact
-                            } else {
-                                QueryErrorKind::Failure
-                            },
-                            ..error(cause)
-                        }
-                    })?;
+                    let spline = Self::spline(poles, basis);
+                    if let Some(joint) = Self::separated_spline_endpoint(&spline, line, policy)? {
+                        return Ok(CurveHits {
+                            points: vec![joint],
+                            overlap: false,
+                        });
+                    }
+                    let points =
+                        line_contacts::contacts_controlled(&spline, [*a, *b], policy, checkpoint)
+                            .map_err(|cause| {
+                            let ambiguous = line_contacts::is_unresolved_contact(&cause);
+                            QueryError {
+                                kind: if ambiguous {
+                                    QueryErrorKind::AmbiguousContact
+                                } else {
+                                    QueryErrorKind::Failure
+                                },
+                                ..error(cause)
+                            }
+                        })?;
                     Ok(CurveHits {
                         points,
                         overlap: false,
@@ -270,6 +327,13 @@ impl NativeRegionQueries {
                     round @ (ExactCurve::Circle { .. } | ExactCurve::Arc { .. }),
                     ExactCurve::BSpline { poles, basis },
                 ) if basis.degree > 1 => {
+                    let spline = Self::spline(poles, basis);
+                    if let Some(joint) = Self::separated_spline_endpoint(&spline, round, policy)? {
+                        return Ok(CurveHits {
+                            points: vec![joint],
+                            overlap: false,
+                        });
+                    }
                     let (center, radius) = match round {
                         ExactCurve::Circle { center, radius_mm } => (*center, *radius_mm),
                         ExactCurve::Arc { center, a, .. } => {
@@ -278,11 +342,7 @@ impl NativeRegionQueries {
                         _ => unreachable!(),
                     };
                     let points = crate::spline_edits::regions::round_contacts(
-                        &Self::spline(poles, basis),
-                        center,
-                        radius,
-                        policy,
-                        checkpoint,
+                        &spline, center, radius, policy, checkpoint,
                     )
                     .map_err(error)?;
                     let mut retained = Vec::new();
@@ -644,6 +704,40 @@ impl RegionQueries for NativeRegionQueries {
 mod tests {
     use super::*;
     use multicad_core::constraint_sketch::SplineBasis;
+
+    #[test]
+    fn arc_spline_join_proof_requires_an_endpoint_and_strictly_separated_poles() {
+        let arc = |a| ExactCurve::Arc {
+            center: [0., 0.],
+            a,
+            b: [5., 0.],
+            clockwise: false,
+        };
+        let spline = |poles| BSpline2d {
+            degree: 3,
+            poles,
+            knots: vec![0., 1.],
+            multiplicities: vec![4, 4],
+            weights: Some(vec![1., 0.8, 1.2, 1.]),
+        };
+        let policy = GeometryPolicy::default();
+        let hit = |spline: &BSpline2d, arc: &ExactCurve| {
+            NativeRegionQueries::separated_spline_endpoint(spline, arc, policy).unwrap()
+        };
+        let near_arc = arc([0., -5.]);
+        let separated = spline(vec![[5., 0.], [5., 1.], [6., 2.], [8., 3.]]);
+        assert_eq!(hit(&separated, &near_arc), Some([5., 0.]));
+        let toward_arc = spline(vec![[5., 0.], [5., 1.], [0., -15.], [0., -7.]]);
+        assert_eq!(hit(&toward_arc, &near_arc), None);
+        assert_eq!(hit(&separated, &arc([0., 5.])), None);
+        let separate_endpoint = spline(vec![
+            [5., policy.linear_tolerance_mm * 0.5],
+            [5., 1.],
+            [6., 2.],
+            [8., 3.],
+        ]);
+        assert_eq!(hit(&separate_endpoint, &near_arc), None);
+    }
 
     #[test]
     fn default_queries_use_available_geometry_and_explicit_native_never_falls_back() {
