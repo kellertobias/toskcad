@@ -704,6 +704,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::RENDER_SCENE_CAPABILITY.into(),
         crate::model::MEMBER_CAPABILITY.into(),
         crate::model::CONNECTION_CAPABILITY.into(),
+        crate::model::STOCK_MITER_CAPABILITY.into(),
         crate::model::WELD_CAPABILITY.into(),
         crate::model::SEQUENCE_CAPABILITY.into(),
         crate::model::FRAME_CAPABILITY.into(),

@@ -36,6 +36,7 @@ fn connect(f: &mut Fixture, name: &str, kind: ConnectionKind, members: [EntityId
         actor(),
         name,
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind,
             members,
             gap: (gap != 0.).then(|| length(gap)),

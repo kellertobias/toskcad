@@ -1075,6 +1075,15 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
         capabilities.insert(super::JOINT_KINDS_CAPABILITY.into());
     }
     if saved_extension_matches(document, |type_id, data| {
+        type_id == super::CONNECTION_KIND
+            && data
+                .get("trim_to_stock")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+    }) {
+        capabilities.insert(super::STOCK_MITER_CAPABILITY.into());
+    }
+    if saved_extension_matches(document, |type_id, data| {
         type_id == super::PROFILE_CONNECTION_TYPE && data.pointer("/request/nut").is_some()
     }) {
         capabilities.insert(super::PROFILE_CONNECTION_NUT_CAPABILITY.into());

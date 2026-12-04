@@ -532,6 +532,7 @@ fn build_frame(session: &mut Session, shs: EntityId) -> Result<Frame, Error> {
             actor(),
             &name,
             &ConnectionDefinition {
+                trim_to_stock: false,
                 kind,
                 members,
                 gap: None,

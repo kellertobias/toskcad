@@ -19,7 +19,7 @@ use multicad_core::{
     references::ReferenceFrame,
     sketch::Datum,
 };
-use multicad_kernel::{GeometryPolicy, MeshOptions, Solid};
+use multicad_kernel::{GeometryPolicy, MeshOptions, PlaneFrame, Solid};
 use multicad_model::{Compiler, GeometryBackend, MemberRecord, Model};
 use multicad_precision::PortableMath as _;
 
@@ -214,6 +214,196 @@ pub fn points(stock: EntityId, a: [f64; 3], b: [f64; 3]) -> MemberDefinition {
             end: b.map(length),
         },
         ..template(stock)
+    }
+}
+
+#[test]
+fn recorded_workshop_mitre_only_trims_explicit_stock_and_keeps_its_tube_voids() {
+    let Fixture { mut s, steel, .. } = fixture();
+    let stock = profile(
+        steel,
+        "SHS 30×30×2",
+        ProfileShape::Rectangular,
+        30.,
+        30.,
+        Some(2.),
+    );
+    let section = stock.id;
+    s.commit(prepare_library(&s, s.revision(), actor(), &[stock]).unwrap())
+        .unwrap();
+    let members = [
+        ("Long rail", [0., 0., 0.], [500., 0., 0.]),
+        ("Cross rail", [500., 0., 0.], [500., 400., 0.]),
+        ("Return rail", [500., 400., 0.], [130., 400., 0.]),
+    ]
+    .map(|(name, start, end)| MemberRequest::new(name, points(section, start, end)));
+    let prepared = model::prepare_members(&s, s.revision(), actor(), &members, None).unwrap();
+    s.commit(prepared.prepared).unwrap();
+    let [long, cross, untouched] = members.each_ref().map(|member| member.body);
+    let before = compile(&s);
+    let original = s.document().clone();
+    let mut definition = ConnectionDefinition {
+        kind: ConnectionKind::Miter,
+        members: [long, cross],
+        gap: None,
+        trim_to_stock: false,
+    };
+
+    // Both old cuts displaced 1,178 mm³ outside their nominal stock while
+    // removing exactly the same volume at the inside of the corner.
+    let mut legacy = Session::new(original.clone()).unwrap();
+    let (_, prepared) =
+        model::prepare_connection(&legacy, 0, actor(), "Corner mitre", &definition).unwrap();
+    let preview = Compiler::default().compile(prepared.document(), 1).unwrap();
+    legacy.commit(prepared).unwrap();
+    assert!(
+        !model::required_capabilities(legacy.document()).contains(model::STOCK_MITER_CAPABILITY)
+    );
+    for candidate in [preview, compile(&legacy)] {
+        for (part, volume) in [(long, 112_000.), (cross, 89_600.)] {
+            let stock = before.solid(part).unwrap();
+            let cut = candidate.solid(part).unwrap();
+            near(stock.volume_mm3().unwrap(), volume);
+            near(cut.volume_mm3().unwrap(), volume);
+            near(
+                stock
+                    .rust_occupied_overlap_volume(cut, Default::default())
+                    .unwrap(),
+                volume - 1178.,
+            );
+        }
+    }
+
+    definition.trim_to_stock = true;
+    let (_, prepared) =
+        model::prepare_connection(&s, s.revision(), actor(), "Corner mitre", &definition).unwrap();
+    let short = Compiler::default()
+        .compile(prepared.document(), s.revision() + 1)
+        .err()
+        .unwrap()
+        .message;
+    assert!(
+        short.contains("first member needs at least 15.00 mm"),
+        "{short}"
+    );
+    assert!(
+        short.contains("second member needs at least 15.00 mm"),
+        "{short}"
+    );
+    assert_eq!(s.document(), &original);
+
+    let extend = |s: &mut Session, member: &MemberRequest, end: model::MemberEnd, amount: f64| {
+        let mut source = model::read_member(s.document(), member.feature).unwrap();
+        match end {
+            model::MemberEnd::Start => source.extend_start = Some(length(amount)),
+            model::MemberEnd::End => source.extend_end = Some(length(amount)),
+        }
+        let prepared =
+            model::prepare_member_edit(s, s.revision(), actor(), member.feature, &source).unwrap();
+        s.commit(prepared.prepared).unwrap();
+    };
+    extend(&mut s, &members[0], model::MemberEnd::End, 14.9999);
+    extend(&mut s, &members[1], model::MemberEnd::Start, 20.);
+    let (_, under) =
+        model::prepare_connection(&s, s.revision(), actor(), "Corner mitre", &definition).unwrap();
+    let short = Compiler::default()
+        .compile(under.document(), s.revision() + 1)
+        .err()
+        .unwrap()
+        .message;
+    assert!(
+        short.contains("first member needs at least 0.01 mm"),
+        "{short}"
+    );
+    extend(&mut s, &members[0], model::MemberEnd::End, 20.);
+    let stock = compile(&s);
+    let extended = s.document().clone();
+    definition.gap = Some(length(2.));
+    let (connection, prepared) =
+        model::prepare_connection(&s, s.revision(), actor(), "Corner mitre", &definition).unwrap();
+    let preview = Compiler::default()
+        .compile(prepared.document(), s.revision() + 1)
+        .unwrap();
+    assert_eq!(s.document(), &extended);
+    s.commit(prepared).unwrap();
+    assert!(model::required_capabilities(s.document()).contains(model::STOCK_MITER_CAPABILITY));
+    assert_eq!(
+        model::read_connection(s.document(), connection).unwrap(),
+        definition
+    );
+    let mut native = vec![];
+    project_file::write(
+        &ProjectFile::new(s.document().clone()).unwrap(),
+        &mut native,
+        Default::default(),
+    )
+    .unwrap();
+    let reopen = |capabilities: &std::collections::BTreeSet<String>| {
+        project_file::read(&mut &native[..], Default::default(), capabilities)
+    };
+    let mut capabilities = project_file::supported_capabilities();
+    let reopened = Session::new(reopen(&capabilities).unwrap().project.document).unwrap();
+    assert!(capabilities.remove(model::STOCK_MITER_CAPABILITY));
+    assert!(reopen(&capabilities).is_err());
+
+    let mitre_factor = 2_f64.sqrt();
+    for candidate in [preview, compile(&s), compile(&reopened)] {
+        for (part, length, far_axis, far_coordinate, oblique_sum) in [
+            (long, 500., 0, 0., 500. - mitre_factor),
+            (cross, 400., 1, 400., 500. + mitre_factor),
+        ] {
+            let raw = stock.solid(part).unwrap();
+            let cut = candidate.solid(part).unwrap();
+            let cut_volume = cut.volume_mm3().unwrap();
+            near(raw.volume_mm3().unwrap(), (length + 20.) * 224.);
+            near(cut_volume, (length - mitre_factor) * 224.);
+            near(
+                raw.rust_occupied_overlap_volume(cut, Default::default())
+                    .unwrap(),
+                cut_volume,
+            );
+            let faces = cut.faces().unwrap();
+            for oblique in [false, true] {
+                let (index, origin, normal) = faces
+                    .iter()
+                    .find_map(|face| {
+                        let (origin, normal) = face.plane?;
+                        let matches = if oblique {
+                            normal[0].abs() > 0.6 && normal[1].abs() > 0.6
+                        } else {
+                            normal[far_axis].abs() > 0.999
+                                && (origin[far_axis] - far_coordinate).abs() < 1e-6
+                        };
+                        matches.then_some((face.index, origin, normal))
+                    })
+                    .expect("native far and mitre cap planes");
+                if oblique {
+                    near(origin[0] + origin[1], oblique_sum);
+                }
+                let frame = PlaneFrame {
+                    origin,
+                    u: [-normal[1], normal[0], 0.],
+                    v: [0., 0., 1.],
+                };
+                let contours = cut.planar_face_contours(index, frame).unwrap();
+                let mut areas: Vec<_> = contours
+                    .loops
+                    .iter()
+                    .map(|loop_| loop_.signed_area().abs())
+                    .collect();
+                areas.sort_by(f64::total_cmp);
+                let [bore, outer] = areas.as_slice() else {
+                    panic!("expected one outer wire and one bore")
+                };
+                let scale = if oblique { mitre_factor } else { 1. };
+                near(*bore, 676. * scale);
+                near(*outer, 900. * scale);
+            }
+        }
+        let raw = stock.solid(untouched).unwrap();
+        let kept = candidate.solid(untouched).unwrap();
+        assert_eq!(raw.bounds().unwrap(), kept.bounds().unwrap());
+        near(raw.volume_mm3().unwrap(), kept.volume_mm3().unwrap());
     }
 }
 /// A sketch of open polyline/loop segments on `datum` with shared corners;
@@ -660,6 +850,7 @@ fn connect(
         actor(),
         name,
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind,
             members,
             gap: (gap != 0.).then(|| length(gap)),
@@ -677,6 +868,7 @@ fn refused(f: &Fixture, kind: ConnectionKind, members: [EntityId; 2]) -> String 
         actor(),
         "Refused",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind,
             members,
             gap: None,
@@ -984,6 +1176,7 @@ fn rust_reports_curved_miters_and_copes_at_their_connection() {
         actor(),
         "Joint",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind: ConnectionKind::Miter,
             members,
             gap: None,
@@ -1013,6 +1206,7 @@ fn rust_reports_curved_miters_and_copes_at_their_connection() {
         actor(),
         "Joint",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind: ConnectionKind::Cope,
             members,
             gap: None,
@@ -1464,6 +1658,7 @@ fn copes_fit_the_actual_receiving_member_with_clearance() {
         actor(),
         "Bad",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind: ConnectionKind::Cope,
             members: [id(1), f.steel],
             gap: None,

@@ -918,8 +918,8 @@ fn joint_applies_two_native_interfaces_to_three_independent_wood_or_metal_member
                     },
                     anchor: Default::default(),
                     rotation: None,
-                    extend_start: None,
-                    extend_end: None,
+                    extend_start: (!wood && name == "Middle rail").then(|| model::length(25.)),
+                    extend_end: (!wood && name == "First rail").then(|| model::length(25.)),
                 },
             )
         });
@@ -2934,6 +2934,52 @@ fn click_joint_menu_option(h: &mut Harness, caption: &str) {
 }
 
 #[test]
+fn metal_joint_explains_both_stock_extensions_and_blocks_preview_and_apply() {
+    let mut source = Session::new(document()).unwrap();
+    let stock = source
+        .document()
+        .entities()
+        .find(|entity| entity.name == "SHS 40×40×2")
+        .unwrap()
+        .id;
+    let parts = joint_members(
+        &mut source,
+        stock,
+        [
+            ("Long rail", [0., 0., 0.], [500., 0., 0.]),
+            ("Cross rail", [500., 0., 0.], [500., 400., 0.]),
+        ],
+    );
+    let before = source.document();
+    let mut h = Harness::new(before.clone());
+    h.click_label("Metal");
+    h.app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests(parts.into());
+    h.click_label("Joint");
+    let text = h.texts().join("\n");
+    assert!(
+        text.contains("Extend end") && text.contains("Extend start"),
+        "{text}"
+    );
+    assert_eq!(text.matches("20.00 mm more stock").count(), 2);
+    let error = h
+        .app
+        .invoke(Command::Preview, &[], Channel::Ui)
+        .unwrap_err();
+    assert!(error.contains("fit the complete mitre"), "{error}");
+    let project = h.app.current();
+    assert!(
+        !project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    );
+    assert_eq!(project.session.document(), before);
+    assert_eq!(h.revision(), 0);
+}
+
+#[test]
 fn metal_joint_places_a_joining_plate_and_native_hardware_on_picked_grooves() {
     let mut source = Session::new(document()).unwrap();
     let stock = add_line8_stock(&mut source);
@@ -3071,6 +3117,7 @@ fn metal_joint_adds_a_weld_to_the_selected_saved_joint_and_schedule() {
         (
             "First saved joint".into(),
             model::ConnectionDefinition {
+                trim_to_stock: false,
                 members: [a, b],
                 kind: ConnectionKind::Miter,
                 gap: None,
@@ -3079,6 +3126,7 @@ fn metal_joint_adds_a_weld_to_the_selected_saved_joint_and_schedule() {
         (
             "Second saved joint".into(),
             model::ConnectionDefinition {
+                trim_to_stock: false,
                 members: [c, b],
                 kind: ConnectionKind::Butt,
                 gap: Some(model::length(0.)),

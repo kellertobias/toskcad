@@ -36,6 +36,74 @@ fn near(v: &Value, expected: f64) {
 }
 
 #[test]
+fn new_mcp_mitres_reject_short_stock_before_creating_the_connection() {
+    let host = Headless::with_geometry_backend(
+        Workspace::new(Document::new("Stock-limited mitre").unwrap()).unwrap(),
+        None,
+        false,
+        multicad_model::GeometryBackend::Rust,
+    );
+    let run = |name, arguments| dispatch(&host, &call(), name, arguments);
+    let stock = run(
+        "create_profile_stock",
+        json!({
+            "expected_revision": 0, "name": "SHS 30×30×2", "material_name": "S235",
+            "shape": "rectangular", "width_mm": 30, "height_mm": 30, "wall_mm": 2
+        }),
+    )
+    .unwrap();
+    let parts = run(
+        "create_members",
+        json!({
+            "expected_revision": 1, "stock": stock["stock"], "segments": [
+                {"name": "Long", "start_mm": [0, 0, 0], "end_mm": [500, 0, 0]},
+                {"name": "Cross", "start_mm": [500, 0, 0], "end_mm": [500, 400, 0]},
+            ]
+        }),
+    )
+    .unwrap();
+    let long = &parts["parts"][0]["part"];
+    let cross = &parts["parts"][1]["part"];
+    let connect = |revision| {
+        run(
+            "connect_members",
+            json!({
+                "expected_revision": revision, "name": "Corner mitre", "kind": "miter", "members": [long, cross],
+            }),
+        )
+    };
+    let before = host.document();
+    let error = connect(2).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("first member needs at least 15.00 mm"),
+        "{error:?}"
+    );
+    assert_eq!(host.document(), before);
+    run(
+        "edit_member",
+        json!({"expected_revision": 2, "member": long,
+        "extend_end": {"value": 20, "unit": "mm"}}),
+    )
+    .unwrap();
+    run(
+        "edit_member",
+        json!({"expected_revision": 3, "member": cross,
+        "extend_start": {"value": 20, "unit": "mm"}}),
+    )
+    .unwrap();
+    assert_eq!(connect(4).unwrap()["revision"], 5);
+    let document = host.document();
+    let joint = multicad_core::model::connections(&document).next().unwrap();
+    assert!(
+        multicad_core::model::read_connection(&document, joint.id)
+            .unwrap()
+            .trim_to_stock
+    );
+}
+
+#[test]
 fn rust_mcp_copes_rectangular_stock_and_preserves_edit_history() {
     let host = Headless::with_geometry_backend(
         Workspace::new(Document::new("Coped frame").unwrap()).unwrap(),
@@ -387,6 +455,7 @@ fn welded_corner() -> Corner {
             actor(),
             "Joint",
             &ConnectionDefinition {
+                trim_to_stock: false,
                 kind,
                 members,
                 gap: None,

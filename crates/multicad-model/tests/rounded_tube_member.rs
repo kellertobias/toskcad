@@ -198,6 +198,7 @@ fn rounded_tubes_butt_onto_a_flat_face_and_mitre_at_the_connection() {
         actor(),
         "Tee",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind: ConnectionKind::Butt,
             members: [post_part, rail_part],
             gap: None,
@@ -231,6 +232,7 @@ fn rounded_tubes_butt_onto_a_flat_face_and_mitre_at_the_connection() {
         actor(),
         "Corner",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind: ConnectionKind::Miter,
             members: [pa, pb],
             gap: None,

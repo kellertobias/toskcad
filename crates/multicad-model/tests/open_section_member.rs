@@ -159,6 +159,7 @@ fn connect(s: &Session, kind: ConnectionKind, members: [EntityId; 2]) -> Result<
         actor(),
         "Joint",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind,
             members,
             gap: None,

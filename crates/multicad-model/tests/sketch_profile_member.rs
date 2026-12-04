@@ -312,6 +312,7 @@ fn connect(f: &mut Fixture, name: &str, kind: ConnectionKind, members: [EntityId
         actor(),
         name,
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind,
             members,
             gap: None,
@@ -364,6 +365,7 @@ fn custom_sections_miter_and_butt_but_refuse_copes() {
         actor(),
         "Cope",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind: ConnectionKind::Cope,
             members: [requests[6].body, f.requests[0].body],
             gap: None,
@@ -397,6 +399,7 @@ fn custom_sections_miter_and_butt_but_refuse_copes() {
         actor(),
         "Arc miter",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind: ConnectionKind::Miter,
             members: [requests[4].body, requests[5].body],
             gap: None,

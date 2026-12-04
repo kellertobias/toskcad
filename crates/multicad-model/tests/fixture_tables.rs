@@ -799,6 +799,7 @@ pub(crate) fn welded() -> Welded {
             actor(),
             &format!("Corner {}", i + 1),
             &ConnectionDefinition {
+                trim_to_stock: false,
                 kind: ConnectionKind::Miter,
                 members: [parts[i], parts[(i + 1) % 4]],
                 gap: None,

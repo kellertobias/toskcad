@@ -242,8 +242,7 @@ impl Model {
                     let a = self.snapshot_member(document, &parameters, connection.members[0])?;
                     let b = self.snapshot_member(document, &parameters, connection.members[1])?;
                     let gap = connection.gap_mm(&parameters).map_err(e)?;
-                    let resolved =
-                        model::resolve_connection(connection.kind, &a, &b, gap).map_err(e)?;
+                    let resolved = connection.resolve(&a, &b, gap).map_err(e)?;
                     (connection.kind, connection.members, a, resolved, None)
                 }
             };

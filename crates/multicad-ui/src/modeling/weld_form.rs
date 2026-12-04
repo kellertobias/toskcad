@@ -481,6 +481,7 @@ mod tests {
             actor(),
             "Corner",
             &ConnectionDefinition {
+                trim_to_stock: false,
                 kind: ConnectionKind::Miter,
                 members: [all[0].body, all[1].body],
                 gap: None,

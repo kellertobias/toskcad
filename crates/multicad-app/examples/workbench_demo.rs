@@ -506,6 +506,7 @@ fn build_frame(
             actor(),
             &name,
             &ConnectionDefinition {
+                trim_to_stock: false,
                 kind,
                 members,
                 gap: None,

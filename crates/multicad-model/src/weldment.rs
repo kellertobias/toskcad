@@ -231,6 +231,8 @@ pub(crate) struct Joint {
     pub partner_member: ResolvedMember,
     pub resolved: ResolvedConnection,
     pub treatment: EndTreatment,
+    /// Keep a standalone mitre inside this member's authored stock.
+    pub trim_to_stock: bool,
     /// A frame cut made in addition to the other cuts at the same end.
     pub stacked: bool,
     /// Weld preparation bevelling this cut end (CAD-444).
@@ -276,7 +278,7 @@ pub(crate) fn joints_with_slots(
         } else {
             (&partner_member, member)
         };
-        let resolved = model::resolve_connection(connection.kind, a, b, gap).map_err(e)?;
+        let resolved = connection.resolve(a, b, gap).map_err(e)?;
         if index == 1 && connection.kind == ConnectionKind::TabSlot {
             for hole in model::tab_slot_holes(a, b, gap).map_err(e)? {
                 slots.push((id, hole));
@@ -306,6 +308,7 @@ pub(crate) fn joints_with_slots(
             partner_member,
             resolved,
             treatment,
+            trim_to_stock: connection.trim_to_stock,
             stacked: false,
             prep: None,
         });
@@ -465,6 +468,7 @@ fn frame_joints(
             partner_member: resolved[&partner_id].clone(),
             resolved: joined,
             treatment,
+            trim_to_stock: false,
             stacked: adds,
             prep,
         };
@@ -808,9 +812,11 @@ fn cut_stock_extent(member: &ResolvedMember, joints: &[Joint]) -> (f64, f64, f64
         let margin = 2. * (diagonal(member) + diagonal(&joint.partner_member)) / sin
             + joint.resolved.gap_mm
             + 1.;
-        match joint.treatment.end {
-            MemberEnd::Start => from = from.min(-margin),
-            MemberEnd::End => to = to.max(member.path_length_mm + margin),
+        if !joint.trim_to_stock {
+            match joint.treatment.end {
+                MemberEnd::Start => from = from.min(-margin),
+                MemberEnd::End => to = to.max(member.path_length_mm + margin),
+            }
         }
         size = size.max(joint.partner_member.length_mm() + 4. * margin);
     }

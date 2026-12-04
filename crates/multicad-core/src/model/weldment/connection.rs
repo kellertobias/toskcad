@@ -13,6 +13,8 @@ use resolve::vec3::*;
 
 pub const CONNECTION_KIND: &str = "weldment.connection";
 pub const CONNECTION_CAPABILITY: &str = "weldment.connection.1";
+pub const STOCK_MITER_CAPABILITY: &str = "weldment.stock_miter.1";
+const STOCK_MITER_TOLERANCE_MM: f64 = 1e-8;
 /// Smallest angle between two connected member axes.
 pub const MIN_CONNECTION_ANGLE_DEG: f64 = 15.;
 
@@ -76,6 +78,10 @@ pub struct ConnectionDefinition {
     /// shared equally by both members).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gap: Option<Dimension>,
+    /// Trim the authored stock without extrapolating its end. Older saved
+    /// mitres omit this field and retain their original derived geometry.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trim_to_stock: bool,
 }
 impl ConnectionDefinition {
     pub fn validate(&self) -> Result<(), DocumentError> {
@@ -84,6 +90,9 @@ impl ConnectionDefinition {
         }
         if let Some(g) = &self.gap {
             check_dimension(g, Unit::Millimeter)?;
+        }
+        if self.trim_to_stock && self.kind != ConnectionKind::Miter {
+            return Err(invalid("Stock-limited trimming requires a mitre"));
         }
         Ok(())
     }
@@ -109,6 +118,18 @@ impl ConnectionDefinition {
             return Err(invalid("A connection gap cannot be negative"));
         }
         Ok(g)
+    }
+    pub fn resolve(
+        &self,
+        a: &ResolvedMember,
+        b: &ResolvedMember,
+        gap_mm: f64,
+    ) -> Result<ResolvedConnection, DocumentError> {
+        if self.trim_to_stock {
+            resolve_stock_miter(a, b, gap_mm)
+        } else {
+            resolve_connection(self.kind, a, b, gap_mm)
+        }
     }
 }
 fn is_connection(entity: &Entity) -> bool {
@@ -279,6 +300,62 @@ fn at_end(m: &ResolvedMember, p: [f64; 3], role: &str) -> Result<MemberEnd, Docu
         Position::Interior => Err(invalid(format!(
             "The {role} member must end at the joint; its path passes through it"
         ))),
+    }
+}
+
+/// A paired mitre whose full cut faces fit between each member's authored
+/// stock ends, including explicit extensions and trims.
+pub fn resolve_stock_miter(
+    a: &ResolvedMember,
+    b: &ResolvedMember,
+    gap_mm: f64,
+) -> Result<ResolvedConnection, DocumentError> {
+    let resolved = resolve_connection(ConnectionKind::Miter, a, b, gap_mm)?;
+    let mut shortages = Vec::new();
+    for ((member, role), treatment) in [(a, "first"), (b, "second")]
+        .into_iter()
+        .zip(resolved.treatments)
+    {
+        let Some(EndTreatment {
+            end,
+            cut: EndCut::Plane { point, normal },
+            ..
+        }) = treatment
+        else {
+            return Err(invalid("A paired mitre needs a cut plane on both members"));
+        };
+        let start = member.start_offset_mm();
+        let stock_end = match end {
+            MemberEnd::Start => start,
+            MemberEnd::End => start + member.length_mm(),
+        };
+        // Along the inward axis, the cut's distance from the square stock
+        // end is affine over the section. Support in both directions gives
+        // the exact extrema for the outside profile, including curved edges.
+        let local = [dot(normal, member.frame.x), dot(normal, member.frame.y)];
+        let offset = dot(sub(point, member.section_origin(stock_end)), normal);
+        let inward = dot(normal, away(member, end));
+        let first = (offset - member.section.support(local)) / inward;
+        let last = (offset + member.section.support(local.map(|v| -v))) / inward;
+        if last >= member.length_mm() - STOCK_MITER_TOLERANCE_MM {
+            shortages.push(format!(
+                "The complete mitre reaches the opposite end of the {role} member. Lengthen that member before applying."
+            ));
+        } else if first < -STOCK_MITER_TOLERANCE_MM {
+            let end = match end {
+                MemberEnd::Start => "start",
+                MemberEnd::End => "end",
+            };
+            let extension = ((-first - STOCK_MITER_TOLERANCE_MM) * 100.).ceil() / 100.;
+            shortages.push(format!(
+                "The {role} member needs at least {extension:.2} mm more stock at its {end}. Edit Extend {end} to fit the complete mitre."
+            ));
+        }
+    }
+    if shortages.is_empty() {
+        Ok(resolved)
+    } else {
+        Err(invalid(shortages.join(" ")))
     }
 }
 fn angle_between(a: [f64; 3], b: [f64; 3]) -> f64 {

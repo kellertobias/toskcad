@@ -142,6 +142,7 @@ fn connect(
         actor(),
         "Joint",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind,
             members,
             gap: gap.map(length),

@@ -772,19 +772,27 @@ pub(super) fn connect_members(host: &dyn Host, call: &Request, args: ConnectArgs
             .output
             .body)
     };
-    let connection = ConnectionDefinition {
-        kind: match args.kind {
-            ConnectionKindArg::Miter => ConnectionKind::Miter,
-            ConnectionKindArg::Butt => ConnectionKind::Butt,
-            ConnectionKindArg::Cope => ConnectionKind::Cope,
-            ConnectionKindArg::Overlap => ConnectionKind::Overlap,
-            ConnectionKindArg::Notch => ConnectionKind::Notch,
-            ConnectionKindArg::TabSlot => ConnectionKind::TabSlot,
-        },
-        members: [part(&args.members[0])?, part(&args.members[1])?],
-        gap: opt(&args.gap, d, e)?,
+    let kind = match args.kind {
+        ConnectionKindArg::Miter => ConnectionKind::Miter,
+        ConnectionKindArg::Butt => ConnectionKind::Butt,
+        ConnectionKindArg::Cope => ConnectionKind::Cope,
+        ConnectionKindArg::Overlap => ConnectionKind::Overlap,
+        ConnectionKindArg::Notch => ConnectionKind::Notch,
+        ConnectionKindArg::TabSlot => ConnectionKind::TabSlot,
     };
     let edit = args.connection.as_deref().map(id).transpose()?;
+    let previous = edit
+        .map(|id| model::read_connection(d, id))
+        .transpose()
+        .map_err(ToolError::from)?;
+    let connection = ConnectionDefinition {
+        kind,
+        members: [part(&args.members[0])?, part(&args.members[1])?],
+        gap: opt(&args.gap, d, e)?,
+        trim_to_stock: kind == ConnectionKind::Miter
+            && previous
+                .is_none_or(|value| value.trim_to_stock || value.kind != ConnectionKind::Miter),
+    };
     let name = args.name.clone();
     let call_owned = call.clone();
     let (connection_id, prepared) = with(host, move |target| {

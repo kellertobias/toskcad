@@ -114,24 +114,31 @@ struct JointDraft {
     kind: ConnectionKind,
     members: [Option<EntityId>; 2],
     gap: DimensionField,
+    fit_miters_to_stock: bool,
 }
 struct JointGeometry {
     a: ResolvedMember,
     b: ResolvedMember,
     gap: f64,
+    fit_miters_to_stock: bool,
 }
 impl JointGeometry {
     fn resolve(&self, kind: ConnectionKind) -> Result<model::ResolvedConnection, String> {
-        model::resolve_connection(kind, &self.a, &self.b, self.gap)
-            .map_err(|error| error.to_string())
+        let result = if self.fit_miters_to_stock && kind == ConnectionKind::Miter {
+            model::resolve_stock_miter(&self.a, &self.b, self.gap)
+        } else {
+            model::resolve_connection(kind, &self.a, &self.b, self.gap)
+        };
+        result.map_err(|error| error.to_string())
     }
 }
 impl JointDraft {
-    fn new(members: [Option<EntityId>; 2]) -> Self {
+    fn new(members: [Option<EntityId>; 2], fit_miters_to_stock: bool) -> Self {
         Self {
             kind: ConnectionKind::Miter,
             members,
             gap: DimensionField::from_dimension(&length(0.), "mm").expect("literal field"),
+            fit_miters_to_stock,
         }
     }
 
@@ -152,6 +159,7 @@ impl JointDraft {
             kind: self.kind,
             members,
             gap: (!zero).then_some(gap),
+            trim_to_stock: self.fit_miters_to_stock && self.kind == ConnectionKind::Miter,
         })
     }
 
@@ -163,7 +171,12 @@ impl JointDraft {
             .map_err(|error| error.to_string())?;
         Ok(resolved_member(session, a)?
             .zip(resolved_member(session, b)?)
-            .map(|(a, b)| JointGeometry { a, b, gap }))
+            .map(|(a, b)| JointGeometry {
+                a,
+                b,
+                gap,
+                fit_miters_to_stock: self.fit_miters_to_stock,
+            }))
     }
 
     fn preview(
@@ -216,7 +229,7 @@ impl ConnectionPanel {
             selected,
             wood,
             name,
-            drafts: vec![JointDraft::new(members)],
+            drafts: vec![JointDraft::new(members, !wood)],
             active: 0,
             error: None,
         }
@@ -236,6 +249,8 @@ impl ConnectionPanel {
             kind: connection.kind,
             members: connection.members.map(Some),
             gap,
+            fit_miters_to_stock: connection.trim_to_stock
+                || (!self.wood && connection.kind != ConnectionKind::Miter),
         }];
         Ok(())
     }
@@ -529,7 +544,7 @@ impl ConnectionPanel {
                     .add_enabled(add_enabled, egui::Button::new(text("Add joint")))
                     .clicked()
                 {
-                    self.drafts.push(JointDraft::new([None; 2]));
+                    self.drafts.push(JointDraft::new([None; 2], !self.wood));
                     self.active = self.drafts.len() - 1;
                     changed = true;
                 }

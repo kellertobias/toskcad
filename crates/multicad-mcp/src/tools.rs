@@ -707,7 +707,7 @@ tools! {
         "Change a member's stock, point-pair path, section anchor, rotation or end extensions, keeping its Part. Evaluated natively before commit.",
         edit_member;
     "connect_members" => ConnectArgs, "Connect weldment members", false,
-        "Create or edit a connection between two members: a paired miter on the bisector plane (sections must mirror), a square butt joint (first member terminates against a flat face of the continuing second member, which is cut square to cover a corner), or a cope fitting the first member to the actual outside of the second, with an optional gap. Cuts follow later path edits. Both members are evaluated natively before commit; unsupported geometry is refused with a reason.",
+        "Create or edit a connection between two members: a paired miter on the bisector plane (sections must mirror), a square butt joint (first member terminates against a flat face of the continuing second member, which is cut square to cover a corner), or a cope fitting the first member to the actual outside of the second, with an optional gap. New mitres trim authored stock. If a cut does not fit, lengthen the relevant end with edit_member. Cuts follow later path edits. Both members are evaluated natively before commit; unsupported geometry is refused with a reason.",
         connect_members;
     "weldment_cut_list" => NoArgs, "Weldment cut list", true,
         "Every weldment member measured from its evaluated solid: section, material and stock, overall length along the axis, rotation, anchor and world orientation, volume and whether it fits one stock bar.",

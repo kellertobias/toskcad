@@ -137,6 +137,7 @@ fn cope(
         actor(),
         "Joint",
         &ConnectionDefinition {
+            trim_to_stock: false,
             kind: ConnectionKind::Cope,
             members,
             gap: Some(length(gap)),
