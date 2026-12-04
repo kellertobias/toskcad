@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -51,4 +53,50 @@ test('development packaging follows the actual Cargo target override',()=>{
 test('normal Cargo and developer packaging agree on the configured output',()=>{
   const environment={...process.env};delete environment.CARGO_TARGET_DIR;
   assert.equal(developmentExecutable(environment),join(root,'target/cargo/debug',process.platform==='win32'?'multicad.exe':'multicad'));
+});
+
+const temporaryTargetRunner = join(root, 'tools', 'with-temporary-cargo-target.mjs');
+const writeTemporaryTarget = `
+  const { writeFileSync } = require('node:fs');
+  const { join } = require('node:path');
+  const target = process.env.CARGO_TARGET_DIR;
+  writeFileSync(join(target, 'build-output'), 'compiled test fixture');
+  console.log(target);
+`;
+
+test('isolated builds remove their targets after success and failure', () => {
+  const existingTarget = mkdtempSync(join(tmpdir(), 'multicad-existing-target-'));
+  const existingOutput = join(existingTarget, 'build-output');
+  try {
+    writeFileSync(existingOutput, 'existing build output');
+    const env = { ...process.env, CARGO_TARGET_DIR: existingTarget };
+    for (const code of [0, 7]) {
+      const result = spawnSync(process.execPath, [
+        temporaryTargetRunner, process.execPath, '-e', `${writeTemporaryTarget}\nprocess.exit(${code});`,
+      ], { env, encoding: 'utf8' });
+      assert.equal(result.status, code, result.stderr);
+      const isolatedTarget = result.stdout.trim();
+      assert.notEqual(isolatedTarget, '');
+      assert.notEqual(isolatedTarget, existingTarget);
+      assert.equal(existsSync(isolatedTarget), false);
+      assert.equal(readFileSync(existingOutput, 'utf8'), 'existing build output');
+    }
+  } finally {
+    rmSync(existingTarget, { recursive: true, force: true });
+  }
+});
+
+test('interrupting an isolated build removes its target', { skip: process.platform === 'win32', timeout: 5000 }, async t => {
+  const child = spawn(process.execPath, [
+    temporaryTargetRunner,
+    process.execPath, '-e', `${writeTemporaryTarget}\nsetInterval(() => {}, 1000);`],
+  { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => child.kill('SIGTERM'));
+  const closed = once(child, 'close');
+  const [message] = await once(child.stdout, 'data');
+  const isolatedTarget = message.toString().trim();
+  assert.equal(existsSync(join(isolatedTarget, 'build-output')), true);
+  assert.equal(child.kill('SIGTERM'), true);
+  assert.deepEqual(await closed, [143, null]);
+  assert.equal(existsSync(isolatedTarget), false);
 });
