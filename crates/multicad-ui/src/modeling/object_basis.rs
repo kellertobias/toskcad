@@ -208,6 +208,10 @@ impl Resolver<'_> {
                     }
                 }
             }
+            model::RESHAPE_TYPE => {
+                let (source, _) = model::read_reshape(self.document, feature).map_err(error)?;
+                self.feature(source.input.producer, seen)
+            }
             model::EDGE_TREATMENT_TYPE => {
                 let (source, _) =
                     model::read_edge_treatment(self.document, feature).map_err(error)?;

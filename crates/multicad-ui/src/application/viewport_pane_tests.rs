@@ -355,6 +355,216 @@ fn secondary_pane_picks_share_one_checked_edit_and_undo_history() {
     assert_scene_callbacks(&mut h);
 }
 
+fn begin_topology_move(h: &mut Harness, part: EntityId, vertices: bool) {
+    use crate::viewport::PickFilter;
+
+    let mode = if vertices {
+        "Vertices (points)"
+    } else {
+        "Edges"
+    };
+    let selected = format!("Selection · {mode}");
+    let labels = h.texts();
+    if !labels.contains(&selected) {
+        let current = labels
+            .iter()
+            .find(|label| label.starts_with("Selection · "))
+            .unwrap();
+        h.click_label(current);
+        h.click_label(mode);
+    }
+    let camera = Camera {
+        yaw: 0.65,
+        pitch: 0.55,
+        target: [15., 10., 5.],
+        scale: 7.,
+        perspective: false,
+        ..Default::default()
+    };
+    h.app.current_mut().sketch.camera = camera;
+    h.frame(vec![]);
+    let project = h.app.current();
+    let rect = project.sketch.viewport_rect.unwrap();
+    let position = in_pane((camera, rect), [30., 20., if vertices { 10. } else { 5. }]);
+    let actual = project
+        .scene
+        .visible()
+        .unwrap()
+        .pick_screen(
+            camera,
+            rect,
+            position,
+            if vertices {
+                PickFilter::Vertices
+            } else {
+                PickFilter::Edges
+            },
+            false,
+        )
+        .expect("the intended native corner or edge is visible");
+    assert_eq!(actual.instance, part);
+    assert!(actual.intent.is_some());
+    h.click_at(position);
+    h.click_label("Move / Copy");
+    let tool = if vertices { "Move vertex" } else { "Move edge" };
+    let labels = h.texts();
+    assert!(labels.iter().any(|label| label == tool), "{labels:?}");
+}
+
+fn reshape_preview_x(app: &Application, part: EntityId) -> Option<f64> {
+    let project = app.current();
+    project
+        .sketch
+        .model_for_tests()
+        .display_scene(&project.session, &project.resources)?
+        .native_instance_bounds(part)
+        .map(|bounds| bounds[1][0])
+}
+
+fn reshape_x_handle(h: &mut Harness) -> [egui::Pos2; 2] {
+    h.frame(vec![egui::Event::PointerGone]);
+    let out = h.render(vec![]);
+    let red = egui::Color32::from_rgb(194, 55, 61);
+    let shaft = out
+        .shapes
+        .iter()
+        .find_map(|clip| match &clip.shape {
+            egui::Shape::LineSegment { points, stroke }
+                if points[0].distance(points[1]) > 25. && stroke.color == red =>
+            {
+                Some(*points)
+            }
+            _ => None,
+        })
+        .expect("painted native X translation handle");
+    out.drop_without_applying_deltas();
+    shaft
+}
+
+fn drag_reshape_x(h: &mut Harness, part: EntityId, delta: f32) {
+    let shaft = reshape_x_handle(h);
+    let view = {
+        let sketch = &h.app.current().sketch;
+        (sketch.camera, sketch.viewport_rect.unwrap())
+    };
+    let from = shaft[0].lerp(shaft[1], 0.8);
+    let movement = in_pane(view, [30. + delta, 20., 5.]) - in_pane(view, [30., 20., 5.]);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::SHIFT,
+    };
+    h.frame(vec![
+        egui::Event::ModifiersChanged(egui::Modifiers::SHIFT),
+        egui::Event::PointerMoved(from),
+    ]);
+    h.frame(vec![button(from, true)]);
+    h.frame(vec![egui::Event::PointerMoved(from + movement / 2.)]);
+    h.until(
+        "the checked edge preview while the pointer is down",
+        |app| {
+            reshape_preview_x(app, part)
+                .is_some_and(|x| (x - (30. + f64::from(delta) / 2.)).abs() < 0.05)
+        },
+    );
+    let to = from + movement;
+    h.frame(vec![egui::Event::PointerMoved(to)]);
+    h.frame(vec![button(to, false)]);
+    h.frame(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    h.until("the edge preview at the released location", |app| {
+        reshape_preview_x(app, part).is_some_and(|x| (x - (30. + f64::from(delta))).abs() < 0.05)
+    });
+}
+
+#[test]
+fn typed_edge_move_drags_a_native_preview_cancels_and_refuses_collapse() {
+    let (document, parts) = stock_parts();
+    let mut h = Harness::new(document.clone());
+    let target = parts[0];
+    begin_topology_move(&mut h, target, false);
+    drag_reshape_x(&mut h, target, 8.);
+    assert_eq!(h.app.current().session.document(), &document);
+    h.key(egui::Key::Escape);
+    assert!(!h.modeling());
+    assert_eq!(h.app.current().session.document(), &document);
+
+    begin_topology_move(&mut h, target, false);
+    h.type_into_field("X", "-30");
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !h
+        .texts()
+        .iter()
+        .any(|label| label.to_lowercase().contains("collapse"))
+    {
+        assert!(
+            std::time::Instant::now() < limit,
+            "the inspector should explain the collapse"
+        );
+    }
+    let project = h.app.current();
+    assert!(
+        !project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+    );
+    assert_eq!(project.session.document(), &document);
+    h.click_label("Cancel");
+
+    begin_topology_move(&mut h, target, false);
+    drag_reshape_x(&mut h, target, 8.);
+    h.click_label("Apply");
+    wait_scene(&mut h, 1);
+    let scene = h.app.current().scene.visible().unwrap();
+    let bounds = scene.native_instance_bounds(target).unwrap();
+    assert!((bounds[1][0] - 38.).abs() < 0.05, "{bounds:?}");
+    assert_eq!(
+        scene.native_instance_bounds(parts[1]).unwrap(),
+        [[72., 39., 0.], [102., 59., 10.]]
+    );
+    let applied = h.app.current().session.document().clone();
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    wait_scene(&mut h, 2);
+    assert_eq!(h.app.current().session.document(), &document);
+    h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+    wait_scene(&mut h, 3);
+    assert_eq!(h.app.current().session.document(), &applied);
+    h.click_label("Near stock");
+    h.click_label("Edit Move edge");
+    reshape_x_handle(&mut h);
+    h.type_into_field("X", "12");
+    h.until(
+        "the reopened edit measures displacement from the original edge",
+        |app| reshape_preview_x(app, target) == Some(42.),
+    );
+    h.click_label("Cancel");
+    assert_eq!(h.app.current().session.document(), &applied);
+}
+
+#[test]
+fn the_move_tool_accepts_a_typed_vertex_without_translating_the_part() {
+    let (document, parts) = stock_parts();
+    let mut h = Harness::new(document.clone());
+    let part = parts[0];
+    begin_topology_move(&mut h, part, true);
+    h.type_into_field("X", "5");
+    h.until("the native vertex preview", |app| {
+        reshape_preview_x(app, part) == Some(35.)
+    });
+    assert_eq!(h.app.current().session.document(), &document);
+    h.click_label("Apply");
+    wait_scene(&mut h, 1);
+    let scene = h.app.current().scene.visible().unwrap();
+    assert_eq!(
+        scene.native_instance_bounds(part).unwrap(),
+        [[0., 0., 0.], [35., 20., 10.]]
+    );
+    assert_eq!(
+        scene.native_instance_bounds(parts[1]).unwrap(),
+        [[72., 39., 0.], [102., 59., 10.]]
+    );
+}
+
 fn paints_segment_in(output: &egui::FullOutput, pane: egui::Rect, color: egui::Color32) -> bool {
     fn contains_segment(shape: &egui::Shape, pane: egui::Rect, color: egui::Color32) -> bool {
         match shape {

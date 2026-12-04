@@ -637,15 +637,21 @@ impl Interaction {
         let section = self.effective_section(derived.is_some());
         let bounds = scene.world_bounds();
         let selection = self.render_selection();
-        let vertex = self
-            .hovered
-            .as_ref()
-            .or(self.selected.as_ref())
-            .filter(|hit| {
-                matches!(&selection, Some(Selection::Vertex { instance, ordinal })
-                if *instance == hit.instance && *ordinal == hit.key.ordinal)
-                    && hit.key.kind == TopologyKind::Vertex
-            });
+        let vertex = match &selection {
+            Some(Selection::Vertex { instance, ordinal }) => scene
+                .instances()
+                .iter()
+                .find(|item| item.id == *instance)
+                .and_then(|item| {
+                    let point = scene
+                        .producer_geometry(item.geometry)?
+                        .points()
+                        .iter()
+                        .find(|point| point.index == *ordinal)?;
+                    Some(item.transform.point(point.position_mm))
+                }),
+            _ => None,
+        };
         paint_scene_view(
             painter,
             rect,
@@ -664,10 +670,10 @@ impl Interaction {
         if derived.is_none() {
             self.section.overlay(painter, camera, rect, bounds);
         }
-        if let Some(hit) = vertex
-            && section.is_none_or(|s| s.contains(hit.point_mm))
+        if let Some(point) = vertex
+            && section.is_none_or(|s| s.contains(point))
         {
-            let p = camera.project(hit.point_mm.map(|v| v as f32), rect);
+            let p = camera.project(point.map(|v| v as f32), rect);
             painter.circle_stroke(
                 Pos2::new(p[0], p[1]),
                 4.,

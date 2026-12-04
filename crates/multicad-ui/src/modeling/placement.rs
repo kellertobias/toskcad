@@ -16,6 +16,7 @@ use super::{
 use crate::{controls, egui, viewport::Scene};
 pub use command::PlacementCommand;
 use multicad_core::{
+    commands::Session,
     document::{Document, EntityData, EntityId},
     model::imports::{
         MeshReference, MeshReferenceMove,
@@ -23,6 +24,7 @@ use multicad_core::{
     },
     model::{self, BodyInput, NumericTransform, PlacementBatchRequest},
     project_file::ContentHash,
+    references::{self, AnalyticGeometry, Resolution, TopologyKind},
 };
 use points::{PointAlignment, PointPick};
 use std::{collections::BTreeSet, sync::Arc};
@@ -265,7 +267,79 @@ impl PlacementPanel {
         }
         Ok((PlacementCommand::Batch(batch), targets))
     }
+    pub(super) fn reshape(
+        document: &Document,
+        request: model::ReshapeRequest,
+        editing: bool,
+    ) -> Result<Self, String> {
+        let body = request.input.body;
+        let name = document
+            .get(body)
+            .ok_or("The selected Part is missing")?
+            .name
+            .clone();
+        let parameters = NumericTransform {
+            translation: request.displacement.clone(),
+            ..Default::default()
+        };
+        let mut panel = Self::from_command(
+            PlacementCommand::Reshape {
+                request: Box::new(request),
+                editing,
+            },
+            parameters,
+            vec![name],
+        )?;
+        panel.selected.insert(body);
+        Ok(panel)
+    }
+    pub(super) fn reshape_request(&self) -> Option<&model::ReshapeRequest> {
+        let PlacementCommand::Reshape { request, .. } = &self.command else {
+            return None;
+        };
+        Some(request)
+    }
+    pub(super) fn reshape_origin(&self, session: &Session, scene: &Scene) -> Option<[f64; 3]> {
+        let request = self.reshape_request()?;
+        let (source, saved_displacement) = match scene.geometry_snapshot(request.input.producer) {
+            Some(source) => (source, [0.; 3]),
+            None if scene.source_producer(request.input.body) == Some(request.feature) => {
+                // A latest-feature edit can recover its original pivot from
+                // the moved element's exact inherited provenance.
+                let (saved, _) = model::read_reshape(session.document(), request.feature).ok()?;
+                let displacement = saved.resolve_displacement(session.parameters()).ok()?;
+                (scene.geometry_snapshot(request.feature)?, displacement)
+            }
+            None => return None,
+        };
+        let Resolution::Resolved { key, .. } =
+            references::resolve(&request.selection, &source, scene.stamp().revision)
+        else {
+            return None;
+        };
+        let element = source.elements.iter().find(|e| e.key == key)?;
+        let point = match element.geometry? {
+            AnalyticGeometry::Point { position_mm } => position_mm,
+            AnalyticGeometry::Line { a_mm, b_mm } => {
+                std::array::from_fn(|axis| (a_mm[axis] + b_mm[axis]) * 0.5)
+            }
+            _ => return None,
+        };
+        Some(std::array::from_fn(|axis| {
+            point[axis] - saved_displacement[axis]
+        }))
+    }
+    fn reshape_label(&self) -> Option<&'static str> {
+        match self.reshape_request()?.selection.kind {
+            TopologyKind::Edge => Some("Move edge"),
+            TopologyKind::Vertex => Some("Move vertex"),
+            TopologyKind::Face => None,
+        }
+    }
     pub fn existing(document: &Document, id: EntityId) -> Result<Self, String> {
+        if let Ok(request) = model::ReshapeRequest::existing(document, id) {
+            return Self::reshape(document, request, true);
+        }
         if let Ok(source) = model::read_transform(document, id) {
             let mut panel = Self::from_command(
                 PlacementCommand::EditPart {
@@ -327,14 +401,18 @@ impl PlacementPanel {
         self.stamp
     }
     pub(crate) fn inspector_title(&self) -> &'static str {
-        if matches!(self.command, PlacementCommand::Mesh { .. }) {
+        if let Some(label) = self.reshape_label() {
+            label
+        } else if matches!(self.command, PlacementCommand::Mesh { .. }) {
             "Place from file"
         } else {
             "Move / Copy"
         }
     }
     pub fn label(&self) -> &'static str {
-        if matches!(self.command, PlacementCommand::Mesh { .. }) {
+        if let Some(label) = self.reshape_label() {
+            label
+        } else if matches!(self.command, PlacementCommand::Mesh { .. }) {
             "Place from file"
         } else if self.copy_requested() {
             "Copy"
@@ -538,6 +616,13 @@ impl PlacementPanel {
     }
     pub(super) fn remember(&mut self, request: &PlacementCommand) {
         let parameters = match request {
+            PlacementCommand::Reshape { request, .. } => {
+                for (field, value) in self.translation.iter_mut().zip(&request.displacement) {
+                    field.remember(value);
+                }
+                return;
+            }
+
             PlacementCommand::Batch(batch) => batch
                 .transforms
                 .first()
@@ -578,6 +663,19 @@ impl PlacementPanel {
         controls::inspector_layout(ui);
         let place_mesh = matches!(self.command, PlacementCommand::Mesh { .. });
         crate::controls::inspector_tool_label(ui, self.inspector_title());
+        if self.reshape_request().is_some() {
+            ui.label(&self.targets[0]);
+            controls::form_instruction(ui, "Drag a world axis to preview the reshaped part.");
+            let mut changed = false;
+            for (field, label) in self.translation.iter_mut().zip(["X", "Y", "Z"]) {
+                changed |= field.show(
+                    ui,
+                    label,
+                    "Signed world offset applied to the selected edge or vertex",
+                );
+            }
+            return self.show_actions(ui, document, enabled, preview, changed);
+        }
         let mut changed = false;
         if let PlacementCommand::Mesh {
             reference, unit, ..
@@ -756,6 +854,17 @@ impl PlacementPanel {
                 .changed();
         }
         changed|=self.angle.show(ui,crate::localization::text("Angle"),crate::localization::text("Signed angle: rotate about the pivot first, then translate; formulas retain parameter identities"));
+        self.show_actions(ui, document, enabled, preview, changed)
+    }
+
+    fn show_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        enabled: bool,
+        preview: PreviewState<'_>,
+        changed: bool,
+    ) -> Option<ModelEvent> {
         let validation = self.request(document, enabled);
         if let Err(error) = &validation {
             ui.colored_label(

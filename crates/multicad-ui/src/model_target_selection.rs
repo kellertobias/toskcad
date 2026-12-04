@@ -335,6 +335,68 @@ impl SketchEditor {
         );
         Ok(())
     }
+    pub(crate) fn topology_move_active(&self) -> bool {
+        self.model.reshape_active()
+    }
+
+    fn begin_topology_move(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        feed: &SceneFeed,
+        hit: crate::viewport::Hit,
+        channel: Channel,
+    ) -> Result<(), String> {
+        use multicad_core::{
+            model::{BodyInput, ReshapeRequest, length},
+            references::{AnalyticGeometry, GeometryIntent},
+        };
+        let scene = feed
+            .visible()
+            .filter(|_| feed.is_current(session.document().id(), session.revision()))
+            .ok_or("Wait for the current model before moving topology")?;
+        if !scene.is_full_model()
+            || scene.model_evaluation().is_none_or(|info| {
+                ContentHash::document(session.document()).ok() != Some(info.source_hash)
+            })
+        {
+            return Err("Topology movement requires the complete current native model".into());
+        }
+        if !matches!(
+            session
+                .document()
+                .get(hit.instance)
+                .map(|entity| &entity.data),
+            Some(EntityData::Part { .. })
+        ) {
+            return Err("Select an edge or vertex on the Part definition; a linked Instance moves as a whole".into());
+        }
+        let hit = scene
+            .refresh_hit(&hit)
+            .ok_or("Select a current native edge or vertex")?;
+        if !matches!(
+            scene.analytic_hit(&hit),
+            Some(AnalyticGeometry::Line { .. } | AnalyticGeometry::Point { .. })
+        ) {
+            return Err("Select a straight native edge or a vertex to reshape a box".into());
+        }
+        let input = BodyInput {
+            body: hit.instance,
+            producer: hit.geometry,
+        };
+        let source = scene
+            .geometry_snapshot(input.producer)
+            .ok_or("The selected Part has no current native producer")?;
+        let selection = GeometryIntent::capture(&source, hit.key)?;
+        let request = ReshapeRequest::new(input, selection, [0.; 3].map(length));
+        self.finish()?;
+        self.model
+            .begin_reshape(session, resources, request, channel)?;
+        self.show_inspector = true;
+        self.message = "Drag a world axis to preview the reshaped part.".into();
+        Ok(())
+    }
+
     pub fn activate_model_tool(
         &mut self,
         session: &Session,
@@ -355,6 +417,19 @@ impl SketchEditor {
                     "Select a developed sketch's closed area before starting Extrude".into(),
                 );
             }
+        }
+        if tool == ModelingTool::Move
+            && let Some(hit) = self.solid.selected_hit().filter(|hit| {
+                use crate::viewport::PickFilter;
+                use multicad_core::references::TopologyKind;
+                matches!(
+                    (self.solid.filter, hit.key.kind),
+                    (PickFilter::Edges, TopologyKind::Edge)
+                        | (PickFilter::Vertices, TopologyKind::Vertex)
+                )
+            })
+        {
+            return self.begin_topology_move(session, resources, feed, hit.clone(), channel);
         }
         if matches!(
             tool,
@@ -1145,6 +1220,9 @@ impl SketchEditor {
         &self,
         session: &Session,
     ) -> Result<crate::modeling::GizmoBasis, String> {
+        if self.model.reshape_active() {
+            return Ok(crate::modeling::GizmoBasis::default());
+        }
         let frame = match self.coordinates {
             Coordinates::Object if self.model.mesh_placement_active() => Datum::Xy.frame(),
             Coordinates::World => Datum::Xy.frame(),

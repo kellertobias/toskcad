@@ -2131,6 +2131,22 @@ impl ModelToolController {
             ModelForm::Placement(Box::new(panel)),
         )
     }
+    pub(crate) fn begin_reshape(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        request: model::ReshapeRequest,
+        channel: Channel,
+    ) -> Result<(), String> {
+        let panel = PlacementPanel::reshape(session.document(), request, false)?;
+        self.begin_form(
+            session,
+            resources,
+            channel,
+            ModelForm::Placement(Box::new(panel)),
+        )
+    }
+
     pub fn begin_mesh_placement(
         &mut self,
         session: &Session,
@@ -3217,6 +3233,26 @@ impl ModelToolController {
         if let Some(ModelForm::WeldConnection(panel)) = &self.form {
             let parts = panel.affected_parts();
             return (!parts.is_empty()).then(|| crate::viewport::Selection::Parts(Arc::new(parts)));
+        }
+        if let Some(ModelForm::Placement(panel)) = &self.form
+            && let Some(request) = panel.reshape_request()
+        {
+            use multicad_core::references::{Resolution, TopologyKind, resolve};
+            let instance = request.input.body;
+            let topology = scene.topology_snapshot(instance)?;
+            let Resolution::Resolved { key, .. } =
+                resolve(&request.selection, &topology, scene.stamp().revision)
+            else {
+                return None;
+            };
+            let ordinal = key.ordinal;
+            return match key.kind {
+                TopologyKind::Edge => Some(crate::viewport::Selection::Edge { instance, ordinal }),
+                TopologyKind::Vertex => {
+                    Some(crate::viewport::Selection::Vertex { instance, ordinal })
+                }
+                TopologyKind::Face => None,
+            };
         }
         let targets = self.placement_targets().or_else(|| self.scale_targets())?;
         let ids = if let Some(candidate) = &self.candidate

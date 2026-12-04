@@ -1657,6 +1657,9 @@ impl Application {
                     format!(
                         "{label} · choose profiles and edit the values in the Inspector or viewport"
                     )
+                } else if self.current().sketch.topology_move_active() {
+                    crate::localization::text("Drag a world axis to preview the reshaped part.")
+                        .into()
                 } else if matches!(
                     tool,
                     crate::modeling::ModelingTool::Move

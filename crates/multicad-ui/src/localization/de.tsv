@@ -4790,6 +4790,10 @@ Edit panel size and placement	Plattenmaße und Lage bearbeiten
 Edit 2D piece layout	2D-Verlegeplan bearbeiten
 Move or rotate panel	Platte verschieben oder drehen
 Resize, move or rotate panel	Plattenmaße ändern, verschieben oder drehen
+Move edge	Kante verschieben
+Move vertex	Eckpunkt verschieben
+Drag a world axis to preview the reshaped part.	An einer Weltachse ziehen, um die geänderte Form als Vorschau zu sehen.
+Signed world offset applied to the selected edge or vertex	Verschiebung der gewählten Kante oder des Eckpunkts entlang der Weltachse
 Change position, face direction and rotation	Position, Flächenausrichtung und Drehung dieser Platte ändern
 Change size, position, face direction and rotation	Maße, Position, Flächenausrichtung und Drehung dieser Platte ändern
 Face direction	Flächenausrichtung

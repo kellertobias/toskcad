@@ -21,6 +21,10 @@ impl ModelToolController {
         };
         panel.take_mesh_fit(scene)
     }
+    pub(crate) fn reshape_active(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Placement(panel)) if panel.reshape_request().is_some())
+    }
+
     pub fn placement_active(&self) -> bool {
         matches!(self.form, Some(ModelForm::Placement(_)))
     }
@@ -219,11 +223,25 @@ impl ModelToolController {
             return Ok(PlacementViewportResult::default());
         }
         let imported_mesh = panel.imported_mesh_bounds().is_some();
-        let parameters = panel.parameters(session.document())?;
+        let reshaping = panel.reshape_request().is_some();
+        let mut parameters = panel.parameters(session.document())?;
         let evaluated = session.parameters();
-        let gesture = self
-            .placement_interaction
-            .show(ui, &input, &parameters, evaluated)?;
+        let gesture = if reshaping {
+            let Some(origin) = panel.reshape_origin(session, scene) else {
+                return Ok(PlacementViewportResult::default());
+            };
+            parameters.pivot = origin.map(model::length);
+            self.placement_interaction.show_translation_axes(
+                ui,
+                &input,
+                &parameters,
+                evaluated,
+                crate::localization::text("Drag a world axis to preview the reshaped part."),
+            )?
+        } else {
+            self.placement_interaction
+                .show(ui, &input, &parameters, evaluated)?
+        };
         let Some(ModelForm::Placement(panel)) = &mut self.form else {
             unreachable!()
         };
@@ -237,14 +255,22 @@ impl ModelToolController {
         }
         if controls_changed || modifier_changed {
             self.invalidate();
-            if !imported_mesh {
-                self.preview(session, resources, Channel::Ui)?;
+            if !imported_mesh && let Err(error) = self.preview(session, resources, Channel::Ui) {
+                if !reshaping {
+                    return Err(error);
+                }
+                // A failed displacement clears its candidate but the live
+                // handle stays available for the next pointer sample.
+                self.error = Some(error);
             }
         }
         if imported_mesh && gesture.released && gesture.moved {
             self.preview(session, resources, Channel::Ui)?;
         }
-        if (gesture.moved || self.pending() || imported_mesh && self.placement_interaction.active())
+        if !reshaping
+            && (gesture.moved
+                || self.pending()
+                || imported_mesh && self.placement_interaction.active())
             && !self.preview_visible(session, resources)
             && let Some(ModelForm::Placement(panel)) = &self.form
         {

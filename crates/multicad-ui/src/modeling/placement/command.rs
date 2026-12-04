@@ -16,6 +16,10 @@ pub enum PlacementCommand {
         unit: MeshUnit,
         parameters: NumericTransform,
     },
+    Reshape {
+        request: Box<model::ReshapeRequest>,
+        editing: bool,
+    },
     EditPart {
         feature: EntityId,
         parameters: NumericTransform,
@@ -29,6 +33,7 @@ pub enum PlacementCommand {
 impl PlacementCommand {
     pub(crate) fn edit_id(&self) -> Option<EntityId> {
         match self {
+            Self::Reshape { request, editing } => editing.then_some(request.feature),
             Self::EditPart { feature, .. } => Some(*feature),
             Self::EditInstance { driver, .. } => Some(*driver),
             _ => None,
@@ -58,6 +63,7 @@ impl PlacementCommand {
                     target.parameters = parameters.clone();
                 }
             }
+            Self::Reshape { request, .. } => request.displacement = parameters.translation,
             Self::Mesh {
                 parameters: target, ..
             } => *target = parameters,
@@ -100,6 +106,14 @@ impl PlacementCommand {
                     &reference,
                 )
             }
+            Self::Reshape {
+                request,
+                editing: false,
+            } => model::prepare_reshape(session, revision, actor, request),
+            Self::Reshape {
+                request,
+                editing: true,
+            } => model::prepare_reshape_edit(session, revision, actor, request),
             Self::EditPart {
                 feature,
                 parameters,
@@ -143,5 +157,6 @@ impl PlacementCommand {
     pub(crate) fn editable(document: &Document, id: EntityId) -> bool {
         model::read_transform(document, id).is_ok()
             || model::read_instance_placement(document, id).is_ok()
+            || model::ReshapeRequest::existing(document, id).is_ok()
     }
 }
