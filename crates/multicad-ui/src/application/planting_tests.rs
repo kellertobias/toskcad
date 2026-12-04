@@ -1,6 +1,6 @@
 use super::ui_harness::Harness;
 use super::*;
-use crate::camera::Camera;
+use crate::{architecture_navigation::Category, camera::Camera, modeling::ModelingTool};
 use multicad_core::{
     model,
     plants::{self, PlantKind, PlantTreeDimensions},
@@ -183,10 +183,29 @@ fn native_planting_catalog_sizes_and_places_the_same_tree_and_shrub_in_both_view
     h.click_label("Landscaping");
     h.click_label("3D");
     assert!(h.app.current().sketch.architecture_recall().plan);
+    let assert_landscaping = |h: &Harness| {
+        assert_eq!(
+            h.app.active_architecture_category(),
+            Some(Category::Landscaping)
+        );
+    };
 
     show_catalog(&mut h);
     h.click_label("Cancel");
     assert!(!h.texts().iter().any(|label| label == "Planting catalog"));
+    assert_landscaping(&h);
+    assert_eq!(h.app.current().session.document(), &document);
+    assert_eq!(h.revision(), 0);
+
+    let plant = Command::Modeling(ModelingTool::Plant);
+    show_catalog(&mut h);
+    h.click_label("Generic tree");
+    assert_landscaping(&h);
+    assert!(h.app.tool_active(plant));
+    h.click_label("Cancel");
+    assert_landscaping(&h);
+    assert!(!h.modeling());
+    assert!(!h.app.tool_active(plant));
     assert_eq!(h.app.current().session.document(), &document);
     assert_eq!(h.revision(), 0);
 

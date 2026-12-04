@@ -87,10 +87,10 @@ fn specialized_model_tools_keep_their_workbench_through_cancel_and_restart() {
         app.mode = Mode::Model;
         let tab = tab_index(&app, Mode::Model, title);
         app.tab = tab;
-        let command = if id == "equipment" {
-            Command::EquipmentPreset(multicad_core::equipment::Kind::Refrigerator)
-        } else {
-            action(&app, id)
+        let command = match id {
+            "equipment" => Command::EquipmentPreset(multicad_core::equipment::Kind::Refrigerator),
+            "plant" => Command::PlantPreset(multicad_core::plants::PlantKind::Tree),
+            _ => action(&app, id),
         };
         app.invoke(command, &[], Channel::Ui)
             .unwrap_or_else(|e| panic!("{id}: {e}"));
