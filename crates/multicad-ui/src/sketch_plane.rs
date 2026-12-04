@@ -8,7 +8,8 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke};
 use multicad_core::{
     document::{Document, EntityData, EntityId},
     references::{
-        GeometryIntent, Origin, ReferenceFrame, ReferenceReport, TopologyKey, TopologySnapshot,
+        AnalyticGeometry, GeometryIntent, Origin, ReferenceFrame, ReferenceReport, TopologyKey,
+        TopologySnapshot,
     },
     sketch::{self, Datum, Frame, PlaneOptions},
 };
@@ -315,28 +316,30 @@ fn face_from_hit(
     } else {
         return Err("Only geometry from an active modeling feature can host a sketch".into());
     };
-    GeometryIntent::capture(&snapshot, key)
-        .map_err(|_| "This face has no unique persistent source; choose another face")?;
     let element = snapshot
         .elements
         .iter()
         .find(|e| e.key == key)
         .ok_or("The face source is unavailable")?;
+    let Some(AnalyticGeometry::Plane { frame: support }) = element.geometry else {
+        return Err("Choose a planar face; curved surfaces cannot host a face sketch".into());
+    };
+    GeometryIntent::capture(&snapshot, key)
+        .map_err(|_| "This face has no unique persistent source; choose another face")?;
     if element.frames.is_empty() {
         return Err(
             "Choose a named planar face; this surface has no planar reference frame".into(),
         );
     }
-    if element.frames.len() != 1 {
-        return Err(
-            "This face has multiple source frames; choose a construction plane instead".into(),
-        );
-    }
-    let anchored = element.frames[0].clone();
-    anchored
-        .frame
-        .validate()
-        .map_err(|_| "The face has an invalid planar reference frame")?;
+    // Retained faces can carry multiple historical frames. Persist an exact,
+    // coplanar semantic origin so evaluation order cannot change the UV basis.
+    let anchored = element
+        .frames
+        .iter()
+        .filter(|anchor| coplanar(support, anchor.frame))
+        .min_by(|a, b| a.origin.cmp(&b.origin))
+        .ok_or("This face has no source frame on its current plane")?;
+    let anchor = anchored.origin.clone();
     let outward = multicad_core::references::outward_frame(element, anchored.frame);
     Ok(Some(PlaneChoice::Face(Arc::new(FacePlane {
         producer: snapshot.owner,
@@ -346,11 +349,24 @@ fn face_from_hit(
         stamp: scene.stamp(),
         snapshot,
         key,
-        anchor: anchored.origin.clone(),
+        anchor,
         local_frame: from_reference(outward),
         world_frame: from_reference(transform.frame(outward)),
         occurrence_transform: transform,
     }))))
+}
+
+fn coplanar(support: ReferenceFrame, candidate: ReferenceFrame) -> bool {
+    let normal = support.normal();
+    let dot = |a: [f64; 3], b: [f64; 3]| a.into_iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    let offset = std::array::from_fn(|i| candidate.origin_mm[i] - support.origin_mm[i]);
+    let coordinate_roundoff = dot(
+        std::array::from_fn(|i| candidate.origin_mm[i].abs() + support.origin_mm[i].abs()),
+        normal.map(f64::abs),
+    ) * (8. * f64::EPSILON);
+    dot(normal, candidate.u).abs() <= 1e-8
+        && dot(normal, candidate.v).abs() <= 1e-8
+        && dot(normal, offset).abs() <= 1e-7 + coordinate_roundoff
 }
 fn planes(context: PlaneContext<'_>) -> Vec<(PlaneChoice, Frame)> {
     let mut result: Vec<_> = Datum::ALL

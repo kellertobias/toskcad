@@ -62,6 +62,195 @@ fn global_sketch_picks_a_plane_and_opens_the_sketch() {
 }
 
 #[test]
+fn global_sketch_attaches_to_the_retained_plane_after_two_fillet_features() {
+    use multicad_core::{
+        constraint_sketch::source::Source,
+        model::{self, BodyInput, EdgeTreatmentParameters, EdgeTreatmentRequest, PrimitiveRequest},
+        project_file::{self, ProjectFile},
+        references::{AnalyticGeometry, GeometryIntent},
+    };
+    use multicad_model::Compiler;
+
+    let mut session = Session::new(Document::new("Box with two fillets").unwrap()).unwrap();
+    let actor = Actor::local(Channel::Ui);
+    let box_request = PrimitiveRequest::new(
+        "Stock",
+        model::PrimitiveParameters::Box {
+            size: [30., 20., 10.].map(model::length),
+            frame: Default::default(),
+        },
+    );
+    session
+        .commit(
+            model::prepare_primitive(&session, 0, actor.clone(), &box_request)
+                .unwrap()
+                .prepared,
+        )
+        .unwrap();
+    let fillet =
+        |session: &mut Session,
+         producer,
+         size,
+         count,
+         filter: &dyn Fn([f64; 3], [f64; 3]) -> bool| {
+            let revision = session.revision();
+            let native = Compiler::default()
+                .compile(session.document(), revision)
+                .unwrap();
+            let topology = &native.snapshot().shapes[&producer].topology;
+            let edges: Vec<_> = topology.elements.iter().filter(|edge| matches!(
+            edge.geometry, Some(AnalyticGeometry::Line { a_mm, b_mm }) if filter(a_mm, b_mm)
+        )).map(|edge| GeometryIntent::capture(topology, edge.key).unwrap()).collect();
+            assert_eq!(edges.len(), count);
+            let request = EdgeTreatmentRequest::new(
+                BodyInput {
+                    body: box_request.body,
+                    producer,
+                },
+                EdgeTreatmentParameters {
+                    size: model::length(size),
+                    ..Default::default()
+                },
+                edges,
+            );
+            session
+                .commit(
+                    model::prepare_edge_treatment(session, revision, actor.clone(), &request)
+                        .unwrap()
+                        .prepared,
+                )
+                .unwrap();
+            request.feature
+        };
+    let rounded = fillet(&mut session, box_request.feature, 3., 4, &|a, b| {
+        (a[2] - b[2]).abs() > 1. && a[..2] == b[..2]
+    });
+    let rim = fillet(&mut session, rounded, 1., 1, &|a, b| {
+        [a, b]
+            .iter()
+            .all(|p| p[1].abs() < 1e-8 && (p[2] - 10.).abs() < 1e-8)
+    });
+    let mut h = Harness::new(session.document().clone());
+    h.click_label("Sketch");
+    h.until("plane picking", |app| app.current().sketch.picking);
+    let aim = |h: &mut Harness, point: [f32; 3], yaw, pitch| {
+        let camera = &mut h.app.current_mut().sketch.camera;
+        camera.target = point;
+        camera.yaw = yaw;
+        camera.pitch = pitch;
+        camera.roll = 0.;
+        h.frame(vec![]);
+        h.app.current().sketch.viewport_rect.unwrap().center()
+    };
+    let corner = 3. - 3. * std::f32::consts::FRAC_1_SQRT_2;
+    let pos = aim(
+        &mut h,
+        [corner, corner, 5.],
+        -3. * std::f32::consts::FRAC_PI_4,
+        0.,
+    );
+    h.click_at(pos);
+    assert!(h.app.current().sketch.picking);
+    let message = h.app.current().sketch.status_message();
+    assert!(message.contains("curved surfaces"), "{message}");
+    assert_eq!(sketches(h.app.current().session.document()), 0);
+
+    let pos = aim(&mut h, [15., 10., 10.], 0., std::f32::consts::FRAC_PI_2);
+    let project = h.app.current();
+    let scene = project.scene.visible().unwrap();
+    let ray = project
+        .sketch
+        .camera
+        .ray(pos, project.sketch.viewport_rect.unwrap())
+        .unwrap();
+    let hit = scene.pick_face(ray).unwrap();
+    assert_eq!(hit.geometry, rim);
+    let topology = scene.geometry_snapshot(rim).unwrap();
+    let face = topology.elements.iter().find(|e| e.key == hit.key).unwrap();
+    assert!(
+        face.frames.len() > 1,
+        "the native fixture must reproduce the original refusal"
+    );
+    assert!(matches!(
+        face.geometry,
+        Some(AnalyticGeometry::Plane { .. })
+    ));
+    let origins = face
+        .frames
+        .iter()
+        .map(|anchor| anchor.origin.clone())
+        .collect::<Vec<_>>();
+    h.click_at(pos);
+    h.until("the sketch on the twice-filleted box", |app| {
+        app.current().sketch.editing
+    });
+    let project = h.app.current_mut();
+    let document = project.session.document();
+    let id = document
+        .entities()
+        .find_map(|entity| matches!(entity.data, EntityData::Sketch { .. }).then_some(entity.id))
+        .unwrap();
+    let inspect = |document: &Document, revision| {
+        let report = Compiler::default()
+            .sketch_reference_report(document, revision, id, None)
+            .unwrap();
+        Source::read_for_evaluation(document, id, revision, Some(&report)).unwrap()
+    };
+    let (_, frame, plane) = inspect(document, project.session.revision());
+    assert_eq!(frame.n, [0., 0., 1.]);
+    assert!((frame.origin[2] - 10.).abs() < 1e-8);
+    let EntityData::Plane {
+        anchor: Some(link), ..
+    } = &document.get(plane).unwrap().data
+    else {
+        panic!("the plane must have a persistent face attachment");
+    };
+    assert_eq!(link.target, rim);
+    assert!(
+        origins.contains(
+            &link
+                .geometry
+                .as_ref()
+                .unwrap()
+                .attachment
+                .as_ref()
+                .unwrap()
+                .anchor
+        )
+    );
+    project
+        .sketch
+        .add(
+            &mut project.session,
+            crate::sketch_editor::DrawTool::Line,
+            frame.coordinates([10., 8., 10.]),
+            frame.coordinates([14., 11., 10.]),
+            Channel::Ui,
+        )
+        .unwrap();
+    let document = project.session.document();
+    let (source, _, _) = inspect(document, project.session.revision());
+    assert_eq!(source.sketch.curves.len(), 1);
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(document.clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    let (reopened_source, reopened_frame, reopened_plane) = inspect(&reopened.project.document, 0);
+    assert_eq!(reopened_source, source);
+    assert_eq!(reopened_frame, frame);
+    assert_eq!(reopened_plane, plane);
+}
+
+#[test]
 fn empty_model_uses_the_global_sketch_action_without_duplicates() {
     let registry = crate::registry::Registry::default();
     let common = &registry.workspace(Mode::Model).tabs[0];

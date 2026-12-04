@@ -560,6 +560,7 @@ Choose a named face on the retained source Part	Eine benannte Fläche am erhalte
 Choose a named planar face on this receiving predecessor	Eine benannte planare Fläche am aufnehmenden Vorgänger wählen
 Choose a named planar face; curved or unframed surfaces cannot be picked as an end target	Eine benannte ebene Fläche wählen. Gekrümmte Flächen oder Flächen ohne Koordinatensystem sind als Endziel nicht verfügbar.
 Choose a named planar face; this surface has no planar reference frame	Eine benannte planare Fläche wählen. Diese Oberfläche hat kein ebenes Bezugskoordinatensystem.
+Choose a planar face; curved surfaces cannot host a face sketch	Wählen Sie eine ebene Fläche für die Skizze. Gekrümmte Flächen eignen sich dafür nicht.
 Choose a nut with a complete known engagement interval before Preview	Vor der Vorschau eine Mutter mit vollständig bekanntem Gewindeeingriffsbereich wählen.
 Choose a pattern	Bohrbild auswählen
 Choose a placed component for this anchor	Eine platzierte Komponente für diesen Anker wählen
@@ -3928,7 +3929,7 @@ This entry opens the saved feature that created or modified the part.	Dieser Ein
 This exact definition is already embedded. Select it in Library to place it	Genau diese Definition ist bereits eingebettet. Zum Platzieren in der Bibliothek auswählen.
 This extent is unavailable in the native provider	Der native Geometriekern unterstützt diese Ausdehnung nicht.
 This face has multiple authored origins. Choose one explicitly in component coordinates.	Für diese Fläche wurden mehrere Ursprünge festgelegt. Wählen Sie ausdrücklich einen Ursprung in Komponentenkoordinaten.
-This face has multiple source frames; choose a construction plane instead	Diese Fläche hat mehrere Quellkoordinatensysteme. Stattdessen eine Konstruktionsebene auswählen.
+This face has no source frame on its current plane	Diese Fläche hat kein Bezugskoordinatensystem auf ihrer aktuellen Ebene.
 This face has no persistent native geometry name	Für diese Fläche gibt es keinen dauerhaften nativen Geometrienamen.
 This face has no unique persistent source; choose another face	Für diese Fläche gibt es keine eindeutige dauerhafte Quelle. Eine andere Fläche auswählen.
 This face has several semantic anchors. Choose one explicitly:	Diese Fläche hat mehrere semantische Anker. Einen davon ausdrücklich auswählen:
