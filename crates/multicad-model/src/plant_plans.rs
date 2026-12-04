@@ -90,6 +90,9 @@ pub(crate) fn plans(
             });
         }
         vectors.extend(project_sketch(view, instance, pose, &evaluated, 1.)?);
+        if let Some(tree) = plant.tree_dimensions {
+            vectors.push(root_footprint(view, instance, pose, tree.root_diameter_mm)?);
+        }
     }
     Ok(output)
 }
@@ -100,12 +103,80 @@ fn project_origin(
     evaluated: &multicad_solver::EvaluatedSketch,
 ) -> [f64; 2] {
     let world = pose.point(evaluated.frame.point([0., 0.]));
-    let delta = std::array::from_fn(|i| world[i] - view.frame.origin_mm[i]);
+    project_world(view, world)
+}
+
+fn project_world(view: &DrawingView, world: [f64; 3]) -> [f64; 2] {
+    project_direction(
+        view,
+        std::array::from_fn(|i| world[i] - view.frame.origin_mm[i]),
+    )
+}
+
+fn project_direction(view: &DrawingView, vector: [f64; 3]) -> [f64; 2] {
     [
-        sketch::dot(delta, view.frame.u),
-        sketch::dot(delta, view.frame.v),
+        sketch::dot(vector, view.frame.u),
+        sketch::dot(vector, view.frame.v),
     ]
 }
+
+fn circle_segments(
+    view: &DrawingView,
+    instance: EntityId,
+    radius_mm: f64,
+    sweep: f64,
+) -> Result<usize, ModelError> {
+    let tolerance =
+        view.paper_chord_tolerance_mm * view.scale.denominator as f64 / view.scale.numerator as f64;
+    let angle = 2. * (1. - (tolerance / radius_mm).min(1.)).portable_acos();
+    let count = (sweep.abs() / angle.max(1e-12)).ceil() as usize;
+    if count > 8192 {
+        return Err(error(
+            Some(instance),
+            "Plant plan exceeds its curve sampling budget at this paper tolerance/scale",
+        ));
+    }
+    Ok(count.max(16).div_ceil(4) * 4)
+}
+
+// The roots are planning linework at the placement origin. The dashed outline
+// stays separate from the canopy and does not become physical drawing geometry.
+fn root_footprint(
+    view: &DrawingView,
+    instance: EntityId,
+    pose: multicad_core::model::RigidPose,
+    diameter_mm: f64,
+) -> Result<DrawingVector, ModelError> {
+    let radius = diameter_mm / 2.;
+    let count = circle_segments(view, instance, radius, TAU)?;
+    let preview_mm = (0..=count)
+        .map(|index| {
+            let t = TAU * index as f64 / count as f64;
+            project_world(
+                view,
+                pose.point([radius * t.portable_cos(), radius * t.portable_sin(), 0.]),
+            )
+        })
+        .collect();
+    Ok(DrawingVector {
+        color_rgb: None,
+        source: instance,
+        material_part: instance,
+        role: VectorRole::Hidden,
+        curve: VectorCurve::Ellipse {
+            center: project_world(view, pose.point([0.; 3])),
+            u: project_direction(view, pose.vector([1., 0., 0.])),
+            v: project_direction(view, pose.vector([0., 1., 0.])),
+            major_mm: radius,
+            minor_mm: radius,
+            start_rad: 0.,
+            end_rad: TAU,
+        },
+        preview_mm,
+        line_width_mm: 0.13,
+    })
+}
+
 /// Shared exact authored geometry path for true-size footprints and fixed-paper marks.
 pub(crate) fn project_sketch(
     view: &DrawingView,
@@ -117,11 +188,7 @@ pub(crate) fn project_sketch(
     let mut vectors = vec![];
     let project = |p: [f64; 2]| {
         let world = pose.point(evaluated.frame.point(p.map(|v| v * model_scale)));
-        let delta = std::array::from_fn(|i| world[i] - view.frame.origin_mm[i]);
-        [
-            sketch::dot(delta, view.frame.u),
-            sketch::dot(delta, view.frame.v),
-        ]
+        project_world(view, world)
     };
     let origin = project([0., 0.]);
     let axis = |p: [f64; 2]| {
@@ -140,17 +207,7 @@ pub(crate) fn project_sketch(
         })
     };
     let circle = |center: [f64; 2], radius: f64, start: f64, end: f64| {
-        let tolerance = view.paper_chord_tolerance_mm * view.scale.denominator as f64
-            / view.scale.numerator as f64;
-        let angle = 2. * (1. - (tolerance / (radius * model_scale)).min(1.)).portable_acos();
-        let count = ((end - start).abs() / angle.max(1e-12)).ceil() as usize;
-        if count > 8192 {
-            return Err(error(
-                Some(instance),
-                "Plant plan exceeds its curve sampling budget at this paper tolerance/scale",
-            ));
-        }
-        let count = count.max(16).div_ceil(4) * 4;
+        let count = circle_segments(view, instance, radius * model_scale, end - start)?;
         let preview = (0..=count)
             .map(|i| {
                 let t = start + (end - start) * i as f64 / count as f64;

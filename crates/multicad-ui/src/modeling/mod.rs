@@ -353,7 +353,7 @@ impl ModelingTool {
             Self::Stair => "Stairs",
             Self::ServiceEnvelope => "Service envelope",
             Self::DrawingGuide => "Drawing guide",
-            Self::Plant => "Planting",
+            Self::Plant => "Add Planting",
             Self::Equipment => "Add Equipment",
             Self::WoodBox => "Box",
             Self::Paneling => "Wall paneling",

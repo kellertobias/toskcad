@@ -1849,6 +1849,7 @@ impl ModelToolController {
         session: &Session,
         resources: &ProjectResources,
         channel: Channel,
+        kind: multicad_core::plants::PlantKind,
     ) -> Result<(), String> {
         self.begin_form(
             session,
@@ -1856,6 +1857,7 @@ impl ModelToolController {
             channel,
             ModelForm::Architecture(Box::new(super::architecture::ArchitecturePanel::planting(
                 session.document(),
+                kind,
             )?)),
         )
     }
@@ -1865,6 +1867,7 @@ impl ModelToolController {
         resources: &ProjectResources,
         record: EntityId,
         channel: Channel,
+        move_in_view: bool,
     ) -> Result<(), String> {
         self.begin_form(
             session,
@@ -1874,6 +1877,7 @@ impl ModelToolController {
                 super::architecture::ArchitecturePanel::planting_existing(
                     session.document(),
                     record,
+                    move_in_view,
                 )?,
             )),
         )
@@ -3291,6 +3295,7 @@ impl ModelToolController {
             || matches!(&self.form, Some(ModelForm::Paneling(panel)) if !panel.has_valid_plan())
             || self.sheet_sketch_reference_picking()
             || matches!(&self.form, Some(ModelForm::Sheet(panel)) if panel.waiting_for_edge())
+            || matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.awaiting_plant_placement())
             || self.scale_origin_picking()
             || matches!(&self.form, Some(ModelForm::EdgeTreatment(panel)) if panel.awaiting_pick())
             || matches!(&self.form, Some(ModelForm::Advanced(panel)) if panel.loft_sections_missing() || panel.picking() && panel.captures().is_empty())

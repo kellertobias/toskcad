@@ -338,6 +338,7 @@ fn absolute_planar_edit_keeps_prior_drivers_and_commits_pose_name_and_dimensions
         record: placed.record,
         height_mm: 8000.,
         spread_mm: 5000.,
+        tree_dimensions: None,
         settings,
         name: "Tree relocated".into(),
         move_by: movement,

@@ -2,7 +2,7 @@ use multicad_precision::PortableMath as _;
 #[allow(dead_code)]
 #[path = "../../multicad-app/examples/planting_review.rs"]
 mod garden;
-use multicad_core::drawings::{self, VectorCurve, ViewEvaluation};
+use multicad_core::drawings::{self, VectorCurve, VectorRole, ViewEvaluation};
 fn extent(points: &[[f64; 2]]) -> [f64; 4] {
     let mut b = [
         f64::INFINITY,
@@ -20,14 +20,14 @@ fn extent(points: &[[f64; 2]]) -> [f64; 4] {
     }
     b
 }
-fn pdf_paths(bytes: &[u8]) -> Vec<Vec<[f64; 2]>> {
+fn pdf_paths(bytes: &[u8], dashed: bool) -> Vec<Vec<[f64; 2]>> {
     let text = String::from_utf8_lossy(bytes);
     let begin = text.find("stream\n").unwrap() + 7;
     let stream = &text[begin..];
     let stream = &stream[..stream.find("endstream").unwrap()];
     stream
         .lines()
-        .filter(|line| line.ends_with(" S"))
+        .filter(|line| line.ends_with(" S") && (!line.contains("[] 0 d")) == dashed)
         .filter_map(|line| {
             let tokens: Vec<_> = line.split_whitespace().collect();
             let mut points = vec![];
@@ -43,13 +43,13 @@ fn pdf_paths(bytes: &[u8]) -> Vec<Vec<[f64; 2]>> {
         })
         .collect()
 }
-fn dxf_paths(text: &str) -> Vec<Vec<[f64; 2]>> {
+fn dxf_paths(text: &str, layer: &str) -> Vec<Vec<[f64; 2]>> {
     // Independent file parser, rather than reading the shared PageRender back.
     let drawing = dxf::Drawing::load(&mut std::io::Cursor::new(text.as_bytes())).unwrap();
     let mut paths = vec![];
     let mut current: Vec<[f64; 2]> = vec![];
     for entity in drawing.entities() {
-        if entity.common.layer != "VIEW_VISIBLE" {
+        if entity.common.layer != layer {
             continue;
         }
         let dxf::entities::EntityType::Line(line) = &entity.specific else {
@@ -72,7 +72,7 @@ fn dxf_paths(text: &str) -> Vec<Vec<[f64; 2]>> {
     }
     paths
 }
-fn check_sizes(paths: Vec<Vec<[f64; 2]>>, denominator: u32) {
+fn check_sizes(paths: Vec<Vec<[f64; 2]>>, denominator: u32, expected: &[f64]) {
     let mut sizes: Vec<_> = paths
         .iter()
         .map(|p| {
@@ -82,9 +82,8 @@ fn check_sizes(paths: Vec<Vec<[f64; 2]>>, denominator: u32) {
         })
         .collect();
     sizes.sort_by(f64::total_cmp);
-    assert_eq!(sizes.len(), 6);
-    let expected = [1000., 1000., 3200., 3200., 4000., 4000.];
-    for (actual, expected) in sizes.into_iter().zip(expected) {
+    assert_eq!(sizes.len(), expected.len());
+    for (actual, &expected) in sizes.into_iter().zip(expected) {
         assert!(
             (actual - expected / denominator as f64).abs() < 0.025,
             "{actual} vs {} at 1:{denominator}",
@@ -115,19 +114,27 @@ fn native_garden_pdf_and_dxf_measure_actual_paper_spreads_at_both_scales() {
                 .iter()
                 .filter(|v| matches!(v.curve, VectorCurve::Ellipse { .. }))
                 .count(),
-            6
+            14
         );
-        // Context survives under transparent canopies, and all planting linework is
-        // appended after context. Nothing is faked as section hatch or canopy mesh.
+        // Context remains beneath the transparent authored planting symbols.
+        let planting: std::collections::BTreeSet<_> =
+            garden.plants.iter().map(|p| p.placement.instance).collect();
         let first = vectors
             .iter()
-            .position(|v| matches!(v.curve, VectorCurve::Ellipse { .. }))
+            .position(|v| planting.contains(&v.source))
             .unwrap();
         assert!(first >= 8);
         assert!(
             vectors[first..]
                 .iter()
-                .all(|v| matches!(v.curve, VectorCurve::Ellipse { .. }) && v.line_width_mm == 0.18)
+                .all(|v| planting.contains(&v.source))
+        );
+        assert_eq!(
+            vectors[first..]
+                .iter()
+                .filter(|v| v.role == VectorRole::Hidden)
+                .count(),
+            2
         );
         let render = drawings::render::render_page(
             session.document(),
@@ -150,8 +157,14 @@ fn native_garden_pdf_and_dxf_measure_actual_paper_spreads_at_both_scales() {
             &evaluation,
         )
         .unwrap();
-        check_sizes(pdf_paths(&pdf), denominator);
+        let visible = [
+            300., 300., 400., 400., 400., 400., 400., 400., 1000., 1000., 4000., 4000.,
+        ];
+        let roots = [4800., 4800.];
+        check_sizes(pdf_paths(&pdf, false), denominator, &visible);
+        check_sizes(pdf_paths(&pdf, true), denominator, &roots);
         let dxf = drawings::dxf::render_dxf(&render, 1., 4);
-        check_sizes(dxf_paths(&dxf), denominator);
+        check_sizes(dxf_paths(&dxf, "VIEW_VISIBLE"), denominator, &visible);
+        check_sizes(dxf_paths(&dxf, "VIEW_HIDDEN"), denominator, &roots);
     }
 }

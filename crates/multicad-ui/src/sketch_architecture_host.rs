@@ -300,7 +300,7 @@ impl SketchEditor {
                 "Objekt · {}",
                 member.kind
             ));
-            if member.kind == "Equipment"
+            if matches!(member.kind, "Equipment" | "Plant")
                 && self
                     .tree_selection
                     .iter()
@@ -309,9 +309,13 @@ impl SketchEditor {
                     .all(|id| id == member.id)
             {
                 let id = member.id;
+                let edit_label = if member.kind == "Plant" {
+                    "Edit planting"
+                } else {
+                    "Edit equipment"
+                };
                 ui.horizontal_wrapped(|ui| {
-                    for (label, move_in_view) in [("Edit equipment", false), ("Move in view", true)]
-                    {
+                    for (label, move_in_view) in [(edit_label, false), ("Move in view", true)] {
                         if ui
                             .add_enabled(
                                 can_author,
@@ -365,10 +369,19 @@ impl SketchEditor {
             .map_err(|error| error.to_string())?
             .is_some()
         {
-            self.model
-                .begin_planting_existing(session, resources, record, Channel::Ui)?;
-            self.message =
-                "Planting · edit its saved controls or choose Place in view, then Preview".into();
+            self.model.begin_planting_existing(
+                session,
+                resources,
+                record,
+                Channel::Ui,
+                move_in_view,
+            )?;
+            self.message = crate::localization::text(if move_in_view {
+                "Click in the garden view to move the plant"
+            } else {
+                "Edit the plant dimensions or move it in the view"
+            })
+            .into();
             return Ok(());
         }
         self.model.begin_equipment_existing(

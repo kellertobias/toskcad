@@ -93,6 +93,7 @@ pub enum Command {
     External(crate::external_references::ExternalTool),
     Modeling(ModelingTool),
     EquipmentPreset(multicad_core::equipment::Kind),
+    PlantPreset(multicad_core::plants::PlantKind),
     WoodPreset(crate::wood_navigation::Preset),
     ArchitectureCategory(crate::architecture_navigation::Category),
     ArchitectureParent,
@@ -198,6 +199,7 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
             | ModelingTool::ShelfPins,
         ) => Some((Mode::Model, "Wood")),
         Command::EquipmentPreset(_)
+        | Command::PlantPreset(_)
         | Command::ArchitectureCategory(_)
         | Command::ArchitectureParent => Some((Mode::Model, "Architecture")),
         Command::Modeling(tool) if tool.is_architecture() => Some((Mode::Model, "Architecture")),

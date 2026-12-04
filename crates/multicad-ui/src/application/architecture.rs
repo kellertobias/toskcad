@@ -1,6 +1,9 @@
 use super::*;
 use crate::{architecture_navigation::Category, modeling::ModelingTool};
-use multicad_core::equipment::{Category as EquipmentCategory, Kind};
+use multicad_core::{
+    equipment::{Category as EquipmentCategory, Kind},
+    plants::PlantKind,
+};
 
 pub(super) struct EquipmentCatalog {
     category: EquipmentCategory,
@@ -106,6 +109,36 @@ impl Application {
             self.execute(Command::EquipmentPreset(kind), &[], Channel::Ui);
         } else if !modal.inner && !modal.should_close() {
             self.current_mut().equipment_catalog = Some(catalog);
+        }
+    }
+
+    pub(super) fn show_planting_catalog(&mut self, ctx: &egui::Context) {
+        if !std::mem::take(&mut self.current_mut().planting_catalog) {
+            return;
+        }
+        let mut selected = None;
+        let modal = controls::modal(ctx, "planting-catalog", "Planting catalog", |ui| {
+            for (kind, label) in [
+                (PlantKind::Tree, "Generic tree"),
+                (PlantKind::Shrub, "Generic shrub"),
+            ] {
+                if ui
+                    .add_sized(
+                        [ui.available_width(), 52.],
+                        egui::Button::new(crate::localization::text(label)),
+                    )
+                    .clicked()
+                {
+                    selected = Some(kind);
+                }
+            }
+            ui.separator();
+            ui.button(crate::localization::text("Cancel")).clicked()
+        });
+        if let Some(kind) = selected {
+            self.execute(Command::PlantPreset(kind), &[], Channel::Ui);
+        } else if !modal.inner && !modal.should_close() {
+            self.current_mut().planting_catalog = true;
         }
     }
 

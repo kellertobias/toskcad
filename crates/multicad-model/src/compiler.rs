@@ -87,6 +87,10 @@ pub struct ModelSnapshot {
     /// Service envelope boxes in world millimeters (bottom four corners then
     /// top four), for display. Clearance checks use `Model::envelopes`.
     pub envelope_boxes: BTreeMap<EntityId, [[f64; 3]; 8]>,
+    /// Placed plants with a plan supplied by their pinned native template.
+    pub plant_occurrences: BTreeSet<EntityId>,
+    /// Root-space cylinders below tree occurrences, for planning display only.
+    pub plant_root_spaces: BTreeMap<EntityId, multicad_core::plants::PlantRootSpace>,
     /// Drawing guide outlines (cut planes, section and elevation frames) as
     /// closed four-corner loops in world millimeters, for display.
     pub guide_outlines: BTreeMap<EntityId, Vec<[[f64; 3]; 4]>>,
@@ -2433,6 +2437,8 @@ impl Compiler {
                 transfer_counts,
                 references,
                 envelope_boxes: BTreeMap::new(),
+                plant_occurrences: BTreeSet::new(),
+                plant_root_spaces: BTreeMap::new(),
                 guide_outlines: BTreeMap::new(),
                 panel_frames,
                 member_paths,
@@ -2454,12 +2460,15 @@ impl Compiler {
         }
         if full {
             let envelopes = model.envelope_boxes(document, context.parameters());
+            let plants = crate::plant_overlays::evaluated(&model, document, context.parameters())?;
             let guides = model.guide_outlines(document, context.parameters());
             let aids = model::aids(document)
                 .next()
                 .map(|_| model.fdm_aids(document).map_err(|e| e.to_string()));
             let snapshot = Arc::make_mut(&mut model.snapshot);
             snapshot.envelope_boxes = envelopes;
+            snapshot.plant_occurrences = plants.instances;
+            snapshot.plant_root_spaces = plants.root_spaces;
             snapshot.guide_outlines = guides;
             if let Some(aids) = aids {
                 snapshot.fdm_aids = aids;

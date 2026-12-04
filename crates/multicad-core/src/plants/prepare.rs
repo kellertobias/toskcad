@@ -104,7 +104,41 @@ impl PlantPlaceRequest {
             settings,
         })
     }
+
+    pub fn set_tree_dimensions(
+        &mut self,
+        dimensions: PlantTreeDimensions,
+    ) -> Result<(), CommandError> {
+        let template = template_for(&self.definition.template, self.definition.root)?
+            .ok_or_else(|| source_error("Choose a plant definition"))?;
+        set_tree_overrides(
+            &mut self.placement.overrides,
+            template.tree_parameters,
+            dimensions,
+        )
+    }
 }
+
+fn set_tree_overrides(
+    values: &mut BTreeMap<EntityId, SymbolValue>,
+    parameters: Option<PlantTreeParameters>,
+    dimensions: PlantTreeDimensions,
+) -> Result<(), CommandError> {
+    let parameters = parameters.ok_or_else(|| {
+        source_error("This pinned plant definition has no trunk or root-space inputs")
+    })?;
+    for ((id, _), value) in parameters.fields().into_iter().zip(dimensions.values()) {
+        values.insert(
+            id,
+            SymbolValue {
+                value,
+                unit: "mm".into(),
+            },
+        );
+    }
+    Ok(())
+}
+
 pub fn prepare_place(
     session: &Session,
     expected_revision: u64,
@@ -150,6 +184,26 @@ pub fn prepare_edit(
     spread_mm: f64,
     settings: PlantInstance,
 ) -> Result<Prepared, CommandError> {
+    prepare_dimension_edit(
+        session,
+        expected_revision,
+        actor,
+        record,
+        [height_mm, spread_mm],
+        None,
+        settings,
+    )
+}
+
+fn prepare_dimension_edit(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    record: EntityId,
+    [height_mm, spread_mm]: [f64; 2],
+    tree_dimensions: Option<PlantTreeDimensions>,
+    settings: PlantInstance,
+) -> Result<Prepared, CommandError> {
     let symbol = symbols::read_instance(session.document(), record)?;
     let plant = resolve(session.document(), session.parameters(), record)?
         .ok_or_else(|| source_error("Choose a plant instance"))?;
@@ -173,6 +227,13 @@ pub fn prepare_edit(
             unit: "mm".into(),
         },
     );
+    if let Some(tree_dimensions) = tree_dimensions {
+        set_tree_overrides(
+            &mut overrides,
+            plant.template.tree_parameters,
+            tree_dimensions,
+        )?;
+    }
     let edited = symbols::prepare_edit(
         session,
         expected_revision,
@@ -206,6 +267,8 @@ pub struct PlantEditRequest {
     pub record: EntityId,
     pub height_mm: f64,
     pub spread_mm: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_dimensions: Option<PlantTreeDimensions>,
     pub settings: PlantInstance,
     pub name: String,
     pub move_by: Option<crate::model::InstanceMoveRequest>,
@@ -216,13 +279,13 @@ pub fn prepare_edit_request(
     actor: Actor,
     request: &PlantEditRequest,
 ) -> Result<Prepared, CommandError> {
-    let edited = prepare_edit(
+    let edited = prepare_dimension_edit(
         session,
         expected_revision,
         actor.clone(),
         request.record,
-        request.height_mm,
-        request.spread_mm,
+        [request.height_mm, request.spread_mm],
+        request.tree_dimensions,
         request.settings.clone(),
     )?;
     let symbol = symbols::read_instance(edited.document(), request.record)?;

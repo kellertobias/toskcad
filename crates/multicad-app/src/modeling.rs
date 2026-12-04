@@ -28,6 +28,9 @@ mod opening_display_tests;
 #[path = "modeling/panel_bands.rs"]
 mod panel_bands;
 #[cfg(test)]
+#[path = "modeling/planting_tests.rs"]
+mod planting_tests;
+#[cfg(test)]
 #[path = "modeling/tests.rs"]
 mod tests;
 
@@ -704,6 +707,7 @@ fn scene_with_display_cache(
             scene.with_display_elements(elements)
         })
         .and_then(|scene| scene.with_envelope_boxes(model.envelope_boxes.clone()))
+        .and_then(|scene| scene.with_plant_root_spaces(model.plant_root_spaces.clone()))
         .and_then(|scene| scene.with_guide_outlines(model.guide_outlines.clone()))
         .and_then(|scene| {
             scene.with_fdm_reviews(model.stamp.source_hash, aid_reviews(&model.fdm_aids))

@@ -24,6 +24,7 @@ pub fn build(kind: PlantKind) -> Result<ProjectFile, Error> {
         definition.plan.clone(),
     );
     author.symbol = definition.symbol;
+    author.revision.clone_from(&definition.revision);
     let prefix = if kind == PlantKind::Tree {
         0x1000
     } else {
@@ -46,7 +47,20 @@ pub fn build(kind: PlantKind) -> Result<ProjectFile, Error> {
             [0.28, 0.48, 0.26]
         }
     })?;
-    let info=FileInfo{name:definition.name.clone(),description:"Generic editable planting context. Height and outer canopy/spread are instance inputs. Planned/mature defaults are illustrative, not species dimensions or growth predictions. Simple 3D envelopes and authored monochrome plan circles share one retained pin and placement. Trees use two rings; shrubs use one. Transparent plan linework preserves buildings and paths underneath. Created for ToskCAD; no third-party artwork.".into(),preview:Some(preview),capture_on_save:true};
+    let description = match kind {
+        PlantKind::Tree => {
+            "A generic planning tree with editable height, trunk diameter, crown diameter, and ground-to-crown clearance. The root-space diameter and depth define a planning envelope below ground. Its green crown and top-down branch symbol share the same dimensions and placement."
+        }
+        PlantKind::Shrub => {
+            "A generic planning shrub with independently editable height and spread. Its low green foliage and clustered top-down symbol share the same dimensions and placement."
+        }
+    };
+    let info = FileInfo {
+        name: definition.name.clone(),
+        description: description.into(),
+        preview: Some(preview),
+        capture_on_save: true,
+    };
     let mut edits = project_file::info::edits(session.document(), &info)?;
     for edit in &mut edits {
         if let Mutation::Insert(entity) = edit {

@@ -55,6 +55,7 @@ fn build(document: &Document, model: &Model) -> Result<ArchitecturePlan, String>
                 .map(|plan| plan.instance)
                 .filter(|instance| snapshot.occurrences.contains_key(instance)),
         )
+        .chain(snapshot.plant_occurrences.iter().copied())
         .chain(snapshot.occurrences.keys().copied().filter(|instance| {
             matches!(document.get(*instance).map(|entity| &entity.data),
                 Some(EntityData::Instance { placement_source: Some(attachment), .. })

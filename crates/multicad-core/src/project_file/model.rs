@@ -484,6 +484,9 @@ impl ProjectFile {
         if crate::plants::required_capability(&self.document) {
             required.insert(crate::plants::CAPABILITY.into());
         }
+        if crate::plants::required_tree_capability(&self.document) {
+            required.insert(crate::plants::TREE_CAPABILITY.into());
+        }
         required
     }
     pub fn validate(&self) -> Result<(), String> {
@@ -548,6 +551,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::COPY_DEPENDENCIES_CAPABILITY.into(),
         crate::symbols::architecture::CAPABILITY.into(),
         crate::plants::CAPABILITY.into(),
+        crate::plants::TREE_CAPABILITY.into(),
         crate::equipment::CAPABILITY.into(),
         crate::equipment::ATTACHMENT_CAPABILITY.into(),
         crate::symbols::PROJECT_CAPABILITY.into(),

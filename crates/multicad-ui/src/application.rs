@@ -61,6 +61,7 @@ use std::{
 pub struct Project {
     architecture_category: Option<crate::architecture_navigation::Category>,
     equipment_catalog: Option<architecture::EquipmentCatalog>,
+    planting_catalog: bool,
     view: crate::recent_projects::RecentView,
     view_restore_pending: bool,
     view_needs_record: bool,
@@ -98,6 +99,7 @@ impl Project {
         Ok(Self {
             architecture_category: None,
             equipment_catalog: None,
+            planting_catalog: false,
             view: Default::default(),
             view_restore_pending: false,
             view_needs_record: false,
@@ -542,11 +544,17 @@ impl Application {
         {
             return self.current().sketch.fdm_aid_kind() == Some(kind);
         }
+        if command == Command::Modeling(crate::modeling::ModelingTool::Plant)
+            && matches!(self.active_tool, Some((project, Command::PlantPreset(_))) if project == self.active)
+        {
+            return self.current().sketch.model_creation_form_active();
+        }
         self.active_tool == Some((self.active, command))
             && match command {
-                Command::Modeling(_) | Command::EquipmentPreset(_) | Command::WoodPreset(_) => {
-                    self.current().sketch.model_creation_form_active()
-                }
+                Command::Modeling(_)
+                | Command::EquipmentPreset(_)
+                | Command::PlantPreset(_)
+                | Command::WoodPreset(_) => self.current().sketch.model_creation_form_active(),
                 Command::SheetFlange | Command::SheetFasteners => {
                     self.current().sketch.model_active()
                 }
@@ -802,6 +810,10 @@ impl Application {
             Command::EquipmentPreset(kind) => Some(kind),
             _ => None,
         };
+        let plant_preset = match command {
+            Command::PlantPreset(kind) => Some(kind),
+            _ => None,
+        };
         let wood_preset = match command {
             Command::WoodPreset(preset) => Some(preset),
             _ => None,
@@ -813,6 +825,7 @@ impl Application {
             Command::EquipmentPreset(_) => {
                 Command::Modeling(crate::modeling::ModelingTool::Equipment)
             }
+            Command::PlantPreset(_) => Command::Modeling(crate::modeling::ModelingTool::Plant),
             Command::BooleanOperation(operation) => {
                 self.current_mut()
                     .sketch
@@ -931,7 +944,10 @@ impl Application {
             return Err("This command does not accept arguments yet".into());
         }
         match command {
-            Command::BooleanOperation(_) | Command::EquipmentPreset(_) | Command::WoodPreset(_) => {
+            Command::BooleanOperation(_)
+            | Command::EquipmentPreset(_)
+            | Command::PlantPreset(_)
+            | Command::WoodPreset(_) => {
                 unreachable!("normalized to a modeling tool above")
             }
             Command::ArchitectureCategory(_) | Command::ArchitectureParent => {
@@ -1618,6 +1634,15 @@ impl Application {
                     self.current_mut().equipment_catalog = Some(Default::default());
                     return Ok(());
                 }
+                if tool == crate::modeling::ModelingTool::Plant && plant_preset.is_none() {
+                    if !self.current().sketch.modeling_available()
+                        || !self.current().sketch.primitive_ready()
+                    {
+                        return Err("Apply or cancel pending edits before placing plants".into());
+                    }
+                    self.current_mut().planting_catalog = true;
+                    return Ok(());
+                }
                 let installed = self.library.entries.clone();
                 let project = self.current_mut();
                 if let Some(preset) = wood_preset {
@@ -1629,6 +1654,13 @@ impl Application {
                     )?;
                 } else if let Some(kind) = equipment_preset {
                     project.sketch.begin_equipment_preset(
+                        &project.session,
+                        &project.resources,
+                        channel,
+                        kind,
+                    )?;
+                } else if let Some(kind) = plant_preset {
+                    project.sketch.begin_planting_preset(
                         &project.session,
                         &project.resources,
                         channel,
@@ -1652,7 +1684,12 @@ impl Application {
                     project.sketch.set_installed_symbol_library(installed);
                 }
                 let origin = wood_preset.map_or_else(
-                    || equipment_preset.map_or(command, Command::EquipmentPreset),
+                    || {
+                        equipment_preset
+                            .map(Command::EquipmentPreset)
+                            .or_else(|| plant_preset.map(Command::PlantPreset))
+                            .unwrap_or(command)
+                    },
                     Command::WoodPreset,
                 );
                 self.tab = self.workbench_tab(Mode::Model, origin);
@@ -1822,6 +1859,7 @@ impl Application {
             Command::EquipmentPreset(_) => {
                 Command::Modeling(crate::modeling::ModelingTool::Equipment)
             }
+            Command::PlantPreset(_) => Command::Modeling(crate::modeling::ModelingTool::Plant),
             Command::ArchitectureCategory(_) => return !self.welcome && self.mode == Mode::Model,
             Command::ArchitectureParent => {
                 return !self.welcome
@@ -2739,6 +2777,7 @@ impl Application {
                 || self.render_preview.is_some()
                 || self.current().sketch.symbol_library_active()
                 || self.current().equipment_catalog.is_some()
+                || self.current().planting_catalog
                 || self.shortcut_help
                 || self.current().exchange.drawing_pdf_open()
                 || self.current().exchange.panel_cut_list_open()
@@ -2795,7 +2834,8 @@ impl Application {
         let shell_interaction = shell_interaction
             || self.current().exchange.drawing_pdf_open()
             || self.current().exchange.panel_cut_list_open()
-            || self.current().equipment_catalog.is_some();
+            || self.current().equipment_catalog.is_some()
+            || self.current().planting_catalog;
         let exact_gizmo_entry = crate::modeling::exact_gizmo_entry_open(ctx);
         if (!shell_interaction && !exact_gizmo_entry) || self.settings_open {
             crate::controls::dismiss_inspector_help(
@@ -2833,6 +2873,8 @@ impl Application {
                 self.current_mut().exchange.close_panel_cut_list();
             } else if self.current().equipment_catalog.is_some() {
                 self.current_mut().equipment_catalog = None;
+            } else if self.current().planting_catalog {
+                self.current_mut().planting_catalog = false;
             } else if self.find_open {
                 self.find_open = false;
             } else if self.shortcut_help {
@@ -3285,7 +3327,8 @@ impl Application {
                 || (!self.welcome
                     && (self.current().exchange.panel_cut_list_open()
                         || self.current().sketch.symbol_library_active()
-                        || self.current().equipment_catalog.is_some())),
+                        || self.current().equipment_catalog.is_some()
+                        || self.current().planting_catalog)),
         );
         if self.welcome {
             self.show_welcome(ui);
@@ -3619,6 +3662,7 @@ impl Application {
         }
         self.poll_symbol_actions();
         self.show_equipment_catalog(&ctx);
+        self.show_planting_catalog(&ctx);
         self.drawing_pdf_dialog(&ctx);
         self.panel_cut_list_dialog(&ctx);
         self.file_windows(&ctx);
@@ -5802,6 +5846,9 @@ mod panel_placement_tests;
 
 #[cfg(test)]
 mod paneling_tests;
+#[cfg(test)]
+#[path = "application/planting_tests.rs"]
+mod planting_tests;
 #[cfg(test)]
 mod prerequisite_tests;
 #[cfg(test)]

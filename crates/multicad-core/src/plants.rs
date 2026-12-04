@@ -16,6 +16,7 @@ pub use preset::generic_definition;
 pub const TEMPLATE_TYPE: &str = "architecture.plant_template";
 pub const INSTANCE_TYPE: &str = "architecture.plant_instance";
 pub const CAPABILITY: &str = "architecture.plant.1";
+pub const TREE_CAPABILITY: &str = "architecture.plant_tree.1";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlantKind {
@@ -29,6 +30,88 @@ pub enum SizeBasis {
     PlannedMature,
     Current,
 }
+/// Parameter identities in a tree definition. The size of an occurrence is
+/// obtained through its ordinary symbol overrides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlantTreeParameters {
+    pub trunk_diameter: EntityId,
+    pub crown_clearance: EntityId,
+    pub root_diameter: EntityId,
+    pub root_depth: EntityId,
+}
+impl PlantTreeParameters {
+    fn fields(self) -> [(EntityId, &'static str); 4] {
+        [
+            (self.trunk_diameter, "trunk_diameter"),
+            (self.crown_clearance, "crown_clearance"),
+            (self.root_diameter, "root_diameter"),
+            (self.root_depth, "root_depth"),
+        ]
+    }
+}
+
+/// Trunk dimensions and a cylindrical root-space allowance, in millimeters.
+/// The tree's overall height and crown diameter remain its shared dimensions.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlantTreeDimensions {
+    pub trunk_diameter_mm: f64,
+    pub crown_clearance_mm: f64,
+    pub root_diameter_mm: f64,
+    pub root_depth_mm: f64,
+}
+impl Default for PlantTreeDimensions {
+    fn default() -> Self {
+        Self {
+            trunk_diameter_mm: 300.,
+            crown_clearance_mm: 2400.,
+            root_diameter_mm: 4800.,
+            root_depth_mm: 850.,
+        }
+    }
+}
+impl PlantTreeDimensions {
+    fn values(self) -> [f64; 4] {
+        [
+            self.trunk_diameter_mm,
+            self.crown_clearance_mm,
+            self.root_diameter_mm,
+            self.root_depth_mm,
+        ]
+    }
+
+    fn validate(self, height_mm: f64) -> Result<(), DocumentError> {
+        if [
+            self.trunk_diameter_mm,
+            self.root_diameter_mm,
+            self.root_depth_mm,
+        ]
+        .into_iter()
+        .any(|value| !value.is_finite() || !(0. < value && value <= 1e7))
+        {
+            return Err(invalid(
+                "Trunk diameter, root-space diameter and root-space depth must be positive lengths within modeling limits",
+            ));
+        }
+        if !(0. <= self.crown_clearance_mm && self.crown_clearance_mm < height_mm) {
+            return Err(invalid(
+                "Crown clearance must be at least zero and below the tree's overall height",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A checked planning envelope in the tree occurrence's own frame. Its top
+/// is at local ground level. It does not contribute to any Part's solid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlantRootSpace {
+    pub pose: crate::model::RigidPose,
+    pub diameter_mm: f64,
+    pub depth_mm: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlantTemplate {
@@ -37,6 +120,8 @@ pub struct PlantTemplate {
     pub height_parameter: EntityId,
     pub spread_parameter: EntityId,
     pub plan: EntityId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_parameters: Option<PlantTreeParameters>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +139,7 @@ pub struct ResolvedPlant {
     pub plan: EntityId,
     pub height_mm: f64,
     pub spread_mm: f64,
+    pub tree_dimensions: Option<PlantTreeDimensions>,
     pub size_basis: SizeBasis,
     pub label: Option<String>,
     pub plan_visible: bool,
@@ -94,25 +180,31 @@ impl PlantTemplate {
             (self.plan, "plan"),
         ]
         .into_iter()
+        .chain(
+            self.tree_parameters
+                .into_iter()
+                .flat_map(PlantTreeParameters::fields),
+        )
         .map(|(id, role)| Link::new(id, role))
         .collect()
     }
     pub fn definition(&self) -> Result<Definition, DocumentError> {
-        let ids = [
-            self.component,
-            self.height_parameter,
-            self.spread_parameter,
-            self.plan,
-        ];
+        let ids = self
+            .links()
+            .into_iter()
+            .map(|link| link.target)
+            .collect::<Vec<_>>();
         if ids.iter().any(EntityId::is_nil)
             || ids
-                .into_iter()
+                .iter()
+                .copied()
                 .collect::<std::collections::BTreeSet<_>>()
                 .len()
-                != 4
+                != ids.len()
+            || self.kind == PlantKind::Shrub && self.tree_parameters.is_some()
         {
             return Err(invalid(
-                "Plant template requires distinct component, dimension and plan identities",
+                "Plant template requires distinct component, dimension and plan identities appropriate to its kind",
             ));
         }
         encode(TEMPLATE_TYPE, self)
@@ -142,7 +234,15 @@ impl PlantTemplate {
                 "Plant template component is not a Part or assembly",
             ));
         }
-        for id in [self.height_parameter, self.spread_parameter] {
+        let parameters = [self.height_parameter, self.spread_parameter]
+            .into_iter()
+            .chain(
+                self.tree_parameters
+                    .into_iter()
+                    .flat_map(PlantTreeParameters::fields)
+                    .map(|(id, _)| id),
+            );
+        for id in parameters {
             if !matches!(
                 document.get(id).map(|e| &e.data),
                 Some(EntityData::Parameter { unit, .. }) if Unit::parse(unit).is_some_and(|u| u.dimension() == Unit::Millimeter.dimension())
@@ -270,8 +370,12 @@ impl<'a> Resolver<'a> {
             return Ok(None);
         };
         let dimension = |id| {
+            let resolved = symbol
+                .ids
+                .get(&id)
+                .ok_or_else(|| invalid("Plant occurrence is missing a dimension identity"))?;
             self.evaluated
-                .value(symbol.ids[&id], Unit::Millimeter)
+                .value(*resolved, Unit::Millimeter)
                 .map_err(|e| invalid(e.to_string()))
         };
         let (height_mm, spread_mm) = (
@@ -286,6 +390,18 @@ impl<'a> Resolver<'a> {
                 "Plant height and canopy/spread must be positive and within modeling limits",
             ));
         }
+        let tree_dimensions = if let Some(tree) = template.tree_parameters {
+            let dimensions = PlantTreeDimensions {
+                trunk_diameter_mm: dimension(tree.trunk_diameter)?,
+                crown_clearance_mm: dimension(tree.crown_clearance)?,
+                root_diameter_mm: dimension(tree.root_diameter)?,
+                root_depth_mm: dimension(tree.root_depth)?,
+            };
+            dimensions.validate(height_mm)?;
+            Some(dimensions)
+        } else {
+            None
+        };
         let settings = self.settings.get(&symbol.instance);
         Ok(Some(ResolvedPlant {
             instance: symbol.instance,
@@ -293,6 +409,7 @@ impl<'a> Resolver<'a> {
             template: template.clone(),
             height_mm,
             spread_mm,
+            tree_dimensions,
             size_basis: settings.map_or(SizeBasis::PlannedMature, |s| s.size_basis),
             label: settings.and_then(|s| s.label.clone()),
             plan_visible: settings.is_none_or(|s| s.plan_visible),
@@ -351,6 +468,23 @@ pub fn validate(document: &Document) -> Result<(), DocumentError> {
 pub fn required_capability(document: &Document) -> bool {
     let direct = |doc: &Document| {
         doc.entities().any(|e|matches!(&e.data,EntityData::Extension{definition,..} if matches!(definition.type_id.as_str(),TEMPLATE_TYPE|INSTANCE_TYPE)))
+    };
+    direct(document)
+        || symbols::definitions(document).is_ok_and(|definitions| {
+            definitions
+                .iter()
+                .any(|(_, definition)| direct(&definition.template))
+        })
+}
+
+/// Older model files keep only the original planting capability.
+pub(crate) fn required_tree_capability(document: &Document) -> bool {
+    let direct = |doc: &Document| {
+        doc.entities().any(|entity| {
+            matches!(&entity.data, EntityData::Extension { definition, .. }
+                if definition.type_id == TEMPLATE_TYPE
+                    && definition.data.get("tree_parameters").is_some_and(|value| !value.is_null()))
+        })
     };
     direct(document)
         || symbols::definitions(document).is_ok_and(|definitions| {

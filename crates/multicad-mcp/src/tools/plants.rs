@@ -33,6 +33,10 @@ pub struct PlantArgs {
     pub name: Option<String>,
     pub height: Option<Quantity>,
     pub spread: Option<Quantity>,
+    pub trunk_diameter: Option<Quantity>,
+    pub crown_clearance: Option<Quantity>,
+    pub root_diameter: Option<Quantity>,
+    pub root_depth: Option<Quantity>,
     pub position: Option<[Quantity; 3]>,
     pub rotation_deg: Option<f64>,
     pub size_basis: Option<Basis>,
@@ -52,9 +56,11 @@ pub(super) fn inspect_plant(host: &dyn Host, _: &Request, args: PlantInspectArgs
         .ok_or_else(|| ToolError::invalid("Choose a plant instance"))?;
     let symbol = multicad_core::symbols::read_instance(&doc, record)?;
     let pose = multicad_core::model::resolve_instance_pose(&doc, plant.instance, &parameters)?;
-    Ok(
-        json!({"revision":revision,"record":record,"instance":plant.instance,"kind":plant.template.kind,"height_mm":plant.height_mm,"spread_mm":plant.spread_mm,"size_basis":plant.size_basis,"label":plant.label,"plan_visible":plant.plan_visible,"pose":pose,"pin":symbol.pin,"plan_sketch":plant.plan}),
-    )
+    let mut result = json!({"revision":revision,"record":record,"instance":plant.instance,"kind":plant.template.kind,"height_mm":plant.height_mm,"spread_mm":plant.spread_mm,"size_basis":plant.size_basis,"label":plant.label,"plan_visible":plant.plan_visible,"pose":pose,"pin":symbol.pin,"plan_sketch":plant.plan});
+    if let Some(tree_dimensions) = plant.tree_dimensions {
+        result["tree_dimensions"] = json!(tree_dimensions);
+    }
+    Ok(result)
 }
 pub(super) fn set_plant(host: &dyn Host, call: &Request, args: PlantArgs) -> ToolResult {
     let (doc, revision, parameters) = snapshot(host)?;
@@ -129,6 +135,45 @@ pub(super) fn set_plant(host: &dyn Host, call: &Request, args: PlantArgs) -> Too
                 |p| p.spread_mm,
             )
         });
+    let tree_dimensions = if [
+        &args.trunk_diameter,
+        &args.crown_clearance,
+        &args.root_diameter,
+        &args.root_depth,
+    ]
+    .into_iter()
+    .any(Option::is_some)
+    {
+        if kind != PlantKind::Tree {
+            return Err(ToolError::invalid(
+                "Only tree definitions have trunk and root-space inputs",
+            ));
+        }
+        let dimensions = match &previous {
+            Some(plant) => plant.tree_dimensions.ok_or_else(|| {
+                ToolError::invalid("This pinned tree definition has no trunk or root-space inputs")
+            })?,
+            None => plants::PlantTreeDimensions {
+                crown_clearance_mm: height * 0.4,
+                ..Default::default()
+            },
+        };
+        let value = |quantity: &Option<Quantity>, fallback| {
+            quantity
+                .as_ref()
+                .map(mm)
+                .transpose()
+                .map(|value| value.unwrap_or(fallback))
+        };
+        Some(plants::PlantTreeDimensions {
+            trunk_diameter_mm: value(&args.trunk_diameter, dimensions.trunk_diameter_mm)?,
+            crown_clearance_mm: value(&args.crown_clearance, dimensions.crown_clearance_mm)?,
+            root_diameter_mm: value(&args.root_diameter, dimensions.root_diameter_mm)?,
+            root_depth_mm: value(&args.root_depth, dimensions.root_depth_mm)?,
+        })
+    } else {
+        None
+    };
     let position = args
         .position
         .as_ref()
@@ -190,6 +235,7 @@ pub(super) fn set_plant(host: &dyn Host, call: &Request, args: PlantArgs) -> Too
                 record,
                 height_mm: height,
                 spread_mm: spread,
+                tree_dimensions,
                 name,
                 move_by,
                 settings: plants::PlantInstance {
@@ -224,6 +270,9 @@ pub(super) fn set_plant(host: &dyn Host, call: &Request, args: PlantArgs) -> Too
                     rotation_xyzw: [0., 0., angle.portable_sin(), angle.portable_cos()],
                 },
             )?;
+            if let Some(tree_dimensions) = tree_dimensions {
+                request.set_tree_dimensions(tree_dimensions)?;
+            }
             request.settings.size_basis = basis;
             request.settings.label = label;
             request.settings.plan_visible = visible;

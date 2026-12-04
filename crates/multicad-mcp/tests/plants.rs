@@ -36,17 +36,21 @@ fn native_plant_creation_edit_pose_history_and_shared_pin() {
     let tree = run(
         &h,
         "set_plant",
-        json!({"expected_revision":0,"kind":"tree","name":"T1","spread":mm(4000.),"height":mm(6000.),"position":[mm(5000.),mm(6000.),mm(200.)],"label":"T1"}),
+        json!({"expected_revision":0,"kind":"tree","name":"T1","spread":mm(4000.),"height":mm(6000.),"trunk_diameter":mm(450.),"crown_clearance":mm(1800.),"root_diameter":mm(4700.),"root_depth":{"value":1.2,"unit":"m"},"position":[mm(5000.),mm(6000.),mm(200.)],"label":"T1"}),
     );
     let record = tree["record"].clone();
     let first = run(&h, "inspect_plant", json!({"record":record}));
     assert_eq!(first["spread_mm"], 4000.);
     assert_eq!(first["label"], "T1");
     assert_eq!(first["size_basis"], "planned_mature");
+    assert_eq!(
+        first["tree_dimensions"],
+        json!({"trunk_diameter_mm":450.,"crown_clearance_mm":1800.,"root_diameter_mm":4700.,"root_depth_mm":1200.})
+    );
     let changed = run(
         &h,
         "set_plant",
-        json!({"expected_revision":1,"record":record,"spread":mm(3000.),"size_basis":"current","position":[mm(7000.),mm(4000.),mm(300.)],"rotation_deg":90.,"label":"","plan_visible":false}),
+        json!({"expected_revision":1,"record":record,"spread":mm(3000.),"root_depth":mm(1600.),"size_basis":"current","position":[mm(7000.),mm(4000.),mm(300.)],"rotation_deg":90.,"label":"","plan_visible":false}),
     );
     assert_eq!(changed["instance"], tree["instance"]);
     assert_eq!(changed["record"], record);
@@ -61,11 +65,14 @@ fn native_plant_creation_edit_pose_history_and_shared_pin() {
     );
     assert_eq!(resolved["size_basis"], "current");
     assert_eq!(resolved["plan_visible"], false);
-    run(&h, "undo", json!({"expected_revision":2}));
     assert_eq!(
-        run(&h, "inspect_plant", json!({"record":record}))["spread_mm"],
-        4000.
+        resolved["tree_dimensions"],
+        json!({"trunk_diameter_mm":450.,"crown_clearance_mm":1800.,"root_diameter_mm":4700.,"root_depth_mm":1600.})
     );
+    run(&h, "undo", json!({"expected_revision":2}));
+    let restored = run(&h, "inspect_plant", json!({"record":record}));
+    assert_eq!(restored["spread_mm"], 4000.);
+    assert_eq!(restored["tree_dimensions"], first["tree_dimensions"]);
     run(&h, "redo", json!({"expected_revision":3}));
     assert_eq!(h.document(), current);
     let second = run(
@@ -100,6 +107,8 @@ fn failed_cancelled_stale_and_wrong_units_never_change_source() {
         json!({"expected_revision":1}),
         json!({"expected_revision":0,"spread":mm(0.)}),
         json!({"expected_revision":0,"height":{"value":2.,"unit":"deg"}}),
+        json!({"expected_revision":0,"kind":"tree","root_depth":{"value":2.,"unit":"deg"}}),
+        json!({"expected_revision":0,"kind":"shrub","root_depth":mm(500.)}),
         json!({"expected_revision":0,"rotation_deg":1e300}),
     ] {
         assert!(dispatch(&h, &call(false), "set_plant", args).is_err());

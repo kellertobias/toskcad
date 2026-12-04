@@ -5052,3 +5052,21 @@ Center reference	Mittlere Referenz
 Outside reference	Außenreferenz
 Missing sketch	Fehlende Skizze
 This bend sketch depends on the sheet it would fold. Use Move sketch with zero offsets to detach its plane without moving the bend line.	Diese Biegeskizze hängt von dem Blech ab, das sie biegen würde. Verwende „Skizze verschieben“ mit Nullversatz, um die Ebene zu lösen, ohne die Biegelinie zu verschieben.
+Add Planting	Bepflanzung hinzufügen
+Planting catalog	Pflanzenkatalog
+Generic tree	Generischer Baum
+Generic shrub	Generischer Strauch
+Place plant	Pflanze platzieren
+Edit planting	Bepflanzung bearbeiten
+Edit the plant dimensions or move it in the view	Pflanzenmaße ändern oder die Pflanze in der Ansicht verschieben
+Click in the garden view to move the plant	In die Gartenansicht klicken, um die Pflanze zu verschieben
+Choose a planting preset	Eine Pflanzvorlage auswählen
+Crown diameter	Kronendurchmesser
+Trunk diameter	Stammdurchmesser
+Crown clearance	Kronenansatzhöhe
+Root-space diameter	Wurzelraumdurchmesser
+Root-space depth	Wurzelraumtiefe
+Ground level to the underside of the crown	Höhe vom Boden bis zur Unterkante der Krone
+Required root-space footprint	Erforderliche Grundfläche des Wurzelraums
+Required root space below ground	Erforderlicher Wurzelraum unterhalb des Bodens
+Spread	Breite

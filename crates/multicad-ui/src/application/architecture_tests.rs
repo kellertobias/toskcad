@@ -1233,7 +1233,7 @@ fn planting_entry_from_upper_plan_explicitly_selects_world_without_reassigning_s
         if entry == 0 {
             let out = paint(&mut app, &ctx, size, vec![]);
             let out = click(&mut app, &ctx, size, bounds(&out, "Landscaping").center());
-            click(&mut app, &ctx, size, bounds(&out, "Planting").center())
+            click(&mut app, &ctx, size, bounds(&out, "Add Planting").center())
                 .drop_without_applying_deltas();
         } else {
             paint(&mut app, &ctx, size, vec![]).drop_without_applying_deltas();
@@ -1245,6 +1245,13 @@ fn planting_entry_from_upper_plan_explicitly_selects_world_without_reassigning_s
                 .unwrap();
             paint(&mut app, &ctx, size, vec![]).drop_without_applying_deltas();
         }
+        assert!(app.current().planting_catalog);
+        assert!(!app.current().sketch.model_active());
+        assert_eq!(app.current().session.document(), &source);
+        let out = paint(&mut app, &ctx, size, vec![]);
+        let tree = bounds(&out, "Generic tree").center();
+        out.drop_without_applying_deltas();
+        click(&mut app, &ctx, size, tree).drop_without_applying_deltas();
         assert_eq!(
             app.current().sketch.architecture_recall(),
             crate::architecture_view::Recall {
@@ -1693,7 +1700,7 @@ fn category_tabs_replace_the_peer_row_and_keep_the_model_viewport_in_place() {
             (Category::Electrical, "Switch"),
             (Category::Heating, "Radiator"),
             (Category::Furniture, "Add Cabinet"),
-            (Category::Landscaping, "Planting"),
+            (Category::Landscaping, "Add Planting"),
         ] {
             if category != Category::Water {
                 let target = bounds(&nested, category.label()).center();
@@ -1775,7 +1782,7 @@ fn architecture_ribbon_opens_only_the_chosen_inspector() {
                 Some("Guides & clearances"),
                 "Target Part or Instance",
             ),
-            (ModelingTool::Plant, Some("Landscaping"), "Canopy / spread"),
+            (ModelingTool::Plant, Some("Landscaping"), "Crown diameter"),
         ] {
             let mut out = paint(&mut app, &ctx, size, vec![]);
             if let Some(group) = group {
@@ -1783,6 +1790,15 @@ fn architecture_ribbon_opens_only_the_chosen_inspector() {
             }
             let action = bounds(&out, tool.label()).center();
             out = click(&mut app, &ctx, size, action);
+            if tool == ModelingTool::Plant {
+                assert!(app.current().planting_catalog);
+                out.drop_without_applying_deltas();
+                let catalog = paint(&mut app, &ctx, size, vec![]);
+                let tree = bounds(&catalog, "Generic tree").center();
+                catalog.drop_without_applying_deltas();
+                click(&mut app, &ctx, size, tree).drop_without_applying_deltas();
+                out = paint(&mut app, &ctx, size, vec![]);
+            }
             assert!(app.tool_active(Command::Modeling(tool)), "{tool:?}");
             let viewport = app.current().sketch.viewport_rect.unwrap();
             let inspector_labels: Vec<_> = out

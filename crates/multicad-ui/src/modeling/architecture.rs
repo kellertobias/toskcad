@@ -235,7 +235,7 @@ impl ArchitectureCommand {
 pub(super) struct ArchitecturePanel {
     stamp: FormStamp,
     kind: ArchitectureKind,
-    plant: super::plant::PlantPanel,
+    plant: Option<super::plant::PlantPanel>,
     equipment: super::equipment::EquipmentPanel,
     /// The slab or stair feature being edited; its kind is then fixed.
     feature: Option<EntityId>,
@@ -368,7 +368,7 @@ impl ArchitecturePanel {
         let level = model::levels(document).next().map(|e| e.id);
         Ok(Self {
             stamp: FormStamp::new(),
-            plant: super::plant::PlantPanel::new(document)?,
+            plant: None,
             equipment: super::equipment::EquipmentPanel::new(document),
             kind,
             feature: None,
@@ -452,12 +452,25 @@ impl ArchitecturePanel {
         panel.going = DimensionField::from_dimension(&stair.going, "mm")?;
         Ok(panel)
     }
-    pub fn planting(document: &Document) -> Result<Self, String> {
-        Self::new(document, "Plant".into(), ArchitectureKind::Plant)
+    pub fn planting(
+        document: &Document,
+        kind: multicad_core::plants::PlantKind,
+    ) -> Result<Self, String> {
+        let mut panel = Self::new(document, "Plant".into(), ArchitectureKind::Plant)?;
+        panel.plant = Some(super::plant::PlantPanel::for_preset(document, kind)?);
+        Ok(panel)
     }
-    pub fn planting_existing(document: &Document, record: EntityId) -> Result<Self, String> {
-        let mut panel = Self::planting(document)?;
-        panel.plant = super::plant::PlantPanel::existing(document, record)?;
+    pub fn planting_existing(
+        document: &Document,
+        record: EntityId,
+        move_in_view: bool,
+    ) -> Result<Self, String> {
+        let mut panel = Self::new(document, "Plant".into(), ArchitectureKind::Plant)?;
+        let mut plant = super::plant::PlantPanel::existing(document, record)?;
+        if move_in_view {
+            plant.begin_move();
+        }
+        panel.plant = Some(plant);
         Ok(panel)
     }
     pub fn stairs(document: &Document, name: String) -> Result<Self, String> {
@@ -504,11 +517,18 @@ impl ArchitecturePanel {
             .map_or_else(|| self.label(), |level| level.direction().action())
     }
     pub fn label(&self) -> &'static str {
-        if self.stair_base_draft() {
+        if let Some(plant) = &self.plant {
+            plant.label()
+        } else if self.stair_base_draft() {
             model::GROUND_FLOOR_NAME
         } else {
             self.kind.label()
         }
+    }
+    pub(crate) fn awaiting_plant_placement(&self) -> bool {
+        self.plant
+            .as_ref()
+            .is_some_and(super::plant::PlantPanel::awaiting_placement)
     }
     fn stair_base_draft(&self) -> bool {
         self.stair_base_mode == StairBaseMode::Create
@@ -619,8 +639,8 @@ impl ArchitecturePanel {
             }
             return changed;
         }
-        if self.kind == ArchitectureKind::Plant {
-            let changed = self.plant.viewport(view);
+        if let Some(plant) = &mut self.plant {
+            let changed = plant.viewport(view);
             if changed {
                 self.stamp.changed();
                 self.error = None;
@@ -765,8 +785,8 @@ impl ArchitecturePanel {
             self.level.ok_or("Choose a base level for the stair")?;
             return Err(self.stair_step().into());
         }
-        if self.kind == ArchitectureKind::Plant {
-            return self.plant.request(document).map(ArchitectureCommand::Plant);
+        if let Some(plant) = &self.plant {
+            return plant.request(document).map(ArchitectureCommand::Plant);
         }
         if self.kind == ArchitectureKind::Equipment {
             return self
@@ -980,7 +1000,9 @@ impl ArchitecturePanel {
                 ui.small(crate::localization::text("The envelope follows the target's placement and is checked for overlaps with check_clearances."));
             }
             ArchitectureKind::Plant => {
-                changed |= self.plant.show(ui, document);
+                if let Some(plant) = &mut self.plant {
+                    changed |= plant.show(ui);
+                }
             }
             ArchitectureKind::Equipment => {
                 changed |= self.equipment.show(ui, document);
@@ -995,7 +1017,9 @@ impl ArchitecturePanel {
         if let Err(error) = &validation {
             if self.picking_level_elevation() {
                 ui.label(crate::localization::feedback(error));
-            } else if !(enabled && self.awaiting_stair_placement()) {
+            } else if !(enabled
+                && (self.awaiting_stair_placement() || self.awaiting_plant_placement()))
+            {
                 ui.colored_label(
                     egui::Color32::LIGHT_RED,
                     crate::localization::feedback(error),

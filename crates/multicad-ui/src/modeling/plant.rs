@@ -3,9 +3,9 @@ use super::TerminationViewport;
 use crate::{controls, egui};
 use multicad_core::{
     commands::{Actor, Session},
-    document::{Document, EntityData, EntityId, Placement},
+    document::{Document, EntityId, Placement},
     model::{self, ModelPrepared},
-    plants::{self, PlantKind, SizeBasis},
+    plants::{self, PlantKind, PlantTreeDimensions, SizeBasis},
     symbols,
 };
 use multicad_precision::PortableMath as _;
@@ -29,11 +29,12 @@ impl PlantCommand {
 }
 pub(super) struct PlantPanel {
     kind: PlantKind,
-    seeds: [plants::PlantPlaceRequest; 2],
+    seed: Option<plants::PlantPlaceRequest>,
     existing: Option<EntityId>,
     name: String,
     height: f64,
     spread: f64,
+    tree_dimensions: Option<PlantTreeDimensions>,
     position: [f64; 3],
     rotation_deg: f64,
     size_basis: SizeBasis,
@@ -44,34 +45,41 @@ pub(super) struct PlantPanel {
 }
 impl PlantPanel {
     pub(super) fn existing(document: &Document, record: EntityId) -> Result<Self, String> {
-        let mut panel = Self::new(document)?;
+        let mut panel = Self::draft(PlantKind::Tree);
         panel.existing = Some(record);
         panel.load(document)?;
         Ok(panel)
     }
-    pub fn new(document: &Document) -> Result<Self, String> {
-        let session = Session::new(document.clone()).map_err(|e| e.to_string())?;
-        let seed = |kind, height, spread| {
+    pub(super) fn for_preset(document: &Document, kind: PlantKind) -> Result<Self, String> {
+        let mut panel = Self::draft(kind);
+        let session = Session::new(document.clone()).map_err(|error| error.to_string())?;
+        let definition = plants::generic_definition(kind).map_err(|error| error.to_string())?;
+        panel.seed = Some(
             plants::PlantPlaceRequest::new(
                 &session,
-                plants::generic_definition(kind).map_err(|e| e.to_string())?,
-                "Plant".into(),
-                height,
-                spread,
+                definition,
+                panel.name.clone(),
+                panel.height,
+                panel.spread,
                 Placement::default(),
             )
-            .map_err(|e| e.to_string())
+            .map_err(|error| error.to_string())?,
+        );
+        Ok(panel)
+    }
+    fn draft(kind: PlantKind) -> Self {
+        let (name, height, spread, tree_dimensions) = match kind {
+            PlantKind::Tree => ("Tree", 6000., 4000., Some(PlantTreeDimensions::default())),
+            PlantKind::Shrub => ("Shrub", 800., 1000., None),
         };
-        Ok(Self {
-            kind: PlantKind::Tree,
-            seeds: [
-                seed(PlantKind::Tree, 6000., 4000.)?,
-                seed(PlantKind::Shrub, 800., 1000.)?,
-            ],
+        Self {
+            kind,
+            seed: None,
             existing: None,
-            name: "Tree".into(),
-            height: 6000.,
-            spread: 4000.,
+            name: name.into(),
+            height,
+            spread,
+            tree_dimensions,
             position: [0.; 3],
             rotation_deg: 0.,
             size_basis: SizeBasis::PlannedMature,
@@ -79,7 +87,20 @@ impl PlantPanel {
             plan_visible: true,
             placing: true,
             placed: false,
-        })
+        }
+    }
+    pub(super) fn label(&self) -> &'static str {
+        if self.existing.is_some() {
+            "Edit planting"
+        } else {
+            "Place plant"
+        }
+    }
+    pub(super) fn begin_move(&mut self) {
+        self.placing = true;
+    }
+    pub(super) fn awaiting_placement(&self) -> bool {
+        self.placing || !self.placed
     }
     fn load(&mut self, document: &Document) -> Result<(), String> {
         let Some(record) = self.existing else {
@@ -102,6 +123,7 @@ impl PlantPanel {
         self.kind = plant.template.kind;
         self.height = plant.height_mm;
         self.spread = plant.spread_mm;
+        self.tree_dimensions = plant.tree_dimensions;
         self.name = document
             .get(plant.instance)
             .expect("resolved plant")
@@ -115,8 +137,13 @@ impl PlantPanel {
         Ok(())
     }
     pub fn request(&self, document: &Document) -> Result<PlantCommand, String> {
-        if !self.placed {
-            return Err("Click in the garden view to place the plant".into());
+        if self.awaiting_placement() {
+            return Err(if self.existing.is_some() {
+                "Click in the garden view to move the plant"
+            } else {
+                "Click in the garden view to place the plant"
+            }
+            .into());
         }
         if [self.height, self.spread]
             .iter()
@@ -139,6 +166,7 @@ impl PlantPanel {
                 record,
                 height_mm: self.height,
                 spread_mm: self.spread,
+                tree_dimensions: self.tree_dimensions,
                 name: self.name.clone(),
                 settings: plants::PlantInstance {
                     symbol_instance: record,
@@ -150,7 +178,7 @@ impl PlantPanel {
             })))
         } else {
             let half = self.rotation_deg.to_radians() / 2.;
-            let mut request = self.seeds[if self.kind == PlantKind::Tree { 0 } else { 1 }].clone();
+            let mut request = self.seed.clone().ok_or("Choose a planting preset")?;
             let template =
                 plants::template_for(&request.definition.template, request.definition.root)
                     .map_err(|e| e.to_string())?
@@ -172,162 +200,144 @@ impl PlantPanel {
                     },
                 );
             }
+            if let Some(tree_dimensions) = self.tree_dimensions {
+                request
+                    .set_tree_dimensions(tree_dimensions)
+                    .map_err(|error| error.to_string())?;
+            }
             request.settings.size_basis = self.size_basis;
             request.settings.label = label;
             request.settings.plan_visible = self.plan_visible;
             Ok(PlantCommand::Place(Box::new(request)))
         }
     }
-    pub fn show(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
-        let mut changed = false;
-        let mut instances = vec![];
-        if let Ok(parameters) = multicad_core::parameters::evaluate(document)
-            && let Ok(resolver) = plants::Resolver::new(document, &parameters)
-        {
-            for entity in document.entities() {
-                if let EntityData::Extension { definition, .. } = &entity.data
-                    && definition.type_id == symbols::INSTANCE_TYPE
-                    && let Ok(Some(plant)) = resolver.resolve(entity.id)
-                {
-                    instances.push((
-                        entity.id,
-                        document.get(plant.instance).expect("plant").name.clone(),
-                    ));
-                }
-            }
+    pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::localization::text;
+
+        let (preset, spread) = match self.kind {
+            PlantKind::Tree => ("Generic tree", "Crown diameter"),
+            PlantKind::Shrub => ("Generic shrub", "Spread"),
+        };
+        if self.existing.is_some() {
+            ui.label(&self.name);
+        } else {
+            ui.label(text(preset));
         }
-        let before = self.existing;
-        controls::inspector_combo(ui, "plant-existing")
-            .selected_text(
-                self.existing
-                    .and_then(|id| {
-                        instances
-                            .iter()
-                            .find(|(i, _)| *i == id)
-                            .map(|(_, n)| n.as_str())
-                    })
-                    .unwrap_or("New plant"),
-            )
-            .show_ui(ui, |ui| {
-                changed |= ui
-                    .selectable_value(
-                        &mut self.existing,
-                        None,
-                        crate::localization::text("New plant"),
-                    )
-                    .changed();
-                for (id, name) in instances {
-                    changed |= ui
-                        .selectable_value(&mut self.existing, Some(id), name)
-                        .changed();
-                }
-            });
-        if before != self.existing {
-            if self.existing.is_some() {
-                if let Err(e) = self.load(document) {
-                    ui.colored_label(egui::Color32::LIGHT_RED, e);
-                }
-            } else {
-                self.placed = false;
-                self.placing = true;
-            }
+        let mut changed = number(ui, "Height", "mm", &mut self.height, 1. ..=1e7, "");
+        changed |= number(ui, spread, "mm", &mut self.spread, 1. ..=1e7, "");
+        if let Some(dimensions) = &mut self.tree_dimensions {
+            changed |= number(
+                ui,
+                "Trunk diameter",
+                "mm",
+                &mut dimensions.trunk_diameter_mm,
+                1. ..=1e7,
+                "",
+            );
+            changed |= number(
+                ui,
+                "Crown clearance",
+                "mm",
+                &mut dimensions.crown_clearance_mm,
+                0. ..=1e7,
+                "Ground level to the underside of the crown",
+            );
+            changed |= number(
+                ui,
+                "Root-space diameter",
+                "mm",
+                &mut dimensions.root_diameter_mm,
+                1. ..=1e7,
+                "Required root-space footprint",
+            );
+            changed |= number(
+                ui,
+                "Root-space depth",
+                "mm",
+                &mut dimensions.root_depth_mm,
+                1. ..=1e7,
+                "Required root space below ground",
+            );
         }
-        ui.horizontal(|ui| {
-            ui.label(crate::localization::text("Plant"));
-            for (kind, label) in [(PlantKind::Tree, "Tree"), (PlantKind::Shrub, "Shrub")] {
-                if ui
-                    .add_enabled(
-                        self.existing.is_none(),
-                        egui::Button::selectable(self.kind == kind, label),
-                    )
-                    .clicked()
-                {
-                    self.kind = kind;
-                    self.height = if kind == PlantKind::Tree { 6000. } else { 800. };
-                    self.spread = if kind == PlantKind::Tree {
-                        4000.
-                    } else {
-                        1000.
-                    };
-                    self.name = label.into();
-                    changed = true;
-                }
-            }
-        });
-        ui.label(crate::localization::text("Name"));
-        changed |= ui.text_edit_singleline(&mut self.name).changed();
-        for (label, value) in [
-            ("Height", &mut self.height),
-            ("Canopy / spread", &mut self.spread),
-        ] {
-            changed |= crate::numeric_field::NumericField::new(label, "mm")
-                .id(ui.make_persistent_id(("plant-size", label)))
-                .value(ui, value, 1.0..=1e7)
-                .input
-                .changed();
-        }
-        ui.label(crate::localization::text("Size describes"));
-        ui.horizontal_wrapped(|ui| {
-            changed |= ui
-                .selectable_value(
-                    &mut self.size_basis,
-                    SizeBasis::PlannedMature,
-                    "Planned / mature",
-                )
-                .changed();
-            changed |= ui
-                .selectable_value(
-                    &mut self.size_basis,
-                    SizeBasis::Current,
-                    crate::localization::text("Current"),
-                )
-                .changed();
-        });
-        ui.small(crate::localization::text("Generic envelope. Spread is the outer canopy footprint; no species or growth prediction."));
-        for (label, value) in ["Position X", "Position Y", "Elevation Z"]
-            .into_iter()
-            .zip(&mut self.position)
-        {
-            if crate::numeric_field::NumericField::new(label, "mm")
-                .id(ui.make_persistent_id(("plant-position", label)))
-                .value(ui, value, f64::NEG_INFINITY..=f64::INFINITY)
-                .input
-                .changed()
-            {
-                changed = true;
-                self.placed = true;
-            }
-        }
-        changed |=
-            crate::numeric_field::NumericField::new(crate::localization::text("Rotation"), "deg")
-                .id(ui.make_persistent_id("plant-rotation"))
-                .value(
-                    ui,
-                    &mut self.rotation_deg,
-                    f64::NEG_INFINITY..=f64::INFINITY,
-                )
-                .input
-                .changed();
-        if ui
-            .selectable_label(self.placing, crate::localization::text("Place in view"))
-            .clicked()
-        {
+        let placement = if self.existing.is_some() {
+            "Move in view"
+        } else {
+            "Place in view"
+        };
+        if ui.selectable_label(self.placing, text(placement)).clicked() {
             self.placing = !self.placing;
             changed = true;
         }
-        ui.small(if self.placing {
-            "Click the garden plane to position the canopy center."
-        } else {
-            "Use Place in view to reposition graphically."
+        if self.awaiting_placement() {
+            controls::form_instruction(
+                ui,
+                if self.existing.is_some() {
+                    "Click in the garden view to move the plant"
+                } else {
+                    "Click in the garden view to place the plant"
+                },
+            );
+        }
+        ui.collapsing(text("Placement settings"), |ui| {
+            ui.label(text("Name"));
+            changed |= ui
+                .add(
+                    controls::inspector_text_edit(&mut self.name)
+                        .desired_width(controls::inspector_width(ui)),
+                )
+                .changed();
+            for (label, value) in ["Position X", "Position Y", "Elevation Z"]
+                .into_iter()
+                .zip(&mut self.position)
+            {
+                if number(
+                    ui,
+                    label,
+                    "mm",
+                    value,
+                    f64::NEG_INFINITY..=f64::INFINITY,
+                    "",
+                ) {
+                    self.placed = true;
+                    self.placing = false;
+                    changed = true;
+                }
+            }
+            changed |= number(
+                ui,
+                "Rotation",
+                "deg",
+                &mut self.rotation_deg,
+                f64::NEG_INFINITY..=f64::INFINITY,
+                "",
+            );
+            ui.label(text("Size describes"));
+            ui.horizontal_wrapped(|ui| {
+                changed |= ui
+                    .selectable_value(
+                        &mut self.size_basis,
+                        SizeBasis::PlannedMature,
+                        text("Planned / mature"),
+                    )
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut self.size_basis, SizeBasis::Current, text("Current"))
+                    .changed();
+            });
+            changed |= ui
+                .checkbox(
+                    &mut self.plan_visible,
+                    text("Show footprint in planting plans"),
+                )
+                .changed();
+            ui.label(text("Optional plan label"));
+            changed |= ui
+                .add(
+                    controls::inspector_text_edit(&mut self.label)
+                        .desired_width(controls::inspector_width(ui)),
+                )
+                .changed();
         });
-        changed |= ui
-            .checkbox(
-                &mut self.plan_visible,
-                crate::localization::text("Show footprint in planting plans"),
-            )
-            .changed();
-        ui.label(crate::localization::text("Optional plan label"));
-        changed |= ui.text_edit_singleline(&mut self.label).changed();
         changed
     }
     pub fn viewport(&mut self, view: TerminationViewport<'_>) -> bool {
@@ -376,6 +386,23 @@ impl PlantPanel {
         false
     }
 }
+
+fn number(
+    ui: &mut egui::Ui,
+    label: &str,
+    unit: &str,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    help: &str,
+) -> bool {
+    crate::numeric_field::NumericField::new(label, unit)
+        .id(ui.make_persistent_id(("plant-dimension", label)))
+        .help(help)
+        .value(ui, value, range)
+        .input
+        .changed()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,7 +411,7 @@ mod tests {
     fn viewport_click_configures_a_cancellable_native_plant_then_reopens_and_edits_it() {
         let mut session = Session::new(Document::new("Garden UI").unwrap()).unwrap();
         let before = session.document().clone();
-        let mut panel = PlantPanel::new(session.document()).unwrap();
+        let mut panel = PlantPanel::for_preset(session.document(), PlantKind::Tree).unwrap();
         assert!(panel.request(session.document()).is_err());
         let context = egui::Context::default();
         context

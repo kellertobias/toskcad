@@ -63,7 +63,7 @@ fn view(instance: multicad_core::document::EntityId, denominator: u32) -> Drawin
     }
 }
 #[test]
-fn exact_linked_footprints_use_canopy_spread_not_cut_trunk_or_faceted_solids() {
+fn exact_linked_footprints_show_distinct_tree_and_shrub_symbols() {
     for kind in [PlantKind::Tree, PlantKind::Shrub] {
         let (s, request) = placed(kind);
         let model = Compiler::default()
@@ -107,13 +107,54 @@ fn exact_linked_footprints_use_canopy_spread_not_cut_trunk_or_faceted_solids() {
             let ViewEvaluation::Ready { vectors, .. } = result else {
                 panic!("not ready")
             };
-            assert_eq!(vectors.len(), if kind == PlantKind::Tree { 2 } else { 1 });
-            let expected = if kind == PlantKind::Tree {
-                4000.
+            let plan_ellipses: Vec<_> = vectors
+                .iter()
+                .filter(|v| {
+                    v.role == VectorRole::Visible && matches!(v.curve, VectorCurve::Ellipse { .. })
+                })
+                .collect();
+            let limbs = vectors
+                .iter()
+                .filter(|v| {
+                    v.role == VectorRole::Visible && matches!(v.curve, VectorCurve::Line { .. })
+                })
+                .count();
+            let roots: Vec<_> = vectors
+                .iter()
+                .filter(|v| v.role == VectorRole::Hidden)
+                .collect();
+            if kind == PlantKind::Tree {
+                assert_eq!(plan_ellipses.len(), 2);
+                assert_eq!(limbs, 9);
+                let [root] = roots.as_slice() else {
+                    panic!("one planning outline")
+                };
+                assert!(
+                    matches!(root.curve, VectorCurve::Ellipse {center, major_mm, minor_mm, ..}
+                    if center == [5000., 6000.] && major_mm == 2400. && minor_mm == 2400.)
+                );
+                assert!(plan_ellipses.iter().any(
+                    |v| matches!(v.curve, VectorCurve::Ellipse { center, major_mm, .. }
+                    if center == [5000., 6000.] && (major_mm - 150.).abs() < 1e-7)
+                ));
             } else {
-                1000.
-            };
-            let outer=vectors.iter().find(|v|matches!(v.curve,VectorCurve::Ellipse{major_mm,..} if (major_mm*2.-expected).abs()<1e-7)).unwrap();
+                assert_eq!(plan_ellipses.len(), 4);
+                assert_eq!(limbs, 0);
+                assert!(roots.is_empty());
+                assert_eq!(
+                    plan_ellipses
+                        .iter()
+                        .filter(|v| matches!(v.curve, VectorCurve::Ellipse {
+                    center, major_mm, ..
+                } if center != [5000., 6000.] && (major_mm - 200.).abs() < 1e-7))
+                        .count(),
+                    3
+                );
+            }
+            let expected = spread;
+            let outer = plan_ellipses.iter().find(|v| matches!(v.curve,
+                VectorCurve::Ellipse { major_mm, .. } if (major_mm * 2. - expected).abs() < 1e-7
+            )).unwrap();
             let VectorCurve::Ellipse {
                 center,
                 major_mm,
@@ -222,6 +263,12 @@ fn resized_and_moved_plant_updates_solved_plan_label_and_native_height_together(
         record,
         height_mm: 7000.,
         spread_mm: 3000.,
+        tree_dimensions: Some(plants::PlantTreeDimensions {
+            trunk_diameter_mm: 380.,
+            crown_clearance_mm: 2800.,
+            root_diameter_mm: 5100.,
+            root_depth_mm: 950.,
+        }),
         name: "T1 moved".into(),
         settings: plants::PlantInstance {
             symbol_instance: record,
@@ -256,12 +303,49 @@ fn resized_and_moved_plant_updates_solved_plan_label_and_native_height_together(
     else {
         panic!()
     };
-    assert_eq!(vectors.len(), 2);
-    assert!(vectors.iter().any(|v|matches!(v.curve,VectorCurve::Ellipse{center,major_mm,..} if center==[7000.,8000.]&&(major_mm-1500.).abs()<1e-7)));
+    for (role, radius) in [
+        (VectorRole::Visible, 1500.),
+        (VectorRole::Visible, 190.),
+        (VectorRole::Hidden, 2550.),
+    ] {
+        assert!(vectors.iter().any(|v| v.role == role && matches!(v.curve, VectorCurve::Ellipse {
+            center, major_mm, minor_mm, ..
+        } if center == [7000., 8000.] && (major_mm - radius).abs() < 1e-7 && (minor_mm - radius).abs() < 1e-7)));
+    }
     assert_eq!(labels.len(), 1);
     assert_eq!(labels[0].text, "T1");
     assert_eq!(labels[0].at_mm, [7000., 8000.]);
     let bounds = model.snapshot().occurrences[&placed.placement.instance].bounds;
     assert!((bounds.min[2] - 300.).abs() < 1e-5);
     assert!((bounds.max[2] - 7300.).abs() < 1e-5);
+}
+
+#[test]
+fn tree_placed_as_a_canonical_library_symbol_keeps_its_root_space() {
+    use multicad_core::symbols::{self, SymbolPlaceRequest};
+
+    let mut session = Session::new(Document::new("Plant library").unwrap()).unwrap();
+    let definition = plants::generic_definition(PlantKind::Tree).unwrap();
+    let imported = symbols::prepare_import(&session, 0, actor(), &definition).unwrap();
+    session.commit(imported.prepared).unwrap();
+    let placement = SymbolPlaceRequest::new(
+        session.document(),
+        imported.definition,
+        "Library tree",
+        Default::default(),
+        Placement::default(),
+    )
+    .unwrap();
+    session
+        .commit(
+            symbols::prepare_place(&session, 1, actor(), &placement)
+                .unwrap()
+                .prepared,
+        )
+        .unwrap();
+    let model = Compiler::default().compile(session.document(), 2).unwrap();
+    let root = model.snapshot().plant_root_spaces[&placement.instance];
+    let defaults = plants::PlantTreeDimensions::default();
+    assert_eq!(root.diameter_mm, defaults.root_diameter_mm);
+    assert_eq!(root.depth_mm, defaults.root_depth_mm);
 }

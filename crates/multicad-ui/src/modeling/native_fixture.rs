@@ -181,6 +181,7 @@ pub(crate) fn scene(
         if !scene.is_full_model() {
             return Ok(scene);
         }
+        let scene = scene.with_plant_root_spaces(model.plant_root_spaces.clone())?;
         let scene = scene.with_assembly_evaluation(Arc::new(
             multicad_core::model::AssemblyEvaluationInfo {
                 source_hash: model.stamp.source_hash,

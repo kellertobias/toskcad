@@ -657,6 +657,7 @@ pub struct Scene {
     transfer_evaluation: Option<Arc<multicad_core::model::TransferEvaluationInfo>>,
     native_bounds: Option<Arc<NativeBounds>>,
     envelope_boxes: Arc<BTreeMap<EntityId, [Point; 8]>>,
+    plant_root_spaces: Arc<BTreeMap<EntityId, multicad_core::plants::PlantRootSpace>>,
     guide_outlines: Arc<BTreeMap<EntityId, Vec<[Point; 4]>>>,
     weld_markers: Arc<[multicad_core::model::WeldDisplay]>,
     weld_schedule: Option<Arc<Result<Vec<multicad_core::model::WeldScheduleRow>, String>>>,
@@ -845,6 +846,7 @@ impl Scene {
             transfer_evaluation: None,
             native_bounds: None,
             envelope_boxes: Arc::new(BTreeMap::new()),
+            plant_root_spaces: Arc::default(),
             guide_outlines: Arc::new(BTreeMap::new()),
             weld_markers: Arc::default(),
             weld_schedule: None,
@@ -1087,6 +1089,31 @@ impl Scene {
     pub fn envelope_boxes(&self) -> &BTreeMap<EntityId, [Point; 8]> {
         &self.envelope_boxes
     }
+    /// Root spaces for the checked native snapshot. These do not affect
+    /// solid bounds, picking, exports or camera fit.
+    pub fn with_plant_root_spaces(
+        mut self,
+        spaces: BTreeMap<EntityId, multicad_core::plants::PlantRootSpace>,
+    ) -> Result<Self, String> {
+        if spaces.len() > 4096
+            || spaces.iter().any(|(id, space)| {
+                id.is_nil()
+                    || space.pose.validate().is_err()
+                    || [space.diameter_mm, space.depth_mm]
+                        .into_iter()
+                        .any(|value| !(0. < value && value <= 1e7))
+            })
+        {
+            return Err("Plant root spaces contain an invalid identity, pose or extent".into());
+        }
+        self.plant_root_spaces = Arc::new(spaces);
+        Ok(self)
+    }
+
+    pub fn plant_root_spaces(&self) -> &BTreeMap<EntityId, multicad_core::plants::PlantRootSpace> {
+        &self.plant_root_spaces
+    }
+
     /// Drawing guide outlines (plan cut planes, section and elevation
     /// frames) as closed loops in world millimeters. Display only.
     pub fn with_guide_outlines(
@@ -1613,6 +1640,13 @@ impl Scene {
         view.weld_markers = self.weld_markers.clone();
         view.weld_schedule = self.weld_schedule.clone();
         view.display_elements = self.display_elements.clone();
+        view.plant_root_spaces = Arc::new(
+            self.plant_root_spaces
+                .iter()
+                .filter(|(id, _)| visible.contains(id))
+                .map(|(id, space)| (*id, *space))
+                .collect(),
+        );
         view.sheet_faces = self.sheet_faces.clone();
         view.sheet_flange_guides = self.sheet_flange_guides.clone();
         view.sheet_cut_previews = self.sheet_cut_previews.clone();

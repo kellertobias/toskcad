@@ -2439,6 +2439,20 @@ impl SketchEditor {
         resources: &multicad_core::project_file::ProjectResources,
         channel: Channel,
     ) -> Result<(), String> {
+        self.begin_planting_preset(
+            session,
+            resources,
+            channel,
+            multicad_core::plants::PlantKind::Tree,
+        )
+    }
+    pub(crate) fn begin_planting_preset(
+        &mut self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+        channel: Channel,
+        kind: multicad_core::plants::PlantKind,
+    ) -> Result<(), String> {
         if !self.primitive_ready() {
             return Err("Apply or cancel pending edits before placing plants".into());
         }
@@ -2446,27 +2460,22 @@ impl SketchEditor {
         self.architecture
             .sync(session.document(), session.revision());
         self.architecture.recall.level = None;
-        if self.architecture.planar() {
-            self.architecture.constrain(&mut self.camera);
-        }
-        self.model.begin_planting(session, resources, channel)?;
         if !session.document().entities().any(|e| {
             matches!(
                 e.data,
                 EntityData::Part { .. } | EntityData::Instance { .. }
             )
         }) {
-            self.camera = Camera {
-                roll: 0.0,
-                yaw: Camera::PLAN_YAW,
-                pitch: std::f32::consts::FRAC_PI_2,
-                scale: 0.05,
-                target: [0.; 3],
-                perspective: false,
-            };
+            self.camera.target = [0.; 3];
+            self.camera.scale = 0.05;
         }
+        if self.architecture.planar() {
+            self.architecture.constrain(&mut self.camera);
+        }
+        self.model
+            .begin_planting(session, resources, channel, kind)?;
         self.message =
-            "Planting · World plane · choose a tree or shrub and click in the garden view".into();
+            crate::localization::text("Click in the garden view to place the plant").into();
         Ok(())
     }
     pub fn begin_equipment(
@@ -6363,6 +6372,9 @@ impl SketchEditor {
                 if self.envelopes {
                     Self::paint_envelopes(painter, scene, rect, camera);
                 }
+                if !self.architecture.planar() && self.envelopes {
+                    Self::paint_plant_root_spaces(painter, scene, rect, camera);
+                }
                 if self.guides {
                     Self::paint_guides(painter, scene, rect, camera);
                 }
@@ -7914,6 +7926,37 @@ impl SketchEditor {
             }
         }
     }
+    /// Show the planning cylinder below the plant's local ground plane.
+    fn paint_plant_root_spaces(
+        painter: &egui::Painter,
+        scene: &crate::viewport::Scene,
+        rect: Rect,
+        camera: Camera,
+    ) {
+        let stroke = Stroke::new(1.2, Color32::from_rgb(157, 181, 108));
+        const SEGMENTS: usize = 32;
+        for space in scene.plant_root_spaces().values() {
+            let at = |i: usize, depth| {
+                let angle = std::f64::consts::TAU * i as f64 / SEGMENTS as f64;
+                let (sine, cosine) = angle.portable_sin_cos();
+                let radius = space.diameter_mm * 0.5;
+                space.pose.point([radius * cosine, radius * sine, depth])
+            };
+            for i in 0..SEGMENTS {
+                for depth in [0., -space.depth_mm] {
+                    if let Some(segment) = camera.segment(at(i, depth), at(i + 1, depth), rect) {
+                        painter.line_segment(segment, stroke);
+                    }
+                }
+            }
+            for i in (0..SEGMENTS).step_by(SEGMENTS / 4) {
+                if let Some(segment) = camera.segment(at(i, 0.), at(i, -space.depth_mm), rect) {
+                    painter.extend(egui::Shape::dashed_line(&segment, stroke, 6., 4.));
+                }
+            }
+        }
+    }
+
     /// Dashed drawing guide frames: plan cut planes, section lines and
     /// elevation directions authored in the model.
     fn paint_guides(
