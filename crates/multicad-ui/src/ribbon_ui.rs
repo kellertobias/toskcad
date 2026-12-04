@@ -280,7 +280,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
                 Entry::Menu {
                     label: "Move / Copy",
                     icon: Icon::Transform,
-                    tools: vec!["move", "duplicate", "align"],
+                    tools: vec!["move", "duplicate", "align", "model-mirror"],
                     unavailable: None,
                     split: true,
                 },
@@ -292,11 +292,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
             entries: vec![Entry::Menu {
                 label: "Pattern",
                 icon: Icon::CircularPattern,
-                tools: vec![
-                    "model-linear-pattern",
-                    "model-circular-pattern",
-                    "model-mirror",
-                ],
+                tools: vec!["model-linear-pattern", "model-circular-pattern"],
                 unavailable: None,
                 split: true,
             }],
@@ -1258,13 +1254,22 @@ mod tests {
             .iter()
             .find(|group| group.label == "Transform")
             .unwrap();
-        assert!(transform.entries.iter().any(|entry| matches!(entry, Entry::Menu { label: "Move / Copy", tools, .. } if tools == &["move", "duplicate", "align"])));
+        assert!(transform.entries.iter().any(|entry| matches!(entry, Entry::Menu { label: "Move / Copy", tools, .. } if tools == &["move", "duplicate", "align", "model-mirror"])));
         assert!(
             !transform
                 .entries
                 .iter()
                 .any(|entry| matches!(entry, Entry::Tool("align")))
         );
+        let repeat = sections
+            .iter()
+            .find(|group| group.label == "Repeat")
+            .unwrap();
+        assert!(matches!(
+            repeat.entries.as_slice(),
+            [Entry::Menu { label: "Pattern", tools, .. }]
+                if tools == &["model-linear-pattern", "model-circular-pattern"]
+        ));
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut chosen = None;

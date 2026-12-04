@@ -2,6 +2,64 @@
 //! caption and pinned session action, at the reviewed 1360 × 860 window and
 //! on resize, so no content panel paints over them.
 use super::*;
+
+#[test]
+fn mirror_moves_to_transform_and_previews_from_the_ribbon() {
+    use super::ui_harness::Harness;
+    use multicad_core::model::{self, PrimitiveParameters, PrimitiveRequest};
+
+    let mut session = Session::new(Document::new("Mirror ribbon").unwrap()).unwrap();
+    let stock = PrimitiveRequest::new(
+        "Mirror test block",
+        PrimitiveParameters::Box {
+            size: [30., 20., 10.].map(model::length),
+            frame: Default::default(),
+        },
+    );
+    let prepared = model::prepare_primitive(&session, 0, Actor::local(Channel::Ui), &stock)
+        .unwrap()
+        .prepared;
+    session.commit(prepared).unwrap();
+    let document = session.document().clone();
+    let mut h = Harness::new(document.clone());
+    h.click_label("Mirror test block");
+    h.click_label("Pattern options");
+    let patterns = h.texts();
+    assert!(patterns.iter().any(|text| text == "Linear pattern"));
+    assert!(patterns.iter().any(|text| text == "Circular pattern"));
+    assert!(!patterns.iter().any(|text| text == "Mirror"));
+    h.key(egui::Key::Escape);
+
+    h.click_label("Move / Copy options");
+    h.click_label("Mirror");
+    assert!(h.texts().iter().any(|text| text == "Mirror plane"));
+    h.until("the checked native Mirror preview", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources)
+            || project.sketch.model_for_tests().error().is_some()
+    });
+    let project = h.app.current();
+    let controller = project.sketch.model_for_tests();
+    assert!(
+        project
+            .sketch
+            .model_can_apply(&project.session, &project.resources),
+        "native Mirror preview failed: {:?}",
+        controller.error()
+    );
+    let preview = controller
+        .display_scene(&project.session, &project.resources)
+        .unwrap();
+    assert_eq!(
+        preview.native_instance_bounds(stock.body),
+        Some([[0., 0., -10.], [30., 20., 0.]])
+    );
+    assert_eq!(project.session.document(), &document);
+    assert_eq!(project.session.revision(), 0);
+}
+
 struct Storage;
 impl DocumentStorage for Storage {
     fn save(&mut self, _: &std::path::Path, _: &Document) -> Result<(), String> {
