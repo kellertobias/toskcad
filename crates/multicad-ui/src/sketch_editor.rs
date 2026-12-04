@@ -2,6 +2,7 @@
 use crate::{
     camera::Camera,
     icons::{self, Icon},
+    modeling::transform_coordinates::{CoordinatesAction, TransformCoordinates, TransformFrame},
     navigation::{self, DisplayStyle},
     registry::Command,
     sketch_plane::{PlaneChoice, PlaneContext, PlanePicker, PlanePreview},
@@ -52,6 +53,8 @@ mod face_profiles;
 mod face_region_preselection;
 #[cfg(test)]
 mod face_region_preselection_tests;
+#[path = "sketch_gizmo_coordinates_host.rs"]
+mod gizmo_coordinates_host;
 #[path = "sketch_inline_input.rs"]
 mod inline_input;
 #[cfg(test)]
@@ -311,6 +314,8 @@ pub struct SketchEditor {
     snap_assist: snap::SnapAssist,
     pub moving: bool,
     pub coordinates: Coordinates,
+    model_coordinates: TransformCoordinates,
+    gizmo_reference_pick: Option<gizmo_coordinates_host::ReferencePick>,
     custom_angle_deg: f64,
     delta: [f64; 3],
     preview: Option<Prepared>,
@@ -445,6 +450,8 @@ impl Default for SketchEditor {
             snap_assist: Default::default(),
             moving: false,
             coordinates: Coordinates::World,
+            model_coordinates: Default::default(),
+            gizmo_reference_pick: None,
             custom_angle_deg: 0.,
             delta: [0.; 3],
             preview: None,
@@ -918,7 +925,7 @@ impl SketchEditor {
     /// Whether a Model tool is mid-gesture: a handle drag or viewport pick that
     /// Enter or a right-click must not end.
     pub(crate) fn model_gesture_active(&self) -> bool {
-        self.model.gesture_active()
+        self.gizmo_reference_pick.is_some() || self.model.gesture_active()
     }
     pub(crate) fn model_uses_explicit_apply(&self) -> bool {
         self.model.paneling_uses_explicit_apply()
@@ -1530,7 +1537,7 @@ impl SketchEditor {
         session: &Session,
         resources: &multicad_core::project_file::ProjectResources,
     ) -> bool {
-        self.model.arm_confirmation(session, resources)
+        self.gizmo_reference_pick.is_none() && self.model.arm_confirmation(session, resources)
     }
 
     pub(crate) fn finish_model_confirmation(
@@ -1538,6 +1545,9 @@ impl SketchEditor {
         session: &mut Session,
         resources: &multicad_core::project_file::ProjectResources,
     ) -> Result<bool, String> {
+        if self.gizmo_reference_pick.is_some() {
+            return Ok(false);
+        }
         self.model
             .confirm_requested_stair(session, resources, !self.measurement.active());
         if !self.model.confirmation_ready(session, resources) {
@@ -1556,6 +1566,9 @@ impl SketchEditor {
         session: &Session,
         resources: &multicad_core::project_file::ProjectResources,
     ) -> bool {
+        if self.gizmo_reference_pick.is_some() {
+            return false;
+        }
         if self.symbols.active() {
             self.symbols.can_apply(session, resources)
         } else if self.transfer.active() {
@@ -1750,6 +1763,12 @@ impl SketchEditor {
         session: &mut Session,
         resources: &multicad_core::project_file::ProjectResources,
     ) -> Result<(), String> {
+        if self.gizmo_reference_pick.is_some() {
+            return Err(crate::localization::localized_format!(
+                "Finish or cancel the gizmo reference pick",
+                "Wählen Sie ein Bezugsobjekt oder brechen Sie die Auswahl ab"
+            ));
+        }
         if self.symbols.active() {
             let outcome = self.symbols.apply(session, resources)?;
             self.accept_symbol_outcome(outcome);
@@ -1810,6 +1829,8 @@ impl SketchEditor {
         self.model.viewport_dimension_input_focused()
     }
     pub fn cancel_model(&mut self) {
+        self.cancel_gizmo_reference_pick();
+        self.model_coordinates.cancel_custom();
         self.acquisition = None;
         self.profile_faces.clear();
         self.symbols.cancel();
@@ -2683,6 +2704,9 @@ impl SketchEditor {
     pub fn cancel(&mut self) {
         if self.measurement.active() {
             self.measurement.close();
+            return;
+        }
+        if self.cancel_gizmo_reference_pick() || self.model_coordinates.cancel_custom() {
             return;
         }
         self.acquisition = None;
@@ -4283,6 +4307,7 @@ impl SketchEditor {
                 .sync(session.document(), session.revision());
         }
         self.reconcile_acquisition(session);
+        self.reconcile_gizmo_reference_pick(session);
         self.measurement.tick(session);
         if self.measurement.pending() {
             ui.ctx()
@@ -4478,7 +4503,8 @@ impl SketchEditor {
                     }
                     let options = crate::model_tree::TreeOptions {
                         enabled: (!self.has_pending_edits() || self.acquisition.is_some())
-                            && !self.measurement.active(),
+                            && !self.measurement.active()
+                            && self.gizmo_reference_pick.is_none(),
                         allow_open_sketch: self.acquisition.is_none(),
                     };
                     let events = if self.acquisition.is_some() {
@@ -4623,6 +4649,7 @@ impl SketchEditor {
                             let equipment_floor_before = self.model.equipment_floor();
                             let paneling_source = self.model.attached_paneling_source();
                             let fit = !self.model.placement_active() && !self.model.scaling_active() && paneling_source.is_none();
+                            if self.gizmo_reference_pick.is_some() {ui.disable();}
                             match self.model.show(ui,session,resources) {
                                 Ok(Some(crate::modeling::ModelToolOutcome::Applied(outputs)))=>{
                                     self.accept_model_outputs(outputs,label,fit);
@@ -5356,6 +5383,12 @@ impl SketchEditor {
             });
         if !self.measurement.active() {
             self.model.tick_auto_preview(ui, session, resources, false);
+        }
+        if self
+            .model_coordinates
+            .show_custom(ui.ctx(), session.parameters())
+        {
+            ui.ctx().request_repaint();
         }
         if repair_view && let Some(rect) = self.viewport_rect {
             ui.painter().text(
@@ -6165,12 +6198,15 @@ impl SketchEditor {
         }
         let developed_preselection =
             developed_view && self.developed_sketch_part(session.document()).is_some();
-        let face_preselection = (current
-            && !sketch_mode
-            && !developed_view
-            && !self.architecture.planar()
-            && self.solid.filter == crate::viewport::PickFilter::Auto
-            || developed_preselection)
+        let reference_pick_open =
+            self.gizmo_reference_pick.is_some() && self.model.placement_active();
+        let face_preselection = !reference_pick_open
+            && (current
+                && !sketch_mode
+                && !developed_view
+                && !self.architecture.planar()
+                && self.solid.filter == crate::viewport::PickFilter::Auto
+                || developed_preselection)
             && !self.editing
             && !thread_receiver_picking
             && !sheet_sketch_picking
@@ -6215,8 +6251,12 @@ impl SketchEditor {
         let active_welds = scene.as_deref().filter(|_| project_welds).map(|scene| {
             crate::viewport::ViewportWelds::project(scene, self.camera, rect, section)
         });
+        let reference_highlight = reference_pick_open
+            .then(|| self.gizmo_reference_viewport(session, &response, rect))
+            .flatten();
         if let Some(scene) = &scene {
-            let selectable = !self.measurement.active()
+            let selectable = !reference_pick_open
+                && !self.measurement.active()
                 && !self.assembly.active()
                 && !self.transfer.active()
                 && current
@@ -6275,6 +6315,9 @@ impl SketchEditor {
             // the pointer, even though the solid itself is not selectable.
             if self.picking && sketch_mode && !self.measurement.active() {
                 solid.highlight_reference(self.plane_picker.hovered_face());
+            }
+            if reference_pick_open {
+                solid.highlight_reference(reference_highlight);
             }
             solid.show_in_pane(
                 ui,
@@ -6455,6 +6498,7 @@ impl SketchEditor {
         {
             self.message = "Sheet flange edge chosen · adjust it in the Inspector".into();
         }
+        let mut orientation_error = None;
         if !self.measurement.active()
             && let Some(context) = model_context
         {
@@ -6468,7 +6512,7 @@ impl SketchEditor {
                     rect,
                 );
             }
-            let mut owned = false;
+            let mut owned = reference_pick_open;
             if self.model.scale_origin_picking() {
                 owned = true;
                 match self.model.scale_origin_viewport(
@@ -6592,18 +6636,27 @@ impl SketchEditor {
                             camera: self.camera,
                             rect,
                             basis,
-                            start_allowed: response.hovered()
-                                || response.dragged_by(egui::PointerButton::Primary),
+                            start_allowed: !reference_pick_open
+                                && (response.hovered()
+                                    || response.dragged_by(egui::PointerButton::Primary)),
                             snap: crate::modeling::TransformSnap::grid(self.spacing),
                         },
                     ),
                     Err(error) => {
+                        if !scaling
+                            && matches!(
+                                self.model_coordinates.frame(),
+                                Some(TransformFrame::Reference(_))
+                            )
+                        {
+                            orientation_error = Some(crate::localization::feedback(&error));
+                        }
                         self.message = error;
                         Ok(crate::modeling::PlacementViewportResult::default())
                     }
                 };
                 match placement_result {
-                    Ok(result) => owned = result.input_owned,
+                    Ok(result) => owned |= result.input_owned,
                     Err(error) => {
                         owned = true;
                         self.message = error;
@@ -7787,6 +7840,7 @@ impl SketchEditor {
             && !self.measurement.active()
             && !self.mechanical.active()
             && !import_view
+            && !reference_pick_open
             && response.secondary_clicked()
         {
             self.model_right_click = Some(if self.model_active() {
@@ -7851,6 +7905,7 @@ impl SketchEditor {
         let selection_target =
             self.viewport_pick_label(session.document(), sketch_mode, developed_view);
         let bottom = if outer.width() < 480. { 46. } else { 12. };
+        let mut cancel_reference_pick = false;
         egui::Area::new(ui.id().with("viewport-selection"))
             .movable(false)
             .pivot(Align2::LEFT_BOTTOM)
@@ -7862,7 +7917,29 @@ impl SketchEditor {
                     .corner_radius(8)
                     .inner_margin(5)
                     .show(ui, |ui| {
-                        if let Some(target) = selection_target {
+                        if let Some(pick) = &self.gizmo_reference_pick {
+                            let error = pick.error.as_deref();
+                            ui.horizontal(|ui| {
+                                ui.label(crate::localization::localized_format!(
+                                    "Pick an object to use its axes",
+                                    "Wählen Sie ein Objekt, um seine Achsen zu verwenden"
+                                ));
+                                if ui
+                                    .button(crate::localization::localized_format!(
+                                        "Cancel reference pick",
+                                        "Auswahl abbrechen"
+                                    ))
+                                    .clicked()
+                                {
+                                    cancel_reference_pick = true;
+                                }
+                            });
+                            if let Some(error) = error {
+                                ui.colored_label(Color32::LIGHT_RED, error);
+                            }
+                        } else if let Some(error) = &orientation_error {
+                            ui.colored_label(Color32::LIGHT_RED, error);
+                        } else if let Some(target) = selection_target {
                             ui.label(crate::localization::localized_format!(
                                 "Pick · {}",
                                 "Auswählen · {}",
@@ -7879,12 +7956,32 @@ impl SketchEditor {
                         }
                     });
             });
+        if cancel_reference_pick {
+            self.cancel_gizmo_reference_pick();
+            ui.ctx().request_repaint();
+        }
         egui::Area::new(ui.id().with("camera-toolbar"))
             .movable(false)
             .pivot(Align2::RIGHT_BOTTOM)
             .fixed_pos(outer.right_bottom() - Vec2::splat(12.))
             .show(ui.ctx(), |ui| {
                 let mut switch_architecture_view = false;
+                let reshape = self.model.reshape_active();
+                let solid_placement = self.model.placement_active() && !reshape;
+                let fallback = self.inherited_transform_frame();
+                let model_frame = self.model_coordinates.frame();
+                let reference_name = if let Some(TransformFrame::Reference(id)) = model_frame {
+                    session.document().get(id).map(|object| object.name.as_str())
+                } else {
+                    None
+                };
+                let coordinate_label = if solid_placement {
+                    model_frame.unwrap_or(fallback).label()
+                } else {
+                    coordinates.label()
+                };
+                let mut coordinate_action = None;
+                let mut opened_custom = false;
                 let actions = navigation::toolbar_for_model(
                     ui,
                     &mut self.camera,
@@ -7916,8 +8013,7 @@ impl SketchEditor {
                         ui.add_enabled_ui(!self.architecture.planar(),|ui| {
                             self.solid.section.control(ui,scene.as_ref().and_then(|s|s.world_bounds()));
                         }).response.on_disabled_hover_text(crate::localization::text("2D plans use native wall plan cuts. Switch to 3D model for section planes."));
-                        let reshape = self.model.reshape_active();
-                        let transform = ui.add_enabled_ui((self.model.placement_active() || self.model.scaling_active() || (self.selected.is_some() && !self.model.active() && self.acquisition.is_none())) && !self.measurement.active(),|ui|icons::compact_button(
+                        let transform = ui.add_enabled_ui((self.model.placement_active() || self.model.scaling_active() || (self.selected.is_some() && !self.model.active() && self.acquisition.is_none())) && !self.measurement.active() && (!solid_placement || !self.model.gesture_active()),|ui|icons::compact_button(
                             ui,
                             Icon::Transform,
                             &if reshape {
@@ -7925,14 +8021,22 @@ impl SketchEditor {
                             } else {
                                 format!(
                                     "Transform gizmo · {} coordinates · right-click to choose axes",
-                                    coordinates.label()
+                                    coordinate_label
                                 )
                             },
                         )).inner.on_disabled_hover_text(crate::localization::text("Select a sketch to transform"));
                         if transform.clicked() && !self.model.placement_active() && !self.model.scaling_active() {
                             moving = !moving;
                         }
-                        transform.context_menu(|ui| {
+                        if solid_placement {
+                            egui::Popup::menu(&transform)
+                                .open_memory((transform.clicked() || transform.secondary_clicked()).then(|| true.into()))
+                                .show(|ui| {
+                                    coordinate_action = self.model_coordinates.menu(ui, fallback, reference_name);
+                                    opened_custom = self.model_coordinates.editing();
+                                });
+                        } else {
+                            transform.context_menu(|ui| {
                             if self.measurement.active() || reshape { ui.disable(); }
                             ui.strong(crate::localization::text("Transform coordinates"));
                             ui.selectable_value(&mut coordinates, Coordinates::World, crate::localization::text("World"));
@@ -7944,9 +8048,19 @@ impl SketchEditor {
                                     format!("Custom {} datum", d.label()),
                                 );
                             }
-                        });
+                            });
+                        }
                     },
                 );
+                match coordinate_action {
+                    Some(CoordinatesAction::PickReference) => self.begin_gizmo_reference_pick(session),
+                    Some(CoordinatesAction::Changed) => { self.cancel_gizmo_reference_pick(); }
+                    None if opened_custom => { self.cancel_gizmo_reference_pick(); }
+                    None => {}
+                }
+                if coordinate_action.is_some() || opened_custom {
+                    ui.ctx().request_repaint();
+                }
                 if switch_architecture_view {
                     let plan = !self.architecture.planar();
                     if plan {

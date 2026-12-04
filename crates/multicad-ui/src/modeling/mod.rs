@@ -68,6 +68,7 @@ mod split;
 mod surface_structure;
 mod termination;
 mod thread;
+pub(crate) mod transform_coordinates;
 pub(crate) mod value_entry;
 mod wall;
 mod wall_junctions;

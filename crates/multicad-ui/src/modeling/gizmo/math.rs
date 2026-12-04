@@ -211,7 +211,7 @@ fn exact_axis(basis: GizmoBasis, handle: Handle) -> Result<Point, String> {
     Ok(mul(axis, 1. / dot(axis, axis).sqrt()))
 }
 
-fn angle_literal(text: &str) -> Result<f64, String> {
+pub(in crate::modeling) fn angle_literal(text: &str) -> Result<f64, String> {
     let (number, unit) = if let Some(number) = text.strip_suffix("rad") {
         (number, Unit::Radian)
     } else {

@@ -1223,6 +1223,11 @@ impl SketchEditor {
         if self.model.reshape_active() {
             return Ok(crate::modeling::GizmoBasis::default());
         }
+        if self.model.placement_active()
+            && let Some(frame) = self.model_coordinates.frame()
+        {
+            return self.resolve_model_transform_frame(session, frame);
+        }
         let frame = match self.coordinates {
             Coordinates::Object if self.model.mesh_placement_active() => Datum::Xy.frame(),
             Coordinates::World => Datum::Xy.frame(),

@@ -981,6 +981,7 @@ impl Application {
                     let view = (self.mode, self.tab);
                     let p = self.current_mut();
                     p.measure_return_view = Some(view);
+                    p.sketch.cancel_gizmo_reference_pick();
                     p.sketch.measurement.open();
                     self.mode = Mode::Model;
                     self.tab = 0;
@@ -2851,6 +2852,9 @@ impl Application {
         }
     }
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.current().sketch.gizmo_custom_orientation_open() {
+            return;
+        }
         let shell_interaction = self.find_open
             || self.file_action.is_some()
             || self.recovery_open
@@ -2868,6 +2872,18 @@ impl Application {
             || self.current().exchange.panel_cut_list_open()
             || self.current().equipment_catalog.is_some()
             || self.current().planting_catalog;
+        if !shell_interaction && self.current().sketch.gizmo_reference_picking() {
+            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                self.current_mut().sketch.cancel_gizmo_reference_pick();
+                self.message = crate::localization::localized_format!(
+                    "Gizmo reference picking cancelled",
+                    "Auswahl des Bezugsobjekts abgebrochen"
+                );
+                self.message_error = false;
+                ctx.request_repaint();
+            }
+            return;
+        }
         let exact_gizmo_entry = crate::modeling::exact_gizmo_entry_open(ctx);
         if (!shell_interaction && !exact_gizmo_entry) || self.settings_open {
             crate::controls::dismiss_inspector_help(
@@ -3358,6 +3374,7 @@ impl Application {
                 || self.replacement.is_some()
                 || (!self.welcome
                     && (self.current().exchange.panel_cut_list_open()
+                        || self.current().sketch.gizmo_custom_orientation_open()
                         || self.current().sketch.symbol_library_active()
                         || self.current().equipment_catalog.is_some()
                         || self.current().planting_catalog)),
@@ -5869,6 +5886,9 @@ mod frame_tests;
 #[cfg(test)]
 #[path = "application/gear_placement_tests.rs"]
 mod gear_placement_tests;
+#[cfg(test)]
+#[path = "application/gizmo_orientation_tests.rs"]
+mod gizmo_orientation_tests;
 #[cfg(test)]
 #[path = "application/inspector_tests.rs"]
 mod inspector_tests;
