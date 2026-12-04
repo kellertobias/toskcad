@@ -157,9 +157,10 @@ mod tests {
             ["Create", "Modify", "", "Output"]
         );
         assert!(
-            groups.iter().flat_map(|group| &group.entries).all(|entry| {
-                !matches!(entry, Entry::Tool("paneling" | "paneling-existing"))
-            })
+            groups
+                .iter()
+                .flat_map(|group| &group.entries)
+                .all(|entry| { !matches!(entry, Entry::Tool("paneling" | "paneling-existing")) })
         );
         let ids = groups
             .iter()
