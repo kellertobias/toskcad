@@ -3170,7 +3170,7 @@ fn metal_joint_adds_a_weld_to_the_selected_saved_joint_and_schedule() {
     h.click_label("Joint");
     h.click_label("Edit a saved joint");
     click_joint_menu_option(&mut h, "Second saved joint");
-    h.click_label("Mitre");
+    h.type_into_field("Gap", "2 mm");
     assert!(
         h.texts()
             .iter()
@@ -3178,7 +3178,7 @@ fn metal_joint_adds_a_weld_to_the_selected_saved_joint_and_schedule() {
     );
     h.click_label("Add weld");
     assert_eq!(h.app.current().sketch.model_label(), "Member joint");
-    h.click_label("Butt");
+    h.type_into_field("Gap", "0 mm");
     h.click_label("Add weld");
     assert_eq!(h.app.current().sketch.model_label(), "Weld joint");
     assert!(h.texts().iter().any(|text| text == "Second saved joint"));
