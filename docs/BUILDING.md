@@ -30,10 +30,11 @@ Before clearing Rust products, finish or cancel builds and tests using that outp
 
 Default builds assemble a new development layout under `artifacts/development/build-*/`; `latest.json` records its location. macOS includes `MultiCAD.app`; Windows/Linux include the native executable and resources. `open` starts a new host after a successful build and records its process. Existing editable windows keep their documents and close prompts; the wrapper does not terminate them or unrelated applications.
 
-Archive builds require clean committed source, stamp the requested version/source SHA, run workspace tests, build release products and verify the packaged executable's version/identity, dependency closure and real STEP smoke result. `MULTICAD_RELEASE_VERSION` overrides the development archive version. ZIPs, manifests and SHA-256 checksums are under `artifacts/release/`:
+Archive builds require clean committed source, stamp the requested version/source SHA, run workspace tests, build release products and verify the packaged executable's version/identity, dependency closure and real STEP smoke result. `MULTICAD_RELEASE_VERSION` overrides the development archive version. The build writes these assets, manifests and SHA-256 checksums under `artifacts/release/`.
 
 - `multicad-<version>-<target>.zip`: native application layout and third-party notices.
 - `multicad-<version>-<target>-sources.zip`: exact application source, lockfile, vendored Cargo sources and offline rebuild instructions.
+- `multicad-<version>-windows-x64.exe`: standalone Windows executable with embedded Library, examples and notices. [Windows packaging](RELEASING.md#pipeline)
 
 Source archives include the dependency source needed for offline rebuilding. Package verification rejects retired geometry archives, native libraries and prototype assets, and requires Rust kernel diagnostics in every runtime ZIP. macOS packages have local ad-hoc signatures and are not notarized; Windows/Linux packages are unsigned portable development layouts, not publisher-signed installers. Linux targets an Ubuntu 24.04+ desktop/system graphics stack; Windows requires a supported system graphics driver. The MSVC target uses the static CRT and packaging rejects imports of an unbundled VC runtime. No Windows/Linux binary is claimed tested until its runner actually executes.
 

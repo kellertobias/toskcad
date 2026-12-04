@@ -17,7 +17,27 @@ test('release page selects exact runtime, source and checksum assets for every p
     assert(entry.binary.name.endsWith(`${entry.target}.zip`));
     assert(entry.checksum.name.endsWith(`${entry.target}.zip.sha256`));
     assert(entry.source.name.endsWith(`${entry.target}-sources.zip`));
+    assert.equal(entry.portable, null);
   }
+});
+test('Windows portable executable requires its own checksum and matching sources', () => {
+  const release = fixture();
+  const stem = 'multicad-1.2.3-windows-x64.exe';
+  const add = name => release.assets.push({ name, size: 1024,
+    browser_download_url: `${base}/releases/download/${release.tag_name}/${name}` });
+  add(stem);
+  assert.equal(downloadsFor(release)[1].portable, null);
+  add(`${stem}.sha256`);
+  const rows = downloadsFor(release);
+  assert.equal(rows[1].portable.executable.name, stem);
+  assert.equal(rows[1].portable.checksum.name, `${stem}.sha256`);
+  assert.equal(rows[0].portable, null);
+  assert.equal(rows[2].portable, null);
+  release.assets.at(-1).browser_download_url = `${base}/releases/download/v1.2.2/${stem}.sha256`;
+  assert.equal(downloadsFor(release)[1].portable, null);
+  release.assets.at(-1).browser_download_url = `${base}/releases/download/${release.tag_name}/${stem}.sha256`;
+  release.assets = release.assets.filter(asset => !asset.name.endsWith('windows-x64-sources.zip'));
+  assert.equal(downloadsFor(release)[1].portable, null);
 });
 test('incomplete, empty or foreign download assets cannot become download links', () => {
   const release = fixture();

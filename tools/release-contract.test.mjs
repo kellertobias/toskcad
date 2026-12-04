@@ -76,6 +76,8 @@ test('tag-only configuration has no npm or release-commit plugin',()=>{
   assert(plugins.includes(githubPlugin));
   const provider=config.plugins.find(p=>Array.isArray(p)&&p[0]===githubPlugin)[1];
   assert.equal(provider.successComment,false);assert.equal(provider.failComment,false);
+  assert(provider.assets.includes('artifacts/release/*-windows-x64.exe'));
+  assert(provider.assets.includes('artifacts/release/*.sha256'));
 });
 
 test('publication is disabled unless every trusted activation condition is present',()=>{
@@ -117,6 +119,7 @@ test('native regression suites are read-only and stay runnable by hand',()=>{
   // statically linked OpenCascade code audit on the archived executable.
   assert.match(packaging,/rejectOCCTLibraries\(runtimeLibraries\);\n    checkStaticCode\(readFileSync\(layout\.executable\)\);/);
   assert.match(packaging,/await mcpSmoke\(layout\.executable,/);
+  assert.match(packaging,/await smokePortable\(file,\{version,commit,validateDiagnostics\}\);/);
   const install=`- name: Install pinned cargo-nextest\n        run: cargo install cargo-nextest --version ${nextestVersion} --locked\n`;
   assert.equal(regression.split(install).length-1,1);
   // CI downloads the same pinned nextest release instead of compiling it.

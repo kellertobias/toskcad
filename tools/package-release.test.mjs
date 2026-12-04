@@ -6,26 +6,44 @@ import test from 'node:test';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import { archiveName, sourceName, digest, targets, validateDescriptor, validateDiagnostics, verifyPackageSet, verifyPackage, zip } from './package-release.mjs';
+import {portableName} from './windows-portable.mjs';
+import {windowsImageFixture} from './windows-image.fixture.mjs';
 
 const version='1.2.3',commit='a'.repeat(40);
-function fixture(){
+function fixture({omitPortableSource}={}){
   const dir=mkdtempSync(join(tmpdir(),'multicad-package-contract-'));
   const stage=mkdtempSync(join(tmpdir(),'multicad-package-stage-'));
   try{
     for(const target of targets){
       const identity={version,tag:`v${version}`,commit,target,kind:'native-development-host',geometryBackend:'rust'};
       const name=archiveName(version,target),sources=sourceName(version,target);
+      const windows=target==='windows-x64';
+      const executable=windows?portableName(version):null;
+      const bytes=windows?windowsImageFixture():null;
       for(const asset of [name,sources]){
         const stem=asset.slice(0,-4);mkdirSync(join(stage,stem));
         writeFileSync(join(stage,stem,'BUILD-IDENTITY.json'),JSON.stringify(identity));
         if(asset===name){
           const [os,arch]=target.split('-');
           writeFileSync(join(stage,stem,'BUILD-IDENTITY.txt'),`ToskCAD ${version}\nTarget: ${os}/${{x64:'x86_64',arm64:'aarch64'}[arch]}\nSource commit: ${commit}\nCAD kernel: MultiCAD Rust\n`);
+          if(windows)writeFileSync(join(stage,stem,'multicad.exe'),bytes);
+        }else if(windows){
+          for(const input of ['AppIcon.ico','LICENSE','examples/examples.json','library/library.json','third-party.json']){
+            if(input===omitPortableSource)continue;
+            const file=join(stage,stem,'portable-resources',input);
+            mkdirSync(dirname(file),{recursive:true});writeFileSync(file,'embedded reproduction fixture');
+          }
         }
         zip(stage,stem,join(dir,asset));
         writeFileSync(join(dir,asset+'.sha256'),`${digest(join(dir,asset))}  ${asset}\n`);
       }
-      writeFileSync(join(dir,name+'.json'),JSON.stringify({...identity,archive:name,sha256:digest(join(dir,name)),sources:{archive:sources,sha256:digest(join(dir,sources))},runtimeLibraries:[]}));
+      const descriptor={...identity,archive:name,sha256:digest(join(dir,name)),sources:{archive:sources,sha256:digest(join(dir,sources))},runtimeLibraries:[]};
+      if(windows){
+        writeFileSync(join(dir,executable),bytes);
+        descriptor.portable={executable,sha256:digest(join(dir,executable))};
+        writeFileSync(join(dir,executable+'.sha256'),`${descriptor.portable.sha256}  ${executable}\n`);
+      }
+      writeFileSync(join(dir,name+'.json'),JSON.stringify(descriptor));
     }
     return dir;
   }finally{rmSync(stage,{recursive:true,force:true});}
@@ -34,8 +52,40 @@ function fixture(){
 test('aggregate verification requires all three exact version/commit/target identities and is repeatable',()=>{
   const dir=fixture();try{
     const manifest=verifyPackageSet(dir,version,commit);assert.equal(manifest.assets.length,3);assert.equal(manifest.geometryBackend,'rust');
+    const windows=manifest.assets.find(asset=>asset.target==='windows-x64');
+    assert.deepEqual(windows.portable,{executable:portableName(version),sha256:digest(join(dir,portableName(version)))});
+    assert.equal(windows.sources.archive,sourceName(version,'windows-x64'));
     writeFileSync(join(dir,'release-manifest.json'),JSON.stringify(manifest));
     assert.deepEqual(verifyPackageSet(dir,version,commit),manifest);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('Windows corresponding source must contain the inputs needed to reproduce the standalone executable',()=>{
+  const dir=fixture({omitPortableSource:'library/library.json'});
+  try{
+    assert.throws(()=>verifyPackageSet(dir,version,commit),/Missing Windows source reproduction input: library\/library\.json/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('Windows standalone verification requires its checksum and the exact binary that passed archive verification',()=>{
+  const dir=fixture();
+  try{
+    const executable=portableName(version),file=join(dir,executable);
+    const descriptorFile=join(dir,archiveName(version,'windows-x64')+'.json');
+    const descriptor=JSON.parse(readFileSync(descriptorFile,'utf8'));
+    const verify=()=>verifyPackage(dir,version,commit,'windows-x64');
+    writeFileSync(file+'.sha256','stale checksum');
+    assert.throws(verify,/Checksum mismatch/);
+    writeFileSync(file,Buffer.concat([readFileSync(file),Buffer.from('different binary')]));
+    descriptor.portable.sha256=digest(file);
+    writeFileSync(file+'.sha256',`${descriptor.portable.sha256}  ${executable}\n`);
+    writeFileSync(descriptorFile,JSON.stringify(descriptor));
+    assert.throws(verify,/differs from the verified Windows runtime archive/);
+    rmSync(file);
+    assert.throws(verify,/ENOENT/);
+    delete descriptor.portable;
+    writeFileSync(descriptorFile,JSON.stringify(descriptor));
+    assert.throws(verify,/Missing or mismatched Windows standalone descriptor/);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
 for(const scenario of ['missing target','changed bytes','wrong commit','wrong tag','stale asset','missing sources','changed sources'])test(`package validation rejects ${scenario}`,()=>{

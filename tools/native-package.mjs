@@ -210,6 +210,22 @@ function sealMacOSBundle(resources){
   run('codesign',['--force','--sign','-',bundle]);
   run('codesign',['--verify','--deep','--strict',bundle]);
 }
+function bundleResources(resources,iconName,source=root){
+  mkdirSync(resources,{recursive:true});
+  copyFileSync(join(source,'assets/branding/app',iconName),join(resources,iconName));
+  copyFileSync(join(source,'LICENSE'),join(resources,'LICENSE'));
+  const fonts=join(source,'crates/multicad-core/fonts'),fontNotices=join(resources,'third-party/bundled-fonts');
+  mkdirSync(fontNotices,{recursive:true});
+  for(const name of readdirSync(fonts))if(isNoticeFile(join(fonts,name)))copyFileSync(join(fonts,name),join(fontNotices,name));
+  bundleLibrary(resources,join(source,'library'));
+  return bundleExamples(resources,join(source,'examples'));
+}
+export function stagePortableResources(source,metadata){
+  const resources=join(source,'portable-resources');
+  bundleResources(resources,'AppIcon.ico',source);
+  collectNotices(resources,source,metadata);
+  return resources;
+}
 export function assembleRuntime(stage,binary,version){
   mkdirSync(stage,{recursive:true});
   const executable=runtimeExecutable(stage);mkdirSync(dirname(executable),{recursive:true});copyFileSync(binary,executable);
@@ -223,15 +239,9 @@ export function assembleRuntime(stage,binary,version){
     const icons=join(stage,'share/icons/hicolor/512x512/apps');mkdirSync(icons,{recursive:true});
     copyFileSync(join(root,'assets/branding/app/multicad.png'),join(icons,'multicad.png'));
   }
-  const resources=process.platform==='darwin'?join(stage,'MultiCAD.app/Contents/Resources'):join(stage,'resources');mkdirSync(resources,{recursive:true});
+  const resources=process.platform==='darwin'?join(stage,'MultiCAD.app/Contents/Resources'):join(stage,'resources');
   const iconName=process.platform==='darwin'?'AppIcon.icns':process.platform==='win32'?'AppIcon.ico':'AppIcon.png';
-  copyFileSync(join(root,'assets/branding/app',iconName),join(resources,iconName));
-  copyFileSync(join(root,'LICENSE'),join(resources,'LICENSE'));
-  // Fonts vendored in the source tree for sketch text ship their licence texts.
-  const fonts=join(root,'crates/multicad-core/fonts'),fontNotices=join(resources,'third-party/bundled-fonts');mkdirSync(fontNotices,{recursive:true});
-  for(const name of readdirSync(fonts))if(isNoticeFile(join(fonts,name)))copyFileSync(join(fonts,name),join(fontNotices,name));
-  bundleLibrary(resources);
-  const examples=bundleExamples(resources);
+  const examples=bundleResources(resources,iconName);
   const build='native development build with the MultiCAD Rust kernel.';
   writeFileSync(join(stage,'README.txt'),`ToskCAD ${version} ${build}\nIncludes parameter editing, constrained sketches and initial native solid extrusion.\nNative .tcd projects support save/open, embedded resources and explicit recovery; existing .multicad projects still open and save in place.\nSpecialized workspaces and drawing and 3D export workflows remain under development.\nBundled examples (Examples, or the welcome screen with no recent projects): ${examples.projects.filter(p=>examples.examples.includes(p.file)).map(p=>p.name).join(', ')}. Opening one saves an editable copy in Documents/ToskCAD Examples; the bundled originals are never changed.\nRun with no arguments to open the native window, or pass one PROJECT.tcd to open it; --diagnostics is headless.\nmulticad --mcp serves a local MCP client over stdin/stdout; it opens no network port.\nmacOS: open MultiCAD.app. Windows: run multicad.exe. Linux: run ./multicad on an Ubuntu 24.04+ desktop with graphics drivers.\nNo Python, Node.js, FreeCAD or source checkout is required at runtime.\n${process.platform==='darwin'?'This macOS bundle is ad-hoc signed, without publisher signing or notarization.':'This development build is not publisher-signed.'}\nSource and third-party notices accompany release archives.\n`);
   sealMacOSBundle(resources);
@@ -241,7 +251,7 @@ export function assembleRuntime(stage,binary,version){
 export function stageSourceSupport(destination,commit,version){
   const native=join(destination,'artifacts/native-deps');
   if(existsSync(native))throw new Error('Source tree contains obsolete native dependency assets');
-  writeFileSync(join(destination,'SOURCE-REPRODUCTION.md'),`# ToskCAD ${version}\n\nSource commit: ${commit}\n\nThis tree contains the exact application source, Cargo.lock and vendored Cargo dependencies. The application uses the MultiCAD Rust geometry kernel. Install the pinned Rust toolchain and the platform SDK, then run:\n\n    MULTICAD_RELEASE_VERSION=${version} MULTICAD_BUILD_COMMIT=${commit} cargo build ${rustBuildArgs.join(' ')} --offline\n\nOn PowerShell set both environment variables before running Cargo. On macOS, Apple Command Line Tools compile the AppKit/Foundation window adapter; this adapter is unrelated to geometry. Linux builds require the Wayland and XKB development libraries listed in docs/RELEASING.md. Node.js is developer release tooling and is not needed to rebuild or run the application.\n`);
+  writeFileSync(join(destination,'SOURCE-REPRODUCTION.md'),`# ToskCAD ${version}\n\nSource commit: ${commit}\n\nThis tree contains the exact application source, Cargo.lock and vendored Cargo dependencies. The application uses the MultiCAD Rust geometry kernel. Install the pinned Rust toolchain and the platform SDK, then run:\n\n    MULTICAD_RELEASE_VERSION=${version} MULTICAD_BUILD_COMMIT=${commit} cargo build ${rustBuildArgs.join(' ')} --offline\n\nOn PowerShell set both environment variables before running Cargo. For the standalone executable, use the Windows x64 source archive and set \`$env:MULTICAD_PORTABLE_RESOURCES = (Resolve-Path .\\portable-resources).Path\` before building. The exact resources and notices embedded in the release are included in that directory.\n\nOn macOS, Apple Command Line Tools compile the AppKit/Foundation window adapter. Linux builds require the Wayland and XKB development libraries listed in docs/RELEASING.md. The offline source rebuild uses the pinned Rust toolchain and platform SDK.\n`);
 }
 export function createSourceTree(destination,commit,version){
   mkdirSync(destination,{recursive:true});
@@ -278,17 +288,17 @@ export function collectNotices(resources,source,metadata){
     records.push({name:p.name,version:p.version,license:p.license,source:p.source});
   }
   writeFileSync(join(resources,'third-party.json'),JSON.stringify(records.sort((a,b)=>a.name.localeCompare(b.name)),null,2)+'\n');
-  sealMacOSBundle(resources);
+  if(resources.endsWith(join('Contents','Resources')))sealMacOSBundle(resources);
 }
 // Packaged MCP workflow smoke: a copy of a bundled example is opened by the
 // packaged executable over newline-delimited JSON-RPC stdio, evaluated by the
 // Rust kernel and exported as STEP. The bundled original is never written.
 export const MCP_SMOKE_EXAMPLE='drill-guide.tcd';
 export function bundledExamplePath(resources,file=MCP_SMOKE_EXAMPLE){return join(resources,'examples',file);}
-export async function mcpSmoke(executable,{project,exportDirectory,cwd,timeoutMs=10*60*1000,spawnProcess=spawn}={}){
+export async function mcpSmoke(executable,{project,exportDirectory,cwd,env,timeoutMs=10*60*1000,spawnProcess=spawn}={}){
   project=resolve(project);exportDirectory=resolve(exportDirectory);cwd??=dirname(project);
   mkdirSync(exportDirectory,{recursive:true});
-  const child=spawnProcess(executable,['--mcp','--project',project,'--export-dir',exportDirectory],{cwd,stdio:['pipe','pipe','pipe']});
+  const child=spawnProcess(executable,['--mcp','--project',project,'--export-dir',exportDirectory],{cwd,env,stdio:['pipe','pipe','pipe']});
   const pending=new Map();let stderr='',buffer='',next=1,failure,finished=false;
   const fail=error=>{failure??=error;for(const {reject} of pending.values())reject(error);pending.clear();};
   const timer=setTimeout(()=>{fail(new Error('Packaged MCP smoke timed out'));child.kill();},timeoutMs);
@@ -355,14 +365,63 @@ export function auditRuntime(binary){
   for(const name of imports)if(!/^(?:api-ms-|ext-ms-)/i.test(name)&&!existsSync(join(process.env.SystemRoot??'C:\\Windows','System32',name)))throw new Error(`Unbundled non-system Windows dependency: ${name}`);
   return imports;
 }
+function windowsImage(binary){
+  const bytes=readFileSync(binary);
+  const pe=bytes.readUInt32LE(0x3c);
+  if(bytes.toString('ascii',0,2)!=='MZ'||bytes.toString('ascii',pe,pe+4)!=='PE\0\0')throw new Error('Not a PE executable');
+  const optional=pe+24,sections=bytes.readUInt16LE(pe+6),sectionStart=optional+bytes.readUInt16LE(pe+20);
+  if(bytes.readUInt16LE(pe+4)!==0x8664||bytes.readUInt16LE(optional)!==0x20b)throw new Error('Expected a Windows x64 executable');
+  const offset=rva=>{
+    for(let i=0;i<sections;i++){
+      const section=sectionStart+i*40;
+      const start=bytes.readUInt32LE(section+12),size=bytes.readUInt32LE(section+16);
+      if(rva>=start&&rva-start<size)return bytes.readUInt32LE(section+20)+rva-start;
+    }
+    throw new Error('Unmapped PE RVA');
+  };
+  const directory=index=>{
+    const entry=optional+112+index*8;
+    if(index>=bytes.readUInt32LE(optional+108)||entry+8>sectionStart)return null;
+    const rva=bytes.readUInt32LE(entry);
+    if(!rva)return null;
+    const start=offset(rva),end=start+bytes.readUInt32LE(entry+4);
+    if(end<=start||end>bytes.length)throw new Error('Invalid PE data directory');
+    return {start,end};
+  };
+  return {bytes,offset,directory};
+}
+export function verifyWindowsIcon(binary){
+  const {bytes,directory}=windowsImage(binary);
+  const resources=directory(2);
+  if(!resources||resources.start+16>resources.end)throw new Error('Windows executable has no icon resource directory');
+  const count=bytes.readUInt16LE(resources.start+12)+bytes.readUInt16LE(resources.start+14);
+  const types=new Set();
+  for(let i=0;i<count;i++){
+    const entry=resources.start+16+i*8;
+    if(entry+8>resources.end)throw new Error('Invalid Windows icon resource directory');
+    const name=bytes.readUInt32LE(entry),subdirectory=bytes.readUInt32LE(entry+4);
+    if(subdirectory>=0x80000000&&(subdirectory&0x7fffffff)+16<=resources.end-resources.start)types.add(name);
+  }
+  if(!types.has(3)||!types.has(14))throw new Error('Windows executable lacks the embedded icon and icon group');
+}
 export function peImports(binary){
-  const b=readFileSync(binary);const pe=b.readUInt32LE(0x3c);if(b.toString('ascii',pe,pe+4)!=='PE\0\0')throw new Error('Not a PE executable');
-  const optional=pe+24,sections=b.readUInt16LE(pe+6),sectionStart=optional+b.readUInt16LE(pe+20);
-  if(b.readUInt16LE(optional)!==0x20b)throw new Error('Expected a 64-bit Windows executable');
-  const offset=rva=>{for(let i=0;i<sections;i++){const s=sectionStart+i*40;const start=b.readUInt32LE(s+12),size=Math.max(b.readUInt32LE(s+8),b.readUInt32LE(s+16));if(rva>=start&&rva<start+size)return b.readUInt32LE(s+20)+rva-start;}throw new Error('Unmapped PE RVA');};
-  const rva=b.readUInt32LE(optional+120);if(!rva)return [];
-  const imports=[];for(let d=offset(rva);b.readUInt32LE(d)||b.readUInt32LE(d+12);d+=20){const start=offset(b.readUInt32LE(d+12)),end=b.indexOf(0,start);if(end<start)throw new Error('Invalid PE import');imports.push(b.toString('ascii',start,end));}
-  const forbidden=imports.filter(name=>/^(?:msvcp|vcruntime|concrt|python|tk|qt)/i.test(name));
+  const {bytes,offset,directory}=windowsImage(binary);
+  function importsAt(index,descriptorSize,nameOffset){
+    const table=directory(index);
+    if(!table)return [];
+    const imports=[];
+    for(let d=table.start;d+descriptorSize<=table.end;d+=descriptorSize){
+      const name=bytes.readUInt32LE(d+nameOffset);
+      if(bytes.subarray(d,d+descriptorSize).every(byte=>byte===0))return imports;
+      if(!name||(index===13&&bytes.readUInt32LE(d)!==1))throw new Error('Invalid PE import descriptor');
+      const start=offset(name),end=bytes.indexOf(0,start);
+      if(end<=start)throw new Error('Invalid PE import');
+      imports.push(bytes.toString('ascii',start,end));
+    }
+    throw new Error('Unterminated PE import directory');
+  }
+  const imports=[...new Set([...importsAt(1,20,12),...importsAt(13,32,4)])];
+  const forbidden=imports.filter(name=>/^(?:msvcp|msvcr\d|vcruntime|concrt|python|tk|qt)/i.test(name));
   if(forbidden.length)throw new Error(`Unbundled Windows runtime: ${forbidden.join(', ')}`);
   return imports;
 }

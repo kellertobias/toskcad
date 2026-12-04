@@ -4,7 +4,8 @@ import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import test from 'node:test';
-import {assembleRuntime,auditRuntime,bundledExamplePath,checkProjectContainer,collectNotices,isNoticeFile,mcpSmoke,MCP_SMOKE_EXAMPLE,peImports,runtimeExecutable,rustBuildArgs,stageSourceSupport,validateExamples,validateBundledLibrary} from './native-package.mjs';
+import {assembleRuntime,auditRuntime,bundledExamplePath,checkProjectContainer,collectNotices,isNoticeFile,mcpSmoke,MCP_SMOKE_EXAMPLE,peImports,runtimeExecutable,rustBuildArgs,stagePortableResources,stageSourceSupport,validateExamples,validateBundledLibrary,verifyWindowsIcon} from './native-package.mjs';
+import {windowsImageFixture} from './windows-image.fixture.mjs';
 import {readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 
@@ -40,6 +41,26 @@ test('all runtime resources and source instructions use the owned Rust kernel',(
     assert(!existsSync(native));
     mkdirSync(native,{recursive:true});
     assert.throws(()=>stageSourceSupport(source,commit,'1.2.3'),/native dependency assets/);
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+test('standalone Windows sources include the exact runtime resources and dependency notices',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'multicad-portable-source-'));
+  try{
+    for(const entry of ['library','examples','LICENSE','assets/branding/app/AppIcon.ico','crates/multicad-core/fonts']){
+      cpSync(new URL('../'+entry,import.meta.url),join(directory,entry),{recursive:true});
+    }
+    const dependency=join(directory,'dependency');mkdirSync(dependency);
+    writeFileSync(join(dependency,'LICENSE'),'Corresponding dependency notice');
+    const metadata={packages:[{source:'registry+https://example.invalid',name:'dependency',version:'1.0.0',license:'MIT',manifest_path:join(dependency,'Cargo.toml')}]};
+    const resources=stagePortableResources(directory,metadata);
+    assert.equal(resources,join(directory,'portable-resources'));
+    assert.equal(validateBundledLibrary(join(resources,'library')).projects.length,validateBundledLibrary().projects.length);
+    assert.deepEqual(validateExamples(join(resources,'examples')),validateExamples());
+    assert.deepEqual(readFileSync(join(resources,'AppIcon.ico')),readFileSync(new URL('../assets/branding/app/AppIcon.ico',import.meta.url)));
+    assert.match(readFileSync(join(resources,'LICENSE'),'utf8'),/GNU GENERAL PUBLIC LICENSE/);
+    assert.equal(readFileSync(join(resources,'third-party/dependency-1.0.0/LICENSE'),'utf8'),'Corresponding dependency notice');
+    assert.equal(JSON.parse(readFileSync(join(resources,'third-party.json'),'utf8'))[0].license,'MIT');
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
 
@@ -253,17 +274,20 @@ test('notices include font licence sidecars used by sketch text',()=>{
     assert.equal(isNoticeFile(join(directory,'Hack-Regular.ttf')),false);
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
-function peFixture(name){
-  const bytes=Buffer.alloc(0x800);bytes.write('MZ');bytes.writeUInt32LE(0x80,0x3c);bytes.write('PE\0\0',0x80);
-  bytes.writeUInt16LE(1,0x86);bytes.writeUInt16LE(0xf0,0x94);bytes.writeUInt16LE(0x20b,0x98);bytes.writeUInt32LE(0x1100,0x98+120);
-  bytes.writeUInt32LE(0x600,0x188+8);bytes.writeUInt32LE(0x1000,0x188+12);bytes.writeUInt32LE(0x600,0x188+16);bytes.writeUInt32LE(0x200,0x188+20);
-  bytes.writeUInt32LE(0x1200,0x300+12);bytes.write(name+'\0',0x400);return bytes;
-}
-test('Windows import reader detects a developer runtime dependency',()=>{
+test('Windows image verification rejects a missing icon, wrong CPU, or direct or delayed developer runtime',()=>{
   const directory=mkdtempSync(join(tmpdir(),'multicad-pe-contract-'));const file=join(directory,'fixture.exe');
   try{
-    writeFileSync(file,peFixture('KERNEL32.dll'));assert.deepEqual(peImports(file),['KERNEL32.dll']);
-    writeFileSync(file,peFixture('VCRUNTIME140.dll'));assert.throws(()=>peImports(file),/Unbundled Windows runtime/);
+    writeFileSync(file,windowsImageFixture({delayed:'D3D12.dll'}));
+    verifyWindowsIcon(file);
+    assert.deepEqual(peImports(file),['KERNEL32.dll','D3D12.dll']);
+    writeFileSync(file,windowsImageFixture({direct:'VCRUNTIME140.dll'}));
+    assert.throws(()=>peImports(file),/Unbundled Windows runtime/);
+    writeFileSync(file,windowsImageFixture({delayed:'MSVCP140.dll'}));
+    assert.throws(()=>peImports(file),/Unbundled Windows runtime/);
+    writeFileSync(file,windowsImageFixture({machine:0xaa64}));
+    assert.throws(()=>verifyWindowsIcon(file),/Windows x64/);
+    writeFileSync(file,windowsImageFixture({icon:false}));
+    assert.throws(()=>verifyWindowsIcon(file),/icon resource/);
     writeFileSync(file,'invalid');assert.throws(()=>peImports(file));
   }finally{rmSync(directory,{recursive:true,force:true});}
 });

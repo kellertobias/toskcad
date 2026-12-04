@@ -32,6 +32,7 @@ module.exports = {
       {
         assets: [
           "artifacts/release/*.zip",
+          "artifacts/release/*-windows-x64.exe",
           "artifacts/release/*.sha256",
           "artifacts/release/release-manifest.json",
         ],

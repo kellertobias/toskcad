@@ -26,9 +26,13 @@ export function downloadsFor(release) {
   const version = release.tag_name.match(versionPattern)?.[1];
   if (!version) return [];
   return platforms.map(platform => {
-    const name = `multicad-${version}-${platform.target}.zip`;
-    return { ...platform, binary: releaseAsset(release, name), checksum: releaseAsset(release, `${name}.sha256`),
-      source: releaseAsset(release, name.replace('.zip', '-sources.zip')) };
+    const stem = `multicad-${version}-${platform.target}`;
+    const source = releaseAsset(release, `${stem}-sources.zip`);
+    const executable = platform.target === 'windows-x64' && releaseAsset(release, `${stem}.exe`);
+    const executableChecksum = executable && releaseAsset(release, `${stem}.exe.sha256`);
+    return { ...platform, binary: releaseAsset(release, `${stem}.zip`),
+      checksum: releaseAsset(release, `${stem}.zip.sha256`), source,
+      portable: executable && executableChecksum && source ? { executable, checksum: executableChecksum } : null };
   });
 }
 
@@ -42,6 +46,9 @@ function link(text, href, className) {
   const node = element('a', text, className);
   node.href = href;
   return node;
+}
+function downloadSize(asset) {
+  return (asset.size / 1024 / 1024).toLocaleString('en', { maximumFractionDigits: 1 });
 }
 function renderRelease(release, index) {
   const section = element('section', null, 'release-entry');
@@ -58,9 +65,20 @@ function renderRelease(release, index) {
     const label = element('div');
     label.append(element('h3', platform.name), element('p', platform.detail));
     const files = element('div', null, 'download-files');
-    if (platform.binary && platform.checksum && platform.source) {
-      const size = (platform.binary.size / 1024 / 1024).toLocaleString('en', { maximumFractionDigits: 1 });
-      files.append(link(`Download ${platform.name} · ${size} MB`, platform.binary.browser_download_url, 'action'));
+    const completeArchive = platform.binary && platform.checksum && platform.source;
+    if (platform.portable) {
+      const { executable, checksum } = platform.portable;
+      label.append(element('p', 'Double-click the executable to start ToskCAD.'));
+      files.append(link(`Download Windows .exe · ${downloadSize(executable)} MB`, executable.browser_download_url, 'action'));
+      const supporting = element('div', null, 'download-support');
+      supporting.append(link('EXE SHA-256', checksum.browser_download_url));
+      if (completeArchive) {
+        supporting.append(link('Windows ZIP', platform.binary.browser_download_url), link('ZIP SHA-256', platform.checksum.browser_download_url));
+      }
+      supporting.append(link('Windows sources', platform.source.browser_download_url));
+      files.append(supporting);
+    } else if (completeArchive) {
+      files.append(link(`Download ${platform.name} · ${downloadSize(platform.binary)} MB`, platform.binary.browser_download_url, 'action'));
       const supporting = element('div', null, 'download-support');
       supporting.append(link(`${platform.name} SHA-256`, platform.checksum.browser_download_url), link(`${platform.name} sources`, platform.source.browser_download_url));
       files.append(supporting);
