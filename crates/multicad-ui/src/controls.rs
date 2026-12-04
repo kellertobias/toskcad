@@ -134,7 +134,7 @@ pub(crate) fn form_instruction(ui: &mut egui::Ui, text: &str) {
 }
 
 #[derive(Clone, Copy)]
-struct WorkspaceEmptyFocus {
+struct WorkspaceEntryFocus {
     frame: u64,
     action: Option<egui::Id>,
 }
@@ -206,19 +206,23 @@ pub(crate) fn workspace_empty_actions(
             .inner
         })
         .inner;
-    let frame = ui.ctx().cumulative_frame_nr();
-    ui.data_mut(|data| {
-        data.insert_temp(
-            egui::Id::new("workspace-empty-frame"),
-            WorkspaceEmptyFocus { frame, action },
-        );
-    });
+    register_workspace_entry(ui, action);
     clicked
 }
 
-pub(crate) fn workspace_empty_accepts_tab(ctx: &egui::Context, forward: bool) -> bool {
+pub(crate) fn register_workspace_entry(ui: &egui::Ui, action: Option<egui::Id>) {
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.data_mut(|data| {
+        data.insert_temp(
+            egui::Id::new("workspace-entry-frame"),
+            WorkspaceEntryFocus { frame, action },
+        );
+    });
+}
+
+pub(crate) fn workspace_entry_accepts_tab(ctx: &egui::Context, forward: bool) -> bool {
     let focus = ctx
-        .data(|data| data.get_temp::<WorkspaceEmptyFocus>(egui::Id::new("workspace-empty-frame")));
+        .data(|data| data.get_temp::<WorkspaceEntryFocus>(egui::Id::new("workspace-entry-frame")));
     let Some(focus) =
         focus.filter(|focus| ctx.cumulative_frame_nr().saturating_sub(focus.frame) <= 1)
     else {

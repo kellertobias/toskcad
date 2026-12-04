@@ -3161,10 +3161,11 @@ impl Application {
                         ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
                         continue;
                     }
-                    // Enter the empty workspace's action before changing workbenches.
+                    // Enter the workspace's primary action before changing workbenches.
                     if (matches!(self.mode, Mode::Model | Mode::Export)
-                        || (self.mode == Mode::Parameters && self.tab == project::MATERIALS_TAB))
-                        && crate::controls::workspace_empty_accepts_tab(
+                        || (self.mode == Mode::Parameters
+                            && matches!(self.tab, 0 | project::MATERIALS_TAB)))
+                        && crate::controls::workspace_entry_accepts_tab(
                             ctx,
                             action == ShortcutAction::NextWorkspace,
                         )

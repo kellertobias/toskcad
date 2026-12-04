@@ -253,7 +253,12 @@ fn general_commits_details_without_an_apply_button_and_starts_modeling() {
         .outer_rect;
     assert!(metadata.left().abs() < 1.);
     let (start, enabled) = button(&out, "Start Modeling");
-    assert!(enabled && metadata.contains_rect(start));
+    let header = egui::PanelState::load(&ctx, egui::Id::new("project-general-header"))
+        .unwrap()
+        .outer_rect;
+    assert!(enabled && header.contains_rect(start));
+    assert!(header.center().distance(start.center()) <= 1.);
+    assert!((metadata.top() - header.bottom()).abs() <= 1.);
     for label in ["Project Contents", "No saved poses", "No drawings yet."] {
         assert!(
             out.shapes.iter().any(|shape| {
@@ -278,6 +283,57 @@ fn general_commits_details_without_an_apply_button_and_starts_modeling() {
     click(&ctx, &mut app, size, "Start Modeling");
     assert_eq!(app.mode, Mode::Model);
     assert_eq!(app.current().session.document().name(), "Workshop cabinet");
+}
+
+#[test]
+fn empty_general_starts_the_same_model_from_the_keyboard() {
+    let mut app =
+        Application::with_document(Box::new(Storage), Document::new("Empty").unwrap()).unwrap();
+    let document = app.current().session.document().id();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::theme::configure(&ctx);
+    let size = egui::vec2(1360., 860.);
+    let out = frame(&ctx, &mut app, size, vec![]);
+    let (start, enabled) = button(&out, "Start Modeling");
+    let header = egui::PanelState::load(&ctx, egui::Id::new("project-general-header"))
+        .unwrap()
+        .outer_rect;
+    assert!(enabled && header.contains_rect(start));
+    assert!(header.center().distance(start.center()) <= 1.);
+    let access = out.platform_output.accesskit_update.as_ref().unwrap();
+    let start = access
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("Start Modeling"))
+        .unwrap()
+        .0;
+    let mut focus = access.focus;
+    out.drop_without_applying_deltas();
+    let key_events = |key| {
+        [true, false]
+            .into_iter()
+            .map(|pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            })
+            .collect()
+    };
+    for _ in 0..40 {
+        if focus == start {
+            break;
+        }
+        let out = frame(&ctx, &mut app, size, key_events(egui::Key::Tab));
+        focus = out.platform_output.accesskit_update.as_ref().unwrap().focus;
+        out.drop_without_applying_deltas();
+    }
+    assert_eq!(focus, start, "Tab reaches Start Modeling");
+    frame(&ctx, &mut app, size, key_events(egui::Key::Enter)).drop_without_applying_deltas();
+    assert_eq!(app.mode, Mode::Model);
+    assert_eq!(app.current().session.document().id(), document);
 }
 #[test]
 fn parameters_put_actions_in_a_ribbon_and_keep_the_table_below_it() {
@@ -708,7 +764,7 @@ fn project_tab_content_starts_at_the_same_position() {
         crate::theme::configure(&ctx);
         let mut origins = vec![];
         for (tab, label, top_panel) in [
-            ("General", "Project Details", "project-general-spacing"),
+            ("General", "Project Details", "project-general-header"),
             ("Parameters", "Parameters", "project-parameter-ribbon"),
             (
                 "Materials",

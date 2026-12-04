@@ -196,12 +196,42 @@ impl Application {
         if self.tab == MATERIALS_TAB {
             self.project_ribbon(ui, MATERIALS_TAB, "project-material-ribbon");
         } else {
-            // General has no tools here. Keep its content at the same origin
-            // as the other Project tabs.
-            egui::Panel::top("project-general-spacing")
+            let command = Command::Mode(Mode::Model);
+            let start = egui::Panel::top("project-general-header")
                 .exact_size(project_ribbon_height())
                 .frame(egui::Frame::new().fill(crate::theme::PANEL))
-                .show(ui, |_| {});
+                .show(ui, |ui| {
+                    let button = egui::Rect::from_center_size(
+                        ui.max_rect().center(),
+                        egui::vec2(ui.available_width().min(176.), 36.),
+                    );
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .id_salt("start-modeling")
+                            .max_rect(button),
+                        |ui| {
+                            let enabled = self.enabled(command);
+                            let response = controls::centered_action(
+                                ui,
+                                "Start Modeling",
+                                enabled,
+                                ui.visuals().selection.bg_fill,
+                            );
+                            controls::register_workspace_entry(ui, enabled.then_some(response.id));
+                            response
+                                .on_disabled_hover_text(crate::localization::text(
+                                    "Finish editing the project details first",
+                                ))
+                                .clicked()
+                        },
+                    )
+                    .inner
+                })
+                .inner;
+            if start {
+                self.execute(command, &[], Channel::Ui);
+                ui.ctx().request_repaint();
+            }
         }
     }
 
@@ -250,28 +280,10 @@ impl Application {
                     .inner_margin(crate::theme::SIDEBAR_MARGIN),
             )
             .show(ui, |ui| {
-                let details_height = (ui.available_height() - 48.).max(0.);
                 egui::ScrollArea::vertical()
                     .id_salt("project-details-scroll")
-                    .max_height(details_height)
                     .auto_shrink([false, false])
                     .show(ui, |ui| self.parameters_sidebar(ui));
-                ui.add_space(9.);
-                let command = Command::Mode(Mode::Model);
-                let can_start = self.enabled(command);
-                if controls::centered_action(
-                    ui,
-                    "Start Modeling",
-                    can_start,
-                    ui.visuals().selection.bg_fill,
-                )
-                .on_disabled_hover_text(crate::localization::text(
-                    "Finish editing the project details first",
-                ))
-                .clicked()
-                {
-                    action = Some(command);
-                }
             });
         egui::Frame::new().inner_margin(crate::theme::CONTENT_MARGIN).show(ui, |ui| {
             egui::ScrollArea::vertical()
