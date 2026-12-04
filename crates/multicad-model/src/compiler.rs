@@ -83,6 +83,7 @@ pub struct ModelSnapshot {
     pub cut_targets: Vec<CutTargetProbeResult>,
     /// Actual native transfer profile count by evaluated receiving feature.
     pub transfer_counts: BTreeMap<EntityId, usize>,
+    pub modeled_fences: BTreeMap<EntityId, model::ModeledFenceEvaluation>,
     pub references: ReferenceReport,
     /// Service envelope boxes in world millimeters (bottom four corners then
     /// top four), for display. Clearance checks use `Model::envelopes`.
@@ -352,10 +353,95 @@ impl<'a> Profiles<'a> {
                 let curves = route
                     .selected_curves(&solved)
                     .map_err(|e| error(Some(feature), e))?;
-                crate::walls::curved::world_curves(curves, frame, *sketch)?
+                model::horizontal_route_curves(curves, frame)
+                    .map_err(|e| error(Some(*sketch), e))?
             }
         };
         model::resolve_wall_route(&curves).map_err(|e| error(Some(feature), e))
+    }
+
+    fn modeled_fence_evaluation(
+        &mut self,
+        id: EntityId,
+        solids: &BTreeMap<EntityId, Solid>,
+        topologies: &BTreeMap<EntityId, TopologySnapshot>,
+        shapes: &BTreeMap<EntityId, Arc<ShapeSnapshot>>,
+        interrupt: Option<&dyn Fn() -> bool>,
+    ) -> Result<model::ModeledFenceEvaluation, ModelError> {
+        let document = self.context.document();
+        let checked = (|| {
+            let source = model::read_modeled_fence(document, id).map_err(|e| error(Some(id), e))?;
+            let producer = self
+                .body_heads
+                .get(&source.component)
+                .copied()
+                .unwrap_or(source.component);
+            let shape = shapes.get(&producer).ok_or_else(|| {
+                error(
+                    Some(source.component),
+                    "The selected fence section has no current native solid",
+                )
+            })?;
+            let current = model::ModeledFenceSection {
+                bounds_min_mm: shape.bounds.min,
+                bounds_max_mm: shape.bounds.max,
+                base_z_mm: source.section.base_z_mm,
+            };
+            let route = self.wall_route(&source.route, id, solids, topologies, interrupt)?;
+            let layout = model::layout_modeled_fence_route(&route, current)
+                .map_err(|e| error(Some(id), e))?;
+            let placed = source
+                .placements(document)
+                .map_err(|e| error(Some(id), e))?;
+            let bounds_match = current
+                .bounds_min_mm
+                .into_iter()
+                .zip(source.section.bounds_min_mm)
+                .chain(
+                    current
+                        .bounds_max_mm
+                        .into_iter()
+                        .zip(source.section.bounds_max_mm),
+                )
+                .all(|(native, saved)| (native - saved).abs() <= 1e-5);
+            let positions_match = placed.len() == layout.placements.len()
+                && placed
+                    .into_iter()
+                    .zip(layout.placements)
+                    .all(|(saved, native)| {
+                        saved
+                            .translation_mm
+                            .into_iter()
+                            .zip(native.translation_mm)
+                            .all(|(saved, native)| (saved - native).abs() <= 1e-4)
+                            && saved
+                                .rotation
+                                .into_iter()
+                                .flatten()
+                                .zip(native.rotation.into_iter().flatten())
+                                .all(|(saved, native)| (saved - native).abs() <= 1e-8)
+                    });
+            let stale = if !bounds_match {
+                Some("The modeled fence section dimensions changed. Open the fence and preview it again to refresh the placements.".into())
+            } else if !positions_match {
+                Some("The fence route changed. Open the fence and preview it again to refresh the placements.".into())
+            } else {
+                None
+            };
+            Ok(model::ModeledFenceEvaluation {
+                stale,
+                fit_issues: layout.fit_issues,
+            })
+        })();
+        match checked {
+            Err(cause) if !is_superseded(&cause) => Ok(model::ModeledFenceEvaluation {
+                stale: Some(format!(
+                    "The current fence route or section could not be evaluated ({cause}). Open the fence to repair its source and preview it again."
+                )),
+                fit_issues: vec![],
+            }),
+            result => result,
+        }
     }
 
     fn bend_lines(
@@ -2385,6 +2471,22 @@ impl Compiler {
         checkpoint(interrupt)?;
         timings.pair_validation_ms = pair_started.elapsed().as_secs_f64() * 1000.;
         let reference_started = std::time::Instant::now();
+        let mut modeled_fences = BTreeMap::new();
+        if roots.is_none() {
+            for id in model::modeled_fences(document) {
+                checkpoint(interrupt)?;
+                modeled_fences.insert(
+                    id,
+                    profiles.modeled_fence_evaluation(
+                        id,
+                        &solids,
+                        &topologies,
+                        &shapes,
+                        interrupt,
+                    )?,
+                );
+            }
+        }
         let mut references = profiles
             .references
             .take()
@@ -2430,8 +2532,22 @@ impl Compiler {
         }
         let definitions = model::assembly_definition_parts(document).map_err(|e| error(None, e))?;
         let reusable = model::reusable_assemblies(document).map_err(|e| error(None, e))?;
+        let fence_sections = model::modeled_fences(document)
+            .filter_map(|id| model::read_modeled_fence(document, id).ok())
+            .filter_map(
+                |source| match document.get(source.assembly).map(|e| &e.data) {
+                    Some(EntityData::Assembly { instances }) => Some(instances),
+                    _ => None,
+                },
+            )
+            .flatten()
+            .copied()
+            .collect::<BTreeSet<_>>();
         let referenced_components = document
             .entities()
+            // A fence repeats the selected source without replacing an
+            // existing physical Assembly occurrence.
+            .filter(|entity| !fence_sections.contains(&entity.id))
             .filter_map(|e| {
                 if let EntityData::Instance { component, .. } = e.data {
                     Some(component)
@@ -2511,6 +2627,7 @@ impl Compiler {
                 consumed_bodies,
                 cut_targets: vec![],
                 transfer_counts,
+                modeled_fences,
                 references,
                 envelope_boxes: BTreeMap::new(),
                 plant_occurrences: BTreeSet::new(),

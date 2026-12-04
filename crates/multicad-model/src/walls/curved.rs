@@ -8,7 +8,7 @@ use multicad_core::{
     document::EntityId,
     model::{ResolvedWall, ResolvedWallRoute},
     references::Origin,
-    sketch::{Frame, Geometry},
+    sketch::Geometry,
     sketch_regions::{ExactCurve, QueryControl, RegionQueries},
 };
 use multicad_kernel::{CurvedProfile, GeometryPolicy, NativeRegionQueries, PlaneFrame, Solid};
@@ -17,68 +17,6 @@ use multicad_precision::PortableMath as _;
 mod spline;
 
 type Point = [f64; 2];
-
-pub(crate) fn world_curves(
-    curves: Vec<Geometry>,
-    frame: Frame,
-    sketch: EntityId,
-) -> Result<Vec<Geometry>, ModelError> {
-    if frame.u[2].abs().max(frame.v[2].abs()) > 1e-9 {
-        return Err(error(
-            Some(sketch),
-            "Choose a horizontal sketch for a wall path",
-        ));
-    }
-    let world = |p| {
-        let [x, y, _] = frame.point(p);
-        [x, y]
-    };
-    curves
-        .into_iter()
-        .map(|curve| {
-            Ok(match curve {
-                Geometry::Line { id, a, b } => Geometry::Line {
-                    id,
-                    a: world(a),
-                    b: world(b),
-                },
-                Geometry::Arc {
-                    id,
-                    center,
-                    a,
-                    b,
-                    clockwise,
-                } => Geometry::Arc {
-                    id,
-                    center: world(center),
-                    a: world(a),
-                    b: world(b),
-                    clockwise: clockwise ^ (frame.n[2] < 0.),
-                },
-                Geometry::Circle {
-                    id,
-                    center,
-                    radius_mm,
-                } => Geometry::Circle {
-                    id,
-                    center: world(center),
-                    radius_mm,
-                },
-                Geometry::BSpline { id, poles, basis } => Geometry::BSpline {
-                    id,
-                    poles: poles.into_iter().map(world).collect(),
-                    basis,
-                },
-                Geometry::Rectangle { id, .. } => {
-                    return Err(error(
-                        Some(id),
-                        "Select individual line, arc, circle, or spline curves for a wall path",
-                    ));
-                }
-            })
-        })
-        .collect()
-}
 
 pub(crate) fn build(
     wall: &ResolvedWall,

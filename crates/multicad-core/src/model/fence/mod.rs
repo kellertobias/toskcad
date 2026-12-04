@@ -14,14 +14,19 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 mod layout;
+mod modeled_layout;
+mod modeled_source;
 mod prepare;
 mod records;
 pub use layout::*;
+pub use modeled_layout::*;
+pub use modeled_source::*;
 pub use prepare::*;
 pub use records::*;
 
 pub(super) fn validate_fences(document: &Document) -> Result<(), DocumentError> {
-    records::validate_document(document)
+    records::validate_document(document)?;
+    modeled_source::validate_document(document)
 }
 
 pub const MAX_FENCE_INFILL_RECIPES: usize = 32;

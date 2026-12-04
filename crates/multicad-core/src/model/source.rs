@@ -940,6 +940,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::WALL_TYPE_KIND,
                     super::FENCE_TYPE_KIND,
                     super::FENCE_RUN_KIND,
+                    super::MODELED_FENCE_KIND,
                     super::OPENING_TYPE_KIND,
                     super::LEVEL_KIND,
                     super::ENVELOPE_KIND,

@@ -2,7 +2,7 @@
 use super::{MAX_WALL_POINTS, source::invalid};
 use crate::{
     document::{Document, DocumentError, EntityData, EntityId},
-    sketch::Geometry,
+    sketch::{Frame, Geometry},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,22 +64,85 @@ impl WallRoute {
     pub fn selected_curves(&self, solved: &[Geometry]) -> Result<Vec<Geometry>, DocumentError> {
         match self {
             Self::Drawn { curves } => Ok(curves.clone()),
-            Self::Sketch { curves, .. } => {
-                check_count(curves.len())?;
-                check_ids(curves.iter().copied())?;
-                let by_id: BTreeMap<_, _> =
-                    solved.iter().map(|curve| (curve.id(), curve)).collect();
-                curves
-                    .iter()
-                    .map(|id| {
-                        by_id.get(id).map(|curve| (*curve).clone()).ok_or_else(|| {
-                            invalid(format!("Wall route curve {id} is missing from its sketch"))
-                        })
-                    })
-                    .collect()
-            }
+            Self::Sketch { curves, .. } => selected_route_curves(solved, curves),
         }
     }
+}
+
+pub(super) fn selected_route_curves(
+    solved: &[Geometry],
+    curves: &[EntityId],
+) -> Result<Vec<Geometry>, DocumentError> {
+    check_count(curves.len())?;
+    check_ids(curves.iter().copied())?;
+    let by_id: BTreeMap<_, _> = solved.iter().map(|curve| (curve.id(), curve)).collect();
+    curves
+        .iter()
+        .map(|id| {
+            by_id
+                .get(id)
+                .map(|curve| (*curve).clone())
+                .ok_or_else(|| invalid(format!("Route curve {id} is missing from its sketch")))
+        })
+        .collect()
+}
+
+/// Map solved route primitives from a horizontal sketch into world X/Y.
+pub fn horizontal_route_curves(
+    curves: Vec<Geometry>,
+    frame: Frame,
+) -> Result<Vec<Geometry>, DocumentError> {
+    if frame.u[2].abs().max(frame.v[2].abs()) > 1e-9 {
+        return Err(invalid("Choose a horizontal sketch for the route"));
+    }
+    let world = |p| {
+        let [x, y, _] = frame.point(p);
+        [x, y]
+    };
+    curves
+        .into_iter()
+        .map(|curve| {
+            Ok(match curve {
+                Geometry::Line { id, a, b } => Geometry::Line {
+                    id,
+                    a: world(a),
+                    b: world(b),
+                },
+                Geometry::Arc {
+                    id,
+                    center,
+                    a,
+                    b,
+                    clockwise,
+                } => Geometry::Arc {
+                    id,
+                    center: world(center),
+                    a: world(a),
+                    b: world(b),
+                    clockwise: clockwise ^ (frame.n[2] < 0.),
+                },
+                Geometry::Circle {
+                    id,
+                    center,
+                    radius_mm,
+                } => Geometry::Circle {
+                    id,
+                    center: world(center),
+                    radius_mm,
+                },
+                Geometry::BSpline { id, poles, basis } => Geometry::BSpline {
+                    id,
+                    poles: poles.into_iter().map(world).collect(),
+                    basis,
+                },
+                Geometry::Rectangle { .. } => {
+                    return Err(invalid(
+                        "Select individual line, arc, circle, or spline curves for the route",
+                    ));
+                }
+            })
+        })
+        .collect()
 }
 
 fn check_count(count: usize) -> Result<(), DocumentError> {

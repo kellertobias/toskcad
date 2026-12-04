@@ -667,6 +667,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::FENCE_TYPE_CAPABILITY.into(),
         crate::model::FENCE_RUN_CAPABILITY.into(),
         crate::model::FENCE_MEMBER_CAPABILITY.into(),
+        crate::model::MODELED_FENCE_CAPABILITY.into(),
         crate::model::LAYERED_WALL_TYPE_CAPABILITY.into(),
         crate::model::LAYERED_WALL_CAPABILITY.into(),
         crate::model::WALL_JUNCTION_CAPABILITY.into(),
