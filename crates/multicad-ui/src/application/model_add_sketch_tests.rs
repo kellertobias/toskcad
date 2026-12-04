@@ -1,6 +1,4 @@
-//! CAD-418: Model's Common group has an Add Sketch button that runs the
-//! global Sketch command; clicking it and then a datum plane in the real
-//! viewport opens the new sketch in one Undo step (CAD-397 behaviour).
+//! The global Sketch command opens a picked datum plane in one Undo step.
 use super::ui_harness::Harness;
 use super::*;
 
@@ -12,7 +10,7 @@ fn sketches(document: &Document) -> usize {
 }
 
 #[test]
-fn model_common_add_sketch_picks_a_plane_and_opens_the_sketch() {
+fn global_sketch_picks_a_plane_and_opens_the_sketch() {
     let mut h = Harness::new(Document::new("Add sketch").unwrap());
     let before = h.app.current().session.document().clone();
     assert_eq!(h.app.mode, Mode::Model);
@@ -20,7 +18,7 @@ fn model_common_add_sketch_picks_a_plane_and_opens_the_sketch() {
     h.click_label("Selection · Auto");
     h.click_label("Edges");
     assert!(h.texts().iter().any(|label| label == "Selection · Edges"));
-    h.click_label("Add Sketch");
+    h.click_label("Sketch");
     h.until("plane picking", |app| app.current().sketch.picking);
     let labels = h.texts();
     assert!(
@@ -64,16 +62,24 @@ fn model_common_add_sketch_picks_a_plane_and_opens_the_sketch() {
 }
 
 #[test]
-fn model_common_add_sketch_and_the_global_action_share_one_command() {
+fn empty_model_uses_the_global_sketch_action_without_duplicates() {
     let registry = crate::registry::Registry::default();
     let common = &registry.workspace(Mode::Model).tabs[0];
     assert_eq!(common.title, "Common");
     let tool = registry.tool("new-sketch").unwrap();
-    assert!(common.tools.contains(&tool.id));
-    // The global right-side action issues the same command.
-    let h = Harness::new(Document::new("Shared").unwrap());
+    assert!(!common.tools.contains(&tool.id));
+    let mut h = Harness::new(Document::new("Shared").unwrap());
     assert_eq!(tool.action, Command::NewSketch);
     assert!(h.app.enabled(Command::NewSketch));
+    assert_eq!(
+        h.texts().iter().filter(|label| *label == "Sketch").count(),
+        1
+    );
+    assert!(
+        !h.texts()
+            .iter()
+            .any(|label| matches!(label.as_str(), "Add Sketch" | "Start a sketch"))
+    );
 }
 
 /// With no draw tool active, the sketch canvas keeps the ordinary arrow
@@ -81,7 +87,7 @@ fn model_common_add_sketch_and_the_global_action_share_one_command() {
 #[test]
 fn sketch_canvas_keeps_the_arrow_pointer_without_a_tool() {
     let mut h = Harness::new(Document::new("Cursor").unwrap());
-    h.click_label("Add Sketch");
+    h.click_label("Sketch");
     h.until("plane picking", |app| app.current().sketch.picking);
     let camera = &mut h.app.current_mut().sketch.camera;
     camera.target = [0.; 3];
@@ -127,7 +133,7 @@ fn sketch_canvas_keeps_the_arrow_pointer_without_a_tool() {
 #[test]
 fn trim_click_commits_once_and_the_undo_shortcut_restores_the_line() {
     let mut h = Harness::new(Document::new("Trim").unwrap());
-    h.click_label("Add Sketch");
+    h.click_label("Sketch");
     h.until("plane picking", |app| app.current().sketch.picking);
     let camera = &mut h.app.current_mut().sketch.camera;
     camera.target = [0.; 3];

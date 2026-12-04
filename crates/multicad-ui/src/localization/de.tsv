@@ -4588,8 +4588,7 @@ Restore language, measurement units, scale step, workbench visibility and order,
 Start your model	Modellierung beginnen
 Dismiss	Schließen
 Never show this again	Nicht mehr anzeigen
-Draw on a plane or start with a box.	Auf einer Ebene skizzieren oder mit einem Quader beginnen.
-Start a sketch	Skizze beginnen
+Start with a box or use Sketch in the top bar.	Mit einem Quader beginnen oder oben Skizze wählen.
 Create a box	Quader erstellen
 Select an object in the Model Tree or viewport to see its settings, or open a modeling tool.	Ein Objekt im Modellbaum oder im Ansichtsfenster auswählen, um seine Einstellungen zu sehen, oder ein Modellierungswerkzeug öffnen.
 No material definitions yet	Noch keine Materialdefinitionen

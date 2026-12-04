@@ -2965,7 +2965,7 @@ fn wood_panel_from_selected_outline_extends_and_keeps_a_face_cut_through_reopen(
     assert_eq!(extended.source_producer(part), Some(feature));
 
     h.click_label("Common");
-    h.click_label("Add Sketch");
+    h.click_label("Sketch");
     camera(&mut h);
     pick(&mut h, [85., 65., 18.]);
     h.until("the sketch on the new panel material", |app| {

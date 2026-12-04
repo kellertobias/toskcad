@@ -147,11 +147,11 @@ pub(crate) fn workspace_empty(
     description: &str,
     action: Option<(&str, bool)>,
 ) -> bool {
-    workspace_empty_actions(ui, region, title, description, action.as_slice(), None).is_some()
+    workspace_empty_actions(ui, region, title, description, action, None).is_some()
 }
 
 pub(crate) enum WorkspaceEmptyAction {
-    Start(usize),
+    Start,
     Dismiss { remember: bool },
 }
 
@@ -160,18 +160,16 @@ pub(crate) fn workspace_empty_actions(
     region: egui::Rect,
     title: &str,
     description: &str,
-    actions: &[(&str, bool)],
+    action: Option<(&str, bool)>,
     dismiss_preference: Option<&mut bool>,
 ) -> Option<WorkspaceEmptyAction> {
     let width = (region.width() - 24.).clamp(0., 370.);
-    let height = match actions.len() {
-        0 => 96.,
-        count => 136. + 44. * (count - 1) as f32,
-    } + if dismiss_preference.is_some() {
-        56.
-    } else {
-        0.
-    };
+    let height = if action.is_some() { 136. } else { 96. }
+        + if dismiss_preference.is_some() {
+            56.
+        } else {
+            0.
+        };
     if !region.is_finite() || width < 64. || region.height() < height {
         return None;
     }
@@ -195,8 +193,8 @@ pub(crate) fn workspace_empty_actions(
                 ui.label(crate::localization::text(description));
                 let mut selected = None;
                 let mut first_enabled = None;
-                for (index, &(label, enabled)) in actions.iter().enumerate() {
-                    ui.add_space(if index == 0 { 10. } else { 4. });
+                if let Some((label, enabled)) = action {
+                    ui.add_space(10.);
                     let label = egui::RichText::new(crate::localization::text(label)).strong();
                     let button = ui.add_enabled(
                         enabled,
@@ -205,10 +203,10 @@ pub(crate) fn workspace_empty_actions(
                             .min_size(Vec2::new((width - 34.).min(156.), 36.)),
                     );
                     if button.clicked() {
-                        selected = Some(WorkspaceEmptyAction::Start(index));
+                        selected = Some(WorkspaceEmptyAction::Start);
                     }
                     if enabled {
-                        first_enabled.get_or_insert(button.id);
+                        first_enabled = Some(button.id);
                     }
                 }
                 if let Some(remember) = dismiss_preference {

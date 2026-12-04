@@ -4297,7 +4297,7 @@ impl SketchEditor {
         sketch_mode: bool,
         feed: &mut crate::viewport::SceneFeed,
         resources: &multicad_core::project_file::ProjectResources,
-        model_guide: Option<([bool; 2], &mut bool)>,
+        model_guide: Option<(bool, &mut bool)>,
     ) -> Option<crate::controls::WorkspaceEmptyAction> {
         self.architecture
             .set_world_context(self.model.stair_keeps_world_context());
@@ -5360,18 +5360,15 @@ impl SketchEditor {
                 } else if model_idle
                     && !self.viewport_panes.is_split()
                     && !has_model_sources
-                    && let (Some(rect), Some(([sketch_enabled, box_enabled], remember))) =
+                    && let (Some(rect), Some((box_enabled, remember))) =
                         (self.viewport_rect, model_guide)
                 {
                     model_start = crate::controls::workspace_empty_actions(
                         ui,
                         rect,
                         "Start your model",
-                        "Draw on a plane or start with a box.",
-                        &[
-                            ("Start a sketch", sketch_enabled),
-                            ("Create a box", box_enabled),
-                        ],
+                        "Start with a box or use Sketch in the top bar.",
+                        Some(("Create a box", box_enabled)),
                         Some(remember),
                     );
                 }

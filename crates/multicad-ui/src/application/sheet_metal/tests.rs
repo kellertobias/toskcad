@@ -979,7 +979,7 @@ fn draw_on_sheet(
     corners: [[f32; 2]; 2],
 ) -> EntityId {
     h.click_label("Common");
-    h.click_label("Add Sketch");
+    h.click_label("Sketch");
     top_sheet_camera(h);
     let [x, y] = face_pick;
     click_sheet_world(h, [x, y, 2.]);
@@ -1398,7 +1398,7 @@ fn folded_sheet_face_sketch_join_extends_a_full_width_flange_from_its_authored_o
     assert!(initial.pick_face(ray_at([100., 35.])).is_none());
     let before_flat = unfolded(&h, part);
 
-    h.click_label("Add Sketch");
+    h.click_label("Sketch");
     let center = on_outer_face([100., 12.5]);
     let mut camera = Camera {
         target: center.map(|n| n as f32),

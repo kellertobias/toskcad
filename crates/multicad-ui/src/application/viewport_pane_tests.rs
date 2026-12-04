@@ -605,11 +605,25 @@ fn a_sketch_line_ghost_reprojects_to_reference_views_and_an_edge_on_pick_stays_n
     let side = orthographic_index(&views, 0);
     h.click_at(in_pane(views[top], [15., 10., 10.]));
     assert_eq!(h.app.current().sketch.selected_solid(), Some(parts[0]));
-    h.click_label("Add Sketch");
+    let support = h
+        .app
+        .current()
+        .scene
+        .visible()
+        .unwrap()
+        .source_producer(parts[0])
+        .unwrap();
+    let before_sketch = h.revision();
+    h.click_label("Sketch");
     h.until("the attached sketch editor", |app| {
         app.current().sketch.editing
     });
     let sketch = h.app.current().sketch.selected.unwrap();
+    assert!(!h.app.current().sketch.picking);
+    assert_eq!(h.revision(), before_sketch + 1);
+    let source = h.app.current().session.document();
+    let (_, anchor) = multicad_core::sketch_regions::supporting_face(source, sketch).unwrap();
+    assert_eq!(anchor.target, support);
     h.until("the solved empty sketch", |app| {
         app.current().sketch.solved_for_tests(sketch).is_some()
     });

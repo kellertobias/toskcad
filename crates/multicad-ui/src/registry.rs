@@ -704,44 +704,40 @@ impl Default for Registry {
                 tabs: vec![
                     RibbonTab {
                         title: "Common",
-                        // Add Sketch runs the global Sketch command (CAD-418).
-                        tools: std::iter::once("new-sketch")
-                            .chain(
-                                ModelingTool::ALL
-                                    .into_iter()
-                                    .filter(|tool| {
-                                        !tool.is_architecture()
-                                            && !matches!(
-                                                tool,
-                                                ModelingTool::Copy
-                                                    | ModelingTool::Thread
-                                                    | ModelingTool::Gear
-                                                    | ModelingTool::MechanicalPart
-                                                    | ModelingTool::ScrewConnection
-                                                    | ModelingTool::ProfileConnection
-                                                    | ModelingTool::Boolean
-                                                    | ModelingTool::Panel
-                                                    | ModelingTool::Cabinet
-                                                    | ModelingTool::WoodBox
-                                                    | ModelingTool::Paneling
-                                                    | ModelingTool::AttachedPaneling
-                                                    | ModelingTool::Joint
-                                                    | ModelingTool::Machining
-                                                    | ModelingTool::ShelfPins
-                                                    | ModelingTool::LooseTenon
-                                                    | ModelingTool::FdmBridge
-                                                    | ModelingTool::FdmSupport
-                                                    | ModelingTool::SurfaceStructure
-                                                    | ModelingTool::Member
-                                                    | ModelingTool::Frame
-                                                    | ModelingTool::Connection
-                                                    | ModelingTool::Weld
-                                                    | ModelingTool::WeldSchedule
-                                                    | ModelingTool::Sheet
-                                            )
-                                    })
-                                    .map(ModelingTool::id),
-                            )
+                        tools: ModelingTool::ALL
+                            .into_iter()
+                            .filter(|tool| {
+                                !tool.is_architecture()
+                                    && !matches!(
+                                        tool,
+                                        ModelingTool::Copy
+                                            | ModelingTool::Thread
+                                            | ModelingTool::Gear
+                                            | ModelingTool::MechanicalPart
+                                            | ModelingTool::ScrewConnection
+                                            | ModelingTool::ProfileConnection
+                                            | ModelingTool::Boolean
+                                            | ModelingTool::Panel
+                                            | ModelingTool::Cabinet
+                                            | ModelingTool::WoodBox
+                                            | ModelingTool::Paneling
+                                            | ModelingTool::AttachedPaneling
+                                            | ModelingTool::Joint
+                                            | ModelingTool::Machining
+                                            | ModelingTool::ShelfPins
+                                            | ModelingTool::LooseTenon
+                                            | ModelingTool::FdmBridge
+                                            | ModelingTool::FdmSupport
+                                            | ModelingTool::SurfaceStructure
+                                            | ModelingTool::Member
+                                            | ModelingTool::Frame
+                                            | ModelingTool::Connection
+                                            | ModelingTool::Weld
+                                            | ModelingTool::WeldSchedule
+                                            | ModelingTool::Sheet
+                                    )
+                            })
+                            .map(ModelingTool::id)
                             .chain(BOOLEAN_OPERATIONS.map(|(id, ..)| id))
                             .chain(["duplicate", "symbol"])
                             .collect(),

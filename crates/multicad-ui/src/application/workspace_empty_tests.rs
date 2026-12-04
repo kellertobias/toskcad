@@ -92,8 +92,9 @@ fn empty_model_opens_the_sketch_picker_and_a_populated_model_guides_selection() 
     for size in SIZES {
         let mut h = Harness::with_size(source.clone(), size);
         assert_visible(&mut h, "Start your model");
-        assert_visible(&mut h, "Start a sketch");
-        start(&mut h, "Start a sketch", size);
+        assert_visible(&mut h, "Sketch");
+        assert!(!h.texts().iter().any(|text| text == "Start a sketch"));
+        h.click_label("Sketch");
         assert!(h.app.current().sketch.picking);
         assert_eq!(h.app.mode, Mode::Sketch);
         assert!(!h.texts().iter().any(|text| text == "Start your model"));
@@ -102,7 +103,7 @@ fn empty_model_opens_the_sketch_picker_and_a_populated_model_guides_selection() 
 
         let mut h = Harness::with_size(populated.document().clone(), size);
         assert_visible(&mut h, select);
-        assert!(!h.texts().iter().any(|text| text == "Start a sketch"));
+        assert!(!h.texts().iter().any(|text| text == "Start your model"));
         h.click_label(&part);
         assert!(
             h.app
@@ -125,13 +126,8 @@ fn empty_model_opens_the_sketch_picker_and_a_populated_model_guides_selection() 
 fn empty_model_starts_a_sketch_or_a_box_in_english_and_german() {
     use crate::localization::Language;
     for (language, sketch, box_action, apply) in [
-        (Language::English, "Start a sketch", "Create a box", "Apply"),
-        (
-            Language::German,
-            "Skizze beginnen",
-            "Quader erstellen",
-            "Übernehmen",
-        ),
+        (Language::English, "Sketch", "Create a box", "Apply"),
+        (Language::German, "Skizze", "Quader erstellen", "Übernehmen"),
     ] {
         for size in SIZES {
             let source = Document::new("Starting choices").unwrap();
@@ -139,7 +135,7 @@ fn empty_model_starts_a_sketch_or_a_box_in_english_and_german() {
             h.app.set_system_language(language);
             assert_visible(&mut h, sketch);
             assert_visible(&mut h, box_action);
-            start(&mut h, sketch, size);
+            h.click_label(sketch);
             assert!(h.app.current().sketch.picking);
             assert_eq!(h.revision(), 0);
             let camera = &mut h.app.current_mut().sketch.camera;

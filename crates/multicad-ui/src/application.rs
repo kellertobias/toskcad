@@ -3602,12 +3602,8 @@ impl Application {
                     let architecture = mode == Mode::Model
                         && self.registry.workspace(Mode::Model).tabs[self.tab].title
                             == "Architecture";
-                    let model_start_commands = [
-                        Command::NewSketch,
-                        Command::Modeling(crate::modeling::ModelingTool::Box),
-                    ];
-                    let model_start_enabled =
-                        model_start_commands.map(|command| self.enabled(command));
+                    let model_start_command = Command::Modeling(crate::modeling::ModelingTool::Box);
+                    let model_start_enabled = self.enabled(model_start_command);
                     let guide_visible = !self.preferences.hide_model_start_guide;
                     let p = self.current_mut();
                     p.sketch.set_architecture_active(architecture, &p.session);
@@ -3694,8 +3690,8 @@ impl Application {
                     }
                     if let Some(action) = model_start {
                         match action {
-                            crate::controls::WorkspaceEmptyAction::Start(index) => {
-                                self.execute(model_start_commands[index], &[], Channel::Ui);
+                            crate::controls::WorkspaceEmptyAction::Start => {
+                                self.execute(model_start_command, &[], Channel::Ui);
                             }
                             crate::controls::WorkspaceEmptyAction::Dismiss { remember } => {
                                 self.current_mut().model_guide_dismissed = true;
