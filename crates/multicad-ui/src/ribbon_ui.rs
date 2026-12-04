@@ -1957,7 +1957,7 @@ mod tests {
         }
     }
     #[test]
-    fn wood_assistance_opens_without_dispatch_and_routes_cabinet_and_box() {
+    fn wood_assistance_opens_without_dispatch_and_routes_each_assistant() {
         let registry = Registry::default();
         let tab = registry
             .workspace(Mode::Model)
@@ -1965,7 +1965,12 @@ mod tests {
             .iter()
             .find(|tab| tab.title == "Wood")
             .unwrap();
-        let choices = [("Cabinet", "wood-cabinet"), ("Box", "wood-box")];
+        let choices = [
+            ("Cabinet", "wood-cabinet"),
+            ("Box", "wood-box"),
+            ("Wall paneling", "paneling"),
+            ("Paneling", "paneling-existing"),
+        ];
         for (label, id) in choices {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();

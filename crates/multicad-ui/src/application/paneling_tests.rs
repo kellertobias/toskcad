@@ -41,6 +41,7 @@ fn manual_wall_editor_places_trims_applies_and_reopens_a_profiled_seam() {
         .unwrap();
     let mut h = Harness::new(baseline.clone());
     h.click_label("Wood");
+    h.click_label("Assistance");
     h.click_label("Wall paneling");
     h.type_into_field("Wall height", "1490");
     h.click_label("Start empty");
@@ -122,6 +123,7 @@ fn manual_wall_editor_places_trims_applies_and_reopens_a_profiled_seam() {
         .current_mut()
         .sketch
         .set_tree_selection_for_tests([wall].into());
+    h.click_label("Assistance");
     h.click_label("Wall paneling");
     assert!(h.texts().iter().any(|label| label == "2D paneling layout"));
     let saved = model::paneling_layout_for(&committed, wall)
@@ -171,6 +173,7 @@ fn manual_wall_editor_places_trims_applies_and_reopens_a_profiled_seam() {
 fn first_wall_paneling_creates_stock_inline_and_applies_one_undoable_layout() {
     let mut h = Harness::new(Document::new("First wall").unwrap());
     h.click_label("Wood");
+    h.click_label("Assistance");
     h.click_label("Wall paneling");
     assert!(h.app.current().sketch.model_active());
     assert!(h.texts().iter().any(|label| label == "Wall width"));
@@ -376,6 +379,7 @@ fn optional_paneling_uses_an_existing_oversized_panel_and_preserves_its_native_m
     let mut h = Harness::new(baseline.clone());
     verify_native(&latest_scene(&mut h));
     h.click_label("Wood");
+    h.click_label("Assistance");
     h.click_label("Paneling");
     assert!(
         h.texts()
@@ -486,6 +490,7 @@ fn optional_paneling_uses_an_existing_oversized_panel_and_preserves_its_native_m
     verify_native(&latest_scene(&mut h));
     h.click_label("Wood");
     h.click_label(PANEL);
+    h.click_label("Assistance");
     h.click_label("Paneling");
     assert_2d(&mut h);
     h.click_label("Cancel");

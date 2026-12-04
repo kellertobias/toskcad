@@ -114,16 +114,11 @@ pub fn groups() -> Vec<Group> {
     vec![
         Group {
             label: "Create",
-            entries: vec![
-                Entry::Tool("panel"),
-                Entry::Tool("batten"),
-                Entry::Tool("paneling"),
-            ],
+            entries: vec![Entry::Tool("panel"), Entry::Tool("batten")],
         },
         Group {
             label: "Modify",
             entries: vec![
-                Entry::Tool("paneling-existing"),
                 Entry::Tool("drill"),
                 Entry::Tool("groove"),
                 Entry::Tool("wood-screw-pilot"),
@@ -136,7 +131,7 @@ pub fn groups() -> Vec<Group> {
             entries: vec![Entry::Menu {
                 label: "Assistance",
                 icon: Icon::Assistance,
-                tools: vec!["wood-cabinet", "wood-box"],
+                tools: vec!["wood-cabinet", "wood-box", "paneling", "paneling-existing"],
                 unavailable: None,
                 split: false,
             }],
@@ -160,6 +155,11 @@ mod tests {
         assert_eq!(
             groups.iter().map(|group| group.label).collect::<Vec<_>>(),
             ["Create", "Modify", "", "Output"]
+        );
+        assert!(
+            groups.iter().flat_map(|group| &group.entries).all(|entry| {
+                !matches!(entry, Entry::Tool("paneling" | "paneling-existing"))
+            })
         );
         let ids = groups
             .iter()
