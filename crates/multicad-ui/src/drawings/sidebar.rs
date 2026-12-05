@@ -51,13 +51,29 @@ fn row(
         ui.add_space(depth as f32 * 14.);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(16., 16.), egui::Sense::hover());
         crate::icons::paint_sized(ui, icon, rect.center(), ui.visuals().text_color(), 14.);
-        ui.add_enabled(
+        // Reserve the same frame margin in every state. The idle border
+        // remains transparent while keeping its width in the layout.
+        if !selected {
+            let idle = &mut ui.visuals_mut().widgets.inactive;
+            idle.weak_bg_fill = egui::Color32::TRANSPARENT;
+            idle.bg_stroke.color = egui::Color32::TRANSPARENT;
+        }
+        let response = ui.add_enabled(
             enabled,
             egui::Button::selectable(selected, label)
+                .frame_when_inactive(true)
                 .wrap()
                 .min_size(egui::vec2(ui.available_width(), 26.)),
-        )
-        .on_hover_text(label)
+        );
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                response.rect.shrink(2.),
+                3,
+                egui::Stroke::new(1., ui.visuals().selection.stroke.color),
+                egui::StrokeKind::Inside,
+            );
+        }
+        response.on_hover_text(label)
     })
     .inner
 }

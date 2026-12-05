@@ -178,6 +178,179 @@ fn selecting_in_the_tree_selects_on_the_sheet_and_back() {
 }
 
 #[test]
+fn sidebar_labels_icons_and_hit_targets_stay_put_through_hover_and_keyboard_selection() {
+    const LONG_VIEW: &str = "Top view of the welded support assembly";
+    let rows = [
+        "Drawing 1",
+        "1 · Untitled sheet",
+        "Front view",
+        LONG_VIEW,
+        "Right view",
+        "Block 1",
+    ];
+    let snapshot = |output: &egui::FullOutput| {
+        rows.map(|label| {
+            let hit = nodes(output, label)
+                .into_iter()
+                .filter(|n| n.rect.left() < 340.)
+                .min_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))
+                .unwrap()
+                .rect;
+            let text = output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text)
+                        if text.galley.text() == label && hit.contains(text.pos) =>
+                    {
+                        Some((text.pos, text.galley.size()))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("no sidebar text for {label} at {hit:?}"));
+            let icon_area = egui::Rect::from_min_max(
+                egui::pos2(hit.left() - 24., hit.top()),
+                egui::pos2(hit.left() - 1., hit.bottom()),
+            );
+            let icons = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| {
+                    let area = clipped.shape.visual_bounding_rect();
+                    (area.is_positive() && icon_area.contains_rect(area)).then_some(area)
+                })
+                .collect::<Vec<_>>();
+            assert!(!icons.is_empty(), "no icon next to {label}");
+            (hit, text, icons)
+        })
+    };
+    let key_events = |key| {
+        [true, false].map(|pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        })
+    };
+
+    for (scale, width) in [(1., 224.), (2., 224.), (2., 190.)] {
+        let (mut editor, mut session, _, ctx) = fixture();
+        editor
+            .draft
+            .as_mut()
+            .unwrap()
+            .views
+            .iter_mut()
+            .find(|view| view.name == "Top view")
+            .unwrap()
+            .name = LONG_VIEW.into();
+        super::tests::publish_editor(&mut editor, &session);
+        editor
+            .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+            .unwrap();
+        editor.selected_view = None;
+        ctx.set_pixels_per_point(scale);
+        ctx.data_mut(|data| {
+            data.insert_persisted(
+                egui::Id::new("drawing-sidebar"),
+                egui::PanelState {
+                    outer_rect: egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 850.),
+                    ),
+                },
+            )
+        });
+        for _ in 0..3 {
+            run(
+                &ctx,
+                &mut editor,
+                &mut session,
+                vec![egui::Event::PointerGone],
+            )
+            .drop_without_applying_deltas();
+        }
+        let output = run(&ctx, &mut editor, &mut session, vec![]);
+        let original = snapshot(&output);
+        let long = tree_row(&output, LONG_VIEW).rect.center();
+        let front = tree_row(&output, "Front view").rect.center();
+        output.drop_without_applying_deltas();
+        assert_eq!(
+            egui::PanelState::load(&ctx, egui::Id::new("drawing-sidebar"))
+                .unwrap()
+                .outer_rect
+                .width(),
+            width
+        );
+
+        for pointer in [long, front, long] {
+            run(
+                &ctx,
+                &mut editor,
+                &mut session,
+                vec![egui::Event::PointerMoved(pointer)],
+            )
+            .drop_without_applying_deltas();
+            let output = run(&ctx, &mut editor, &mut session, vec![]);
+            let hovered = snapshot(&output);
+            output.drop_without_applying_deltas();
+            assert_eq!(
+                hovered, original,
+                "hover moved a row at {scale}× and width {width}"
+            );
+        }
+        click_at(&ctx, &mut editor, &mut session, front);
+        let output = run(
+            &ctx,
+            &mut editor,
+            &mut session,
+            vec![egui::Event::PointerGone],
+        );
+        let selected = snapshot(&output);
+        let front_selected = tree_row(&output, "Front view").selected;
+        output.drop_without_applying_deltas();
+        assert_eq!(selected, original);
+        assert!(front_selected);
+
+        let mut focused = false;
+        for _ in 0..14 {
+            let output = run(
+                &ctx,
+                &mut editor,
+                &mut session,
+                key_events(egui::Key::Tab).to_vec(),
+            );
+            let access = output.platform_output.accesskit_update.as_ref().unwrap();
+            focused = access
+                .nodes
+                .iter()
+                .any(|(id, node)| *id == access.focus && node.label() == Some(LONG_VIEW));
+            let geometry = snapshot(&output);
+            output.drop_without_applying_deltas();
+            assert_eq!(geometry, original, "keyboard focus moved a row");
+            if focused {
+                break;
+            }
+        }
+        assert!(focused, "keyboard can reach the wrapped view row");
+        let output = run(
+            &ctx,
+            &mut editor,
+            &mut session,
+            key_events(egui::Key::Enter).to_vec(),
+        );
+        output.drop_without_applying_deltas();
+        let output = run(&ctx, &mut editor, &mut session, vec![]);
+        let result = snapshot(&output);
+        let new_selection = tree_row(&output, LONG_VIEW).selected;
+        output.drop_without_applying_deltas();
+        assert_eq!(result, original);
+        assert!(new_selection);
+    }
+}
+
+#[test]
 fn a_view_shows_everything_by_default() {
     let (mut editor, mut session, parts, ctx) = fixture();
     let page = saved(&session, &editor);
