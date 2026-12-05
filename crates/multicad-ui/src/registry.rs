@@ -377,7 +377,13 @@ impl Default for Registry {
                 label: "Place from file",
                 icon: Icon::Page,
                 action: Command::Extension("place-from-file"),
-                aliases: &["place stl", "place 3mf", "mesh reference"],
+                aliases: &[
+                    "place-stl",
+                    "place-3mf",
+                    "place stl",
+                    "place 3mf",
+                    "mesh reference",
+                ],
             },
             Tool {
                 id: "sketch-select",
@@ -888,7 +894,7 @@ pub const BOOLEAN_OPERATIONS: [(&str, &str, multicad_core::model::Operation, &[&
         "boolean-join",
         "Join",
         multicad_core::model::Operation::Join,
-        &["union", "join-bodies"],
+        &["join", "union", "join-bodies"],
     ),
     (
         "boolean-subtract",
@@ -912,6 +918,72 @@ impl Registry {
             t.id.eq_ignore_ascii_case(name)
                 || t.aliases.iter().any(|a| a.eq_ignore_ascii_case(name))
         })
+    }
+    /// A replayable token for an invocation through the UI.
+    pub(crate) fn command_name(&self, command: Command) -> Option<&'static str> {
+        self.tools
+            .iter()
+            .find(|tool| {
+                tool.action == command
+                    && self
+                        .resolve(tool.id)
+                        .is_some_and(|resolved| resolved.action == command)
+            })
+            .map(|tool| tool.id)
+    }
+    /// Extend a partial first token using names the normal parser accepts.
+    /// Context is supplied by the UI and is never part of command parsing.
+    pub(crate) fn complete(
+        &self,
+        prefix: &str,
+        priority: impl Fn(Command) -> Option<u8>,
+    ) -> Option<&'static str> {
+        if prefix.is_empty() || prefix.contains(char::is_whitespace) {
+            return None;
+        }
+        let prefix = prefix.to_ascii_lowercase();
+        let extends = |name: &str| name.len() > prefix.len() && name.starts_with(&prefix);
+        if let Some(exact) = self.resolve(&prefix) {
+            return priority(exact.action)
+                .filter(|_| extends(exact.id))
+                .map(|_| exact.id);
+        }
+
+        let mut matches: Vec<_> = self
+            .tools
+            .iter()
+            .filter_map(|tool| {
+                let name = if extends(tool.id) {
+                    tool.id
+                } else {
+                    tool.aliases
+                        .iter()
+                        .copied()
+                        .filter(|alias| !alias.contains(char::is_whitespace) && extends(alias))
+                        .min_by_key(|alias| (alias.len(), *alias))?
+                };
+                Some((priority(tool.action)?, tool.action, name))
+            })
+            .collect();
+        let nearest = matches.iter().map(|(rank, _, _)| *rank).min()?;
+        matches.retain(|(rank, _, _)| *rank == nearest);
+        let (_, action, base) = *matches
+            .iter()
+            .min_by_key(|(_, _, name)| (name.len(), *name))?;
+        // A ribbon family can offer an explicit default such as Rectangle.
+        // Unrelated commands with a common prefix are still ambiguous.
+        let family: &[_] = match action {
+            Command::Draw(DrawTool::Rectangle) => &DrawTool::RECTANGLE_MODES,
+            Command::Draw(DrawTool::Circle) => &DrawTool::CIRCLE_MODES,
+            _ => &[],
+        };
+        matches
+            .iter()
+            .all(|(_, candidate, _)| {
+                *candidate == action
+                    || matches!(candidate, Command::Draw(tool) if family.contains(tool))
+            })
+            .then_some(base)
     }
     /// Tools matching `query` by id, label, alias or workbench, followed by the
     /// workflows that write an output format it names (CAD-157).
@@ -1273,6 +1345,31 @@ mod tests {
         );
         assert_eq!(registry.search("  ").len(), registry.tools.len());
         assert!(registry.search("no-such-tool").is_empty());
+    }
+    #[test]
+    fn command_line_aliases_reach_the_correct_tool_and_complete_without_guessing() {
+        let registry = Registry::default();
+        for alias in ["place-stl", "place-3mf"] {
+            assert_eq!(
+                registry.parse_line(alias).unwrap().0,
+                Command::Extension("place-from-file")
+            );
+        }
+        assert_eq!(registry.parse_line("window").unwrap().0, Command::NewWindow);
+        assert_eq!(
+            registry.parse_line("add-window").unwrap().0,
+            Command::Modeling(ModelingTool::Window)
+        );
+        assert_eq!(registry.complete("place-3", |_| Some(0)), Some("place-3mf"));
+        assert_eq!(registry.complete("pa", |_| Some(0)), None);
+        assert_eq!(registry.complete("rect ", |_| Some(0)), None);
+        assert_eq!(
+            registry.complete("REC", |command| match command {
+                Command::Draw(_) => Some(0),
+                _ => Some(1),
+            }),
+            Some("rectangle")
+        );
     }
     #[test]
     fn definitions_have_unique_ids_aliases_and_resolvable_ribbon_references() {

@@ -474,7 +474,7 @@ impl ModelingTool {
             Self::Wall => &["walls", "architectural-wall", "doors-windows"],
             Self::Fence => &["draw-fence", "fence-posts", "pickets", "railing"],
             Self::Door => &["place-door", "wall-door"],
-            Self::Window => &["place-window", "wall-window"],
+            Self::Window => &["add-window", "place-window", "wall-window"],
             Self::Cutout => &["wall-cutout", "chase", "wall-chase"],
             Self::Level => &["levels"],
             Self::Slab => &["slab", "floor slab"],

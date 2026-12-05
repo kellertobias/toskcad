@@ -213,6 +213,7 @@ struct CommandRecord {
     input: String,
     result: String,
     error: bool,
+    channel: Channel,
 }
 pub struct Application {
     pub projects: Vec<Project>,
@@ -1105,7 +1106,7 @@ impl Application {
             }
             Command::KeyboardShortcuts => self.shortcut_help = true,
             Command::Parameter => {
-                if args.is_empty() && channel == Channel::Ui {
+                if args.is_empty() && matches!(channel, Channel::Ui | Channel::CommandLine) {
                     if self.current().sketch.measurement.active() {
                         self.current_mut().sketch.measurement.close();
                         self.current_mut().measure_return_view = None;
@@ -1888,6 +1889,17 @@ impl Application {
                 p.editor.refresh_preview(&p.session);
             }
         }
+        if channel == Channel::Ui
+            && let Some(name) = self.registry.command_name(command)
+        {
+            self.record_command(
+                std::iter::once(name)
+                    .chain(args.iter().copied())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                channel,
+            );
+        }
     }
     fn shared_geometry_blocks(&self, command: Command) -> bool {
         self.current().shared_geometry.is_some()
@@ -2669,14 +2681,35 @@ impl Application {
                 self.message_error = true;
             }
         }
+        self.record_command(line, Channel::CommandLine);
+    }
+    fn record_command(&mut self, input: String, channel: Channel) {
         self.command_log.push_back(CommandRecord {
-            input: line,
+            input,
             result: self.message.clone(),
             error: self.message_error,
+            channel,
         });
         if self.command_log.len() > 100 {
             self.command_log.pop_front();
         }
+    }
+    fn command_completion(&self) -> Option<&'static str> {
+        let workbench = self
+            .registry
+            .workspace(self.mode)
+            .tabs
+            .get(self.tab)
+            .map(|tab| tab.title);
+        self.registry.complete(&self.command, |command| {
+            self.enabled(command)
+                .then(|| match self.registry.location(command) {
+                    Some((mode, tab)) if mode == self.mode && Some(tab) == workbench => 0,
+                    Some((mode, _)) if mode == self.mode => 1,
+                    None => 2,
+                    _ => 3,
+                })
+        })
     }
     fn command_line(&mut self, ui: &mut egui::Ui) {
         if self.command_history_open {
@@ -2713,18 +2746,73 @@ impl Application {
             }
             let width = (ui.available_width() - 18.).max(0.);
             let status_width = (width * 0.43).min(560.);
-            let response = ui.add_sized(
-                [width, 28.],
-                egui::TextEdit::singleline(&mut self.command)
-                    .hint_text(crate::localization::text("Command…"))
-                    .vertical_align(egui::Align::Center)
-                    .background_color(Color32::BLACK)
-                    .frame(egui::Frame::new().fill(Color32::BLACK).inner_margin(4))
-                    .font(egui::TextStyle::Monospace),
-            );
+            let output = egui::TextEdit::singleline(&mut self.command)
+                .hint_text(crate::localization::text("Command…"))
+                .vertical_align(egui::Align::Center)
+                .background_color(Color32::BLACK)
+                .frame(egui::Frame::new().fill(Color32::BLACK).inner_margin(4))
+                .font(egui::TextStyle::Monospace)
+                .min_size(egui::vec2(width, 28.))
+                .desired_width((width - 8.).max(0.))
+                .show(ui);
+            let response = &output.response.response;
             if self.focus_command {
                 response.request_focus();
                 self.focus_command = false;
+            }
+            let cursor = output.cursor_range.filter(|cursor| {
+                response.has_focus()
+                    && cursor.is_empty()
+                    && cursor.primary.index == output.galley.end().index
+            });
+            let completion = cursor.and_then(|_| self.command_completion());
+            let accepted = completion.filter(|_| {
+                ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+            });
+            // egui resolves focus traversal at the start of the next pass.
+            // Decide Tab ownership from the cursor and input after editing.
+            if response.has_focus() {
+                ui.memory_mut(|memory| {
+                    memory.set_focus_lock_filter(
+                        response.id,
+                        egui::EventFilter {
+                            tab: completion.is_some() && accepted.is_none(),
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            ..Default::default()
+                        },
+                    )
+                });
+            }
+            if let Some(name) = accepted {
+                self.command = name.to_owned();
+                let mut state = output.state;
+                state
+                    .cursor
+                    .set_char_range(Some(egui::text::CCursorRange::one(
+                        egui::text::CCursor::new(name.chars().count()),
+                    )));
+                state.store(ui.ctx(), response.id);
+                ui.ctx().request_repaint();
+            }
+            let font = egui::TextStyle::Monospace.resolve(ui.style());
+            let mut shown_width = output.galley.size().x;
+            if accepted.is_none()
+                && let (Some(cursor), Some(name)) = (cursor, completion)
+            {
+                let caret = output.galley.pos_from_cursor(cursor.primary);
+                let position =
+                    output.galley_pos + (caret.left_top() - output.galley.rect.left_top());
+                let muted = Color32::from_gray(128);
+                let suffix =
+                    ui.painter()
+                        .layout_no_wrap(name[self.command.len()..].to_owned(), font, muted);
+                shown_width += suffix.size().x;
+                ui.painter().with_clip_rect(output.text_clip_rect).galley(
+                    position + egui::vec2(1., 0.),
+                    suffix,
+                    muted,
+                );
             }
             let message = displayed_status(&self.message);
             response.clone().on_hover_text(format!(
@@ -2733,16 +2821,21 @@ impl Application {
                     "Enter a command: params, param, start, rect, apply, undo, save"
                 )
             ));
-            let status = format!("{message} · r{}", self.current().session.revision());
-            let font = egui::TextStyle::Monospace.resolve(ui.style());
-            let typed_width = ui
-                .painter()
-                .layout_no_wrap(self.command.clone(), font, Color32::WHITE)
-                .size()
-                .x;
+            let status = match self
+                .command_log
+                .back()
+                .filter(|record| record.channel == Channel::Ui)
+            {
+                Some(record) => format!(
+                    "> {} · {message} · r{}",
+                    record.input,
+                    self.current().session.revision()
+                ),
+                None => format!("{message} · r{}", self.current().session.revision()),
+            };
             // Status is paint over one continuous input, never a second column.
             // Long focused commands can use the whole input without obstruction.
-            if !response.has_focus() || typed_width < width - status_width - 20. {
+            if shown_width < width - status_width - 20. {
                 let mut job = egui::text::LayoutJob::simple(
                     status.clone(),
                     egui::FontId::proportional(11.),
@@ -5984,6 +6077,9 @@ mod panel_edge_snap_tests;
 #[path = "application/panel_placement_tests.rs"]
 mod panel_placement_tests;
 
+#[cfg(test)]
+#[path = "application/command_line_tests.rs"]
+mod command_line_tests;
 #[cfg(test)]
 mod paneling_tests;
 #[cfg(test)]
