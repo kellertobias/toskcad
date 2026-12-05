@@ -211,7 +211,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
             },
             Group {
                 label: "Drawing",
-                // New drawing lives in the Drawings list and the empty sheet.
+                // New drawing lives in the sheet inspector and the empty sheet.
                 entries: vec![Entry::Tool("drawing-pdf")],
             },
         ];

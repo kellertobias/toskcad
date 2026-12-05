@@ -6,7 +6,7 @@ mod tests;
 
 struct SheetEntry {
     id: EntityId,
-    /// The saved sheet, for its views and their shown parts.
+    /// The saved sheet, for its views and sections.
     page: Page,
 }
 struct BookEntry {
@@ -24,18 +24,11 @@ pub(super) enum Action {
         book: EntityId,
         page: Option<EntityId>,
     },
-    New,
     /// Select a view on a sheet and open its inspector.
     View {
         book: EntityId,
         page: EntityId,
         view: EntityId,
-    },
-    /// Toggle one part of the selected sheet's view.
-    Part {
-        view: EntityId,
-        part: EntityId,
-        shown: bool,
     },
 }
 /// One tree row: an icon, then a selectable label at `depth`.
@@ -173,9 +166,6 @@ impl DrawingEditor {
             source.pages.iter().map(|page| page.id),
         )
     }
-    pub fn take_pdf_request(&mut self) -> Option<multicad_core::exchange::PageRef> {
-        self.pdf_requested.take()
-    }
     pub(super) fn select_sheet(
         &mut self,
         session: &Session,
@@ -210,12 +200,7 @@ impl DrawingEditor {
         self.sync(session)?;
         Ok(())
     }
-    pub(super) fn sidebar(
-        &mut self,
-        ui: &mut egui::Ui,
-        session: &Session,
-        pdf: &Result<multicad_core::exchange::PageRef, String>,
-    ) -> Option<Action> {
+    pub(super) fn sidebar(&mut self, ui: &mut egui::Ui, session: &Session) -> Option<Action> {
         if self
             .sidebar
             .catalog
@@ -254,9 +239,7 @@ impl DrawingEditor {
         }
         let mut action = None;
         let ready = self.navigation_ready();
-        let mut pdf_requested = None;
         let books = &self.sidebar.catalog.as_ref().expect("current catalog").1;
-        let document = session.document();
         egui::Panel::left("drawing-sidebar")
             .default_size(224.).min_size(190.).max_size(340.).resizable(true)
             .frame(egui::Frame::new().fill(crate::theme::PANEL).inner_margin(12))
@@ -266,25 +249,6 @@ impl DrawingEditor {
                 ui.strong(crate::localization::text("Drawings"));
                 ui.small(crate::localization::localized_format!("{} drawings · {} sheets", "{} Zeichnungen · {} Blätter", books.len(), books.iter().map(|b| b.pages.len()).sum::<usize>()));
                 ui.add_space(6.);
-                let pdf_button = ui.add_enabled_ui(pdf.is_ok(), |ui| crate::icons::labeled_button_sized(
-                    ui, Icon::Export, crate::localization::text("Export as PDF"), egui::vec2(ui.available_width(), 34.)
-                )).inner;
-                match pdf {
-                    Ok(page) if pdf_button.clicked() => pdf_requested = Some(page.clone()),
-                    Err(reason) => {
-                        let reason = crate::localization::feedback(reason);
-                        ui.ctx().accesskit_node_builder(pdf_button.id, |node| node.set_description(reason.clone()));
-                        pdf_button.on_disabled_hover_text(&reason);
-                        ui.label(reason);
-                    }
-                    Ok(_) => {}
-                }
-                // With no drawing yet, the sheet area's New drawing is the one entry.
-                if !books.is_empty() && ui.add_enabled_ui(ready, |ui| crate::icons::labeled_button_sized(
-                    ui, Icon::New, crate::localization::text("New drawing"), egui::vec2(ui.available_width(), 34.)
-                )).inner.on_disabled_hover_text(crate::localization::text("Apply/discard page edits or finish/cancel the current placement first")).clicked() {
-                    action = Some(Action::New);
-                }
                 ui.separator();
                 if !ready { ui.small(crate::localization::text("Apply/discard edits or finish/cancel the active placement before switching sheets.")); }
                 egui::ScrollArea::vertical().id_salt("drawing-sheet-list").auto_shrink([false, false]).show(ui, |ui| {
@@ -307,24 +271,9 @@ impl DrawingEditor {
                             }
                             for view in &page.views {
                                 let selected = current && self.selected_view == Some(view.id);
-                                if row(ui, 2, Icon::Orthographic, selected, ready || current, &view.name).clicked() {
+                                let icon = if matches!(view.kind, drawings::ViewKind::Section { .. }) { Icon::Section } else { Icon::Orthographic };
+                                if row(ui, 2, icon, selected, ready || current, &view.name).clicked() {
                                     action = Some(Action::View { book: book.id, page: sheet.id, view: view.id });
-                                }
-                                let filter = page.part_filter(view.id);
-                                for part in drawings::view_parts(document, view) {
-                                    let name = document.get(part).map_or_else(|| crate::localization::text("Missing part"), |e| e.name.as_str());
-                                    let mut shown = filter.is_none_or(|f| f.shows(document, part));
-                                    ui.horizontal(|ui| {
-                                        ui.add_space(3. * 14.);
-                                        let (rect, _) = ui.allocate_exact_size(egui::vec2(16., 16.), egui::Sense::hover());
-                                        crate::icons::paint_sized(ui, Icon::Box, rect.center(), ui.visuals().text_color(), 13.);
-                                        if ui.add_enabled(current && !self.dirty(), egui::Checkbox::new(&mut shown, name))
-                                            .on_hover_text(crate::localization::text("Show or hide this part in the view; one undoable edit"))
-                                            .on_disabled_hover_text(crate::localization::text("Select this sheet and apply or discard its edits first"))
-                                            .changed() {
-                                            action = Some(Action::Part { view: view.id, part, shown });
-                                        }
-                                    });
                                 }
                             }
                         }
@@ -332,9 +281,6 @@ impl DrawingEditor {
                     }
                 });
             });
-        if pdf_requested.is_some() {
-            self.pdf_requested = pdf_requested;
-        }
         action
     }
 }

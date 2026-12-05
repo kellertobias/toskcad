@@ -269,7 +269,7 @@ fn empty_state_is_centred_with_one_large_new_drawing_action() {
             .len(),
         1
     );
-    // With a drawing, the Drawings list keeps the one New drawing action.
+    // With a drawing open, the inspector heading offers New drawing.
     let output = run(&ctx, &mut editor, &mut session, vec![]);
     assert!(!texts(&output).iter().any(|t| t == "No drawing pages"));
     assert_eq!(new_drawing_controls(&output).len(), 1);

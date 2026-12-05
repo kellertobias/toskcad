@@ -351,6 +351,8 @@ impl DrawingEditor {
     }
     /// Which parts the selected view shows, and its tag filter.
     fn view_parts_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session, id: EntityId) {
+        use crate::localization::text;
+
         let Some(page) = self.draft.as_ref() else {
             return;
         };
@@ -360,29 +362,58 @@ impl DrawingEditor {
         let document = session.document();
         let parts = drawings::view_parts(document, view);
         let filter = page.part_filter(id).cloned().unwrap_or_default();
-        let shown = parts
-            .iter()
-            .filter(|p| filter.is_empty() || filter.shows(document, **p))
-            .count();
+        if parts.is_empty() && filter.is_empty() {
+            return;
+        }
+        let shown = parts.iter().filter(|p| filter.shows(document, **p)).count();
         let mut tags = std::collections::BTreeSet::new();
         for part in &parts {
             if let Some(EntityData::Part { tags: t, .. }) = document.get(*part).map(|e| &e.data) {
                 tags.extend(t.iter().cloned());
             }
         }
-        ui.separator();
-        ui.strong(crate::localization::text("Parts shown"));
+        crate::controls::form_section(ui, "Parts shown", None);
         ui.label(if filter.is_empty() {
-            format!("All {} parts", parts.len())
+            crate::localization::localized_format!("All {} parts", "Alle {} Teile", parts.len())
         } else {
-            format!("{shown} of {} parts", parts.len())
+            crate::localization::localized_format!(
+                "{} of {} parts",
+                "{} von {} Teilen",
+                shown,
+                parts.len()
+            )
         });
+        let editable = !self.dirty();
+        let mut part_change = None;
+        egui::ScrollArea::vertical()
+            .id_salt("drawing-part-checklist")
+            .max_height(112.)
+            .show(ui, |ui| {
+                for part in parts {
+                    let name = document
+                        .get(part)
+                        .map_or(text("Missing part"), |e| e.name.as_str());
+                    let mut visible = filter.shows(document, part);
+                    let response = ui
+                        .push_id(part, |ui| {
+                            ui.add_enabled(editable, egui::Checkbox::new(&mut visible, name))
+                        })
+                        .inner;
+                    if response
+                        .on_hover_text(text(
+                            "Show or hide this part in the view; one undoable edit",
+                        ))
+                        .on_disabled_hover_text(text(
+                            "Select this sheet and apply or discard its edits first",
+                        ))
+                        .changed()
+                    {
+                        part_change = Some((part, visible));
+                    }
+                }
+            });
         let mut change = None;
-        if tags.is_empty() {
-            ui.small(crate::localization::text(
-                "Tag parts in Model (part properties) to filter this view by tag.",
-            ));
-        } else {
+        if !tags.is_empty() {
             for (title, include) in [("Only parts tagged", true), ("Hide parts tagged", false)] {
                 ui.label(title);
                 ui.horizontal_wrapped(|ui| {
@@ -442,6 +473,11 @@ impl DrawingEditor {
         }
         if let Some((include, exclude)) = change
             && let Err(error) = self.set_view_tag_filter(session, id, include, exclude)
+        {
+            self.error = Some(error);
+        }
+        if let Some((part, visible)) = part_change
+            && let Err(error) = self.set_part_shown(session, id, part, visible)
         {
             self.error = Some(error);
         }
@@ -649,19 +685,20 @@ impl DrawingEditor {
     pub(super) fn views_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         use crate::{controls, localization::text};
 
+        let Some(id) = self.selected_view else {
+            return;
+        };
+        ui.push_id((self.selected, id, "parts"), |ui| {
+            self.view_parts_inspector(ui, session, id)
+        });
         let Some(page) = self.draft.as_mut() else {
             return;
         };
         let page_id = page.id;
-        let Some(view) = page
-            .views
-            .iter_mut()
-            .find(|view| Some(view.id) == self.selected_view)
-        else {
+        let Some(view) = page.views.iter_mut().find(|view| view.id == id) else {
             self.selected_view = None;
             return;
         };
-        let id = view.id;
         let picking = self.section_pick.is_some_and(|(parent, _)| parent == id);
         let mut show_welds = page.weld_symbol_views.contains(&id);
         let (fit, pick, remove, welds_changed) = ui
@@ -672,7 +709,6 @@ impl DrawingEditor {
                 let fit = view_layout(ui, view, &mut self.fit_mode);
 
                 controls::form_section(ui, "Visible edges", None);
-                view_display(ui, view);
                 let welds_changed = matches!(view.source, ViewSource::Model { .. })
                     && ui
                         .checkbox(&mut show_welds, text("Weld symbols"))
@@ -680,6 +716,7 @@ impl DrawingEditor {
                             "Show symbols and sequence numbers from model welds in this view",
                         ))
                         .changed();
+                view_display(ui, view);
 
                 let pick = view_kind_controls(ui, view, picking);
                 controls::inspector_collapsing_open(
@@ -732,9 +769,6 @@ impl DrawingEditor {
             None => {}
         }
 
-        ui.push_id((page_id, id, "parts"), |ui| {
-            self.view_parts_inspector(ui, session, id)
-        });
         self.page_actions(ui, session);
     }
 

@@ -214,7 +214,6 @@ impl DrawingTool {
 #[derive(Default)]
 pub struct DrawingEditor {
     sidebar: sidebar::State,
-    pdf_requested: Option<multicad_core::exchange::PageRef>,
     book: Option<EntityId>,
     selected: Option<EntityId>,
     draft: Option<Page>,
@@ -588,11 +587,6 @@ impl DrawingEditor {
             Some(id),
         )
     }
-    pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session) {
-        let pdf = self.pdf_entry(session);
-        self.show_with_pdf_entry(ui, session, &pdf);
-    }
-
     fn select_view(&mut self, view: EntityId) {
         self.selected_view = Some(view);
         self.selected_annotation = None;
@@ -616,26 +610,21 @@ impl DrawingEditor {
         true
     }
 
-    pub(crate) fn show_with_pdf_entry(
-        &mut self,
-        ui: &mut egui::Ui,
-        session: &mut Session,
-        pdf: &Result<multicad_core::exchange::PageRef, String>,
-    ) {
+    pub fn show(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         self.sync(session).ok();
         if self.dirty() {
             self.notice = None;
         }
-        if let Some(action) = self.sidebar(ui, session, pdf) {
+        if let Some(action) = self.sidebar(ui, session) {
             let result = match action {
-                sidebar::Action::Select { book, page } => self.select_sheet(session, book, page),
-                sidebar::Action::New => self.invoke(session, DrawingTool::NewDocument, Channel::Ui),
+                sidebar::Action::Select { book, page } => {
+                    self.select_sheet(session, book, page).map(|()| {
+                        self.clear_view_selection();
+                    })
+                }
                 sidebar::Action::View { book, page, view } => self
                     .select_sheet(session, book, Some(page))
                     .map(|()| self.select_view(view)),
-                sidebar::Action::Part { view, part, shown } => {
-                    self.set_part_shown(session, view, part, shown)
-                }
             };
             if let Err(error) = result {
                 self.error = Some(error);
@@ -652,12 +641,30 @@ impl DrawingEditor {
                 return;
             }
         };
-        crate::controls::inspector_panel(ui, "drawing-inspector")
+        let new_drawing = crate::controls::inspector_panel(ui, "drawing-inspector")
             .default_size(270.)
             .show(ui, |ui| {
                 use crate::inspector_actions::{self, Owner};
                 let heading = self.inspector_heading();
-                crate::controls::sidebar_heading(ui, crate::localization::text(heading), |_| {});
+                let new_drawing = crate::controls::sidebar_heading(
+                    ui,
+                    crate::localization::text(heading),
+                    |ui| {
+                        self.book.is_some() && ui
+                        .add_enabled_ui(self.navigation_ready(), |ui| {
+                            crate::icons::compact_button(
+                                ui,
+                                Icon::New,
+                                crate::localization::text("New drawing"),
+                            )
+                        })
+                        .inner
+                        .on_disabled_hover_text(crate::localization::text(
+                            "Apply/discard page edits or finish/cancel the current placement first",
+                        ))
+                        .clicked()
+                    },
+                );
                 let back = self.selected_view.is_some()
                     && self.sheet_measure.is_none()
                     && !self.schedules.chooser
@@ -666,7 +673,7 @@ impl DrawingEditor {
                 self.inspector_status(ui, session);
                 let owner =
                     (self.dirty() && !self.view_placement_active()).then_some(Owner::DrawingPage);
-                ui.push_id(heading, |ui| {
+                ui.push_id((heading, self.selected_view), |ui| {
                     inspector_actions::scope_with_preview(
                         ui,
                         owner,
@@ -678,7 +685,9 @@ impl DrawingEditor {
                 if back {
                     self.clear_view_selection();
                 }
-            });
+                new_drawing
+            })
+            .inner;
         self.tick_views(ui.ctx(), session);
         self.tick_view_placement(session);
         self.tick_schedules(session);
@@ -820,6 +829,11 @@ impl DrawingEditor {
             self.open_title_edit(session, field);
         }
         self.show_title_edit(ui, session, event.title_cells, title_footer);
+        if new_drawing
+            && let Err(error) = self.invoke(session, DrawingTool::NewDocument, Channel::Ui)
+        {
+            self.error = Some(error);
+        }
     }
 }
 

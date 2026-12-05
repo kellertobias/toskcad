@@ -20,11 +20,8 @@ impl Application {
         }
         project.drawings.pdf_entry(&project.session)
     }
-    fn open_drawing_pdf_request(&mut self, requested: Option<PageRef>) -> Result<(), String> {
+    pub(super) fn open_drawing_pdf(&mut self) -> Result<(), String> {
         let page = self.drawing_pdf_entry()?;
-        if requested.is_some_and(|requested| requested != page) {
-            return Err("The selected drawing sheet changed. Open PDF export again.".into());
-        }
         let p = self.current_mut();
         p.drawings.sync(&p.session)?;
         p.exchange.open_drawing_pdf(&p.session, page)?;
@@ -35,17 +32,6 @@ impl Application {
         self.message = "Choose the PDF sheet scope and output location".into();
         self.message_error = false;
         Ok(())
-    }
-    pub(super) fn open_drawing_pdf(&mut self) -> Result<(), String> {
-        self.open_drawing_pdf_request(None)
-    }
-    pub(super) fn handle_drawing_pdf_request(&mut self) {
-        if let Some(page) = self.current_mut().drawings.take_pdf_request()
-            && let Err(error) = self.open_drawing_pdf_request(Some(page))
-        {
-            self.message = error;
-            self.message_error = true;
-        }
     }
     pub(super) fn drawing_pdf_dialog(&mut self, ctx: &egui::Context) {
         let allow_io = self.export_io_allowed() && self.file_action.is_none() && !self.file_busy();
@@ -132,14 +118,14 @@ mod tests {
     }
 
     #[test]
-    fn both_pdf_actions_follow_the_saved_sheet_at_ordinary_and_compact_widths() {
+    fn ribbon_pdf_action_follows_the_saved_sheet_at_ordinary_and_compact_widths() {
         use multicad_core::drawings;
 
         fn pdf_buttons(h: &mut Harness, reason: Option<&str>) -> Vec<egui::Pos2> {
             let mut out = h.render(vec![]);
             out.textures_delta.clear();
             let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
-            let mut buttons = nodes
+            let buttons = nodes
                 .iter()
                 .filter_map(|(_, node)| {
                     (node.label() == Some("Export as PDF")
@@ -155,12 +141,7 @@ mod tests {
                     egui::pos2(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32)
                 })
                 .collect::<Vec<_>>();
-            assert_eq!(buttons.len(), 2);
-            if let Some(reason) = reason {
-                assert!(out.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text)
-                    if text.galley.text() == reason && shape.clip_rect.contains_rect(text.visual_bounding_rect()))));
-            }
-            buttons.sort_by(|a, b| a.y.total_cmp(&b.y));
+            assert_eq!(buttons.len(), 1);
             out.drop_without_applying_deltas();
             buttons
         }
@@ -265,7 +246,7 @@ mod tests {
         }
     }
     #[test]
-    fn sidebar_opens_real_pdf_modal_and_escape_keeps_unapplied_drawing_content() {
+    fn ribbon_opens_real_pdf_modal_and_escape_keeps_unapplied_drawing_content() {
         let mut app = Application::new(Box::new(Storage)).unwrap();
         app.pending_files.clear();
         app.invoke(Command::Drawing(DrawingTool::NewDocument), &[], Channel::Ui)

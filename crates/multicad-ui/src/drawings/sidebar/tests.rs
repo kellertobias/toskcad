@@ -232,15 +232,13 @@ fn renamed_and_removed_sheets_refresh_the_list_and_pdf_request_retains_the_selec
         |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains("Remove me"))
     ));
     out.drop_without_applying_deltas();
-    click(&ctx, &mut editor, &mut s, "Export as PDF");
     assert_eq!(
-        editor.take_pdf_request(),
-        Some(multicad_core::exchange::PageRef {
+        editor.pdf_entry(&s).unwrap(),
+        multicad_core::exchange::PageRef {
             book: b,
             page: pages[0]
-        })
+        }
     );
-    assert!(editor.take_pdf_request().is_none());
     assert_eq!(s.document(), &original);
 }
 #[test]

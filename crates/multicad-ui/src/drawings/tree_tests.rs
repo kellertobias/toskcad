@@ -1,6 +1,4 @@
-//! CAD-438: the Drawings tree (drawings › sheets › views › shown parts),
-//! selection between tree and sheet, and per-view part filters driven
-//! through the real editor frame.
+//! Drawing, sheet and view navigation, and part filters in the view inspector.
 use super::guided_tests::{box_factory, saved, screen, tagged_document, until};
 use super::move_tests::{click_at, context, run};
 use super::*;
@@ -14,6 +12,7 @@ struct Node {
     rect: egui::Rect,
     selected: bool,
     checked: Option<bool>,
+    disabled: bool,
 }
 fn nodes(output: &egui::FullOutput, label: &str) -> Vec<Node> {
     output
@@ -33,10 +32,35 @@ fn nodes(output: &egui::FullOutput, label: &str) -> Vec<Node> {
                 ),
                 // egui reports both a selected row and a ticked box as toggled.
                 selected: n.toggled() == Some(egui::accesskit::Toggled::True),
-                checked: n.toggled().map(|t| t == egui::accesskit::Toggled::True),
+                checked: (n.role() == egui::accesskit::Role::CheckBox)
+                    .then(|| n.toggled() == Some(egui::accesskit::Toggled::True)),
+                disabled: n.is_disabled(),
             })
         })
         .collect()
+}
+fn inspector_checkbox(output: &egui::FullOutput, label: &str) -> Node {
+    let mut boxes: Vec<_> = nodes(output, label)
+        .into_iter()
+        .filter(|node| node.checked.is_some())
+        .collect();
+    assert_eq!(
+        boxes.len(),
+        1,
+        "one checkbox for the selected view: {label}"
+    );
+    let checkbox = boxes.remove(0);
+    assert!(
+        checkbox.rect.left() > 900.,
+        "checkbox belongs to the inspector"
+    );
+    checkbox
+}
+fn click_row(ctx: &egui::Context, editor: &mut DrawingEditor, session: &mut Session, label: &str) {
+    let output = run(ctx, editor, session, vec![]);
+    let row = tree_row(&output, label);
+    output.drop_without_applying_deltas();
+    click_at(ctx, editor, session, row.rect.center());
 }
 /// The one tree row with this label in the left sidebar.
 fn tree_row(output: &egui::FullOutput, label: &str) -> Node {
@@ -71,6 +95,7 @@ fn fixture() -> (DrawingEditor, Session, Vec<EntityId>, egui::Context) {
         |e, _| !e.view_placement_active(),
     );
     settle(&ctx, &mut editor, &mut session);
+    editor.clear_view_selection();
     (editor, session, parts, ctx)
 }
 fn settle(ctx: &egui::Context, editor: &mut DrawingEditor, session: &mut Session) {
@@ -98,7 +123,7 @@ fn view_id(editor: &DrawingEditor, name: &str) -> EntityId {
 }
 
 #[test]
-fn the_sidebar_is_a_tree_of_drawings_sheets_views_and_shown_parts() {
+fn the_sidebar_is_a_tree_of_drawings_sheets_and_views() {
     let (mut editor, mut session, _, ctx) = fixture();
     let output = run(&ctx, &mut editor, &mut session, vec![]);
     let book = tree_row(&output, "Drawing 1");
@@ -106,30 +131,22 @@ fn the_sidebar_is_a_tree_of_drawings_sheets_views_and_shown_parts() {
     let views: Vec<_> = ["Front view", "Top view", "Right view", "Iso view"]
         .map(|name| tree_row(&output, name))
         .into();
-    // Each view lists both parts as toggles: four rows per part name.
-    let mut parts: Vec<_> = nodes(&output, "Block 1")
-        .into_iter()
-        .filter(|n| n.rect.left() < 340.)
-        .collect();
-    parts.sort_by(|a, b| a.rect.top().total_cmp(&b.rect.top()));
-    assert_eq!(parts.len(), 4);
-    assert_eq!(
-        nodes(&output, "Block 2")
+    for label in ["Block 1", "Block 2", "Export as PDF"] {
+        assert!(nodes(&output, label).is_empty());
+    }
+    assert!(
+        nodes(&output, "New drawing")
             .iter()
-            .filter(|n| n.rect.left() < 340.)
-            .count(),
-        4
+            .all(|node| node.rect.left() > 900.)
     );
     output.drop_without_applying_deltas();
-    // Nested by indent and in order: drawing, sheet, its views, their parts.
+    // Nested by indent and in order: drawing, sheet and its views.
     assert!(book.rect.left() < sheet.rect.left());
     assert!(sheet.rect.left() < views[0].rect.left());
-    assert!(views[0].rect.left() < parts[0].rect.left());
     assert!(book.rect.top() < sheet.rect.top() && sheet.rect.top() < views[0].rect.top());
     for pair in views.windows(2) {
         assert!(pair[0].rect.top() < pair[1].rect.top());
     }
-    assert!(parts[0].rect.top() > views[0].rect.top() && parts[0].rect.top() < views[1].rect.top());
     // The drawing renders view rows with icons: an icon shape precedes each label.
     assert!(
         views
@@ -175,6 +192,12 @@ fn selecting_in_the_tree_selects_on_the_sheet_and_back() {
     assert!(tree_row(&output, "Front view").selected);
     assert!(!tree_row(&output, "Top view").selected);
     output.drop_without_applying_deltas();
+    click_row(&ctx, &mut editor, &mut session, "1 · Untitled sheet");
+    assert!(editor.selected_view.is_none());
+    let output = run(&ctx, &mut editor, &mut session, vec![]);
+    assert!(tree_row(&output, "1 · Untitled sheet").selected);
+    assert!(nodes(&output, "Block 1").is_empty());
+    output.drop_without_applying_deltas();
 }
 
 #[test]
@@ -186,7 +209,6 @@ fn sidebar_labels_icons_and_hit_targets_stay_put_through_hover_and_keyboard_sele
         "Front view",
         LONG_VIEW,
         "Right view",
-        "Block 1",
     ];
     let snapshot = |output: &egui::FullOutput| {
         rows.map(|label| {
@@ -365,14 +387,10 @@ fn a_view_shows_everything_by_default() {
         assert_eq!(listed, parts.iter().copied().collect());
         assert_eq!(drawn(&editor, view.id), parts.iter().copied().collect());
     }
+    click_row(&ctx, &mut editor, &mut session, "Front view");
     let output = run(&ctx, &mut editor, &mut session, vec![]);
-    assert!(
-        nodes(&output, "Block 1")
-            .iter()
-            .chain(&nodes(&output, "Block 2"))
-            .all(|n| n.checked == Some(true)),
-        "every part is ticked"
-    );
+    assert_eq!(inspector_checkbox(&output, "Block 1").checked, Some(true));
+    assert_eq!(inspector_checkbox(&output, "Block 2").checked, Some(true));
     output.drop_without_applying_deltas();
 }
 
@@ -413,14 +431,7 @@ fn tag_include_and_exclude_filter_what_a_view_draws_as_undoable_edits() {
         "only this view"
     );
     let output = run(&ctx, &mut editor, &mut session, vec![]);
-    let block2: Vec<_> = nodes(&output, "Block 2")
-        .into_iter()
-        .filter(|n| n.rect.left() < 340.)
-        .collect();
-    assert_eq!(
-        block2.iter().filter(|n| n.checked == Some(false)).count(),
-        1
-    );
+    assert_eq!(inspector_checkbox(&output, "Block 2").checked, Some(false));
     output.drop_without_applying_deltas();
     session
         .undo(session.revision(), Actor::local(Channel::Ui))
@@ -480,20 +491,16 @@ fn tag_include_and_exclude_filter_what_a_view_draws_as_undoable_edits() {
 }
 
 #[test]
-fn toggling_a_part_in_the_tree_hides_it_from_that_view_as_one_undo_step() {
+fn toggling_a_part_in_the_inspector_changes_only_the_selected_view_as_one_undo_step() {
     let (mut editor, mut session, parts, ctx) = fixture();
     let front = view_id(&editor, "Front view");
+    click_row(&ctx, &mut editor, &mut session, "Front view");
     let output = run(&ctx, &mut editor, &mut session, vec![]);
-    let mut toggles: Vec<_> = nodes(&output, "Block 2")
-        .into_iter()
-        .filter(|n| n.rect.left() < 340.)
-        .collect();
-    toggles.sort_by(|a, b| a.rect.top().total_cmp(&b.rect.top()));
+    let toggle = inspector_checkbox(&output, "Block 2");
     output.drop_without_applying_deltas();
-    // The first Block 2 row belongs to the first view, the front view.
     let revision = session.revision();
     let before = session.document().clone();
-    click_at(&ctx, &mut editor, &mut session, toggles[0].rect.center());
+    click_at(&ctx, &mut editor, &mut session, toggle.rect.center());
     assert_eq!(session.revision(), revision + 1, "one undoable edit");
     let filter = saved(&session, &editor)
         .part_filter(front)
@@ -507,17 +514,17 @@ fn toggling_a_part_in_the_tree_hides_it_from_that_view_as_one_undo_step() {
         "hidden part not drawn"
     );
     assert_eq!(editor.selected_view, Some(front));
+    click_row(&ctx, &mut editor, &mut session, "Top view");
     let output = run(&ctx, &mut editor, &mut session, vec![]);
-    let mut toggles: Vec<_> = nodes(&output, "Block 2")
-        .into_iter()
-        .filter(|n| n.rect.left() < 340.)
-        .collect();
-    toggles.sort_by(|a, b| a.rect.top().total_cmp(&b.rect.top()));
-    assert_eq!(toggles[0].checked, Some(false));
-    assert!(toggles[1..].iter().all(|n| n.checked == Some(true)));
+    assert_eq!(inspector_checkbox(&output, "Block 2").checked, Some(true));
+    output.drop_without_applying_deltas();
+    click_row(&ctx, &mut editor, &mut session, "Front view");
+    let output = run(&ctx, &mut editor, &mut session, vec![]);
+    let toggle = inspector_checkbox(&output, "Block 2");
+    assert_eq!(toggle.checked, Some(false));
     output.drop_without_applying_deltas();
     // Ticking it again shows it again and stores nothing.
-    click_at(&ctx, &mut editor, &mut session, toggles[0].rect.center());
+    click_at(&ctx, &mut editor, &mut session, toggle.rect.center());
     assert!(saved(&session, &editor).part_filters.is_empty());
     // Undo twice restores the original page.
     for _ in 0..2 {
@@ -540,4 +547,67 @@ fn toggling_a_part_in_the_tree_hides_it_from_that_view_as_one_undo_step() {
         .unwrap();
     settle(&ctx, &mut editor, &mut session);
     assert_eq!(drawn(&editor, front), parts.iter().copied().collect());
+}
+
+#[test]
+fn section_checkboxes_follow_the_sidebar_selection_and_protect_pending_page_edits() {
+    let (mut editor, mut session, parts, ctx) = fixture();
+    let front = view_id(&editor, "Front view");
+    let page = editor.draft.as_mut().unwrap();
+    let mut section = page
+        .views
+        .iter()
+        .find(|view| view.id == front)
+        .unwrap()
+        .clone();
+    section.id = EntityId::new();
+    section.name = "Section A-A".into();
+    section.kind = drawings::ViewKind::Section {
+        offset_mm: 10.,
+        range: Default::default(),
+        window: Default::default(),
+    };
+    let section_id = section.id;
+    page.views.push(section);
+    settle(&ctx, &mut editor, &mut session);
+    editor
+        .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+        .unwrap();
+    click_row(&ctx, &mut editor, &mut session, "Section A-A");
+    assert_eq!(editor.selected_view, Some(section_id));
+
+    editor.draft.as_mut().unwrap().info.title = "Pending title".into();
+    let revision = session.revision();
+    let output = run(&ctx, &mut editor, &mut session, vec![]);
+    let toggle = inspector_checkbox(&output, "Block 2");
+    assert!(toggle.disabled);
+    output.drop_without_applying_deltas();
+    click_at(&ctx, &mut editor, &mut session, toggle.rect.center());
+    assert_eq!(session.revision(), revision);
+    assert_eq!(editor.draft.as_ref().unwrap().info.title, "Pending title");
+    assert!(
+        editor
+            .draft
+            .as_ref()
+            .unwrap()
+            .part_filter(section_id)
+            .is_none()
+    );
+
+    editor
+        .invoke(&mut session, DrawingTool::Discard, Channel::Ui)
+        .unwrap();
+    click_row(&ctx, &mut editor, &mut session, "Section A-A");
+    let output = run(&ctx, &mut editor, &mut session, vec![]);
+    let toggle = inspector_checkbox(&output, "Block 2");
+    assert!(!toggle.disabled);
+    output.drop_without_applying_deltas();
+    click_at(&ctx, &mut editor, &mut session, toggle.rect.center());
+    assert_eq!(session.revision(), revision + 1);
+    let page = saved(&session, &editor);
+    assert_eq!(
+        page.part_filter(section_id).unwrap().hidden,
+        BTreeSet::from([parts[1]])
+    );
+    assert!(page.part_filter(front).is_none());
 }

@@ -3712,16 +3712,14 @@ impl Application {
                 } else if self.mode == Mode::Export {
                     self.show_export_workspace(ui);
                 } else if self.mode == Mode::Drawings {
-                    let pdf = self.drawing_pdf_entry();
                     let p = self.current_mut();
                     let before = p.session.revision();
-                    p.drawings.show_with_pdf_entry(ui, &mut p.session, &pdf);
+                    p.drawings.show(ui, &mut p.session);
                     if p.session.revision() != before {
                         self.message = "Drawing source updated · one undoable edit".into();
                         self.message_error = false;
                         ctx.request_repaint();
                     }
-                    self.handle_drawing_pdf_request();
                 } else {
                     let sketch_mode = self.mode == Mode::Sketch;
                     let mode = self.mode;
