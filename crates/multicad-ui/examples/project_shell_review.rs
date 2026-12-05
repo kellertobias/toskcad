@@ -85,11 +85,18 @@ enum Review {
     FdmAid,
     Materials(u8),
     Drawings(u8),
+    DrawingInspector { selected_view: bool },
 }
 impl Review {
     fn name(self) -> String {
         match self {
             Self::Project => "project".into(),
+            Self::DrawingInspector { selected_view } => if selected_view {
+                "model-view-inspector"
+            } else {
+                "sheet-inspector"
+            }
+            .into(),
             Self::Drawings(kind) => [
                 "drawing-sidebar",
                 "drawing-other-book",
@@ -186,11 +193,19 @@ fn render(
             | Review::FdmAid
     );
     let materials = matches!(review, Review::Materials(_));
-    let drawing = matches!(review, Review::Drawings(_));
+    let drawing = matches!(
+        review,
+        Review::Drawings(_) | Review::DrawingInspector { .. }
+    );
     if drawing {
         app.mode = Mode::Drawings;
-        app.set_drawing_backends(Arc::new(|| Box::new(native_drawings::Backend::new())));
-        app.set_export_backends(Arc::new(|| Box::new(native_exchange::Backend::new())))?;
+        use multicad_model::GeometryBackend::Rust;
+        app.set_drawing_backends(Arc::new(|| {
+            Box::new(native_drawings::Backend::with_geometry_backend(Rust))
+        }));
+        app.set_export_backends(Arc::new(|| {
+            Box::new(native_exchange::Backend::with_geometry_backend(Rust))
+        }))?;
         app.current_mut()
             .exchange
             .set_directory(std::env::temp_dir().to_str().unwrap());
@@ -205,6 +220,9 @@ fn render(
     let source_hash = project_file::ContentHash::document(app.current().session.document())?;
     let mut routes: std::collections::VecDeque<_> = match review {
         Review::Project => [].into_iter().collect(),
+        Review::DrawingInspector { selected_view } => std::iter::once("A1 · Plate overview")
+            .chain(selected_view.then_some("Top projection"))
+            .collect(),
         Review::Drawings(0) => ["A1 · Plate overview"].into_iter().collect(),
         Review::Drawings(1) => ["H1 · Fastener schedule"].into_iter().collect(),
         Review::Drawings(_) => ["A1 · Plate overview", "Export as PDF"]
@@ -239,6 +257,19 @@ fn render(
     let context = egui::Context::default();
     multicad_ui::theme::configure(&context);
     context.enable_accesskit();
+    if matches!(review, Review::DrawingInspector { .. }) && size[0] == 1024 {
+        context.data_mut(|data| {
+            data.insert_persisted(
+                egui::Id::new("drawing-inspector"),
+                egui::PanelState {
+                    outer_rect: egui::Rect::from_min_max(
+                        egui::pos2(size[0] as f32 - 180., 0.),
+                        egui::pos2(size[0] as f32, size[1] as f32),
+                    ),
+                },
+            );
+        });
+    }
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut renderer = egui_wgpu::Renderer::new(
         device,
@@ -574,7 +605,19 @@ fn render(
                 return Err(error);
             }
         }
-        let drawing_ready = !drawing || (started.elapsed() >= Duration::from_secs(1) && !output.shapes.iter().any(|s| matches!(&s.shape, egui::epaint::Shape::Text(t) if t.galley.job.text == "Generating drawing…")));
+        let drawing_ready = if matches!(review, Review::DrawingInspector { .. }) {
+            let project = app.current();
+            match project.drawings.preview_outcome(&project.session) {
+                Some(Ok(count)) => count > 0,
+                Some(Err(error)) => {
+                    output.textures_delta.clear();
+                    return Err(error.into());
+                }
+                None => false,
+            }
+        } else {
+            !drawing || (started.elapsed() >= Duration::from_secs(1) && !output.shapes.iter().any(|s| matches!(&s.shape, egui::epaint::Shape::Text(t) if t.galley.job.text == "Generating drawing…")))
+        };
         let ready = drawing_ready
             && (!architecture
                 || app.current().scene.is_current(
@@ -597,7 +640,21 @@ fn render(
             } else if let Some(label) = routes.pop_front() {
                 initial_scene = initial_scene
                     .or_else(|| app.current().scene.visible().map(|scene| scene.stamp()));
-                let pos = match control(&output, label) {
+                let position = if matches!(
+                    review,
+                    Review::DrawingInspector {
+                        selected_view: true
+                    }
+                ) && label == "Top projection"
+                {
+                    app.current()
+                        .drawings
+                        .sheet_point([110., 77.])
+                        .ok_or_else(|| "No paper coordinates for the native projection".into())
+                } else {
+                    control(&output, label)
+                };
+                let pos = match position {
                     Ok(pos) => pos,
                     Err(error) => {
                         output.textures_delta.clear();
@@ -681,10 +738,17 @@ fn render(
                     events = vec![egui::Event::PointerGone];
                 }
                 if drawing {
-                    if drawing_settled_at
-                        .get_or_insert_with(Instant::now)
-                        .elapsed()
-                        >= Duration::from_millis(500)
+                    let context_ready = match review {
+                        Review::DrawingInspector { selected_view } => selected_view == output.shapes.iter().any(|shape| matches!(
+                            &shape.shape, egui::Shape::Text(text) if text.galley.text() == "Back to sheet"
+                        )),
+                        _ => true,
+                    };
+                    if context_ready
+                        && drawing_settled_at
+                            .get_or_insert_with(Instant::now)
+                            .elapsed()
+                            >= Duration::from_millis(500)
                     {
                         stable += 1;
                     }
@@ -836,9 +900,10 @@ fn main() -> Result<(), Error> {
         Some(arg) if arg == "--fdm-aid" => 5,
         Some(arg) if arg == "--materials" => 6,
         Some(arg) if arg == "--drawings" => 7,
+        Some(arg) if arg == "--drawing-inspector" => 8,
         _ => {
             return Err(
-                "Expected optional --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials or --drawings"
+                "Expected optional --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
                     .into(),
             );
         }
@@ -875,6 +940,15 @@ fn main() -> Result<(), Error> {
             Review::Drawings(1),
             Review::Drawings(2),
         ]
+    } else if review_mode == 8 {
+        vec![
+            Review::DrawingInspector {
+                selected_view: false,
+            },
+            Review::DrawingInspector {
+                selected_view: true,
+            },
+        ]
     } else if review_mode == 6 {
         vec![
             Review::Materials(0),
@@ -884,7 +958,12 @@ fn main() -> Result<(), Error> {
     } else {
         vec![Review::Project]
     };
-    for (size, density) in [([1100, 700], 1.), ([1360, 860], 1.), ([1360, 860], 2.)] {
+    let sizes: &[_] = if review_mode == 8 {
+        &[([1024, 600], 1.), ([1360, 860], 1.)]
+    } else {
+        &[([1100, 700], 1.), ([1360, 860], 1.), ([1360, 860], 2.)]
+    };
+    for &(size, density) in sizes {
         for review in &reviews {
             let name = format!(
                 "{}-{}x{}-{}x.png",

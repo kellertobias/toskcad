@@ -53,6 +53,7 @@ pub(crate) struct NumericField<'a> {
     hint: &'a str,
     emphasis: Emphasis,
     error: Option<&'a str>,
+    tooltip_error: bool,
 }
 
 impl<'a> NumericField<'a> {
@@ -66,6 +67,7 @@ impl<'a> NumericField<'a> {
             hint: "",
             emphasis: Emphasis::Normal,
             error: None,
+            tooltip_error: false,
         }
     }
     /// Stable identity; without one the input takes egui's next auto ID.
@@ -87,6 +89,11 @@ impl<'a> NumericField<'a> {
     }
     pub fn error(mut self, error: Option<&'a str>) -> Self {
         self.error = error;
+        self
+    }
+
+    pub fn error_in_tooltip(mut self) -> Self {
+        self.tooltip_error = true;
         self
     }
 
@@ -118,14 +125,23 @@ impl<'a> NumericField<'a> {
                 ui.ctx().request_repaint();
             }
             if let Some(error) = self.error.filter(|error| !error.is_empty()) {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(crate::localization::text(error))
-                            .small()
-                            .color(ui.visuals().error_fg_color),
-                    )
-                    .wrap(),
-                );
+                let error = crate::localization::text(error);
+                if self.tooltip_error {
+                    ui.ctx().accesskit_node_builder(input.id, |node| {
+                        node.set_invalid(egui::accesskit::Invalid::True);
+                        node.set_description(error);
+                    });
+                    input = input.on_hover_text(error);
+                } else {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(error)
+                                .small()
+                                .color(ui.visuals().error_fg_color),
+                        )
+                        .wrap(),
+                    );
+                }
             }
             Shown { label, input }
         })
@@ -163,6 +179,11 @@ impl<'a> NumericField<'a> {
         };
         let shown = NumericField {
             error,
+            emphasis: if parse_error && self.tooltip_error {
+                Emphasis::Invalid
+            } else {
+                self.emphasis
+            },
             id: Some(id),
             ..self
         }

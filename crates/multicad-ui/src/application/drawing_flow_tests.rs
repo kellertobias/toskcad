@@ -172,6 +172,118 @@ fn saved_drawing(h: &Harness) -> multicad_core::drawings::Page {
 }
 
 #[test]
+fn drawing_inspector_replays_sheet_and_view_setup_at_native_widths() {
+    use multicad_core::drawings::{PaperSize, Scale};
+
+    for (size, width) in [
+        (egui::vec2(1360., 860.), 270.),
+        (egui::vec2(1024., 600.), 180.),
+    ] {
+        let (mut h, _) = native_drawing_sheet();
+        h.ctx.data_mut(|data| {
+            data.insert_persisted(
+                egui::Id::new("drawing-inspector"),
+                egui::PanelState {
+                    outer_rect: egui::Rect::from_min_max(
+                        egui::pos2(size.x - width, 0.),
+                        size.to_pos2(),
+                    ),
+                },
+            );
+        });
+        h.resize(size);
+        assert!(h.texts().iter().any(|text| text == "Sheet settings"));
+        let (_, paper, _) = sheet_widget(&mut h, "Paper size", false);
+        h.click_at(paper.center());
+        h.click_label("A3");
+        let (_, margin, _) = sheet_widget(&mut h, "Printable margin", false);
+        h.type_into_field("Printable margin", "235");
+        assert!(
+            h.texts()
+                .iter()
+                .any(|text| text.contains("or less for this paper"))
+        );
+        assert_eq!(sheet_widget(&mut h, "Printable margin", false).1, margin);
+        h.type_into_field("Printable margin", "11");
+        let apply = if width < 200. { "Apply" } else { "Apply page" };
+        h.click_label(apply);
+        assert_eq!(saved_drawing(&h).settings.paper, PaperSize::A3);
+
+        h.click_label("Add model view");
+        h.until("the native projection preview", |app| {
+            app.current()
+                .drawings
+                .next_step_hint()
+                .is_some_and(|hint| hint.starts_with("Click the sheet to place the front view"))
+        });
+        h.click_at(h.app.current().drawings.sheet_point([115., 105.]).unwrap());
+        h.until("the placed front view", |app| {
+            !app.current().drawings.view_placement_active()
+        });
+        let view = saved_drawing(&h).views.remove(0);
+        h.click_label(&view.name);
+        h.frame(vec![]);
+        assert!(h.texts().iter().any(|text| text == "Model view"));
+        let name = sheet_widget(&mut h, "View name", false).1;
+        let paint = h.render(vec![]);
+        let glyph = paint
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text)
+                    if text.galley.text() == view.name
+                        && name.contains_rect(text.visual_bounding_rect()) =>
+                {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .expect("view name rendered inside the field");
+        paint.drop_without_applying_deltas();
+        assert!((glyph.center().y - name.center().y).abs() <= 2.);
+        h.type_into_field("View name", "Machined top");
+        assert!(h.ctx.text_edit_focused());
+        let focused = h.render(vec![]);
+        let focus_stroke = h.ctx.style_of(h.ctx.theme()).visuals.selection.stroke;
+        assert!(focused.shapes.iter().any(|entry| matches!(
+            &entry.shape,
+            egui::Shape::Rect(rect)
+                if rect.stroke == focus_stroke && rect.rect.center().distance(name.center()) < 2.
+        )));
+        focused.drop_without_applying_deltas();
+        let orientation = sheet_widget(&mut h, "Orientation", false).1;
+        h.click_at(orientation.center());
+        h.click_label("Top (+Z)");
+        let scale = sheet_widget(&mut h, "View scale (paper : model)", false).1;
+        h.click_at(scale.center());
+        h.click_label("1:2");
+        assert!(h.app.current().drawings.dirty());
+        h.click_label("Back to sheet");
+        h.frame(vec![]);
+        assert!(h.texts().iter().any(|text| text == "Sheet settings"));
+        h.until("the changed native drawing preview", |app| {
+            let project = app.current();
+            project
+                .drawings
+                .enabled(crate::drawings::DrawingTool::Apply, &project.session)
+        });
+        h.click_label(apply);
+        let sheet = saved_drawing(&h);
+        assert_eq!(sheet.settings.margin_mm, 11.);
+        assert_eq!(sheet.views[0].id, view.id);
+        assert_eq!(sheet.views[0].name, "Machined top");
+        assert_eq!(sheet.views[0].frame.v, [0., 1., 0.]);
+        assert_eq!(
+            sheet.views[0].scale,
+            Scale {
+                numerator: 1,
+                denominator: 2
+            }
+        );
+    }
+}
+
+#[test]
 fn title_block_double_click_edits_the_same_sheet_values_as_the_inspector() {
     use multicad_core::{drawings, project_file};
 
@@ -895,11 +1007,23 @@ fn sheet_widget(
                 })
             .then_some((*id, rect, !n.is_disabled()))
         });
+        let body_clip = out
+            .shapes
+            .iter()
+            .map(|entry| entry.clip_rect)
+            .filter(|clip| {
+                clip.left() >= inspector.left()
+                    && clip.right() <= inspector.right() + 1.
+                    && clip.top() >= inspector.top() + 30.
+                    && clip.height() > 80.
+            })
+            .max_by(|a, b| a.height().total_cmp(&b.height()));
         out.drop_without_applying_deltas();
-        let mut body = inspector.shrink(2.);
-        if h.app.current().drawings.dirty() && !action {
-            body.max.y -= 90.;
-        }
+        let body = if action {
+            inspector.shrink(2.)
+        } else {
+            body_clip.unwrap_or_else(|| inspector.shrink(2.))
+        };
         if let Some(widget) = widget
             && body.contains_rect(widget.1)
         {

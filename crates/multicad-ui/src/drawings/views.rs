@@ -560,269 +560,72 @@ impl DrawingEditor {
         Ok(())
     }
     pub(super) fn views_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
-        if ui
-            .button(crate::localization::localized_format!(
-                "Back to sheet",
-                "Zurück zum Blatt"
-            ))
-            .on_hover_text(crate::localization::text(
-                "Edit paper, title block and text notes",
-            ))
-            .clicked()
-            && self.clear_view_selection()
-        {
-            return;
-        }
+        use crate::{controls, localization::text};
+
         let Some(page) = self.draft.as_mut() else {
             return;
         };
         let page_id = page.id;
-        ui.heading(crate::localization::text("Drawing views"));
-        for view in &page.views {
-            if ui
-                .selectable_label(self.selected_view == Some(view.id), &view.name)
-                .on_hover_text(crate::localization::text("Edit this linked model view"))
-                .clicked()
-            {
-                self.selected_view = Some(view.id);
-            }
-        }
-        let Some(index) = page
+        let Some(view) = page
             .views
-            .iter()
-            .position(|view| Some(view.id) == self.selected_view)
+            .iter_mut()
+            .find(|view| Some(view.id) == self.selected_view)
         else {
             self.selected_view = None;
             return;
         };
-        let id = page.views[index].id;
+        let id = view.id;
         let picking = self.section_pick.is_some_and(|(parent, _)| parent == id);
-        let mut pick = None;
-        ui.separator();
-        ui.label(crate::localization::text("View name"));
-        ui.text_edit_singleline(&mut page.views[index].name)
-            .on_hover_text(crate::localization::text(
-                "Name of this view; source identity stays unchanged",
-            ));
-        if matches!(page.views[index].source, ViewSource::Model { .. }) {
-            let mut shown = page.weld_symbol_views.contains(&id);
-            if ui
-                .checkbox(&mut shown, crate::localization::text("Weld symbols"))
-                .on_hover_text(crate::localization::text(
-                    "Show symbols and sequence numbers from model welds in this view",
-                ))
-                .changed()
-                && let Err(error) = page.set_weld_symbols(id, shown)
-            {
-                self.error = Some(error.to_string());
-            }
-        }
-        let view = &mut page.views[index];
-        ui.strong(crate::localization::text("Model sources"));
-        if let ViewSource::Model { entities } = &mut view.source {
-            let mut chosen: std::collections::BTreeSet<_> = entities.iter().copied().collect();
-            egui::ScrollArea::vertical().id_salt("view-sources").max_height(150.).show(ui,|ui|{for e in session.document().entities(){if matches!(e.data,EntityData::Part{..}|EntityData::Instance{..}|EntityData::Assembly{..}|EntityData::Group{..}){let mut selected=chosen.contains(&e.id);if ui.checkbox(&mut selected,&e.name).on_hover_text(crate::localization::text("Include this current model source independently of viewport visibility")).changed(){if selected{chosen.insert(e.id);}else{chosen.remove(&e.id);}}}}});
-            *entities = chosen.into_iter().collect();
-        } else {
-            ui.label(crate::localization::text(
-                "This view uses a registered source producer.",
-            ));
-        }
-        ui.label(crate::localization::text("Orientation"));
-        crate::controls::inspector_combo(ui, "view-direction")
-            .selected_text(crate::localization::text("Choose standard view…"))
-            .show_ui(ui, |ui| {
-                for (label, u, v) in [
-                    ("Top (+Z)", [1., 0., 0.], [0., 1., 0.]),
-                    ("Bottom (−Z)", [-1., 0., 0.], [0., 1., 0.]),
-                    ("Front (−Y)", [1., 0., 0.], [0., 0., 1.]),
-                    ("Back (+Y)", [-1., 0., 0.], [0., 0., 1.]),
-                    ("Right (+X)", [0., 1., 0.], [0., 0., 1.]),
-                    ("Left (−X)", [0., -1., 0.], [0., 0., 1.]),
-                    (
-                        "Isometric",
-                        [2f64.sqrt().recip(), -2f64.sqrt().recip(), 0.],
-                        [6f64.sqrt().recip(), 6f64.sqrt().recip(), 2. / 6f64.sqrt()],
-                    ),
-                ] {
-                    if ui.button(label).clicked() {
-                        view.frame.u = u;
-                        view.frame.v = v;
-                        ui.close();
-                    }
-                }
-            });
-        custom_direction(ui, view);
-        ui.label(crate::localization::text(
-            "View origin X / Y / Z (model mm)",
-        ));
-        ui.push_id(("drawing-view-origin", page_id, id), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (axis, x) in view.frame.origin_mm.iter_mut().enumerate() {
-                    ui.push_id(axis, |ui| {
-                        ui.add(egui::DragValue::new(x).speed(1.)).on_hover_text(
-                            crate::localization::text("World-space origin of the projection frame"),
-                        );
-                    });
-                }
-            });
-        });
-        ui.label(crate::localization::text("Paper position X / Y (mm)"));
-        ui.push_id(("drawing-view-paper-position", page_id, id), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (axis, x) in view.position_mm.iter_mut().enumerate() {
-                    ui.push_id(axis, |ui| {
-                        ui.add(egui::DragValue::new(x).speed(1.)).on_hover_text(
-                            crate::localization::text(
-                                "View anchor measured from the page's top left",
-                            ),
-                        );
-                    });
-                }
-            });
-        });
-        ui.label(crate::localization::text("View scale (paper : model)"));
-        crate::controls::inspector_combo(ui, "view-standard-scale")
-            .selected_text(crate::localization::localized_format!(
-                "Scale {}",
-                "{} skalieren",
-                drawings::scale_text(view.scale)
-            ))
-            .show_ui(ui, |ui| {
-                for scale in drawings::standard_scales() {
-                    if ui
-                        .selectable_label(view.scale == scale, drawings::scale_text(scale))
-                        .on_hover_text(crate::localization::text(
-                            "Use this standard drawing scale; geometry stays exact",
+        let mut show_welds = page.weld_symbol_views.contains(&id);
+        let (fit, pick, remove, welds_changed) = ui
+            .push_id((page_id, id), |ui| {
+                super::inspector::page_text(ui, "View name", &mut view.name, false);
+                view_orientation(ui, view);
+                controls::form_section(ui, "Scale and position", None);
+                let fit = view_layout(ui, view, &mut self.fit_mode);
+
+                controls::form_section(ui, "Visible edges", None);
+                view_display(ui, view);
+                let welds_changed = matches!(view.source, ViewSource::Model { .. })
+                    && ui
+                        .checkbox(&mut show_welds, text("Weld symbols"))
+                        .on_hover_text(text(
+                            "Show symbols and sequence numbers from model welds in this view",
                         ))
-                        .clicked()
-                    {
-                        view.scale = scale;
-                        ui.close();
-                    }
-                }
-            });
-        ui.horizontal_wrapped(|ui| {
-            ui.add(egui::DragValue::new(&mut view.scale.numerator).range(1..=100000))
-                .on_hover_text(crate::localization::text(
-                    "Independent view scale numerator",
+                        .changed();
+
+                let pick = view_kind_controls(ui, view, picking);
+                controls::inspector_collapsing_open(
+                    ui,
+                    "view-sources",
+                    text("Model sources"),
+                    false,
+                    |ui| {
+                        view_sources(ui, view, session.document());
+                    },
+                );
+                controls::inspector_collapsing_open(
+                    ui,
+                    "view-advanced",
+                    text("Custom frame and scale"),
+                    false,
+                    |ui| {
+                        custom_view_frame(ui, view);
+                    },
+                );
+                ui.small(crate::localization::localized_format!(
+                    "Printed as \"{}\"",
+                    "Wird als „{}“ gedruckt",
+                    drawings::caption_text(view)
                 ));
-            ui.label(":");
-            ui.add(egui::DragValue::new(&mut view.scale.denominator).range(1..=100000))
-                .on_hover_text(crate::localization::text(
-                    "Independent view scale denominator",
-                ));
-        });
-        ui.checkbox(
-            &mut view.hidden_lines,
-            crate::localization::text("Show hidden edges"),
-        )
-        .on_hover_text(crate::localization::text(
-            "Generate native occluded edges and display them dashed",
-        ));
-        ui.checkbox(
-            &mut view.tangent_edges,
-            crate::localization::text("Show tangent edges"),
-        )
-        .on_hover_text(crate::localization::text(
-            "Include smooth edges between adjacent surfaces",
-        ));
-        if view.kind == ViewKind::Projection && view.frame.normal()[2] > 1. - 1e-8 {
-            ui.collapsing("Equipment plan categories", |ui| {
-                use multicad_core::equipment::Category;
-                for category in Category::ALL {
-                    let mut visible = view
-                        .equipment_categories
-                        .as_ref()
-                        .is_none_or(|set| set.contains(&category));
-                    if ui.checkbox(&mut visible, category.label()).changed() {
-                        let set = view
-                            .equipment_categories
-                            .get_or_insert_with(|| Category::ALL.into_iter().collect());
-                        if visible {
-                            set.insert(category);
-                        } else {
-                            set.remove(&category);
-                        }
-                    }
-                }
-                ui.small(crate::localization::text(
-                    "ToskCAD generic v1 symbols; equipment footprints retain model scale.",
-                ));
-            });
+                let remove =
+                    crate::icons::labeled_button(ui, Icon::Trash, text("Remove view")).clicked();
+                (fit, pick, remove, welds_changed)
+            })
+            .inner;
+        if welds_changed && let Err(error) = page.set_weld_symbols(id, show_welds) {
+            self.error = Some(error.to_string());
         }
-        match &mut view.kind {
-            ViewKind::Projection => {
-                ui.label(crate::localization::text("Orthographic projection"));
-                pick = if picking {
-                    ui.small(crate::localization::text(
-                        "Click the start, then the end of the section line on the page.",
-                    ));
-                    ui.button(crate::localization::text("Cancel section line"))
-                        .on_hover_text(crate::localization::text(
-                            "Stop picking without adding a section",
-                        ))
-                        .clicked()
-                        .then_some(false)
-                } else {
-                    ui.button(crate::localization::text("Pick section line"))
-                        .on_hover_text(crate::localization::text("Click two points in this view to add a finite section through them; it looks toward the left of the picked direction"))
-                        .clicked()
-                        .then_some(true)
-                };
-            }
-            ViewKind::Section {
-                offset_mm,
-                range,
-                window,
-            } => section_controls(ui, offset_mm, range, window),
-            ViewKind::Detail {
-                center_mm,
-                radius_mm,
-            } => {
-                ui.label(crate::localization::text(
-                    "Detail center X / Y and radius (model mm)",
-                ));
-                ui.horizontal_wrapped(|ui| {
-                    for v in center_mm {
-                        ui.add(egui::DragValue::new(v).speed(1.)).on_hover_text(
-                            crate::localization::text("Detail center in the projection plane"),
-                        );
-                    }
-                    ui.add(egui::DragValue::new(radius_mm).range(0.001..=1e7))
-                        .on_hover_text(crate::localization::text(
-                            "Circular detail radius before view scaling",
-                        ));
-                });
-            }
-        };
-        let remove =
-            crate::icons::compact_button(ui, Icon::Trash, crate::localization::text("Remove view"))
-                .clicked();
-        let mut fit = false;
-        ui.horizontal_wrapped(|ui| {
-            fit = ui
-                .button(crate::localization::text("Fit view to page"))
-                .on_hover_text(crate::localization::text("Center this view in the free paper beside the title block and choose its scale"))
-                .clicked();
-            crate::controls::inspector_combo(ui, "view-fit-mode")
-                .selected_text(self.fit_mode.label())
-                .show_ui(ui, |ui| {
-                    for mode in drawings::FitMode::ALL {
-                        ui.selectable_value(&mut self.fit_mode, mode, mode.label())
-                            .on_hover_text(match mode {
-                                drawings::FitMode::Standard => "Largest standard scale that fits; small parts are enlarged (2:1 … 100:1)",
-                                drawings::FitMode::Exact => "Tightest whole-number ratio that fits",
-                                drawings::FitMode::KeepScale => "Retain the current scale, e.g. 1:1, and only center the view",
-                            });
-                    }
-                });
-        });
-        ui.small(crate::localization::localized_format!(
-            "Printed as \"{}\"",
-            "Wird als „{}“ gedruckt",
-            drawings::caption_text(view)
-        ));
         if remove {
             drawings::remove_view(page, id);
             self.selected_view = page.views.first().map(|v| v.id);
@@ -841,23 +644,21 @@ impl DrawingEditor {
             Some(false) => self.cancel_section_pick(),
             None => {}
         }
-        self.view_parts_inspector(ui, session, id);
-        if self.feed.pending() {
-            ui.label(crate::localization::text("Generating native drawing…"));
-        }
+
+        ui.push_id((page_id, id, "parts"), |ui| {
+            self.view_parts_inspector(ui, session, id)
+        });
+        self.page_actions(ui, session);
+    }
+
+    pub(super) fn view_status(&self, ui: &mut egui::Ui, session: &Session) {
+        let Some(id) = self.selected_view else { return };
         if self.preview_matches(session)
             && let Some(result) = &self.feed.result
             && let Some(evaluation) = result.views.get(&id)
         {
             match evaluation {
-                ViewEvaluation::Ready {
-                    vectors, warnings, ..
-                } => {
-                    ui.small(crate::localization::localized_format!(
-                        "{} native vectors",
-                        "{} native Vektoren",
-                        vectors.len()
-                    ));
+                ViewEvaluation::Ready { warnings, .. } => {
                     for warning in warnings {
                         ui.colored_label(egui::Color32::YELLOW, warning);
                     }
@@ -870,15 +671,13 @@ impl DrawingEditor {
                 }
             }
         }
-        self.page_actions(ui, session);
     }
+
     pub(super) fn page_edit_feedback(&self, ui: &mut egui::Ui, session: &Session) {
         if self.draft.is_some()
             && let Err(error) = self.validate_draft()
-            && !(self.selected_view.is_none()
-                && error.contains(
-                    "Paper needs finite dimensions, printable margins and a positive scale",
-                )
+            && !(error
+                .contains("Paper needs finite dimensions, printable margins and a positive scale")
                 && self.draft.as_ref().is_some_and(|page| {
                     super::inspector::printable_margin_error(&page.settings).is_some()
                 }))
@@ -945,6 +744,274 @@ impl DrawingEditor {
             self.error = Some(error);
         }
     }
+}
+
+fn view_orientation(ui: &mut egui::Ui, view: &mut DrawingView) {
+    use crate::{controls, localization::text};
+    let directions = [
+        ("Top (+Z)", [1., 0., 0.], [0., 1., 0.]),
+        ("Bottom (−Z)", [-1., 0., 0.], [0., 1., 0.]),
+        ("Front (−Y)", [1., 0., 0.], [0., 0., 1.]),
+        ("Back (+Y)", [-1., 0., 0.], [0., 0., 1.]),
+        ("Right (+X)", [0., 1., 0.], [0., 0., 1.]),
+        ("Left (−X)", [0., -1., 0.], [0., 0., 1.]),
+        (
+            "Isometric",
+            [2f64.sqrt().recip(), -2f64.sqrt().recip(), 0.],
+            [6f64.sqrt().recip(), 6f64.sqrt().recip(), 2. / 6f64.sqrt()],
+        ),
+    ];
+    let current = directions
+        .iter()
+        .find(|(_, u, v)| {
+            u.iter()
+                .chain(v)
+                .zip(view.frame.u.into_iter().chain(view.frame.v))
+                .all(|(expected, coordinate)| (*expected - coordinate).abs() < 1e-8)
+        })
+        .map_or("Custom direction", |(name, _, _)| *name);
+    let caption = ui.label(text("Orientation"));
+    controls::inspector_combo(ui, "view-direction")
+        .selected_text(text(current))
+        .show_ui(ui, |ui| {
+            for (label, u, v) in directions {
+                if ui.selectable_label(label == current, text(label)).clicked() {
+                    view.frame.u = u;
+                    view.frame.v = v;
+                }
+            }
+        })
+        .response
+        .labelled_by(caption.id);
+}
+
+fn view_layout(
+    ui: &mut egui::Ui,
+    view: &mut DrawingView,
+    fit_mode: &mut drawings::FitMode,
+) -> bool {
+    use crate::{localization::text, numeric_field::NumericField};
+    let caption = ui.label(text("View scale (paper : model)"));
+    crate::controls::inspector_combo(ui, "view-standard-scale")
+        .selected_text(crate::localization::localized_format!(
+            "Scale {}",
+            "{} skalieren",
+            drawings::scale_text(view.scale)
+        ))
+        .show_ui(ui, |ui| {
+            for scale in drawings::standard_scales() {
+                if ui
+                    .selectable_label(view.scale == scale, drawings::scale_text(scale))
+                    .on_hover_text(crate::localization::text(
+                        "Use this standard drawing scale; geometry stays exact",
+                    ))
+                    .clicked()
+                {
+                    view.scale = scale;
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .labelled_by(caption.id);
+
+    ui.columns(2, |columns| {
+        for (ui, (label, coordinate)) in columns.iter_mut().zip(
+            ["Paper X", "Paper Y"]
+                .into_iter()
+                .zip(&mut view.position_mm),
+        ) {
+            NumericField::new(text(label), "mm")
+                .id(ui.make_persistent_id(label))
+                .help("View anchor measured from the page's top left")
+                .error_in_tooltip()
+                .value(ui, coordinate, f64::MIN..=f64::MAX);
+        }
+    });
+    let fit_controls = |ui: &mut egui::Ui| {
+        let fit = ui
+            .button(crate::localization::text("Fit view to page"))
+            .on_hover_text(crate::localization::text(
+                "Center this view in the free paper beside the title block and choose its scale",
+            ))
+            .clicked();
+        crate::controls::inspector_combo(ui, "view-fit-mode")
+                .selected_text(fit_mode.label())
+                .show_ui(ui, |ui| {
+                    for mode in drawings::FitMode::ALL {
+                        ui.selectable_value(fit_mode, mode, mode.label())
+                            .on_hover_text(match mode {
+                                drawings::FitMode::Standard => "Largest standard scale that fits; small parts are enlarged (2:1 … 100:1)",
+                                drawings::FitMode::Exact => "Tightest whole-number ratio that fits",
+                                drawings::FitMode::KeepScale => "Retain the current scale, e.g. 1:1, and only center the view",
+                            });
+                    }
+        });
+        fit
+    };
+    if crate::controls::inspector_width(ui) < 190. {
+        ui.vertical(fit_controls).inner
+    } else {
+        ui.horizontal_wrapped(fit_controls).inner
+    }
+}
+
+fn view_display(ui: &mut egui::Ui, view: &mut DrawingView) {
+    ui.checkbox(
+        &mut view.hidden_lines,
+        crate::localization::text("Show hidden edges"),
+    )
+    .on_hover_text(crate::localization::text(
+        "Generate native occluded edges and display them dashed",
+    ));
+    ui.checkbox(
+        &mut view.tangent_edges,
+        crate::localization::text("Show tangent edges"),
+    )
+    .on_hover_text(crate::localization::text(
+        "Include smooth edges between adjacent surfaces",
+    ));
+    if view.kind == ViewKind::Projection && view.frame.normal()[2] > 1. - 1e-8 {
+        ui.collapsing("Equipment plan categories", |ui| {
+            use multicad_core::equipment::Category;
+            for category in Category::ALL {
+                let mut visible = view
+                    .equipment_categories
+                    .as_ref()
+                    .is_none_or(|set| set.contains(&category));
+                if ui.checkbox(&mut visible, category.label()).changed() {
+                    let set = view
+                        .equipment_categories
+                        .get_or_insert_with(|| Category::ALL.into_iter().collect());
+                    if visible {
+                        set.insert(category);
+                    } else {
+                        set.remove(&category);
+                    }
+                }
+            }
+            ui.small(crate::localization::text(
+                "ToskCAD generic v1 symbols; equipment footprints retain model scale.",
+            ));
+        });
+    }
+}
+
+fn view_kind_controls(ui: &mut egui::Ui, view: &mut DrawingView, picking: bool) -> Option<bool> {
+    let mut pick = None;
+    match &mut view.kind {
+        ViewKind::Projection => {
+            pick = if picking {
+                ui.small(crate::localization::text(
+                    "Click the start, then the end of the section line on the page.",
+                ));
+                ui.button(crate::localization::text("Cancel section line"))
+                    .on_hover_text(crate::localization::text(
+                        "Stop picking without adding a section",
+                    ))
+                    .clicked()
+                    .then_some(false)
+            } else {
+                ui.button(crate::localization::text("Pick section line"))
+                        .on_hover_text(crate::localization::text("Click two points in this view to add a finite section through them; it looks toward the left of the picked direction"))
+                        .clicked()
+                        .then_some(true)
+            };
+        }
+        ViewKind::Section {
+            offset_mm,
+            range,
+            window,
+        } => section_controls(ui, offset_mm, range, window),
+        ViewKind::Detail {
+            center_mm,
+            radius_mm,
+        } => {
+            ui.label(crate::localization::text(
+                "Detail center X / Y and radius (model mm)",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                for v in center_mm {
+                    ui.add(egui::DragValue::new(v).speed(1.)).on_hover_text(
+                        crate::localization::text("Detail center in the projection plane"),
+                    );
+                }
+                ui.add(egui::DragValue::new(radius_mm).range(0.001..=1e7))
+                    .on_hover_text(crate::localization::text(
+                        "Circular detail radius before view scaling",
+                    ));
+            });
+        }
+    };
+    pick
+}
+
+fn view_sources(ui: &mut egui::Ui, view: &mut DrawingView, document: &Document) {
+    use crate::localization::text;
+    let ViewSource::Model { entities } = &mut view.source else {
+        ui.label(text("This view uses a registered source producer."));
+        return;
+    };
+    egui::ScrollArea::vertical()
+        .id_salt("source-list")
+        .max_height(150.)
+        .show(ui, |ui| {
+            for entity in document.entities().filter(|entity| {
+                matches!(
+                    entity.data,
+                    EntityData::Part { .. }
+                        | EntityData::Instance { .. }
+                        | EntityData::Assembly { .. }
+                        | EntityData::Group { .. }
+                )
+            }) {
+                let mut selected = entities.contains(&entity.id);
+                if ui
+                    .checkbox(&mut selected, &entity.name)
+                    .on_hover_text(text(
+                        "Include this current model source independently of viewport visibility",
+                    ))
+                    .changed()
+                {
+                    if selected {
+                        entities.push(entity.id);
+                    } else {
+                        entities.retain(|id| *id != entity.id);
+                    }
+                }
+            }
+        });
+}
+
+fn custom_view_frame(ui: &mut egui::Ui, view: &mut DrawingView) {
+    custom_direction(ui, view);
+    ui.label(crate::localization::text(
+        "View origin X / Y / Z (model mm)",
+    ));
+    ui.push_id("drawing-view-origin", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (axis, x) in view.frame.origin_mm.iter_mut().enumerate() {
+                ui.push_id(axis, |ui| {
+                    ui.add(egui::DragValue::new(x).speed(1.)).on_hover_text(
+                        crate::localization::text("World-space origin of the projection frame"),
+                    );
+                });
+            }
+        });
+    });
+
+    ui.label(crate::localization::text("Custom view scale"));
+    ui.horizontal_wrapped(|ui| {
+        ui.add(egui::DragValue::new(&mut view.scale.numerator).range(1..=100000))
+            .on_hover_text(crate::localization::text(
+                "Independent view scale numerator",
+            ));
+        ui.label(":");
+        ui.add(egui::DragValue::new(&mut view.scale.denominator).range(1..=100000))
+            .on_hover_text(crate::localization::text(
+                "Independent view scale denominator",
+            ));
+    });
 }
 
 /// An exterior elevation or projection along any direction: the camera looks

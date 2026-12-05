@@ -620,17 +620,26 @@ impl DrawingEditor {
             .default_size(270.)
             .show(ui, |ui| {
                 use crate::inspector_actions::{self, Owner};
+                let heading = self.inspector_heading();
+                crate::controls::sidebar_heading(ui, crate::localization::text(heading), |_| {});
+                let back = self.selected_view.is_some()
+                    && !self.view_placement_active()
+                    && self.inspector_back_to_sheet(ui);
+                self.inspector_status(ui, session);
                 let owner =
                     (self.dirty() && !self.view_placement_active()).then_some(Owner::DrawingPage);
-                inspector_actions::scope_with_preview(
-                    ui,
-                    owner,
-                    ui.visuals().selection.bg_fill,
-                    true,
-                    |ui| {
-                        self.inspector(ui, session);
-                    },
-                );
+                ui.push_id(heading, |ui| {
+                    inspector_actions::scope_with_preview(
+                        ui,
+                        owner,
+                        ui.visuals().selection.bg_fill,
+                        true,
+                        |ui| self.inspector(ui, session),
+                    );
+                });
+                if back {
+                    self.clear_view_selection();
+                }
             });
         self.tick_views(ui.ctx(), session);
         self.tick_view_placement(session);

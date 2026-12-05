@@ -6,16 +6,35 @@ use crate::{
 };
 use drawings::{Orientation, PageSettings, PaperSize, Projection, TitleField};
 impl DrawingEditor {
-    pub(super) fn inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
-        controls::inspector_layout(ui);
-        ui.heading(crate::localization::text("Drawing Inspector"));
-        if let Some(book) = self.book.and_then(|id| session.document().get(id)) {
-            ui.label(&book.name);
+    pub(super) fn inspector_heading(&self) -> &'static str {
+        if self.view_placement_active() {
+            "Place model view"
+        } else if self.selected_view.is_some() {
+            "Model view"
+        } else if self.draft.is_some() {
+            "Sheet settings"
+        } else {
+            "Drawings"
         }
+    }
+
+    pub(super) fn inspector_back_to_sheet(&self, ui: &mut egui::Ui) -> bool {
+        ui.add_enabled(
+            self.can_clear_view_selection(),
+            egui::Button::new(crate::localization::localized_format!(
+                "Back to sheet",
+                "Zurück zum Blatt"
+            )),
+        )
+        .on_hover_text(text("Edit paper, title block and text notes"))
+        .clicked()
+    }
+
+    pub(super) fn inspector_status(&self, ui: &mut egui::Ui, session: &Session) {
         // Async errors and progress must not move fields or change their IDs
         // while the user types. Reserve two compact lines and scroll longer diagnostics.
         let (status_rect, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.), egui::Sense::hover());
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.), egui::Sense::hover());
         let mut status = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt(("drawing-inspector-status", self.book, self.selected))
@@ -27,6 +46,13 @@ impl DrawingEditor {
             .max_height(status_rect.height())
             .min_scrolled_height(0.)
             .show(&mut status, |ui| {
+                if let Some(error) = self
+                    .draft
+                    .as_ref()
+                    .and_then(|page| printable_margin_error(&page.settings))
+                {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
                 if let Some(error) = &self.error {
                     ui.colored_label(
                         egui::Color32::LIGHT_RED,
@@ -48,10 +74,15 @@ impl DrawingEditor {
                         ui.label(crate::localization::text("Building this drawing page…"));
                     });
                 }
-                if self.selected_view.is_some() && !self.view_placement_active() {
+                if !self.view_placement_active() {
                     self.page_edit_feedback(ui, session);
                 }
+                self.view_status(ui, session);
             });
+    }
+
+    pub(super) fn inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
+        controls::inspector_form_layout(ui);
         self.note_inspector(ui);
         self.draft_placement_inspector(ui);
         if self.view_placement_active() {
@@ -62,26 +93,10 @@ impl DrawingEditor {
             self.views_inspector(ui, session);
             return;
         }
-        self.page_edit_feedback(ui, session);
-        if let Some(page) = &self.draft {
-            ui.horizontal_wrapped(|ui| {
-                for view in &page.views {
-                    if ui
-                        .button(&view.name)
-                        .on_hover_text(crate::localization::text("Edit this model view"))
-                        .clicked()
-                    {
-                        self.selected_view = Some(view.id);
-                        self.selected_annotation = None;
-                    }
-                }
-            });
-        }
         let Some(page) = &mut self.draft else {
             self.fixture_inspector(ui, session);
             return;
         };
-        controls::inspector_form_layout(ui);
         ui.push_id(page.id, |ui| {
             paper_settings(ui, &mut page.settings);
             controls::form_section(ui, "Title block", Some(
@@ -92,13 +107,10 @@ impl DrawingEditor {
                 page.settings.title_block,
                 egui::Checkbox::new(&mut page.settings.app_logo, text("Show app logo in title block")),
             );
-            controls::form_section(ui, "Drawing information", Some(
+            controls::form_intro(ui, "Drawing information", Some(
                 "Saved text wraps in the title block. Blank values print as —, and the sheet count follows the saved page order.",
             ));
             page_text(ui, title_edit::label(TitleField::Number), &mut page.number, false);
-            if page.number.trim().is_empty() || page.number.len() > 64 {
-                ui.colored_label(ui.visuals().error_fg_color, text("Enter a page number with 1–64 bytes"));
-            }
             for field in [
                 TitleField::Title,
                 TitleField::Author,
@@ -108,9 +120,6 @@ impl DrawingEditor {
             ] {
                 let value = field.value_mut(page);
                 page_text(ui, title_edit::label(field), value, true);
-                if value.len() > 4096 {
-                    ui.colored_label(ui.visuals().error_fg_color, text("This field supports up to 4096 bytes"));
-                }
             }
             controls::form_section(ui, "View appearance", Some(
                 "Draw faint gray grain lines on wood panels seen face-on, along each panel's grain direction and clipped at holes and cutouts. Display only: panel geometry and cut-list grain are unchanged. Panels with grain Any show none. Saved with this page",
@@ -158,7 +167,7 @@ impl DrawingEditor {
 }
 
 fn paper_settings(ui: &mut egui::Ui, settings: &mut PageSettings) {
-    controls::form_section(
+    controls::form_intro(
         ui,
         "Paper and scale",
         Some(
@@ -192,6 +201,7 @@ fn paper_settings(ui: &mut egui::Ui, settings: &mut PageSettings) {
         for (label, value) in [("Custom width", width_mm), ("Custom height", height_mm)] {
             NumericField::new(text(label), "mm")
                 .id(ui.make_persistent_id(label))
+                .error_in_tooltip()
                 .value(ui, value, 50. ..=2000.);
         }
     }
@@ -204,6 +214,29 @@ fn paper_settings(ui: &mut egui::Ui, settings: &mut PageSettings) {
             (Orientation::Landscape, "Landscape"),
         ],
     );
+    let error = printable_margin_error(settings);
+    NumericField::new(text("Printable margin"), "mm")
+        .id(ui.make_persistent_id("printable-margin"))
+        .error(error.as_deref())
+        .error_in_tooltip()
+        .emphasis(if error.is_some() {
+            Emphasis::Invalid
+        } else {
+            Emphasis::Normal
+        })
+        .value(ui, &mut settings.margin_mm, 0. ..=500.);
+    ui.strong(text("Default scale (paper : model)"));
+    ui.columns(2, |columns| {
+        for (ui, (label, value)) in columns.iter_mut().zip([
+            ("Paper length", &mut settings.scale.numerator),
+            ("Model length", &mut settings.scale.denominator),
+        ]) {
+            NumericField::new(text(label), "mm")
+                .id(ui.make_persistent_id(label))
+                .error_in_tooltip()
+                .value(ui, value, 1..=100_000);
+        }
+    });
     choice(
         ui,
         "Projection",
@@ -213,25 +246,6 @@ fn paper_settings(ui: &mut egui::Ui, settings: &mut PageSettings) {
             (Projection::ThirdAngle, "Third angle"),
         ],
     );
-    ui.strong(text("Default scale (paper : model)"));
-    for (label, value) in [
-        ("Paper length", &mut settings.scale.numerator),
-        ("Model length", &mut settings.scale.denominator),
-    ] {
-        NumericField::new(text(label), "mm")
-            .id(ui.make_persistent_id(label))
-            .value(ui, value, 1..=100_000);
-    }
-    let error = printable_margin_error(settings);
-    NumericField::new(text("Printable margin"), "mm")
-        .id(ui.make_persistent_id("printable-margin"))
-        .error(error.as_deref())
-        .emphasis(if error.is_some() {
-            Emphasis::Invalid
-        } else {
-            Emphasis::Normal
-        })
-        .value(ui, &mut settings.margin_mm, 0. ..=500.);
 }
 
 pub(super) fn printable_margin_error(settings: &PageSettings) -> Option<String> {
@@ -273,13 +287,16 @@ fn choice<T: Copy>(ui: &mut egui::Ui, label: &str, value: &mut T, options: &[(T,
         .labelled_by(caption.id);
 }
 
-fn page_text(ui: &mut egui::Ui, label: &str, value: &mut String, multiline: bool) {
+pub(super) fn page_text(ui: &mut egui::Ui, label: &str, value: &mut String, multiline: bool) {
     let id = ui.make_persistent_id(label);
     let caption = ui.label(text(label));
     let input = if multiline {
-        egui::TextEdit::multiline(value).desired_rows(1)
+        egui::TextEdit::multiline(value)
+            .desired_rows(1)
+            .vertical_align(egui::Align::Center)
+            .margin(controls::INSPECTOR_TEXT_MARGIN)
     } else {
-        egui::TextEdit::singleline(value)
+        controls::inspector_text_edit(value)
     };
     ui.add(
         input

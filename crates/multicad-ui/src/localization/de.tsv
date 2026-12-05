@@ -976,6 +976,9 @@ Custom geometry inside unchanged length. Retains at least one full pitch. Not DI
 Custom geometry · no catalog attribution	Eigene Geometrie · ohne Katalogzuordnung
 Custom geometry · no verified catalog designation	Benutzerdefinierte Geometrie · keine geprüfte Katalogbezeichnung
 Custom look direction X / Y / Z	Eigene Blickrichtung X / Y / Z
+Custom direction	Eigene Blickrichtung
+Custom frame and scale	Eigener Ansichtsrahmen und Maßstab
+Custom view scale	Eigener Ansichtsmaßstab
 Custom outside thread	Benutzerdefiniertes Außengewinde
 Custom panel made to fit each clear bay.	Individuell eingepasste Platte für jedes lichte Feld.
 Custom parametric hardware. Sourced presets are available through Library.	Benutzerdefinierter parametrischer Beschlag. Dokumentierte Vorgaben sind in der Bibliothek verfügbar.
@@ -1985,6 +1988,7 @@ Model preview generation limit reached	Die Höchstzahl der Modellvorschauen wurd
 Model selection	Modellauswahl
 Model sources	Modellquellen
 Model view	Modellansicht
+Place model view	Modellansicht platzieren
 Modeled helix is required for manufacturing.	Für die Fertigung muss die Wendel modelliert sein.
 Modeled tapped receiver	Aufnahme mit modelliertem Innengewinde
 Modeling	Modellierung
@@ -3375,6 +3379,7 @@ Straight sketch line	Gerade Skizzenlinie
 Sheet hatch	Schraffur
 Sheet line	Blattlinie
 Sheet metal	Blech
+Sheet settings	Blatteinstellungen
 Sheet edge extension	Blechkante erweitern
 Sheet stock sets thickness, inside radius and K-factor.	Das Blechmaterial bestimmt Dicke, Innenradius und K-Faktor.
 Sheet thickness	Blechdicke
@@ -4519,6 +4524,10 @@ Projection	Projektionsmethode
 Custom width	Eigene Breite
 Custom height	Eigene Höhe
 Paper length	Länge auf Papier
+Paper X	Blatt X
+Paper Y	Blatt Y
+Scale and position	Maßstab und Position
+Visible edges	Sichtbare Kanten
 Model length	Länge im Modell
 Printable margin	Druckrand
 View appearance	Ansichtsdarstellung
