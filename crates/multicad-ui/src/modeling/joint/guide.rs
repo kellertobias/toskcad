@@ -10,7 +10,10 @@ use crate::{
 };
 use multicad_core::{
     document::Document,
-    model::{self, CornerGuide, PairRole, PanelJointPair},
+    model::{
+        self, CornerGuide, PairRole, PanelCornerFit, PanelCornerOverhang, PanelEdgeName,
+        PanelJointPair,
+    },
     parameters::EvaluatedParameters,
 };
 
@@ -18,6 +21,7 @@ use multicad_core::{
 const BLOCK: egui::Color32 = egui::Color32::from_rgb(255, 230, 90);
 /// Material a panel lacks.
 const MISSING: egui::Color32 = egui::Color32::from_rgb(80, 220, 140);
+const OVERHANG: egui::Color32 = egui::Color32::from_rgb(255, 170, 88);
 
 fn role_color(role: PairRole) -> egui::Color32 {
     match role {
@@ -52,6 +56,109 @@ impl JointPanel {
             })
             .collect()
     }
+
+    pub(super) fn overhangs(&self, document: &Document) -> Vec<Option<PanelCornerFit>> {
+        let corner = !matches!(self.kind, Kind::LooseTenon | Kind::Dowels);
+        let Ok(parameters) = multicad_core::parameters::evaluate(document) else {
+            return vec![];
+        };
+        self.pairs
+            .iter()
+            .map(|pair| match pair {
+                [Some(a), Some(b)] if corner && a != b => {
+                    model::panel_corner_fit(document, &parameters, &PanelJointPair { a: *a, b: *b })
+                        .ok()
+                        .flatten()
+                }
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+pub(super) fn overhang_label(document: &Document, lip: &PanelCornerOverhang) -> String {
+    let name = document
+        .get(lip.panel)
+        .map_or("Panel", |panel| panel.name.as_str());
+    use crate::localization::localized_format;
+    let edge = match lip.edge {
+        PanelEdgeName::UStart => localized_format!("length-start edge", "Kante am Längenanfang"),
+        PanelEdgeName::UEnd => localized_format!("length-end edge", "Kante am Längenende"),
+        PanelEdgeName::VStart => localized_format!("width-start edge", "Kante am Breitenanfang"),
+        PanelEdgeName::VEnd => localized_format!("width-end edge", "Kante am Breitenende"),
+    };
+    let amount = if lip.offset_mm < 0.001 {
+        "<0.001".to_owned()
+    } else {
+        format!("{:.3}", lip.offset_mm)
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned()
+    };
+    let role = lip.role.label();
+    crate::localization::localized_format!(
+        "{name} ({role}) · {edge} extends {amount} mm past the corner",
+        "{name} ({role}) · {edge} ragt {amount} mm über die Ecke hinaus"
+    )
+}
+
+pub(super) fn fit_section(
+    ui: &mut egui::Ui,
+    document: &Document,
+    fit: &PanelCornerFit,
+    kind: Kind,
+) {
+    use crate::localization::localized_format;
+    for lip in &fit.overhangs {
+        ui.colored_label(OVERHANG, overhang_label(document, lip));
+        if matches!(
+            (kind, lip.role),
+            (Kind::ButtA, PairRole::A) | (Kind::ButtB, PairRole::B)
+        ) {
+            ui.small(localized_format!(
+                "The through panel keeps this overhang. The mating panel is trimmed.",
+                "Die durchgehende Platte behält diesen Überstand. Die andere Platte wird gekürzt."
+            ));
+        }
+    }
+    if kind == Kind::Miter && fit.miter_uses_other_diagonal {
+        ui.small(localized_format!(
+            "The overhang turns the miter toward the short edge. Align the panel edges to place the cut at the expected corner.",
+            "Der Überstand dreht den Gehrungsschnitt zur kurzen Kante. Richte die Plattenkanten für den Schnitt an der erwarteten Ecke aus."
+        ));
+    }
+    ui.small(localized_format!(
+        "The yellow line marks the expected outside corner. Preview shows the finished cut and remaining stock.",
+        "Die gelbe Linie markiert die erwartete Außenecke. Die Vorschau zeigt den fertigen Schnitt und das verbleibende Material."
+    ));
+}
+
+fn paint_fit(document: &Document, view: &TerminationViewport<'_>, fit: &PanelCornerFit) {
+    if let Some([a, b]) = view
+        .camera
+        .segment(fit.outside[0], fit.outside[1], view.rect)
+    {
+        view.painter
+            .line_segment([a, b], egui::Stroke::new(3., BLOCK));
+        panel_face::label(
+            view,
+            a.lerp(b, 0.5) + egui::vec2(6., 14.),
+            &crate::localization::localized_format!(
+                "Expected outside corner",
+                "Erwartete Außenecke"
+            ),
+            BLOCK,
+        );
+    }
+    for lip in &fit.overhangs {
+        let top = panel_face::box_edges(view, &lip.region, 2., OVERHANG);
+        panel_face::label(
+            view,
+            top + egui::vec2(6., -8.),
+            &overhang_label(document, lip),
+            OVERHANG,
+        );
+    }
 }
 
 /// Outline the corner block and every panel's missing material, or say why
@@ -67,7 +174,12 @@ pub(super) fn paint(
     }
     let guide = match model::diagnose_panel_corner(document, parameters, pair) {
         Ok(Some(guide)) => guide,
-        Ok(None) => return,
+        Ok(None) => {
+            if let Ok(Some(fit)) = model::panel_corner_fit(document, parameters, pair) {
+                paint_fit(document, view, &fit);
+            }
+            return;
+        }
         Err(error) => {
             if let Ok(b) = model::machining_panel_box(document, parameters, pair.a) {
                 let top = panel_face::box_edges(

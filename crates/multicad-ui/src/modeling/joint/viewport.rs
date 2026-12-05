@@ -26,7 +26,13 @@ impl JointPanel {
     }
 
     pub fn overlay_visible(&self) -> bool {
-        self.place || self.mixed
+        self.place
+            || self.mixed
+            || (!matches!(self.kind, Kind::LooseTenon | Kind::Dowels)
+                && self
+                    .pairs
+                    .iter()
+                    .any(|pair| matches!(pair, [Some(_), Some(_)])))
     }
     /// Paint the pairs, track the hovered panel and apply a click. Returns
     /// true when a click changed the pairs.

@@ -138,6 +138,113 @@ pub struct CornerGuide {
     pub message: String,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelCornerOverhang {
+    pub panel: EntityId,
+    pub role: PairRole,
+    pub edge: PanelEdgeName,
+    pub offset_mm: f64,
+    pub region: GuideBox,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelCornerFit {
+    pub outside: [[f64; 3]; 2],
+    pub overhangs: Vec<PanelCornerOverhang>,
+    /// The miter solver follows the positive arm when both arms exist.
+    pub miter_uses_other_diagonal: bool,
+}
+
+/// Show short projections on an otherwise complete L corner. Use the longer
+/// arm to infer the outside corner, and leave substantial through legs alone.
+pub fn panel_corner_fit(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    pair: &PanelJointPair,
+) -> Result<Option<PanelCornerFit>, DocumentError> {
+    let a = super::joint::panel_box(document, parameters, pair.a)?;
+    let b = super::joint::panel_box(document, parameters, pair.b)?;
+    let BInA {
+        axis: b_axis,
+        lo: b_lo,
+        hi: b_hi,
+    } = b_in_a(&a, &b)?;
+    let (x, y) = (2, b_axis[2]);
+    if x == y {
+        return Ok(None);
+    }
+    let e = 3 - x - y;
+    let a_hi = [a.length_mm, a.width_mm, a.thickness_mm];
+    let mut lo = [0.; 3];
+    let mut hi = a_hi;
+    lo[y] = b_lo[y];
+    hi[y] = b_hi[y];
+    lo[e] = b_lo[e].max(0.);
+    hi[e] = b_hi[e].min(a_hi[e]);
+    if hi[e] - lo[e] <= TOL {
+        return Ok(None);
+    }
+    let axes = [a.u, a.v, a.normal()];
+    let world = |local: [f64; 3]| {
+        std::array::from_fn(|c| a.origin[c] + (0..3).map(|i| local[i] * axes[i][c]).sum::<f64>())
+    };
+    let mut outside = lo;
+    let mut overhangs = Vec::new();
+    let mut miter_uses_other_diagonal = false;
+    for (role, part, panel, axis, start, end) in [
+        (PairRole::A, pair.a, &a, y, 0., a_hi[y]),
+        (PairRole::B, pair.b, &b, x, b_lo[x], b_hi[x]),
+    ] {
+        let before = lo[axis] - start;
+        let after = end - hi[axis];
+        if before < -TOL || after < -TOL || (before - after).abs() <= TOL {
+            return Ok(None);
+        }
+        let at_low = before < after;
+        let offset_mm = before.min(after);
+        outside[axis] = if at_low { lo[axis] } else { hi[axis] };
+        if offset_mm <= TOL || offset_mm >= hi[axis] - lo[axis] {
+            continue;
+        }
+        let k = local_axis(role, &b_axis, axis);
+        let local_start = at_low == (dot(axes[axis], [panel.u, panel.v][k]) > 0.);
+        let edge = match (k, local_start) {
+            (0, true) => PanelEdgeName::UStart,
+            (0, false) => PanelEdgeName::UEnd,
+            (_, true) => PanelEdgeName::VStart,
+            (_, false) => PanelEdgeName::VEnd,
+        };
+        let mut extra_lo = lo;
+        let mut extra_hi = hi;
+        if at_low {
+            extra_lo[axis] = start;
+            extra_hi[axis] = lo[axis];
+        } else {
+            extra_lo[axis] = hi[axis];
+            extra_hi[axis] = end;
+        }
+        let region = GuideBox {
+            origin: world(extra_lo),
+            edges: std::array::from_fn(|i| axes[i].map(|c| c * (extra_hi[i] - extra_lo[i]))),
+        };
+        overhangs.push(PanelCornerOverhang {
+            panel: part,
+            role,
+            edge,
+            offset_mm,
+            region,
+        });
+        miter_uses_other_diagonal |= !at_low;
+    }
+    let mut outside_end = outside;
+    outside_end[e] = hi[e];
+    Ok((!overhangs.is_empty()).then_some(PanelCornerFit {
+        outside: [world(outside), world(outside_end)],
+        overhangs,
+        miter_uses_other_diagonal,
+    }))
+}
+
 /// Panel B in panel A's frame: which of A's axes B's length, width and
 /// thickness run along, and B's extents along each of A's axes.
 pub(super) struct BInA {

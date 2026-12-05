@@ -181,6 +181,90 @@ fn a_butted_corner_is_diagnosed_in_the_form_and_the_named_fix_previews() {
 }
 
 #[test]
+fn short_corner_overhang_is_named_and_the_accepted_butt_matches_its_preview() {
+    let (mut s, side, bottom) = corner(false);
+    let feature = model::panel_feature(s.document(), side).unwrap();
+    let mut definition = model::read_panel(s.document(), feature).unwrap();
+    let model::PanelSource::Rectangle { origin, width, .. } = &mut definition.source else {
+        panic!("expected a rectangular side");
+    };
+    origin[2] = length(-3.);
+    *width = length(303.);
+    let edit = model::prepare_panel_edit(&s, s.revision(), actor(), feature, &definition).unwrap();
+    s.commit(edit.prepared).unwrap();
+
+    let mut form = JointPanel::new("Corner".into()).with_pair(Some(side), Some(bottom));
+    form.kind = Kind::ButtA;
+    form.place = false;
+    assert!(form.overlay_visible());
+    assert!(form.diagnoses(s.document())[0].is_none());
+    let fits = form.overhangs(s.document());
+    let fit = fits[0].as_ref().unwrap();
+    assert_eq!(fit.outside, [[0., 0., 0.], [0., 400., 0.]]);
+    assert!(!fit.miter_uses_other_diagonal);
+    let [lip] = fit.overhangs.as_slice() else {
+        panic!("expected just the side panel to overhang");
+    };
+    assert_eq!(lip.panel, side);
+    assert_eq!(lip.edge, model::PanelEdgeName::VStart);
+    assert_eq!(lip.offset_mm, 3.);
+    assert_eq!(
+        guide::overhang_label(s.document(), lip),
+        "Side (A) · width-start edge extends 3 mm past the corner"
+    );
+    let ctx = egui::Context::default();
+    let out = ctx.run_ui(Default::default(), |ui| {
+        assert!(!form.viewport(
+            s.document(),
+            s.revision(),
+            crate::modeling::TerminationViewport {
+                scene: None,
+                report: None,
+                camera: crate::camera::Camera {
+                    target: [300., 200., 100.],
+                    scale: 0.5,
+                    perspective: false,
+                    ..Default::default()
+                },
+                rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 650.)),
+                pointer: None,
+                clicked: false,
+                painter: ui.painter(),
+                section: None,
+            },
+        ));
+    });
+    assert!(out.shapes.iter().any(|shape| matches!(
+        &shape.shape, egui::Shape::Text(text) if text.galley.text() == "Expected outside corner"
+    )));
+    out.drop_without_applying_deltas();
+
+    let before = s.document().clone();
+    let prepared = form
+        .request(s.document(), true)
+        .unwrap()
+        .prepare(&s, actor())
+        .unwrap();
+    let dimensions = |document: &Document, revision| {
+        let compiled = Compiler::default().compile(document, revision).unwrap();
+        [side, bottom].map(|part| {
+            let solid = compiled.solid(compiled.snapshot().bodies[&part]).unwrap();
+            (solid.bounds().unwrap(), solid.volume_mm3().unwrap())
+        })
+    };
+    let preview = dimensions(prepared.prepared.document(), s.revision() + 1);
+    assert_eq!(s.document(), &before);
+    let original = dimensions(&before, s.revision());
+    assert_eq!(
+        preview[0], original[0],
+        "the through side retains the 3 mm lip"
+    );
+    assert!((preview[1].1 - 582. * 400. * 18.).abs() < 1e-3);
+    s.commit(prepared.prepared).unwrap();
+    assert_eq!(dimensions(s.document(), s.revision()), preview);
+}
+
+#[test]
 fn removing_a_pair_keeps_the_waiting_operand_on_its_pair() {
     let (_s, panel) = flat_panel();
     let mut form = JointPanel::new("Corner".into());

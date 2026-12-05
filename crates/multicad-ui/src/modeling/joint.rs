@@ -550,6 +550,7 @@ impl JointPanel {
         let editable = self.existing.is_none();
         let picking = self.place && editable;
         let diagnoses = self.diagnoses(document);
+        let overhangs = self.overhangs(document);
         for i in 0..self.pairs.len() {
             ui.push_id(i, |ui| {
                 ui.label(crate::localization::localized_format!("Pair {}", "Paar {}", i + 1));
@@ -597,6 +598,8 @@ impl JointPanel {
                 }
                 if let Some(Some(guide)) = diagnoses.get(i) {
                     guide::section(ui, guide);
+                } else if let Some(Some(fit)) = overhangs.get(i) {
+                    guide::fit_section(ui, document, fit, self.kind);
                 }
                 if editable && ui.small_button(crate::localization::text("Remove pair")).clicked() {
                     remove = Some(i);
