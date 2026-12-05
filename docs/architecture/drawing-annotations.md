@@ -100,8 +100,8 @@ CAD-93 owns.
 
 ## Editing
 
-Model dimension and Sheet dimension appear in Common and Annotate. Drafting
-also offers Sheet dimension alongside sheet lines, circles, arcs, and hatches.
+Common contains the annotation tools, including both dimensions and both
+table tools. Drafting contains sheet lines, circles, arcs, and hatches.
 
 - **Model dimensions.** Model dimension opens Measure in Drawings. Pick two
   visible native corners, choose Place dimension, then click to position the

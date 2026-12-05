@@ -180,6 +180,8 @@ impl Application {
             view.workspace == "Architecture" || view.workspace.starts_with("Architecture / ");
         let workspace = if architecture {
             "Architecture"
+        } else if self.mode == Mode::Drawings && view.workspace == "Annotate" {
+            "Common"
         } else {
             crate::registry::canonical_workbench_title(self.mode, &view.workspace)
         };
@@ -865,6 +867,37 @@ mod tests {
         assert_eq!(app.current().session.document(), &source);
         assert_eq!(app.current().session.revision(), 0);
         assert!(!app.current().session.can_undo());
+    }
+
+    #[test]
+    fn a_legacy_drawing_annotation_view_opens_common_without_reordering_workbenches() {
+        let mut app = Application::new(Box::new(Storage {
+            document: Document::new("Drawing view recall").unwrap(),
+            fail: false,
+        }))
+        .unwrap();
+        app.preferences.workbenches.insert(
+            Mode::Drawings,
+            [("Annotate", false), ("Drafting", true), ("Common", false)]
+                .into_iter()
+                .map(|(title, visible)| crate::preferences::WorkbenchPreference {
+                    title: title.into(),
+                    visible,
+                })
+                .collect(),
+        );
+        app.preferences.normalize(&app.registry);
+        assert_eq!(
+            app.preferences.visible_tabs(&app.registry, Mode::Drawings),
+            [1, 0]
+        );
+        app.current_mut().view = RecentView {
+            mode: Mode::Drawings,
+            workspace: "Annotate".into(),
+            ..Default::default()
+        };
+        app.restore_current_view();
+        assert_eq!((app.mode, app.tab), (Mode::Drawings, 0));
     }
 
     #[test]

@@ -965,9 +965,11 @@ fn fitted_drawings_show_the_complete_paper_and_the_same_top_model_edge_as_pdf() 
 }
 
 #[test]
-fn main_toolbar_builds_a_native_view_detail_and_note_before_changing_the_sheet() {
+fn common_toolbar_builds_native_views_and_annotations_before_changing_the_sheet() {
     use crate::drawings::DrawingTool;
-    use multicad_core::drawings::{PaperSize, VectorRole, ViewEvaluation, ViewKind, ViewSource};
+    use multicad_core::drawings::{
+        AnnotationKind, PaperSize, VectorRole, ViewEvaluation, ViewKind, ViewSource,
+    };
 
     let (mut h, block) = native_drawing_sheet();
     assert!(saved_drawing(&h).views.is_empty());
@@ -1048,6 +1050,29 @@ fn main_toolbar_builds_a_native_view_detail_and_note_before_changing_the_sheet()
     assert_eq!(page.notes.len(), 1);
     assert_eq!(page.notes[0].text, message);
 
+    h.click_label("Leader");
+    h.click_label("Sheet dimension");
+    for point in [[32., 130.], [62., 130.], [46., 118.]] {
+        h.click_at(h.app.current().drawings.sheet_point(point).unwrap());
+    }
+    h.click_label("Table");
+    wait_and_apply_page(&mut h);
+    let page = saved_drawing(&h);
+    assert!(
+        matches!(page.annotations.as_slice(), [leader, dimension, table] if
+        matches!(leader.kind, AnnotationKind::Leader { .. })
+        && matches!(dimension.kind, AnnotationKind::DraftDimension { paper_space: true, .. })
+        && matches!(table.kind, AnnotationKind::Table { schedule: None, .. }))
+    );
+
+    h.click_label(&projection.name);
+    h.click_label("Schedule table");
+    assert!(h.texts().iter().any(|text| text == "Place on page"));
+    let revision = h.revision();
+    h.click_label("Close");
+    assert_eq!(h.revision(), revision);
+    assert!(!h.app.current().drawings.dirty());
+
     h.click_label("Page setup");
     let (_, settings, enabled) = sheet_widget(&mut h, "Paper size", false);
     assert!(enabled);
@@ -1058,6 +1083,7 @@ fn main_toolbar_builds_a_native_view_detail_and_note_before_changing_the_sheet()
     assert_eq!(resized.settings.paper, PaperSize::A3);
     assert_eq!(resized.views, page.views);
     assert_eq!(resized.notes, page.notes);
+    assert_eq!(resized.annotations, page.annotations);
 }
 
 #[test]

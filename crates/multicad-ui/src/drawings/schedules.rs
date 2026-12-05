@@ -343,8 +343,10 @@ impl DrawingEditor {
         if !self.schedules.chooser && linked.is_empty() {
             return;
         }
-        ui.separator();
-        ui.strong(crate::localization::text("Schedule tables"));
+        if !self.schedules.chooser {
+            ui.separator();
+            ui.strong(crate::localization::text("Schedule tables"));
+        }
         let mut action: Option<Result<String, String>> = None;
         if self.schedules.chooser {
             let mut choice = self.schedules.choice;

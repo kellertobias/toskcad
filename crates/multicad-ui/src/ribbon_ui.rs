@@ -186,6 +186,8 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
                     Entry::Tool("drawing-dimension"),
                     Entry::Tool("draft-dimension"),
                     Entry::Tool("drawing-leader"),
+                    Entry::Tool("drawing-table"),
+                    Entry::Tool("drawing-schedule"),
                 ],
             },
             Group {
@@ -216,21 +218,9 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
     }
     if mode == Mode::Sketch || mode == Mode::Drawings {
         let sections: &[(&str, &[&str])] = match (mode, tab.title) {
-            (Mode::Drawings, "Annotate") => &[
-                (
-                    "Annotations",
-                    &[
-                        "drawing-note",
-                        "drawing-dimension",
-                        "draft-dimension",
-                        "drawing-leader",
-                    ],
-                ),
-                ("Tables", &["drawing-table", "drawing-schedule"]),
-            ],
             (Mode::Drawings, _) => &[
                 ("Geometry", &["draft-line", "draft-circle", "draft-arc"]),
-                ("Detailing", &["draft-hatch", "draft-dimension"]),
+                ("Detailing", &["draft-hatch"]),
             ],
             (Mode::Sketch, "Edit") => &[
                 (
@@ -1146,7 +1136,12 @@ mod tests {
 
         let registry = Registry::default();
         let mode = Mode::Drawings;
-        let tab = &registry.workspace(mode).tabs[0];
+        let tabs = &registry.workspace(mode).tabs;
+        assert_eq!(
+            tabs.iter().map(|tab| tab.title).collect::<Vec<_>>(),
+            ["Common", "Drafting"]
+        );
+        let tab = &tabs[0];
         let groups = groups(mode, tab);
         assert_eq!(
             groups.iter().map(|group| group.label).collect::<Vec<_>>(),
@@ -1164,7 +1159,7 @@ mod tests {
 
         for language in [Language::English, Language::German] {
             let _language = enter(language);
-            for width in [1024., 1360.] {
+            for width in [1008., 1344.] {
                 let ctx = egui::Context::default();
                 let draw = |ui: &mut egui::Ui| {
                     show_selectable(
@@ -1186,8 +1181,12 @@ mod tests {
                     "Text note",
                     "Model dimension",
                     "Sheet dimension",
+                    "Leader",
+                    "Table",
+                    "Schedule table",
                     "Page setup",
                     "Page actions",
+                    "Export as PDF",
                 ];
                 let mut last_x = 0.;
                 for label in labels.map(|label| language.text(label)) {

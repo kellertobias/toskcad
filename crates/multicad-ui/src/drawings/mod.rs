@@ -325,7 +325,7 @@ impl DrawingEditor {
             DrawingTool::Settings => self.selected.is_some(),
             DrawingTool::Text => self.selected.is_some(),
             DrawingTool::ScheduleTable => {
-                self.selected.is_some() && !self.dirty() && self.has_backend_factory()
+                self.selected.is_some() && self.navigation_ready() && self.has_backend_factory()
             }
             DrawingTool::Dimension => self.draft.as_ref().is_some_and(|p| !p.views.is_empty()),
             tool if DrawingTool::ANNOTATIONS.contains(&tool) => self.selected.is_some(),
@@ -433,6 +433,9 @@ impl DrawingEditor {
                 return Err("Native schedules are unavailable".into());
             }
             self.selected.ok_or("Add a page first")?;
+            if !self.navigation_ready() {
+                return Err("Finish or cancel the current sheet placement first".into());
+            }
             self.schedules.chooser = true;
             return Ok(());
         }
@@ -642,6 +645,7 @@ impl DrawingEditor {
                 crate::controls::sidebar_heading(ui, crate::localization::text(heading), |_| {});
                 let back = self.selected_view.is_some()
                     && self.sheet_measure.is_none()
+                    && !self.schedules.chooser
                     && !self.view_placement_active()
                     && self.inspector_back_to_sheet(ui);
                 self.inspector_status(ui, session);

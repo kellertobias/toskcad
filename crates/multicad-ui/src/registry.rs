@@ -185,8 +185,10 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
             crate::drawings::DrawingTool::Text
             | crate::drawings::DrawingTool::Dimension
             | crate::drawings::DrawingTool::DraftDimension
-            | crate::drawings::DrawingTool::Leader,
-        ) => Some((Mode::Drawings, "Annotate")),
+            | crate::drawings::DrawingTool::Leader
+            | crate::drawings::DrawingTool::Table
+            | crate::drawings::DrawingTool::ScheduleTable,
+        ) => Some((Mode::Drawings, "Common")),
         Command::Extension("duplicate") => Some((Mode::Model, "Common")),
         Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
             Some((Mode::Model, METAL_TITLE))
@@ -803,6 +805,8 @@ impl Default for Registry {
                             "drawing-dimension",
                             "draft-dimension",
                             "drawing-leader",
+                            "drawing-table",
+                            "drawing-schedule",
                             "sheet-page",
                             "page-setup",
                             "page-duplicate",
@@ -817,25 +821,8 @@ impl Default for Registry {
                         ],
                     ),
                     tab(
-                        "Annotate",
-                        &[
-                            "drawing-note",
-                            "drawing-dimension",
-                            "draft-dimension",
-                            "drawing-leader",
-                            "drawing-table",
-                            "drawing-schedule",
-                        ],
-                    ),
-                    tab(
                         "Drafting",
-                        &[
-                            "draft-line",
-                            "draft-circle",
-                            "draft-arc",
-                            "draft-hatch",
-                            "draft-dimension",
-                        ],
+                        &["draft-line", "draft-circle", "draft-arc", "draft-hatch"],
                     ),
                 ],
             },
@@ -1394,25 +1381,34 @@ mod tests {
             DrawingTool::Dimension,
             DrawingTool::DraftDimension,
             DrawingTool::Leader,
+            DrawingTool::Table,
+            DrawingTool::ScheduleTable,
         ] {
             let command = Command::Drawing(tool);
-            assert_eq!(
-                registry.location(command),
-                Some((Mode::Drawings, "Annotate"))
+            assert!(
+                registry
+                    .search(tool.label())
+                    .iter()
+                    .any(|entry| entry.action == command)
             );
+            assert_eq!(registry.location(command), Some((Mode::Drawings, "Common")));
             assert_eq!(
                 registry.workbench_tab(Mode::Drawings, command, Some(0)),
                 Some(0)
             );
             assert_eq!(
                 registry.workbench_tab(Mode::Drawings, command, Some(1)),
-                Some(1)
+                Some(0)
             );
             assert_eq!(
                 registry.workbench_tab(Mode::Drawings, command, None),
-                Some(1)
+                Some(0)
             );
         }
+        assert_eq!(
+            registry.location(Command::Drawing(DrawingTool::DraftLine)),
+            Some((Mode::Drawings, "Drafting"))
+        );
     }
 
     #[test]

@@ -9,6 +9,8 @@ impl DrawingEditor {
     pub(super) fn inspector_heading(&self) -> &'static str {
         if self.sheet_measure.is_some() {
             "Measure"
+        } else if self.schedules.chooser {
+            DrawingTool::ScheduleTable.label()
         } else if self.placing_sheet_dimension() {
             DrawingTool::DraftDimension.label()
         } else if self.view_placement_active() {
@@ -90,6 +92,10 @@ impl DrawingEditor {
         if self.sheet_measure.is_some() {
             self.sheet_measure_inspector(ui, session);
             self.page_actions(ui, session);
+            return;
+        }
+        if self.schedules.chooser {
+            self.schedule_inspector(ui, session);
             return;
         }
         if self.placing_sheet_dimension() {

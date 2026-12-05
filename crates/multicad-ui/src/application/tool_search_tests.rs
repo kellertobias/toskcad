@@ -96,6 +96,35 @@ fn search(ctx: &egui::Context, app: &mut Application, query: &str) -> Vec<String
     texts
 }
 #[test]
+fn drawing_search_opens_annotations_in_common_and_geometry_in_drafting() {
+    use crate::drawings::{DrawingTool, Placement};
+    let ctx = egui::Context::default();
+    let mut app = app();
+    app.invoke(Command::Drawing(DrawingTool::NewDocument), &[], Channel::Ui)
+        .unwrap();
+    app.tab = 1;
+    let shown = search(&ctx, &mut app, "Text note");
+    assert!(shown.iter().any(|text| text == "Drawings › Common"));
+    frame(&ctx, &mut app, enter()).drop_without_applying_deltas();
+    assert_eq!((app.mode, app.tab), (Mode::Drawings, 0));
+    assert!(app.current_mut().drawings.pending_note_text().is_some());
+    app.invoke(Command::Drawing(DrawingTool::Discard), &[], Channel::Ui)
+        .unwrap();
+
+    let shown = search(&ctx, &mut app, "Sheet line");
+    assert!(shown.iter().any(|text| text == "Drawings › Drafting"));
+    frame(&ctx, &mut app, enter()).drop_without_applying_deltas();
+    assert_eq!((app.mode, app.tab), (Mode::Drawings, 1));
+    assert!(matches!(
+        app.current().drawings.placement(),
+        Some(Placement::Draft {
+            tool: DrawingTool::DraftLine,
+            ..
+        })
+    ));
+}
+
+#[test]
 fn missing_drawing_pdf_explains_the_disabled_result() {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();

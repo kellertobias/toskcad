@@ -238,14 +238,14 @@ fn wood_machining_inspectors_show_only_variants_of_the_active_family() {
     }
 }
 #[test]
-fn drawing_annotate_and_drafting_tools_keep_their_workbench() {
+fn drawing_common_and_drafting_tools_keep_their_workbench() {
     let mut app = app();
     app.invoke(Command::Mode(Mode::Drawings), &[], Channel::Ui)
         .unwrap();
     app.invoke(action(&app, "drawing-new"), &[], Channel::Ui)
         .unwrap();
     assert_eq!(app.tab, 0);
-    for (title, id) in [("Annotate", "drawing-note"), ("Drafting", "draft-line")] {
+    for (title, id) in [("Common", "drawing-note"), ("Drafting", "draft-line")] {
         let tab = tab_index(&app, Mode::Drawings, title);
         app.tab = tab;
         let command = action(&app, id);
