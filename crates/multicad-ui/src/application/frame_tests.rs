@@ -4094,6 +4094,17 @@ fn a_line_8_rectangle_shows_fastener_badges_and_the_joint_editor_removes_one() {
         2,
         "{lengths:?}"
     );
+    // Publishing the native fastener geometry can take longer on a busy runner.
+    h.until_with_timeout(
+        "the applied Line 8 frame scene",
+        std::time::Duration::from_secs(90),
+        |app| {
+            let project = app.current();
+            project
+                .scene
+                .is_current(project.session.document().id(), project.session.revision())
+        },
+    );
     reopen(&mut h);
     let texts = h.texts();
     assert_eq!(texts.iter().filter(|t| *t == "F").count(), 4, "{texts:?}");

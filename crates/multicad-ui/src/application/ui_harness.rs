@@ -65,7 +65,16 @@ impl Harness {
     }
     /// Run frames until `done` holds; fails after a bounded wait.
     pub(super) fn until(&mut self, what: &str, done: impl Fn(&Application) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        self.until_with_timeout(what, Duration::from_secs(20), done);
+    }
+
+    pub(super) fn until_with_timeout(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        done: impl Fn(&Application) -> bool,
+    ) {
+        let deadline = Instant::now() + timeout;
         while !done(&self.app) {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             self.frame(vec![]);
