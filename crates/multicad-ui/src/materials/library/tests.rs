@@ -1253,6 +1253,7 @@ fn linked_appearance_overrides_are_named_and_shown_in_stock_color() {
     );
     assert_eq!(editor.swatches.get(&material), Some(&[10, 20, 30, 255]));
     editor.create_stock(&s, 0);
+    set_stock(&mut editor, |stock| stock.material = material);
     apply(&mut editor, &mut s).unwrap();
     let (_, texts, _) = render(&ctx, &mut editor, &mut s, size, vec![]);
     assert!(
@@ -1443,13 +1444,18 @@ fn panel_stock_on_an_explicit_material_and_old_projects_keep_their_colors() {
         .unwrap();
     let mut editor = self::editor(&fresh);
     editor.create_stock(&fresh, 0);
+    set_stock(&mut editor, |stock| stock.material = painted.id);
     let draft = editor.draft.as_ref().unwrap();
-    assert!(
-        draft.companion.is_none(),
-        "an existing material is used, not replaced"
-    );
     assert_eq!(stock_material(&draft.entity), Some(painted.id));
     apply(&mut editor, &mut fresh).unwrap();
+    assert_eq!(
+        fresh
+            .document()
+            .entities()
+            .filter(|e| matches!(e.data, EntityData::Material { .. }))
+            .count(),
+        1
+    );
     assert!(matches!(
         fresh.document().get(painted.id).unwrap().data,
         EntityData::Material {

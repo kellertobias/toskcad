@@ -256,18 +256,21 @@ fn stock_drafts_keep_grouped_fields_help_and_fixed_actions_at_both_sizes() {
         assert_eq!(app.current().session.revision(), 1);
 
         click(&ctx, &mut app, size, "New metal sheet stock");
+        scroll(&mut app, 900.);
         let out = paint(&mut app);
-        assert!(!contains(&out, CREATES_MATERIAL));
-        assert!(contains(&out, "Wood"));
+        assert!(contains(&out, CREATES_MATERIAL));
+        assert!(contains(&out, "Steel"));
         assert!(contains(&out, "2000 × 1000 × 1 mm"));
         out.drop_without_applying_deltas();
         scroll_to(&mut app, None, "K factor", 0.);
         replace(&mut app, "K factor", "1.25");
+        scroll(&mut app, -90.);
         let out = paint(&mut app);
-        assert!(contains(&out, "Enter a value from 0 to 1"));
-        assert_eq!(button(&out, "Apply"), (apply, false));
-        assert_eq!(button(&out, "Discard"), (discard, true));
+        let error = contains(&out, "Enter a value from 0 to 1");
+        let actions = (button(&out, "Apply"), button(&out, "Discard"));
         out.drop_without_applying_deltas();
+        assert!(error, "K factor error at {size:?}");
+        assert_eq!(actions, ((apply, false), (discard, true)));
         click(&ctx, &mut app, size, "Discard");
         assert_eq!(app.current().session.revision(), 1);
         assert!(!app.current().sketch.material_library().dirty());
@@ -317,12 +320,12 @@ fn project_buttons_create_shared_definitions_with_one_apply_each() {
         .collect();
     assert_eq!(
         created.len(),
-        3,
-        "one shared material, one sheet and one profile; no duplicate catalogs"
+        4,
+        "the authored material, a shared Steel material and two stocks"
     );
     let material = created
         .iter()
-        .find(|e| matches!(e.data, EntityData::Material { .. }))
+        .find(|e| e.name == "Steel" && matches!(e.data, EntityData::Material { .. }))
         .unwrap()
         .id;
     let mut kinds = BTreeSet::new();
@@ -646,6 +649,61 @@ fn stock_appearance_is_shared_in_material_configuration_and_legacy_patterns_reop
         ("New profile stock", "Stock length"),
     ] {
         click(&ctx, &mut app, size, action);
+        let out = frame(&ctx, &mut app, size, vec![]);
+        let default_material = if action == "New panel stock" {
+            "Wood"
+        } else {
+            "Steel"
+        };
+        let dropdown = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.role() == egui::accesskit::Role::ComboBox
+                    && node.value() == Some(default_material))
+                .then(|| node.bounds())
+                .flatten()
+            })
+            .expect("stock manufacturing material picker");
+        out.drop_without_applying_deltas();
+        click_center(
+            &ctx,
+            &mut app,
+            size,
+            egui::pos2(
+                ((dropdown.x0 + dropdown.x1) * 0.5) as f32,
+                ((dropdown.y0 + dropdown.y1) * 0.5) as f32,
+            ),
+        );
+        let out = frame(&ctx, &mut app, size, vec![]);
+        let option = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| {
+                (node.label() == Some(MATERIAL))
+                    .then(|| node.bounds())
+                    .flatten()
+            })
+            .max_by(|a, b| a.x0.total_cmp(&b.x0))
+            .expect("authored material in the stock picker");
+        out.drop_without_applying_deltas();
+        click_center(
+            &ctx,
+            &mut app,
+            size,
+            egui::pos2(
+                ((option.x0 + option.x1) * 0.5) as f32,
+                ((option.y0 + option.y1) * 0.5) as f32,
+            ),
+        );
         let out = frame(&ctx, &mut app, size, vec![]);
         assert!(text_y(&out, "Stock dimensions").is_some());
         assert!(text_y(&out, dimension).is_some(), "{action}: {dimension}");

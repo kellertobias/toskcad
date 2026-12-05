@@ -155,8 +155,7 @@ struct Draft {
     /// Settings for the edited material or the new material supplied with stock.
     style: Option<(EntityId, MaterialStyle)>,
     has_saved_stock_appearances: bool,
-    /// A new manufacturing material created together with a stock draft when
-    /// the document has none yet (CAD-160). Committed in the same transaction.
+    /// A manufacturing material drafted and committed together with the stock.
     companion: Option<Entity>,
     malformed_numbers: BTreeMap<&'static str, String>,
 }
@@ -257,45 +256,32 @@ impl LibraryEditor {
         self.error = None;
     }
     fn create(&mut self, s: &Session, kind: usize) {
-        self.preview.clear();
-        self.confirm_on_ready = None;
         let id = EntityId::new();
-        let mut companion = None;
         let entity = match kind {
-            0 => new_material("New material"),
-            1 => {
-                // Never let the stock point at itself: with no material in the
-                // document, draft a companion material committed alongside it.
-                let material = s
-                    .document()
-                    .entities()
-                    .find(|e| matches!(e.data, EntityData::Material { .. }))
-                    .map(|e| e.id)
-                    .unwrap_or_else(|| {
-                        let material = new_material("Stock material");
-                        let material_id = material.id;
-                        companion = Some(material);
-                        material_id
-                    });
-                LibraryDefinition::Stock(Stock {
-                    material,
-                    paneling: None,
-                    specification: stock_default(0),
-                })
-                .entity(id, "New stock")
-                .expect("finite defaults")
-            }
             2 => LibraryDefinition::Appearance(Appearance::default())
                 .entity(id, "New appearance")
                 .expect("finite defaults"),
-            _ => LibraryDefinition::Hatch(HatchStyle::default())
+            3 => LibraryDefinition::Hatch(HatchStyle::default())
                 .entity(id, "New hatch")
                 .expect("finite defaults"),
+            _ => new_material("New material"),
         };
+        self.begin_create(s, entity, None, None);
+    }
+
+    fn begin_create(
+        &mut self,
+        s: &Session,
+        entity: Entity,
+        companion: Option<Entity>,
+        style: Option<(EntityId, MaterialStyle)>,
+    ) {
+        self.preview.clear();
+        self.confirm_on_ready = None;
         self.reveal_category = Category::for_entity(&entity);
         self.draft = Some(Draft {
             entity,
-            style: None,
+            style,
             has_saved_stock_appearances: false,
             companion,
             malformed_numbers: BTreeMap::new(),
@@ -354,33 +340,70 @@ impl LibraryEditor {
             ][kind - 1]
                 .to_owned()
         };
-        self.create_stock_from(s, &name, stock_default(kind));
+        self.create_stock_from(s, &name, stock_default(kind), false);
     }
-    fn create_stock_from(&mut self, s: &Session, name: &str, specification: StockKind) {
-        let wood = matches!(specification, StockKind::Panel { .. });
-        self.create(s, 1);
-        let draft = self.draft.as_mut().expect("created stock");
-        let material = stock_material(&draft.entity).expect("stock material");
-        if let EntityData::Extension { definition, inputs } = &mut draft.entity.data {
-            let stock = LibraryDefinition::Stock(Stock {
-                material,
-                paneling: None,
-                specification,
-            });
-            definition.data = serde_json::to_value(&stock).expect("stock draft");
-            *inputs = stock.links();
+    fn create_stock_from(
+        &mut self,
+        s: &Session,
+        name: &str,
+        specification: StockKind,
+        batten: bool,
+    ) {
+        let wood = batten || matches!(specification, StockKind::Panel { .. });
+        let printed = matches!(specification, StockKind::Print { .. });
+        let mut companion = if wood {
+            Entity::new(
+                "Wood",
+                EntityData::Material {
+                    density_kg_m3: Some(700.),
+                    color_rgba: WOOD_COLOR,
+                    section_hatch: None,
+                },
+            )
+        } else if printed {
+            new_material("Stock material")
+        } else {
+            Entity::new(
+                "Steel",
+                EntityData::Material {
+                    density_kg_m3: Some(7850.),
+                    color_rgba: STEEL_COLOR,
+                    section_hatch: None,
+                },
+            )
+        };
+        let style_for = |id| {
+            wood.then(|| MaterialStyle {
+                stock_pattern: Some(StockPattern::SolidWood),
+                ..MaterialStyle::new(id)
+            })
+        };
+        let document = s.document();
+        let reusable = document.entities().find(|entity| {
+            matches!(entity.data, EntityData::Material { .. })
+                && (printed
+                    || (entity.data == companion.data
+                        && material_style(document, entity.id).is_ok_and(|style| {
+                            style.map(|(_, style)| style) == style_for(entity.id)
+                        })))
+        });
+        let material = reusable.map_or(companion.id, |entity| entity.id);
+        if reusable.is_none() && document.entities().any(|e| e.name == companion.name) {
+            companion.name = GeneratedNames::new(document).numbered(&companion.name, "");
         }
-        draft.entity.name = name.into();
-        // A panel stock's companion material is wood (CAD-372). Existing
-        // materials, and colors already chosen, are never recolored.
-        if wood
-            && let Some(material) = draft.companion.as_mut()
-            && let EntityData::Material { color_rgba, .. } = &mut material.data
-        {
-            material.name = "Wood".into();
-            *color_rgba = WOOD_COLOR;
-        }
-        self.reveal_category = Category::for_entity(&draft.entity);
+        let entity = LibraryDefinition::Stock(Stock {
+            material,
+            paneling: None,
+            specification,
+        })
+        .entity(EntityId::new(), name)
+        .expect("finite defaults");
+        let style = reusable
+            .is_none()
+            .then(|| style_for(material))
+            .flatten()
+            .map(|style| (EntityId::new(), style));
+        self.begin_create(s, entity, reusable.is_none().then_some(companion), style);
     }
     pub(crate) fn for_model_stock(s: &Session, kind: ToolStock) -> Self {
         let mut editor = Self::default();
@@ -404,6 +427,7 @@ impl LibraryEditor {
                     standard_size: None,
                     saw_kerf_mm: None,
                 },
+                true,
             ),
         }
         editor
@@ -1235,16 +1259,7 @@ fn edit_draft(
                     edit_material_pattern(ui, &mut d.style, material.id, false);
                 }
                 if has_existing || d.companion.is_none() {
-                    let mut material = Some(stock.material);
-                    let label = if d.companion.is_some() {
-                        "Use existing material instead"
-                    } else {
-                        "Manufacturing material"
-                    };
-                    choice(ui, label, &mut material, s, 0);
-                    if let Some(id) = material {
-                        stock.material = id;
-                    }
+                    stock_material_picker(ui, s, &mut stock.material, d.companion.as_ref());
                 }
                 if let Some(material) = s
                     .document()
@@ -1412,6 +1427,7 @@ fn material_editor_route(
 /// Default appearance for the wood material drafted with new panel stock:
 /// a light oak tone.
 pub(crate) const WOOD_COLOR: [u8; 4] = [196, 154, 108, 255];
+const STEEL_COLOR: [u8; 4] = [156, 167, 181, 255];
 
 fn new_material(name: &str) -> Entity {
     Entity::new(
@@ -1431,6 +1447,34 @@ fn stock_material(entity: &Entity) -> Option<EntityId> {
         Ok(LibraryDefinition::Stock(stock)) => Some(stock.material),
         _ => None,
     }
+}
+fn stock_material_picker(
+    ui: &mut egui::Ui,
+    s: &Session,
+    material: &mut EntityId,
+    companion: Option<&Entity>,
+) {
+    let document = s.document();
+    let selected = document
+        .get(*material)
+        .or_else(|| companion.filter(|e| e.id == *material));
+    let caption = ui.label(crate::localization::text("Manufacturing material"));
+    controls::inspector_combo(ui, "stock-material")
+        .selected_text(selected.map_or_else(
+            || crate::localization::text("Missing definition"),
+            |e| &e.name,
+        ))
+        .show_ui(ui, |ui| {
+            for entry in companion.into_iter().chain(
+                document
+                    .entities()
+                    .filter(|e| matches!(e.data, EntityData::Material { .. })),
+            ) {
+                ui.selectable_value(material, entry.id, &entry.name);
+            }
+        })
+        .response
+        .labelled_by(caption.id);
 }
 /// Explains, by name, why a stock draft cannot be applied yet.
 fn missing_prerequisite(d: &Draft, document: &multicad_core::document::Document) -> Option<String> {

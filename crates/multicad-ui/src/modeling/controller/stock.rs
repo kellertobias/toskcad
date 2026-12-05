@@ -114,8 +114,8 @@ impl ModelToolController {
 mod tests {
     use super::*;
     use multicad_core::{
-        document::Document,
-        materials::{self, LibraryDefinition},
+        document::{Document, Entity, EntityData, EntityId},
+        materials::{self, LibraryDefinition, MaterialStyle, Resolver, StockPattern},
         project_file::{self, FileLimits, ProjectFile},
     };
     use std::time::{Duration, Instant};
@@ -174,13 +174,39 @@ mod tests {
     #[test]
     fn inline_stock_keeps_the_form_and_persists_native_assignments() {
         let mut session = Session::new(Document::new("In-context stock").unwrap()).unwrap();
+        let osb = Entity::new(
+            "Authored OSB",
+            EntityData::Material {
+                density_kg_m3: None,
+                color_rgba: [160, 115, 65, 255],
+                section_hatch: None,
+            },
+        );
+        let osb_style = LibraryDefinition::MaterialStyle(MaterialStyle {
+            stock_pattern: Some(StockPattern::Osb),
+            ..MaterialStyle::new(osb.id)
+        })
+        .entity(EntityId::new(), "Authored OSB appearance")
+        .unwrap();
+        session
+            .commit(
+                materials::prepare_library(
+                    &session,
+                    0,
+                    Actor::local(Channel::Ui),
+                    &[osb.clone(), osb_style.clone()],
+                )
+                .unwrap(),
+            )
+            .unwrap();
         let resources = ProjectResources::default();
         let mut model = ModelToolController::default();
         model.set_backend(Box::new(
             crate::modeling::native_fixture::NativeBackend::new(),
         ));
         let mut outputs = Vec::new();
-        let mut shared_material = None;
+        let mut shared_wood = None;
+        let mut shared_steel = None;
         for kind in [
             ToolStock::Panel,
             ToolStock::Sheet,
@@ -221,8 +247,19 @@ mod tests {
             else {
                 panic!("Expected a shared stock definition");
             };
-            let material = shared_material.get_or_insert(definition.material);
+            let wood = matches!(kind, ToolStock::Panel | ToolStock::Batten);
+            let material = if wood {
+                &mut shared_wood
+            } else {
+                &mut shared_steel
+            }
+            .get_or_insert(definition.material);
             assert_eq!(*material, definition.material);
+            assert_ne!(definition.material, osb.id);
+            assert_eq!(
+                session.document().get(definition.material).unwrap().name,
+                if wood { "Wood" } else { "Steel" }
+            );
 
             model.preview(&session, &resources, Channel::Ui).unwrap();
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -237,7 +274,7 @@ mod tests {
             assert!(model.can_apply(&session, &resources), "{:?}", model.error());
             let applied = model.apply(&mut session, &resources).unwrap();
             assert_eq!(applied.len(), 1);
-            outputs.push((kind, stock, applied[0].feature));
+            outputs.push((kind, stock, applied[0].feature, applied[0].body));
         }
 
         let mut bytes = Vec::new();
@@ -255,7 +292,11 @@ mod tests {
         .unwrap()
         .project
         .document;
-        for (kind, stock, feature) in outputs {
+        assert_ne!(shared_wood, shared_steel);
+        assert_eq!(restored.get(osb.id), Some(&osb));
+        assert_eq!(restored.get(osb_style.id), Some(&osb_style));
+        let resolver = Resolver::new(&restored).unwrap();
+        for (kind, stock, feature, body) in outputs {
             let assigned = match kind {
                 ToolStock::Panel => match model::read_panel(&restored, feature).unwrap().source {
                     model::PanelSource::Rectangle { stock, .. } => stock,
@@ -267,7 +308,17 @@ mod tests {
                 }
             };
             assert_eq!(assigned, stock);
-            assert!(restored.get(stock).is_some());
+            let wood = matches!(kind, ToolStock::Panel | ToolStock::Batten);
+            assert_eq!(
+                resolver.stock_pattern(stock),
+                if wood {
+                    StockPattern::SolidWood
+                } else {
+                    StockPattern::MaterialColor
+                }
+            );
+            let color = resolver.resolve(body).unwrap().appearance.color_rgba;
+            assert_eq!((color[0] > color[2], color[3]), (wood, 255));
         }
     }
 }
