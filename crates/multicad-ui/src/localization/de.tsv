@@ -1862,6 +1862,8 @@ Length start	Längsanfang
 Level	Geschoss
 Level · change its source dimensions, then Preview and Apply	Geschoss · Ausgangsmaße ändern, Vorschau prüfen und übernehmen
 Levels	Ebenen
+Levels above	Geschosse darüber
+Levels below	Geschosse darunter
 Library	Bibliothek
 Library display name; assignments retain the stable ID	Anzeigename in der Bibliothek. Zuordnungen behalten ihre dauerhafte ID.
 Library draft belongs to another document	Der Bibliotheksentwurf gehört zu einem anderen Dokument.

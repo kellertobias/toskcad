@@ -1,12 +1,138 @@
 //! Detached native plan graphics, derived on the geometry worker, never CAD source.
 use super::Scene;
-use crate::{camera::Camera, egui};
+use crate::{
+    camera::{Camera, clip_screen_segment},
+    egui,
+};
 use multicad_core::{
     document::EntityId,
     drawings::{DrawingVector, VectorRole},
     project_file::ContentHash,
 };
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+#[derive(Clone, Copy)]
+pub(crate) enum PlanReferenceSide {
+    Above,
+    Below,
+}
+
+impl PlanReferenceSide {
+    pub(crate) fn color(self) -> egui::Color32 {
+        match self {
+            Self::Above => egui::Color32::from_rgb(131, 167, 193),
+            Self::Below => egui::Color32::from_rgb(163, 153, 182),
+        }
+    }
+
+    fn dash_length(self) -> f32 {
+        match self {
+            Self::Above => 7.,
+            Self::Below => 3.,
+        }
+    }
+}
+
+fn project_plan(camera: Camera, rect: egui::Rect, [x, y]: [f64; 2]) -> egui::Pos2 {
+    let pixel = camera.project([x as f32, y as f32, camera.target[2]], rect);
+    egui::pos2(pixel[0], pixel[1])
+}
+
+pub(crate) fn paint_plan_references(
+    painter: &egui::Painter,
+    scene: &Scene,
+    camera: Camera,
+    rect: egui::Rect,
+    sources: &BTreeMap<EntityId, PlanReferenceSide>,
+) {
+    let project = |point| project_plan(camera, rect, point);
+    let mut shapes = Vec::new();
+    let mut vectors_drawn = BTreeSet::new();
+    if let Some(Ok(plan)) = scene.architecture_plan() {
+        for vector in &plan.vectors {
+            let Some(&side) = sources.get(&vector.source) else {
+                continue;
+            };
+            if matches!(vector.role, VectorRole::Hatch | VectorRole::Grain)
+                || matches!(
+                    vector.curve,
+                    multicad_core::drawings::VectorCurve::HatchTriangle { .. }
+                )
+            {
+                continue;
+            }
+            vectors_drawn.insert(vector.source);
+            reference_dashes(
+                vector.preview_mm.iter().copied().map(project),
+                side,
+                rect,
+                &mut shapes,
+            );
+        }
+    }
+    for instance in scene.instances() {
+        let Some(&side) = sources.get(&instance.id) else {
+            continue;
+        };
+        if vectors_drawn.contains(&instance.id) {
+            continue;
+        }
+        if let Some(geometry) = scene.producer_geometry(instance.geometry) {
+            for edge in geometry.edges() {
+                let points = edge.points_mm.iter().map(|&point| {
+                    let [x, y, _] = instance.transform.point(point);
+                    project([x, y])
+                });
+                reference_dashes(points, side, rect, &mut shapes);
+            }
+        }
+    }
+    painter.extend(shapes);
+}
+
+fn reference_dashes(
+    points: impl IntoIterator<Item = egui::Pos2>,
+    side: PlanReferenceSide,
+    rect: egui::Rect,
+    shapes: &mut Vec<egui::Shape>,
+) {
+    let mut points = points.into_iter();
+    let Some(mut previous) = points.next() else {
+        return;
+    };
+    let dash = side.dash_length();
+    let gap = 4.;
+    let period = dash + gap;
+    let stroke = egui::Stroke::new(1.1, side.color());
+    let mut phase = 0_f32;
+    for next in points {
+        let distance = previous.distance(next);
+        if distance > 0.
+            && let Some(clipped) = clip_screen_segment(rect, previous, next)
+            && clipped[0] != clipped[1]
+        {
+            let at_start = (phase + previous.distance(clipped[0])).rem_euclid(period);
+            let visible = clipped[1] - clipped[0];
+            let length = visible.length();
+            let mut start = -at_start;
+            while start < length {
+                let end = (start + dash).min(length);
+                if end > 0. {
+                    shapes.push(egui::Shape::line_segment(
+                        [start.max(0.), end].map(|at| clipped[0] + visible * (at / length)),
+                        stroke,
+                    ));
+                }
+                start += period;
+            }
+        }
+        phase = (phase + distance).rem_euclid(period);
+        previous = next;
+    }
+}
 
 #[derive(Clone)]
 pub struct ArchitecturePlan {
@@ -79,10 +205,7 @@ impl ArchitecturePlan {
             };
             let mut points: Vec<_> = corners
                 .iter()
-                .map(|p| {
-                    let pixel = camera.project([p[0] as f32, p[1] as f32, camera.target[2]], rect);
-                    egui::pos2(pixel[0], pixel[1])
-                })
+                .map(|&p| project_plan(camera, rect, p))
                 .collect();
             points.push(points[0]);
             let color = egui::Color32::from_rgb(90, 170, 255);
@@ -110,11 +233,7 @@ impl ArchitecturePlan {
             let points: Vec<_> = vector
                 .preview_mm
                 .iter()
-                .map(|point| {
-                    let pixel =
-                        camera.project([point[0] as f32, point[1] as f32, camera.target[2]], rect);
-                    egui::pos2(pixel[0], pixel[1])
-                })
+                .map(|&point| project_plan(camera, rect, point))
                 .collect();
             let highlighted = selected.contains(&vector.source) || hovered == Some(vector.source);
             let color = if highlighted {

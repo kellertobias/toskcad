@@ -162,6 +162,7 @@ impl Reported {
                         feed: &self.feed,
                         symbol_view: false,
                         panel_preview: None,
+                        plan_references: None,
                     }),
                 )
             })

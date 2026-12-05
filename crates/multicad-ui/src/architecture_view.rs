@@ -1,7 +1,11 @@
 //! Local Architecture navigation over canonical levels and native geometry.
 //! This metadata never creates a second building model or changes ownership.
 mod elevation_outline;
-use crate::{camera::Camera, egui, viewport::Scene};
+use crate::{
+    camera::Camera,
+    egui,
+    viewport::{PlanReferenceSide, Scene, paint_plan_references},
+};
 use multicad_core::{
     document::{Document, EntityData, EntityId},
     equipment,
@@ -366,6 +370,8 @@ pub struct Context {
     pub recall: Recall,
     initialized: bool,
     pub levels: Option<Levels>,
+    pub references_above: bool,
+    pub references_below: bool,
     spatial_camera: Option<Camera>,
     plan_camera: Option<Camera>,
     filtered: Option<(Arc<Scene>, Option<EntityId>, Arc<Scene>)>,
@@ -374,6 +380,28 @@ pub struct Context {
     rendered: Option<(Arc<Scene>, Arc<Scene>)>,
     plan_fit_pending: bool,
 }
+pub(crate) struct PlanReferences {
+    scene: Arc<Scene>,
+    sources: BTreeMap<EntityId, PlanReferenceSide>,
+}
+
+impl PlanReferences {
+    pub(crate) fn paint(
+        &self,
+        active: &Scene,
+        painter: &egui::Painter,
+        camera: Camera,
+        rect: egui::Rect,
+    ) {
+        if self.scene.stamp() == active.stamp()
+            && self.scene.model_evaluation().map(|info| info.source_hash)
+                == active.model_evaluation().map(|info| info.source_hash)
+        {
+            paint_plan_references(painter, &self.scene, camera, rect, &self.sources);
+        }
+    }
+}
+
 impl Context {
     pub fn saved(&self) -> Option<Recall> {
         self.initialized.then_some(self.recall)
@@ -510,6 +538,49 @@ impl Context {
             .plan_scene(scene, self.recall.level, self.include_world)?;
         self.filtered = Some((scene.clone(), self.recall.level, view.clone()));
         Ok(view)
+    }
+    pub(crate) fn plan_references(
+        &self,
+        scene: &Arc<Scene>,
+        preview_levels: Option<&Levels>,
+    ) -> Option<PlanReferences> {
+        if !self.planar() || !(self.references_above || self.references_below) {
+            return None;
+        }
+        let current = self.recall.level?;
+        let levels = preview_levels.or(self.levels.as_ref())?;
+        if levels.stamp != (scene.stamp().document, scene.stamp().revision) {
+            return None;
+        }
+        let active = levels.elevation(Some(current)).ok()?;
+        let directions: BTreeMap<_, _> = levels
+            .rows
+            .iter()
+            .filter_map(|row| {
+                let level = row.id?;
+                let elevation = *row.elevation_mm.as_ref().ok()?;
+                let side = if elevation > active && self.references_above {
+                    PlanReferenceSide::Above
+                } else if elevation < active && self.references_below {
+                    PlanReferenceSide::Below
+                } else {
+                    return None;
+                };
+                Some((level, side))
+            })
+            .collect();
+        let sources: BTreeMap<_, _> = scene
+            .instances()
+            .iter()
+            .filter_map(|instance| {
+                let owner = levels.level_for(instance.id).flatten()?;
+                Some((instance.id, *directions.get(&owner)?))
+            })
+            .collect();
+        (!sources.is_empty()).then(|| PlanReferences {
+            scene: scene.clone(),
+            sources,
+        })
     }
     pub fn take_plan_fit(&mut self) -> bool {
         std::mem::take(&mut self.plan_fit_pending)

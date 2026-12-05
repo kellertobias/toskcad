@@ -93,6 +93,21 @@ impl SketchEditor {
         if let Err(error) = &elevation {
             ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
         }
+        if self.architecture.planar() && active.is_some() && elevation.is_ok() {
+            use crate::viewport::PlanReferenceSide;
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut self.architecture.references_above,
+                    egui::RichText::new(crate::localization::text("Levels above"))
+                        .color(PlanReferenceSide::Above.color()),
+                );
+                ui.checkbox(
+                    &mut self.architecture.references_below,
+                    egui::RichText::new(crate::localization::text("Levels below"))
+                        .color(PlanReferenceSide::Below.color()),
+                );
+            });
+        }
         egui::ScrollArea::vertical()
             .id_salt("architecture-level-groups")
             .max_height(230.)

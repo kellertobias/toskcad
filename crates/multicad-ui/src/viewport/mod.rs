@@ -6,6 +6,7 @@ pub(crate) use scene::IMPORT_PREVIEW_COLOR;
 pub use scene::*;
 mod architecture_plan;
 pub use architecture_plan::ArchitecturePlan;
+pub(crate) use architecture_plan::{PlanReferenceSide, paint_plan_references};
 mod gpu;
 #[cfg(test)]
 pub(crate) use gpu::painted_scene;

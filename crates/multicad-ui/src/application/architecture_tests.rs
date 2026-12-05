@@ -1380,6 +1380,158 @@ fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_
 }
 
 #[test]
+fn plan_reference_toggles_draw_other_floors_without_making_them_pickable() {
+    use super::ui_harness::Harness;
+    use crate::{camera::Camera, viewport::PlanReferenceSide};
+    use multicad_core::{model, sketch::Datum};
+
+    let mut session = Session::new(Document::new("Three plan levels").unwrap()).unwrap();
+    let actor = || Actor::local(Channel::Ui);
+    let mut parts = Vec::new();
+    for (name, elevation, x) in [
+        ("Lower", 0., -600.),
+        ("Main", 3000., 0.),
+        ("Upper", 6000., 600.),
+    ] {
+        let (level, prepared) = model::prepare_level(
+            &session,
+            session.revision(),
+            actor(),
+            name,
+            &model::LevelDefinition {
+                elevation: model::length(elevation),
+                height: model::length(3000.),
+                slab_thickness: model::length(200.),
+            },
+        )
+        .unwrap();
+        session.commit(prepared).unwrap();
+        let body = EntityId::new();
+        let prepared = model::prepare_slab(
+            &session,
+            session.revision(),
+            actor(),
+            &format!("{name} slab"),
+            &model::SlabDefinition {
+                room_walls: vec![],
+                pedestal: None,
+                output: model::BodyOutput { body },
+                level,
+                kind: model::SlabKind::Slab,
+                outline: [[x, 0.], [x + 1400., 0.], [x + 1400., 900.], [x, 900.]]
+                    .map(|point| point.map(model::length))
+                    .into(),
+                thickness: None,
+                holes: vec![],
+            },
+            None,
+        )
+        .unwrap();
+        session.commit(prepared.prepared).unwrap();
+        parts.push(body);
+    }
+
+    let before = session.document().clone();
+    let mut h = Harness::new(before.clone());
+    h.click_label("Architecture");
+    h.click_label("3D");
+    h.click_label("Main · 3000 mm");
+    h.app.current_mut().sketch.camera = Camera {
+        roll: 0.,
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        target: [700., 450., 3000.],
+        scale: 0.18,
+        perspective: false,
+    };
+    h.frame(vec![]);
+    let camera = h.app.current().sketch.camera;
+    let references = |h: &mut Harness, side: PlanReferenceSide| {
+        let view = &h.app.current().sketch;
+        let rect = view.viewport_rect.unwrap();
+        let z = f64::from(view.camera.target[2]);
+        let camera = view.camera;
+        let mut frame = Datum::Xy.frame();
+        frame.origin[2] = z;
+        let out = h.render(vec![]);
+        let segments: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|entry| match entry.shape {
+                egui::Shape::LineSegment { points, stroke } if stroke.color == side.color() => {
+                    Some(points.map(|point| camera.on_plane(point, rect, frame).unwrap()))
+                }
+                _ => None,
+            })
+            .collect();
+        out.drop_without_applying_deltas();
+        segments
+    };
+    use PlanReferenceSide::{Above, Below};
+    assert!(references(&mut h, Above).is_empty());
+    assert!(references(&mut h, Below).is_empty());
+    h.click_label("Levels above");
+    let above = references(&mut h, Above);
+    assert!(above.len() > 10);
+    assert!(
+        above
+            .iter()
+            .flatten()
+            .all(|p| p[0] >= 599.98 && p[0] <= 2000.02)
+    );
+    assert!(above.iter().any(|line| line[0][0] > 1700.));
+    assert!(references(&mut h, Below).is_empty());
+    h.click_label("Levels below");
+    let below = references(&mut h, Below);
+    assert!(below.len() > 10);
+    assert!(
+        below
+            .iter()
+            .flatten()
+            .all(|p| p[0] >= -600.02 && p[0] <= 800.02)
+    );
+    assert!(below.iter().any(|line| line[0][0] < -500.));
+    for (lines, dash_limit) in [(&above, 7.01), (&below, 3.01)] {
+        assert!(lines.iter().all(|[a, b]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt() * f64::from(camera.scale)
+                <= dash_limit
+        }));
+    }
+    assert_eq!(h.app.current().sketch.camera.target, camera.target);
+    assert_eq!(h.app.current().sketch.camera.scale, camera.scale);
+    let click = |h: &mut Harness, point| {
+        let view = &h.app.current().sketch;
+        let p = view.camera.project(point, view.viewport_rect.unwrap());
+        h.click_at(egui::pos2(p[0], p[1]));
+    };
+    click(&mut h, [1800., 450., 3000.]);
+    assert_eq!(h.app.current().sketch.selected_solid(), None);
+    click(&mut h, [700., 450., 3000.]);
+    assert_eq!(h.app.current().sketch.selected_solid(), Some(parts[1]));
+    h.click_label("Levels above");
+    assert!(references(&mut h, Above).is_empty());
+    assert_eq!(references(&mut h, Below), below);
+
+    h.click_label("Upper · 6000 mm");
+    let all_below = references(&mut h, Below);
+    assert!(all_below.iter().any(|line| line[0][0] < -500.));
+    assert!(all_below.iter().any(|line| line[0][0] > 1000.));
+    assert!(references(&mut h, Above).is_empty());
+    h.click_label("Levels below");
+    assert!(references(&mut h, Below).is_empty());
+    h.click_label("Levels above");
+    assert!(references(&mut h, Above).is_empty());
+    h.click_label("2D");
+    assert!(
+        !h.texts()
+            .iter()
+            .any(|text| text == "Levels above" || text == "Levels below")
+    );
+    assert_eq!(h.revision(), 0);
+    assert_eq!(h.app.current().session.document(), &before);
+}
+
+#[test]
 fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level() {
     use super::ui_harness::Harness;
     use multicad_core::model;

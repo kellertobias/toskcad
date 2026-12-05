@@ -190,6 +190,7 @@ struct ModelCanvas<'a> {
     feed: &'a crate::viewport::SceneFeed,
     symbol_view: bool,
     panel_preview: Option<EntityId>,
+    plan_references: Option<&'a crate::architecture_view::PlanReferences>,
 }
 fn bounds_points([low, high]: [[f64; 3]; 2]) -> [[f32; 3]; 8] {
     std::array::from_fn(|corner| {
@@ -4493,6 +4494,9 @@ impl SketchEditor {
                 }
             }
         });
+        let mut plan_references = scene
+            .as_ref()
+            .and_then(|scene| self.architecture.plan_references(scene, None));
         scene = scene.and_then(|scene| match self.architecture.scene(&scene) {
             Ok(view) => Some(view),
             Err(error) => {
@@ -5322,6 +5326,7 @@ impl SketchEditor {
             && let Some(candidate) = &scene
             && let Some(levels) = self.model.architecture_preview_levels(session, candidate)
         {
+            plan_references = self.architecture.plan_references(candidate, Some(levels));
             scene = match self.architecture.preview_scene(candidate, levels) {
                 Ok(view) => Some(view),
                 Err(error) => {
@@ -5427,6 +5432,7 @@ impl SketchEditor {
                         } else {
                             None
                         },
+                        plan_references: plan_references.as_ref(),
                     }),
                 );
                 if self.model_workspace
@@ -6416,6 +6422,12 @@ impl SketchEditor {
             }
             solid.origin_axes = active_axes;
             solid.filter = filter;
+            if let Some(references) = model_context
+                .as_ref()
+                .and_then(|context| context.plan_references)
+            {
+                references.paint(scene, &painter, self.camera, rect);
+            }
             if self.architecture.planar()
                 && let Some(Ok(plan)) = scene.architecture_plan()
             {

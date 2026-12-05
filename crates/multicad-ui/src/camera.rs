@@ -239,6 +239,40 @@ impl Camera {
         self.scale = (rect.width().min(rect.height()) * 0.32 / radius.max(1.0)).clamp(0.02, 100.0);
     }
 }
+/// Clip a projected line before generating screen-space geometry along it.
+pub(crate) fn clip_screen_segment(
+    rect: Rect,
+    a: eframe::egui::Pos2,
+    b: eframe::egui::Pos2,
+) -> Option<[eframe::egui::Pos2; 2]> {
+    let [ax, ay, bx, by] = [a.x, a.y, b.x, b.y].map(f64::from);
+    if [ax, ay, bx, by].iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    let (dx, dy) = (bx - ax, by - ay);
+    let (mut start, mut end) = (0_f64, 1_f64);
+    for (direction, distance) in [
+        (-dx, ax - f64::from(rect.min.x)),
+        (dx, f64::from(rect.max.x) - ax),
+        (-dy, ay - f64::from(rect.min.y)),
+        (dy, f64::from(rect.max.y) - ay),
+    ] {
+        if direction == 0. {
+            if distance < 0. {
+                return None;
+            }
+        } else if direction < 0. {
+            start = start.max(distance / direction);
+        } else {
+            end = end.min(distance / direction);
+        }
+        if start > end {
+            return None;
+        }
+    }
+    Some([start, end].map(|t| eframe::egui::pos2((ax + t * dx) as f32, (ay + t * dy) as f32)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

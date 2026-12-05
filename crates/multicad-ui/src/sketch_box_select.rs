@@ -16,34 +16,7 @@ pub(super) struct BoxSelect {
 
 /// Whether the segment `a`–`b` touches `rect` (Liang–Barsky clipping).
 fn segment_touches(rect: Rect, a: Pos2, b: Pos2) -> bool {
-    if rect.contains(a) || rect.contains(b) {
-        return true;
-    }
-    let d = b - a;
-    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
-    for (p, q) in [
-        (-d.x, a.x - rect.min.x),
-        (d.x, rect.max.x - a.x),
-        (-d.y, a.y - rect.min.y),
-        (d.y, rect.max.y - a.y),
-    ] {
-        if p == 0.0 {
-            if q < 0.0 {
-                return false;
-            }
-        } else {
-            let t = q / p;
-            if p < 0.0 {
-                t0 = t0.max(t);
-            } else {
-                t1 = t1.min(t);
-            }
-            if t0 > t1 {
-                return false;
-            }
-        }
-    }
-    true
+    crate::camera::clip_screen_segment(rect, a, b).is_some()
 }
 
 /// Curves selected by a box from `from` to `to` on screen.
