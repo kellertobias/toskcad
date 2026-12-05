@@ -243,7 +243,9 @@ pub(super) fn show(
             return CanvasEvent::default();
         }
     };
-    if state != PreviewState::Idle {
+    // The placement hint and inspector already show progress. Keep the paper
+    // under the pointer when the fitted view schedules another preview.
+    if placement.is_none() && state != PreviewState::Idle {
         let (status, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 50.), egui::Sense::hover());
         loading::status(

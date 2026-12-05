@@ -135,6 +135,56 @@ fn a_pending_sheet_shows_its_frame_title_block_and_named_slots_and_stops_loading
 }
 
 #[test]
+fn placing_a_view_keeps_the_same_paper_transform_while_its_preview_refreshes() {
+    let (mut editor, mut session, _) = tests::view_editor(false);
+    editor
+        .invoke(&mut session, DrawingTool::AddView, Channel::Ui)
+        .unwrap();
+    let page = editor.draft.as_ref().unwrap();
+    let placement = editor.view_placement.as_ref().unwrap();
+
+    for size in [egui::vec2(1200., 850.), egui::vec2(1024., 600.)] {
+        let ctx = egui::Context::default();
+        let mut camera = canvas::SheetView::default();
+        let mut frame = |state| {
+            let mut paper = None;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    paper = canvas::show(
+                        ui,
+                        &mut camera,
+                        page,
+                        1,
+                        1,
+                        None,
+                        None,
+                        None,
+                        None,
+                        false,
+                        None,
+                        Some(placement),
+                        state,
+                    )
+                    .paper;
+                },
+            )
+            .drop_without_applying_deltas();
+            paper.unwrap()
+        };
+
+        frame(loading::PreviewState::Idle);
+        let ready = frame(loading::PreviewState::Idle);
+        assert_eq!(frame(loading::PreviewState::Generating), ready);
+        assert_eq!(frame(loading::PreviewState::Failed("Preview error")), ready);
+        assert_eq!(frame(loading::PreviewState::Idle), ready);
+    }
+}
+
+#[test]
 fn an_unavailable_provider_reports_failure_instead_of_an_endless_generation() {
     let mut feed = evaluation::DrawingFeed::default();
     feed.schedule_page(
