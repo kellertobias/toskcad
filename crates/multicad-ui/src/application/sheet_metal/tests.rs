@@ -178,9 +178,16 @@ fn add_flange_accepts_a_preselected_straight_line_from_the_model_inspector() {
     let document = document
         .edited(&source.replace(&document, sketch).unwrap())
         .unwrap();
+    let select_bend_sketch = |h: &mut Harness| {
+        h.click_label(BEND_SKETCH);
+        h.until("the native solution for the selected bend sketch", |app| {
+            let editor = &app.current().sketch;
+            editor.selected == Some(sketch) && editor.solved_for_tests(sketch).is_some()
+        });
+    };
     let mut h = Harness::new(document.clone());
     h.click_label("Metal");
-    h.click_label(BEND_SKETCH);
+    select_bend_sketch(&mut h);
     h.click_label("Line · 40.00 mm");
     h.click_label("Add flange");
     assert!(
@@ -191,7 +198,7 @@ fn add_flange_accepts_a_preselected_straight_line_from_the_model_inspector() {
             .sheet_sketch_reference_picking()
     );
     h.click_label("Cancel");
-    h.click_label(BEND_SKETCH);
+    select_bend_sketch(&mut h);
     h.click_label("Line · 100.00 mm");
     h.click_label("Add flange");
     assert_eq!(
