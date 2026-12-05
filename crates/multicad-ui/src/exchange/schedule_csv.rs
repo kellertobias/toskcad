@@ -278,7 +278,8 @@ impl ExportWorkspace {
         if super::output_row(
             ui,
             "schedule-row",
-            "Schedule CSV",
+            crate::localization::text("Schedule CSV"),
+            "CSV",
             crate::icons::Icon::Grid,
             state.is_open(),
             true,

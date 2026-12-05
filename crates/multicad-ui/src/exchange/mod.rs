@@ -11,7 +11,7 @@ pub use backend::*;
 use form::{Catalog, Draft};
 use multicad_core::{
     commands::{Actor, Channel, Session, SessionStamp},
-    document::EntityId,
+    document::{Document, EntityId},
     exchange::*,
 };
 #[cfg(test)]
@@ -25,24 +25,92 @@ fn output_row(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     label: &str,
+    kind: &str,
     icon: Icon,
     selected: bool,
     enabled: bool,
 ) -> egui::Response {
-    let mark = ui.id().with(id);
-    let width = ui.available_width();
-    ui.add_enabled_ui(enabled, |ui| {
-        let button = egui::Button::selectable(selected, label)
-            .left_text(egui::Atom::custom(mark, egui::vec2(18., 16.)))
-            .min_size(egui::vec2(width, 28.))
-            .truncate()
-            .atom_ui(ui);
-        if let Some(rect) = button.rect(mark) {
-            crate::icons::paint_sized(ui, icon, rect.center(), ui.visuals().text_color(), 15.);
+    ui.push_id(id, |ui| {
+        if !enabled {
+            ui.disable();
         }
-        button.response
+        let response = ui.add(
+            egui::Button::selectable(selected, ()).min_size(egui::vec2(ui.available_width(), 28.)),
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::Button,
+                response.enabled(),
+                selected,
+                label,
+            )
+        });
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_description(kind));
+
+        // The text positions come from the row, independent of the button's
+        // hover and selection frame margins.
+        let content = response.rect.shrink2(egui::vec2(8., 0.));
+        let name_left = content.left() + 22.;
+        if ui.is_rect_visible(content) && content.right() > name_left {
+            let ink = ui
+                .style()
+                .interact_selectable(&response, selected)
+                .text_color();
+            let muted = ui.visuals().weak_text_color();
+            let name_and_kind = content.right() - name_left;
+            let kind_width = name_and_kind * 0.55;
+            let kind_galley = egui::WidgetText::from(kind).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                kind_width,
+                egui::TextStyle::Small,
+            );
+            let kind_left = content.right() - kind_galley.size().x.min(kind_width);
+            let name_width = (kind_left - name_left - 8.).max(0.);
+            let name_galley = egui::WidgetText::from(label).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                name_width,
+                egui::TextStyle::Button,
+            );
+            crate::icons::paint_sized(
+                ui,
+                icon,
+                egui::pos2(content.left() + 8., content.center().y),
+                ink,
+                15.,
+            );
+            for (left, width, galley, color) in [
+                (name_left, name_width, name_galley, ink),
+                (kind_left, content.right() - kind_left, kind_galley, muted),
+            ] {
+                let clip = egui::Rect::from_min_size(
+                    egui::pos2(left, content.top()),
+                    egui::vec2(width, content.height()),
+                );
+                ui.painter().with_clip_rect(clip).galley(
+                    egui::pos2(left, content.center().y - galley.size().y * 0.5),
+                    galley,
+                    color,
+                );
+            }
+        }
+        response
     })
     .inner
+}
+
+fn saved_set_kind(document: &Document, id: EntityId) -> &'static str {
+    if read(document, id).is_ok_and(|set| {
+        set.recipes.iter().all(|recipe| {
+            recipe.output.uses_pages() || matches!(recipe.output, RecipeOutput::ScheduleCsv { .. })
+        })
+    }) {
+        "Paperwork"
+    } else {
+        "Model export"
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportTool {
@@ -847,9 +915,13 @@ impl ExportWorkspace {
                             } else {
                                 !quick_print && selected_plate.is_none() && self.selected == Some(id)
                             };
-                            let icon = if plate { crate::icons::Icon::PrintPlate } else { crate::icons::Icon::Export };
-                            if output_row(ui, id, name, icon, active, can_switch)
-                                .on_hover_text(if plate { "Print plate" } else { "Model export" })
+                            let (icon, kind) = if plate {
+                                (Icon::PrintPlate, "Print plate")
+                            } else {
+                                (Icon::Export, saved_set_kind(s.document(), id))
+                            };
+                            if output_row(ui, id, name, crate::localization::text(kind), icon, active, can_switch)
+                                .on_hover_text(name)
                                 .clicked()
                                 && !active
                             {
@@ -862,7 +934,7 @@ impl ExportWorkspace {
                         }
                         if plates.is_some() {
                             ui.separator();
-                            if output_row(ui, "quick-3mf", "Quick 3MF package", crate::icons::Icon::PrintPlate, quick_print, can_switch)
+                            if output_row(ui, "quick-3mf", crate::localization::text("Quick 3MF package"), "3MF", Icon::PrintPlate, quick_print, can_switch)
                                 .on_hover_text(crate::localization::text("Package the current Model selection or a saved tag at its Model positions"))
                                 .clicked() && !quick_print
                             {

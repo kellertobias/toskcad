@@ -25,6 +25,7 @@ fn export_rows_keep_their_bounds_on_hover_and_selection() {
                     ui,
                     "plate",
                     "A print plate with a label longer than the sidebar can fit",
+                    "Print plate",
                     Icon::PrintPlate,
                     selected,
                     true,

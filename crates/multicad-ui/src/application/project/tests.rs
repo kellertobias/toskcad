@@ -755,6 +755,213 @@ fn project_and_export_sidebars_share_one_width() {
         }
     }
 }
+
+#[test]
+fn project_export_rows_align_types_and_keep_the_original_saved_hit_targets() {
+    use multicad_core::{
+        exchange::{PrintPlateDefinition, prepare_print_plate},
+        project_file,
+    };
+
+    const PLATE: &str =
+        "Assembly brackets and all of the spare fasteners for the complete installation";
+    const PAPERWORK: &str = "Front panel drawings";
+
+    #[derive(Debug, PartialEq)]
+    struct Row {
+        hit: egui::Rect,
+        name: egui::Rect,
+        kind: egui::Rect,
+        left: f32,
+        right: f32,
+        elided: bool,
+    }
+
+    fn row(output: &egui::FullOutput, name: &str, kind: &str, muted: egui::Color32) -> Row {
+        let hit = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                let bounds = node.bounds()?;
+                (node.label() == Some(name)
+                    && node.description() == Some(kind)
+                    && bounds.x0 < 100.
+                    && !node.is_disabled())
+                .then_some(egui::Rect::from_min_max(
+                    egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                    egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                ))
+            })
+            .unwrap_or_else(|| panic!("Missing accessible export row {name}"));
+        let text_in_row = |matches: &dyn Fn(&str) -> bool| {
+            output
+                .shapes
+                .iter()
+                .find_map(|clipped| {
+                    let egui::Shape::Text(text) = &clipped.shape else {
+                        return None;
+                    };
+                    let bounds = text.visual_bounding_rect();
+                    (matches(text.galley.text())
+                        && hit.contains(bounds.center())
+                        && clipped.clip_rect.contains(bounds.center()))
+                    .then_some((text, bounds))
+                })
+                .unwrap_or_else(|| panic!("Missing painted export text in {name}"))
+        };
+        let (entry, name_bounds) = text_in_row(&|text| text.starts_with(name));
+        let (type_label, type_bounds) = text_in_row(&|text| text == kind);
+        let color = type_label.override_text_color.unwrap_or_else(|| {
+            let color = type_label.galley.job.sections[0].format.color;
+            if color == egui::Color32::PLACEHOLDER {
+                type_label.fallback_color
+            } else {
+                color
+            }
+        });
+        assert_eq!(color, muted, "{kind} should use the muted text color");
+        assert!(
+            name_bounds.right() + 2. <= type_bounds.left(),
+            "name and type overlap in {name}: {name_bounds:?}, {type_bounds:?}"
+        );
+        assert!(
+            (name_bounds.center().y - type_bounds.center().y).abs() <= 2.,
+            "{name} and {kind} should share a row"
+        );
+        assert!(
+            !type_label.galley.elided,
+            "the type of {name} must stay readable"
+        );
+        Row {
+            hit,
+            name: name_bounds,
+            kind: type_bounds,
+            left: entry.pos.x,
+            right: type_label.pos.x + type_label.galley.size().x,
+            elided: entry.galley.elided,
+        }
+    }
+
+    fn selected(output: &egui::FullOutput, name: &str) -> bool {
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .any(|(_, node)| {
+                node.label() == Some(name) && node.toggled() == Some(egui::accesskit::Toggled::True)
+            })
+    }
+
+    let bytes = include_bytes!("../../../../../examples/front-panel.tcd");
+    let fixture = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    let mut session = Session::new(fixture.document).unwrap();
+    let plate = EntityId::new();
+    let prepared = prepare_print_plate(
+        &session,
+        0,
+        Actor::local(Channel::Ui),
+        plate,
+        PLATE,
+        &PrintPlateDefinition::default(),
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+
+    for size in [egui::vec2(1360., 860.), egui::vec2(1024., 600.)] {
+        let mut app =
+            Application::with_document(Box::new(Storage), session.document().clone()).unwrap();
+        app.current_mut().resources = fixture.resources.clone();
+        app.mode = Mode::Parameters;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::configure(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.);
+        click(&ctx, &mut app, size, "Export");
+        let muted = ctx.style_of(ctx.theme()).visuals.weak_text_color();
+        let rows = |output: &egui::FullOutput| {
+            [
+                row(output, PLATE, "Print plate", muted),
+                row(output, PAPERWORK, "Paperwork", muted),
+            ]
+        };
+        let output = frame(&ctx, &mut app, size, vec![]);
+        let initial = rows(&output);
+        output.drop_without_applying_deltas();
+        assert!(
+            (initial[0].left - initial[1].left).abs() <= 0.5,
+            "entry names share the left alignment at {size:?}"
+        );
+        assert!(
+            (initial[0].right - initial[1].right).abs() <= 0.5,
+            "type labels share the right alignment at {size:?}"
+        );
+        assert!(
+            initial[0].hit.bottom() <= initial[1].hit.top(),
+            "the saved rows have distinct hit targets"
+        );
+        if size.x < 1100. {
+            assert!(
+                initial[0].elided,
+                "the name yields space to the type at compact width"
+            );
+        }
+
+        let output = frame(
+            &ctx,
+            &mut app,
+            size,
+            vec![egui::Event::PointerMoved(initial[0].kind.center())],
+        );
+        assert_eq!(rows(&output), initial, "hover must preserve both rows");
+        output.drop_without_applying_deltas();
+        click_center(&ctx, &mut app, size, initial[0].kind.center());
+        assert!(app.current().plate_active);
+        assert_eq!(app.current().plate.selected(), Some(plate));
+        let output = frame(&ctx, &mut app, size, vec![]);
+        assert_eq!(
+            rows(&output),
+            initial,
+            "selecting the original plate must preserve row geometry"
+        );
+        assert!(selected(&output, PLATE));
+        assert!(!selected(&output, PAPERWORK));
+        output.drop_without_applying_deltas();
+
+        click_center(&ctx, &mut app, size, initial[1].name.center());
+        let output = frame(&ctx, &mut app, size, vec![]);
+        assert_eq!(
+            rows(&output),
+            initial,
+            "selecting the paperwork must preserve row geometry"
+        );
+        assert!(!selected(&output, PLATE));
+        assert!(selected(&output, PAPERWORK));
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|entry| matches!(&entry.shape, egui::Shape::Text(text)
+            if text.galley.text() == PAPERWORK && text.pos.x > initial[1].hit.right()))
+        );
+        output.drop_without_applying_deltas();
+        assert!(!app.current().plate_active);
+        assert_eq!(app.current().session.document(), session.document());
+        assert_eq!(app.current().session.revision(), 0);
+    }
+}
 #[test]
 fn project_tab_content_starts_at_the_same_position() {
     for size in [egui::vec2(1024., 600.), egui::vec2(1360., 860.)] {

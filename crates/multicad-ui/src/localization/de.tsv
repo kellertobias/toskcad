@@ -2486,6 +2486,7 @@ Panel stock sets the thickness.	Das Plattenmaterial bestimmt die Dicke.
 Panel · enter dimensions or drag the corners. Use the arrows and rings to place it.	Platte · Maße eingeben oder Eckpunkte ziehen. Mit den Pfeilen und Ringen platzierst du die Platte.
 Oriented in the viewport	Im Ansichtsfenster ausgerichtet
 Paper dimensions and note positions use millimeters. Changes remain a draft until Apply.	Papiermaße und Notizpositionen werden in Millimetern angegeben. Änderungen bleiben bis zum Übernehmen im Entwurf.
+Paperwork	Dokumentation
 Paper distance of the dimension line from the geometry	Abstand der Maßlinie von der Geometrie auf dem Blatt
 Paper position X / Y (mm)	Position auf dem Blatt X / Y (mm)
 Paper position from the page's top left	Position auf dem Blatt ab der linken oberen Ecke
