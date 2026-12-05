@@ -1104,6 +1104,7 @@ Door	Tür
 Doors and windows	Türen und Fenster
 Doors, windows, cutouts and joined ends are placed along the current direction; remove them to reverse	Türen, Fenster, Ausschnitte und verbundene Enden folgen der aktuellen Richtung. Vor dem Umkehren diese Elemente entfernen.
 Double socket	Doppeldose
+Double-click to edit this field	Zum Bearbeiten dieses Feldes doppelklicken
 Dowel diameter	Dübeldurchmesser
 Dowels	Dübel
 Dowels per pair	Dübel je Paar
@@ -1214,6 +1215,7 @@ Edit the operation and tool retention. Saved target and tool producer versions r
 Edit the profile that drives this through-sheet cut.	Das Profil bearbeiten, das diesen durchgehenden Blechschnitt bestimmt.
 Edit the profile that drives this sheet edge extension.	Das Profil bearbeiten, das diese Blechverlängerung bestimmt.
 Edit this annotation	Diese Anmerkung bearbeiten
+Edit title block	Schriftfeld bearbeiten
 Edit this generated connection through the Cabinet inspector	Diese erzeugte Verbindung im Schrankinspektor bearbeiten.
 Edit this linked model view	Diese verknüpfte Modellansicht bearbeiten
 Edit this model view	Diese Modellansicht bearbeiten
@@ -1233,6 +1235,7 @@ Text content	Textinhalt
 Click in the sketch to place new text	Klicken Sie in die Skizze, um neuen Text zu platzieren.
 Press Delete to remove the selected text	Entf löscht den ausgewählten Text.
 Update the selected text	Den ausgewählten Text aktualisieren
+Update draft	Entwurf aktualisieren
 Discard the text draft	Den Textentwurf verwerfen
 Text updated · Undo restores the previous text	Text aktualisiert · Rückgängig stellt den vorherigen Text wieder her.
 Electrical	Elektro
@@ -3127,6 +3130,7 @@ Save a shared Project definition and select it in the current Model tool.	Eine g
 Save and Quit	Speichern und beenden
 Save cancelled: the tab changed while capturing its preview. Save again.	Speichern abgebrochen: Während der Vorschauaufnahme wurde das Register gewechselt. Erneut speichern.
 Save definition…	Definition speichern…
+Save field	Feld speichern
 Save every unsaved document, then quit after all writes succeed	Alle ungespeicherten Dokumente speichern und danach beenden
 Save from the MultiCAD window; application control does not write project files	Im MultiCAD-Fenster speichern. Die Anwendungssteuerung schreibt keine Projektdateien.
 Save or cancel the stock definition first	Zuerst die Rohmaterialdefinition speichern oder das Bearbeiten abbrechen.
@@ -3712,6 +3716,7 @@ The document changed. Cancel and reopen this tool to review the current state.	D
 The document changed; the import is being checked again	Das Dokument hat sich geändert. Der Import wird erneut geprüft.
 The document has no STEP or KiCad import to update	Das Dokument enthält keinen STEP- oder KiCad-Import zum Aktualisieren.
 The drawing source was removed. Discard the retained page draft to continue	Die Zeichnungsquelle wurde entfernt. Den beibehaltenen Blattentwurf verwerfen, um fortzufahren.
+The drawing changed. Open the field again to edit it.	Die Zeichnung wurde geändert. Das Feld zum Bearbeiten erneut öffnen.
 The embedded definition is no longer in this project	Die eingebettete Definition befindet sich nicht mehr in diesem Projekt
 The entered sizes conflict with the sketch; nothing was drawn	Die eingegebenen Maße stehen im Widerspruch zur Skizze. Es wurde nichts gezeichnet.
 The envelope follows the target's placement and is checked for overlaps with check_clearances.	Die Begrenzungshülle folgt der Platzierung des Ziels. check_clearances prüft sie auf Überlappungen.

@@ -1,4 +1,4 @@
-use super::{Page, source::invalid};
+use super::{Page, TitleField, source::invalid};
 use crate::document::DocumentError;
 
 /// Deterministic paper-space typography contract. Renderers use monospaced text
@@ -13,6 +13,8 @@ pub struct TextCell {
     pub lines: Vec<String>,
     /// Text height of `lines`; labels use `LABEL_MM`.
     pub height_mm: f64,
+    /// The authored value represented by this cell, if it has a text editor.
+    pub title_field: Option<TitleField>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageLayout {
@@ -72,6 +74,7 @@ pub fn layout_page(page: &Page, index: usize, total: usize) -> Result<PageLayout
             label: String::new(),
             lines,
             height_mm: FONT_MM,
+            title_field: None,
         });
     }
     Ok(result)

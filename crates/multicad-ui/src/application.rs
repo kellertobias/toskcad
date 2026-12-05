@@ -2836,6 +2836,7 @@ impl Application {
                 || self.shortcut_help
                 || self.current().exchange.drawing_pdf_open()
                 || self.current().exchange.panel_cut_list_open()
+                || self.drawing_title_edit_open()
                 || crate::modeling::exact_gizmo_entry_open(ctx)
                 || egui::Popup::is_any_open(ctx),
         }
@@ -2884,9 +2885,14 @@ impl Application {
             hint
         }
     }
+    fn drawing_title_edit_open(&self) -> bool {
+        self.mode == Mode::Drawings && self.current().drawings.title_edit_open()
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if self.startup_update.modal_visible()
             || self.current().sketch.gizmo_custom_orientation_open()
+            || self.drawing_title_edit_open()
         {
             return;
         }
@@ -3427,6 +3433,7 @@ impl Application {
                 || self.replacement.is_some()
                 || (!self.welcome
                     && (self.current().exchange.panel_cut_list_open()
+                        || self.drawing_title_edit_open()
                         || self.current().sketch.gizmo_custom_orientation_open()
                         || self.current().sketch.symbol_library_active()
                         || self.current().equipment_catalog.is_some()

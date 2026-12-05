@@ -22,7 +22,8 @@ pub use projections::*;
 pub use scale::*;
 pub use source::*;
 pub use title_block::{
-    CELL_MM, FRAME_MM, LABEL_MM, LOGO_PNG, PITCH, TITLE_MM, VALUE_MM, logo_idat, logo_size,
+    CELL_MM, FRAME_MM, LABEL_MM, LOGO_PNG, PITCH, TITLE_MM, TitleField, VALUE_MM, logo_idat,
+    logo_size,
 };
 pub use transactions::*;
 pub use views::*;

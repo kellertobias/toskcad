@@ -9,6 +9,7 @@ mod loading;
 mod placement;
 mod schedules;
 mod sidebar;
+mod title_edit;
 mod views;
 pub use evaluation::{DrawingBackend, DrawingBackendFactory, DrawingReply};
 pub use fixtures::{FixtureOutcome, FixturePlanSpec, FixtureReply, FixtureRequest};
@@ -223,6 +224,7 @@ pub struct DrawingEditor {
     /// Picking a section line in this parent view; the first paper point.
     section_pick: Option<(EntityId, Option<[f64; 2]>)>,
     selected_annotation: Option<EntityId>,
+    title_edit: Option<title_edit::TitleEdit>,
     schedules: schedules::ScheduleState,
     /// The optional fixture-table setup editor (CAD-102).
     fixtures: fixtures::FixtureState,
@@ -358,6 +360,7 @@ impl DrawingEditor {
         }
         if tool == DrawingTool::Discard {
             self.cancel_placement();
+            self.title_edit = None;
             self.draft = self.original.clone();
             if self
                 .book
@@ -605,6 +608,7 @@ impl DrawingEditor {
         let book = match self.sync(session) {
             Ok(book) => book,
             Err(error) => {
+                self.title_edit = None;
                 ui.colored_label(
                     egui::Color32::LIGHT_RED,
                     crate::localization::feedback(error),
@@ -633,6 +637,13 @@ impl DrawingEditor {
         self.tick_schedules(session);
         self.tick_fixtures(session);
         let allow_clear = self.can_clear_view_selection();
+        let edit_title_fields = self.title_edit.is_none()
+            && self.view_drag.is_none()
+            && self.section_pick.is_none()
+            && !self.placing()
+            && !self.view_placement_active()
+            && !self.schedules.chooser
+            && !self.schedules.placing();
         let mut event = canvas::CanvasEvent::default();
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some(page) = &self.draft {
@@ -680,6 +691,7 @@ impl DrawingEditor {
                     self.selected_view,
                     self.section_pick.map(|(_, first)| first),
                     self.selected_annotation,
+                    edit_title_fields,
                     if let Some(error) = self.feed.error.as_deref() {
                         loading::PreviewState::Failed(error)
                     } else if self.feed.pending() {
@@ -741,6 +753,10 @@ impl DrawingEditor {
             self.error = Some(error);
             self.section_pick = None;
         }
+        if let Some(field) = event.title_field {
+            self.open_title_edit(session, field);
+        }
+        self.show_title_edit(ui.ctx(), session);
     }
 }
 

@@ -67,10 +67,56 @@ pub(super) struct TitleBlock {
     pub top_mm: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TitleField {
+    Project,
+    Title,
+    Author,
+    Checker,
+    Revision,
+    Number,
+}
+
+impl TitleField {
+    fn select<T>(self, project: T, title: T, author: T, checker: T, revision: T, number: T) -> T {
+        match self {
+            Self::Project => project,
+            Self::Title => title,
+            Self::Author => author,
+            Self::Checker => checker,
+            Self::Revision => revision,
+            Self::Number => number,
+        }
+    }
+
+    pub fn value(self, page: &Page) -> &str {
+        self.select(
+            &page.info.project,
+            &page.info.title,
+            &page.info.author,
+            &page.info.checker,
+            &page.info.revision,
+            &page.number,
+        )
+    }
+
+    pub fn value_mut(self, page: &mut Page) -> &mut String {
+        self.select(
+            &mut page.info.project,
+            &mut page.info.title,
+            &mut page.info.author,
+            &mut page.info.checker,
+            &mut page.info.revision,
+            &mut page.number,
+        )
+    }
+}
+
 struct Field {
     label: &'static str,
     value: String,
     height: f64,
+    editable: Option<TitleField>,
 }
 fn field(label: &'static str, value: &str, height: f64) -> Field {
     Field {
@@ -81,6 +127,13 @@ fn field(label: &'static str, value: &str, height: f64) -> Field {
             value.into()
         },
         height,
+        editable: None,
+    }
+}
+fn editable(key: TitleField, label: &'static str, page: &Page, height: f64) -> Field {
+    Field {
+        editable: Some(key),
+        ..field(label, key.value(page), height)
     }
 }
 fn chars(width: f64, height: f64) -> usize {
@@ -115,15 +168,27 @@ pub(super) fn title_block(
     // Rows of (fields, column span of each field).
     let rows: [Vec<(Field, f64)>; 4] = [
         vec![(
-            field("Project", &page.info.project, VALUE_MM),
+            editable(TitleField::Project, "Project", page, VALUE_MM),
             project_width,
         )],
-        vec![(field("Title", &page.info.title, TITLE_MM), width)],
+        vec![(editable(TitleField::Title, "Title", page, TITLE_MM), width)],
         vec![
-            (field("Drawn by", &page.info.author, VALUE_MM), column),
-            (field("Checked by", &page.info.checker, VALUE_MM), column),
-            (field("Revision", &page.info.revision, VALUE_MM), column),
-            (field("Drawing no.", &page.number, VALUE_MM), column),
+            (
+                editable(TitleField::Author, "Drawn by", page, VALUE_MM),
+                column,
+            ),
+            (
+                editable(TitleField::Checker, "Checked by", page, VALUE_MM),
+                column,
+            ),
+            (
+                editable(TitleField::Revision, "Revision", page, VALUE_MM),
+                column,
+            ),
+            (
+                editable(TitleField::Number, "Drawing no.", page, VALUE_MM),
+                column,
+            ),
         ],
         vec![
             (
@@ -183,6 +248,7 @@ pub(super) fn title_block(
                 label: f.label.into(),
                 lines,
                 height_mm: f.height,
+                title_field: f.editable,
             });
             x += span;
         }

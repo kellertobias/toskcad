@@ -4,7 +4,7 @@ use crate::{
     localization::text,
     numeric_field::{Emphasis, NumericField},
 };
-use drawings::{Orientation, PageSettings, PaperSize, Projection};
+use drawings::{Orientation, PageSettings, PaperSize, Projection, TitleField};
 impl DrawingEditor {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         controls::inspector_layout(ui);
@@ -95,18 +95,19 @@ impl DrawingEditor {
             controls::form_section(ui, "Drawing information", Some(
                 "Saved text wraps in the title block. Blank values print as —, and the sheet count follows the saved page order.",
             ));
-            page_text(ui, "Page number", &mut page.number, false);
+            page_text(ui, title_edit::label(TitleField::Number), &mut page.number, false);
             if page.number.trim().is_empty() || page.number.len() > 64 {
                 ui.colored_label(ui.visuals().error_fg_color, text("Enter a page number with 1–64 bytes"));
             }
-            for (label, value) in [
-                ("Title", &mut page.info.title),
-                ("Author", &mut page.info.author),
-                ("Project", &mut page.info.project),
-                ("Revision", &mut page.info.revision),
-                ("Checker", &mut page.info.checker),
+            for field in [
+                TitleField::Title,
+                TitleField::Author,
+                TitleField::Project,
+                TitleField::Revision,
+                TitleField::Checker,
             ] {
-                page_text(ui, label, value, true);
+                let value = field.value_mut(page);
+                page_text(ui, title_edit::label(field), value, true);
                 if value.len() > 4096 {
                     ui.colored_label(ui.visuals().error_fg_color, text("This field supports up to 4096 bytes"));
                 }

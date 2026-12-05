@@ -172,6 +172,112 @@ fn saved_drawing(h: &Harness) -> multicad_core::drawings::Page {
 }
 
 #[test]
+fn title_block_double_click_edits_the_same_sheet_values_as_the_inspector() {
+    use multicad_core::{drawings, project_file};
+
+    fn click_cell(h: &mut Harness, name: &str, count: usize) {
+        let layout = drawings::layout_page(&saved_drawing(h), 1, 1).unwrap();
+        let [left, top, right, bottom] = layout
+            .title_cells
+            .iter()
+            .find(|cell| cell.label == name)
+            .unwrap()
+            .rect_mm;
+        let point = h
+            .app
+            .current()
+            .drawings
+            .sheet_point([(left + right) * 0.5, (top + bottom) * 0.5])
+            .unwrap();
+        for _ in 0..count {
+            h.click_at(point);
+        }
+        h.frame(vec![]);
+    }
+
+    let (mut h, _) = native_drawing_sheet();
+    h.frame(vec![]);
+    let start = h.revision();
+    assert!(saved_drawing(&h).info.project.is_empty());
+    for label in ["Scale", "Units", "Projection", "Sheet"] {
+        click_cell(&mut h, label, 2);
+        assert!(!h.app.current().drawings.title_edit_open(), "{label}");
+    }
+    click_cell(&mut h, "Project", 1);
+    assert!(!h.app.current().drawings.title_edit_open());
+    click_cell(&mut h, "Project", 1);
+    assert!(h.app.current().drawings.title_edit_open());
+    assert!(h.ctx.text_edit_focused());
+    h.frame(vec![egui::Event::Text("Oak project".into())]);
+    assert_eq!(h.revision(), start);
+    h.click_label("Save field");
+    assert_eq!(h.revision(), start + 1);
+    assert_eq!(saved_drawing(&h).info.project, "Oak project");
+    sheet_widget(&mut h, "Project", false);
+    assert_eq!(
+        h.texts()
+            .iter()
+            .filter(|line| *line == "Oak project")
+            .count(),
+        2
+    );
+
+    click_cell(&mut h, "Project", 2);
+    h.frame(vec![egui::Event::Text(" cancelled".into())]);
+    h.key(egui::Key::Escape);
+    assert!(!h.app.current().drawings.title_edit_open());
+    assert_eq!(h.revision(), start + 1);
+    assert_eq!(saved_drawing(&h).info.project, "Oak project");
+
+    sheet_widget(&mut h, "Title", false);
+    h.type_into_field("Title", "Workshop plans");
+    assert!(h.app.current().drawings.dirty());
+    click_cell(&mut h, "Drawn by", 2);
+    h.frame(vec![egui::Event::Text("Unwanted".into())]);
+    h.click_label("Cancel");
+    assert!(h.app.current().drawings.dirty());
+    click_cell(&mut h, "Revision", 2);
+    h.frame(vec![egui::Event::Text("B2".into())]);
+    h.click_label("Update draft");
+    assert_eq!(h.revision(), start + 1);
+    assert!(saved_drawing(&h).info.revision.is_empty());
+    wait_and_apply_page(&mut h);
+    let saved = saved_drawing(&h);
+    assert_eq!(saved.info.title, "Workshop plans");
+    assert_eq!(saved.info.revision, "B2");
+    assert!(saved.info.author.is_empty());
+
+    let project = h.app.current();
+    let mut bytes = vec![];
+    project_file::write(
+        &project_file::ProjectFile::new(project.session.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let sheet = project.drawings.selected_page().unwrap();
+    assert_eq!(
+        drawings::read(&reopened, sheet.book).unwrap().pages,
+        [saved]
+    );
+    let evaluated = native_drawing_evaluation(&reopened, 0).unwrap();
+    let rendered =
+        drawings::render::render_page(&reopened, 0, sheet.book, sheet.page, &evaluated).unwrap();
+    let pdf = drawings::pdf::render_pdf(&[rendered], "Title block check");
+    let contents = String::from_utf8_lossy(&pdf);
+    assert!(contents.contains("(Oak project)") && contents.contains("(Workshop plans)"));
+    assert!(contents.contains("(B2)") && !contents.contains("Unwanted"));
+}
+
+#[test]
 fn blank_paper_back_to_sheet_and_escape_clear_only_the_selected_drawing_view() {
     let (mut h, _) = native_drawing_sheet();
     h.click_label("Add model view");

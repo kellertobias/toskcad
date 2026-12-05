@@ -141,6 +141,7 @@ impl SheetView {
 pub(super) struct CanvasEvent {
     pub view: Option<EntityId>,
     pub annotation: Option<EntityId>,
+    pub title_field: Option<drawings::TitleField>,
     pub clear_view: bool,
     /// While picking a section line: the clicked paper point, in mm.
     pub pick_mm: Option<[f64; 2]>,
@@ -162,6 +163,7 @@ pub(super) fn show(
     selected: Option<EntityId>,
     picking: Option<Option<[f64; 2]>>,
     selected_annotation: Option<EntityId>,
+    edit_title_fields: bool,
     state: PreviewState<'_>,
 ) -> CanvasEvent {
     let layout = match drawings::layout_page(page, index, total) {
@@ -421,15 +423,48 @@ pub(super) fn show(
         scale,
         selected_annotation,
     );
+    let over_title_block = drawings::title_block_rect(&layout)
+        .is_some_and(|block| ui.rect_contains_pointer(rect(block).intersect(available)));
+    let mut title_field = None;
+    if edit_title_fields {
+        for cell in &layout.title_cells {
+            let Some(field) = cell.title_field else {
+                continue;
+            };
+            let hit = rect(cell.rect_mm).intersect(available);
+            if !hit.is_positive() {
+                continue;
+            }
+            let response = ui.interact(hit, ui.id().with((page.id, field)), egui::Sense::click());
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::Button,
+                    ui.is_enabled(),
+                    crate::localization::text(super::title_edit::label(field)),
+                )
+            });
+            let response = response
+                .on_hover_cursor(egui::CursorIcon::Text)
+                .on_hover_text(crate::localization::text("Double-click to edit this field"));
+            if response.double_clicked()
+                || response.triple_clicked()
+                || (response.clicked() && !response.clicked_by(egui::PointerButton::Primary))
+            {
+                title_field = Some(field);
+            }
+        }
+    }
     let mut event = CanvasEvent {
         view: clicked.filter(|_| annotation.is_none()),
         annotation,
+        title_field,
         // Check for a miss only after all of the foreground interactions
         // have had their usual hit tolerance, including near a view edge.
         clear_view: selected.is_some()
             && clicked.is_none()
             && annotation.is_none()
             && dragged.is_none()
+            && !over_title_block
             && ui.rect_contains_pointer(paper.intersect(available))
             && ui.input(|input| input.pointer.button_clicked(egui::PointerButton::Primary)),
         pick_mm: None,
