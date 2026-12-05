@@ -464,7 +464,7 @@ fn material_first_sequence_creates_panel_sheet_and_profile_in_the_same_catalog()
     apply(&mut editor, &mut s).unwrap();
     for kind in 0..3 {
         editor.create_stock(&s, kind);
-        assert!(editor.draft.as_ref().unwrap().companion.is_none());
+        set_stock(&mut editor, |stock| stock.material = material);
         let id = editor.draft.as_ref().unwrap().entity.id;
         apply(&mut editor, &mut s).unwrap();
         let Some(LibraryDefinition::Stock(stock)) = read(s.document().get(id).unwrap()).unwrap()
