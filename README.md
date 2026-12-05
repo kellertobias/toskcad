@@ -6,7 +6,7 @@
 
 Native parametric CAD built in Rust, with a MultiCAD-owned geometry kernel and a shared transactional document API for the desktop UI and local MCP control.
 
-[Project website](https://kellertobias.github.io/TOSKCAD/) · [Build guide](docs/BUILDING.md) · [Contributing](CONTRIBUTING.md) · [Verification notes](docs/verification)
+[Project website](https://kellertobias.github.io/toskcad/) · [Build guide](docs/BUILDING.md) · [Contributing](CONTRIBUTING.md) · [Verification notes](docs/verification)
 
 ToskCAD is under active development. Expect unfinished workflows and changing project formats. macOS interactive checks and Windows/Linux CI evidence are separate; verify the documented limits before using outputs for fabrication.
 
@@ -71,13 +71,13 @@ The [symbol checkpoint](docs/verification/native-symbols-2026-10-29.md) records 
 
 [Associative feature transfer](docs/architecture/0021-associative-feature-transfer.md) derives holes and supported outer-face cutouts through explicit occurrence paths. Each receiving Part stores its diameter, clearance and cut depth; missing source references require explicit repair. The [native transfer checkpoint](docs/verification/native-feature-transfer-2026-10-28.md) records multi-material rail examples, source edits, native GUI repair and validation limits.
 
-[Download ToskCAD](https://kellertobias.github.io/TOSKCAD/releases.html) for macOS (Apple silicon), Windows (x64) or Linux (x64). The page lists binaries from [GitHub Releases](https://github.com/kellertobias/TOSKCAD/releases), with matching source archives and SHA-256 checksums.
+[Download ToskCAD](https://kellertobias.github.io/toskcad/releases.html) for macOS (Apple silicon), Windows (x64) or Linux (x64). The page lists binaries from [GitHub Releases](https://github.com/kellertobias/TOSKCAD/releases), with matching source archives and SHA-256 checksums.
 
 [CI and releases](.github/workflows/release.yml) test and package all three platforms before publishing a tag-only release on the tested `main` commit. GitHub is the primary repository. See [RELEASING.md](docs/RELEASING.md) for the release contract and activation gate.
 
 ## Project website
 
-The short [GitHub Pages site](https://kellertobias.github.io/TOSKCAD/) lives in `website/` and uses plain HTML, CSS and JavaScript. The [Pages workflow](.github/workflows/pages.yml) deploys that directory after changes land on `main`; it is independent of application release publication. See [website/README.md](website/README.md) for preview instructions and screenshot provenance.
+The short [GitHub Pages site](https://kellertobias.github.io/toskcad/) lives in `website/` and uses plain HTML, CSS and JavaScript. The [Pages workflow](.github/workflows/pages.yml) deploys that directory after changes land on `main`; it is independent of application release publication. See [website/README.md](website/README.md) for preview instructions and screenshot provenance.
 
 ## UX reference
 
