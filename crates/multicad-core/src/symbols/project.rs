@@ -143,7 +143,7 @@ pub fn project_definition(
         .entities()
         .filter(|e| matches!(e.data, EntityData::Instance { .. }) && !members.contains(&e.id))
         .map(|e| e.id)
-        .collect::<Vec<_>>();
+        .collect::<BTreeSet<_>>();
     if parts.is_empty() && instances.is_empty() {
         return Err(invalid(format!(
             "{} has no physical Parts or Instances to reference",
@@ -171,6 +171,13 @@ pub fn project_definition(
             },
         )));
     }
+    // The synthetic physical root owns these occurrences while authoring the
+    // pin. Their organizational parents belong to the external project only.
+    let mut hierarchy = source.hierarchy().clone();
+    for members in hierarchy.members.values_mut() {
+        members.retain(|id| !instances.contains(id));
+    }
+    edits.push(Mutation::SetHierarchy(hierarchy));
     occurrences.extend(instances);
     edits.push(Mutation::Insert(entity(
         root,
