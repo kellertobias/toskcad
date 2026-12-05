@@ -2204,6 +2204,30 @@ impl ModelToolController {
             ModelForm::Placement(Box::new(panel)),
         )
     }
+    pub(crate) fn begin_paste_parts(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        source: multicad_core::document::Document,
+        parts: Arc<[model::PastedModelPart]>,
+    ) -> Result<(), String> {
+        let panel = PlacementPanel::paste(source, parts)?;
+        self.begin_form(
+            session,
+            resources,
+            Channel::Ui,
+            ModelForm::Placement(Box::new(panel)),
+        )?;
+        if let Err(why) = self.preview(session, resources, Channel::Ui) {
+            self.cancel();
+            return Err(why);
+        }
+        if !self.arm_confirmation(session, resources) {
+            self.cancel();
+            return Err("The paste could not start a native geometry check".into());
+        }
+        Ok(())
+    }
     pub(crate) fn begin_reshape(
         &mut self,
         session: &Session,
@@ -2584,7 +2608,8 @@ impl ModelToolController {
                     | ModelRequest::ModeledFence(_)
             ) || matches!(
                 request,
-                ModelRequest::Placement(command) if matches!(command.as_ref(), super::placement::PlacementCommand::Mesh { .. })
+                ModelRequest::Placement(command) if matches!(command.as_ref(),
+                    super::placement::PlacementCommand::Mesh { .. } | super::placement::PlacementCommand::Paste { .. })
             ))
         {
             self.generation = self

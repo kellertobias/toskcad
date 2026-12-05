@@ -2,12 +2,77 @@ use super::SketchEditor;
 use crate::viewport::SceneFeed;
 use multicad_core::{
     commands::{Actor, Channel, Session},
-    document::EntityData,
-    model::{self, BodyInput, InstanceCopyRequest, InstanceCopySource},
-    project_file::ContentHash,
+    document::{Document, EntityData},
+    model::{self, BodyInput, InstanceCopyRequest, InstanceCopySource, PastedModelPart, RigidPose},
+    project_file::{ContentHash, ProjectResources},
 };
 
 impl SketchEditor {
+    pub(crate) fn model_selection_is_empty(&self) -> bool {
+        self.tree_selection.is_empty()
+    }
+
+    pub(crate) fn capture_paste_parts(
+        &self,
+        session: &Session,
+        feed: &SceneFeed,
+    ) -> Result<Vec<(InstanceCopySource, Option<RigidPose>)>, String> {
+        if !self.duplicate_ready(session, feed) || self.solid.has_topology_selection() {
+            return Err("Select whole native Parts or Instances before copying".into());
+        }
+        let document = session.document();
+        let scene = feed.visible().ok_or("Wait for the current native model")?;
+        let hash = session.source_hash().map_err(|why| why.to_string())?;
+        if scene
+            .model_evaluation()
+            .is_none_or(|evaluation| evaluation.source_hash != hash)
+        {
+            return Err("Wait for a current source-bound native model before copying".into());
+        }
+        self.tree_selection
+            .iter()
+            .map(|&id| {
+                let source = document.get(id).ok_or("Selected source no longer exists")?;
+                let occurrence = scene
+                    .reference_instances()
+                    .iter()
+                    .find(|instance| instance.id == id)
+                    .ok_or("Selected native object is missing")?;
+                match source.data {
+                    EntityData::Part { .. } => Ok((
+                        InstanceCopySource::Part {
+                            source: BodyInput {
+                                body: id,
+                                producer: occurrence.geometry,
+                            },
+                        },
+                        None,
+                    )),
+                    EntityData::Instance { .. } => Ok((
+                        InstanceCopySource::Instance { instance: id },
+                        Some(occurrence.transform.rigid_pose()),
+                    )),
+                    _ => Err("Select whole native Parts or Instances before copying".into()),
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn begin_paste_model_parts(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        source: Document,
+        parts: std::sync::Arc<[PastedModelPart]>,
+    ) -> Result<(), String> {
+        if !self.primitive_ready() || self.editing || self.measurement.active() {
+            return Err("Finish the current tool before pasting model parts".into());
+        }
+        self.finish()?;
+        self.model
+            .begin_paste_parts(session, resources, source, parts)
+    }
+
     pub(crate) fn duplicate_ready(&self, session: &Session, feed: &SceneFeed) -> bool {
         !self.measurement.active() && self.placement_ready(session, feed)
     }

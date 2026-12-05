@@ -502,6 +502,7 @@ Checking associative native cuts…	Assoziative native Schnitte werden geprüft 
 Checking exact curve geometry…	Exakte Kurvengeometrie wird geprüft …
 Checking exact curves on the background worker · document unchanged	Exakte Kurven werden im Hintergrund geprüft · Dokument unverändert
 Checking exact reference geometry and its consumer…	Exakte Referenzgeometrie und abhängige Geometrie werden geprüft …
+Checking pasted parts	Eingefügte Bauteile werden geprüft
 Checking the complete model…	Das vollständige Modell wird geprüft …
 Checking the selected table…	Ausgewählte Tabelle wird geprüft …
 Choose	Auswählen
@@ -886,6 +887,7 @@ Coordinate	Koordinate
 Coordinates follow the target anchor: slider Z; hinge about Z; planar X/Y and rotation about Z.	Die Koordinaten folgen dem Zielanker: Schub entlang Z, Scharnier um Z, Ebene entlang X/Y und Drehung um Z.
 Coplanar preserves geometry already in the plane. Project places curves onto the plane. Intersect finds finite crossings or section curves	Koplanar übernimmt Geometrie, die bereits in der Ebene liegt. Projizieren legt Kurven auf die Ebene. Schneiden ermittelt Schnittpunkte endlicher Geometrie oder Schnittkurven.
 Coplanar projection	Koplanare Projektion
+Copied model part	Modellbauteil kopiert
 Copy	Kopieren
 Copy PDF path	PDF-Pfad kopieren
 Copy output directory	Ausgabeordner kopieren
@@ -2478,6 +2480,7 @@ Parts	Bauteile
 Parts & instances	Bauteile und Instanzen
 Parts shown	Sichtbare Bauteile
 Paste coordinates	Koordinaten einfügen
+Paste parts	Bauteile einfügen
 Path identities do not match its corners	Die Pfadidentitäten stimmen nicht mit den Ecken überein.
 Path identities do not match the drawn corners; redraw the path	Die Pfadidentitäten stimmen nicht mit den gezeichneten Ecken überein. Den Pfad neu zeichnen.
 Path vertices need distinct identities matching their corners	Die Pfadpunkte benötigen unterschiedliche Identitäten, die ihren Ecken entsprechen.

@@ -13,7 +13,9 @@ pub use batch::*;
 pub use copy_dependencies::COPY_DEPENDENCIES_CAPABILITY;
 pub(super) use copy_dependencies::detached_definition_parts;
 pub(crate) use copy_dependencies::{COPY_DEPENDENCIES_TYPE, detached_copy_ownership};
-pub use modeling_copy::{ModelingCopyMode, ModelingCopyRequest};
+pub use modeling_copy::{
+    ModelingCopyMode, ModelingCopyRequest, PastedModelPart, prepare_pasted_model_parts,
+};
 pub use prepare::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

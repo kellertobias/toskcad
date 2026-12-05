@@ -66,6 +66,13 @@ impl Default for Transform {
     }
 }
 impl Transform {
+    pub(crate) fn rigid_pose(self) -> multicad_core::model::RigidPose {
+        multicad_core::model::RigidPose {
+            rotation: self.rotation,
+            translation_mm: self.translation,
+        }
+    }
+
     pub fn from_rigid_pose(pose: multicad_core::model::RigidPose) -> Result<Self, String> {
         pose.validate().map_err(|e| e.to_string())?;
         Ok(Self {

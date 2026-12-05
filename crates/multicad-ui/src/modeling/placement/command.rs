@@ -9,6 +9,10 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub enum PlacementCommand {
     Batch(PlacementBatchRequest),
+    Paste {
+        source: Document,
+        parts: Arc<[model::PastedModelPart]>,
+    },
     Mesh {
         id: EntityId,
         name: String,
@@ -41,7 +45,8 @@ impl PlacementCommand {
     }
 
     pub(super) fn is_copy(&self) -> bool {
-        matches!(self, Self::Batch(batch) if !batch.copies.is_empty() || !batch.model_copies.is_empty())
+        matches!(self, Self::Paste { .. })
+            || matches!(self, Self::Batch(batch) if !batch.copies.is_empty() || !batch.model_copies.is_empty())
     }
     pub(super) fn set_copy_mode(&mut self, mode: ModelingCopyMode) {
         if let Self::Batch(batch) = self {
@@ -53,6 +58,7 @@ impl PlacementCommand {
     pub(crate) fn with_parameters(&self, parameters: NumericTransform) -> Self {
         let mut result = self.clone();
         match &mut result {
+            Self::Paste { .. } => {}
             Self::Batch(batch) => {
                 for target in &mut batch.transforms {
                     target.parameters = parameters.clone();
@@ -89,6 +95,9 @@ impl PlacementCommand {
     pub(crate) fn prepare(&self, session: &Session, actor: Actor) -> Result<ModelPrepared, String> {
         let revision = session.revision();
         match self {
+            Self::Paste { source, parts } => {
+                model::prepare_pasted_model_parts(session, revision, actor, source, parts)
+            }
             Self::Batch(request) => {
                 model::prepare_placement_batch(session, revision, actor, request).map(|result| {
                     ModelPrepared {
@@ -164,6 +173,13 @@ impl PlacementCommand {
                 .chain(batch.meshes.iter().map(|r| r.reference))
                 .collect(),
             Self::Mesh { id, .. } => vec![*id],
+            Self::Paste { parts, .. } => parts
+                .iter()
+                .filter_map(|part| {
+                    let id = part.request.output;
+                    matches!(document.get(id)?.data, EntityData::Instance { .. }).then_some(id)
+                })
+                .collect(),
             Self::EditInstance { instance, .. } => vec![*instance],
             _ => vec![],
         }

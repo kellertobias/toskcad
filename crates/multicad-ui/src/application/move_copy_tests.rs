@@ -5,6 +5,193 @@ use multicad_core::{model, project_file, symbols};
 
 const WIDTH: f64 = 20.;
 
+fn clipboard_text(h: &mut Harness) -> String {
+    let result = h.render(vec![egui::Event::Copy]);
+    let value = result
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+        .expect("Copy produced the system clipboard text");
+    result.drop_without_applying_deltas();
+    value
+}
+
+#[test]
+fn platform_paste_uses_captured_parts_and_moves_only_the_selected_copies() {
+    let (mut session, original) = stock();
+    let actor = || Actor::local(Channel::Ui);
+    let rotated = model::TransformRequest::new(
+        model::BodyInput {
+            body: original.body,
+            producer: original.feature,
+        },
+        model::NumericTransform {
+            translation: [40., 17., 5.].map(model::length),
+            angle: multicad_core::constraint_sketch::Dimension::Literal {
+                value: 37.,
+                unit: "deg".into(),
+            },
+            ..Default::default()
+        },
+    );
+    let prepared =
+        model::prepare_transform(&session, session.revision(), actor(), &rotated).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let second = model::PrimitiveRequest::new(
+        "Second",
+        model::PrimitiveParameters::Box {
+            size: [13., 7., 8.].map(model::length),
+            frame: Default::default(),
+        },
+    );
+    let prepared =
+        model::prepare_primitive(&session, session.revision(), actor(), &second).unwrap();
+    session.commit(prepared.prepared).unwrap();
+    let before = session.document().clone();
+    let mut h = Harness::new(before.clone());
+    let bounds = |h: &Harness, part| {
+        h.app
+            .current()
+            .scene
+            .visible()
+            .unwrap()
+            .native_instance_bounds(part)
+            .unwrap()
+    };
+    let close_bounds = |actual: [[f64; 3]; 2], expected: [[f64; 3]; 2]| {
+        for (a, b) in actual.iter().flatten().zip(expected.iter().flatten()) {
+            assert!(
+                (a - b).abs() < 1e-6,
+                "expected {expected:?}, found {actual:?}"
+            );
+        }
+    };
+    let paste = |h: &mut Harness, value: &str| {
+        let revision = h.revision();
+        h.frame(vec![egui::Event::Paste(value.into())]);
+        h.until("a committed paste and current native geometry", |app| {
+            assert!(
+                app.current().sketch.model_error().is_none(),
+                "{:?}",
+                app.current().sketch.model_error()
+            );
+            settled(app, revision + 1)
+        });
+        assert!(!h.modeling());
+    };
+    let undo = |h: &mut Harness| {
+        let revision = h.revision();
+        h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+        h.until("Undo restored the native model", |app| {
+            settled(app, revision + 1)
+        });
+    };
+
+    h.click_label("Original");
+    let original_bounds = bounds(&h, original.body);
+    let marker = clipboard_text(&mut h);
+    assert!(marker.starts_with("ToskCAD model parts"));
+    h.frame(vec![egui::Event::Paste(
+        "unrelated text from the clipboard".into(),
+    )]);
+    assert_eq!(h.revision(), 0);
+    assert!(!h.modeling());
+    edit_width(&mut h, original.body, "30 mm");
+    let changed = h.app.current().session.document().clone();
+    let changed_bounds = bounds(&h, original.body);
+    assert_ne!(changed_bounds, original_bounds);
+    paste(&mut h, &marker);
+    let duplicate = new_part(&h, &changed);
+    close_bounds(bounds(&h, duplicate), original_bounds);
+    assert_eq!(
+        h.app.current().sketch.tree_selection_for_tests(),
+        &[duplicate].into_iter().collect()
+    );
+    assert_ne!(
+        editable_box(h.app.current().session.document(), duplicate),
+        editable_box(h.app.current().session.document(), original.body),
+    );
+    edit_width(&mut h, duplicate, "11 mm");
+    assert_ne!(bounds(&h, duplicate), original_bounds);
+    close_bounds(bounds(&h, original.body), changed_bounds);
+    undo(&mut h);
+    undo(&mut h);
+    assert_eq!(h.app.current().session.document(), &changed);
+
+    let second_bounds = bounds(&h, second.body);
+    h.app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests([original.body, second.body].into_iter().collect());
+    h.frame(vec![]);
+    let marker = clipboard_text(&mut h);
+    paste(&mut h, &marker);
+    let new = h.app.current().sketch.tree_selection_for_tests().clone();
+    assert_eq!(new.len(), 2);
+    let mut pasted = BTreeMap::new();
+    for &id in &new {
+        let entity = h.app.current().session.document().get(id).unwrap();
+        let expected = match entity.name.as_str() {
+            "Original copy" => changed_bounds,
+            "Second copy" => second_bounds,
+            unexpected => panic!("unexpected pasted Part {unexpected}"),
+        };
+        assert!(changed.get(id).is_none());
+        close_bounds(bounds(&h, id), expected);
+        pasted.insert(id, expected);
+    }
+    h.app
+        .invoke(Command::Modeling(ModelingTool::Move), &[], Channel::Ui)
+        .unwrap();
+    h.frame(vec![]);
+    h.type_into_field("X", "5 mm");
+    let revision = h.revision();
+    apply(&mut h, revision);
+    for (id, mut expected) in pasted {
+        expected[0][0] += 5.;
+        expected[1][0] += 5.;
+        close_bounds(bounds(&h, id), expected);
+    }
+    close_bounds(bounds(&h, original.body), changed_bounds);
+    close_bounds(bounds(&h, second.body), second_bounds);
+    undo(&mut h);
+    undo(&mut h);
+    assert_eq!(h.app.current().session.document(), &changed);
+}
+
+#[test]
+fn platform_clipboard_keeps_inline_text_entry_in_control() {
+    let (source, original) = stock();
+    let mut h = Harness::new(source.document().clone());
+    h.click_label("Original");
+    let model_clipboard = clipboard_text(&mut h);
+    assert_ne!(model_clipboard, "Original");
+    h.right_click_label("Original");
+    h.click_label("Rename");
+    h.frame(vec![]);
+    assert!(h.ctx.text_edit_focused());
+    assert_eq!(clipboard_text(&mut h), "Original");
+    h.frame(vec![egui::Event::Paste("Pasted title".into())]);
+    assert!(h.texts().iter().any(|label| label == "Pasted title"));
+    assert!(!h.modeling());
+    assert_eq!(h.revision(), 0);
+    h.key(egui::Key::Escape);
+    assert_eq!(
+        h.app
+            .current()
+            .session
+            .document()
+            .get(original.body)
+            .unwrap()
+            .name,
+        "Original"
+    );
+}
+
 fn stock() -> (Session, model::PrimitiveRequest) {
     let mut session = Session::new(Document::new("Move and copy").unwrap()).unwrap();
     let request = model::PrimitiveRequest::new(

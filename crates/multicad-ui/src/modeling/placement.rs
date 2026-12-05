@@ -401,11 +401,24 @@ impl PlacementPanel {
             mesh_layout: None,
         })
     }
+    pub(super) fn paste(
+        source: Document,
+        parts: Arc<[model::PastedModelPart]>,
+    ) -> Result<Self, String> {
+        Self::from_command(
+            PlacementCommand::Paste { source, parts },
+            NumericTransform::default(),
+            vec![],
+        )
+    }
+
     pub fn stamp(&self) -> FormStamp {
         self.stamp
     }
     pub(crate) fn inspector_title(&self) -> &'static str {
-        if let Some(label) = self.reshape_label() {
+        if matches!(self.command, PlacementCommand::Paste { .. }) {
+            "Paste parts"
+        } else if let Some(label) = self.reshape_label() {
             label
         } else if matches!(self.command, PlacementCommand::Mesh { .. }) {
             "Place from file"
@@ -414,7 +427,9 @@ impl PlacementPanel {
         }
     }
     pub fn label(&self) -> &'static str {
-        if let Some(label) = self.reshape_label() {
+        if matches!(self.command, PlacementCommand::Paste { .. }) {
+            "Paste parts"
+        } else if let Some(label) = self.reshape_label() {
             label
         } else if matches!(self.command, PlacementCommand::Mesh { .. }) {
             "Place from file"
@@ -588,6 +603,9 @@ impl PlacementPanel {
         if !enabled {
             return Err("Native placement preview is unavailable".into());
         }
+        if matches!(self.command, PlacementCommand::Paste { .. }) {
+            return Ok(self.command.clone());
+        }
         if self.alternate.is_some() && self.selected.is_empty() {
             return Err(
                 "Select one or more Parts, Instances or surface bodies; Shift-click adds or removes targets".into(),
@@ -667,6 +685,7 @@ impl PlacementPanel {
     }
     pub(super) fn remember(&mut self, request: &PlacementCommand) {
         let parameters = match request {
+            PlacementCommand::Paste { .. } => return,
             PlacementCommand::Reshape { request, .. } => {
                 for (field, value) in self.translation.iter_mut().zip(&request.displacement) {
                     field.remember(value);
@@ -715,6 +734,20 @@ impl PlacementPanel {
         controls::inspector_layout(ui);
         let place_mesh = matches!(self.command, PlacementCommand::Mesh { .. });
         crate::controls::inspector_tool_label(ui, self.inspector_title());
+        if matches!(self.command, PlacementCommand::Paste { .. }) {
+            if let PreviewState::Failed { message, .. } = preview {
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    crate::localization::feedback(message),
+                );
+            } else {
+                ui.label(crate::localization::text("Checking pasted parts"));
+            }
+            return ui
+                .button(crate::localization::text("Cancel"))
+                .clicked()
+                .then_some(ModelEvent::Cancel);
+        }
         if self.reshape_request().is_some() {
             ui.label(&self.targets[0]);
             controls::form_instruction(ui, "Drag a world axis to preview the reshaped part.");

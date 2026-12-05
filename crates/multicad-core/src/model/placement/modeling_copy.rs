@@ -8,8 +8,9 @@ use crate::{
     document::{Document, Entity, EntityData, EntityId, Mutation, Placement},
     hierarchy,
     model::{
-        self, BodyInput, CreatedBody, NumericTransform, RigidPose, TransformRequest,
-        boolean::available, common::error,
+        self, BodyInput, CreatedBody, ModelPrepared, NumericTransform, RigidPose, TransformRequest,
+        boolean::available,
+        common::{error, revision},
     },
     symbols::{self, SymbolDefinition, SymbolValue},
 };
@@ -63,6 +64,26 @@ pub(super) fn prepare_modeling_copy(
     request: &ModelingCopyRequest,
 ) -> Result<ModelingCopyPrepared, CommandError> {
     let document = session.document();
+    check_copy_request(session, request)?;
+    match request.mode {
+        ModelingCopyMode::Independent => {
+            let input = detached_input(session, &request.source, None)?;
+            let parent = copy_parent(document, input.selected)?;
+            independent(session, actor, request, input, parent)
+        }
+        ModelingCopyMode::Linked => Ok(ModelingCopyPrepared {
+            document: linked(session, actor, request)?,
+            output: None,
+            instance: Some(request.output),
+        }),
+    }
+}
+
+fn check_copy_request(
+    session: &Session,
+    request: &ModelingCopyRequest,
+) -> Result<(), CommandError> {
+    let document = session.document();
     if request.output == request.feature
         || [request.output, request.feature]
             .into_iter()
@@ -76,14 +97,72 @@ pub(super) fn prepare_modeling_copy(
         return Err(error("Copy name must contain 1–1000 bytes"));
     }
     request.parameters.resolve(session.parameters())?;
-    match request.mode {
-        ModelingCopyMode::Independent => independent(session, actor, request),
-        ModelingCopyMode::Linked => Ok(ModelingCopyPrepared {
-            document: linked(session, actor, request)?,
-            output: None,
-            instance: Some(request.output),
-        }),
+    Ok(())
+}
+
+#[derive(Clone, Debug)]
+pub struct PastedModelPart {
+    pub request: ModelingCopyRequest,
+    pub occurrence_pose: Option<RigidPose>,
+}
+
+/// Paste the source as it was at Copy time. Occurrence poses come from that
+/// same native scene, including placements resolved from topology.
+pub fn prepare_pasted_model_parts(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    source: &Document,
+    copies: &[PastedModelPart],
+) -> Result<ModelPrepared, CommandError> {
+    revision(session, expected_revision)?;
+    if !(1..=model::MAX_TRANSFORM_TARGETS).contains(&copies.len()) {
+        return Err(error("Choose 1–128 native Parts or Instances to copy"));
     }
+    let captured = Session::new(source.clone())?;
+    let original = session.document();
+    let mut candidate = original.clone();
+    let mut outputs = Vec::new();
+    for PastedModelPart {
+        request,
+        occurrence_pose,
+    } in copies
+    {
+        if request.mode != ModelingCopyMode::Independent
+            || request.parameters != NumericTransform::default()
+        {
+            return Err(error(
+                "Pasting uses independent copies at the captured positions",
+            ));
+        }
+        let input = detached_input(&captured, &request.source, *occurrence_pose)?;
+        let parent = if source.id() == original.id() {
+            copy_parent(source, input.selected)?.filter(|id| original.get(*id).is_some())
+        } else {
+            original.hierarchy().active_component
+        };
+        let stage = Session::new(candidate)?;
+        check_copy_request(&stage, request)?;
+        let copied = independent(&stage, actor.clone(), request, input, parent)?;
+        candidate = copied.document;
+        outputs.extend(copied.output);
+    }
+    let prepared = session.prepare(Request {
+        expected_revision,
+        actor,
+        label: "Paste parts".into(),
+        edits: model::extrude_boolean::delta(original, &candidate)?,
+    })?;
+    if prepared.document() != &candidate {
+        return Err(error("Pasting changed the derived source candidate"));
+    }
+    Ok(ModelPrepared { prepared, outputs })
+}
+
+fn copy_parent(document: &Document, selected: EntityId) -> Result<Option<EntityId>, CommandError> {
+    hierarchy::Index::new(document)
+        .and_then(|index| index.parent(selected))
+        .map_err(|why| error(why.to_string()))
 }
 
 struct DetachedInput {
@@ -125,6 +204,7 @@ fn editable_root(document: &Document, root: EntityId) -> Result<DetachedRoot, Co
 fn detached_input(
     session: &Session,
     source: &InstanceCopySource,
+    captured_pose: Option<RigidPose>,
 ) -> Result<DetachedInput, CommandError> {
     let document = session.document();
     match source {
@@ -157,13 +237,19 @@ fn detached_input(
                     )
                 };
             let root = editable_root(&definition.template, definition.root)?;
-            let pose = model::resolve_instance_pose_with_snapshots(
-                document,
-                *instance,
-                session.parameters(),
-                session.revision(),
-                &BTreeMap::new(),
-            ).map_err(|error_value| error(format!("Cannot copy the current position of this relationship-driven instance: {error_value}")))?;
+            let pose = match captured_pose {
+                Some(pose) => {
+                    pose.validate()?;
+                    pose
+                }
+                None => model::resolve_instance_pose_with_snapshots(
+                    document,
+                    *instance,
+                    session.parameters(),
+                    session.revision(),
+                    &BTreeMap::new(),
+                ).map_err(|error_value| error(format!("Cannot copy the current position of this relationship-driven instance: {error_value}")))?,
+            };
             Ok(DetachedInput {
                 definition,
                 overrides,
@@ -179,8 +265,9 @@ fn independent(
     session: &Session,
     actor: Actor,
     request: &ModelingCopyRequest,
+    input: DetachedInput,
+    parent: Option<EntityId>,
 ) -> Result<ModelingCopyPrepared, CommandError> {
-    let input = detached_input(session, &request.source)?;
     let root = match input.root {
         DetachedRoot::Part(_) => request.output,
         DetachedRoot::Assembly => EntityId::new(),
@@ -194,11 +281,7 @@ fn independent(
         .clone_from(&request.name);
     let original = session.document();
     let mut hierarchy = original.hierarchy().clone();
-    let index = hierarchy::Index::new(original).map_err(|e| error(e.to_string()))?;
-    if let Some(parent) = index
-        .parent(input.selected)
-        .map_err(|e| error(e.to_string()))?
-    {
+    if let Some(parent) = parent {
         hierarchy
             .members
             .entry(parent)

@@ -30,6 +30,7 @@ mod global_actions;
 mod library;
 mod mechanical_imports;
 mod mesh_files;
+mod model_clipboard;
 #[cfg(test)]
 #[path = "application/modeled_fence_tests.rs"]
 mod modeled_fence_tests;
@@ -272,6 +273,7 @@ pub struct Application {
     focus_search: bool,
     focus_command: bool,
     text_input_was_focused: bool,
+    model_clipboard: Option<model_clipboard::ModelClipboard>,
     scene_backends: Option<crate::viewport::BackendFactory>,
     model_backends: Option<crate::viewport::BackendFactory>,
     external_queries: Option<crate::external_references::ExternalQueryBackendFactory>,
@@ -357,6 +359,7 @@ impl Application {
             focus_search: false,
             focus_command: false,
             text_input_was_focused: false,
+            model_clipboard: None,
             scene_backends: None,
             model_backends: None,
             external_queries: None,
@@ -2883,6 +2886,9 @@ impl Application {
         if self.startup_update.modal_visible()
             || self.current().sketch.gizmo_custom_orientation_open()
         {
+            return;
+        }
+        if self.handle_model_clipboard(ctx) {
             return;
         }
         let shell_interaction = self.find_open

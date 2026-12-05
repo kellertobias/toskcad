@@ -143,7 +143,9 @@ fn parameters(command: &PlacementCommand) -> &NumericTransform {
         PlacementCommand::EditPart { parameters, .. }
         | PlacementCommand::EditInstance { parameters, .. } => parameters,
         PlacementCommand::Mesh { parameters, .. } => parameters,
-        PlacementCommand::Reshape { .. } => panic!("Expected rigid placement parameters"),
+        PlacementCommand::Reshape { .. } | PlacementCommand::Paste { .. } => {
+            panic!("Expected rigid placement parameters")
+        }
     }
 }
 #[test]
