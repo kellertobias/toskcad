@@ -3,7 +3,6 @@ use super::*;
 use crate::{
     architecture_view::{self, elevation_label},
     model_tree::TreeEvents,
-    modeling::LevelDirection,
 };
 use multicad_core::project_file::ProjectResources;
 use std::collections::BTreeSet;
@@ -82,7 +81,14 @@ impl SketchEditor {
         let mut selected = None;
         let mut edit = false;
         let mut edit_level = None;
-        crate::controls::sidebar_heading(ui, crate::localization::text("Levels"), |_| {});
+        let new_level =
+            crate::controls::sidebar_heading(ui, crate::localization::text("Levels"), |ui| {
+                ui.add_enabled_ui(can_author, |ui| {
+                    icons::compact_button(ui, Icon::New, "Add Level")
+                })
+                .inner
+                .clicked()
+            });
         let elevation = self.architecture.elevation();
         if let Err(error) = &elevation {
             ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(error));
@@ -93,7 +99,7 @@ impl SketchEditor {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 if let Some(levels) = &self.architecture.levels {
-                    for level in &levels.rows {
+                    for level in levels.sidebar_rows() {
                         let elevation = level.elevation_mm.as_ref().map_or_else(
                             |_| "needs repair".into(),
                             |&value| elevation_label(value),
@@ -196,41 +202,6 @@ impl SketchEditor {
                     }
                 }
             });
-        let mut relative = None;
-        let new_level = ui
-            .horizontal(|ui| {
-                let add = ui
-                    .add_enabled_ui(can_author, |ui| {
-                        icons::compact_button(ui, Icon::New, "New level")
-                    })
-                    .inner;
-                if let Some(reference) = active {
-                    let enabled = can_author && elevation.is_ok();
-                    let options = ui
-                        .add_enabled_ui(enabled, |ui| {
-                            icons::compact_button(ui, Icon::ArrowDown, "Relative level options")
-                        })
-                        .inner;
-                    egui::Popup::menu(&options).show(|ui| {
-                        for direction in [LevelDirection::Above, LevelDirection::Below] {
-                            if ui
-                                .add_enabled(
-                                    enabled,
-                                    egui::Button::new(crate::localization::text(
-                                        direction.action(),
-                                    )),
-                                )
-                                .clicked()
-                            {
-                                relative = Some((reference, direction));
-                                ui.close();
-                            }
-                        }
-                    });
-                }
-                add.clicked()
-            })
-            .inner;
         if active != self.architecture.recall.level {
             self.architecture.recall.level = active;
             if self.architecture.planar() {
@@ -253,18 +224,6 @@ impl SketchEditor {
                     self.edit_architecture_member(session, resources, feed, id, false)
             {
                 self.message = error;
-            }
-        }
-        if let Some((reference, direction)) = relative {
-            match self.model.begin_level_relative(
-                session,
-                resources,
-                reference,
-                direction,
-                Channel::Ui,
-            ) {
-                Ok(()) => self.message = direction.action().into(),
-                Err(error) => self.message = error,
             }
         }
         if new_level || edit_level.is_some() {

@@ -2012,29 +2012,6 @@ impl ModelToolController {
             )?)),
         )
     }
-    pub(crate) fn begin_level_relative(
-        &mut self,
-        session: &Session,
-        resources: &ProjectResources,
-        reference: EntityId,
-        direction: super::LevelDirection,
-        channel: Channel,
-    ) -> Result<(), String> {
-        let name = GeneratedNames::new(session.document()).numbered("Level", "");
-        self.begin_form(
-            session,
-            resources,
-            channel,
-            ModelForm::Architecture(Box::new(
-                super::architecture::ArchitecturePanel::level_relative(
-                    session.document(),
-                    name,
-                    reference,
-                    direction,
-                )?,
-            )),
-        )
-    }
     pub fn begin_equipment_existing(
         &mut self,
         session: &Session,

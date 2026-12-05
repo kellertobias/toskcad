@@ -893,7 +893,7 @@ fn new_levels_offer_only_the_closed_exterior_and_commit_it_with_the_stair() {
             };
             h.frame(vec![]);
         } else {
-            h.click_label("New level");
+            h.click_label("Add Level");
             h.type_into_field("Elevation", "3000 mm");
         }
         assert_eq!(h.texts().iter().any(|label| label == offer), !existing);
@@ -1353,27 +1353,27 @@ fn architecture_plan_and_level_buttons_are_source_neutral_at_compact_and_native_
             );
             assert_eq!(app.current().sketch.selected_solid(), Some(bodies[1]));
         }
-        for label in ["Create level above", "Create level below"] {
-            let menu = bounds(&out, "Relative level options").center();
-            out = click(&mut app, &ctx, size, menu);
-            let action = bounds(&out, label);
+        for label in [
+            "Relative level options",
+            "Create level above",
+            "Create level below",
+        ] {
             assert!(
-                action.center().x < 225.,
-                "{label} is in the left level list"
+                control_bounds(&out, label).is_none(),
+                "the Levels sidebar still exposes {label}",
             );
-            out = click(&mut app, &ctx, size, action.center());
-            for label in ["Pick wall top", "Pick wall base"] {
-                assert!(bounds(&out, label).is_positive());
-            }
-            assert!(
-                out.shapes
-                    .iter()
-                    .any(|entry| matches!(&entry.shape, egui::Shape::Text(text)
-                if text.galley.text() == "Reference level · Upper"))
-            );
-            let cancel = bounds(&out, "Cancel").center();
-            out = click(&mut app, &ctx, size, cancel);
         }
+        let add = bounds(&out, "Add Level").center();
+        assert!(add.x < 225.);
+        out = click(&mut app, &ctx, size, add);
+        for label in ["Pick wall top", "Pick wall base"] {
+            assert!(bounds(&out, label).is_positive());
+        }
+        assert!(out.shapes.iter().any(|entry| matches!(&entry.shape,
+            egui::Shape::Text(text) if text.galley.text() == "Elevation"
+        )));
+        let cancel = bounds(&out, "Cancel").center();
+        click(&mut app, &ctx, size, cancel).drop_without_applying_deltas();
         assert_eq!(app.current().session.document(), &before);
         assert_eq!(app.current().session.revision(), 0);
     }
@@ -1571,9 +1571,9 @@ fn architecture_level_icons_create_and_reorder_by_elevation_without_changing_act
             .enumerate()
         {
             let before = h.app.current().session.document().clone();
-            let controls = left_controls(&mut h, &[world, "New level"]);
+            let controls = left_controls(&mut h, &[world, "Add Level"]);
             let plus = controls[1].0;
-            assert!(plus.top() >= controls[0].0.bottom());
+            assert!(plus.bottom() <= controls[0].0.top());
             assert!((plus.width() - 24.).abs() <= 1. && (plus.height() - 24.).abs() <= 1.);
             h.click_at(plus.center());
             h.type_into_field("Name", name);
@@ -1639,7 +1639,11 @@ fn architecture_level_icons_create_and_reorder_by_elevation_without_changing_act
         let (right_gap, right_stroke) = separator(inspector, false);
         assert_eq!(left_stroke, right_stroke);
         assert!((left_gap - right_gap).abs() <= 1.);
+        let heading_rect = levels.visual_bounding_rect();
         out.drop_without_applying_deltas();
+        let add = left_controls(&mut h, &["Add Level"])[0].0;
+        assert!(add.left() > heading_rect.right());
+        assert!(add.y_range().contains(heading_rect.center().y));
 
         let ordered = |rows: &[(egui::Rect, Option<egui::accesskit::Toggled>)]| {
             assert!(
@@ -1650,12 +1654,9 @@ fn architecture_level_icons_create_and_reorder_by_elevation_without_changing_act
         let lower_row = "Lower · -2000 mm";
         let upper_row = "Upper · 6000 mm";
         let middle_row = "Middle · 2000 mm";
-        let initial = left_controls(
-            &mut h,
-            &[lower_row, middle_row, upper_row, world, "New level"],
-        );
+        let initial = left_controls(&mut h, &[upper_row, middle_row, lower_row, world]);
         ordered(&initial);
-        h.click_at(initial[0].0.center());
+        h.click_at(initial[2].0.center());
         let lower = level(&h, "Lower").0;
         assert_eq!(
             h.app.current().sketch.architecture_recall().level,
@@ -1678,14 +1679,11 @@ fn architecture_level_icons_create_and_reorder_by_elevation_without_changing_act
         assert_eq!(h.app.current().session.document(), &before);
         apply(&mut h, 3);
 
-        let reordered = left_controls(
-            &mut h,
-            &[middle_row, upper_row, "Lower · 8000 mm", world, "New level"],
-        );
+        let reordered = left_controls(&mut h, &["Lower · 8000 mm", upper_row, middle_row, world]);
         ordered(&reordered);
-        assert_eq!(reordered[2].1, Some(egui::accesskit::Toggled::True));
+        assert_eq!(reordered[0].1, Some(egui::accesskit::Toggled::True));
         assert!(
-            reordered[..2]
+            reordered[1..3]
                 .iter()
                 .all(|row| row.1 == Some(egui::accesskit::Toggled::False))
         );

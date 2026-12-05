@@ -92,6 +92,7 @@ Actual bay widths	Tatsächliche Feldbreiten
 Add	Hinzufügen
 Add 3D print plate	Druckplatte hinzufügen
 Add Cabinet	Schrank anlegen
+Add Level	Geschoss hinzufügen
 Add Primitive	Grundkörper
 Add Sketch	Skizze hinzufügen
 Add a Part in Model to frame a render view.	Ein Bauteil im Modell hinzufügen, um die Renderansicht einzurichten.
@@ -2529,6 +2530,8 @@ Pick the rabbet edge on the selected face	Wähle die Falzkante an der ausgewähl
 Pick the span on the selected Trim target	Den Abschnitt am gewählten Trimmziel auswählen.
 Pick the stopped end on the selected face	Wähle das Nutende auf der ausgewählten Fläche
 Pick two distinct points for the section line	Zwei unterschiedliche Punkte für die Schnittlinie auswählen.
+Pick wall base	Wandunterkante wählen
+Pick wall top	Wandoberkante wählen
 Pilot depth	Vorbohrtiefe
 Pilot diameter	Vorbohrdurchmesser
 Pilot hole	Vorbohrung

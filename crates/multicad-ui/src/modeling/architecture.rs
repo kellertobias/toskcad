@@ -17,7 +17,6 @@ mod stair_placement;
 mod visual;
 #[cfg(test)]
 mod visual_tests;
-pub(crate) use level_placement::LevelDirection;
 use level_placement::LevelPlacement;
 use multicad_core::{
     commands::{Actor, Session},
@@ -349,17 +348,8 @@ impl ArchitecturePanel {
     ) -> Result<Self, String> {
         let mut panel = Self::new(document, name, ArchitectureKind::Level)?;
         panel.existing = existing;
+        panel.level_placement = existing.is_none().then(LevelPlacement::default);
         panel.load_level(document)?;
-        Ok(panel)
-    }
-    pub(super) fn level_relative(
-        document: &Document,
-        name: String,
-        reference: EntityId,
-        direction: LevelDirection,
-    ) -> Result<Self, String> {
-        let mut panel = Self::level(document, name, None)?;
-        panel.level_placement = Some(LevelPlacement::new(document, reference, direction)?);
         Ok(panel)
     }
 
@@ -555,9 +545,10 @@ impl ArchitecturePanel {
         if self.kind == ArchitectureKind::Equipment {
             return self.equipment.title();
         }
-        self.level_placement
-            .as_ref()
-            .map_or_else(|| self.label(), |level| level.direction().action())
+        if self.kind == ArchitectureKind::Level && self.existing.is_none() {
+            return "Add Level";
+        }
+        self.label()
     }
     pub fn label(&self) -> &'static str {
         if let Some(plant) = &self.plant {
@@ -682,12 +673,13 @@ impl ArchitecturePanel {
     ) -> bool {
         if let Some(placement) = &mut self.level_placement {
             return match placement.viewport(document, revision, parameters, view) {
-                Ok(true) => {
+                Ok(Some(elevation)) => {
+                    self.elevation.set_exact_literal(elevation, "mm");
                     self.stamp.changed();
                     self.error = None;
                     true
                 }
-                Ok(false) => false,
+                Ok(None) => false,
                 Err(error) => {
                     self.error = Some(error);
                     false
@@ -798,12 +790,11 @@ impl ArchitecturePanel {
         })
     }
     fn level_definition(&self, document: &Document) -> Result<LevelDefinition, String> {
+        if self.picking_level_elevation() {
+            return Err("Click a wall in the viewport to use its elevation".into());
+        }
         Ok(LevelDefinition {
-            elevation: if let Some(placement) = &self.level_placement {
-                placement.elevation(document)?
-            } else {
-                self.elevation.resolve(document)?
-            },
+            elevation: self.elevation.resolve(document)?,
             height: self.height.resolve(document)?,
             slab_thickness: self.slab_thickness.resolve(document)?,
         })
@@ -815,6 +806,12 @@ impl ArchitecturePanel {
                 crate::localization::text("Elevation"),
                 crate::localization::text("Finished floor height above Z = 0"),
             );
+        if let Some(placement) = &mut self.level_placement {
+            if changed {
+                placement.cancel();
+            }
+            changed |= placement.show(ui);
+        }
         changed |= self.height.show(
             ui,
             crate::localization::text("Floor-to-floor height"),
@@ -1056,12 +1053,8 @@ impl ArchitecturePanel {
             .map(|e| (e.id, e.name.clone()))
             .collect();
         match self.kind {
-            ArchitectureKind::Level | ArchitectureKind::Envelope | ArchitectureKind::Guide
-                if self.level_placement.is_none() =>
-            {
-                let level = self.kind == ArchitectureKind::Level;
+            ArchitectureKind::Envelope | ArchitectureKind::Guide => {
                 let existing: Vec<_> = match self.kind {
-                    ArchitectureKind::Level => levels.clone(),
                     ArchitectureKind::Envelope => model::envelopes(document)
                         .map(|e| (e.id, e.name.clone()))
                         .collect(),
@@ -1076,7 +1069,6 @@ impl ArchitecturePanel {
                     &existing,
                     &mut self.existing,
                     Some(match self.kind {
-                        ArchitectureKind::Level => "New level",
                         ArchitectureKind::Envelope => "New envelope",
                         _ => "New guide",
                     }),
@@ -1087,7 +1079,6 @@ impl ArchitecturePanel {
                     let loaded = match (self.kind, self.existing) {
                         (ArchitectureKind::Guide, Some(id)) => self.guide.load(document, id),
                         (ArchitectureKind::Guide, None) => Ok(()),
-                        _ if level => self.load_level(document),
                         _ => self.load_envelope(document),
                     };
                     if let Err(error) = loaded {
@@ -1116,15 +1107,12 @@ impl ArchitecturePanel {
         ui.separator();
         match self.kind {
             ArchitectureKind::Level => {
-                let relative = self.level_placement.is_some();
-                if let Some(placement) = &mut self.level_placement {
-                    changed |= placement.show(ui, document);
-                } else if self.existing.is_some() {
+                changed |= self.show_level_dimensions(ui, true);
+                if self.existing.is_some() {
                     ui.small(crate::localization::text(
                         "Editing a level rebuilds every slab, stair and wall placed on it.",
                     ));
                 }
-                changed |= self.show_level_dimensions(ui, !relative);
                 if self.existing.is_none()
                     && let Ok(parameters) = multicad_core::parameters::evaluate(document)
                 {
@@ -1188,21 +1176,6 @@ impl ArchitecturePanel {
                     crate::localization::feedback(error),
                 );
             }
-        } else if self.level_placement.is_some()
-            && let Ok(ArchitectureCommand::Level {
-                value:
-                    LevelDefinition {
-                        elevation: Dimension::Literal { value, .. },
-                        ..
-                    },
-                ..
-            }) = &validation
-        {
-            ui.strong(crate::localization::localized_format!(
-                "New elevation · {}",
-                "Neue Höhenlage · {}",
-                crate::architecture_view::elevation_label(*value)
-            ));
         }
         let action = form::actions(ui, validation.is_ok(), changed, self.stamp, preview);
         if let Some(error) = &self.error {

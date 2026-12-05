@@ -200,6 +200,22 @@ impl Levels {
         }
         result
     }
+    pub(super) fn sidebar_rows(&self) -> Vec<&Level> {
+        let mut rows: Vec<_> = self.rows.iter().collect();
+        let named_elevation = |level: &Level| {
+            level
+                .id
+                .and(level.elevation_mm.as_ref().ok().copied())
+                .unwrap_or(f64::NEG_INFINITY)
+        };
+        rows.sort_by(|a, b| {
+            named_elevation(b)
+                .total_cmp(&named_elevation(a))
+                .then_with(|| a.id.is_none().cmp(&b.id.is_none()))
+        });
+        rows
+    }
+
     pub fn level_for(&self, entity: EntityId) -> Option<Option<EntityId>> {
         self.membership.get(&entity).copied()
     }
