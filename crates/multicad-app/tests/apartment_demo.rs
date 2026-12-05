@@ -473,10 +473,19 @@ fn generator_rebuilds_the_shipped_project() {
         symbols::project_sources(d)
             .unwrap()
             .into_iter()
-            .map(|(_, s)| (s.path, s.document, s.source))
+            .map(|(_, s)| (s.path, s.document))
             .collect::<std::collections::BTreeSet<_>>()
     };
     assert_eq!(paths(fresh), paths(&shipped));
+    // The archived pin records the source at the time it was placed. The
+    // model tree can change without altering the pinned physical content.
+    for (_, reference) in symbols::project_sources(fresh).unwrap() {
+        let current = open_project(&examples().join(reference.path)).unwrap();
+        assert_eq!(
+            reference.source,
+            project_file::ContentHash::document(&current).unwrap()
+        );
+    }
     let pages = |d: &Document| {
         let book = drawings::books(d).next().unwrap();
         drawings::read(d, book)

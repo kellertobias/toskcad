@@ -19,6 +19,8 @@
 //! pinned symbols imported from the hardware library file. Doors and
 //! drawers move through revolute and slider joints with saved poses and a
 //! sampled study of the first drawer’s full travel.
+#[path = "support/example_hierarchy.rs"]
+mod example_hierarchy;
 use multicad_core::{
     assembly_inspection::{OccurrencePair, SavedMotionStudy},
     commands::{Actor, Channel, Prepared, Request, Session},
@@ -1444,6 +1446,7 @@ pub fn build_cabinet(hardware: &Hardware) -> Result<Cabinet, Error> {
     }
     let doors: [Door; 2] = doors.try_into().map_err(|_| "two doors")?;
     let drawers: [Drawer; 2] = drawers.try_into().map_err(|_| "two drawers")?;
+    example_hierarchy::organize(&mut session, "cabinet.tcd")?;
     Ok(Cabinet {
         session,
         params,

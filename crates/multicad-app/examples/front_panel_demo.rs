@@ -20,6 +20,8 @@
 //! writes the project (the shipped copy is `examples/front-panel.tcd`) and,
 //! with an export directory, every deliverable plus a manifest. The app test
 //! `tests/front_panel.rs` opens the shipped file and rebuilds this project.
+#[path = "support/example_hierarchy.rs"]
+mod example_hierarchy;
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Request, Session},
     constraint_sketch::{
@@ -987,6 +989,7 @@ pub fn build() -> Result<Scenario, Error> {
         NumericTransform::default(),
     )?;
 
+    example_hierarchy::organize(&mut session, "front-panel.tcd")?;
     let mut s = Scenario {
         session,
         parameters,

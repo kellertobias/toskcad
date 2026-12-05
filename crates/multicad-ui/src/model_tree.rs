@@ -199,6 +199,7 @@ impl TreeView {
         salt: egui::Id,
         show_sources: bool,
         raw_feature: Option<EntityId>,
+        consumed_bodies: &BTreeSet<EntityId>,
     ) -> Result<Self, String> {
         let document = session.document();
         let revision = session.revision();
@@ -286,7 +287,8 @@ impl TreeView {
         let mut rows = vec![];
         let mut pending = vec![(document.id(), 0usize, salt.with(document.id()))];
         while let Some((id, depth, key)) = pending.pop() {
-            if (!show_sources && symbol_owned.contains(&id)) || occurrence_aliases.contains_key(&id)
+            if (!show_sources && (symbol_owned.contains(&id) || consumed_bodies.contains(&id)))
+                || occurrence_aliases.contains_key(&id)
             {
                 continue;
             }
@@ -319,6 +321,13 @@ impl TreeView {
             } else {
                 vec![]
             };
+            if !show_sources
+                && node_kind == NodeKind::Group
+                && !children.is_empty()
+                && children.iter().all(|child| consumed_bodies.contains(child))
+            {
+                continue;
+            }
             let owner = if root {
                 "Document root".into()
             } else {
@@ -357,7 +366,9 @@ impl TreeView {
             let expanded = expandable
                 && expansion.get(&id).copied().unwrap_or(
                     root || (!openings.is_empty() && openings.len() <= 8)
-                        || (history.is_empty() && children.len() <= 8),
+                        || (history.is_empty()
+                            && children.len() <= 8
+                            && (node_kind != NodeKind::Group || depth < 3)),
                 );
             let editable = !symbol_owned.contains(&id);
             rows.push(TreeRow {
@@ -570,6 +581,7 @@ pub struct ModelTree {
     anchor: Option<egui::Id>,
     tool: Option<Tool>,
     show_sources: bool,
+    consumed_bodies: BTreeSet<EntityId>,
     raw_feature: Option<EntityId>,
     history_selection: Option<(EntityId, EntityId)>,
     selected_references: BTreeSet<EntityId>,
@@ -650,6 +662,7 @@ impl Default for ModelTree {
             anchor: None,
             tool: None,
             show_sources: false,
+            consumed_bodies: BTreeSet::new(),
             raw_feature: None,
             history_selection: None,
             selected_references: BTreeSet::new(),
@@ -770,6 +783,7 @@ impl ModelTree {
                 self.salt,
                 self.show_sources,
                 self.raw_feature,
+                &self.consumed_bodies,
             )?);
         }
         Ok(())
@@ -777,6 +791,13 @@ impl ModelTree {
     pub fn rows(&mut self, session: &Session) -> Result<&[TreeRow], String> {
         self.ensure_view(session)?;
         Ok(&self.view.as_ref().unwrap().rows)
+    }
+    /// Omit evaluated Boolean tool bodies from the ordinary Model tree.
+    pub fn set_consumed_bodies(&mut self, bodies: &BTreeSet<EntityId>) {
+        if self.consumed_bodies != *bodies {
+            self.consumed_bodies.clone_from(bodies);
+            self.view = None;
+        }
     }
     pub fn set_show_sources(&mut self, visible: bool) {
         if self.show_sources != visible {
@@ -1995,6 +2016,7 @@ mod tests {
                 egui::Id::new("symbol tree"),
                 show_sources,
                 None,
+                &BTreeSet::new(),
             )
             .unwrap()
         };

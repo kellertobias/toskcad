@@ -19,7 +19,7 @@ use multicad_core::{
     references::ReferenceFrame,
 };
 use multicad_model::Compiler;
-use workbench::{Error, actor, checked};
+use workbench::{Error, actor, checked, example_hierarchy};
 
 pub const NAME: &str = "Adjustable drill guide";
 pub const SHIPPED_PATH: &str = "examples/drill-guide.tcd";
@@ -519,6 +519,7 @@ pub fn build() -> Result<Scenario, Error> {
     tag(&mut session, &hardware, "purchased")?;
     let mut parts = printed.clone();
     parts.extend(&hardware);
+    example_hierarchy::organize(&mut session, "drill-guide.tcd")?;
     let mut page = Page::new("DG-101");
     page.settings.paper = PaperSize::A3;
     page.settings.scale = Scale {

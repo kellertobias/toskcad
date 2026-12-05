@@ -27,6 +27,8 @@
 //! Usage: `cargo run -p multicad-app --example workbench_demo -- OUTPUT.tcd`
 //! (the output must not exist). The app test `tests/workbench_demo.rs`
 //! opens the shipped file and compares it with a fresh build.
+#[path = "support/example_hierarchy.rs"]
+pub(crate) mod example_hierarchy;
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Request, Session},
     constraint_sketch::Dimension,
@@ -1293,6 +1295,7 @@ pub fn build() -> Result<Scenario, Error> {
     checked(&mut session, pilot.model.prepared)?;
     tag(&mut session, &[worktop], TOP_TAG)?;
 
+    example_hierarchy::organize(&mut session, "welded-workbench.tcd")?;
     let (book, pages) = build_drawings(&mut session, &frame, worktop, &vise)?;
     let (frame_set, worktop_set) = build_export_sets(&mut session, worktop)?;
     let mut scenario = Scenario {

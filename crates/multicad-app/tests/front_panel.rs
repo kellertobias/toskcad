@@ -133,12 +133,22 @@ fn check_placement_names(document: &Document, model: &Model) {
     let EntityData::Assembly { instances } = &document.get(component).unwrap().data else {
         panic!("The assembled front panel must place an Assembly")
     };
-    let member = |name: &str, part: EntityId| {
+    let nested = |name: &str| {
         let placed = instance(name);
-        assert!(
-            instances.contains(&placed.id),
-            "{name} is an assembly member"
-        );
+        assert!(instances.contains(&placed.id));
+        let EntityData::Instance { component, .. } = placed.data else {
+            unreachable!()
+        };
+        let EntityData::Assembly { instances } = &document.get(component).unwrap().data else {
+            panic!("{name} must place a subassembly")
+        };
+        instances.as_slice()
+    };
+    let controls = nested("Controls");
+    let hardware_members = nested("Mounting hardware");
+    let member = |parent: &[EntityId], name: &str, part: EntityId| {
+        let placed = instance(name);
+        assert!(parent.contains(&placed.id), "{name} is an assembly member");
         let EntityData::Instance {
             component,
             placement_source,
@@ -150,19 +160,21 @@ fn check_placement_names(document: &Document, model: &Model) {
         assert_eq!(component, part, "{name} has the expected Part");
         placement_source.unwrap()
     };
-    member(demo::PLACED_SHEET, ids.part("Front panel sheet"));
-    member(demo::PLACED_DISPLAY, ids.part("Display module"));
-    member(demo::PLACED_ENDS[0], ids.part("Left end part"));
-    member(demo::PLACED_ENDS[1], ids.part("Right end part"));
+    member(instances, demo::PLACED_SHEET, ids.part("Front panel sheet"));
+    member(controls, demo::PLACED_DISPLAY, ids.part("Display module"));
+    member(instances, demo::PLACED_ENDS[0], ids.part("Left end part"));
+    member(instances, demo::PLACED_ENDS[1], ids.part("Right end part"));
     let hardware = model.sheet_hardware(document).unwrap();
     for record in &hardware {
         member(
+            hardware_members,
             demo::hardware_placement_name(record.pattern, record.item).unwrap(),
             record.part,
         );
     }
     for index in 0..demo::BUTTONS {
         let driver = member(
+            controls,
             &format!("Push button {}", index + 1),
             ids.part("Push button"),
         );
@@ -172,7 +184,9 @@ fn check_placement_names(document: &Document, model: &Model) {
         assert_eq!(translation[0].expression().unwrap().text, u);
         assert_eq!(translation[2].expression().unwrap().text, v);
     }
-    assert_eq!(instances.len(), 4 + hardware.len() + demo::BUTTONS);
+    assert_eq!(instances.len(), 5);
+    assert_eq!(controls.len(), 1 + demo::BUTTONS);
+    assert_eq!(hardware_members.len(), hardware.len());
 }
 
 /// Geometry checks shared by the shipped and edited states: the C section,

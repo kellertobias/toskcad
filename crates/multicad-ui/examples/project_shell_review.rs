@@ -78,6 +78,7 @@ fn wait<T>(future: impl Future<Output = T>) -> T {
 #[derive(Clone, Copy)]
 enum Review {
     Project,
+    Model,
     Architecture(Option<Category>),
     ArchitecturePlan,
     CompoundCutout(bool),
@@ -91,6 +92,7 @@ impl Review {
     fn name(self) -> String {
         match self {
             Self::Project => "project".into(),
+            Self::Model => "model".into(),
             Self::DrawingInspector { selected_view } => if selected_view {
                 "model-view-inspector"
             } else {
@@ -184,9 +186,10 @@ fn render(
     app.current_mut().resources = file.resources.clone();
     app.current_mut().path = Some(source.to_path_buf());
     app.set_library_store(Box::new(ReadOnly));
-    let architecture = matches!(
+    let native_model = matches!(
         review,
-        Review::Architecture(_)
+        Review::Model
+            | Review::Architecture(_)
             | Review::ArchitecturePlan
             | Review::CompoundCutout(_)
             | Review::WoodBox(_)
@@ -210,8 +213,8 @@ fn render(
             .exchange
             .set_directory(std::env::temp_dir().to_str().unwrap());
     }
-    if architecture || materials {
-        if architecture {
+    if native_model || materials {
+        if native_model {
             app.mode = Mode::Model;
         }
         app.set_scene_backends(Arc::new(|| Box::new(modeling::Backend::new())));
@@ -219,7 +222,7 @@ fn render(
     }
     let source_hash = project_file::ContentHash::document(app.current().session.document())?;
     let mut routes: std::collections::VecDeque<_> = match review {
-        Review::Project => [].into_iter().collect(),
+        Review::Project | Review::Model => [].into_iter().collect(),
         Review::DrawingInspector { selected_view } => std::iter::once("A1 · Plate overview")
             .chain(selected_view.then_some("Top projection"))
             .collect(),
@@ -279,7 +282,7 @@ fn render(
             ..Default::default()
         },
     );
-    if architecture || materials {
+    if native_model || materials {
         multicad_ui::viewport::install_renderer(device, format, &mut renderer.callback_resources);
     }
     let pixels = [
@@ -619,27 +622,26 @@ fn render(
             !drawing || (started.elapsed() >= Duration::from_secs(1) && !output.shapes.iter().any(|s| matches!(&s.shape, egui::epaint::Shape::Text(t) if t.galley.job.text == "Generating drawing…")))
         };
         let ready = drawing_ready
-            && (!architecture
+            && (!native_model
                 || app.current().scene.is_current(
                     app.current().session.document().id(),
                     app.current().session.revision(),
                 ) && app.current().scene.visible().is_some());
-        if architecture && ready && !fitted {
+        if native_model && ready && !fitted {
+            initial_scene = app.current().scene.visible().map(|scene| scene.stamp());
             app.current_mut().sketch.request_fit();
             fitted = true;
             fitted_at = Some(Instant::now());
         }
         if ready
             && index >= 5
-            && (!architecture
+            && (!native_model
                 || fitted_at
                     .is_some_and(|time: Instant| time.elapsed() >= Duration::from_millis(500)))
         {
             if let Some(pos) = release.take() {
                 events = pointer(pos, false);
             } else if let Some(label) = routes.pop_front() {
-                initial_scene = initial_scene
-                    .or_else(|| app.current().scene.visible().map(|scene| scene.stamp()));
                 let position = if matches!(
                     review,
                     Review::DrawingInspector {
@@ -828,7 +830,7 @@ fn render(
         std::thread::sleep(Duration::from_millis(5));
     }
     let current_scene = app.current().scene.visible().map(|scene| scene.stamp());
-    if architecture && current_scene != initial_scene {
+    if native_model && current_scene != initial_scene {
         return Err("Category navigation regenerated the native scene".into());
     }
     if project_file::ContentHash::document(app.current().session.document())? != source_hash
@@ -901,9 +903,10 @@ fn main() -> Result<(), Error> {
         Some(arg) if arg == "--materials" => 6,
         Some(arg) if arg == "--drawings" => 7,
         Some(arg) if arg == "--drawing-inspector" => 8,
+        Some(arg) if arg == "--model" => 9,
         _ => {
             return Err(
-                "Expected optional --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
+                "Expected optional --model, --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
                     .into(),
             );
         }
@@ -949,6 +952,8 @@ fn main() -> Result<(), Error> {
                 selected_view: true,
             },
         ]
+    } else if review_mode == 9 {
+        vec![Review::Model]
     } else if review_mode == 6 {
         vec![
             Review::Materials(0),
@@ -960,6 +965,8 @@ fn main() -> Result<(), Error> {
     };
     let sizes: &[_] = if review_mode == 8 {
         &[([1024, 600], 1.), ([1360, 860], 1.)]
+    } else if review_mode == 9 {
+        &[([1360, 860], 1.)]
     } else {
         &[([1100, 700], 1.), ([1360, 860], 1.), ([1360, 860], 2.)]
     };

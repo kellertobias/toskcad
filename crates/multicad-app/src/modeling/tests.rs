@@ -2904,6 +2904,7 @@ fn rust_model_worker_publishes_all_bundled_project_scenes() {
     for (index, (name, expected_leaves)) in [
         ("apartment.tcd", 107),
         ("cabinet.tcd", 64),
+        ("drill-guide.tcd", 13),
         ("front-panel.tcd", 13),
         ("toolcase.tcd", 169),
         ("welded-workbench.tcd", 32),

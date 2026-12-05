@@ -26,6 +26,8 @@
 //! examples so the stored reference path is a bare file name). The app test
 //! `tests/apartment_demo.rs` opens the shipped file and compares it with a
 //! fresh build.
+#[path = "support/example_hierarchy.rs"]
+mod example_hierarchy;
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Request, Session},
     document::{Document, Entity, EntityData, EntityId, Placement},
@@ -607,6 +609,7 @@ pub fn build(output: &Path) -> Result<Scenario, Error> {
         source: CABINET_SOURCE,
     });
 
+    example_hierarchy::organize(&mut session, "apartment.tcd")?;
     let mut scenario = Scenario {
         session,
         level,

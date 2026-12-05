@@ -4594,6 +4594,16 @@ impl SketchEditor {
                         self.constraint_panel(ui, session);
                         return;
                     }
+                    if let Some(info) = scene
+                        .as_ref()
+                        .filter(|scene| {
+                            scene.is_full_model()
+                                && scene.stamp().document == session.document().id()
+                        })
+                        .and_then(|scene| scene.model_evaluation())
+                    {
+                        self.tree.set_consumed_bodies(&info.consumed_bodies);
+                    }
                     let options = crate::model_tree::TreeOptions {
                         enabled: (!self.has_pending_edits() || self.acquisition.is_some())
                             && !self.measurement.active()

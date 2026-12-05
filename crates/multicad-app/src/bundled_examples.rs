@@ -87,6 +87,10 @@ pub fn verify(root: Option<&Path>, searched: &[PathBuf]) -> Result<String, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use multicad_core::{commands::Session, symbols::ProjectSourceState};
+    use multicad_model::{Compiler, project_references::check_references};
+    use multicad_ui::{model_tree::ModelTree, storage::SaveMode};
+
     #[test]
     fn development_examples_open_through_the_production_store() {
         let (root, searched) = examples::locate(&std::env::current_exe().unwrap());
@@ -94,5 +98,156 @@ mod tests {
         assert!(receipt.contains("C-channel front panel"), "{receipt}");
         let error = verify(None, &[PathBuf::from("/nowhere/examples")]).unwrap_err();
         assert!(error.contains("/nowhere/examples"), "{error}");
+    }
+
+    fn paths(tree: &mut ModelTree, session: &Session) -> Vec<Vec<String>> {
+        let mut path = vec![];
+        tree.rows(session)
+            .unwrap()
+            .iter()
+            .filter_map(|row| {
+                path.truncate(row.depth);
+                path.push(row.name.clone());
+                (row.depth > 0).then(|| path[1..].to_vec())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bundled_example_copies_keep_their_named_components_after_save_and_rebuild() {
+        let (root, searched) = examples::locate(&std::env::current_exe().unwrap());
+        let catalog =
+            examples::load(&root.unwrap_or_else(|| panic!("Searched {searched:?}"))).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = crate::files::ProjectStore::new(directory.path().join("recovery"));
+        for (index, entry) in catalog.entries.iter().enumerate() {
+            let copies = directory.path().join(index.to_string());
+            let copy = examples::instantiate(&catalog, index, &copies, Some(&resolver())).unwrap();
+            let mut project = store.open_project(&copy.path).unwrap().file;
+            let edited_name = format!("{} copy", project.document.name());
+            project.document.rename(&edited_name).unwrap();
+            let saved = copies.join("edited.tcd");
+            store
+                .save_project(&saved, &project, SaveMode::Create)
+                .unwrap();
+            let reopened = store.open_project(&saved).unwrap().file;
+            assert_eq!(reopened.document, project.document);
+            let session = Session::new(reopened.document).unwrap();
+            for check in check_references(session.document(), Some(&saved), &[]).unwrap() {
+                assert_eq!(
+                    check.state,
+                    ProjectSourceState::Current,
+                    "{}",
+                    check.summary()
+                );
+            }
+            let evaluated = Compiler {
+                omit_display: true,
+                ..Compiler::default()
+            }
+            .compile(session.document(), session.revision())
+            .unwrap();
+            let consumed = &evaluated.snapshot().consumed_bodies;
+            let mut tree = ModelTree::default();
+            tree.set_consumed_bodies(consumed);
+            let required: &[&[&str]] = match entry.file.as_str() {
+                "cabinet.tcd" => &[&["Cabinet", "Carcass"], &["Cabinet", "Drawers", "Drawer 1"]],
+                "welded-workbench.tcd" => &[
+                    &["Workbench", "Frame", "Top rails"],
+                    &["Workbench", "Vise", "Jaws"],
+                ],
+                "front-panel.tcd" => &[
+                    &[
+                        "Front panel",
+                        "Front panel assembly",
+                        "Controls",
+                        "Push button 1",
+                    ],
+                    &["Front panel", "Front panel assembly", "Mounting hardware"],
+                    &["Front panel", "Assembled front panel"],
+                ],
+                "drill-guide.tcd" => &[
+                    &["Drill guide", "Body", "Printed drill-guide body"],
+                    &["Drill guide", "Sliding fence", "Left clamp"],
+                ],
+                "apartment.tcd" => &[
+                    &["Rooms", "Living room", "Sofa"],
+                    &["Rooms", "Workshop", "Workbench"],
+                    &["Rooms", "Workshop", "Cabinet"],
+                ],
+                "toolcase.tcd" => {
+                    let rows = tree.rows(&session).unwrap();
+                    let upper = rows
+                        .iter()
+                        .find(|row| row.name == "Upper drawer" && row.expandable)
+                        .unwrap()
+                        .id;
+                    tree.set_expanded(upper, true);
+                    &[
+                        &["Lower drawer"],
+                        &["Upper drawer", "Small drawer 1"],
+                        &["Upper drawer", "Small-drawer rack · 8 bays"],
+                    ]
+                }
+                other => panic!("Add expected Model tree paths for {other}"),
+            };
+            let visible = paths(&mut tree, &session);
+            for path in required {
+                assert!(
+                    visible.iter().any(|actual| actual == path),
+                    "{} is missing {path:?}. Visible paths: {visible:?}",
+                    entry.file
+                );
+            }
+            let expandable_groups: &[(&str, &str)] = match entry.file.as_str() {
+                "welded-workbench.tcd" => {
+                    &[("Top rails", "Top rail 1"), ("Jaws", "Vise fixed jaw")]
+                }
+                "drill-guide.tcd" => &[("Left clamp", "Printed thumb knob 1")],
+                _ => &[],
+            };
+            for &(group, child) in expandable_groups {
+                let row = tree
+                    .rows(&session)
+                    .unwrap()
+                    .iter()
+                    .find(|row| row.name == group)
+                    .unwrap();
+                assert!(row.expandable && !row.expanded);
+                let id = row.id;
+                tree.set_expanded(id, true);
+                assert!(
+                    paths(&mut tree, &session)
+                        .iter()
+                        .any(|path| path.ends_with(&[group.into(), child.into()]))
+                );
+            }
+            if matches!(
+                entry.file.as_str(),
+                "welded-workbench.tcd" | "drill-guide.tcd"
+            ) {
+                assert!(!consumed.is_empty());
+                assert!(
+                    !visible
+                        .iter()
+                        .any(|path| path.as_slice() == ["Construction tools"])
+                );
+                tree.set_show_sources(true);
+                let tools = tree
+                    .rows(&session)
+                    .unwrap()
+                    .iter()
+                    .find(|row| row.name == "Construction tools")
+                    .unwrap()
+                    .id;
+                tree.set_expanded(tools, true);
+                let shown = tree.rows(&session).unwrap();
+                assert!(
+                    consumed
+                        .iter()
+                        .all(|id| shown.iter().any(|row| row.id == *id))
+                );
+            }
+        }
     }
 }
