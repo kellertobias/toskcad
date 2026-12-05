@@ -2838,7 +2838,7 @@ fn selected_panel_keeps_its_placement_action_and_later_join_action() {
 }
 
 #[test]
-fn wood_panel_from_selected_outline_extends_and_keeps_a_face_cut_through_reopen() {
+fn wood_panel_from_selected_outline_keeps_face_cut_and_join_through_reopen() {
     use crate::{camera::Camera, viewport::Ray};
     use multicad_core::{
         constraint_sketch::source::Source,
@@ -3085,4 +3085,116 @@ fn wood_panel_from_selected_outline_extends_and_keeps_a_face_cut_through_reopen(
     assert_eq!(record.cut.thickness_mm, 18.);
     assert!((record.volume_mm3 - 257_400.).abs() < 1e-4);
     assert!(record.issues.is_empty(), "{:?}", record.issues);
+
+    h = Harness::with_size(reopened, egui::vec2(1360., 1000.));
+    h.click_label("Sketch");
+    camera(&mut h);
+    let pad = [50., 85.];
+    pick(&mut h, [50., 85., 18.]);
+    h.until("the additive sketch on the machined panel", |app| {
+        let editor = &app.current().sketch;
+        editor.editing
+            && editor
+                .selected
+                .is_some_and(|id| editor.solved_for_tests(id).is_some())
+    });
+    let pad_sketch = h.app.current().sketch.selected.unwrap();
+    let doc = h.app.current().session.document();
+    let name = doc.get(pad_sketch).unwrap().name.clone();
+    let (plane, support) = multicad_core::sketch_regions::supporting_face(doc, pad_sketch).unwrap();
+    assert_eq!(support.target, head);
+    let EntityData::Plane { normal, .. } = &doc.get(plane).unwrap().data else {
+        panic!("the additive sketch has a planar support");
+    };
+    let face_up = normal[2] > 0.;
+    h.click_label("Rectangle");
+    camera(&mut h);
+    let revision = h.revision();
+    pick(&mut h, [40., 80., 18.]);
+    pick(&mut h, [60., 90., 18.]);
+    h.until("the closed additive outline", |app| {
+        app.current().session.revision() == revision + 1
+            && app
+                .current()
+                .sketch
+                .solved_for_tests(pad_sketch)
+                .is_some_and(|solved| solved.curves.len() == 4)
+    });
+    h.click_label("Finish sketch");
+    h.click_label("Common");
+    h.click_label(&name);
+    h.until(
+        "the rebuilt panel and its finished additive sketch",
+        |app| {
+            let project = app.current();
+            project.sketch.selected == Some(pad_sketch)
+                && project.sketch.solved_for_tests(pad_sketch).is_some()
+                && project
+                    .scene
+                    .is_current(project.session.document().id(), project.session.revision())
+        },
+    );
+    camera(&mut h);
+    pick(&mut h, [50., 85., 18.]);
+    h.until("the selected additive region", |app| {
+        let project = app.current();
+        project
+            .sketch
+            .selected_profiles(project.session.document(), project.session.revision())
+            .is_ok_and(|(sketch, profiles)| sketch == pad_sketch && profiles.len() == 1)
+    });
+    h.click_label("Extrude");
+    let selector = h
+        .texts()
+        .into_iter()
+        .find(|label| label.starts_with("Automatic · "))
+        .unwrap();
+    h.click_label(&selector);
+    h.click_label("Join / merge");
+    h.type_into_field("Distance", "10");
+    if !face_up {
+        h.click_label("Reverse direction");
+    }
+    let before_join = h.app.current().session.document().clone();
+    h.app.invoke(Command::Preview, &[], Channel::Ui).unwrap();
+    let preview = checked_panel_gizmo_scene(&mut h);
+    assert_eq!(h.app.current().session.document(), &before_join);
+    assert!(hit(&preview, pad).is_some_and(|z| (z - 28.).abs() < 1e-6));
+    assert_eq!(hit(&preview, opening), None);
+    let revision = h.revision();
+    h.click_label("Apply");
+    applied(
+        &mut h,
+        "add stock along the machined panel face",
+        revision + 1,
+    );
+    let stored = h.app.current().session.document();
+    bytes.clear();
+    project_file::write(
+        &ProjectFile::new(stored.clone()).unwrap(),
+        &mut bytes,
+        limits,
+    )
+    .unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        limits,
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(&reopened, stored);
+    let mut reopened = Harness::new(reopened);
+    let built = applied_panel_gizmo_scene(&mut reopened);
+    assert_eq!(
+        built
+            .instances()
+            .iter()
+            .map(|instance| instance.id)
+            .collect::<Vec<_>>(),
+        [part]
+    );
+    assert!(hit(&built, pad).is_some_and(|z| (z - 28.).abs() < 1e-6));
+    assert_eq!(hit(&built, opening), None);
 }
