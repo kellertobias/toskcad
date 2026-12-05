@@ -173,7 +173,7 @@ fn dragging_a_placed_view_moves_it_as_one_undo_step_that_survives_save_and_reope
     settle(&ctx, &mut editor, &mut session);
     let before = session.document().clone();
     let revision = session.revision();
-    // Grab the middle of the drawn line and drag it 40 × 20 paper mm.
+    // Grab the drawn line and move 32 × 20 paper mm, clear of snap guides.
     let (_, scale) = editor.last_paper.unwrap();
     let grab = screen(&editor, [110., 100.]);
     drag(
@@ -181,12 +181,12 @@ fn dragging_a_placed_view_moves_it_as_one_undo_step_that_survives_save_and_reope
         &mut editor,
         &mut session,
         grab,
-        egui::vec2(40., 20.) * scale,
+        egui::vec2(32., 20.) * scale,
     );
     settle(&ctx, &mut editor, &mut session);
     let moved = position(&saved(&session, &editor), id);
     assert!(
-        (moved[0] - 120.).abs() < 0.6 && (moved[1] - 140.).abs() < 0.6,
+        (moved[0] - 112.).abs() < 0.6 && (moved[1] - 140.).abs() < 0.6,
         "Dragging the view must move its saved anchor, got {moved:?}"
     );
     assert_eq!(session.revision(), revision + 1, "One canonical edit");
@@ -395,6 +395,205 @@ fn middle_drag_pans_the_sheet_without_moving_views_or_recording_undo() {
         .unwrap();
     assert_eq!(session.document(), &before);
     assert!(!session.can_undo(), "Only the left drag was undoable");
+}
+
+fn alignment_guides(output: &egui::FullOutput) -> Vec<[egui::Pos2; 2]> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|entry| match entry.shape {
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.color == super::views::SNAP_GUIDE_COLOR =>
+            {
+                Some(points)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn drag_to_guides(
+    ctx: &egui::Context,
+    editor: &mut DrawingEditor,
+    session: &mut Session,
+    from_mm: [f64; 2],
+    delta_mm: [f64; 2],
+    guides_mm: [Option<f64>; 2],
+) {
+    let from = screen(editor, from_mm);
+    let to = screen(editor, std::array::from_fn(|i| from_mm[i] + delta_mm[i]));
+    frame(
+        ctx,
+        editor,
+        session,
+        vec![egui::Event::PointerMoved(from), press(true, from)],
+    );
+    for step in 1..=4 {
+        let at = from.lerp(to, step as f32 / 4.);
+        frame(ctx, editor, session, vec![egui::Event::PointerMoved(at)]);
+    }
+    let output = run(ctx, editor, session, vec![]);
+    let guides = alignment_guides(&output);
+    output.drop_without_applying_deltas();
+    assert_eq!(
+        guides.len(),
+        guides_mm.iter().flatten().count(),
+        "{guides:?}"
+    );
+    if let Some(x) = guides_mm[0] {
+        let x = screen(editor, [x, 0.]).x;
+        assert!(
+            guides
+                .iter()
+                .any(|line| line.iter().all(|p| (p.x - x).abs() < 0.1))
+        );
+    }
+    if let Some(y) = guides_mm[1] {
+        let y = screen(editor, [0., y]).y;
+        assert!(
+            guides
+                .iter()
+                .any(|line| line.iter().all(|p| (p.y - y).abs() < 0.1))
+        );
+    }
+    let output = run(ctx, editor, session, vec![press(false, to)]);
+    let released = alignment_guides(&output);
+    output.drop_without_applying_deltas();
+    assert!(
+        released.is_empty(),
+        "Guides outlasted the drag: {released:?}"
+    );
+}
+
+#[test]
+fn drawing_view_snaps_its_right_edge_and_bottom_to_fractional_view_anchors() {
+    let (mut editor, mut session, source) = view_editor(false);
+    let moving = placed(&mut editor, &mut session, source, [40., 145.]);
+    let reference = placed(&mut editor, &mut session, source, [160.037, 105.021]);
+    editor.draft.as_mut().unwrap().views[1].scale = drawings::Scale {
+        numerator: 1,
+        denominator: 9,
+    };
+    publish_editor(&mut editor, &session);
+    editor
+        .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+        .unwrap();
+    let original = session.document().clone();
+    let mut session = Session::new(original.clone()).unwrap();
+    let ctx = context();
+    settle(&ctx, &mut editor, &mut session);
+    assert_eq!(editor.preview_outcome(&session), Some(Ok(2)));
+
+    // At 1:10 the moving right edge is anchor +60 and its bottom is its
+    // anchor. The reference center is 200 model mm above its own anchor.
+    let left = 160.037;
+    let center = 105.021 - 200. / 9.;
+    let expected = [left - 60., center];
+    let revision = session.revision();
+    drag_to_guides(
+        &ctx,
+        &mut editor,
+        &mut session,
+        [70., 125.],
+        [expected[0] - 40. + 1.2, expected[1] - 145. - 0.8],
+        [Some(left), Some(center)],
+    );
+    let page = saved(&session, &editor);
+    let at = position(&page, moving);
+    assert!(
+        (at[0] - expected[0]).abs() < 1e-8 && (at[1] - expected[1]).abs() < 1e-8,
+        "{at:?}"
+    );
+    assert_eq!(position(&page, reference), [160.037, 105.021]);
+    assert_eq!(session.revision(), revision + 1);
+
+    let project = ProjectFile::new(session.document().clone()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    let book = drawings::read(&reopened.project.document, editor.book.unwrap()).unwrap();
+    assert_eq!(position(&book.pages[0], moving), at);
+    session
+        .undo(session.revision(), Actor::local(Channel::Ui))
+        .unwrap();
+    assert_eq!(session.document(), &original);
+    assert!(!session.can_undo(), "The snap is a single undoable move");
+}
+
+#[test]
+fn drawing_view_snaps_to_the_printable_left_margin_and_sheet_centerline() {
+    let (mut editor, mut session, source) = view_editor(false);
+    let id = placed(&mut editor, &mut session, source, [75., 155.]);
+    let ctx = context();
+    settle(&ctx, &mut editor, &mut session);
+    let page = saved(&session, &editor);
+    let left = page.settings.margin_mm;
+    let center = page.settings.dimensions()[1] * 0.5;
+    drag_to_guides(
+        &ctx,
+        &mut editor,
+        &mut session,
+        [105., 135.],
+        [left - 75. + 1.4, center + 20. - 155. - 1.3],
+        [Some(left), Some(center)],
+    );
+    let at = position(&saved(&session, &editor), id);
+    assert!(
+        (at[0] - left).abs() < 1e-8 && (at[1] - center - 20.).abs() < 1e-8,
+        "{at:?}"
+    );
+}
+
+#[test]
+fn projected_drawing_view_snaps_only_along_its_free_axis() {
+    let (mut editor, mut session, source) = view_editor(false);
+    let front = placed(&mut editor, &mut session, source, [40., 165.]);
+    let top = placed(&mut editor, &mut session, source, [40., 105.]);
+    placed(&mut editor, &mut session, source, [101.25, 151.117]);
+    let page = editor.draft.as_mut().unwrap();
+    page.views[0].frame.v = [0., 0., 1.];
+    page.views[2].scale = drawings::Scale {
+        numerator: 1,
+        denominator: 9,
+    };
+    page.projections.push(drawings::ProjectedView {
+        view: top,
+        base: front,
+    });
+    publish_editor(&mut editor, &session);
+    editor
+        .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+        .unwrap();
+    let ctx = context();
+    settle(&ctx, &mut editor, &mut session);
+    let center = 151.117 - 200. / 9.;
+    // The top's right edge is within snap tolerance of the reference's
+    // left edge. Only the free Y axis may show a guide or change position.
+    drag_to_guides(
+        &ctx,
+        &mut editor,
+        &mut session,
+        [70., 85.],
+        [1.0, center - 105. + 0.6],
+        [None, Some(center)],
+    );
+    let page = saved(&session, &editor);
+    let at = position(&page, top);
+    assert_eq!(at[0], 40.);
+    assert!((at[1] - center).abs() < 1e-8, "{at:?}");
+    assert_eq!(position(&page, front), [40., 165.]);
+    assert_eq!(
+        page.projections,
+        vec![drawings::ProjectedView {
+            view: top,
+            base: front
+        }]
+    );
 }
 
 #[test]

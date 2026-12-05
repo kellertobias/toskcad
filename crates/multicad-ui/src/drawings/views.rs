@@ -5,6 +5,94 @@ use multicad_core::{
     references::ReferenceFrame,
 };
 use multicad_precision::PortableMath as _;
+
+const VIEW_SNAP_POINTS: f64 = 7.;
+pub(super) const SNAP_GUIDE_COLOR: egui::Color32 = egui::Color32::from_rgb(35, 122, 176);
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct ViewDrag {
+    pub id: EntityId,
+    pub delta_mm: [f64; 2],
+    guides_mm: [Option<f64>; 2],
+}
+
+impl ViewDrag {
+    pub(super) fn resolve(
+        page: &Page,
+        evaluation: Option<&drawings::DrawingEvaluation>,
+        id: EntityId,
+        delta_mm: [f64; 2],
+        scale: f32,
+    ) -> Option<Self> {
+        let mut candidate = page.clone();
+        let rounded = delta_mm.map(|v| (v * 10.).round() / 10.);
+        let applied = drawings::move_view(&mut candidate, id, rounded).ok()?;
+        let mut drag = Self {
+            id,
+            delta_mm: applied,
+            guides_mm: [None; 2],
+        };
+        let moving = candidate.views.iter().find(|view| view.id == id)?;
+        let Some(bounds) = drawings::view_paper_bounds(moving, evaluation) else {
+            return Some(drag);
+        };
+        let projection = page
+            .projections
+            .iter()
+            .find(|link| link.view == id)
+            .and_then(|link| page.views.iter().find(|view| view.id == link.base))
+            .and_then(|base| drawings::projection_axis(base, moving));
+        let axes = [
+            projection != Some(drawings::ProjectionAxis::Column),
+            projection != Some(drawings::ProjectionAxis::Row),
+        ];
+        let references = page
+            .views
+            .iter()
+            .filter(|view| {
+                view.id != id
+                    && !page
+                        .projections
+                        .iter()
+                        .any(|link| link.base == id && link.view == view.id)
+            })
+            .filter_map(|view| drawings::view_paper_bounds(view, evaluation))
+            .collect::<Vec<_>>();
+        let layout = drawings::layout_page(page, 1, 1).ok()?;
+        let snap = super::snapping::snap_view(
+            bounds,
+            axes,
+            &references,
+            layout.printable_mm,
+            layout.paper_mm.map(|value| value * 0.5),
+            VIEW_SNAP_POINTS / f64::from(scale),
+        );
+        if snap.guides_mm.iter().any(Option::is_some) {
+            let correction = drawings::move_view(&mut candidate, id, snap.adjustment_mm).ok()?;
+            for (axis, correction) in correction.into_iter().enumerate() {
+                if (correction - snap.adjustment_mm[axis]).abs() <= 1e-8 {
+                    drag.delta_mm[axis] += correction;
+                    drag.guides_mm[axis] = snap.guides_mm[axis];
+                }
+            }
+        }
+        Some(drag)
+    }
+
+    pub(super) fn paint_guides(self, ui: &egui::Ui, paper: egui::Rect, scale: f32) {
+        let stroke = egui::Stroke::new(1., SNAP_GUIDE_COLOR);
+        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(paper));
+        if let Some(mm) = self.guides_mm[0] {
+            let x = paper.left() + mm as f32 * scale;
+            painter.vline(x, paper.y_range(), stroke);
+        }
+        if let Some(mm) = self.guides_mm[1] {
+            let y = paper.top() + mm as f32 * scale;
+            painter.hline(paper.x_range(), y, stroke);
+        }
+    }
+}
+
 impl DrawingEditor {
     pub fn set_backend_factory(&mut self, factory: DrawingBackendFactory) {
         self.feed.set_factory(factory);
@@ -183,9 +271,8 @@ impl DrawingEditor {
         delta_mm: [f64; 2],
     ) -> Result<(), String> {
         let saved = !self.dirty() && self.revision == Some(session.revision());
-        let delta = delta_mm.map(|v| (v * 10.).round() / 10.);
         let page = self.draft.as_mut().ok_or("Select a page")?;
-        let applied = drawings::move_view(page, id, delta).map_err(|e| e.to_string())?;
+        let applied = drawings::move_view(page, id, delta_mm).map_err(|e| e.to_string())?;
         self.selected_view = Some(id);
         if applied == [0.; 2] || !saved {
             return Ok(());

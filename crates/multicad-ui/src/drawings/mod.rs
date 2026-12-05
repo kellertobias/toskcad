@@ -10,6 +10,7 @@ mod measure;
 mod placement;
 mod schedules;
 mod sidebar;
+mod snapping;
 mod title_edit;
 mod views;
 pub use evaluation::{DrawingBackend, DrawingBackendFactory, DrawingReply};
@@ -241,7 +242,7 @@ pub struct DrawingEditor {
     last_paper: Option<(egui::Rect, f32)>,
     sheet_view: canvas::SheetView,
     /// A placed view being dragged and the paper mm moved so far.
-    view_drag: Option<(EntityId, [f64; 2])>,
+    view_drag: Option<views::ViewDrag>,
     /// Confirmation of the last completed page edit, until the next edit.
     notice: Option<String>,
     /// The last current preview with its page and revision. A page that only
@@ -678,14 +679,14 @@ impl DrawingEditor {
             && !self.view_placement_active()
             && !self.schedules.chooser
             && !self.schedules.placing();
+        let evaluation = self.shown_evaluation(session);
         let mut event = canvas::CanvasEvent::default();
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some(page) = &self.draft {
                 ui.set_clip_rect(ui.clip_rect().intersect(ui.available_rect_before_wrap()));
-                let evaluation = self.shown_evaluation(session);
-                let moved = self.view_drag.and_then(|(id, delta)| {
+                let moved = self.view_drag.and_then(|drag| {
                     let mut page = page.clone();
-                    drawings::move_view(&mut page, id, delta).ok()?;
+                    drawings::move_view(&mut page, drag.id, drag.delta_mm).ok()?;
                     Some(page)
                 });
                 let hint = self.next_step_hint().map(|hint| layout_hint(ui, hint));
@@ -716,6 +717,13 @@ impl DrawingEditor {
                 );
                 self.last_paper = event.paper;
                 if let Some((paper, scale)) = event.paper {
+                    if let Some(drag) = self.view_drag
+                        && event
+                            .drag
+                            .is_some_and(|(id, _, stopped)| id == drag.id && !stopped)
+                    {
+                        drag.paint_guides(ui, paper, scale);
+                    }
                     self.placement_overlay(ui, paper, scale);
                     self.view_placement_overlay(ui, paper, scale);
                     self.sheet_measure_overlay(ui, paper, scale, session);
@@ -739,17 +747,32 @@ impl DrawingEditor {
             event.drag = None;
             self.view_drag = None;
         }
+        let resolved_drag = |id, delta: egui::Vec2| {
+            let (_, scale) = event.paper?;
+            views::ViewDrag::resolve(
+                self.draft.as_ref()?,
+                evaluation.as_deref(),
+                id,
+                [f64::from(delta.x), f64::from(delta.y)],
+                scale,
+            )
+        };
         match event.drag {
             Some((id, delta, false)) => {
-                self.view_drag = Some((id, [delta.x as f64, delta.y as f64]));
+                let next = resolved_drag(id, delta);
+                if next != self.view_drag {
+                    self.view_drag = next;
+                    ui.ctx().request_repaint();
+                }
             }
             Some((id, delta, true)) => {
-                let last = self.view_drag.take().filter(|(view, _)| *view == id);
-                let delta = if delta.is_finite() {
-                    [delta.x as f64, delta.y as f64]
+                let ending = if delta.is_finite() {
+                    resolved_drag(id, delta)
                 } else {
-                    last.map_or([0.; 2], |(_, d)| d)
+                    self.view_drag.filter(|drag| drag.id == id)
                 };
+                self.view_drag = None;
+                let delta = ending.map_or([0.; 2], |drag| drag.delta_mm);
                 if let Err(error) = self.finish_view_drag(session, id, delta) {
                     self.error = Some(error);
                 }
