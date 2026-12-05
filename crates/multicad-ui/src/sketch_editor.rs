@@ -4591,6 +4591,7 @@ impl SketchEditor {
                             && !self.measurement.active()
                             && self.gizmo_reference_pick.is_none(),
                         allow_open_sketch: self.acquisition.is_none(),
+                        allow_edit_joint: self.model_workspace && !sketch_mode && !self.editing,
                     };
                     let events = if self.acquisition.is_some() {
                         self.tree
@@ -4598,7 +4599,14 @@ impl SketchEditor {
                     } else {
                         self.tree.show(ui, session, &self.tree_selection, options)
                     };
+                    let edit_joint = events.edit_joint;
                     self.handle_tree_events(session, scene.as_deref(), events);
+                    if let Some(joint) = edit_joint
+                        && let Err(error) =
+                            self.begin_feature_edit(session, resources, feed, joint, Channel::Ui)
+                    {
+                        self.message = error;
+                    }
                 });
         }
         if !self.measurement.active() {
@@ -4783,7 +4791,7 @@ impl SketchEditor {
                         if let Some(error)=&self.visibility_error {ui.colored_label(Color32::LIGHT_YELLOW,crate::localization::feedback(error));}
                         let hierarchy_tool=self.tree.tool_active();
                         if self.tree.tool_active() || !self.editing {
-                            let options=crate::model_tree::TreeOptions{enabled:self.preview.is_none() && !self.constraints.dirty() && !self.repair.has_pending() && !part_dirty,allow_open_sketch:true};
+                            let options=crate::model_tree::TreeOptions{enabled:self.preview.is_none() && !self.constraints.dirty() && !self.repair.has_pending() && !part_dirty,allow_open_sketch:true,allow_edit_joint:false};
                             let events=self.tree.inspector(ui,session,&self.tree_selection,options,part_summary);
                             self.handle_tree_events(session,scene.as_deref(),events);
                         }
@@ -4801,6 +4809,19 @@ impl SketchEditor {
                                 ui, session.document(), false, crate::sheet_pattern::current_bends(feed, session, part),
                             );
                             ui.separator();
+                        }
+                        if part_inspector_idle
+                            && self.tree_selection.len() == 1
+                            && let Some(&joint) = self.tree_selection.first()
+                            && let Some(label) = crate::modeling::ModelToolController::joint_action_label(session.document(), joint)
+                        {
+                            let ready = self.feature_edit_ready(session, feed, joint);
+                            if ui.add_enabled(ready, egui::Button::new(label)).clicked()
+                                && let Err(error) = self.begin_feature_edit(session, resources, feed, joint, Channel::Ui)
+                            {
+                                self.message = error;
+                            }
+                            if self.model_active() { return; }
                         }
                         let connection = self.selected_screw_connection(session.document());
                         if let Some(connection) = connection {

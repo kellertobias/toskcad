@@ -22,12 +22,14 @@ use presentation::{Catalog, Presentation};
 pub struct TreeOptions {
     pub enabled: bool,
     pub allow_open_sketch: bool,
+    pub allow_edit_joint: bool,
 }
 impl Default for TreeOptions {
     fn default() -> Self {
         Self {
             enabled: true,
             allow_open_sketch: true,
+            allow_edit_joint: true,
         }
     }
 }
@@ -35,6 +37,7 @@ impl Default for TreeOptions {
 pub struct TreeEvents {
     pub selection: Option<BTreeSet<EntityId>>,
     pub open_sketch: Option<EntityId>,
+    pub edit_joint: Option<EntityId>,
     pub change: Option<Change>,
     pub message: Option<String>,
     pub error: Option<String>,
@@ -1276,6 +1279,14 @@ impl ModelTree {
                                         ui.close();
                                     }
                                     if row.kind == NodeKind::Joint {
+                                        if options.allow_edit_joint
+                                            && let Some(label) = crate::modeling::ModelToolController::joint_action_label(session.document(), row.id)
+                                            && ui.button(label).clicked()
+                                        {
+                                            events.selection = Some(BTreeSet::from([row.id]));
+                                            events.edit_joint = Some(row.id);
+                                            ui.close();
+                                        }
                                         if let Some(group) = joint_delete_menu(ui, mutations_enabled) {
                                             joint_delete = Some((row.id, group));
                                         }

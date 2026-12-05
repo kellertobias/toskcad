@@ -979,11 +979,43 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
         definition.kind,
         PanelJointKind::Finger { count: 5, .. }
     ));
-    let cut = model::panel_joint_cuts(saved).next().unwrap().id;
-    let file = ProjectFile::new(saved.clone()).unwrap();
+    let joint_id = joint.id;
+    let joint_name = joint.name.clone();
+    let cuts = |document: &Document| {
+        model::panel_joint_cuts(document)
+            .map(|entity| {
+                (
+                    entity.id,
+                    model::read_panel_joint_cut(document, entity.id).unwrap(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let original_cuts = cuts(saved);
+    let mut moved = Session::new(saved.clone()).unwrap();
+    let operations = panels.map(|part| {
+        let (&producer, _) = original_cuts
+            .iter()
+            .find(|(_, cut)| cut.output.body == part)
+            .unwrap();
+        model::TransformRequest::new(
+            model::BodyInput {
+                body: part,
+                producer,
+            },
+            model::NumericTransform {
+                axis: [0., 0., 1.],
+                angle: model::angle(90.),
+                ..Default::default()
+            },
+        )
+    });
+    let moves = model::prepare_transforms(&moved, moved.revision(), actor(), &operations).unwrap();
+    moved.commit(moves.prepared).unwrap();
+    let file = ProjectFile::new(moved.document().clone()).unwrap();
     let mut bytes = vec![];
     project_file::write(&file, &mut bytes, Default::default()).unwrap();
-    let reopened = project_file::read(
+    let reopened_document = project_file::read(
         &mut bytes.as_slice(),
         Default::default(),
         &project_file::supported_capabilities(),
@@ -991,16 +1023,64 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
     .unwrap()
     .project
     .document;
-    let mut reopened = open(reopened);
-    let p = reopened.app.current_mut();
-    p.sketch
-        .begin_feature_edit(&p.session, &p.resources, &p.scene, cut, Channel::Ui)
-        .unwrap();
+    let mut reopened = open(reopened_document.clone());
+    reopened.right_click_label(&joint_name);
+    reopened.click_label("Edit Joint");
     let tiles = inspect(&mut reopened, 3, true);
+    let expected_pair = definition
+        .pairs
+        .iter()
+        .flat_map(|pair| [pair.a, pair.b])
+        .collect::<Vec<_>>();
+    assert_eq!(
+        reopened
+            .app
+            .current()
+            .sketch
+            .model_for_tests()
+            .form_targets(),
+        Some(expected_pair)
+    );
+    assert!(reopened.texts().iter().any(|text| text == "Fit"));
     focus_choice(&mut reopened, tiles[3].1);
     reopened.key(egui::Key::ArrowRight);
     inspect(&mut reopened, 5, true);
+    reopened.click_label("Cancel");
     assert_eq!(reopened.revision(), 0);
+    assert_eq!(
+        reopened.app.current().session.document(),
+        &reopened_document
+    );
+
+    reopened.click_label(&joint_name);
+    reopened.click_label("Edit Joint");
+    let tiles = inspect(&mut reopened, 3, true);
+    reopened.click_at(tiles[2].0.center());
+    let preview = current_preview(&mut reopened);
+    reopened.click_label("Apply");
+    reopened.until("the tree edit and its dependent native model", |app| {
+        let p = app.current();
+        !p.sketch.model_active()
+            && p.scene
+                .is_current(p.session.document().id(), p.session.revision())
+    });
+    let p = reopened.app.current();
+    let edited = model::read_panel_joint(p.session.document(), joint_id).unwrap();
+    assert_eq!(edited.pairs, definition.pairs);
+    assert_eq!(edited.kind, PanelJointKind::Miter);
+    assert_eq!(model::panel_joints(p.session.document()).count(), 1);
+    assert_eq!(cuts(p.session.document()), original_cuts);
+    assert_eq!(p.session.revision(), 1);
+    for part in panels {
+        assert_eq!(
+            p.scene
+                .visible()
+                .unwrap()
+                .native_instance_bounds(part)
+                .unwrap(),
+            preview.native_instance_bounds(part).unwrap()
+        );
+    }
 }
 
 #[test]

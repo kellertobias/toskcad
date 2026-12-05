@@ -294,6 +294,25 @@ impl ModelToolController {
         let first = matches.next()?;
         matches.next().is_none().then_some(first)
     }
+    pub(crate) fn joint_action_label(document: &Document, joint: EntityId) -> Option<String> {
+        let saved = model::read_panel_joint(document, joint).ok()?;
+        if saved.generated_by.is_some() {
+            return None;
+        }
+        use crate::localization::localized_format;
+        Some(
+            if saved
+                .pairs
+                .iter()
+                .any(|&pair| model::panel_batten_pair(document, pair).is_some())
+            {
+                localized_format!("Inspect Joint", "Verbindung prüfen")
+            } else {
+                localized_format!("Edit Joint", "Verbindung bearbeiten")
+            },
+        )
+    }
+
     pub fn editable(document: &multicad_core::document::Document, feature: EntityId) -> bool {
         if multicad_core::model::profile_connection_for(document, feature).is_some()
             || Self::screw_connection_for(document, feature).is_some()
@@ -301,6 +320,11 @@ impl ModelToolController {
             return true;
         }
         if multicad_core::model::wood_box_owner(document, feature).is_some() {
+            return true;
+        }
+        if model::read_panel_joint(document, feature)
+            .is_ok_and(|joint| joint.generated_by.is_none())
+        {
             return true;
         }
         if multicad_core::model::compound_cutout_source(document, feature).is_some() {
@@ -577,7 +601,8 @@ impl ModelToolController {
                 ModelForm::Machining(Box::new(form)),
             );
         }
-        if model::read_panel_joint_cut(document, feature).is_ok()
+        if model::read_panel_joint(document, feature).is_ok()
+            || model::read_panel_joint_cut(document, feature).is_ok()
             || model::read_loose_tenon(document, feature).is_ok()
         {
             // A joint edit rebuilds every pair's cuts, so it runs as a
@@ -2650,6 +2675,9 @@ impl ModelToolController {
                     ModelRequest::Weldment(command) if command.edits_members() => {
                         SceneProof::edited(prepared.outputs.clone(), &[], vec![])
                     }
+                    ModelRequest::Joint(command) if command.existing.is_some() => {
+                        SceneProof::edited(prepared.outputs.clone(), &[], vec![])
+                    }
                     ModelRequest::ScrewConnection(command) => SceneProof::ScrewConnection {
                         connection: command.connection(),
                         owned: command.removed_outputs(session.document())?,
@@ -2857,7 +2885,8 @@ impl ModelToolController {
                     | ModelRequest::SheetProfileCut { .. }
                     | ModelRequest::SheetProfileJoin { .. }
             ) || !matches!(execution, Execution::Create)
-                || matches!(request, ModelRequest::Weldment(command) if command.edits_members()),
+                || matches!(request, ModelRequest::Weldment(command) if command.edits_members())
+                || matches!(request, ModelRequest::Joint(command) if command.existing.is_some()),
             aid: match request {
                 ModelRequest::FdmAid(command) => Some(command.request.feature),
                 _ => None,

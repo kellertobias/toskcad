@@ -293,15 +293,22 @@ impl JointPanel {
         }
         self
     }
-    /// Open the joint that owns an applied joint cut or loose tenon.
+    /// Open a saved joint by its own ID or by one of its dependent features.
     pub fn existing(document: &Document, feature: EntityId) -> Result<Self, String> {
-        let joint_id = match model::read_panel_joint_cut(document, feature) {
-            Ok(cut) => cut.joint,
-            Err(error) => model::read_loose_tenon(document, feature)
-                .map(|t| t.joint)
-                .map_err(|_| error.to_string())?,
+        let (joint_id, joint) = if let Ok(joint) = model::read_panel_joint(document, feature) {
+            (feature, joint)
+        } else {
+            let id = match model::read_panel_joint_cut(document, feature) {
+                Ok(cut) => cut.joint,
+                Err(error) => model::read_loose_tenon(document, feature)
+                    .map(|t| t.joint)
+                    .map_err(|_| error.to_string())?,
+            };
+            (
+                id,
+                model::read_panel_joint(document, id).map_err(|error| error.to_string())?,
+            )
         };
-        let joint = model::read_panel_joint(document, joint_id).map_err(|e| e.to_string())?;
         if joint.generated_by.is_some() {
             return Err("Edit this generated connection through the Cabinet inspector".into());
         }
