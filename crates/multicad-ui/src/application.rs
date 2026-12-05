@@ -5052,19 +5052,42 @@ mod tests {
         assert_eq!(app.current().session.revision(), 0);
     }
     #[test]
-    fn parameter_finder_action_opens_the_table_without_committing_or_discarding_a_draft() {
-        let mut app = Application::new(Box::new(MemoryStorage)).unwrap();
-        app.mode = Mode::Model;
-        app.current_mut().editor.rows[0].name = "width".into();
-        app.execute(Command::Parameter, &[], Channel::Ui);
-        assert_eq!(app.mode, Mode::Parameters);
-        assert!(!app.message_error);
-        assert_eq!(app.current().editor.rows[0].name, "width");
-        assert_eq!(app.current().session.revision(), 0);
-        assert!(
-            app.invoke(Command::Parameter, &[], Channel::CommandLine)
-                .is_err()
+    fn parameter_finder_action_and_typed_command_preserve_the_draft() {
+        let mut h = super::ui_harness::Harness::new(Document::new("Parameter command").unwrap());
+        h.app.current_mut().editor.rows[0].name = "width".into();
+        let document = h.app.current().session.document().clone();
+        let revision = h.revision();
+
+        h.app.execute(Command::Parameter, &[], Channel::Ui);
+        assert_eq!(h.app.mode, Mode::Parameters);
+        assert!(!h.app.message_error);
+        assert_eq!(h.app.current().editor.rows[0].name, "width");
+        assert_eq!(h.revision(), revision);
+
+        h.app.mode = Mode::Model;
+        h.key(egui::Key::Backtick);
+        assert!(h.ctx.text_edit_focused());
+        h.frame(vec![egui::Event::Text("param".into())]);
+        assert_eq!(h.app.command, "param");
+        h.key(egui::Key::Enter);
+        assert_eq!(h.app.mode, Mode::Parameters);
+        assert_eq!(h.app.tab, project::PARAMETERS_TAB);
+        let record = h.app.command_log.back().unwrap();
+        assert_eq!(record.input, "param");
+        assert_eq!(record.channel, Channel::CommandLine);
+        assert!(!record.error, "{}", record.result);
+        assert_eq!(h.app.current().editor.rows[0].name, "width");
+        assert_eq!(h.revision(), revision);
+        assert_eq!(h.app.current().session.document(), &document);
+
+        h.app.mode = Mode::Model;
+        assert_eq!(
+            h.app.invoke(Command::Parameter, &[], Channel::Mcp),
+            Err("Usage: param <name> <unit> <expression>".into())
         );
+        assert_eq!(h.app.mode, Mode::Model);
+        assert_eq!(h.app.current().editor.rows[0].name, "width");
+        assert_eq!(h.revision(), revision);
     }
     #[test]
     fn right_end_of_command_bar_still_accepts_text_under_status_overlay() {
