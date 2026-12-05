@@ -1,5 +1,5 @@
-use super::{Hit, Scene, SectionPlane};
-use crate::camera::Camera;
+use super::{Hit, Ray, Scene, SectionPlane};
+use crate::camera::{Camera, PERSPECTIVE_NEAR_MM, VIEW_DEPTH_MARGIN_MM};
 use eframe::egui::{Pos2, Rect};
 use multicad_core::{
     document::EntityId,
@@ -57,6 +57,23 @@ pub struct PickOptions {
     pub section: Option<SectionPlane>,
 }
 impl Scene {
+    /// Begin on the perspective near plane, or in front of the complete
+    /// visible depth range for orthographic projections.
+    pub(crate) fn screen_ray(&self, camera: Camera, rect: Rect, pointer: Pos2) -> Option<Ray> {
+        let ray = camera.ray(pointer, rect)?;
+        let offset = if camera.perspective {
+            let toward_eye = camera.basis()[2].map(f64::from);
+            let projection = -multicad_core::sketch::dot(ray.direction(), toward_eye);
+            f64::from(PERSPECTIVE_NEAR_MM) / projection
+        } else {
+            self.world_bounds().map_or(0., |bounds| {
+                let depth = camera.bounds_depths(bounds, rect.height())[0];
+                (depth - VIEW_DEPTH_MARGIN_MM).min(0.)
+            })
+        };
+        Ray::new(ray.point(offset), ray.direction()).ok()
+    }
+
     /// Screen-space tolerance is independent of manufacturing precision. Auto
     /// prefers vertices, then B-rep edges, then the nearest face.
     pub fn pick_screen(
@@ -105,27 +122,17 @@ impl Scene {
             include_hidden,
             section,
         } = options;
-        let ray = camera.ray(pointer, rect)?;
+        let ray = self.screen_ray(camera, rect, pointer)?;
         if matches!(filter, PickFilter::Faces | PickFilter::Parts) {
             return self
                 .pick_face_section(ray, section)
                 .filter(|hit| accept(hit.instance, hit.key));
         }
         let radius = 7.;
-        let distance = rect.height().max(1.) / camera.scale * 2.;
-        let mut max_depth = distance;
-        if let Some([low, high]) = self.world_bounds() {
-            for corner in 0..8 {
-                let p = std::array::from_fn(|i| {
-                    if corner & (1 << i) == 0 {
-                        low[i] as f32
-                    } else {
-                        high[i] as f32
-                    }
-                });
-                max_depth = max_depth.max(camera.project(p, rect)[2]);
-            }
-        }
+        let distance = camera.eye_distance(rect.height());
+        let max_depth = self.world_bounds().map_or(distance, |bounds| {
+            distance.max(camera.bounds_depths(bounds, rect.height())[1] as f32)
+        });
         let world_radius = (radius / camera.scale
             * if camera.perspective {
                 max_depth / distance
@@ -146,7 +153,7 @@ impl Scene {
                 }
                 let projected = project(point);
                 let pixels = screen.distance(pointer);
-                if projected[2] >= 0.1
+                if (!camera.perspective || projected[2] >= PERSPECTIVE_NEAR_MM)
                     && pixels <= radius
                     && section.is_none_or(|s| s.contains(point))
                 {
@@ -219,7 +226,7 @@ impl Scene {
                 .then(a.depth.total_cmp(&b.depth))
         });
         for candidate in candidates {
-            let hit_ray = camera.ray(candidate.screen, rect)?;
+            let hit_ray = self.screen_ray(camera, rect, candidate.screen)?;
             let direction = hit_ray.direction();
             let origin = hit_ray.origin();
             let distance = (0..3)

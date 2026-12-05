@@ -1,6 +1,9 @@
 //! Camera math is independent of native windows and model ownership.
 use eframe::egui::{Rect, Vec2};
 use multicad_precision::PortableMath as _;
+
+pub(crate) const PERSPECTIVE_NEAR_MM: f32 = 0.1;
+pub(crate) const VIEW_DEPTH_MARGIN_MM: f64 = 1.;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub yaw: f32,
@@ -119,12 +122,49 @@ impl Camera {
     pub fn zoom(&mut self, scroll: f32) {
         self.scale = (self.scale * (scroll * 0.002).portable_exp()).clamp(0.02, 100.0);
     }
+
+    pub(crate) fn eye_distance(&self, height: f32) -> f32 {
+        height.max(1.) / self.scale * 2.
+    }
+
+    pub(crate) fn bounds_depths(&self, [low, high]: [[f64; 3]; 2], height: f32) -> [f64; 2] {
+        let toward_eye = self.basis()[2].map(f64::from);
+        let vertex = |nearest: bool| {
+            std::array::from_fn(|axis| {
+                if (toward_eye[axis] >= 0.) == nearest {
+                    high[axis]
+                } else {
+                    low[axis]
+                }
+            })
+        };
+        let depth = |point: [f64; 3]| {
+            f64::from(self.eye_distance(height))
+                - point
+                    .into_iter()
+                    .zip(self.target)
+                    .zip(toward_eye)
+                    .map(|((point, target), direction)| (point - f64::from(target)) * direction)
+                    .sum::<f64>()
+        };
+        [depth(vertex(true)), depth(vertex(false))]
+    }
+
+    /// Scale the eye-to-anchor and target-to-anchor vectors by the same ratio.
+    /// The anchor stays at its current pixel in either projection.
+    pub(crate) fn retain_zoom_anchor(&mut self, anchor: [f64; 3], old_scale: f32) {
+        let ratio = f64::from(old_scale) / f64::from(self.scale);
+        self.target = std::array::from_fn(|i| {
+            (anchor[i] + (f64::from(self.target[i]) - anchor[i]) * ratio) as f32
+        });
+    }
+
     pub fn project(&self, point: [f32; 3], rect: Rect) -> [f32; 3] {
         let relative: [f32; 3] = std::array::from_fn(|i| point[i] - self.target[i]);
         let [right, up, depth] = self
             .basis()
             .map(|axis| (0..3).map(|i| axis[i] * relative[i]).sum::<f32>());
-        let distance = rect.height().max(1.0) / self.scale * 2.0;
+        let distance = self.eye_distance(rect.height());
         let z = distance - depth;
         let factor = if self.perspective {
             distance / z.max(0.01)
@@ -142,7 +182,7 @@ impl Camera {
         let [right, up, forward] = self.basis().map(|axis| axis.map(f64::from));
         let x = ((point.x - rect.center().x) / self.scale) as f64;
         let y = ((rect.center().y - point.y) / self.scale) as f64;
-        let d = (rect.height().max(1.) / self.scale * 2.) as f64;
+        let d = f64::from(self.eye_distance(rect.height()));
         let offset: [f64; 3] = std::array::from_fn(|i| right[i] * x + up[i] * y);
         let origin: [f64; 3] = std::array::from_fn(|i| {
             self.target[i] as f64 + forward[i] * d + if self.perspective { 0. } else { offset[i] }
@@ -175,7 +215,7 @@ impl Camera {
             std::array::from_fn(|i| frame.origin[i] - origin[i]),
             frame.n,
         ) / denominator;
-        if t < 0. || !t.is_finite() {
+        if self.perspective && t < 0. || !t.is_finite() {
             return None;
         }
         let hit = std::array::from_fn(|i| origin[i] + direction[i] * t);
@@ -200,7 +240,7 @@ impl Camera {
         let depth = |p: [f64; 3]| self.project(p.map(|v| v as f32), rect)[2];
         let za = depth(a);
         let zb = depth(b);
-        let near = 0.1;
+        let near = PERSPECTIVE_NEAR_MM;
         if self.perspective {
             if za < near && zb < near {
                 return None;

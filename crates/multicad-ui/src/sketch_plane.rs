@@ -246,7 +246,7 @@ fn face_choice(
     {
         return Err("Wait for the current model before choosing a face".into());
     }
-    let Some(ray) = camera.ray(pointer, rect) else {
+    let Some(ray) = scene.screen_ray(camera, rect, pointer) else {
         return Ok(None);
     };
     let Some(hit) = scene.pick_face_section(ray, context.section) else {

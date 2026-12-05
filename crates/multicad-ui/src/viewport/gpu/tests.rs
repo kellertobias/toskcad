@@ -1,5 +1,5 @@
 use super::*;
-use crate::viewport::{Instance, SceneStamp, Transform};
+use crate::viewport::{Instance, PickFilter, PickOptions, SceneStamp, Transform};
 use multicad_core::document::Placement;
 use multicad_kernel::{MeshOptions, Solid};
 use std::{
@@ -42,6 +42,269 @@ fn wait<T>(future: impl Future<Output = T>) -> T {
         std::thread::park_timeout(Duration::from_millis(20));
     }
 }
+
+const CUT: f64 = 40.;
+const DETAIL: [f32; 3] = [40., 0.23431458, 39.765686];
+
+fn closeup_scene() -> (Arc<Scene>, EntityId) {
+    use multicad_core::references::{AnalyticGeometry, Origin};
+    use multicad_kernel::{EdgeTreatment, TreatmentEdge};
+
+    let small = EntityId::new();
+    let round = EntityId::new();
+    let large = EntityId::new();
+    let stock = Solid::box_named([80., 60., 40.], small, Default::default()).unwrap();
+    let topology = stock.topology_snapshot(small, 0).unwrap();
+    let edge = topology
+        .elements
+        .iter()
+        .find(|edge| {
+            edge.key.kind == TopologyKind::Edge
+                && matches!(
+                    edge.geometry,
+                    Some(AnalyticGeometry::Line { a_mm, b_mm })
+                        if (a_mm[0] - b_mm[0]).abs() > 70.
+                            && a_mm[1..] == [0., 40.] && b_mm[1..] == [0., 40.]
+                )
+        })
+        .unwrap();
+    let filleted = stock
+        .treat_edges_named(
+            &[TreatmentEdge {
+                key: edge.key,
+                origin: Origin {
+                    source: round,
+                    role: "closeup-edge".into(),
+                },
+            }],
+            EdgeTreatment::Fillet { radius_mm: 0.8 },
+            round,
+            Default::default(),
+        )
+        .unwrap();
+    let distant = Solid::box_named([3600., 2400., 4000.], large, Default::default()).unwrap();
+    let display = |id, source: Solid| {
+        let mesh = source
+            .mesh(MeshOptions {
+                linear_deflection_mm: 0.002,
+                angular_deflection_rad: 0.08,
+                ..Default::default()
+            })
+            .unwrap();
+        Arc::new(
+            Geometry::new(
+                id,
+                mesh.vertices.as_chunks::<3>().0.to_vec(),
+                mesh.indices,
+                mesh.face_indices,
+                source.topology_snapshot(id, 0).unwrap().elements,
+            )
+            .unwrap(),
+        )
+    };
+    let scene = Scene::new(
+        SceneStamp {
+            document: EntityId::new(),
+            revision: 0,
+            generation: 1,
+        },
+        vec![display(round, filleted), display(large, distant)],
+        vec![
+            Instance {
+                id: small,
+                geometry: round,
+                transform: Default::default(),
+                color: [210, 170, 35, 255],
+            },
+            Instance {
+                id: large,
+                geometry: large,
+                transform: Transform::from_placement(Placement {
+                    translation_mm: [1600., -600., -5000.],
+                    ..Default::default()
+                })
+                .unwrap(),
+                color: [100, 170, 235, 255],
+            },
+        ],
+    )
+    .unwrap();
+    (Arc::new(scene), small)
+}
+
+fn closeup_projection(rect: egui::Rect, camera: Camera, point: [f32; 3]) -> egui::Pos2 {
+    let [x, y, _] = camera.project(point, rect);
+    egui::pos2(x, y)
+}
+
+fn closeup_camera(
+    scene: &Scene,
+    rect: egui::Rect,
+    perspective: bool,
+    section: Option<SectionPlane>,
+) -> Camera {
+    let mut camera = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        perspective,
+        ..Default::default()
+    };
+    let bounds = scene.world_bounds().unwrap();
+    camera.fit(
+        &bounds.map(|corner| corner.map(|coordinate| coordinate as f32)),
+        rect,
+    );
+    let pointer = closeup_projection(rect, camera, DETAIL);
+    assert!(rect.contains(pointer));
+    let ctx = egui::Context::default();
+    for frame in 0..6 {
+        let mut events = vec![egui::Event::PointerMoved(pointer)];
+        match frame {
+            1..=3 => events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0., 30.),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+            }),
+            4 => events.push(egui::Event::Zoom(4.)),
+            _ => {}
+        }
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let response = ui.interact(
+                    rect,
+                    egui::Id::new("closeup-wheel"),
+                    egui::Sense::click_and_drag(),
+                );
+                crate::camera_gestures::navigate_with_plane(
+                    ui,
+                    &response,
+                    &mut camera,
+                    false,
+                    Some((scene, section)),
+                );
+            },
+        )
+        .drop_without_applying_deltas();
+    }
+    assert_eq!(camera.scale, 100.);
+    assert!(pointer.distance(closeup_projection(rect, camera, DETAIL)) < 3.);
+    camera
+}
+
+fn closeup_hit(
+    scene: &Scene,
+    camera: Camera,
+    rect: egui::Rect,
+    x: f32,
+    section: Option<SectionPlane>,
+) -> Option<crate::viewport::Hit> {
+    scene.pick_screen_with(
+        camera,
+        rect,
+        closeup_projection(rect, camera, [x, DETAIL[1], DETAIL[2]]),
+        PickOptions {
+            filter: PickFilter::Faces,
+            include_hidden: false,
+            section,
+        },
+    )
+}
+
+#[test]
+fn closeup_wheel_keeps_the_native_fillet_pickable_with_explicit_section() {
+    let (scene, small) = closeup_scene();
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(256., 256.));
+    let section = SectionPlane::new([1., 0., 0.], CUT).unwrap();
+    let active_while_zooming = SectionPlane::new([1., 0., 0.], CUT - 0.5).unwrap();
+    for perspective in [true, false] {
+        let camera = closeup_camera(&scene, rect, perspective, Some(active_while_zooming));
+        let picked = closeup_hit(&scene, camera, rect, 40., None).unwrap();
+        assert_eq!(picked.instance, small);
+        assert!((picked.point_mm[2] - f64::from(DETAIL[2])).abs() < 0.02);
+        assert_eq!(
+            closeup_hit(&scene, camera, rect, 40.15, Some(section))
+                .unwrap()
+                .instance,
+            small
+        );
+        assert!(closeup_hit(&scene, camera, rect, 39.85, Some(section)).is_none());
+        if !perspective {
+            let mut in_front_of_nominal_eye = camera;
+            in_front_of_nominal_eye.target[2] = 20.;
+            assert!(in_front_of_nominal_eye.project(DETAIL, rect)[2] < 0.);
+            assert_eq!(
+                closeup_hit(&scene, in_front_of_nominal_eye, rect, 40., None)
+                    .unwrap()
+                    .instance,
+                small
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "Requires an available GPU; run explicitly on physical hardware"]
+fn gpu_closeup_retains_the_fillet_and_section_with_much_larger_geometry() {
+    let (scene, _) = closeup_scene();
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(256., 256.));
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter =
+        wait(instance.request_adapter(&Default::default())).expect("GPU adapter required");
+    let (device, queue) = wait(adapter.request_device(&Default::default())).unwrap();
+    let mut renderer = Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let (color, depth, readback) = targets(&device);
+    let section = SectionPlane::new([1., 0., 0.], CUT).unwrap();
+    for perspective in [true, false] {
+        let mut camera = closeup_camera(&scene, rect, perspective, None);
+        if !perspective {
+            camera.target[2] = 20.;
+        }
+        let pixel = |x| {
+            let point = closeup_projection(rect, camera, [x, DETAIL[1], DETAIL[2]]);
+            (point.y as usize * 256 + point.x as usize) * 4
+        };
+        for cut in [None, Some(section)] {
+            renderer.prepare(
+                &device,
+                &queue,
+                &scene,
+                View {
+                    camera,
+                    size: rect.size(),
+                    selection: None,
+                    section: cut,
+                    style: DisplayStyle::Filled,
+                    origin_axes: false,
+                },
+            );
+            let pixels = capture(
+                &device,
+                &queue,
+                &renderer,
+                &color,
+                &depth,
+                &readback,
+                DisplayStyle::Filled,
+            );
+            assert!(
+                pixels[pixel(40.15)] > 50,
+                "visible fillet, perspective={perspective}, section={cut:?}"
+            );
+            assert_eq!(
+                pixels[pixel(39.85)] > 50,
+                cut.is_none(),
+                "clipped side, perspective={perspective}, section={cut:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn solid_shader_validates_without_a_gpu() {
     let module = naga::front::wgsl::parse_str(SOLID_SHADER).expect("WGSL must parse in CI");
@@ -1203,7 +1466,8 @@ fn world_origin_axes_respect_solid_depth_in_both_projections() {
     let camera = Camera {
         roll: 0.0,
         target: [35., 0., 10.],
-        yaw: 0.,
+        // The pixel ranges below expect the positive X axis to run right.
+        yaw: Camera::PLAN_YAW,
         pitch: std::f32::consts::FRAC_PI_2,
         scale: 2.,
         perspective: false,

@@ -1,6 +1,9 @@
 //! Cached instanced solid rendering in eframe's depth-enabled WGPU pass.
 use super::{Geometry, Scene, SectionPlane};
-use crate::{camera::Camera, navigation::DisplayStyle};
+use crate::{
+    camera::{Camera, PERSPECTIVE_NEAR_MM, VIEW_DEPTH_MARGIN_MM},
+    navigation::DisplayStyle,
+};
 use eframe::{
     egui,
     egui_wgpu::{self, CallbackResources, CallbackTrait},
@@ -550,8 +553,9 @@ impl Renderer {
         pane.pass = Some(pass);
         pane.origin_axes = origin_axes;
         let [right, up, forward] = camera.basis();
-        let distance = size.y.max(1.) / camera.scale * 2.;
-        let mut near = 0.1;
+        let distance = camera.eye_distance(size.y);
+        let margin = VIEW_DEPTH_MARGIN_MM as f32;
+        let mut near = PERSPECTIVE_NEAR_MM;
         let mut far = distance + 1.;
         let mut nearest = f32::INFINITY;
         let mut farthest = f32::NEG_INFINITY;
@@ -559,22 +563,10 @@ impl Renderer {
             nearest = nearest.min(depth);
             farthest = farthest.max(depth);
         };
-        if let Some([low, high]) = scene.world_bounds() {
-            for corner in 0..8 {
-                let point: [f32; 3] = std::array::from_fn(|i| {
-                    if corner & (1 << i) == 0 {
-                        low[i] as f32
-                    } else {
-                        high[i] as f32
-                    }
-                });
-                include_depth(
-                    distance
-                        - (0..3)
-                            .map(|i| (point[i] - camera.target[i]) * forward[i])
-                            .sum::<f32>(),
-                );
-            }
+        if let Some(bounds) = scene.world_bounds() {
+            let [front, back] = camera.bounds_depths(bounds, size.y);
+            include_depth(front as f32);
+            include_depth(back as f32);
         }
         if origin_axes {
             let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
@@ -595,10 +587,13 @@ impl Renderer {
             // Fit the perspective depth range to the visible geometry. A near
             // plane at the eye gives distant surfaces almost the same depth.
             if camera.perspective {
-                near = (nearest - 1.).max(near);
-                far = (farthest + 1.).max(near + 1.);
+                near = (nearest - margin).max(near);
+                far = (farthest + margin).max(near + margin);
             } else {
-                far = far.max(farthest + 1.);
+                // Orthographic XY projection has no eye plane. Geometry in
+                // front of the nominal eye still belongs to the same image.
+                near = near.min(nearest - margin);
+                far = far.max(farthest + margin);
             }
         }
         let mut bytes = Vec::with_capacity(CAMERA_BYTES);

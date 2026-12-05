@@ -60,7 +60,7 @@ impl SketchEditor {
         let (sketch, frame, point) = self.profile_fill_point(session, rect, pointer)?;
         // Do not select a profile through foreground geometry or through an
         // opening in the supporting face.
-        let ray = self.camera.ray(pointer, rect)?;
+        let ray = scene.screen_ray(self.camera, rect, pointer)?;
         let hit = scene.pick_face_section(ray, self.modeling_section());
         let point_world = frame.point(point);
         let distance: f64 = point_world
@@ -92,13 +92,14 @@ impl SketchEditor {
         pointer: Pos2,
     ) -> Option<(EntityId, [f64; 2])> {
         let document = session.document();
-        let ray = self.camera.ray(pointer, rect)?;
-        let hit = scene
-            .filter(|scene| {
-                scene.stamp().document == document.id()
-                    && scene.stamp().revision == session.revision()
-            })
-            .and_then(|scene| scene.pick_face_section(ray, self.modeling_section()));
+        let scene = scene.filter(|scene| {
+            scene.stamp().document == document.id() && scene.stamp().revision == session.revision()
+        });
+        let ray = match scene {
+            Some(scene) => scene.screen_ray(self.camera, rect, pointer),
+            None => self.camera.ray(pointer, rect),
+        }?;
+        let hit = scene.and_then(|scene| scene.pick_face_section(ray, self.modeling_section()));
         let mut best: Option<(f64, EntityId, [f64; 2])> = None;
         for entity in document.entities() {
             let id = entity.id;

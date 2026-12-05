@@ -5920,11 +5920,16 @@ impl SketchEditor {
         }
         let reference_camera = self.viewport_panes.is_split() && !self.camera.perspective;
         let pan_fixed_view = developed_view || self.architecture.planar() || reference_camera;
+        let zoom_source = scene
+            .as_deref()
+            .filter(|_| !pan_fixed_view && !sketch_mode)
+            .map(|scene| (scene, self.modeling_section()));
         crate::camera_gestures::navigate_with_plane(
             ui,
             &response,
             &mut self.camera,
             pan_fixed_view,
+            zoom_source,
         );
         self.viewport_panes
             .share_navigation(&mut self.camera, &mut passive);

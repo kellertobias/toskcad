@@ -1,6 +1,7 @@
 //! Viewport-only navigation. Raw event provenance distinguishes a precise
 //! trackpad from a notched wheel; never also apply egui's derived smooth/zoom delta.
 use crate::camera::Camera;
+use crate::viewport::{PickFilter, PickOptions, Scene, SectionPlane};
 use eframe::egui::{self, Event, MouseWheelUnit, Pos2, Vec2};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -24,13 +25,14 @@ pub(crate) fn feed_native(ctx: &egui::Context, orbit: NativeOrbit) {
 
 #[cfg(test)]
 pub(crate) fn navigate(ui: &egui::Ui, response: &egui::Response, camera: &mut Camera) {
-    navigate_with_plane(ui, response, camera, false);
+    navigate_with_plane(ui, response, camera, false, None);
 }
 pub(crate) fn navigate_with_plane(
     ui: &egui::Ui,
     response: &egui::Response,
     camera: &mut Camera,
     planar: bool,
+    zoom_source: Option<(&Scene, Option<SectionPlane>)>,
 ) {
     let frame = ui.ctx().cumulative_frame_nr();
     let already_applied = ui.ctx().data_mut(|data| {
@@ -82,7 +84,33 @@ pub(crate) fn navigate_with_plane(
                 camera.orbit(native.delta);
             }
         }
+        let scale = camera.scale;
         ui.input(|input| apply_events_with_plane(camera, &input.events, native.active, planar));
+        if camera.scale != scale
+            && let Some((scene, section)) = zoom_source
+        {
+            let before = Camera { scale, ..*camera };
+            let rect = response.rect;
+            let pick = |pointer| {
+                scene.pick_screen_with(
+                    before,
+                    rect,
+                    pointer,
+                    PickOptions {
+                        filter: PickFilter::Faces,
+                        include_hidden: false,
+                        section,
+                    },
+                )
+            };
+            if let Some(hit) = response
+                .hover_pos()
+                .and_then(pick)
+                .or_else(|| pick(rect.center()))
+            {
+                camera.retain_zoom_anchor(hit.point_mm, scale);
+            }
+        }
     }
 }
 
