@@ -3284,7 +3284,16 @@ impl Application {
                         self.execute(Command::AbortSketch, &[], Channel::Ui);
                         continue;
                     } else if self.mode == Mode::Drawings {
-                        if !self.current_mut().drawings.cancel_canvas_tool() {
+                        let editor = &mut self.current_mut().drawings;
+                        if !editor.cancel_canvas_tool() {
+                            if editor.clear_view_selection() {
+                                self.message = crate::localization::localized_format!(
+                                    "Model view selection cleared",
+                                    "Auswahl der Modellansicht aufgehoben"
+                                );
+                                self.message_error = false;
+                                ctx.request_repaint();
+                            }
                             continue;
                         }
                     } else if self.mode == Mode::Export {

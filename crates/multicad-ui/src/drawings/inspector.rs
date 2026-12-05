@@ -72,6 +72,7 @@ impl DrawingEditor {
                         .clicked()
                     {
                         self.selected_view = Some(view.id);
+                        self.selected_annotation = None;
                     }
                 }
             });

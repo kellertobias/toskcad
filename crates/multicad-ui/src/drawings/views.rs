@@ -561,13 +561,16 @@ impl DrawingEditor {
     }
     pub(super) fn views_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         if ui
-            .button(crate::localization::text("Page settings"))
+            .button(crate::localization::localized_format!(
+                "Back to sheet",
+                "Zurück zum Blatt"
+            ))
             .on_hover_text(crate::localization::text(
                 "Edit paper, title block and text notes",
             ))
             .clicked()
+            && self.clear_view_selection()
         {
-            self.selected_view = None;
             return;
         }
         let Some(page) = self.draft.as_mut() else {

@@ -139,6 +139,7 @@ impl SheetView {
 pub(super) struct CanvasEvent {
     pub view: Option<EntityId>,
     pub annotation: Option<EntityId>,
+    pub clear_view: bool,
     /// While picking a section line: the clicked paper point, in mm.
     pub pick_mm: Option<[f64; 2]>,
     /// The paper's screen rectangle and points per paper millimeter.
@@ -418,6 +419,14 @@ pub(super) fn show(
     let mut event = CanvasEvent {
         view: clicked.filter(|_| annotation.is_none()),
         annotation,
+        // Check for a miss only after all of the foreground interactions
+        // have had their usual hit tolerance, including near a view edge.
+        clear_view: selected.is_some()
+            && clicked.is_none()
+            && annotation.is_none()
+            && dragged.is_none()
+            && ui.rect_contains_pointer(paper.intersect(available))
+            && ui.input(|input| input.pointer.button_clicked(egui::PointerButton::Primary)),
         pick_mm: None,
         paper: Some((paper, scale)),
         drag: dragged,

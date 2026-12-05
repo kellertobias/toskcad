@@ -172,6 +172,98 @@ fn saved_drawing(h: &Harness) -> multicad_core::drawings::Page {
 }
 
 #[test]
+fn blank_paper_back_to_sheet_and_escape_clear_only_the_selected_drawing_view() {
+    let (mut h, _) = native_drawing_sheet();
+    h.click_label("Add model view");
+    h.until("a native model view ready for paper placement", |app| {
+        app.current()
+            .drawings
+            .next_step_hint()
+            .is_some_and(|hint| hint.starts_with("Click the sheet to place the front view"))
+    });
+    h.click_at(h.app.current().drawings.sheet_point([105., 90.]).unwrap());
+    h.until("the placed model projection", |app| {
+        !app.current().drawings.view_placement_active()
+    });
+    let projection = saved_drawing(&h).views.remove(0);
+    let before = h.app.current().session.document().clone();
+    let sheet = h.app.current().drawings.selected_page();
+    let revision = h.revision();
+
+    let sheet_row = |h: &mut Harness, expect_selected| {
+        let output = h.render(vec![]);
+        let (position, selected) = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                let bounds = node.bounds()?;
+                (node.label() == Some(&projection.name) && bounds.x1 < 340.).then_some((
+                    egui::pos2(
+                        ((bounds.x0 + bounds.x1) * 0.5) as f32,
+                        ((bounds.y0 + bounds.y1) * 0.5) as f32,
+                    ),
+                    node.toggled() == Some(egui::accesskit::Toggled::True),
+                ))
+            })
+            .expect("the accessible view row in the left sidebar");
+        let view = h
+            .app
+            .current()
+            .drawings
+            .sheet_point(projection.position_mm)
+            .unwrap();
+        let canvas_highlight = output.shapes.iter().any(|entry| matches!(
+            &entry.shape, egui::Shape::Rect(rect)
+                if rect.stroke.color == egui::Color32::from_rgb(30, 110, 180) && rect.rect.contains(view)
+        ));
+        output.drop_without_applying_deltas();
+        assert_eq!(selected, expect_selected);
+        assert_eq!(canvas_highlight, expect_selected);
+        assert_eq!(h.app.current().drawings.selected_page(), sheet);
+        position
+    };
+    let blank =
+        |h: &mut Harness| h.click_at(h.app.current().drawings.sheet_point([3., 3.]).unwrap());
+    blank(&mut h);
+    sheet_row(&mut h, false);
+    h.click_label("Show title block");
+    assert!(h.app.current().drawings.dirty());
+
+    h.click_at(
+        h.app
+            .current()
+            .drawings
+            .sheet_point(projection.position_mm)
+            .unwrap(),
+    );
+    sheet_row(&mut h, true);
+    blank(&mut h);
+    let row = sheet_row(&mut h, false);
+    assert!(h.texts().iter().any(|text| text == "Paper and scale"));
+
+    h.click_at(row);
+    sheet_row(&mut h, true);
+    h.click_label("Back to sheet");
+    let row = sheet_row(&mut h, false);
+    assert!(h.texts().iter().any(|text| text == "Paper and scale"));
+
+    h.click_at(row);
+    sheet_row(&mut h, true);
+    h.key(egui::Key::Escape);
+    sheet_row(&mut h, false);
+    assert!(h.texts().iter().any(|text| text == "Paper and scale"));
+    assert!(h.app.current().drawings.dirty());
+    assert_eq!(h.revision(), revision);
+    assert_eq!(h.app.current().session.document(), &before);
+    wait_and_apply_page(&mut h);
+    assert!(!saved_drawing(&h).settings.title_block);
+}
+
+#[test]
 fn main_toolbar_builds_a_native_view_detail_and_note_before_changing_the_sheet() {
     use crate::drawings::DrawingTool;
     use multicad_core::drawings::{PaperSize, VectorRole, ViewEvaluation, ViewKind, ViewSource};

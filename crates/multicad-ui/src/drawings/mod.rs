@@ -375,7 +375,7 @@ impl DrawingEditor {
         let previous_selection = (self.book, self.selected);
         let actor = Actor::local(channel);
         if tool == DrawingTool::Settings {
-            self.selected_view = None;
+            self.clear_view_selection();
             return Ok(());
         }
         if tool == DrawingTool::Detail {
@@ -554,6 +554,29 @@ impl DrawingEditor {
         let pdf = self.pdf_entry(session);
         self.show_with_pdf_entry(ui, session, &pdf);
     }
+
+    fn select_view(&mut self, view: EntityId) {
+        self.selected_view = Some(view);
+        self.selected_annotation = None;
+    }
+
+    fn can_clear_view_selection(&self) -> bool {
+        self.selected_view.is_some()
+            && self.view_drag.is_none()
+            && !self.placing()
+            && !self.view_placement_active()
+            && !self.schedules.placing()
+            && self.section_pick.is_none()
+    }
+
+    pub(crate) fn clear_view_selection(&mut self) -> bool {
+        if !self.can_clear_view_selection() {
+            return false;
+        }
+        self.selected_view = None;
+        true
+    }
+
     pub(crate) fn show_with_pdf_entry(
         &mut self,
         ui: &mut egui::Ui,
@@ -568,12 +591,9 @@ impl DrawingEditor {
             let result = match action {
                 sidebar::Action::Select { book, page } => self.select_sheet(session, book, page),
                 sidebar::Action::New => self.invoke(session, DrawingTool::NewDocument, Channel::Ui),
-                sidebar::Action::View { book, page, view } => {
-                    self.select_sheet(session, book, Some(page)).map(|()| {
-                        self.selected_view = Some(view);
-                        self.selected_annotation = None;
-                    })
-                }
+                sidebar::Action::View { book, page, view } => self
+                    .select_sheet(session, book, Some(page))
+                    .map(|()| self.select_view(view)),
                 sidebar::Action::Part { view, part, shown } => {
                     self.set_part_shown(session, view, part, shown)
                 }
@@ -612,6 +632,7 @@ impl DrawingEditor {
         self.tick_view_placement(session);
         self.tick_schedules(session);
         self.tick_fixtures(session);
+        let allow_clear = self.can_clear_view_selection();
         let mut event = canvas::CanvasEvent::default();
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some(page) = &self.draft {
@@ -705,11 +726,14 @@ impl DrawingEditor {
             None => self.view_drag = None,
         }
         if let Some(id) = event.view {
-            self.selected_view = Some(id);
+            self.select_view(id);
         }
         if let Some(id) = event.annotation {
             self.selected_annotation = Some(id);
             self.selected_view = None;
+        }
+        if allow_clear && event.clear_view {
+            self.clear_view_selection();
         }
         if let Some(point) = event.pick_mm
             && let Err(error) = self.pick_section_point(point)
