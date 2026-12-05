@@ -21,6 +21,62 @@ fn click(form: &mut JointPanel, s: &Session, point: [f32; 3]) -> bool {
 }
 
 #[test]
+fn waiting_pair_keeps_its_controls_together_in_a_narrow_inspector() {
+    let (session, side, _) = corner(false);
+    for width in [180., 250.] {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        crate::theme::configure(&context);
+        let mut form = JointPanel::new("Corner".into()).with_pair(Some(side), None);
+        let missing = form.request(session.document(), true).unwrap_err();
+        form.pick_note = Some(missing.clone());
+        let mut out = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 1000.),
+                )),
+                focused: true,
+                ..Default::default()
+            },
+            |ui| {
+                form.show(ui, session.document(), true, PreviewState::Idle);
+            },
+        );
+        out.textures_delta.clear();
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        let bounds = |label| {
+            nodes
+                .iter()
+                .find_map(|(_, node)| {
+                    (node.label() == Some(label))
+                        .then(|| node.bounds())
+                        .flatten()
+                })
+                .unwrap_or_else(|| panic!("Missing {label} at {width} points"))
+        };
+        let a = bounds("Pick");
+        let b = bounds("Picking");
+        let remove = bounds("Remove pair");
+        assert!(
+            a.x1 <= f64::from(width) && b.x1 <= f64::from(width),
+            "Pick controls overflow the narrow Inspector: {a:?}, {b:?}"
+        );
+        assert!(
+            (0. ..=12.).contains(&(b.y0 - a.y1)),
+            "Pair selectors are spread apart: {a:?}, {b:?}"
+        );
+        assert!(
+            (0. ..=12.).contains(&(remove.y0 - b.y1)),
+            "Remove pair is too far from the selectors: {b:?}, {remove:?}"
+        );
+        let feedback = out.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == missing)).count();
+        assert_eq!(feedback, 1, "show the pending selection message once");
+        out.drop_without_applying_deltas();
+    }
+}
+
+#[test]
 fn a_then_b_fill_their_own_inputs_and_a_complete_pair_waits_for_a_choice() {
     let (s, side, bottom) = corner(false);
     let mut form = JointPanel::new("Corner".into());

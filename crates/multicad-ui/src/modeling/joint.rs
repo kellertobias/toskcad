@@ -556,6 +556,20 @@ impl JointPanel {
         let mut remove = None;
         let editable = self.existing.is_none();
         let picking = self.place && editable;
+        let text = crate::localization::text;
+        let button_font = egui::TextStyle::Button.resolve(ui.style());
+        let picker_width = [text("Pick"), text("Picking")]
+            .into_iter()
+            .map(|label| {
+                ui.fonts_mut(|fonts| {
+                    fonts
+                        .layout_no_wrap(label.into(), button_font.clone(), egui::Color32::WHITE)
+                        .size()
+                        .x
+                })
+            })
+            .fold(0., f32::max)
+            + 2. * ui.spacing().button_padding.x;
         let diagnoses = self.diagnoses(document);
         let overhangs = self.overhangs(document);
         for i in 0..self.pairs.len() {
@@ -570,11 +584,15 @@ impl JointPanel {
                             super::panel_face::ROLE_B
                         };
                         ui.colored_label(color, label);
+                        let selector_width = (controls::inspector_width(ui)
+                            - if picking { picker_width + ui.spacing().item_spacing.x } else { 0. })
+                            .max(0.);
                         ui.add_enabled_ui(editable, |ui| {
+                            ui.set_width(selector_width);
                             let before = self.pairs[i][k];
                             controls::inspector_combo(ui, label)
                                 .selected_text(if waiting && before.is_none() {
-                                    "Waiting for a click…".to_owned()
+                                    text("Waiting for a click…").to_owned()
                                 } else {
                                     name_of(before)
                                 })
@@ -592,7 +610,10 @@ impl JointPanel {
                         });
                         if picking
                             && ui
-                                .selectable_label(waiting, if waiting { "Picking" } else { "Pick" })
+                                .add_sized(
+                                    egui::vec2(picker_width, ui.spacing().interact_size.y),
+                                    egui::Button::selectable(waiting, if waiting { text("Picking") } else { text("Pick") }).truncate(),
+                                )
                                 .on_hover_text(crate::localization::localized_format!("Click a panel in the viewport to set pair {} panel {label}", "Eine Platte im 3D-Fenster anklicken, um in Paar {} die Platte {label} festzulegen.",
                                     i + 1
                                 ))
@@ -651,7 +672,9 @@ impl JointPanel {
         if !self.mixed || validation.is_ok() {
             form::preview_status(ui, self.stamp, preview);
         }
-        if let Err(error) = &validation {
+        if let Err(error) = &validation
+            && self.pick_note.as_deref() != Some(error.as_str())
+        {
             ui.colored_label(
                 egui::Color32::LIGHT_RED,
                 crate::localization::feedback(error),
