@@ -129,7 +129,8 @@ fn the_toolcase_cosmetic_screws_and_nuts_match_analytic_envelopes() {
         roots.push((entity.id, slot));
         counts[slot] += 1;
     }
-    assert_eq!(counts, [43, 25]);
+    // The rack now has one screw at each of its eight mounting points.
+    assert_eq!(counts, [35, 25]);
     let sources: Vec<EntityId> = roots.iter().map(|&(feature, _)| feature).collect();
     let compile = |backend| {
         Compiler::default()
