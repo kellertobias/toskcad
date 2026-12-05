@@ -264,6 +264,181 @@ fn blank_paper_back_to_sheet_and_escape_clear_only_the_selected_drawing_view() {
 }
 
 #[test]
+fn fitted_drawings_show_the_complete_paper_and_the_same_top_model_edge_as_pdf() {
+    use multicad_core::drawings::{
+        self, Orientation, PaperSize, Scale,
+        pdf::{PT_PER_MM, render_pdf},
+        render::{Layer, render_page},
+    };
+
+    for (paper, orientation, resized) in [
+        (
+            PaperSize::A4,
+            Orientation::Portrait,
+            egui::vec2(1024., 600.),
+        ),
+        (
+            PaperSize::A4,
+            Orientation::Landscape,
+            egui::vec2(1024., 600.),
+        ),
+        (
+            PaperSize::Custom {
+                width_mm: 1000.,
+                height_mm: 2000.,
+            },
+            Orientation::Portrait,
+            egui::vec2(1024., 360.),
+        ),
+    ] {
+        let (mut h, _) = native_drawing_sheet();
+        h.click_label("Add model view");
+        h.until("a native model view ready for paper placement", |app| {
+            app.current()
+                .drawings
+                .next_step_hint()
+                .is_some_and(|hint| hint.starts_with("Click the sheet to place the front view"))
+        });
+        h.click_at(h.app.current().drawings.sheet_point([105., 90.]).unwrap());
+        h.until("the placed model projection", |app| {
+            !app.current().drawings.view_placement_active()
+        });
+        let sheet = h.app.current().drawings.selected_page().unwrap();
+        let project = h.app.current_mut();
+        let mut book = drawings::read(project.session.document(), sheet.book).unwrap();
+        let page = book
+            .pages
+            .iter_mut()
+            .find(|page| page.id == sheet.page)
+            .unwrap();
+        page.settings.paper = paper;
+        page.settings.orientation = orientation;
+        page.views[0].scale = Scale {
+            numerator: 1,
+            denominator: 1,
+        };
+        page.views[0].position_mm = [68., page.settings.margin_mm + 18.];
+        let edits = drawings::replace_edits(project.session.document(), sheet.book, &book).unwrap();
+        project
+            .session
+            .apply(multicad_core::commands::Request {
+                expected_revision: project.session.revision(),
+                actor: Actor::local(Channel::Ui),
+                label: "Place a checked model edge near the top margin".into(),
+                edits,
+            })
+            .unwrap();
+        h.until("the current native view near the top", |app| {
+            let project = app.current();
+            project
+                .drawings
+                .preview_outcome(&project.session)
+                .is_some_and(|result| result == Ok(1))
+        });
+        let session = &h.app.current().session;
+        let evaluation = native_drawing_evaluation(session.document(), session.revision()).unwrap();
+        let rendered = render_page(
+            session.document(),
+            session.revision(),
+            sheet.book,
+            sheet.page,
+            &evaluation,
+        )
+        .unwrap();
+        let line = rendered
+            .polylines
+            .iter()
+            .filter(|line| {
+                line.layer == Layer::Visible
+                    && line.points.len() == 2
+                    && (line.points[0][1] - line.points[1][1]).abs() < 1e-6
+            })
+            .min_by(|a, b| a.points[0][1].total_cmp(&b.points[0][1]))
+            .unwrap();
+        assert!(
+            line.points[0][1] < 30.,
+            "native view should have a line near the top"
+        );
+        let witness = [line.points[0], line.points[1]];
+        let pdf = render_pdf(std::slice::from_ref(&rendered), "Fitted drawing");
+        let pdf = String::from_utf8_lossy(&pdf);
+        let expected = witness.map(|[x, y]| [x * PT_PER_MM, (rendered.size_mm[1] - y) * PT_PER_MM]);
+        let terms = pdf.split_whitespace().collect::<Vec<_>>();
+        assert!(
+            terms.windows(6).any(|window| {
+                window[2] == "m"
+                    && window[5] == "l"
+                    && [window[0], window[1], window[3], window[4]]
+                        .iter()
+                        .zip(expected.into_iter().flatten())
+                        .all(|(term, value)| {
+                            term.parse::<f64>()
+                                .is_ok_and(|number| (number - value).abs() <= 0.001)
+                        })
+            }),
+            "the PDF must contain the same near-top line"
+        );
+
+        let bounds = |h: &mut Harness| {
+            let output = h.render(vec![]);
+            let (paper, canvas) = output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect) if rect.fill == egui::Color32::from_gray(250) => {
+                        Some((rect.rect, clipped.clip_rect))
+                    }
+                    _ => None,
+                })
+                .expect("the painted paper");
+            let scale = paper.width() / rendered.size_mm[0] as f32;
+            let expected = witness.map(|[x, y]| paper.min + egui::vec2(x as f32, y as f32) * scale);
+            let visible = output.shapes.iter().any(|entry| {
+                let egui::Shape::Path(path) = &entry.shape else {
+                    return false;
+                };
+                path.points.windows(2).any(|pair| {
+                    expected.into_iter().zip(pair).all(|(at, drawn)| {
+                        at.distance(*drawn) <= 0.2 && entry.clip_rect.contains(*drawn)
+                    })
+                })
+            });
+            output.drop_without_applying_deltas();
+            (paper, canvas, visible)
+        };
+        let check_fit = |h: &mut Harness| {
+            let (paper, canvas, top_content) = bounds(h);
+            assert!(
+                canvas.contains_rect(paper),
+                "{orientation:?} paper {paper:?} exceeds usable canvas {canvas:?}"
+            );
+            assert!(
+                top_content,
+                "the native model edge near the top must be painted within the clip"
+            );
+            paper
+        };
+        check_fit(&mut h);
+        h.resize(resized);
+        let fitted = check_fit(&mut h);
+        if resized.y >= 600. {
+            h.click_at(h.app.current().drawings.sheet_point([68., 28.]).unwrap());
+            assert!(h.texts().iter().any(|text| text == "Back to sheet"));
+            check_fit(&mut h);
+            h.click_label("Back to sheet");
+            check_fit(&mut h);
+        }
+        h.frame(vec![
+            egui::Event::PointerMoved(fitted.center()),
+            egui::Event::Zoom(1.5),
+        ]);
+        assert!(bounds(&mut h).0.width() > fitted.width() * 1.4);
+        h.click_label("Fit sheet");
+        assert_eq!(check_fit(&mut h), fitted);
+    }
+}
+
+#[test]
 fn main_toolbar_builds_a_native_view_detail_and_note_before_changing_the_sheet() {
     use crate::drawings::DrawingTool;
     use multicad_core::drawings::{PaperSize, VectorRole, ViewEvaluation, ViewKind, ViewSource};

@@ -38,9 +38,11 @@ impl SheetView {
             self.fit();
         }
         let dimensions = egui::vec2(mm[0] as f32, mm[1] as f32);
-        let fit = ((viewport.width() - 48.) / dimensions.x)
-            .min((viewport.height() - 56.) / dimensions.y)
-            .max(0.05);
+        // Keep the normal gutters at desktop sizes and give paper a share
+        // of any smaller usable canvas. Fit must always fit both axes.
+        let gutters = egui::vec2(48., 56.).min(viewport.size() * 0.5);
+        let usable = viewport.size() - gutters;
+        let fit = (usable.x / dimensions.x).min(usable.y / dimensions.y);
         let hovered = ui.is_enabled() && ui.rect_contains_pointer(viewport);
         ui.input(|input| {
             let pinch = input
@@ -181,7 +183,10 @@ pub(super) fn show(
         page,
         state,
     );
-    let available = ui.available_rect_before_wrap();
+    let available = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+    if !available.is_positive() {
+        return CanvasEvent::default();
+    }
     let (paper, scale) = camera.paper(ui, page.id, available, layout.paper_mm);
     let painter = ui.painter().with_clip_rect(available);
     painter.rect_filled(paper, 0, egui::Color32::from_gray(250));

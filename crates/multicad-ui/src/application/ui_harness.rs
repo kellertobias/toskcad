@@ -23,6 +23,11 @@ pub(super) struct Harness {
     size: egui::Vec2,
 }
 impl Harness {
+    pub(super) fn resize(&mut self, size: egui::Vec2) {
+        self.size = size;
+        self.frame(vec![]);
+    }
+
     pub(super) fn new(document: Document) -> Self {
         Self::with_size(document, SIZE)
     }
