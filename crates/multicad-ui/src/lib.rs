@@ -59,6 +59,35 @@ pub fn launch_with_storage(storage: Box<dyn application::DocumentStorage>) -> Re
             .map_err(|e| e.into())
     }))
 }
+fn native_viewport() -> egui::ViewportBuilder {
+    let viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1360.0, 860.0])
+        .with_min_inner_size(window_resize::MIN_CLIENT_SIZE)
+        .with_decorations(true);
+    #[cfg(target_os = "macos")]
+    let viewport = viewport
+        .with_fullsize_content_view(true)
+        .with_title_shown(false)
+        .with_titlebar_shown(false)
+        .with_titlebar_buttons_shown(true);
+    viewport
+}
+
+#[cfg(test)]
+mod native_viewport_tests {
+    #[test]
+    fn native_window_frame_keeps_platform_caption_controls_available() {
+        let viewport = super::native_viewport();
+        assert_eq!(viewport.decorations, Some(true));
+
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(viewport.fullsize_content_view, Some(true));
+            assert_eq!(viewport.titlebar_buttons_shown, Some(true));
+        }
+    }
+}
+
 /// The executable's composition root supplies the application implementation.
 /// Document/command modules never need to initialize a window or a GPU device.
 pub fn launch_with(application: AppCreator<'static>) -> Result<(), String> {
@@ -69,15 +98,7 @@ pub fn launch_with(application: AppCreator<'static>) -> Result<(), String> {
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions {
         depth_buffer: 32,
-        viewport: egui::ViewportBuilder::default()
-            .with_icon(icon)
-            .with_inner_size([1360.0, 860.0])
-            .with_min_inner_size(window_resize::MIN_CLIENT_SIZE)
-            .with_decorations(cfg!(target_os = "macos"))
-            .with_fullsize_content_view(true)
-            .with_title_shown(false)
-            .with_titlebar_shown(false)
-            .with_titlebar_buttons_shown(true),
+        viewport: native_viewport().with_icon(icon),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };

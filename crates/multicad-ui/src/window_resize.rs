@@ -1,14 +1,13 @@
-//! A client grip for the native window and resize borders on undecorated hosts.
+//! The client resize grip for the full-size macOS content view.
+
+#[cfg(target_os = "macos")]
 use crate::egui::{
     self, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, ViewportCommand,
 };
 
-#[cfg(not(target_os = "macos"))]
-use egui::viewport::ResizeDirection;
-
 pub(crate) const MIN_CLIENT_SIZE: [f32; 2] = [1024., 600.];
-const GRIP: f32 = 22.;
 
+#[cfg(target_os = "macos")]
 pub(crate) fn show(ui: &Ui) {
     let ctx = ui.ctx();
     let unavailable = ctx.input(|input| {
@@ -19,128 +18,43 @@ pub(crate) fn show(ui: &Ui) {
         return;
     }
 
+    const GRIP: f32 = 22.;
     let window = ctx.viewport_rect();
     let grip = Rect::from_min_max(window.max - Vec2::splat(GRIP), window.max);
-    let response = region(ctx, "bottom-right", grip, CursorIcon::ResizeNwSe, true);
-    #[cfg(target_os = "macos")]
-    resize_macos(&response);
-    #[cfg(not(target_os = "macos"))]
-    {
-        resize_native(&response, ResizeDirection::SouthEast);
-        resize_borders(ctx, window);
-    }
-}
-
-fn region(
-    ctx: &egui::Context,
-    id: &str,
-    rect: Rect,
-    cursor: CursorIcon,
-    draw_grip: bool,
-) -> Response {
-    egui::Area::new(Id::new(("window-resize", id)))
+    let response = egui::Area::new(Id::new(("window-resize", "bottom-right")))
         .order(egui::Order::Foreground)
-        .fixed_pos(rect.min)
-        .default_size(rect.size())
+        .fixed_pos(grip.min)
+        .default_size(grip.size())
         .constrain(false)
         .movable(false)
         .show(ctx, |ui| {
-            let (rect, response) = ui.allocate_exact_size(rect.size(), Sense::drag());
-            if draw_grip {
-                let corner = rect.max - egui::vec2(4., 4.);
-                let color = if response.hovered() || response.dragged() {
-                    ui.visuals().text_color()
-                } else {
-                    ui.visuals().weak_text_color()
-                };
-                for length in [7., 13.] {
-                    ui.painter().line_segment(
-                        [
-                            corner - egui::vec2(length, 0.),
-                            corner - egui::vec2(0., length),
-                        ],
-                        Stroke::new(1.25, color),
-                    );
-                }
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Resize window")
-                });
-                response.on_hover_text(crate::localization::text(
+            let (rect, response) = ui.allocate_exact_size(grip.size(), Sense::drag());
+            let corner = rect.max - egui::vec2(4., 4.);
+            let color = if response.hovered() || response.dragged() {
+                ui.visuals().text_color()
+            } else {
+                ui.visuals().weak_text_color()
+            };
+            for length in [7., 13.] {
+                ui.painter().line_segment(
+                    [
+                        corner - egui::vec2(length, 0.),
+                        corner - egui::vec2(0., length),
+                    ],
+                    Stroke::new(1.25, color),
+                );
+            }
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Resize window")
+            });
+            response
+                .on_hover_text(crate::localization::text(
                     "Resize window from the edges or corners",
                 ))
-            } else {
-                response
-            }
-            .on_hover_and_drag_cursor(cursor)
+                .on_hover_and_drag_cursor(CursorIcon::ResizeNwSe)
         })
-        .inner
-}
-
-#[cfg(not(target_os = "macos"))]
-fn resize_native(response: &Response, direction: ResizeDirection) {
-    if response.drag_started_by(egui::PointerButton::Primary) {
-        response
-            .ctx
-            .send_viewport_cmd(ViewportCommand::BeginResize(direction));
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn resize_borders(ctx: &egui::Context, window: Rect) {
-    // macOS has native decorated borders. On Windows and Linux the client
-    // supplies these zones because the native window is undecorated.
-    use CursorIcon as Cursor;
-    use ResizeDirection as Direction;
-    const EDGE: f32 = 5.;
-    const CORNER: f32 = 12.;
-    let [l, t, r, b] = [window.left(), window.top(), window.right(), window.bottom()];
-    let rect = |x0, y0, x1, y1| Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1));
-    for (id, bounds, cursor, direction) in [
-        (
-            "top",
-            rect(l + CORNER, t, r - CORNER, t + EDGE),
-            Cursor::ResizeNorth,
-            Direction::North,
-        ),
-        (
-            "bottom",
-            rect(l + CORNER, b - EDGE, r - GRIP, b),
-            Cursor::ResizeSouth,
-            Direction::South,
-        ),
-        (
-            "left",
-            rect(l, t + CORNER, l + EDGE, b - CORNER),
-            Cursor::ResizeWest,
-            Direction::West,
-        ),
-        (
-            "right",
-            rect(r - EDGE, t + CORNER, r, b - GRIP),
-            Cursor::ResizeEast,
-            Direction::East,
-        ),
-        (
-            "top-left",
-            rect(l, t, l + CORNER, t + CORNER),
-            Cursor::ResizeNwSe,
-            Direction::NorthWest,
-        ),
-        (
-            "top-right",
-            rect(r - CORNER, t, r, t + CORNER),
-            Cursor::ResizeNeSw,
-            Direction::NorthEast,
-        ),
-        (
-            "bottom-left",
-            rect(l, b - CORNER, l + CORNER, b),
-            Cursor::ResizeNeSw,
-            Direction::SouthWest,
-        ),
-    ] {
-        resize_native(&region(ctx, id, bounds, cursor, false), direction);
-    }
+        .inner;
+    resize_macos(&response);
 }
 
 #[cfg(target_os = "macos")]

@@ -2218,7 +2218,12 @@ impl Application {
                 if cfg!(target_os = "macos") {
                     ui.add_space(74.0);
                 }
-                let brand = ui.heading(crate::localization::text("ToskCAD")).interact(egui::Sense::drag());
+                let title_drag = if cfg!(target_os = "macos") {
+                    egui::Sense::drag()
+                } else {
+                    egui::Sense::hover()
+                };
+                let brand = ui.heading(crate::localization::text("ToskCAD")).interact(title_drag);
                 if brand.drag_started() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
@@ -2307,7 +2312,7 @@ impl Application {
                     .max(0.)
                     .min((ui.available_width() - width - search_width - 16.).max(0.));
                 let (_, left_drag) =
-                    ui.allocate_exact_size(egui::vec2(left_gap, 30.), egui::Sense::drag());
+                    ui.allocate_exact_size(egui::vec2(left_gap, 30.), title_drag);
                 if left_drag.drag_started() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
@@ -2412,42 +2417,13 @@ impl Application {
                 }
                 self.find_open = open;
                 let (_, drag) = ui.allocate_exact_size(
-                    egui::vec2(
-                        (ui.available_width()
-                            - width
-                            - if cfg!(target_os = "macos") {
-                                0.0
-                            } else {
-                                104.0
-                            })
-                        .max(0.0),
-                        30.0,
-                    ),
-                    egui::Sense::drag(),
+                    egui::vec2((ui.available_width() - width).max(0.0), 30.0),
+                    title_drag,
                 );
                 if drag.drag_started() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !cfg!(target_os = "macos") {
-                        if ui.small_button("x").on_hover_text(crate::localization::text("Close window")).clicked() {
-                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                        if ui
-                            .small_button("[]")
-                            .on_hover_text(crate::localization::text("Maximize / restore"))
-                            .clicked()
-                        {
-                            let maximized =
-                                ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-                            ui.ctx()
-                                .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-                        }
-                        if ui.small_button("_").on_hover_text(crate::localization::text("Minimize")).clicked() {
-                            ui.ctx()
-                                .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                        }
-                    }
                     let settings = icons::compact_button(ui, Icon::Settings, crate::localization::text("Settings"));
                     egui::Popup::menu(&settings).show(|ui| {
                         if ui.button(crate::localization::text("Preferences…")).clicked() {
@@ -3389,6 +3365,7 @@ impl Application {
             .accesskit_node_builder(egui::accesskit_root_id(), |node| {
                 node.set_language(language.tag());
             });
+        #[cfg(target_os = "macos")]
         crate::window_resize::show(ui);
         let ctx = ui.ctx().clone();
         if self.run_external_jobs() {
