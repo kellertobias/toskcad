@@ -73,6 +73,7 @@ struct Mesh {
     count: u32,
     edges: Option<wgpu::Buffer>,
     edge_count: u32,
+    feature_edge_count: u32,
 }
 const DISPLAY_VERTEX_BYTES: usize = 32;
 const STOCK_VERTEX_BYTES: usize = 48;
@@ -433,13 +434,23 @@ impl Renderer {
                     usage: wgpu::BufferUsages::VERTEX,
                 });
                 let mut edge_bytes = vec![];
-                for edge in geometry.edges() {
-                    for segment in edge.points_mm.windows(2) {
-                        for p in segment {
-                            floats(&mut edge_bytes, p.map(|v| v as f32));
-                            words(&mut edge_bytes, [0x1000_0000 + edge.index]);
-                            floats(&mut edge_bytes, [0., 0., 0., -1.]);
+                let mut feature_edge_count = 0;
+                for feature in [true, false] {
+                    for edge in geometry
+                        .edges()
+                        .iter()
+                        .filter(|edge| geometry.is_feature_edge(edge.index) == feature)
+                    {
+                        for segment in edge.points_mm.windows(2) {
+                            for p in segment {
+                                floats(&mut edge_bytes, p.map(|v| v as f32));
+                                words(&mut edge_bytes, [0x1000_0000 + edge.index]);
+                                floats(&mut edge_bytes, [0., 0., 0., -1.]);
+                            }
                         }
+                    }
+                    if feature {
+                        feature_edge_count = (edge_bytes.len() / DISPLAY_VERTEX_BYTES) as u32;
                     }
                 }
                 let edge_count = (edge_bytes.len() / DISPLAY_VERTEX_BYTES) as u32;
@@ -458,6 +469,7 @@ impl Renderer {
                         count: geometry.indices().len() as u32,
                         edges,
                         edge_count,
+                        feature_edge_count,
                     }),
                 );
             }
@@ -676,7 +688,12 @@ impl Renderer {
                 if let Some(edges) = &mesh.edges {
                     pass.set_vertex_buffer(0, edges.slice(..));
                     pass.set_vertex_buffer(1, draw.instances.slice(..));
-                    pass.draw(0..mesh.edge_count, 0..draw.count);
+                    let count = if style == DisplayStyle::VisibleEdges {
+                        mesh.feature_edge_count
+                    } else {
+                        mesh.edge_count
+                    };
+                    pass.draw(0..count, 0..draw.count);
                 }
             }
         }

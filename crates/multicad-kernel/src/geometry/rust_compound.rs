@@ -279,6 +279,19 @@ impl RustCompound {
         self.display_edges_with_budget(deflection, crate::rust_display::MAX_EDGE_POINTS)
     }
 
+    pub(super) fn coplanar_edge_indices(&self) -> BTreeSet<u32> {
+        self.members
+            .iter()
+            .flat_map(|member| {
+                member
+                    .solid
+                    .coplanar_edge_indices()
+                    .into_iter()
+                    .map(|edge| edge + member.offset[1])
+            })
+            .collect()
+    }
+
     fn display_edges_with_budget(
         &self,
         deflection: f64,

@@ -304,6 +304,7 @@ fn composite_entry_boundary_receipts_never_invent_decoded_mass() {
         }),
         topology: solid.topology_snapshot(owner, 0).unwrap(),
         edges: Arc::new(vec![]),
+        coplanar_edges: Arc::default(),
         vertices: Arc::new(vec![]),
     };
     let directory = tempfile::tempdir().unwrap();

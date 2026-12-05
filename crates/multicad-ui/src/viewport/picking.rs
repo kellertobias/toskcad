@@ -182,6 +182,12 @@ impl Scene {
             }
             if matches!(filter, PickFilter::Auto | PickFilter::Edges) {
                 for edge in geometry.edges() {
+                    if filter == PickFilter::Auto
+                        && !include_hidden
+                        && !geometry.is_feature_edge(edge.index)
+                    {
+                        continue;
+                    }
                     for segment in edge.points_mm.windows(2) {
                         let a = instance.transform.point(segment[0]);
                         let b = instance.transform.point(segment[1]);

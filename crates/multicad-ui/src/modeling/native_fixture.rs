@@ -69,7 +69,8 @@ pub(crate) fn scene(
                         })
                         .collect(),
                     0.1,
-                )
+                )?
+                .with_coplanar_edges(shape.coplanar_edges.clone())
                 .map(Arc::new)
             })
             .collect::<Result<Vec<_>, String>>()?;

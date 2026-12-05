@@ -9,6 +9,7 @@ use multicad_precision::PortableMath as _;
 use multicad_rust_kernel::{
     Circle, Rational, cylinder::AxialCylinder, polygon::PolygonPrism, prism::Prism,
 };
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 mod annulus_body;
@@ -349,6 +350,16 @@ impl Default for PlaneFrame {
         }
     }
 }
+fn same_oriented_plane(
+    (a, normal_a): ([f64; 3], [f64; 3]),
+    (b, normal_b): ([f64; 3], [f64; 3]),
+    tolerance: f64,
+) -> bool {
+    let delta = std::array::from_fn(|i| normal_a[i] - normal_b[i]);
+    dot(delta, delta) <= 1e-20
+        && dot(normal_a, std::array::from_fn(|i| a[i] - b[i])).abs() <= tolerance
+}
+
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a.into_iter().zip(b).map(|(a, b)| a * b).sum()
 }
@@ -3581,6 +3592,21 @@ impl Solid {
                 })
             })
             .collect()
+    }
+
+    /// Boundary subdivisions between two co-oriented planar faces of the same
+    /// solid. Keep their ordinals and samples for topology and All Edges.
+    pub fn coplanar_edge_indices(&self) -> BTreeSet<u32> {
+        let tolerance = self.policy.linear_tolerance_mm;
+        if let Some((body, _)) = self.planar_boolean_body() {
+            body.coplanar_edge_indices(tolerance)
+        } else if let Some((body, _)) = self.warped_union_body() {
+            body.coplanar_edge_indices(tolerance)
+        } else if let Some(compound) = self.rust_compound() {
+            compound.coplanar_edge_indices()
+        } else {
+            BTreeSet::new()
+        }
     }
     pub(crate) fn sample_non_analytic_edge(
         &self,

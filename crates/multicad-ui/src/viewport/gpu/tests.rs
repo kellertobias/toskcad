@@ -1319,6 +1319,133 @@ fn gpu_renders_a_panel_band_without_hiding_adjacent_osb_texture() {
 
 #[test]
 #[ignore = "Requires an available GPU; run explicitly on physical hardware"]
+fn visible_edges_omit_a_flat_face_subdivision_and_keep_its_boundary() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter =
+        wait(instance.request_adapter(&Default::default())).expect("GPU adapter required");
+    let (device, queue) = wait(adapter.request_device(&Default::default())).unwrap();
+    let mut renderer = Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let id = EntityId::new();
+    let corners = [
+        [-45., -45., 0.],
+        [45., -45., 0.],
+        [45., 45., 0.],
+        [-45., 45., 0.],
+    ];
+    let geometry = Geometry::new(
+        id,
+        corners.to_vec(),
+        vec![0, 1, 2, 0, 2, 3],
+        vec![0, 1],
+        Default::default(),
+    )
+    .unwrap()
+    .with_topology_display(
+        vec![
+            crate::viewport::DisplayEdge {
+                index: 0,
+                points_mm: vec![corners[0], corners[1]],
+            },
+            crate::viewport::DisplayEdge {
+                index: 1,
+                points_mm: vec![corners[0], corners[2]],
+            },
+        ],
+        vec![],
+        0.1,
+    )
+    .unwrap()
+    .with_coplanar_edges(Arc::new(BTreeSet::from([1])))
+    .unwrap();
+    let stamp = SceneStamp {
+        document: EntityId::new(),
+        revision: 0,
+        generation: 0,
+    };
+    let scene = Arc::new(
+        Scene::new(
+            stamp,
+            vec![Arc::new(geometry)],
+            vec![Instance {
+                id,
+                geometry: id,
+                transform: Transform::default(),
+                color: [240, 150, 40, 255],
+            }],
+        )
+        .unwrap(),
+    );
+    let (color, depth, readback) = targets(&device);
+    let camera = Camera {
+        target: [0.; 3],
+        yaw: 0.,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 2.,
+        perspective: false,
+        ..Default::default()
+    };
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(256., 256.));
+    assert_eq!(
+        scene
+            .pick_screen(camera, rect, rect.center(), PickFilter::Auto, false)
+            .unwrap()
+            .key
+            .kind,
+        TopologyKind::Face
+    );
+    let explicit = scene
+        .pick_screen(camera, rect, rect.center(), PickFilter::Edges, false)
+        .unwrap();
+    assert_eq!(
+        (explicit.key.kind, explicit.key.ordinal),
+        (TopologyKind::Edge, 1)
+    );
+    let mut render = |style| {
+        renderer.prepare(
+            &device,
+            &queue,
+            &scene,
+            View {
+                camera,
+                size: egui::vec2(256., 256.),
+                selection: None,
+                style,
+                section: None,
+                origin_axes: false,
+            },
+        );
+        capture(&device, &queue, &renderer, &color, &depth, &readback, style)
+    };
+    let filled = render(DisplayStyle::Filled);
+    let visible = render(DisplayStyle::VisibleEdges);
+    let all = render(DisplayStyle::AllEdges);
+    assert_ne!(
+        visible, filled,
+        "Visible Edges must still draw the outside boundary"
+    );
+    let middle = |image: &[u8]| {
+        (112..144)
+            .flat_map(|row| {
+                image[(row * 256 + 112) * 4..(row * 256 + 144) * 4]
+                    .iter()
+                    .copied()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        middle(&visible),
+        middle(&filled),
+        "The coplanar line crosses the center only in All Edges"
+    );
+    assert_ne!(
+        middle(&all),
+        middle(&filled),
+        "All Edges retains the source subdivision"
+    );
+}
+
+#[test]
+#[ignore = "Requires an available GPU; run explicitly on physical hardware"]
 fn distant_visible_edges_hide_the_rear_plate_in_both_projections() {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter =

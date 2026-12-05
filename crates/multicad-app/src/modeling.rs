@@ -12,7 +12,7 @@ use multicad_model::{
 use multicad_ui::viewport::{self, SceneBackend, SceneReply, SceneStamp};
 use std::{
     cell::{OnceCell, RefCell},
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Weak},
 };
 #[cfg(test)]
@@ -291,6 +291,7 @@ struct DisplayCache {
 struct CachedDisplay {
     mesh: Weak<multicad_kernel::Mesh>,
     edges: Weak<Vec<multicad_kernel::DisplayEdge>>,
+    coplanar_edges: Weak<BTreeSet<u32>>,
     points: Weak<Vec<multicad_kernel::DisplayVertex>>,
     colors: BTreeMap<u32, [u8; 4]>,
     stock: viewport::StockSurfaces,
@@ -326,10 +327,12 @@ impl DisplayCache {
         // producer result. Its topology elements stay unchanged.
         let mesh = Arc::downgrade(&shape.mesh);
         let edges = Arc::downgrade(&shape.edges);
+        let coplanar_edges = Arc::downgrade(&shape.coplanar_edges);
         let points = Arc::downgrade(&shape.vertices);
         if let Some(entry) = self.entries.get(&id)
             && entry.mesh.ptr_eq(&mesh)
             && entry.edges.ptr_eq(&edges)
+            && entry.coplanar_edges.ptr_eq(&coplanar_edges)
             && entry.points.ptr_eq(&points)
             && entry.colors == face_colors
             && entry.stock == stock
@@ -365,7 +368,8 @@ impl DisplayCache {
                     })
                     .collect(),
                 0.1,
-            )?,
+            )?
+            .with_coplanar_edges(shape.coplanar_edges.clone())?,
         );
         if self.entries.len() < multicad_model::MAX_MODEL_FEATURES || self.entries.contains_key(&id)
         {
@@ -374,6 +378,7 @@ impl DisplayCache {
                 CachedDisplay {
                     mesh,
                     edges,
+                    coplanar_edges,
                     points,
                     colors: face_colors,
                     stock,

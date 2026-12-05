@@ -223,6 +223,7 @@ pub struct Geometry {
     picking: OnceLock<PickingIndex>,
     mesh_bounds: OnceLock<Bounds>,
     edges: Vec<DisplayEdge>,
+    coplanar_edges: Arc<BTreeSet<u32>>,
     points: Vec<DisplayPoint>,
     display_error_mm: f64,
     mesh_reference: bool,
@@ -304,6 +305,7 @@ impl Geometry {
             picking: OnceLock::new(),
             mesh_bounds: OnceLock::new(),
             edges: vec![],
+            coplanar_edges: Arc::default(),
             points: vec![],
             display_error_mm: 0.1,
             mesh_reference: false,
@@ -407,6 +409,19 @@ impl Geometry {
     }
     pub fn edges(&self) -> &[DisplayEdge] {
         &self.edges
+    }
+    pub fn with_coplanar_edges(mut self, indices: Arc<BTreeSet<u32>>) -> Result<Self, String> {
+        if !indices.is_empty() {
+            let available: BTreeSet<_> = self.edges.iter().map(|edge| edge.index).collect();
+            if !indices.is_subset(&available) {
+                return Err("Coplanar seam refers to an absent display edge".into());
+            }
+        }
+        self.coplanar_edges = indices;
+        Ok(self)
+    }
+    pub(super) fn is_feature_edge(&self, index: u32) -> bool {
+        !self.coplanar_edges.contains(&index)
     }
     /// Display-only outward normal (unit) and area centroid of one source
     /// face, from the consistently outward-oriented tessellation, in

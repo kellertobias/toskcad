@@ -1152,6 +1152,24 @@ impl PlanarBooleanBody {
             .collect()
     }
 
+    pub(super) fn coplanar_edge_indices(&self, tolerance: f64) -> BTreeSet<u32> {
+        self.edges
+            .iter()
+            .enumerate()
+            .filter_map(|(id, (_, faces))| {
+                let [a, b] = faces.as_slice() else {
+                    return None;
+                };
+                if a == b {
+                    return None;
+                }
+                let a = self.faces[*a].face.plane?;
+                let b = self.faces[*b].face.plane?;
+                same_oriented_plane(a, b, tolerance).then_some(id as u32)
+            })
+            .collect()
+    }
+
     pub(crate) fn topology(
         &self,
         frame: PlaneFrame,

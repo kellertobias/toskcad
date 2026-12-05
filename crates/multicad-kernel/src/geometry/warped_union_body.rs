@@ -845,6 +845,36 @@ impl WarpedUnionBody {
             .unwrap_or_default()
     }
 
+    pub(super) fn coplanar_edge_indices(&self, tolerance: f64) -> BTreeSet<u32> {
+        let faces = self.geometry.faces();
+        let mut incident = vec![vec![]; self.geometry.edges().len()];
+        for (face, source) in faces.iter().enumerate() {
+            for edge in rings(source).flatten() {
+                incident[edge.edge].push(face);
+            }
+        }
+        incident
+            .into_iter()
+            .enumerate()
+            .filter_map(|(id, adjacent)| {
+                let [a, b] = adjacent.as_slice() else {
+                    return None;
+                };
+                if a == b {
+                    return None;
+                }
+                let (a, b) = (&faces[*a], &faces[*b]);
+                let (Support::Plane { normal: na }, Support::Plane { normal: nb }) =
+                    (a.support, b.support)
+                else {
+                    return None;
+                };
+                same_oriented_plane((a.point_mm, na), (b.point_mm, nb), tolerance)
+                    .then_some(id as u32)
+            })
+            .collect()
+    }
+
     pub(crate) fn topology(
         &self,
         frame: PlaneFrame,

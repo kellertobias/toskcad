@@ -36,6 +36,7 @@ pub struct ShapeSnapshot {
     pub mesh: Arc<Mesh>,
     pub topology: TopologySnapshot,
     pub edges: Arc<Vec<DisplayEdge>>,
+    pub coplanar_edges: Arc<BTreeSet<u32>>,
     pub vertices: Arc<Vec<DisplayVertex>>,
 }
 /// One surface body as published for display, picking and inspection. A
@@ -1304,6 +1305,11 @@ impl Compiler {
                         solid.mesh(self.mesh).map_err(|e| error(Some(id), e))?
                     }),
                     edges: Arc::new(edges),
+                    coplanar_edges: Arc::new(if self.omit_display {
+                        BTreeSet::new()
+                    } else {
+                        solid.coplanar_edge_indices()
+                    }),
                     vertices: Arc::new(vertices),
                     topology: topology.clone(),
                 };
@@ -2441,6 +2447,11 @@ impl Compiler {
                     solid.mesh(self.mesh).map_err(|e| error(Some(id), e))?
                 }),
                 edges: Arc::new(edges),
+                coplanar_edges: Arc::new(if self.omit_display {
+                    BTreeSet::new()
+                } else {
+                    solid.coplanar_edge_indices()
+                }),
                 vertices: Arc::new(vertices),
                 topology: topology.clone(),
             };
