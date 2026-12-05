@@ -786,6 +786,9 @@ fn metal_creates_a_linked_notched_sheet_and_rebuilds_when_its_sketch_point_moves
     let mut h = Harness::new(document);
     h.click_label("Metal");
     h.click_label(NOTCHED_SKETCH);
+    h.until("the current native linked profile", |app| {
+        app.current().sketch.solved_for_tests(sketch).is_some()
+    });
     h.click_label("Create sheet part");
     let labels = h.texts();
     assert!(
@@ -1294,6 +1297,9 @@ fn flat_outline_sheet_can_extend_and_cut_new_stock_with_the_same_body_after_reop
     let mut h = Harness::new(document);
     h.click_label("Metal");
     h.click_label(NOTCHED_SKETCH);
+    h.until("the current native linked profile", |app| {
+        app.current().sketch.solved_for_tests(outline).is_some()
+    });
     h.click_label("Create sheet part");
     apply_sheet(&mut h);
     let (producer, sheet) = sheet_source(&h);
