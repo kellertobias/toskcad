@@ -420,20 +420,23 @@ pub(super) fn show(
                     if response.clicked() {
                         clicked = Some(view.id);
                     }
-                    if response.hovered() && !response.dragged() {
+                    if response.hovered() && !response.dragged() && camera.middle.is_none() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                     }
+                    // The drawing camera owns middle-button drags. Only the
+                    // primary-button gesture moves an authored drawing view.
+                    let primary = egui::PointerButton::Primary;
                     // The whole move since the press, so the drag threshold
                     // is not lost.
                     let moved =
                         ui.input(|i| Some(i.pointer.latest_pos()? - i.pointer.press_origin()?));
-                    if response.dragged()
+                    if response.dragged_by(primary)
                         && let Some(moved) = moved
                     {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                         dragged = Some((view.id, moved / scale, false));
                     }
-                    if response.drag_stopped() {
+                    if response.drag_stopped_by(primary) {
                         // The press origin is gone on release; the editor
                         // keeps the last move unless this frame has one.
                         let moved = moved.map_or(egui::Vec2::NAN, |m| m / scale);

@@ -274,6 +274,130 @@ fn projected_views_stay_aligned_with_their_base_while_dragging() {
 }
 
 #[test]
+fn middle_drag_pans_the_sheet_without_moving_views_or_recording_undo() {
+    let (mut editor, mut session, source) = view_editor(false);
+    let front = placed(&mut editor, &mut session, source, [80., 160.]);
+    let top = placed(&mut editor, &mut session, source, [80., 80.]);
+    let page = editor.draft.as_mut().unwrap();
+    page.views[0].frame.v = [0., 0., 1.];
+    page.projections.push(drawings::ProjectedView {
+        view: top,
+        base: front,
+    });
+    publish_editor(&mut editor, &session);
+    editor
+        .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+        .unwrap();
+
+    // Reopen the authored sheet with a clean Undo history.
+    let before = session.document().clone();
+    let mut session = Session::new(before.clone()).unwrap();
+    let ctx = context();
+    settle(&ctx, &mut editor, &mut session);
+    assert_eq!(editor.preview_outcome(&session), Some(Ok(2)));
+    let original_page = saved(&session, &editor);
+    let revision = session.revision();
+    let middle = |pressed, pos| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Middle,
+        pressed,
+        modifiers: Default::default(),
+    };
+
+    for (gesture, from, by) in [
+        ("blank paper", [30., 105.], egui::vec2(12., -8.)),
+        ("on the front geometry", [110., 140.], egui::vec2(-8., 10.)),
+        // The pointer starts outside the front view bounds and travels
+        // across the front geometry's original screen position.
+        (
+            "across the front view edge",
+            [74., 140.],
+            egui::vec2(52., 0.),
+        ),
+    ] {
+        let (paper, scale) = editor.last_paper.unwrap();
+        let from = screen(&editor, from);
+        let by = by * scale;
+        frame(
+            &ctx,
+            &mut editor,
+            &mut session,
+            vec![egui::Event::PointerMoved(from), middle(true, from)],
+        );
+        for fraction in [0.5, 1.] {
+            let delta = by * fraction;
+            let output = run(
+                &ctx,
+                &mut editor,
+                &mut session,
+                vec![egui::Event::PointerMoved(from + delta)],
+            );
+            let (current, current_scale) = editor.last_paper.unwrap();
+            assert!(
+                (current.min - paper.min - delta).length() < 0.1,
+                "{gesture}"
+            );
+            assert_eq!(current_scale, scale, "{gesture}");
+            let [a, b] = [[80., 160.], [140., 120.]].map(|at| screen(&editor, at));
+            let front_is_painted_in_place = output.shapes.iter().any(|entry| {
+                let egui::Shape::Path(path) = &entry.shape else {
+                    return false;
+                };
+                path.points
+                    .as_slice()
+                    .windows(2)
+                    .any(|line| line[0].distance(a) < 0.1 && line[1].distance(b) < 0.1)
+            });
+            output.drop_without_applying_deltas();
+            assert!(
+                front_is_painted_in_place,
+                "The front view drifted during {gesture}"
+            );
+            assert!(
+                editor.view_drag.is_none(),
+                "{gesture} started moving a view"
+            );
+        }
+        frame(
+            &ctx,
+            &mut editor,
+            &mut session,
+            vec![middle(false, from + by)],
+        );
+        assert_eq!(saved(&session, &editor), original_page, "{gesture}");
+        assert_eq!(session.document(), &before, "{gesture}");
+        assert_eq!(session.revision(), revision, "{gesture}");
+        assert!(!session.can_undo() && !session.can_redo(), "{gesture}");
+    }
+
+    let grab = screen(&editor, [110., 140.]);
+    let (_, scale) = editor.last_paper.unwrap();
+    drag(
+        &ctx,
+        &mut editor,
+        &mut session,
+        grab,
+        egui::vec2(24., -8.) * scale,
+    );
+    settle(&ctx, &mut editor, &mut session);
+    let moved = saved(&session, &editor);
+    let (f, t) = (position(&moved, front), position(&moved, top));
+    assert!(
+        (f[0] - 104.).abs() < 0.6 && (f[1] - 152.).abs() < 0.6,
+        "{f:?}"
+    );
+    assert_eq!(t[0], f[0], "Projection keeps the front view column");
+    assert!((t[1] - 72.).abs() < 0.6, "{t:?}");
+    assert_eq!(moved.projections, original_page.projections);
+    assert_eq!(session.revision(), revision + 1);
+    session
+        .undo(session.revision(), Actor::local(Channel::Ui))
+        .unwrap();
+    assert_eq!(session.document(), &before);
+    assert!(!session.can_undo(), "Only the left drag was undoable");
+}
+
+#[test]
 fn apply_page_is_shown_only_for_pending_edits_and_confirms_what_it_applied() {
     let (mut editor, mut session, _) = view_editor(false);
     let ctx = context();
