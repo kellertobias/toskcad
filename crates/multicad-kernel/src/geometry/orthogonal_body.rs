@@ -291,7 +291,8 @@ impl Solid {
         })
     }
 
-    /// Drawing-only planar stock and its certified circular cavity supports.
+    /// The uncut stock and certified supports of the circular cavities.
+    /// An edit to the stock must keep each cavity clear of the edited boundary.
     pub(crate) fn drawing_circular_cuts(&self) -> Option<(Self, Vec<DrawingCircularCut>)> {
         let (body, cuts) = match &self.body {
             SolidBody::Orthogonal(stock, frame)

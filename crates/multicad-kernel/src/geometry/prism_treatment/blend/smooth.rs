@@ -1,8 +1,8 @@
 //! Exact circular sections with a quintic radius from zero to the full fillet.
 use super::{
     Chart, Curve, Edge, EntityId, Face, FaceName, GeometryError, GeometryPolicy, Loop, NurbsCurve,
-    P2, P3, Plan, Seg, Solid, Surface, build_boundary, cross3, failure, finish_boundary, flat,
-    invalid, mix3, profile, refused, section_volume, sub3,
+    P2, P3, Plan, Seg, Solid, Surface, build_boundary, cross3, failure, finish_plan, flat, invalid,
+    mix3, profile, refused, section_volume, sub3,
 };
 use multicad_rust_kernel::brep::NurbsSurface;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
@@ -284,7 +284,7 @@ pub(in super::super) fn build_smooth(
             anchor: None,
         });
     }
-    finish_boundary(boundary, names, feature, policy, expected).map_err(|error| {
+    finish_plan(plan, boundary, names, feature, policy, expected).map_err(|error| {
         boundary_error(
             &chart,
             start,

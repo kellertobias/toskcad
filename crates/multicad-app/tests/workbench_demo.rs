@@ -14,9 +14,10 @@ use multicad_core::{
     commands::{Actor, Channel, Session},
     document::{Document, EntityId},
     drawings::{AnnotationEvaluation, AnnotationKind},
-    model::{ConnectionKind, MachiningFace},
+    model::{self, ConnectionKind, EdgeTreatmentParameters, EdgeTreatmentProfile, MachiningFace},
     parameters::{self, Unit},
     project_file::{self, ProjectFile},
+    references::{AnalyticGeometry, GeometryIntent, TopologySnapshot},
 };
 use multicad_kernel::BooleanOperation;
 use multicad_mcp::tools::{Call, dispatch};
@@ -51,6 +52,127 @@ fn compile(session: &Session) -> Model {
     Compiler::default()
         .compile(session.document(), session.revision())
         .unwrap()
+}
+
+#[test]
+fn the_drilled_worktop_accepts_a_fillet_on_its_upper_outer_rim() {
+    let mut session = Session::new(open(&shipped())).unwrap();
+    let worktop = named(session.document(), "Worktop");
+    let model = compile(&session);
+    let producer = model.snapshot().bodies[&worktop];
+    let solid = model.solid(producer).unwrap();
+    let bounds = solid.bounds().unwrap();
+    let topology = &model.snapshot().shapes[&producer].topology;
+    let edges: Vec<_> = topology
+        .elements
+        .iter()
+        .filter_map(|edge| {
+            let Some(AnalyticGeometry::Line { a_mm, b_mm }) = edge.geometry else {
+                return None;
+            };
+            ([a_mm, b_mm].iter().all(|p| p[2] == bounds.max[2])
+                && (0..2).any(|axis| {
+                    [bounds.min[axis], bounds.max[axis]].contains(&a_mm[axis])
+                        && a_mm[axis] == b_mm[axis]
+                }))
+            .then(|| GeometryIntent::capture(topology, edge.key).unwrap())
+        })
+        .collect();
+    assert_eq!(edges.len(), 4);
+    let radius: f64 = 3.;
+    let request = model::EdgeTreatmentRequest::new(
+        model::BodyInput {
+            body: worktop,
+            producer,
+        },
+        EdgeTreatmentParameters {
+            profile: EdgeTreatmentProfile::Fillet,
+            size: model::length(radius),
+        },
+        edges,
+    );
+    let prepared =
+        model::prepare_edge_treatment(&session, session.revision(), actor(), &request).unwrap();
+    let preview = Compiler::default()
+        .compile(prepared.prepared.document(), session.revision() + 1)
+        .unwrap();
+    let rounded = preview.solid(request.feature).unwrap();
+    assert_eq!(rounded.solid_count().unwrap(), 1);
+    let width_plus_depth = bounds.max[0] - bounds.min[0] + bounds.max[1] - bounds.min[1];
+    let removed = 2. * width_plus_depth * radius.powi(2) * (1. - PI / 4.)
+        - 4. * radius.powi(3) * (5. / 3. - PI / 2.);
+    let volume = rounded.volume_mm3().unwrap();
+    near(volume, solid.volume_mm3().unwrap() - removed, 1e-4);
+    let circular_rims = |topology: &TopologySnapshot| {
+        let mut rims: Vec<_> = topology
+            .elements
+            .iter()
+            .filter_map(|edge| {
+                let Some(AnalyticGeometry::CircularArc {
+                    frame,
+                    radius_mm,
+                    sweep_rad,
+                    ..
+                }) = edge.geometry
+                else {
+                    return None;
+                };
+                ((sweep_rad.abs() - 2. * PI).abs() < 1e-9).then_some((frame.origin_mm, radius_mm))
+            })
+            .collect();
+        rims.sort_by(|(a, _), (b, _)| {
+            a[0].total_cmp(&b[0])
+                .then(a[1].total_cmp(&b[1]))
+                .then(a[2].total_cmp(&b[2]))
+        });
+        rims
+    };
+    let before = circular_rims(topology);
+    let after = circular_rims(&preview.snapshot().shapes[&request.feature].topology);
+    assert_eq!(
+        before.len(),
+        208,
+        "both ends of 100 grid holes and four pilots"
+    );
+    assert_eq!(before.len(), after.len());
+    for ((a, r), (b, s)) in before.into_iter().zip(after) {
+        near(r, s, 1e-6);
+        for (x, y) in a.into_iter().zip(b) {
+            near(x, y, 1e-6);
+        }
+    }
+    let mesh = rounded
+        .manufacturing_mesh_with_receipt(Default::default())
+        .unwrap();
+    assert!(!mesh.mesh.indices.is_empty());
+    session.commit(prepared.prepared).unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    project_file::write(
+        &ProjectFile::new(session.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    bytes.set_position(0);
+    let reopened = project_file::read(
+        &mut bytes,
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let rebuilt = compile(&Session::new(reopened).unwrap());
+    assert_eq!(rebuilt.snapshot().bodies[&worktop], request.feature);
+    near(
+        rebuilt
+            .solid(request.feature)
+            .unwrap()
+            .volume_mm3()
+            .unwrap(),
+        volume,
+        1e-6,
+    );
 }
 fn named(document: &Document, name: &str) -> EntityId {
     document

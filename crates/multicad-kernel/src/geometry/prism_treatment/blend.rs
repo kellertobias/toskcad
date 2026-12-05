@@ -77,6 +77,7 @@ pub(super) struct Plan {
     pub(super) caps: [Vec<Option<Vec<Origin>>>; 2],
     pub(super) cap_names: [FaceName; 2],
     pub(super) side_names: Vec<FaceName>,
+    pub(super) drilled: Vec<super::drilled::Cut>,
 }
 
 /// Successor and predecessor indices of rings stored one after another.
@@ -246,7 +247,7 @@ pub(super) fn build(
     policy: GeometryPolicy,
 ) -> Result<Solid, GeometryError> {
     let (boundary, names) = build_boundary(plan, policy)?;
-    finish_boundary(boundary, names, feature, policy, section_volume(plan))
+    finish_plan(plan, boundary, names, feature, policy, section_volume(plan))
 }
 
 fn build_boundary(
@@ -816,6 +817,71 @@ fn build_boundary(
         faces,
     };
     Ok((boundary, names))
+}
+
+fn finish_plan(
+    plan: &Plan,
+    mut boundary: Boundary,
+    mut names: Vec<FaceName>,
+    feature: EntityId,
+    policy: GeometryPolicy,
+    mut expected: f64,
+) -> Result<Solid, GeometryError> {
+    let chart = Chart {
+        frame: plan.frame,
+        normal: plan.frame.normal(),
+    };
+    for cut in &plan.drilled {
+        let frame = |center, up| chart.frame(center, [1., 0., 0.], [0., up, 0.]);
+        let mut edges = [0; 2];
+        for (i, &center) in cut.centers.iter().enumerate() {
+            let vertex = boundary.vertices.len();
+            let point = chart.point(mix3(center, cut.radius, [1., 0., 0.]));
+            boundary.vertices.push(point);
+            edges[i] = boundary.edges.len();
+            boundary.edges.push(
+                Edge::new(
+                    Curve::Circle {
+                        frame: frame(center, 1.),
+                        radius: cut.radius,
+                    },
+                    [vertex; 2],
+                    [point; 2],
+                    policy.linear_tolerance_mm,
+                )
+                .map_err(failure)?,
+            );
+        }
+        let ring = |i: usize, forward: bool| Loop {
+            uses: vec![(edges[i], forward)],
+            vertex: None,
+        };
+        boundary.faces.push(Face {
+            surface: Surface::Cylinder {
+                frame: frame(cut.centers[0], 1.),
+                radius: cut.radius,
+            },
+            same_sense: false,
+            loops: vec![ring(0, false), ring(1, true)],
+        });
+        names.push(cut.wall.clone());
+        for (i, cap) in cut.caps.into_iter().enumerate() {
+            if cap {
+                boundary.faces[i].loops.push(ring(i, i == 0));
+            } else {
+                boundary.faces.push(Face {
+                    surface: Surface::Plane(frame(cut.centers[i], if i == 0 { 1. } else { -1. })),
+                    same_sense: true,
+                    loops: vec![ring(i, i == 0)],
+                });
+                names.push(cut.floor.clone().ok_or_else(invalid)?);
+            }
+        }
+        expected -=
+            std::f64::consts::PI * cut.radius.powi(2) * (cut.centers[1][2] - cut.centers[0][2]);
+    }
+    boundary.shells[0].faces = (0..boundary.faces.len()).collect();
+    finish_boundary(boundary, names, feature, policy, expected)
 }
 
 fn finish_boundary(

@@ -12,8 +12,10 @@
 //! holes made of lines and arcs, and any ring may be a full circle such as
 //! a round hole (CAD-458). Besides normal sweeps and boxes, an exact
 //! polygon prism with round holes (a sketched plate extruded from straight
-//! edges and circles) has a prism view.
+//! edges and circles) has a prism view. Circularly drilled slabs can keep
+//! their holes when a cap fillet clears every bore.
 mod blend;
+mod drilled;
 mod profile;
 
 use super::authored_sweep::FaceName;
@@ -39,6 +41,7 @@ struct Prism {
     side_names: Vec<FaceName>,
     sweep: Option<SweepSource>,
     stock_frames: Option<Vec<Vec<AnchoredFrame>>>,
+    drilled: Vec<drilled::Cut>,
 }
 
 /// What a normal sweep needs to be extruded again with rounded corners.
@@ -297,6 +300,7 @@ impl Solid {
                 side_names: side_faces.map(source_name).collect(),
                 sweep,
                 stock_frames,
+                drilled: Vec::new(),
             }]);
         }
         let polygon = self.polygon_view(topology);
@@ -373,6 +377,7 @@ impl Solid {
                     side_names,
                     sweep: None,
                     stock_frames: None,
+                    drilled: Vec::new(),
                 }
             })
             .collect();
@@ -442,6 +447,7 @@ impl Solid {
             cap_names: ordinals.map(|ordinal| source_name(face(topology, ordinal))),
             sweep: None,
             stock_frames: None,
+            drilled: Vec::new(),
         })
     }
 
@@ -501,6 +507,9 @@ impl Solid {
             Ok(views) => views,
             Err(cause) => return Some(Err(cause)),
         };
+        if views.is_empty() && matches!(treatment, EdgeTreatment::Fillet { .. }) {
+            return self.fillet_drilled_prism(edges, treatment, feature, policy, topology, smooth);
+        }
         let tolerance = policy.linear_tolerance_mm;
         // A box has a view along each axis. Prefer the view that treats the
         // most edges on its caps: two edges meeting at a box corner are then
@@ -660,6 +669,7 @@ fn treat_prism(
         caps: cap_origins,
         cap_names: prism.cap_names.clone(),
         side_names: names,
+        drilled: prism.drilled.clone(),
     };
     let mut result = if smooth {
         blend::build_smooth(&plan, feature, policy)?
