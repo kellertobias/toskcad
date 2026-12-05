@@ -12,7 +12,10 @@ use multicad_core::{
     project_file,
 };
 use multicad_model::{Compiler, DrawingProviders, EvaluationCache, Model};
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 fn compiler() -> Compiler {
     Compiler {
@@ -69,6 +72,198 @@ fn shipped() -> Session {
     )
     .unwrap();
     Session::new(loaded.project.document).unwrap()
+}
+
+fn assert_connected_closed_mesh(triangles: &[[u32; 3]], name: &str) {
+    assert!(!triangles.is_empty(), "{name} is missing its print surface");
+    let mut edges = BTreeMap::<_, Vec<_>>::new();
+    for (face, &[a, b, c]) in triangles.iter().enumerate() {
+        assert!(
+            a != b && b != c && c != a,
+            "{name} has a degenerate triangle"
+        );
+        for (start, end) in [(a, b), (b, c), (c, a)] {
+            let key = (start.min(end), start.max(end));
+            edges.entry(key).or_default().push((face, start < end));
+        }
+    }
+    let mut adjacent = vec![vec![]; triangles.len()];
+    for (edge, sides) in edges {
+        let [(a, forward_a), (b, forward_b)] = sides.as_slice() else {
+            panic!("{name} has {} faces at edge {edge:?}", sides.len());
+        };
+        assert_ne!(
+            forward_a, forward_b,
+            "{name} has inconsistent winding at {edge:?}"
+        );
+        adjacent[*a].push(*b);
+        adjacent[*b].push(*a);
+    }
+    let mut visited = vec![false; triangles.len()];
+    let mut pending = vec![0];
+    while let Some(face) = pending.pop() {
+        if !std::mem::replace(&mut visited[face], true) {
+            pending.extend(adjacent[face].iter().copied());
+        }
+    }
+    assert!(
+        visited.into_iter().all(|face| face),
+        "{name} has disconnected shells"
+    );
+}
+
+#[test]
+fn shipped_drawers_are_single_closed_printable_bodies() {
+    use multicad_core::{
+        materials::Resolver,
+        model::imports::mesh_file::{MeshFormat, decode_mesh_file},
+    };
+    use multicad_kernel::rust_kernel::{display::DisplayMesh, manufacturing::certify};
+    use multicad_model::export::{
+        Exporter,
+        mesh::{read_three_mf, tessellate_manufacturing},
+    };
+
+    let session = shipped();
+    let document = session.document();
+    let revision = session.revision();
+    let compiler = compiler();
+    let model = compiler.compile(document, revision).unwrap();
+    let snapshot = model.snapshot();
+    let materials = Resolver::new(document).unwrap();
+    let actor = Actor::local(Channel::Ui);
+    let exporter = Exporter { compiler };
+    let directory = tempfile::tempdir().unwrap();
+    let mut checked = BTreeSet::new();
+    for title in [
+        "Large drawer 1",
+        "Large drawer 2",
+        "Small drawers row 1",
+        "Small drawers row 2",
+        "Small drawers row 3",
+        "Small drawers row 4",
+    ] {
+        let plate = read_print_plate(document, named(&session, title)).unwrap();
+        for placement in &plate.placements {
+            let part = placement.source.part;
+            let name = &document.get(part).unwrap().name;
+            let material = materials.resolve(part).unwrap().material.unwrap();
+            assert_eq!(document.get(material).unwrap().name, "PETG");
+            assert!(
+                checked.insert(part),
+                "{name} occurs twice across the drawer plates"
+            );
+            let leaves = snapshot
+                .leaf_occurrences
+                .values()
+                .filter(|leaf| leaf.component == part)
+                .collect::<Vec<_>>();
+            let [leaf] = leaves.as_slice() else {
+                panic!(
+                    "{name}: expected one physical occurrence, found {}",
+                    leaves.len()
+                )
+            };
+            let EntityData::Part { features, .. } = &document.get(part).unwrap().data else {
+                panic!("{name} is not a Part")
+            };
+            assert_eq!(
+                features.last(),
+                Some(&leaf.producer),
+                "{name} must show its final solid"
+            );
+            for &feature in &features[1..] {
+                let boolean = multicad_core::model::read_boolean(document, feature).unwrap();
+                for tool in &boolean.tools {
+                    assert!(snapshot.consumed_bodies.contains(&tool.body));
+                    assert!(!snapshot.bodies.contains_key(&tool.body));
+                    assert!(
+                        !snapshot
+                            .leaf_occurrences
+                            .values()
+                            .any(|leaf| leaf.component == tool.body)
+                    );
+                }
+            }
+            let solid = model.solid(part).unwrap();
+            let volume = solid.volume_mm3().unwrap();
+            let count = solid.solid_count().unwrap();
+            assert_eq!(count, 1, "{name}");
+            assert!(volume.is_finite() && volume > 0., "{name}: {volume} mm³");
+            let front_edges = solid
+                .display_edges(0.1)
+                .unwrap()
+                .into_iter()
+                .filter(|edge| edge.points_mm.iter().all(|point| point[1].abs() < 1e-7))
+                .count();
+            assert_eq!(front_edges, 30, "{name} has extra fascia join outlines");
+            let mesh = tessellate_manufacturing(solid, &plate.quality, name)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_connected_closed_mesh(&mesh.triangles, name);
+
+            let mut single = plate.clone();
+            single.placements = vec![placement.clone()];
+            let preview = exporter
+                .print_plate_preview(document, revision, &single, &actor, None)
+                .unwrap();
+            assert!(preview.can_write(), "{name}: {:?}", preview.blocked);
+            let [object] = preview.objects.as_slice() else {
+                panic!("{name} must export as one object")
+            };
+            assert_eq!(object.part, part);
+            assert_eq!(object.occurrence_path, placement.source.occurrence_path);
+            assert!((object.volume_mm3 - volume).abs() <= 1e-8 * volume);
+            let path = directory
+                .path()
+                .join(format!("drawer-{}.3mf", checked.len()));
+            exporter
+                .write_print_plate(
+                    document,
+                    revision,
+                    &single,
+                    &preview.key,
+                    &path,
+                    &actor,
+                    None,
+                )
+                .unwrap();
+            let bytes = std::fs::read(path).unwrap();
+            let package = read_three_mf(&bytes).unwrap();
+            assert_eq!(
+                (package.objects, package.items, package.unit_scale),
+                (1, 1, 1.)
+            );
+            let imported = decode_mesh_file(MeshFormat::ThreeMf, &bytes)
+                .unwrap()
+                .geometry;
+            assert_eq!(imported.triangles.len(), object.triangles);
+            assert_connected_closed_mesh(&imported.triangles, name);
+            let bounds = imported.bounds().unwrap();
+            for (actual, expected) in bounds
+                .into_iter()
+                .flatten()
+                .zip(object.bounds_mm.into_iter().flatten())
+            {
+                assert!(
+                    (actual - expected).abs() <= single.quality.chord_deviation_mm,
+                    "{name}: {actual} != {expected}"
+                );
+            }
+            let proof = certify(&DisplayMesh {
+                vertices: imported.vertices.into_iter().flatten().collect(),
+                indices: imported.triangles.into_iter().flatten().collect(),
+                face_indices: vec![0; object.triangles],
+            })
+            .unwrap_or_else(|error| panic!("{name} exported a non-manifold mesh: {error:?}"));
+            assert!(proof.signed_volume_mm3 > 0.);
+            assert!((proof.signed_volume_mm3 - object.mesh_volume_mm3).abs() <= 1e-8 * volume);
+            eprintln!(
+                "{name}: {count} solid, {volume:.3} mm³, one closed 3MF object of {} triangles",
+                object.triangles
+            );
+        }
+    }
+    assert_eq!(checked.len(), 10);
 }
 
 #[test]

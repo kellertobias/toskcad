@@ -309,10 +309,12 @@ impl Drawer {
     }
 
     fn shell(self, case: &mut CaseBuilder, name: &str) -> Result<EntityId, Error> {
+        // The fascia supplies the entire front plane. Keep the shell behind
+        // that plane so its joined material does not outline a second face.
         let body = case.box_part(
             name,
-            [self.x, 0., self.z],
-            [self.width, self.depth, self.height],
+            [self.x, OVERLAP, self.z],
+            [self.width, self.depth - OVERLAP, self.height],
         )?;
         let cavity = case.box_part(
             "Drawer clear interior",
@@ -430,10 +432,10 @@ impl Drawer {
         let z = self.inner_floor();
         let backing = case.box_part(
             "Recessed pull backing",
-            [cx - width / 2. - wall, 0., z - OVERLAP],
+            [cx - width / 2. - wall, OVERLAP, z - OVERLAP],
             [
                 width + 2. * wall,
-                depth + wall,
+                depth + wall - OVERLAP,
                 self.top() - z - rim + OVERLAP,
             ],
         )?;
