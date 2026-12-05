@@ -1,5 +1,6 @@
 use super::guided::ViewPlacement;
 use super::loading::{self, PreviewState};
+use super::title_edit::TitleCellTarget;
 use crate::egui;
 use multicad_core::{
     document::EntityId,
@@ -199,6 +200,7 @@ pub(super) struct CanvasEvent {
     pub view: Option<EntityId>,
     pub annotation: Option<EntityId>,
     pub title_field: Option<drawings::TitleField>,
+    pub title_cells: [Option<TitleCellTarget>; 6],
     pub clear_view: bool,
     /// While picking a section line: the clicked paper point, in mm.
     pub pick_mm: Option<[f64; 2]>,
@@ -515,15 +517,31 @@ pub(super) fn show(
     let over_title_block = drawings::title_block_rect(&layout)
         .is_some_and(|block| ui.rect_contains_pointer(rect(block).intersect(available)));
     let mut title_field = None;
-    if edit_title_fields {
-        for cell in &layout.title_cells {
-            let Some(field) = cell.title_field else {
-                continue;
-            };
-            let hit = rect(cell.rect_mm).intersect(available);
-            if !hit.is_positive() {
-                continue;
-            }
+    let mut title_cells = [None; 6];
+    for (target, (field, cell)) in title_cells.iter_mut().zip(
+        layout
+            .title_cells
+            .iter()
+            .filter_map(|cell| Some((cell.title_field?, cell))),
+    ) {
+        let [left, top, right, bottom] = cell.rect_mm;
+        let hit = rect(cell.rect_mm).intersect(available);
+        // Keep the printed caption above the editable value, using the same
+        // label height and insets as the sheet's text renderer.
+        let value = rect([
+            left + 1.2,
+            top + 1.2 + drawings::LABEL_MM + 1.,
+            right - 1.2,
+            bottom - 1.2,
+        ]);
+        *target = Some(TitleCellTarget {
+            field,
+            hit,
+            value,
+            viewport: available,
+            font_size: cell.height_mm as f32 * scale,
+        });
+        if edit_title_fields && hit.is_positive() {
             let response = ui.interact(hit, ui.id().with((page.id, field)), egui::Sense::click());
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(
@@ -547,6 +565,7 @@ pub(super) fn show(
         view: clicked.filter(|_| annotation.is_none()),
         annotation,
         title_field,
+        title_cells,
         // Check for a miss only after all of the foreground interactions
         // have had their usual hit tolerance, including near a view edge.
         clear_view: selected.is_some()

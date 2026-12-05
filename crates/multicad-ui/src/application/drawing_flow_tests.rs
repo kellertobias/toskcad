@@ -869,109 +869,265 @@ fn drawing_inspector_replays_sheet_and_view_setup_at_native_widths() {
 }
 
 #[test]
-fn title_block_double_click_edits_the_same_sheet_values_as_the_inspector() {
+fn title_block_double_click_edits_the_printed_cell_at_standard_and_compact_sizes() {
     use multicad_core::{drawings, project_file};
 
-    fn click_cell(h: &mut Harness, name: &str, count: usize) {
+    fn cell_on_sheet(h: &Harness, name: &str) -> egui::Rect {
         let layout = drawings::layout_page(&saved_drawing(h), 1, 1).unwrap();
-        let [left, top, right, bottom] = layout
+        let [x0, y0, x1, y1] = layout
             .title_cells
             .iter()
             .find(|cell| cell.label == name)
             .unwrap()
             .rect_mm;
-        let point = h
-            .app
-            .current()
-            .drawings
-            .sheet_point([(left + right) * 0.5, (top + bottom) * 0.5])
-            .unwrap();
+        let [min, max] =
+            [[x0, y0], [x1, y1]].map(|point| h.app.current().drawings.sheet_point(point).unwrap());
+        egui::Rect::from_min_max(min, max)
+    }
+
+    fn click_cell(h: &mut Harness, name: &str, count: usize) {
+        let point = cell_on_sheet(h, name).center();
         for _ in 0..count {
             h.click_at(point);
         }
         h.frame(vec![]);
     }
 
-    let (mut h, _) = native_drawing_sheet();
-    h.frame(vec![]);
-    let start = h.revision();
-    assert!(saved_drawing(&h).info.project.is_empty());
-    for label in ["Scale", "Units", "Projection", "Sheet"] {
-        click_cell(&mut h, label, 2);
-        assert!(!h.app.current().drawings.title_edit_open(), "{label}");
-    }
-    click_cell(&mut h, "Project", 1);
-    assert!(!h.app.current().drawings.title_edit_open());
-    click_cell(&mut h, "Project", 1);
-    assert!(h.app.current().drawings.title_edit_open());
-    assert!(h.ctx.text_edit_focused());
-    h.frame(vec![egui::Event::Text("Oak project".into())]);
-    assert_eq!(h.revision(), start);
-    h.click_label("Save field");
-    assert_eq!(h.revision(), start + 1);
-    assert_eq!(saved_drawing(&h).info.project, "Oak project");
-    sheet_widget(&mut h, "Project", false);
-    assert_eq!(
-        h.texts()
+    fn assert_inline(h: &mut Harness, field: &str, value: &str, witness: [egui::Pos2; 2]) {
+        assert!(h.app.current().drawings.title_edit_open(), "{field}");
+        assert!(h.ctx.text_edit_focused(), "{field}");
+        let cell = cell_on_sheet(h, field);
+        let output = h.render(vec![]);
+        let access = output.platform_output.accesskit_update.as_ref().unwrap();
+        let (_, focused) = access
+            .nodes
             .iter()
-            .filter(|line| *line == "Oak project")
-            .count(),
-        2
-    );
+            .find(|(id, _)| *id == access.focus)
+            .unwrap();
+        assert!(matches!(
+            focused.role(),
+            egui::accesskit::Role::TextInput | egui::accesskit::Role::MultilineTextInput
+        ));
+        assert_eq!(focused.value().unwrap_or(""), value);
+        let name = if field == "Drawn by" { "Author" } else { field };
+        assert!(
+            focused.label() == Some(name)
+                || access.nodes.iter().any(|(id, node)| {
+                    focused.labelled_by().contains(id)
+                        && node.label().or(node.value()) == Some(name)
+                }),
+            "the focused text input has the accessible name {name}"
+        );
+        let bounds = focused.bounds().expect("inline title field bounds");
+        let input = egui::Rect::from_min_max(
+            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+        );
+        let overlap = input.intersect(cell);
+        assert!(
+            input.is_positive() && overlap.is_positive(),
+            "{field}: {input:?} misses {cell:?}"
+        );
+        assert!(
+            (input.left() - cell.left()).abs() <= 6. && cell.expand(2.).contains(input.center()),
+            "{field}: {input:?} does not align with {cell:?}"
+        );
+        assert!(!access.nodes.iter().any(|(_, node)| matches!(
+            node.role(),
+            egui::accesskit::Role::Dialog | egui::accesskit::Role::AlertDialog
+        )));
+        assert!(!output.shapes.iter().any(|clipped| matches!(&clipped.shape,
+            egui::Shape::Text(text) if text.galley.text() == "Edit title block")));
+        assert!(
+            output.shapes.iter().any(|clipped| {
+                let egui::Shape::Path(path) = &clipped.shape else {
+                    return false;
+                };
+                path.points.windows(2).any(|line| {
+                    witness.into_iter().zip(line).all(|(expected, drawn)| {
+                        drawn.distance(expected) < 0.2 && clipped.clip_rect.contains(*drawn)
+                    }) || witness
+                        .into_iter()
+                        .rev()
+                        .zip(line)
+                        .all(|(expected, drawn)| {
+                            drawn.distance(expected) < 0.2 && clipped.clip_rect.contains(*drawn)
+                        })
+                })
+            }),
+            "the native projection remains visible away from the editor"
+        );
+        output.drop_without_applying_deltas();
+    }
 
-    click_cell(&mut h, "Project", 2);
-    h.frame(vec![egui::Event::Text(" cancelled".into())]);
-    h.key(egui::Key::Escape);
-    assert!(!h.app.current().drawings.title_edit_open());
-    assert_eq!(h.revision(), start + 1);
-    assert_eq!(saved_drawing(&h).info.project, "Oak project");
+    fn replace_inline(h: &mut Harness, value: &str) {
+        let select_all = |pressed| egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        h.frame(vec![select_all(true)]);
+        h.frame(vec![select_all(false), egui::Event::Text(value.into())]);
+    }
 
-    sheet_widget(&mut h, "Title", false);
-    h.type_into_field("Title", "Workshop plans");
-    assert!(h.app.current().drawings.dirty());
-    click_cell(&mut h, "Drawn by", 2);
-    h.frame(vec![egui::Event::Text("Unwanted".into())]);
-    h.click_label("Cancel");
-    assert!(h.app.current().drawings.dirty());
-    click_cell(&mut h, "Revision", 2);
-    h.frame(vec![egui::Event::Text("B2".into())]);
-    h.click_label("Update draft");
-    assert_eq!(h.revision(), start + 1);
-    assert!(saved_drawing(&h).info.revision.is_empty());
-    wait_and_apply_page(&mut h);
-    let saved = saved_drawing(&h);
-    assert_eq!(saved.info.title, "Workshop plans");
-    assert_eq!(saved.info.revision, "B2");
-    assert!(saved.info.author.is_empty());
+    for (size, width) in [
+        (egui::vec2(1360., 860.), 270.),
+        (egui::vec2(1024., 600.), 180.),
+    ] {
+        let (mut h, part) = native_drawing_sheet();
+        h.ctx.data_mut(|data| {
+            data.insert_persisted(
+                egui::Id::new("drawing-inspector"),
+                egui::PanelState {
+                    outer_rect: egui::Rect::from_min_max(
+                        egui::pos2(size.x - width, 0.),
+                        size.to_pos2(),
+                    ),
+                },
+            )
+        });
+        h.resize(size);
+        let view = scaled_dimension_view(&mut h, [0., 0., 1.], vec![part]);
+        if width < 200. {
+            let anchor = h.app.current().drawings.sheet_point([148.5, 105.]).unwrap();
+            let unzoomed = cell_on_sheet(&h, "Title").width();
+            h.frame(vec![
+                egui::Event::PointerMoved(anchor),
+                egui::Event::Zoom(1.08),
+            ]);
+            assert!(cell_on_sheet(&h, "Title").width() > unzoomed * 1.05);
+        }
+        let witness = [[0., 0., 30.], [60., 0., 30.]].map(|world| {
+            h.app
+                .current()
+                .drawings
+                .sheet_point(view.paper_point(drawings::view_coordinates(&view, world)))
+                .unwrap()
+        });
+        let start = h.revision();
+        assert!(saved_drawing(&h).info.project.is_empty());
+        for label in ["Scale", "Units", "Projection", "Sheet"] {
+            click_cell(&mut h, label, 2);
+            assert!(!h.app.current().drawings.title_edit_open(), "{label}");
+        }
+        click_cell(&mut h, "Project", 1);
+        assert!(!h.app.current().drawings.title_edit_open());
+        click_cell(&mut h, "Project", 1);
+        assert_inline(&mut h, "Project", "", witness);
+        replace_inline(&mut h, "Oak project");
+        assert_eq!(h.revision(), start);
+        h.key(egui::Key::Enter);
+        assert_eq!(h.revision(), start + 1);
+        assert_eq!(saved_drawing(&h).info.project, "Oak project");
+        wait_for_dimension_view(&mut h);
+        // Placing the fixture projection selects it. Inline editing leaves
+        // that selection alone; page metadata belongs to Sheet settings.
+        assert!(h.texts().iter().any(|text| text == "Model view"));
+        h.click_label("Back to sheet");
+        assert!(h.texts().iter().any(|text| text == "Sheet settings"));
+        let (inspector, _, _) = sheet_widget(&mut h, "Project", false);
+        let cell = cell_on_sheet(&h, "Project");
+        let output = h.render(vec![]);
+        assert!(
+            output
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|(id, node)| *id == inspector && node.value() == Some("Oak project"))
+        );
+        assert!(output.shapes.iter().any(|clipped| matches!(&clipped.shape, egui::Shape::Text(text)
+            if text.galley.text() == "Oak project" && cell.contains(text.visual_bounding_rect().center()))));
+        output.drop_without_applying_deltas();
 
-    let project = h.app.current();
-    let mut bytes = vec![];
-    project_file::write(
-        &project_file::ProjectFile::new(project.session.document().clone()).unwrap(),
-        &mut bytes,
-        Default::default(),
-    )
-    .unwrap();
-    let reopened = project_file::read(
-        &mut bytes.as_slice(),
-        Default::default(),
-        &project_file::supported_capabilities(),
-    )
-    .unwrap()
-    .project
-    .document;
-    let sheet = project.drawings.selected_page().unwrap();
-    assert_eq!(
-        drawings::read(&reopened, sheet.book).unwrap().pages,
-        [saved]
-    );
-    let evaluated = native_drawing_evaluation(&reopened, 0).unwrap();
-    let rendered =
-        drawings::render::render_page(&reopened, 0, sheet.book, sheet.page, &evaluated).unwrap();
-    let pdf = drawings::pdf::render_pdf(&[rendered], "Title block check");
-    let contents = String::from_utf8_lossy(&pdf);
-    assert!(contents.contains("(Oak project)") && contents.contains("(Workshop plans)"));
-    assert!(contents.contains("(B2)") && !contents.contains("Unwanted"));
+        let previous_title = saved_drawing(&h).info.title;
+        click_cell(&mut h, "Title", 2);
+        assert_inline(&mut h, "Title", &previous_title, witness);
+        replace_inline(&mut h, "Workshop plans");
+        assert_eq!(h.revision(), start + 1);
+        h.key(egui::Key::Enter);
+        assert_eq!(h.revision(), start + 2);
+        assert_eq!(saved_drawing(&h).info.title, "Workshop plans");
+        h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+        assert_eq!(saved_drawing(&h).info.title, previous_title);
+        assert_eq!(saved_drawing(&h).info.project, "Oak project");
+        h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+        wait_for_dimension_view(&mut h);
+
+        let revision = h.revision();
+        click_cell(&mut h, "Project", 2);
+        assert_inline(&mut h, "Project", "Oak project", witness);
+        replace_inline(&mut h, "Rejected project");
+        h.key(egui::Key::Escape);
+        assert!(!h.app.current().drawings.title_edit_open());
+        assert_eq!(h.revision(), revision);
+        assert_eq!(saved_drawing(&h).info.project, "Oak project");
+
+        click_cell(&mut h, "Drawn by", 2);
+        assert_inline(&mut h, "Drawn by", "", witness);
+        replace_inline(&mut h, "A. Maker");
+        h.key(egui::Key::Enter);
+        assert_eq!(h.revision(), revision + 1);
+        assert_eq!(saved_drawing(&h).info.author, "A. Maker");
+        wait_for_dimension_view(&mut h);
+
+        if width >= 200. {
+            let revision = h.revision();
+            sheet_widget(&mut h, "Title", false);
+            h.type_into_field("Title", "Workshop plans draft");
+            assert!(h.app.current().drawings.dirty());
+            click_cell(&mut h, "Revision", 2);
+            assert_inline(&mut h, "Revision", "", witness);
+            replace_inline(&mut h, "B2");
+            h.key(egui::Key::Enter);
+            assert_eq!(h.revision(), revision);
+            assert!(saved_drawing(&h).info.revision.is_empty());
+            wait_and_apply_page(&mut h);
+            assert_eq!(saved_drawing(&h).info.revision, "B2");
+        }
+
+        let saved = saved_drawing(&h);
+        let expected_title = if width >= 200. {
+            "Workshop plans draft"
+        } else {
+            "Workshop plans"
+        };
+        assert_eq!(saved.info.title, expected_title);
+        let project = h.app.current();
+        let mut bytes = vec![];
+        project_file::write(
+            &project_file::ProjectFile::new(project.session.document().clone()).unwrap(),
+            &mut bytes,
+            Default::default(),
+        )
+        .unwrap();
+        let reopened = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap()
+        .project
+        .document;
+        let sheet = project.drawings.selected_page().unwrap();
+        assert_eq!(
+            drawings::read(&reopened, sheet.book).unwrap().pages,
+            [saved]
+        );
+        let evaluated = native_drawing_evaluation(&reopened, 0).unwrap();
+        let rendered =
+            drawings::render::render_page(&reopened, 0, sheet.book, sheet.page, &evaluated)
+                .unwrap();
+        let pdf = drawings::pdf::render_pdf(&[rendered], "Title block check");
+        let contents = String::from_utf8_lossy(&pdf);
+        assert!(contents.contains("(Oak project)") && contents.contains("(A. Maker)"));
+        assert!(contents.contains(&format!("({expected_title})")));
+        assert!(!contents.contains("Rejected project"));
+    }
 }
 
 #[test]

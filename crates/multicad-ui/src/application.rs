@@ -3447,7 +3447,6 @@ impl Application {
                 || self.replacement.is_some()
                 || (!self.welcome
                     && (self.current().exchange.panel_cut_list_open()
-                        || self.drawing_title_edit_open()
                         || self.current().sketch.gizmo_custom_orientation_open()
                         || self.current().sketch.symbol_library_active()
                         || self.current().equipment_catalog.is_some()

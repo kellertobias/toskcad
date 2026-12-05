@@ -695,6 +695,7 @@ impl DrawingEditor {
             && !self.schedules.placing();
         let evaluation = self.shown_evaluation(session);
         let mut event = canvas::CanvasEvent::default();
+        let mut title_footer = None;
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some(page) = &self.draft {
                 ui.set_clip_rect(ui.clip_rect().intersect(ui.available_rect_before_wrap()));
@@ -743,7 +744,11 @@ impl DrawingEditor {
                     self.sheet_measure_overlay(ui, paper, scale, session);
                 }
                 if let Some((rect, galley)) = hint {
-                    paint_hint(ui, rect, galley);
+                    if self.title_edit.is_some() || event.title_field.is_some() {
+                        title_footer = Some(rect);
+                    } else {
+                        paint_hint(ui, rect, galley);
+                    }
                 }
             } else if let Some(tool) = self.empty_state(ui)
                 && let Err(error) = self.invoke(session, tool, Channel::Ui)
@@ -755,6 +760,8 @@ impl DrawingEditor {
             || self.placing()
             || self.section_pick.is_some()
             || self.view_placement.is_some()
+            || self.title_edit.is_some()
+            || event.title_field.is_some()
         {
             event.view = None;
             event.annotation = None;
@@ -800,7 +807,7 @@ impl DrawingEditor {
             self.selected_annotation = Some(id);
             self.selected_view = None;
         }
-        if allow_clear && event.clear_view {
+        if allow_clear && event.clear_view && self.title_edit.is_none() {
             self.clear_view_selection();
         }
         if let Some(point) = event.pick_mm
@@ -812,7 +819,7 @@ impl DrawingEditor {
         if let Some(field) = event.title_field {
             self.open_title_edit(session, field);
         }
-        self.show_title_edit(ui.ctx(), session);
+        self.show_title_edit(ui, session, event.title_cells, title_footer);
     }
 }
 
