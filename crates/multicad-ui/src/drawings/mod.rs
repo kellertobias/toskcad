@@ -6,6 +6,7 @@ mod fixtures;
 mod guided;
 mod inspector;
 mod loading;
+mod measure;
 mod placement;
 mod schedules;
 mod sidebar;
@@ -225,6 +226,7 @@ pub struct DrawingEditor {
     section_pick: Option<(EntityId, Option<[f64; 2]>)>,
     selected_annotation: Option<EntityId>,
     title_edit: Option<title_edit::TitleEdit>,
+    sheet_measure: Option<measure::SheetMeasure>,
     schedules: schedules::ScheduleState,
     /// The optional fixture-table setup editor (CAD-102).
     fixtures: fixtures::FixtureState,
@@ -303,6 +305,11 @@ impl DrawingEditor {
         .map_err(|e| e.to_string())
     }
     pub fn enabled(&self, tool: DrawingTool, session: &Session) -> bool {
+        if self.sheet_measure.is_some()
+            && !matches!(tool, DrawingTool::Dimension | DrawingTool::Discard)
+        {
+            return false;
+        }
         match tool {
             DrawingTool::Apply => {
                 self.dirty()
@@ -344,6 +351,11 @@ impl DrawingEditor {
         tool: DrawingTool,
         channel: Channel,
     ) -> Result<(), String> {
+        if self.sheet_measure.is_some()
+            && !matches!(tool, DrawingTool::Dimension | DrawingTool::Discard)
+        {
+            return Err("Finish or cancel Measure first".into());
+        }
         if !self.navigation_ready()
             && !self.dirty()
             && matches!(
@@ -360,6 +372,7 @@ impl DrawingEditor {
         }
         if tool == DrawingTool::Discard {
             self.cancel_placement();
+            self.sheet_measure = None;
             self.title_edit = None;
             self.draft = self.original.clone();
             if self
@@ -404,6 +417,9 @@ impl DrawingEditor {
                 return Err("Native drawing provider is unavailable".into());
             }
             return self.add_view(kind);
+        }
+        if tool == DrawingTool::Dimension && channel == Channel::Ui {
+            return self.begin_sheet_measure(session);
         }
         if channel == Channel::Ui && placement::is_drafting(tool) {
             return self.begin_draft(tool);
@@ -565,6 +581,7 @@ impl DrawingEditor {
 
     fn can_clear_view_selection(&self) -> bool {
         self.selected_view.is_some()
+            && self.sheet_measure.is_none()
             && self.view_drag.is_none()
             && !self.placing()
             && !self.view_placement_active()
@@ -623,6 +640,7 @@ impl DrawingEditor {
                 let heading = self.inspector_heading();
                 crate::controls::sidebar_heading(ui, crate::localization::text(heading), |_| {});
                 let back = self.selected_view.is_some()
+                    && self.sheet_measure.is_none()
                     && !self.view_placement_active()
                     && self.inspector_back_to_sheet(ui);
                 self.inspector_status(ui, session);
@@ -645,8 +663,10 @@ impl DrawingEditor {
         self.tick_view_placement(session);
         self.tick_schedules(session);
         self.tick_fixtures(session);
+        let measuring = self.sheet_measure.is_some();
         let allow_clear = self.can_clear_view_selection();
         let edit_title_fields = self.title_edit.is_none()
+            && !measuring
             && self.view_drag.is_none()
             && self.section_pick.is_none()
             && !self.placing()
@@ -713,6 +733,7 @@ impl DrawingEditor {
                 if let Some((paper, scale)) = event.paper {
                     self.placement_overlay(ui, paper, scale);
                     self.view_placement_overlay(ui, paper, scale);
+                    self.sheet_measure_overlay(ui, paper, scale, session);
                 }
                 if let Some(hint) = self.next_step_hint() {
                     hint_strip(ui, &hint);
@@ -723,7 +744,11 @@ impl DrawingEditor {
                 self.error = Some(error);
             }
         });
-        if self.placing() || self.section_pick.is_some() || self.view_placement.is_some() {
+        if measuring
+            || self.placing()
+            || self.section_pick.is_some()
+            || self.view_placement.is_some()
+        {
             event.view = None;
             event.annotation = None;
             event.drag = None;

@@ -662,7 +662,7 @@ fn annotations(
     clicked
 }
 
-fn paint_annotation_graphic(
+pub(super) fn paint_annotation_graphic(
     painter: &egui::Painter,
     origin: egui::Pos2,
     scale: f32,

@@ -103,6 +103,7 @@ fn plan_pdf_keeps_single_and_wrapped_text_at_their_left_baselines() {
             },
         )]
         .into(),
+        dimension_points: Default::default(),
         annotations: Default::default(),
         model_weld_symbols: Default::default(),
     };
@@ -944,6 +945,7 @@ fn generated_weld_callouts_follow_the_view_and_pdf_visibility_keeps_legacy_symbo
                 source_hash: project_file::ContentHash::document(document).unwrap(),
             },
             views: [(visible, result()), (hidden, result())].into(),
+            dimension_points: Default::default(),
             annotations: Default::default(),
             model_weld_symbols: [
                 (visible, vec![first.clone()]),

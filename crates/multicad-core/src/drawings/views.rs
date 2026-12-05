@@ -234,6 +234,17 @@ pub fn view_inputs(book: &super::DrawingBook) -> Vec<Link> {
 pub fn has_annotations(book: &super::DrawingBook) -> bool {
     book.pages.iter().any(|p| !p.annotations.is_empty())
 }
+pub fn has_true_length_dimensions(book: &super::DrawingBook) -> bool {
+    book.pages
+        .iter()
+        .flat_map(|page| &page.annotations)
+        .any(|annotation| {
+            matches!(&annotation.kind, super::AnnotationKind::Dimension { measure, .. }
+            if matches!(measure.as_ref(), super::DimensionMeasure::Linear {
+                direction: super::LinearDirection::TrueLength, ..
+            }))
+        })
+}
 pub fn has_views(book: &super::DrawingBook) -> bool {
     book.pages.iter().any(|p| !p.views.is_empty())
 }
@@ -348,11 +359,23 @@ pub enum ViewEvaluation {
         message: String,
     },
 }
+/// A native vertex with stable source intent at its current world position.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelDimensionPoint {
+    pub reference: crate::inspection::GeometryReference,
+    pub world_mm: [f64; 3],
+}
+pub const MODEL_DIMENSION_POINT_BUDGET: usize = 512;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DrawingEvaluation {
     pub stamp: DrawingStamp,
     pub views: std::collections::BTreeMap<EntityId, ViewEvaluation>,
+    /// Pick targets on the visible projection, by drawing view.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub dimension_points: std::collections::BTreeMap<EntityId, Vec<ModelDimensionPoint>>,
     /// Evaluated model dimensions, by annotation identity.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub annotations: std::collections::BTreeMap<EntityId, super::AnnotationEvaluation>,

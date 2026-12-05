@@ -2,7 +2,10 @@
 //! evaluates native geometry or accepts a reply for a different source snapshot.
 use multicad_core::{
     document::{Document, EntityId},
-    drawings::{DrawingEvaluation, DrawingStamp, MODEL_WELD_POINT_UNITS, MODEL_WELD_VECTOR_UNITS},
+    drawings::{
+        DrawingEvaluation, DrawingStamp, MODEL_DIMENSION_POINT_BUDGET, MODEL_WELD_POINT_UNITS,
+        MODEL_WELD_VECTOR_UNITS,
+    },
     project_file::ContentHash,
     response_trace as trace,
 };
@@ -198,6 +201,18 @@ impl DrawingFeed {
                 }
             });
             match reply.result {
+                Ok(result)
+                    if result
+                        .dimension_points
+                        .values()
+                        .map(Vec::len)
+                        .sum::<usize>()
+                        > MODEL_DIMENSION_POINT_BUDGET =>
+                {
+                    self.result = None;
+                    self.error =
+                        Some("Drawing measurement publication exceeds the point limit".into());
+                }
                 Ok(result) if result.stamp == reply.stamp => {
                     if let Some(page) = self.page
                         && result.views.values().all(|view| {
@@ -341,6 +356,7 @@ mod page_tests {
                 result: Ok(Arc::new(DrawingEvaluation {
                     stamp,
                     views,
+                    dimension_points: Default::default(),
                     annotations: Default::default(),
                     model_weld_symbols: Default::default(),
                 })),

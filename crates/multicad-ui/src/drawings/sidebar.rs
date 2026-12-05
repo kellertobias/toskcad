@@ -93,6 +93,7 @@ pub(super) fn new_book_name(session: &Session) -> String {
 impl DrawingEditor {
     pub(super) fn navigation_ready(&self) -> bool {
         !self.dirty()
+            && self.sheet_measure.is_none()
             && self.placement.is_none()
             && self.view_placement.is_none()
             && self.section_pick.is_none()

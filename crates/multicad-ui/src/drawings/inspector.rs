@@ -7,7 +7,9 @@ use crate::{
 use drawings::{Orientation, PageSettings, PaperSize, Projection, TitleField};
 impl DrawingEditor {
     pub(super) fn inspector_heading(&self) -> &'static str {
-        if self.view_placement_active() {
+        if self.sheet_measure.is_some() {
+            "Measure"
+        } else if self.view_placement_active() {
             "Place model view"
         } else if self.selected_view.is_some() {
             "Model view"
@@ -83,6 +85,11 @@ impl DrawingEditor {
 
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         controls::inspector_form_layout(ui);
+        if self.sheet_measure.is_some() {
+            self.sheet_measure_inspector(ui, session);
+            self.page_actions(ui, session);
+            return;
+        }
         self.note_inspector(ui);
         self.draft_placement_inspector(ui);
         if self.view_placement_active() {

@@ -491,6 +491,9 @@ impl DrawingEditor {
     }
     /// What to do next, shown on the sheet.
     pub fn next_step_hint(&self) -> Option<String> {
+        if let Some(measure) = &self.sheet_measure {
+            return Some(measure.hint().into());
+        }
         if let Some(placement) = &self.view_placement {
             return Some(if !placement.measured {
                 format!("Preparing a view of {}…", placement.target)

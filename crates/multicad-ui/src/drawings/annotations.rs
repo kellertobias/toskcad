@@ -104,12 +104,13 @@ impl DrawingEditor {
         };
         self.push_annotation(kind)
     }
-    fn push_annotation(&mut self, kind: AnnotationKind) -> Result<(), String> {
+    pub(super) fn push_annotation(&mut self, kind: AnnotationKind) -> Result<(), String> {
         let page = self.draft.as_mut().ok_or("Add a page first")?;
         let id = EntityId::new();
         page.annotations.push(Annotation { id, kind });
         self.selected_annotation = Some(id);
         self.selected_view = None;
+        self.sheet_measure = None;
         Ok(())
     }
     /// A model dimension from a pinned measurement's persistent references,
@@ -275,6 +276,7 @@ impl DrawingEditor {
                         LinearDirection::Horizontal => "Horizontal model distance",
                         LinearDirection::Vertical => "Vertical model distance",
                         LinearDirection::Aligned => "Aligned model distance",
+                        LinearDirection::TrueLength => "True model distance",
                     },
                     DimensionMeasure::Radius { .. } => "Model radius",
                     DimensionMeasure::Diameter { .. } => "Model diameter",

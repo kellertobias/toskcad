@@ -84,6 +84,20 @@ fn dimension_values_are_model_values_at_any_view_or_page_scale() {
             false,
         );
         near(g.value, 40.);
+        let true_length = linear_dimension(
+            &v,
+            [0.; 3],
+            [30., 40., 0.],
+            LinearDirection::TrueLength,
+            5.,
+            1,
+            false,
+        );
+        assert_eq!(true_length.text, "50.0");
+        near(
+            true_length.lines[2][1][0] - true_length.lines[2][0][0],
+            30. / scale as f64,
+        );
         let r = radial_dimension(&v, [0.; 3], [5., 0., 5.], 50f64.sqrt(), true, 6., 1, false);
         assert_eq!(r.text, format!("Ø{:.1}", 2. * 50f64.sqrt()));
         let a = angle_dimension(
@@ -335,6 +349,7 @@ fn page_conflicts_report_title_block_overlaps_and_off_page_annotations() {
             .unwrap(),
         },
         views: Default::default(),
+        dimension_points: Default::default(),
         annotations: Default::default(),
         model_weld_symbols: Default::default(),
     };
@@ -390,6 +405,7 @@ fn leader_and_weld_labels_can_point_into_a_view_but_still_report_real_conflicts(
                 },
             )]
             .into(),
+            dimension_points: Default::default(),
             annotations: Default::default(),
             model_weld_symbols: Default::default(),
         };

@@ -153,6 +153,7 @@ mod tests {
                 source_hash: ContentHash::document(&doc).unwrap(),
             },
             views: Default::default(),
+            dimension_points: Default::default(),
             annotations: Default::default(),
             model_weld_symbols: Default::default(),
         };

@@ -1935,6 +1935,17 @@ Mating gear pair	Kämmendes Zahnradpaar
 Maximize / restore	Maximieren / wiederherstellen
 Maximum continuation must be finite, greater than zero and at most 1000000 mm	Die maximale Verlängerung muss endlich sein, größer als null und höchstens 1000000 mm.
 Measure	Messen
+Click a visible model corner on the sheet	Eine sichtbare Modellecke auf dem Blatt anklicken.
+Click a second visible model corner in the same view	Eine zweite sichtbare Modellecke in derselben Ansicht anklicken.
+Choose Place dimension to add this result to the sheet	„Bemaßung platzieren“ wählen, um das Ergebnis auf dem Blatt einzufügen.
+Click where the dimension line should go	Die Position der Maßlinie anklicken.
+Choose a dimension position inside the printable sheet.	Eine Position für die Bemaßung im druckbaren Blattbereich wählen.
+Pick a different model corner.	Eine andere Modellecke wählen.
+The drawing changed. Start Measure again.	Die Zeichnung wurde geändert. Die Messung neu starten.
+No selectable model corners in this view. Try an orthographic view with visible edges.	Diese Ansicht bietet keine auswählbaren Modellecken. Eine orthogonale Ansicht mit sichtbaren Kanten verwenden.
+True model distance	Tatsächlicher Modellabstand
+Use pinned measurement	Angeheftete Messung verwenden
+Finish or cancel Measure first	Die Messung zuerst abschließen oder abbrechen.
 Measure current B-rep geometry · choose A and B in Inspector	Aktuelle B-Rep-Geometrie messen · A und B im Inspektor auswählen
 Measurement batch differs from its accepted source	Die Messreihe weicht von der bestätigten Quelle ab.
 Measurement components disagree with its exact distance	Die Messkomponenten stimmen nicht mit dem exakten Abstand überein.
@@ -2574,6 +2585,7 @@ Place at least four spline control poles	Mindestens vier Spline-Kontrollpunkte s
 Place at least four spline control poles before finishing	Vor dem Fertigstellen mindestens vier Spline-Kontrollpunkte setzen.
 Place by point	An Punkt platzieren
 Place component	Komponente platzieren
+Place dimension	Bemaßung platzieren
 Place features in face coordinates (u along the length, v along the width).	Bearbeitungen in Flächenkoordinaten positionieren (u in Längsrichtung, v in Querrichtung).
 Place fixture plan	Aufspannplan platzieren
 Place from file	Aus Datei platzieren

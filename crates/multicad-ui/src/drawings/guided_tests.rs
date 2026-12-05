@@ -97,6 +97,7 @@ impl DrawingBackend for BoxPublisher {
             result: Ok(Arc::new(DrawingEvaluation {
                 stamp,
                 views,
+                dimension_points: Default::default(),
                 annotations: Default::default(),
                 model_weld_symbols: Default::default(),
             })),

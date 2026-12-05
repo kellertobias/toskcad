@@ -360,6 +360,7 @@ impl DrawingBackend for TestPublisher {
             result: Ok(std::sync::Arc::new(drawings::DrawingEvaluation {
                 stamp,
                 views,
+                dimension_points: Default::default(),
                 annotations: Default::default(),
                 model_weld_symbols: Default::default(),
             })),
@@ -975,7 +976,7 @@ fn section_id(editor: &DrawingEditor) -> EntityId {
 fn sheet_annotations_add_edit_move_copy_and_apply_as_one_page_edit() {
     use drawings::{AnnotationKind, DraftGeometry, SheetTransform};
     let (mut editor, mut session, source) = view_editor(false);
-    // A model dimension needs a pinned measurement's persistent references.
+    // The menu opens Measure without a pin and contributes no page content.
     editor
         .invoke(&mut session, DrawingTool::Projection, Channel::Ui)
         .unwrap();
@@ -986,10 +987,12 @@ fn sheet_annotations_add_edit_move_copy_and_apply_as_one_page_edit() {
         numerator: 1,
         denominator: 2,
     };
-    let error = editor
+    editor
         .invoke(&mut session, DrawingTool::Dimension, Channel::Ui)
-        .unwrap_err();
-    assert!(error.contains("Pin a measurement"), "{error}");
+        .unwrap();
+    assert!(editor.sheet_measure.is_some());
+    assert!(editor.draft.as_ref().unwrap().annotations.is_empty());
+    assert!(editor.cancel_canvas_tool());
     // Legacy weld annotations still render and persist as ordinary page content.
     editor
         .draft

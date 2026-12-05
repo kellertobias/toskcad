@@ -9,6 +9,7 @@ use multicad_core::{
 use multicad_kernel::{DrawingHatch, DrawingProjection, DrawingSolid, PlaneFrame, Solid};
 use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
+mod dimension_points;
 mod grain;
 mod surface_edges;
 mod weld_symbols;
@@ -860,6 +861,8 @@ impl Model {
             }
         }
         let mut views = BTreeMap::new();
+        let mut dimension_points = BTreeMap::new();
+        let mut remaining_dimension_points = MODEL_DIMENSION_POINT_BUDGET;
         let mut model_weld_symbols = BTreeMap::new();
         let mut schedule = None;
         let (mut vectors_used, mut points_used) = (0usize, 0usize);
@@ -937,6 +940,19 @@ impl Model {
                     } else {
                         vectors_used += lines;
                         points_used += points;
+                        if preview && remaining_dimension_points > 0 {
+                            let targets = dimension_points::visible(
+                                self.snapshot(),
+                                document,
+                                view,
+                                vectors,
+                                remaining_dimension_points,
+                            );
+                            if !targets.is_empty() {
+                                remaining_dimension_points -= targets.len();
+                                dimension_points.insert(view.id, targets);
+                            }
+                        }
                         if !symbols.is_empty() {
                             model_weld_symbols.insert(view.id, symbols);
                         }
@@ -971,6 +987,7 @@ impl Model {
                     .map_err(|e| error(None, e))?,
             },
             views,
+            dimension_points,
             annotations,
             model_weld_symbols,
         })
@@ -1016,6 +1033,13 @@ impl Model {
                 match crate::inspection::measure_geometry(self, &query, preview).result {
                     Ok(values) => {
                         let w = values.witnesses[0];
+                        if *direction == LinearDirection::TrueLength {
+                            let [a, b] =
+                                [w.a_mm, w.b_mm].map(|point| view_coordinates(view, point));
+                            if (a[0] - b[0]).portable_hypot(a[1] - b[1]) <= 1e-8 {
+                                return detached("The model points coincide in this view".into());
+                            }
+                        }
                         linear_dimension(
                             view, w.a_mm, w.b_mm, *direction, *offset_mm, *precision, *reference,
                         )

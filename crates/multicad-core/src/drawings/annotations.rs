@@ -10,6 +10,7 @@ use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
 
 pub const ANNOTATION_CAPABILITY: &str = "drawings.annotations.1";
+pub const TRUE_LENGTH_CAPABILITY: &str = "drawings.true_length.1";
 pub const MAX_ANNOTATIONS: usize = 2048;
 /// Paper text height of annotation text, in mm.
 pub const ANNOTATION_TEXT_MM: f64 = 2.5;
@@ -32,6 +33,8 @@ pub enum LinearDirection {
     Vertical,
     /// Along the line between the projected points.
     Aligned,
+    /// True model distance with extension lines through the projected points.
+    TrueLength,
 }
 
 /// What a dimension measures. References are persistent model topology; the
@@ -526,8 +529,7 @@ pub fn view_coordinates(view: &DrawingView, world_mm: [f64; 3]) -> [f64; 2] {
     [dot(view.frame.u), dot(view.frame.v)]
 }
 
-/// A linear dimension between two model points. The value is measured in
-/// the view plane, in model units, independent of view and page scale.
+/// A linear dimension between two model points in model units.
 pub fn linear_dimension(
     view: &DrawingView,
     a_world: [f64; 3],
@@ -545,6 +547,7 @@ pub fn linear_dimension(
         LinearDirection::Horizontal => (b[0] - a[0]).abs(),
         LinearDirection::Vertical => (b[1] - a[1]).abs(),
         LinearDirection::Aligned => length(sub(b, a)),
+        LinearDirection::TrueLength => model_point_distance(a_world, b_world),
     };
     let (pa, pb) = (view.paper_point(a), view.paper_point(b));
     // Dimension line endpoints on paper, offset from the geometry.
@@ -557,7 +560,7 @@ pub fn linear_dimension(
             let x = pa[0].max(pb[0]) + offset_mm;
             ([x, pa[1]], [x, pb[1]])
         }
-        LinearDirection::Aligned => {
+        LinearDirection::Aligned | LinearDirection::TrueLength => {
             let along = unit(sub(pb, pa));
             let normal = [along[1], -along[0]];
             (
@@ -585,6 +588,11 @@ pub fn linear_dimension(
         value,
         unit: "mm".into(),
     }
+}
+
+pub fn model_point_distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let [x, y, z] = std::array::from_fn(|i| b[i] - a[i]);
+    x.portable_hypot(y).portable_hypot(z)
 }
 
 /// A radius or diameter dimension of a circle given in model space.

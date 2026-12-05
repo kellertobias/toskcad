@@ -96,6 +96,27 @@ impl crate::drawings::DrawingBackend for NativeDrawingFixture {
         Ok(())
     }
 
+    fn request_page(
+        &mut self,
+        document: &Document,
+        stamp: multicad_core::drawings::DrawingStamp,
+        page: EntityId,
+    ) -> Result<(), String> {
+        stamp.check(document, stamp.revision)?;
+        let result = multicad_model::Compiler {
+            omit_display: true,
+            ..Default::default()
+        }
+        .compile(document, stamp.revision)
+        .and_then(|model| {
+            model.drawing_page_preview(document, stamp.revision, &Default::default(), page)
+        })
+        .map(std::sync::Arc::new)
+        .map_err(|error| error.to_string());
+        self.reply = Some(crate::drawings::DrawingReply { stamp, result });
+        Ok(())
+    }
+
     fn poll(&mut self) -> Option<crate::drawings::DrawingReply> {
         self.reply.take()
     }
@@ -169,6 +190,176 @@ fn saved_drawing(h: &Harness) -> multicad_core::drawings::Page {
         .into_iter()
         .find(|candidate| candidate.id == page.page)
         .unwrap()
+}
+
+#[test]
+fn model_dimension_measures_native_corners_on_the_sheet_and_exports_from_saved_source() {
+    use multicad_core::{drawings, inspection, project_file};
+
+    let (mut h, part) = native_drawing_sheet();
+    h.click_label("Add model view");
+    h.until("the native projection", |app| {
+        app.current()
+            .drawings
+            .next_step_hint()
+            .is_some_and(|hint| hint.starts_with("Click the sheet to place the front view"))
+    });
+    h.click_at(h.app.current().drawings.sheet_point([115., 110.]).unwrap());
+    h.until("the committed front view", |app| {
+        !app.current().drawings.view_placement_active()
+    });
+    let sheet = h.app.current().drawings.selected_page().unwrap();
+    let mut page = saved_drawing(&h);
+    let front = &mut page.views[0];
+    front.scale = drawings::Scale {
+        numerator: 1,
+        denominator: 2,
+    };
+    front.frame.origin_mm = [0.; 3];
+    front.position_mm = [115., 110.];
+    let view = front.clone();
+    let session = &mut h.app.current_mut().session;
+    let tx = drawings::prepare(
+        session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        sheet.book,
+        drawings::PageAction::Replace(page),
+    )
+    .unwrap();
+    session.commit(tx).unwrap();
+    h.frame(vec![]);
+    h.until("current native drawing", |app| {
+        let project = app.current();
+        project.drawings.preview_outcome(&project.session) == Some(Ok(1))
+    });
+    let revision = h.revision();
+    let original = h.app.current().session.document().clone();
+    assert_eq!(inspection::pins(&original).count(), 0);
+    let [a, b] = [[0., 0., 0.], [60., 0., 0.]]
+        .map(|world| view.paper_point(drawings::view_coordinates(&view, world)));
+    assert_eq!(b[0] - a[0], 30.);
+    let click = |h: &mut Harness, point| {
+        h.click_at(h.app.current().drawings.sheet_point(point).unwrap());
+        h.frame(vec![]);
+    };
+    h.click_label("Model dimension");
+    assert_eq!(h.app.mode, Mode::Drawings);
+    assert!(h.texts().iter().any(|text| text == "Measure"));
+    click(&mut h, a);
+    assert!(
+        h.texts()
+            .iter()
+            .any(|text| text.starts_with("Click a second visible model corner"))
+    );
+    h.key(egui::Key::Escape);
+    assert!(
+        !h.texts()
+            .iter()
+            .any(|text| text.starts_with("Click a second visible model corner"))
+    );
+    assert!(!h.app.current().drawings.dirty());
+    assert_eq!(h.revision(), revision);
+    assert_eq!(h.app.current().session.document(), &original);
+
+    h.click_label("Model dimension");
+    click(&mut h, a);
+    click(&mut h, a);
+    assert!(
+        h.texts()
+            .iter()
+            .any(|text| text == "Pick a different model corner.")
+    );
+    click(&mut h, b);
+    assert!(h.texts().iter().any(|text| text == "60.000 mm"));
+    assert!(!h.app.current().drawings.dirty());
+    h.click_label("Place dimension");
+    click(&mut h, [5., 5.]);
+    assert!(!h.app.current().drawings.dirty());
+    click(&mut h, [(a[0] + b[0]) * 0.5, a[1] + 15.]);
+    assert!(h.app.current().drawings.dirty());
+    assert_eq!(h.revision(), revision);
+    wait_and_apply_page(&mut h);
+    let page = saved_drawing(&h);
+    let [annotation] = page.annotations.as_slice() else {
+        panic!("one dimension")
+    };
+    let drawings::AnnotationKind::Dimension {
+        view: owner,
+        measure,
+        offset_mm,
+        ..
+    } = &annotation.kind
+    else {
+        panic!("associated model dimension")
+    };
+    assert!((offset_mm + 15.).abs() < 1e-4);
+    assert_eq!(*owner, view.id);
+    let drawings::DimensionMeasure::Linear { a, b, direction } = measure.as_ref() else {
+        panic!("linear dimension")
+    };
+    assert_eq!(*direction, drawings::LinearDirection::TrueLength);
+    assert_eq!([a.source, b.source], [part, part]);
+    assert_ne!(a.intent.id, b.intent.id);
+
+    let project = h.app.current();
+    assert_eq!(inspection::pins(project.session.document()).count(), 0);
+    let file = project_file::ProjectFile::new(project.session.document().clone()).unwrap();
+    assert!(
+        file.capabilities()
+            .contains(drawings::TRUE_LENGTH_CAPABILITY)
+    );
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(
+        drawings::read(&reopened, sheet.book)
+            .unwrap()
+            .pages
+            .as_slice(),
+        std::slice::from_ref(&page)
+    );
+    let evaluated = native_drawing_evaluation(&reopened, 0).unwrap();
+    let drawings::AnnotationEvaluation::Ready { graphic } = &evaluated.annotations[&annotation.id]
+    else {
+        panic!("current native dimension after reopening")
+    };
+    assert_eq!(graphic.value, 60.);
+    let rendered =
+        drawings::render::render_page(&reopened, 0, sheet.book, sheet.page, &evaluated).unwrap();
+    let pdf = drawings::pdf::render_pdf(&[rendered], "Measurement drawing");
+    assert!(String::from_utf8_lossy(&pdf).contains("(60.000)"));
+
+    let [a, b] = [a, b].map(|reference| {
+        let mut reference = reference.clone();
+        reference.intent.id = EntityId::new();
+        reference
+    });
+    let request = inspection::PinRequest::new("Plate width", inspection::MeasurementQuery { a, b });
+    let session = &mut h.app.current_mut().session;
+    let prepared = inspection::prepare_pin(
+        session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        &request,
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    h.frame(vec![]);
+    h.click_label("Model dimension");
+    assert!(!h.app.current().drawings.dirty());
+    h.click_label("Use pinned measurement");
+    h.click_label("Aligned");
+    assert!(h.app.current().drawings.dirty());
+    wait_and_apply_page(&mut h);
+    assert_eq!(saved_drawing(&h).annotations.len(), 2);
 }
 
 #[test]
