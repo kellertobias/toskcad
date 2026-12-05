@@ -2906,7 +2906,7 @@ fn rust_model_worker_publishes_all_bundled_project_scenes() {
         ("cabinet.tcd", 64),
         ("drill-guide.tcd", 13),
         ("front-panel.tcd", 13),
-        ("toolcase.tcd", 169),
+        ("toolcase.tcd", 153),
         ("welded-workbench.tcd", 32),
     ]
     .into_iter()
@@ -2935,6 +2935,9 @@ fn rust_model_worker_publishes_all_bundled_project_scenes() {
         assert!(scene.is_full_model(), "{name}");
         let physical = scene.assembly_evaluation().unwrap();
         assert_eq!(physical.leaves.len(), expected_leaves, "{name}");
+        if name == "toolcase.tcd" {
+            assert_toolcase_visibility(document, &scene);
+        }
         for leaf in &physical.leaves {
             let geometry = &scene.geometries()[&leaf.producer];
             assert!(!geometry.indices().is_empty(), "{name} {}", leaf.component);
@@ -2947,6 +2950,69 @@ fn rust_model_worker_publishes_all_bundled_project_scenes() {
                 leaf.path.root
             );
         }
+    }
+}
+
+fn assert_toolcase_visibility(document: &Document, scene: &Arc<viewport::Scene>) {
+    use multicad_core::hierarchy;
+
+    let rows = ["Lower drawer", "Upper drawer", "Small drawer rack"];
+    let root_ids = ["Lower drawer", "Upper drawer", "Rack and small drawers"].map(|name| {
+        scene
+            .instances()
+            .iter()
+            .find(|instance| document.get(instance.id).unwrap().name == name)
+            .unwrap()
+            .id
+    });
+    let rack_fittings: Vec<_> = scene
+        .instances()
+        .iter()
+        .filter(|instance| {
+            let name = &document.get(instance.id).unwrap().name;
+            [
+                "M3 heat-set insert · rack mounting",
+                "M3 countersunk · rack mounting",
+                "Ø5 rack magnet",
+                "Dovetail strip",
+            ]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+        })
+        .map(|instance| instance.id)
+        .collect();
+    assert_eq!(rack_fittings.len(), 40);
+    for (index, name) in rows.into_iter().enumerate() {
+        let root = document
+            .entities()
+            .find(|entry| entry.name == name && hierarchy::container_kind(&entry.data).is_some())
+            .unwrap();
+        let session = Session::new(document.clone()).unwrap();
+        let changed = hierarchy::prepare(
+            &session,
+            0,
+            Actor::local(Channel::Ui),
+            hierarchy::Action::SetVisible {
+                id: root.id,
+                visible: false,
+            },
+        )
+        .unwrap();
+        let filtered = viewport::VisibilityFilter::default()
+            .apply(scene, changed.prepared.document(), 0)
+            .unwrap();
+        for (i, id) in root_ids.into_iter().enumerate() {
+            assert_eq!(
+                filtered.displays_instance(id),
+                i != index,
+                "Toggling {name} changed another assembly"
+            );
+        }
+        assert!(
+            rack_fittings
+                .iter()
+                .all(|&id| filtered.displays_instance(id) == (index != 2))
+        );
     }
 }
 

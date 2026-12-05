@@ -176,17 +176,38 @@ mod tests {
                     &["Rooms", "Workshop", "Cabinet"],
                 ],
                 "toolcase.tcd" => {
-                    let rows = tree.rows(&session).unwrap();
-                    let upper = rows
-                        .iter()
-                        .find(|row| row.name == "Upper drawer" && row.expandable)
+                    let first = tree
+                        .rows(&session)
                         .unwrap()
-                        .id;
-                    tree.set_expanded(upper, true);
+                        .iter()
+                        .filter(|row| row.depth == 1)
+                        .take(3)
+                        .map(|row| row.name.as_str())
+                        .collect::<Vec<_>>();
+                    assert_eq!(first, ["Lower drawer", "Upper drawer", "Small drawer rack"]);
+                    for name in ["Small drawer rack", "Rack and small drawers"] {
+                        let row = tree
+                            .rows(&session)
+                            .unwrap()
+                            .iter()
+                            .find(|row| row.name == name && row.expandable)
+                            .unwrap()
+                            .id;
+                        tree.set_expanded(row, true);
+                    }
                     &[
                         &["Lower drawer"],
-                        &["Upper drawer", "Small drawer 1"],
-                        &["Upper drawer", "Small-drawer rack · 8 bays"],
+                        &["Upper drawer"],
+                        &[
+                            "Small drawer rack",
+                            "Rack and small drawers",
+                            "Small drawer 1",
+                        ],
+                        &[
+                            "Small drawer rack",
+                            "Rack and small drawers",
+                            "Small-drawer rack · 8 bays",
+                        ],
                     ]
                 }
                 other => panic!("Add expected Model tree paths for {other}"),

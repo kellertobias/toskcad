@@ -30,6 +30,9 @@ pub(super) struct Metal {
     pub(super) moving: [[EntityId; 2]; 2],
     pub(super) fixed: [[EntityId; 2]; 2],
     pub(super) moving_hardware: [Vec<EntityId>; 2],
+    pub(super) fixed_hardware: [Vec<EntityId>; 2],
+    pub(super) rack_hardware: Vec<EntityId>,
+    pub(super) case_hardware: Vec<EntityId>,
     pub(super) trim: Vec<EntityId>,
 }
 
@@ -462,7 +465,7 @@ fn hardware(
             let x = |left| if right { WIDTH - left } else { left };
             for offset in CASE_HOLES {
                 let y = SLIDE_REAR - offset;
-                fasteners.push(screw(
+                result.fixed_hardware[drawer].push(screw(
                     &mut staged,
                     "M4 × 12 countersunk · fixed slide",
                     [x(2.), y, z],
@@ -471,7 +474,7 @@ fn hardware(
                     4,
                     12.,
                 )?);
-                fasteners.push(nut(
+                result.fixed_hardware[drawer].push(nut(
                     &mut staged,
                     "M4 nut · fixed slide",
                     [x(11.2), y, z],
@@ -502,28 +505,31 @@ fn hardware(
                     )?,
                 ]);
             }
-            for y in [22., 95.] {
-                for z in [157.5, 244.5] {
-                    fasteners.push(screw(
-                        &mut staged,
-                        "M3 countersunk · rack mounting",
-                        [x(2.), y, z],
-                        Axis::X,
-                        right,
-                        3,
-                        12.,
-                    )?);
-                    inserts.push(fastener_part(
-                        &mut staged,
-                        "M3 heat-set insert · rack mounting",
-                        model::MechanicalPartParameters::Washer {
-                            bore_diameter: length(3.1),
-                            outside_diameter: length(4.6),
-                            thickness: length(5.),
-                            frame: frame([x(8.), y, z], Axis::X, right),
-                        },
-                    )?);
-                }
+        }
+    }
+    for right in [false, true] {
+        let x = |left| if right { WIDTH - left } else { left };
+        for y in [22., 95.] {
+            for z in [157.5, 244.5] {
+                result.rack_hardware.push(screw(
+                    &mut staged,
+                    "M3 countersunk · rack mounting",
+                    [x(2.), y, z],
+                    Axis::X,
+                    right,
+                    3,
+                    12.,
+                )?);
+                inserts.push(fastener_part(
+                    &mut staged,
+                    "M3 heat-set insert · rack mounting",
+                    model::MechanicalPartParameters::Washer {
+                        bore_diameter: length(3.1),
+                        outside_diameter: length(4.6),
+                        thickness: length(5.),
+                        frame: frame([x(8.), y, z], Axis::X, right),
+                    },
+                )?);
             }
         }
     }
@@ -577,12 +583,18 @@ fn hardware(
         )?);
     }
     commit_staged(case, &staged, "Install toolbox mounting hardware")?;
-    for part in fasteners
-        .into_iter()
+    result.case_hardware = fasteners;
+    for part in result
+        .case_hardware
+        .iter()
+        .copied()
         .chain(result.moving_hardware.iter().flatten().copied())
+        .chain(result.fixed_hardware.iter().flatten().copied())
+        .chain(result.rack_hardware.iter().copied())
     {
         case.manufacture(part, "purchased", Some(steel))?;
     }
+    result.rack_hardware.extend(inserts.iter().copied());
     for part in inserts {
         case.manufacture(part, "purchased", Some(brass))?;
     }
@@ -620,6 +632,9 @@ pub(super) fn build(case: &mut CaseBuilder) -> Result<Metal, Error> {
         moving: [[EntityId::nil(); 2]; 2],
         fixed: [[EntityId::nil(); 2]; 2],
         moving_hardware: Default::default(),
+        fixed_hardware: Default::default(),
+        rack_hardware: vec![],
+        case_hardware: vec![],
         trim,
     };
     for drawer in 0..2 {

@@ -190,13 +190,32 @@ fn shipped_drawers_are_single_closed_printable_bodies() {
             let count = solid.solid_count().unwrap();
             assert_eq!(count, 1, "{name}");
             assert!(volume.is_finite() && volume > 0., "{name}: {volume} mm³");
-            let front_edges = solid
-                .display_edges(0.1)
-                .unwrap()
-                .into_iter()
-                .filter(|edge| edge.points_mm.iter().all(|point| point[1].abs() < 1e-7))
-                .count();
-            assert_eq!(front_edges, 30, "{name} has extra fascia join outlines");
+            let edges = solid.display_edges(0.1).unwrap();
+            let front = edges
+                .iter()
+                .filter(|edge| edge.points_mm.iter().all(|point| point[1].abs() < 1e-7));
+            assert_eq!(
+                front.clone().count(),
+                30,
+                "{name} has extra fascia join outlines"
+            );
+            let seams = solid.coplanar_edge_indices();
+            assert!(
+                front.clone().any(|edge| seams.contains(&edge.index)),
+                "{name} must classify its planar front subdivisions"
+            );
+            assert!(
+                front.filter(|edge| !seams.contains(&edge.index)).count() >= 4,
+                "{name} must preserve its front perimeter"
+            );
+            if name.starts_with("Lower large drawer") {
+                let top = solid.bounds().unwrap().max[2];
+                assert!(
+                    edges.iter().any(|edge| seams.contains(&edge.index)
+                        && edge.points_mm.iter().all(|p| (p[2] - top).abs() < 1e-7)),
+                    "The illustrated top corner must omit its coplanar join seam"
+                );
+            }
             let mesh = tessellate_manufacturing(solid, &plate.quality, name)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_connected_closed_mesh(&mesh.triangles, name);
@@ -283,11 +302,22 @@ fn bundled_toolcase_keeps_drawers_in_their_named_components() {
     let wood = index
         .children(Some(assembly("Toolcase wood assembly").id))
         .unwrap();
-    assert_eq!(wood.len(), 7);
-    assert!(
-        wood.iter()
-            .all(|id| matches!(document.get(*id).unwrap().data, EntityData::Part { .. }))
+    let rows = wood
+        .iter()
+        .map(|id| document.get(*id).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows.iter()
+            .filter(|entity| matches!(entity.data, EntityData::Part { .. }))
+            .count(),
+        7
     );
+    assert!(
+        rows.iter()
+            .any(|entity| entity.name == "Construction sketches"
+                && matches!(entity.data, EntityData::Group { .. }))
+    );
+    assert_eq!(rows.len(), 8);
     let members = |name: &str| {
         let definition = assembly(name);
         let EntityData::Assembly { instances } = &definition.data else {
@@ -310,12 +340,101 @@ fn bundled_toolcase_keeps_drawers_in_their_named_components() {
             .any(|id| { document.get(*id).unwrap().name.contains("fixed channel") })
     );
     let upper = members("Upper drawer");
-    assert!(upper.contains(&assembly("Upper drawer box").id));
+    assert_eq!(index.parent(assembly("Upper drawer").id).unwrap(), None);
+    assert!(upper.iter().any(|id| {
+        document
+            .get(*id)
+            .unwrap()
+            .name
+            .starts_with("Upper large drawer")
+    }));
+    let rack = document
+        .entities()
+        .find(|entity| {
+            entity.name == "Small drawer rack" && matches!(entity.data, EntityData::Group { .. })
+        })
+        .unwrap();
+    let rack_members = index.children(Some(rack.id)).unwrap();
+    for (name, count) in [
+        ("M3 heat-set insert · rack mounting", 8),
+        ("M3 countersunk · rack mounting", 8),
+        ("Dovetail strip", 16),
+        ("Ø5 rack magnet", 8),
+    ] {
+        assert_eq!(
+            rack_members
+                .iter()
+                .filter(|id| document.get(**id).unwrap().name.starts_with(name))
+                .count(),
+            count,
+            "{name}"
+        );
+    }
+    let shelf = assembly("Rack and small drawers");
+    assert_eq!(index.parent(shelf.id).unwrap(), Some(rack.id));
+    let insides = members("Rack and small drawers");
     for i in 1..=8 {
         let name = format!("Small drawer {i}");
-        assert!(upper.contains(&assembly(&name).id));
+        assert!(insides.contains(&assembly(&name).id));
         assert_eq!(members(&name).len(), 2);
     }
+    for (drawer, other) in [("Lower drawer", "1-"), ("Upper drawer", "2-")] {
+        let members = members(drawer);
+        for kind in ["Ø10 drawer magnet ", "Ø10 case magnet "] {
+            assert_eq!(
+                members
+                    .iter()
+                    .filter(|id| document
+                        .get(**id)
+                        .unwrap()
+                        .name
+                        .starts_with(&format!("{kind}{other}")))
+                    .count(),
+                2
+            );
+        }
+        assert_eq!(
+            members
+                .iter()
+                .filter(|id| document
+                    .get(**id)
+                    .unwrap()
+                    .name
+                    .starts_with("M4 × 12 countersunk · fixed slide"))
+                .count(),
+            6
+        );
+    }
+    for sketch in document
+        .entities()
+        .filter(|entity| matches!(entity.data, EntityData::Sketch { .. }))
+    {
+        let group = index
+            .parent(sketch.id)
+            .unwrap()
+            .expect("Every Toolcase sketch has a named parent");
+        assert!(
+            document
+                .get(group)
+                .unwrap()
+                .name
+                .ends_with("construction sketches")
+                || document.get(group).unwrap().name == "Construction sketches"
+        );
+    }
+    let owner = |name: &str, component: EntityId| {
+        document.entities().any(|entity| {
+            matches!(entity.data, EntityData::Sketch { .. })
+                && entity.name.starts_with(name)
+                && index
+                    .parent(entity.id)
+                    .unwrap()
+                    .and_then(|id| index.parent(id).unwrap())
+                    == Some(component)
+        })
+    };
+    assert!(owner("Internal floor fillet", assembly("Lower drawer").id));
+    assert!(owner("Dovetail groove", shelf.id));
 }
 
 #[test]
@@ -476,6 +595,19 @@ fn bundled_case_drawers_move_and_rebuild_from_edited_dimensions() {
     let initial = closed.leaf_snapshot(drawer).unwrap();
     let extended = opened.leaf_snapshot(drawer).unwrap();
     assert!((initial.bounds.min[1] - extended.bounds.min[1] - 185.).abs() < 1e-5);
+    for (name, travel) in [("Ø10 case magnet 1-1", 0.), ("Ø10 drawer magnet 1-1", 185.)] {
+        let leaf = closed
+            .snapshot()
+            .leaf_occurrences
+            .values()
+            .find(|leaf| shipped.document().get(leaf.component).unwrap().name == name)
+            .unwrap_or_else(|| panic!("Missing magnet {name}"));
+        let moved = opened.leaf_snapshot(&leaf.path).unwrap();
+        assert!(
+            (leaf.bounds.min[1] - moved.bounds.min[1] - travel).abs() < 1e-5,
+            "{name}"
+        );
+    }
     for side in ["left", "right"] {
         for (kind, travel) in [("fixed channel", 0.), ("moving member", 185.)] {
             let rail = format!("Drawer 1 · {side} 200 mm slide · {kind}");

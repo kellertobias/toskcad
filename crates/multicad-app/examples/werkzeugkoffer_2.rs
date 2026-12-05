@@ -6,11 +6,12 @@ use multicad_core::{
     document::{Document, Entity, EntityData, EntityId, Mutation},
     hierarchy,
     materials::{Assignment, TagEdit, prepare_assignment, prepare_library, prepare_tags},
-    model::*,
+    model::{self, *},
     parameters::BoundExpression,
     project_file,
 };
 use multicad_model::{Compiler, EvaluationCache, Model};
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(not(test))]
 use std::path::Path;
 
@@ -449,7 +450,8 @@ fn auxiliary(case: &mut CaseBuilder) -> Result<Vec<EntityId>, Error> {
 struct Magnets {
     large: [[EntityId; 2]; 2],
     small: [EntityId; 8],
-    fixed: Vec<EntityId>,
+    fixed_large: [[EntityId; 2]; 2],
+    fixed_rack: [EntityId; 8],
 }
 
 fn magnets(case: &mut CaseBuilder) -> Result<Magnets, Error> {
@@ -482,7 +484,8 @@ fn magnets(case: &mut CaseBuilder) -> Result<Magnets, Error> {
     };
     let mut large = [[EntityId::nil(); 2]; 2];
     let mut small = [EntityId::nil(); 8];
-    let mut fixed = Vec::with_capacity(12);
+    let mut fixed_large = [[EntityId::nil(); 2]; 2];
+    let mut fixed_rack = [EntityId::nil(); 8];
     for (row, z) in [35.5, 84.5].into_iter().enumerate() {
         for (col, x) in [82.5, 262.5].into_iter().enumerate() {
             let seat = format!("{}-{}", row + 1, col + 1);
@@ -493,22 +496,19 @@ fn magnets(case: &mut CaseBuilder) -> Result<Magnets, Error> {
                 10.,
                 3.,
             )?;
-            fixed.push(create(
-                format!("Ø10 case magnet {seat}"),
-                [x, back, z],
-                10.,
-                3.,
-            )?);
+            fixed_large[row][col] =
+                create(format!("Ø10 case magnet {seat}"), [x, back, z], 10., 3.)?;
         }
     }
     for (i, (drawer, rack)) in printed::small_magnet_seats().into_iter().enumerate() {
         small[i] = create(format!("Ø5 drawer magnet {}", i + 1), drawer, 5., 3.1)?;
-        fixed.push(create(format!("Ø5 rack magnet {}", i + 1), rack, 5., 3.1)?);
+        fixed_rack[i] = create(format!("Ø5 rack magnet {}", i + 1), rack, 5., 3.1)?;
     }
     Ok(Magnets {
         large,
         small,
-        fixed,
+        fixed_large,
+        fixed_rack,
     })
 }
 
@@ -556,6 +556,115 @@ fn organize_drawer_sources(session: &mut Session, assemblies: &[EntityId]) -> Re
     Ok(())
 }
 
+fn organize_construction_sketches(session: &mut Session) -> Result<(), Error> {
+    let document = session.document();
+    let index = hierarchy::Index::new(document)?;
+    let mut consumers = BTreeMap::<EntityId, BTreeSet<EntityId>>::new();
+    let mut profile_parts = BTreeMap::<EntityId, BTreeSet<EntityId>>::new();
+    for part in document.entities() {
+        let EntityData::Part { features, .. } = &part.data else {
+            continue;
+        };
+        for &id in features {
+            let Some(EntityData::Feature {
+                definition,
+                inputs,
+                suppressed: false,
+            }) = document.get(id).map(|feature| &feature.data)
+            else {
+                continue;
+            };
+            for link in inputs {
+                if matches!(
+                    document.get(link.target).map(|entity| &entity.data),
+                    Some(EntityData::Sketch { .. })
+                ) {
+                    profile_parts
+                        .entry(link.target)
+                        .or_default()
+                        .insert(part.id);
+                }
+            }
+            if definition.type_id == model::BOOLEAN_TYPE {
+                let boolean = model::read_boolean(document, id)?;
+                if !boolean.keep_tools {
+                    for tool in &boolean.tools {
+                        consumers.entry(tool.body).or_default().insert(part.id);
+                    }
+                }
+            }
+        }
+    }
+    let mut groups = BTreeMap::<Option<EntityId>, Vec<EntityId>>::new();
+    for sketch in document
+        .entities()
+        .filter(|entity| matches!(entity.data, EntityData::Sketch { .. }))
+    {
+        // A cutter or reinforcing tool belongs beside the final Part that uses
+        // it. Shared profiles stay under the case if their owners differ.
+        let mut pending = profile_parts
+            .get(&sketch.id)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>();
+        let mut visited = BTreeSet::new();
+        let mut parents = BTreeSet::new();
+        while let Some(part) = pending.pop() {
+            if visited.insert(part) {
+                if let Some(targets) = consumers.get(&part) {
+                    pending.extend(targets.iter().copied());
+                } else {
+                    parents.insert(index.parent(part)?);
+                }
+            }
+        }
+        let parent = (parents.len() == 1)
+            .then(|| parents.first().copied().flatten())
+            .flatten();
+        groups.entry(parent).or_default().push(sketch.id);
+    }
+    for (parent, mut entries) in groups {
+        entries.sort_by(|a, b| {
+            session
+                .document()
+                .get(*a)
+                .unwrap()
+                .name
+                .cmp(&session.document().get(*b).unwrap().name)
+        });
+        let created = hierarchy::prepare(
+            session,
+            session.revision(),
+            actor(),
+            hierarchy::Action::Create {
+                kind: hierarchy::ContainerKind::Group,
+                name: if parent.is_some() {
+                    "Construction sketches"
+                } else {
+                    "Case construction sketches"
+                }
+                .into(),
+                parent,
+            },
+        )?;
+        let group = created.created.ok_or("Missing construction sketch group")?;
+        session.commit(created.prepared)?;
+        let moved = hierarchy::prepare(
+            session,
+            session.revision(),
+            actor(),
+            hierarchy::Action::Move {
+                entries,
+                parent: Some(group),
+                before: None,
+            },
+        )?;
+        session.commit(moved.prepared)?;
+    }
+    Ok(())
+}
+
 pub fn build() -> Result<Scenario, Error> {
     let mut case = CaseBuilder::new()?;
     let panels = panels::build(&mut case).map_err(|error| format!("Plywood panels: {error}"))?;
@@ -593,7 +702,14 @@ pub fn build() -> Result<Scenario, Error> {
             members.push((member, part));
             case.joint(member, Some(drawer), None)?;
         }
-        let assembly = case.assemble(["Lower drawer", "Upper drawer box"][i], &members)?;
+        for part in metal.fixed_hardware[i]
+            .iter()
+            .copied()
+            .chain(magnets.fixed_large[i])
+        {
+            members.push((case.place(part)?, part));
+        }
+        let assembly = case.assemble(["Lower drawer", "Upper drawer"][i], &members)?;
         large_assemblies.push((assembly, members));
     }
     let mut small_assemblies = Vec::new();
@@ -610,14 +726,14 @@ pub fn build() -> Result<Scenario, Error> {
         small_assemblies.push((assembly, members));
     }
     let (lower, lower_members) = &large_assemblies[0];
-    let (upper_box, upper_box_members) = &large_assemblies[1];
-    let mut upper_members = vec![(*upper_box, None), (rack, Some(printed.rack))];
-    upper_members.extend(small_assemblies.iter().map(|(id, _)| (*id, None)));
-    let upper = {
+    let (upper, upper_members) = &large_assemblies[1];
+    let mut rack_members = vec![(rack, Some(printed.rack))];
+    rack_members.extend(small_assemblies.iter().map(|(id, _)| (*id, None)));
+    let small_drawer_assembly = {
         let request = AssemblyRequest::new(
-            "Upper drawer",
-            upper_members.iter().map(|(id, _)| *id).collect(),
-            upper_members.iter().filter_map(|(_, part)| *part).collect(),
+            "Rack and small drawers",
+            rack_members.iter().map(|(id, _)| *id).collect(),
+            rack_members.iter().filter_map(|(_, part)| *part).collect(),
         );
         let prepared = prepare_assembly(&case.session, case.session.revision(), actor(), &request)?;
         case.checked(prepared.prepared)?;
@@ -627,7 +743,7 @@ pub fn build() -> Result<Scenario, Error> {
         .iter()
         .map(|(id, _)| *id)
         .chain(small_assemblies.iter().map(|(id, _)| *id))
-        .chain([upper])
+        .chain([small_drawer_assembly])
         .map(
             |placement| match case.session.document().get(placement).unwrap().data {
                 EntityData::Instance { component, .. } => component,
@@ -658,13 +774,13 @@ pub fn build() -> Result<Scenario, Error> {
             }
         } else if id == rack {
             OccurrencePath {
-                root: upper,
+                root: small_drawer_assembly,
                 members: vec![id],
             }
-        } else if upper_box_members.iter().any(|(member, _)| *member == id) {
+        } else if upper_members.iter().any(|(member, _)| *member == id) {
             OccurrencePath {
-                root: upper,
-                members: vec![*upper_box, id],
+                root: *upper,
+                members: vec![id],
             }
         } else {
             let (parent, _) = small_assemblies
@@ -672,7 +788,7 @@ pub fn build() -> Result<Scenario, Error> {
                 .find(|(_, members)| members.iter().any(|(member, _)| *member == id))
                 .expect("placed small drawer member");
             OccurrencePath {
-                root: upper,
+                root: small_drawer_assembly,
                 members: vec![*parent, id],
             }
         }
@@ -717,6 +833,28 @@ pub fn build() -> Result<Scenario, Error> {
         SMALL_TRAVEL,
         23.5,
     )?);
+    let EntityData::Instance {
+        component: rack_definition,
+        ..
+    } = case
+        .session
+        .document()
+        .get(small_drawer_assembly)
+        .unwrap()
+        .data
+    else {
+        unreachable!("rack assembly placement");
+    };
+    case.group(
+        "Small drawer rack",
+        [rack_definition, small_drawer_assembly]
+            .into_iter()
+            .chain(printed.strips.iter().copied())
+            .chain(magnets.fixed_rack)
+            .chain(metal.rack_hardware)
+            .collect(),
+        true,
+    )?;
     case.container(
         hierarchy::ContainerKind::Component,
         "Toolcase wood assembly",
@@ -724,10 +862,10 @@ pub fn build() -> Result<Scenario, Error> {
         true,
     )?;
     case.group("Aluminium edge trim", metal.trim, true)?;
-    case.group("Rack strips", printed.strips.clone(), true)?;
     case.group("Spacers and magnet stops", auxiliary.clone(), true)?;
-    case.group("Stationary drawer magnets", magnets.fixed, true)?;
+    case.group("Case fittings", metal.case_hardware, true)?;
     case.group("Print-only fit coupons", printed.coupons.clone(), false)?;
+    organize_construction_sketches(&mut case.session)?;
     let (paperwork, print_plates) = outputs::configure(&mut case, &printed, &auxiliary)?;
     eprintln!("Checking assembled geometry and source references");
 

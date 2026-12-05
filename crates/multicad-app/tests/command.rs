@@ -60,9 +60,9 @@ fn built_rust_backend_rebuilds_the_complete_saved_toolcase() {
     assert_eq!(entries[0]["omit_display"], true);
     let model = &receipt["result"];
     assert_eq!(model["scope"], "full");
-    assert_eq!(model["physical_leaves"].as_array().unwrap().len(), 169);
+    assert_eq!(model["physical_leaves"].as_array().unwrap().len(), 153);
     let parts = model["parts"].as_array().unwrap();
-    assert_eq!(parts.len(), 122);
+    assert_eq!(parts.len(), 78);
     let rack_coupon = parts
         .iter()
         .find(|part| part["feature"] == "f7bf396b-be67-4d17-9bb3-f4e5e7d5ca29")
