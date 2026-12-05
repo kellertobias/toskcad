@@ -917,6 +917,35 @@ fn fitted_drawings_show_the_complete_paper_and_the_same_top_model_edge_as_pdf() 
                     _ => None,
                 })
                 .expect("the painted paper");
+            let fit = output
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .and_then(|update| {
+                    update.nodes.iter().find_map(|(_, node)| {
+                        (node.label() == Some("Fit sheet"))
+                            .then(|| node.bounds())
+                            .flatten()
+                    })
+                })
+                .map(|bounds| {
+                    egui::Rect::from_min_max(
+                        egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                        egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                    )
+                })
+                .expect("the accessible Fit sheet control");
+            let hint = output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.fill == egui::Color32::from_rgba_unmultiplied(20, 30, 45, 230) =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                });
             let scale = paper.width() / rendered.size_mm[0] as f32;
             let expected = witness.map(|[x, y]| paper.min + egui::vec2(x as f32, y as f32) * scale);
             let visible = output.shapes.iter().any(|entry| {
@@ -930,13 +959,31 @@ fn fitted_drawings_show_the_complete_paper_and_the_same_top_model_edge_as_pdf() 
                 })
             });
             output.drop_without_applying_deltas();
-            (paper, canvas, visible)
+            (paper, canvas, fit, hint, visible)
         };
         let check_fit = |h: &mut Harness| {
-            let (paper, canvas, top_content) = bounds(h);
+            let (paper, canvas, fit, hint, top_content) = bounds(h);
             assert!(
                 canvas.contains_rect(paper),
                 "{orientation:?} paper {paper:?} exceeds usable canvas {canvas:?}"
+            );
+            let ribbon = egui::PanelState::load(&h.ctx, egui::Id::new("ribbon")).unwrap();
+            let command = egui::PanelState::load(&h.ctx, egui::Id::new("command-entry")).unwrap();
+            assert!((canvas.top() - ribbon.outer_rect.bottom()).abs() <= 16.);
+            assert!((canvas.bottom() - command.outer_rect.top()).abs() <= 16.);
+            assert!(
+                canvas.contains_rect(fit)
+                    && canvas.right() - fit.center().x < 52.
+                    && canvas.bottom() - fit.center().y < 52.,
+                "Fit sheet {fit:?} should overlay the bottom-right of {canvas:?}"
+            );
+            assert!(
+                !paper.intersects(fit),
+                "Fit sheet {fit:?} covers paper {paper:?}"
+            );
+            assert!(
+                hint.is_none_or(|hint| !paper.intersects(hint)),
+                "Drawing hint {hint:?} covers paper {paper:?}"
             );
             assert!(
                 top_content,
@@ -954,13 +1001,40 @@ fn fitted_drawings_show_the_complete_paper_and_the_same_top_model_edge_as_pdf() 
             h.click_label("Back to sheet");
             check_fit(&mut h);
         }
+        let revision = h.revision();
         h.frame(vec![
             egui::Event::PointerMoved(fitted.center()),
-            egui::Event::Zoom(1.5),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0., 3.),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+            },
         ]);
-        assert!(bounds(&mut h).0.width() > fitted.width() * 1.4);
+        let zoomed = bounds(&mut h).0;
+        assert!(zoomed.width() > fitted.width() * 1.4);
+
+        let start = fitted.center();
+        let delta = egui::vec2(18., 23.);
+        h.frame(vec![egui::Event::PointerButton {
+            pos: start,
+            button: egui::PointerButton::Middle,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        h.frame(vec![egui::Event::PointerMoved(start + delta)]);
+        h.frame(vec![egui::Event::PointerButton {
+            pos: start + delta,
+            button: egui::PointerButton::Middle,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let panned = bounds(&mut h).0;
+        assert!((panned.center() - zoomed.center() - delta).length() < 0.1);
+        assert!((panned.width() - zoomed.width()).abs() < 0.1);
         h.click_label("Fit sheet");
         assert_eq!(check_fit(&mut h), fitted);
+        assert_eq!(h.revision(), revision);
     }
 }
 

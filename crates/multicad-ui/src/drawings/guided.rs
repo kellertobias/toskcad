@@ -65,6 +65,39 @@ pub(super) struct ViewPlacement {
     half_mm: Option<[f64; 2]>,
 }
 
+impl ViewPlacement {
+    /// Keep the anchor printable and, while it fits, the whole pending view.
+    fn clamp_to_paper(&self, page: &Page, point: [f64; 2]) -> [f64; 2] {
+        let [w, h] = page.settings.dimensions();
+        let margin = page.settings.margin_mm;
+        let half = self.half_mm.unwrap_or([0.; 2]);
+        let (lo, hi) = ([margin, margin], [w - margin - 0.01, h - margin - 0.01]);
+        [0, 1].map(|i| {
+            let (a, b) = (lo[i] + half[i], hi[i] - half[i]);
+            if a <= b {
+                point[i].clamp(a, b)
+            } else {
+                ((lo[i] + hi[i]) * 0.5).clamp(lo[i], hi[i])
+            }
+        })
+    }
+
+    /// The draft as shown while a single view follows the pointer.
+    pub(super) fn following(&self, page: &Page, point: [f64; 2]) -> Option<Page> {
+        if self.standard || self.position.is_some() {
+            return None;
+        }
+        let at = self.clamp_to_paper(page, point);
+        let mut page = page.clone();
+        let view = page
+            .views
+            .iter_mut()
+            .find(|view| view.id == self.views[0])?;
+        view.position_mm = at;
+        Some(page)
+    }
+}
+
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -280,7 +313,6 @@ impl DrawingEditor {
     }
     /// Place the pending single view at this paper point.
     pub fn place_view(&mut self, at: [f64; 2]) -> Result<(), String> {
-        let at = self.clamp_to_paper(at);
         let placement = self
             .view_placement
             .as_mut()
@@ -288,6 +320,10 @@ impl DrawingEditor {
         if placement.standard {
             return Err("Standard views place themselves".into());
         }
+        let at = self
+            .draft
+            .as_ref()
+            .map_or(at, |page| placement.clamp_to_paper(page, at));
         placement.position = Some(at);
         let id = placement.views[0];
         if let Some(view) = self
@@ -298,40 +334,6 @@ impl DrawingEditor {
             view.position_mm = at;
         }
         Ok(())
-    }
-    /// Keep the anchor printable and, while it fits, the whole pending view.
-    fn clamp_to_paper(&self, p: [f64; 2]) -> [f64; 2] {
-        let Some(page) = &self.draft else {
-            return p;
-        };
-        let [w, h] = page.settings.dimensions();
-        let m = page.settings.margin_mm;
-        let half = self
-            .view_placement
-            .as_ref()
-            .and_then(|v| v.half_mm)
-            .unwrap_or([0.; 2]);
-        let (lo, hi) = ([m, m], [w - m - 0.01, h - m - 0.01]);
-        [0, 1].map(|i| {
-            let (a, b) = (lo[i] + half[i], hi[i] - half[i]);
-            if a <= b {
-                p[i].clamp(a, b)
-            } else {
-                ((lo[i] + hi[i]) * 0.5).clamp(lo[i], hi[i])
-            }
-        })
-    }
-    /// The draft as shown while a single view follows the pointer.
-    pub(super) fn following(&self, pointer: Option<[f64; 2]>) -> Option<Page> {
-        let placement = self.view_placement.as_ref()?;
-        if placement.standard || placement.position.is_some() {
-            return None;
-        }
-        let at = self.clamp_to_paper(pointer?);
-        let mut page = self.draft.clone()?;
-        let view = page.views.iter_mut().find(|v| v.id == placement.views[0])?;
-        view.position_mm = at;
-        Some(page)
     }
     /// Fit the pending views once their preview is current, then apply a
     /// saved page when the placed result is ready.

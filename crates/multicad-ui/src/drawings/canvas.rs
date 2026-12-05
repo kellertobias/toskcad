@@ -1,3 +1,4 @@
+use super::guided::ViewPlacement;
 use super::loading::{self, PreviewState};
 use crate::egui;
 use multicad_core::{
@@ -31,6 +32,8 @@ impl SheetView {
         ui: &egui::Ui,
         page: EntityId,
         viewport: egui::Rect,
+        toolbar: egui::Rect,
+        hint: Option<egui::Rect>,
         mm: [f64; 2],
     ) -> (egui::Rect, f32) {
         if self.page != Some(page) {
@@ -38,11 +41,7 @@ impl SheetView {
             self.fit();
         }
         let dimensions = egui::vec2(mm[0] as f32, mm[1] as f32);
-        // Keep the normal gutters at desktop sizes and give paper a share
-        // of any smaller usable canvas. Fit must always fit both axes.
-        let gutters = egui::vec2(48., 56.).min(viewport.size() * 0.5);
-        let usable = viewport.size() - gutters;
-        let fit = (usable.x / dimensions.x).min(usable.y / dimensions.y);
+        let (center, fit) = fit_paper(viewport, toolbar, hint, dimensions);
         let hovered = ui.is_enabled() && ui.rect_contains_pointer(viewport);
         ui.input(|input| {
             let pinch = input
@@ -90,7 +89,7 @@ impl SheetView {
                         };
                         if let Some(pointer) = input.pointer.hover_pos() {
                             self.zoom_at(
-                                viewport,
+                                center,
                                 pointer,
                                 (amount * 0.0035).clamp(-2., 2.).portable_exp(),
                             );
@@ -103,7 +102,7 @@ impl SheetView {
                             && factor > 0. =>
                     {
                         if let Some(pointer) = input.pointer.hover_pos() {
-                            self.zoom_at(viewport, pointer, factor);
+                            self.zoom_at(center, pointer, factor);
                         }
                     }
                     _ => {}
@@ -121,19 +120,77 @@ impl SheetView {
         // Keep enough paper visible to recover it by dragging.
         let limit =
             (viewport.size() + size) * 0.5 - viewport.size().min(size).min(egui::Vec2::splat(32.));
-        self.pan = self.pan.clamp(-limit, limit);
-        (
-            egui::Rect::from_center_size(viewport.center() + self.pan, size),
-            scale,
-        )
+        let offset = viewport.center() - center;
+        self.pan = self.pan.clamp(offset - limit, offset + limit);
+        (egui::Rect::from_center_size(center + self.pan, size), scale)
     }
 
-    fn zoom_at(&mut self, viewport: egui::Rect, pointer: egui::Pos2, factor: f32) {
+    fn zoom_at(&mut self, center: egui::Pos2, pointer: egui::Pos2, factor: f32) {
         let zoom = (self.zoom * factor).clamp(0.25, 16.);
-        let anchor = pointer - viewport.center();
+        let anchor = pointer - center;
         self.pan = anchor + (self.pan - anchor) * (zoom / self.zoom);
         self.zoom = zoom;
     }
+}
+
+fn fit_paper(
+    viewport: egui::Rect,
+    toolbar: egui::Rect,
+    hint: Option<egui::Rect>,
+    dimensions: egui::Vec2,
+) -> (egui::Pos2, f32) {
+    let padding = egui::vec2(24., 28.).min(viewport.size() * 0.25);
+    let mut padded = viewport.shrink2(padding);
+    if let Some(hint) = hint
+        && hint.top() - 4. > padded.top()
+    {
+        padded.set_bottom(padded.bottom().min(hint.top() - 4.));
+    }
+    let fit = |area: egui::Rect| (area.width() / dimensions.x).min(area.height() / dimensions.y);
+    let scale = fit(padded);
+    let toolbar = toolbar.expand(4.);
+    let paper = egui::Rect::from_center_size(padded.center(), dimensions * scale);
+    if paper.intersects(toolbar) {
+        // Keep the largest complete sheet that clears the corner control.
+        // Its fit area can stop to the left or above without shrinking the canvas.
+        let mut left = padded;
+        left.set_right(toolbar.left());
+        let mut above = padded;
+        above.set_bottom(toolbar.top());
+        if let Some((area, scale)) = [left, above]
+            .into_iter()
+            .filter(|area| area.is_positive())
+            .map(|area| (area, fit(area)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        {
+            return (area.center(), scale);
+        }
+    }
+    (padded.center(), scale)
+}
+
+fn fit_toolbar(ui: &egui::Ui, viewport: egui::Rect) -> egui::InnerResponse<bool> {
+    egui::Area::new(ui.id().with("drawing-viewport-toolbar"))
+        .order(egui::Order::Foreground)
+        .movable(false)
+        .pivot(egui::Align2::RIGHT_BOTTOM)
+        .fixed_pos(viewport.right_bottom() - egui::Vec2::splat(12.))
+        .default_size(egui::Vec2::splat(32.))
+        .show(ui.ctx(), |ui| {
+            ui.set_clip_rect(viewport);
+            egui::Frame::new()
+                .fill(egui::Color32::from_rgb(31, 38, 48))
+                .corner_radius(8)
+                .inner_margin(4)
+                .show(ui, |ui| {
+                    crate::icons::compact_button(ui, crate::icons::Icon::Fit, "Fit sheet")
+                        .on_hover_text(crate::localization::text(
+                            "Reset the sheet view. Scroll to zoom or drag with the wheel button to pan.",
+                        ))
+                        .clicked()
+                })
+                .inner
+        })
 }
 
 /// What a click on the paper did.
@@ -151,6 +208,12 @@ pub(super) struct CanvasEvent {
     /// when unknown on release), and whether the button was released.
     pub drag: Option<(EntityId, egui::Vec2, bool)>,
 }
+
+pub(super) fn paper_point(paper: egui::Rect, scale: f32, position: egui::Pos2) -> [f64; 2] {
+    let mm = (position - paper.min) / scale;
+    [mm.x as f64, mm.y as f64]
+}
+
 /// `picking` is `Some(first point)` while a section line is being picked.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show(
@@ -164,6 +227,8 @@ pub(super) fn show(
     picking: Option<Option<[f64; 2]>>,
     selected_annotation: Option<EntityId>,
     edit_title_fields: bool,
+    hint: Option<egui::Rect>,
+    placement: Option<&ViewPlacement>,
     state: PreviewState<'_>,
 ) -> CanvasEvent {
     let layout = match drawings::layout_page(page, index, total) {
@@ -176,20 +241,41 @@ pub(super) fn show(
             return CanvasEvent::default();
         }
     };
-    let (status, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 50.), egui::Sense::hover());
-    loading::status(
-        ui,
-        &ui.painter().with_clip_rect(status),
-        status,
-        page,
-        state,
-    );
+    if state != PreviewState::Idle {
+        let (status, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 50.), egui::Sense::hover());
+        loading::status(
+            ui,
+            &ui.painter().with_clip_rect(status),
+            status,
+            page,
+            state,
+        );
+    }
     let available = ui.available_rect_before_wrap().intersect(ui.clip_rect());
     if !available.is_positive() {
         return CanvasEvent::default();
     }
-    let (paper, scale) = camera.paper(ui, page.id, available, layout.paper_mm);
+    let toolbar = fit_toolbar(ui, available);
+    if toolbar.inner {
+        camera.fit();
+    }
+    let (paper, scale) = camera.paper(
+        ui,
+        page.id,
+        available,
+        toolbar.response.rect,
+        hint,
+        layout.paper_mm,
+    );
+    let following = placement.and_then(|placement| {
+        if !ui.rect_contains_pointer(paper.intersect(available)) {
+            return None;
+        }
+        let pointer = ui.input(|input| input.pointer.hover_pos())?;
+        placement.following(page, paper_point(paper, scale, pointer))
+    });
+    let page = following.as_ref().unwrap_or(page);
     let painter = ui.painter().with_clip_rect(available);
     painter.rect_filled(paper, 0, egui::Color32::from_gray(250));
     painter.text(

@@ -681,36 +681,14 @@ impl DrawingEditor {
         let mut event = canvas::CanvasEvent::default();
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some(page) = &self.draft {
-                if crate::icons::labeled_button(
-                    ui,
-                    Icon::Fit,
-                    crate::localization::text("Fit sheet"),
-                )
-                .on_hover_text(crate::localization::text(
-                    "Reset the sheet view. Scroll to zoom or drag with the wheel button to pan.",
-                ))
-                .clicked()
-                {
-                    self.sheet_view.fit();
-                }
                 ui.set_clip_rect(ui.clip_rect().intersect(ui.available_rect_before_wrap()));
                 let evaluation = self.shown_evaluation(session);
-                // A dragged or added view follows the pointer before it is placed.
-                let pointer = ui.input(|i| i.pointer.hover_pos()).and_then(|p| {
-                    let (paper, scale) = self.last_paper?;
-                    paper.contains(p).then(|| {
-                        let mm = (p - paper.min) / scale;
-                        [mm.x as f64, mm.y as f64]
-                    })
+                let moved = self.view_drag.and_then(|(id, delta)| {
+                    let mut page = page.clone();
+                    drawings::move_view(&mut page, id, delta).ok()?;
+                    Some(page)
                 });
-                let moved = self
-                    .view_drag
-                    .and_then(|(id, delta)| {
-                        let mut page = page.clone();
-                        drawings::move_view(&mut page, id, delta).ok()?;
-                        Some(page)
-                    })
-                    .or_else(|| self.following(pointer));
+                let hint = self.next_step_hint().map(|hint| layout_hint(ui, hint));
                 event = canvas::show(
                     ui,
                     &mut self.sheet_view,
@@ -726,6 +704,8 @@ impl DrawingEditor {
                     self.section_pick.map(|(_, first)| first),
                     self.selected_annotation,
                     edit_title_fields,
+                    hint.as_ref().map(|(rect, _)| *rect),
+                    self.view_placement.as_ref().filter(|_| moved.is_none()),
                     if let Some(error) = self.feed.error.as_deref() {
                         loading::PreviewState::Failed(error)
                     } else if self.feed.pending() {
@@ -740,8 +720,8 @@ impl DrawingEditor {
                     self.view_placement_overlay(ui, paper, scale);
                     self.sheet_measure_overlay(ui, paper, scale, session);
                 }
-                if let Some(hint) = self.next_step_hint() {
-                    hint_strip(ui, &hint);
+                if let Some((rect, galley)) = hint {
+                    paint_hint(ui, rect, galley);
                 }
             } else if let Some(tool) = self.empty_state(ui)
                 && let Err(error) = self.invoke(session, tool, Channel::Ui)
@@ -865,19 +845,16 @@ impl DrawingEditor {
         if response.clicked()
             && let Some(at) = response.interact_pointer_pos()
         {
-            let mm = (at - paper.min) / scale;
-            if let Err(error) = self.place_view([mm.x as f64, mm.y as f64]) {
+            if let Err(error) = self.place_view(canvas::paper_point(paper, scale, at)) {
                 self.error = Some(error);
             }
         }
     }
 }
-/// A short next-step hint along the bottom of the sheet area.
-fn hint_strip(ui: &egui::Ui, hint: &str) {
+fn layout_hint(ui: &egui::Ui, hint: String) -> (egui::Rect, std::sync::Arc<egui::Galley>) {
     let area = ui.clip_rect();
-    let painter = ui.painter().with_clip_rect(area);
-    let galley = painter.layout(
-        hint.to_owned(),
+    let galley = ui.painter().layout(
+        hint,
         egui::FontId::proportional(13.),
         egui::Color32::WHITE,
         (area.width() - 32.).max(80.),
@@ -887,6 +864,12 @@ fn hint_strip(ui: &egui::Ui, hint: &str) {
         egui::pos2(area.center().x, area.bottom() - size.y * 0.5 - 10.),
         size,
     );
+    (rect, galley)
+}
+
+/// A short next-step hint along the bottom of the sheet area.
+fn paint_hint(ui: &egui::Ui, rect: egui::Rect, galley: std::sync::Arc<egui::Galley>) {
+    let painter = ui.painter();
     painter.rect_filled(
         rect,
         6,

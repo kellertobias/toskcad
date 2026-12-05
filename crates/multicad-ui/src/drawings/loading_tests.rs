@@ -61,6 +61,8 @@ fn sheet_text(
                     None,
                     None,
                     false,
+                    None,
+                    None,
                     state,
                 );
             },
@@ -287,6 +289,8 @@ fn site_plan_text_uses_the_exported_left_baselines_and_wrap_positions() {
                 None,
                 None,
                 false,
+                None,
+                None,
                 loading::PreviewState::Idle,
             )
             .paper;

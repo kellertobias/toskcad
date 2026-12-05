@@ -867,6 +867,8 @@ fn section_range_and_window_edits_need_a_fresh_preview_apply_once_and_draw_a_gui
             None,
             None,
             false,
+            None,
+            None,
             loading::PreviewState::Idle,
         );
     });
@@ -893,6 +895,8 @@ fn section_range_and_window_edits_need_a_fresh_preview_apply_once_and_draw_a_gui
             None,
             None,
             false,
+            None,
+            None,
             loading::PreviewState::Idle,
         );
     });
@@ -1112,6 +1116,8 @@ fn sheet_annotations_add_edit_move_copy_and_apply_as_one_page_edit() {
             None,
             None,
             false,
+            None,
+            None,
             loading::PreviewState::Idle,
         );
     });
@@ -1198,6 +1204,8 @@ fn native_sheet_paints_the_professional_title_block_and_decodes_the_logo() {
             None,
             None,
             false,
+            None,
+            None,
             loading::PreviewState::Idle,
         );
     });
@@ -1494,6 +1502,8 @@ fn canvas_hides_derived_weld_symbols_without_hiding_legacy_sheet_annotations() {
                 None,
                 None,
                 false,
+                None,
+                None,
                 loading::PreviewState::Idle,
             );
         })
