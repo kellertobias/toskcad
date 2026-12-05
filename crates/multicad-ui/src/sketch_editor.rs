@@ -7486,7 +7486,7 @@ impl SketchEditor {
                 }
                 self.inline.last_point = Some(p);
             }
-            self.snap_assist.settle(p);
+            self.snap_assist.settle_line(self.first, p);
             // A face-corner target holds only while nothing moved the point.
             let support = self.support_snap.filter(|_| {
                 typed_first.is_none()

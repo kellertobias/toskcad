@@ -89,6 +89,13 @@ impl Stock {
 }
 /// A sketch attached to the stock's top face.
 fn top_face_sketch(session: &mut Session, stock: &Stock) -> (EntityId, Frame) {
+    top_face_sketch_with_options(session, stock, PlaneOptions::default())
+}
+fn top_face_sketch_with_options(
+    session: &mut Session,
+    stock: &Stock,
+    options: PlaneOptions,
+) -> (EntityId, Frame) {
     let native = Compiler::default()
         .compile(session.document(), session.revision())
         .unwrap();
@@ -116,7 +123,7 @@ fn top_face_sketch(session: &mut Session, stock: &Stock) -> (EntityId, Frame) {
             key: element.key,
             anchor: Some(&element.frames[0].origin),
         },
-        PlaneOptions::default(),
+        options,
     )
     .unwrap();
     let (id, frame) = (created.sketch, created.frame);
@@ -210,6 +217,9 @@ impl Host {
         host
     }
     fn frame(&mut self, events: Vec<egui::Event>) {
+        self.render(events).drop_without_applying_deltas();
+    }
+    fn render(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
         self.time += 0.02;
         self.feed
             .tick(self.session.document(), self.session.revision());
@@ -220,12 +230,11 @@ impl Host {
             ..Default::default()
         };
         let (editor, session, feed) = (&mut self.editor, &mut self.session, &mut self.feed);
-        self.ctx
-            .run_ui(raw, |ui| {
-                editor.show_project(ui, session, true, feed, &Default::default())
-            })
-            .drop_without_applying_deltas();
+        let output = self.ctx.run_ui(raw, |ui| {
+            editor.show_project(ui, session, true, feed, &Default::default())
+        });
         self.editor.poll_model(&self.session, &Default::default());
+        output
     }
     fn wait(&mut self, what: &str, mut ready: impl FnMut(&mut Self) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -300,6 +309,9 @@ impl Host {
         });
     }
     fn click(&mut self, world: [f64; 3]) {
+        self.click_with_modifiers(world, egui::Modifiers::NONE);
+    }
+    fn click_with_modifiers(&mut self, world: [f64; 3], modifiers: egui::Modifiers) {
         let at = self.screen(world);
         for pressed in [true, false] {
             self.frame(vec![
@@ -308,7 +320,7 @@ impl Host {
                     pos: at,
                     button: egui::PointerButton::Primary,
                     pressed,
-                    modifiers: egui::Modifiers::NONE,
+                    modifiers,
                 },
             ]);
         }
@@ -678,6 +690,89 @@ fn a_line_ending_on_a_face_edge_projects_that_edge_and_ends_exactly_on_it() {
         - (edge_far[1] - edge_near[1]) * (p[0] - edge_near[0]);
     assert!(cross.abs() < 1e-7, "the end lies exactly on the face edge");
     assert!(close(p, shown), "the committed end is the shown snap");
+}
+
+#[test]
+fn a_line_leaving_a_straight_face_edge_suggests_a_right_angle_and_can_be_overridden() {
+    let mut session = Session::new(Document::new("Perpendicular departure").unwrap()).unwrap();
+    let stock = Stock::new(&mut session);
+    let (sketch, frame) = top_face_sketch_with_options(
+        &mut session,
+        &stock,
+        PlaneOptions {
+            angle_rad: 0.3,
+            ..Default::default()
+        },
+    );
+    let initial = session.document().clone();
+    let section_edge = [
+        frame.coordinates(stock.corner(0., 0.)),
+        frame.coordinates(stock.corner(SIZE[0], 0.)),
+    ];
+    let edge = std::array::from_fn::<_, 2, _>(|i| section_edge[1][i] - section_edge[0][i]);
+    assert!(
+        edge.iter().all(|v| v.abs() > 5.),
+        "edge must be oblique in sketch coordinates"
+    );
+    let angle_dot = |a: [f64; 2], b: [f64; 2]| (0..2).map(|i| edge[i] * (b[i] - a[i])).sum::<f64>();
+    for (start, pointer, modifier, perpendicular) in [
+        ([13., 0.], [14.5, 16.], egui::Modifiers::NONE, true),
+        ([13., 0.], [14.5, 16.], egui::Modifiers::SHIFT, false),
+        ([13., 0.], [24., 14.], egui::Modifiers::NONE, false),
+        ([13., 7.], [15.5, 18.], egui::Modifiers::NONE, false),
+    ] {
+        let mut host = Host::new(Session::new(initial.clone()).unwrap(), sketch);
+        host.editor.set_tool(DrawTool::Line).unwrap();
+        let origin = stock.corner(start[0], start[1]);
+        let end = stock.corner(pointer[0], pointer[1]);
+        // Wait for the production face geometry before attempting either start.
+        host.hover_support(stock.corner(13., 0.), TargetKind::FaceEdge);
+        host.click(origin);
+        let origin_px = host.screen(origin);
+        let out = host.render(vec![
+            egui::Event::ModifiersChanged(modifier),
+            egui::Event::PointerMoved(host.screen(end)),
+        ]);
+        let right_angle = out.shapes.iter().any(|entry| {
+            matches!(&entry.shape,
+                egui::Shape::Text(text) if text.galley.text() == "90° · Shift for free angle"
+                    && text.pos.distance(origin_px) < 40.
+            )
+        });
+        out.drop_without_applying_deltas();
+        assert_eq!(right_angle, perpendicular);
+        assert_eq!(
+            host.editor
+                .snap_assist
+                .shown()
+                .is_some_and(|t| t.kind == TargetKind::FaceDeparture),
+            perpendicular
+        );
+        if perpendicular {
+            let target = host.editor.snap_assist.shown().unwrap();
+            assert!(angle_dot(host.editor.first.unwrap(), target.position).abs() < 1e-8);
+        }
+        host.click_with_modifiers(end, modifier);
+        host.settle_support();
+        let document = host.session.document();
+        let source = authored(document, sketch);
+        let line = source
+            .sketch
+            .curves
+            .iter()
+            .find(|c| !c.construction)
+            .unwrap();
+        let CurveKind::Line { start: a, end: b } = line.kind else {
+            panic!("expected a line")
+        };
+        let positions = solved(document, host.session.revision(), sketch);
+        let dot = angle_dot(positions[&a], positions[&b]);
+        assert_eq!(dot.abs() < 1e-7, perpendicular, "edge dot line = {dot}");
+        assert_eq!(
+            sketch_external::bindings(document, sketch).unwrap().len(),
+            usize::from(start[1] == 0.)
+        );
+    }
 }
 
 #[test]

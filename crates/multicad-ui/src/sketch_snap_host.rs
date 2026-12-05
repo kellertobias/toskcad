@@ -69,19 +69,26 @@ impl SketchEditor {
             self.snap_assist.pointer_left();
             return snap::placement(None, raw, grid);
         }
-        let geometry = self
+        let support_edges = self.support_edges(session, sketch);
+        let start = self.line_start();
+        let free =
+            ui.input(|input| crate::selection_input::primary_click_modifiers(input, rect).shift);
+        let mut geometry = self
             .read_solved_source(session.document(), sketch, session.revision())
             .map(|(source, _, _)| SnapGeometry::from_sketch(&source.sketch))
             .unwrap_or_default()
-            .with_support(self.support_corners(session, sketch))
-            .with_support_edges(self.support_edges(session, sketch));
+            .with_support(self.support_corners(session, sketch));
+        if let Some(start) = start.filter(|_| !free) {
+            geometry = geometry.with_face_departure(start, &support_edges);
+        }
+        let geometry = geometry.with_support_edges(support_edges);
         self.snap_assist.revalidate(&geometry);
         let project = to_screen(self.camera, frame, rect);
         let query = Query {
             pointer_mm: raw,
             pointer_px: [pointer.x, pointer.y],
             to_screen: &project,
-            from: self.line_start(),
+            from: start,
         };
         let now = ui.input(|i| i.time);
         let outcome = self.snap_assist.update(&geometry, &query, now);
@@ -169,22 +176,28 @@ impl SketchEditor {
                 1.,
             ));
         }
-        // Right-angle mark for a perpendicular foot, a touching circle for a
-        // tangent point; both drawn along the line from its start.
-        if let (TargetKind::Perpendicular | TargetKind::Tangent, Some(start)) =
-            (target.kind, self.line_start().and_then(screen))
+        // Incoming perpendiculars are marked at the target. For a line
+        // leaving a face edge, the right-angle mark belongs at its start.
+        if let (
+            TargetKind::Perpendicular | TargetKind::Tangent | TargetKind::FaceDeparture,
+            Some(start),
+        ) = (target.kind, self.line_start().and_then(screen))
         {
-            let along = start - at;
+            let (corner, along) = if target.kind == TargetKind::FaceDeparture {
+                (start, at - start)
+            } else {
+                (at, start - at)
+            };
             if along.length() > 1e-3 {
                 let u = along.normalized();
                 let v = u.rot90();
                 let stroke = Stroke::new(1.5, GUIDE_COLOR);
-                if target.kind == TargetKind::Perpendicular {
-                    let d = 7.;
-                    painter.line_segment([at + v * d, at + v * d + u * d], stroke);
-                    painter.line_segment([at + u * d, at + v * d + u * d], stroke);
-                } else {
+                if target.kind == TargetKind::Tangent {
                     painter.circle_stroke(at, 4., stroke);
+                } else {
+                    let d = 7.;
+                    painter.line_segment([corner + v * d, corner + v * d + u * d], stroke);
+                    painter.line_segment([corner + u * d, corner + v * d + u * d], stroke);
                 }
             }
         }
@@ -231,6 +244,20 @@ impl SketchEditor {
             TargetKind::Guide(Axis::Horizontal) => "Horizontal",
             TargetKind::Guide(Axis::Vertical) => "Vertical",
             TargetKind::Guide(Axis::Edge(_)) => "Extension",
+            TargetKind::FaceDeparture => {
+                let text = crate::localization::localized_format!(
+                    "90° · Shift for free angle",
+                    "90° · Umschalt für freien Winkel"
+                );
+                painter.text(
+                    self.line_start().and_then(screen).unwrap_or(at) + Vec2::new(12., -12.),
+                    Align2::LEFT_BOTTOM,
+                    text,
+                    FontId::proportional(11.),
+                    color,
+                );
+                return;
+            }
             kind => kind.label(),
         };
         painter.text(

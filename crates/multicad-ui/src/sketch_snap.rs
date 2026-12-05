@@ -87,6 +87,8 @@ pub enum TargetKey {
     /// Foot of the perpendicular from the line start onto a curve. Circles
     /// and arcs have a near (0) and a far (1) foot.
     Perpendicular(EntityId, u8),
+    /// Direction perpendicular to the supporting edge of the first point.
+    FaceDeparture(TopologyKey),
     /// Tangent point on a circle or arc as seen from the line start; the two
     /// tangents are numbered counter-clockwise (0) and clockwise (1).
     Tangent(EntityId, u8),
@@ -109,7 +111,7 @@ impl TargetKey {
             | Self::Perpendicular(..)
             | Self::Tangent(..) => 2,
             Self::OnCurve(_) => 3,
-            Self::Guide { .. } => 4,
+            Self::Guide { .. } | Self::FaceDeparture(_) => 4,
         }
     }
     /// Targets that dwelling can acquire (or release, for references):
@@ -158,6 +160,7 @@ pub enum TargetKind {
     OnCurve,
     Guide(Axis),
     Perpendicular,
+    FaceDeparture,
     Tangent,
 }
 impl TargetKind {
@@ -180,6 +183,7 @@ impl TargetKind {
             Self::Guide(Axis::Vertical) => "Vertical alignment",
             Self::Guide(Axis::Edge(_)) => "Edge extension",
             Self::Perpendicular => "Perpendicular",
+            Self::FaceDeparture => "90° · Shift for free angle",
             Self::Tangent => "Tangent",
         }
     }
@@ -213,7 +217,7 @@ impl TargetKind {
                 Marker::Construction
             }
             Self::OnCurve | Self::FaceEdge => Marker::Edge,
-            Self::Guide(_) => Marker::Alignment,
+            Self::Guide(_) | Self::FaceDeparture => Marker::Alignment,
         }
     }
 }
@@ -291,6 +295,7 @@ pub struct SnapGeometry {
     support: Vec<(TopologyKey, [f64; 2])>,
     support_edges: Vec<(TopologyKey, SupportEdge)>,
     support_centers: Vec<(TopologyKey, [f64; 2])>,
+    departure: Option<(TopologyKey, [f64; 2])>,
 }
 
 /// Exact sketch-plane shape of a supporting-face edge (CAD-383).
@@ -321,6 +326,44 @@ fn mid(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
 }
 
 impl SnapGeometry {
+    /// The normal through a point on one unambiguous straight support edge.
+    /// Take the raw native edges so an already projected edge works too.
+    pub fn with_face_departure(
+        mut self,
+        start: [f64; 2],
+        edges: &[(TopologyKey, SupportEdge)],
+    ) -> Self {
+        const ON_EDGE_MM: f64 = 1e-6;
+        for &(key, edge) in edges {
+            let SupportEdge::Line(a, b) = edge else {
+                continue;
+            };
+            let ab = sub(b, a);
+            let length = len(ab);
+            if length <= ON_EDGE_MM {
+                continue;
+            }
+            let direction = ab.map(|component| component / length);
+            let normal = [-direction[1], direction[0]];
+            let from_a = sub(start, a);
+            let along = dot(from_a, direction);
+            if along < -ON_EDGE_MM
+                || along > length + ON_EDGE_MM
+                || dot(from_a, normal).abs() > ON_EDGE_MM
+            {
+                continue;
+            }
+            if let Some((_, previous)) = self.departure
+                && dot(previous, normal).abs() < 1. - 1e-9
+            {
+                self.departure = None;
+                break;
+            }
+            self.departure = Some((key, normal));
+        }
+        self
+    }
+
     /// Endpoints and segment midpoints of a plan path, with stable source IDs.
     pub(crate) fn from_plan_points(
         points: impl IntoIterator<Item = (EntityId, [f64; 2])>,
@@ -1041,6 +1084,25 @@ fn candidates(geometry: &SnapGeometry, references: &[Reference], q: &Query) -> V
         for (key, kind, position) in relative_targets(geometry, from) {
             push(key, kind, position, None, vec![], POINT_SNAP_PX);
         }
+        if let Some((key, normal)) = geometry.departure {
+            let distance = dot(sub(q.pointer_mm, from), normal);
+            let position = std::array::from_fn(|i| from[i] + distance * normal[i]);
+            if let (Some(a), Some(b)) = ((q.to_screen)(from), (q.to_screen)(position)) {
+                let length = (a[0] - b[0]).portable_hypot(a[1] - b[1]);
+                if length >= 4. {
+                    // A small angular allowance remains usable on a long line.
+                    let tolerance = GUIDE_SNAP_PX.max(length * 0.18);
+                    push(
+                        TargetKey::FaceDeparture(key),
+                        TargetKind::FaceDeparture,
+                        position,
+                        None,
+                        vec![],
+                        tolerance,
+                    );
+                }
+            }
+        }
     }
     out
 }
@@ -1295,6 +1357,21 @@ impl SnapAssist {
         }) {
             self.shown = None;
         }
+    }
+
+    /// Entered length changes the endpoint along the same inferred normal.
+    pub fn settle_line(&mut self, start: Option<[f64; 2]>, final_position: [f64; 2]) {
+        if let (Some(start), Some(target)) = (start, self.shown.as_mut())
+            && target.kind == TargetKind::FaceDeparture
+        {
+            let proposed = sub(target.position, start);
+            let actual = sub(final_position, start);
+            let cross = proposed[0] * actual[1] - proposed[1] * actual[0];
+            if dot(proposed, actual) > 0. && cross.abs() <= 1e-9 * (len(proposed) * len(actual)) {
+                target.position = final_position;
+            }
+        }
+        self.settle(final_position);
     }
     /// References belong to one sketch; switching sketches clears them.
     pub fn bind(&mut self, sketch: EntityId) {
