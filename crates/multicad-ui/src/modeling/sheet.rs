@@ -1169,6 +1169,7 @@ mod tests {
         let mut s = session();
         let base = existing_flat_sheet(&mut s, "Front panel");
         let (feature, mut form) = SheetPanel::for_flange(s.document(), base.body).unwrap();
+        form.use_sheet_edge_reference();
         assert!(form.pick_edge(2));
         assert!(form.set_viewport_bend_angle_degrees(-37.25));
         assert!(!form.set_viewport_bend_angle_degrees(-37.25));
