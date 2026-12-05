@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     controls, egui,
+    icons::{self, Icon},
     viewport::{Scene, SceneStamp},
 };
 pub use command::EdgeTreatmentCommand;
@@ -465,21 +466,20 @@ impl EdgeTreatmentPanel {
             let help = text(
                 "Switch profile while retaining the Part, selected edges and first bound dimension",
             );
-            if ui
-                .selectable_label(!chamfer, text("Fillet"))
-                .on_hover_text(help)
-                .clicked()
-                && chamfer
-            {
+            let fillet = icons::compact_choice_button(ui, Icon::SketchFillet, "Fillet", !chamfer)
+                .on_hover_text(help);
+            let bevel = icons::compact_choice_button(ui, Icon::SketchChamfer, "Chamfer", chamfer)
+                .on_hover_text(help);
+            for choice in [&fillet, &bevel] {
+                if choice.has_focus() {
+                    ui.data_mut(|data| data.insert_temp(fillet_choice_focus(), choice.id));
+                }
+            }
+            if fillet.clicked() && chamfer {
                 self.profile = EdgeTreatmentProfile::Fillet;
                 changed = true;
             }
-            if ui
-                .selectable_label(chamfer, text("Chamfer"))
-                .on_hover_text(help)
-                .clicked()
-                && !chamfer
-            {
+            if bevel.clicked() && !chamfer {
                 self.profile = EdgeTreatmentProfile::Chamfer;
                 changed = true;
             }
