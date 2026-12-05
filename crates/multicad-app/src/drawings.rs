@@ -815,6 +815,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(expected.dimension_points[&page.views[0].id].len(), 4);
+        assert_eq!(expected.dimension_edges[&page.views[0].id].len(), 4);
         assert_eq!(*actual, expected);
         assert_ne!(actual.stamp.source_hash, original.stamp.source_hash);
         assert_ne!(actual.views, original.views);

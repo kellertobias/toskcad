@@ -192,6 +192,77 @@ fn saved_drawing(h: &Harness) -> multicad_core::drawings::Page {
         .unwrap()
 }
 
+fn click_paper(h: &mut Harness, point: [f64; 2]) {
+    h.click_at(h.app.current().drawings.sheet_point(point).unwrap());
+    h.frame(vec![]);
+}
+
+fn scaled_dimension_view(
+    h: &mut Harness,
+    up: [f64; 3],
+    entities: Vec<EntityId>,
+) -> multicad_core::drawings::DrawingView {
+    use multicad_core::drawings;
+
+    h.click_label("Add model view");
+    h.until("the native projection", |app| {
+        app.current()
+            .drawings
+            .next_step_hint()
+            .is_some_and(|hint| hint.starts_with("Click the sheet to place the front view"))
+    });
+    click_paper(h, [115., 110.]);
+    h.until("the committed front view", |app| {
+        !app.current().drawings.view_placement_active()
+    });
+    let sheet = h.app.current().drawings.selected_page().unwrap();
+    let mut page = saved_drawing(h);
+    let front = &mut page.views[0];
+    front.scale = drawings::Scale {
+        numerator: 1,
+        denominator: 2,
+    };
+    front.frame.origin_mm = [0.; 3];
+    front.frame.v = up;
+    front.position_mm = [115., 110.];
+    front.source = drawings::ViewSource::Model { entities };
+    let view = front.clone();
+    let session = &mut h.app.current_mut().session;
+    let tx = drawings::prepare(
+        session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        sheet.book,
+        drawings::PageAction::Replace(page),
+    )
+    .unwrap();
+    session.commit(tx).unwrap();
+    h.frame(vec![]);
+    wait_for_dimension_view(h);
+    view
+}
+
+fn wait_for_dimension_view(h: &mut Harness) {
+    h.until("current native drawing", |app| {
+        let project = app.current();
+        project.drawings.preview_outcome(&project.session) == Some(Ok(1))
+    });
+}
+
+fn evaluated_model_dimension(h: &Harness, expected: f64) -> multicad_core::drawings::Annotation {
+    use multicad_core::drawings;
+    let page = saved_drawing(h);
+    let annotation = page.annotations.last().expect("committed annotation");
+    let session = &h.app.current().session;
+    let evaluated = native_drawing_evaluation(session.document(), session.revision()).unwrap();
+    let drawings::AnnotationEvaluation::Ready { graphic } = &evaluated.annotations[&annotation.id]
+    else {
+        panic!("the committed model dimension should resolve: {annotation:?}")
+    };
+    assert!((graphic.value - expected).abs() < 1e-8, "{graphic:?}");
+    annotation.clone()
+}
+
 #[test]
 fn sheet_dimension_uses_paper_geometry_without_a_model_view() {
     use multicad_core::{drawings, project_file};
@@ -222,16 +293,16 @@ fn sheet_dimension_uses_paper_geometry_without_a_model_view() {
             < toolbar_caption(&mut h, "Sheet dimension").left()
     );
     h.click_label("Sheet dimension");
+    let revision = h.revision();
     click(&mut h, [30.5, 59.5]);
     click(&mut h, [54.5, 92.5]);
     let preview_position = h.app.current().drawings.sheet_point([51.5, 69.]).unwrap();
     let preview = h.render(vec![egui::Event::PointerMoved(preview_position)]);
-    let accent = egui::Color32::from_rgb(30, 110, 180);
     for point in [[30., 60.], [54., 92.]] {
         let screen = h.app.current().drawings.sheet_point(point).unwrap();
         assert!(preview.shapes.iter().any(|entry| matches!(
             &entry.shape,
-            egui::Shape::Circle(circle) if circle.fill == accent && circle.center.distance(screen) < 0.1
+            egui::Shape::Circle(circle) if circle.center.distance(screen) < 0.1
         )));
     }
     assert!(preview.shapes.iter().any(|entry| matches!(
@@ -239,8 +310,9 @@ fn sheet_dimension_uses_paper_geometry_without_a_model_view() {
     )));
     preview.drop_without_applying_deltas();
     assert!(!h.app.current().drawings.dirty());
+    assert_eq!(h.revision(), revision);
     click(&mut h, [51.5, 69.]);
-    wait_and_apply_page(&mut h);
+    assert_eq!(h.revision(), revision + 1);
     let first = saved_drawing(&h).annotations[1].clone();
     assert!(matches!(
         first.kind,
@@ -258,10 +330,11 @@ fn sheet_dimension_uses_paper_geometry_without_a_model_view() {
     assert_eq!(saved_drawing(&h).annotations[1], first);
 
     h.click_label("Sheet dimension");
-    click(&mut h, [42.6, 75.55]);
-    click(&mut h, [54., 92.]);
-    click(&mut h, [37., 92.5]);
-    wait_and_apply_page(&mut h);
+    let revision = h.revision();
+    click(&mut h, [66., 76.]);
+    click(&mut h, [78., 92.]);
+    click(&mut h, [91., 81.]);
+    assert_eq!(h.revision(), revision + 1);
     let saved = saved_drawing(&h);
     assert_eq!(saved.annotations.len(), 3);
     assert_eq!(saved.annotations[1], first);
@@ -272,8 +345,8 @@ fn sheet_dimension_uses_paper_geometry_without_a_model_view() {
         panic!("second sheet dimension")
     };
     assert!(paper_space);
-    assert!((a[0] - 42.).abs() < 1e-4 && (a[1] - 76.).abs() < 1e-4);
-    assert_eq!(b, [54., 92.]);
+    assert_eq!(a, [66., 76.]);
+    assert_eq!(b, [78., 92.]);
 
     let current = h.app.current();
     let sheet = current.drawings.selected_page().unwrap();
@@ -314,42 +387,8 @@ fn model_dimension_measures_native_corners_on_the_sheet_and_exports_from_saved_s
     use multicad_core::{drawings, inspection, project_file};
 
     let (mut h, part) = native_drawing_sheet();
-    h.click_label("Add model view");
-    h.until("the native projection", |app| {
-        app.current()
-            .drawings
-            .next_step_hint()
-            .is_some_and(|hint| hint.starts_with("Click the sheet to place the front view"))
-    });
-    h.click_at(h.app.current().drawings.sheet_point([115., 110.]).unwrap());
-    h.until("the committed front view", |app| {
-        !app.current().drawings.view_placement_active()
-    });
+    let view = scaled_dimension_view(&mut h, [0., 0., 1.], vec![part]);
     let sheet = h.app.current().drawings.selected_page().unwrap();
-    let mut page = saved_drawing(&h);
-    let front = &mut page.views[0];
-    front.scale = drawings::Scale {
-        numerator: 1,
-        denominator: 2,
-    };
-    front.frame.origin_mm = [0.; 3];
-    front.position_mm = [115., 110.];
-    let view = front.clone();
-    let session = &mut h.app.current_mut().session;
-    let tx = drawings::prepare(
-        session,
-        session.revision(),
-        Actor::local(Channel::Ui),
-        sheet.book,
-        drawings::PageAction::Replace(page),
-    )
-    .unwrap();
-    session.commit(tx).unwrap();
-    h.frame(vec![]);
-    h.until("current native drawing", |app| {
-        let project = app.current();
-        project.drawings.preview_outcome(&project.session) == Some(Ok(1))
-    });
     let revision = h.revision();
     let original = h.app.current().session.document().clone();
     assert_eq!(inspection::pins(&original).count(), 0);
@@ -364,16 +403,13 @@ fn model_dimension_measures_native_corners_on_the_sheet_and_exports_from_saved_s
     assert_eq!(h.app.mode, Mode::Drawings);
     assert!(h.texts().iter().any(|text| text == "Measure"));
     click(&mut h, a);
-    assert!(
-        h.texts()
-            .iter()
-            .any(|text| text.starts_with("Click a second visible model corner"))
-    );
     h.key(egui::Key::Escape);
+    let project = h.app.current();
     assert!(
-        !h.texts()
-            .iter()
-            .any(|text| text.starts_with("Click a second visible model corner"))
+        project
+            .drawings
+            .enabled(crate::drawings::DrawingTool::DraftCircle, &project.session),
+        "Escape should close the dimension tool and re-enable drafting"
     );
     assert!(!h.app.current().drawings.dirty());
     assert_eq!(h.revision(), revision);
@@ -382,21 +418,17 @@ fn model_dimension_measures_native_corners_on_the_sheet_and_exports_from_saved_s
     h.click_label("Model dimension");
     click(&mut h, a);
     click(&mut h, a);
-    assert!(
-        h.texts()
-            .iter()
-            .any(|text| text == "Pick a different model corner.")
-    );
+    assert_eq!(h.revision(), revision);
     click(&mut h, b);
     assert!(h.texts().iter().any(|text| text == "60.000 mm"));
     assert!(!h.app.current().drawings.dirty());
-    h.click_label("Place dimension");
+    assert_eq!(h.revision(), revision);
     click(&mut h, [5., 5.]);
     assert!(!h.app.current().drawings.dirty());
-    click(&mut h, [(a[0] + b[0]) * 0.5, a[1] + 15.]);
-    assert!(h.app.current().drawings.dirty());
     assert_eq!(h.revision(), revision);
-    wait_and_apply_page(&mut h);
+    click(&mut h, [(a[0] + b[0]) * 0.5, a[1] + 15.]);
+    assert!(!h.app.current().drawings.dirty());
+    assert_eq!(h.revision(), revision + 1);
     let page = saved_drawing(&h);
     let [annotation] = page.annotations.as_slice() else {
         panic!("one dimension")
@@ -477,6 +509,251 @@ fn model_dimension_measures_native_corners_on_the_sheet_and_exports_from_saved_s
     assert!(h.app.current().drawings.dirty());
     wait_and_apply_page(&mut h);
     assert_eq!(saved_drawing(&h).annotations.len(), 2);
+}
+
+#[test]
+fn model_dimension_places_perpendicular_distance_in_both_pick_orders_and_a_third_pick_angle() {
+    use multicad_core::drawings;
+
+    let (mut h, part) = native_drawing_sheet();
+    let view = scaled_dimension_view(&mut h, [0., 0., 1.], vec![part]);
+    let on_paper = |world| view.paper_point(drawings::view_coordinates(&view, world));
+    let corner = on_paper([0., 0., 30.]);
+    let edge_midpoint = on_paper([30., 0., 0.]);
+    assert_eq!(edge_midpoint[1] - corner[1], 15.);
+    let base = saved_drawing(&h);
+    for pair in [[corner, edge_midpoint], [edge_midpoint, corner]] {
+        wait_for_dimension_view(&mut h);
+        h.click_label("Model dimension");
+        let revision = h.revision();
+        pair.into_iter().for_each(|at| click_paper(&mut h, at));
+        assert_eq!(h.revision(), revision);
+        let placement = [95., 103.];
+        let at = h.app.current().drawings.sheet_point(placement).unwrap();
+        let preview = h.render(vec![egui::Event::PointerMoved(at)]);
+        let placed_preview = preview.shapes.iter().any(|entry| {
+            matches!(&entry.shape, egui::Shape::Text(text) if text.galley.text() == "30.000")
+        });
+        preview.drop_without_applying_deltas();
+        assert!(
+            placed_preview,
+            "the perpendicular dimension follows the cursor"
+        );
+        assert_eq!(h.revision(), revision);
+        click_paper(&mut h, placement);
+        assert_eq!(h.revision(), revision + 1);
+        let annotation = evaluated_model_dimension(&h, 30.);
+        let drawings::AnnotationKind::Dimension {
+            view: owner,
+            measure,
+            ..
+        } = annotation.kind
+        else {
+            panic!("expected a persistent model dimension")
+        };
+        assert_eq!(owner, view.id);
+        assert!(matches!(
+            measure.as_ref(),
+            drawings::DimensionMeasure::Perpendicular { .. }
+        ));
+        assert!(
+            measure
+                .references()
+                .iter()
+                .all(|reference| reference.source == part)
+        );
+        h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+        assert_eq!(saved_drawing(&h), base);
+        h.frame(vec![]);
+    }
+
+    wait_for_dimension_view(&mut h);
+    h.click_label("Model dimension");
+    let revision = h.revision();
+    click_paper(&mut h, on_paper([60., 0., 0.]));
+    click_paper(&mut h, on_paper([0., 0., 0.]));
+    let at = h.app.current().drawings.sheet_point(corner).unwrap();
+    h.frame(vec![egui::Event::PointerMoved(at)]);
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label.contains("Click to choose angle"))
+    );
+    click_paper(&mut h, corner);
+    assert_eq!(
+        h.revision(),
+        revision,
+        "the third reference selects, rather than places, the angle"
+    );
+    assert_eq!(saved_drawing(&h), base);
+    let placement = [92., 123.];
+    let at = h.app.current().drawings.sheet_point(placement).unwrap();
+    let preview = h.render(vec![egui::Event::PointerMoved(at)]);
+    let shows_angle = preview.shapes.iter().any(|entry| {
+        matches!(&entry.shape, egui::Shape::Text(text) if text.galley.text().starts_with("90") && text.galley.text().ends_with('°'))
+    });
+    preview.drop_without_applying_deltas();
+    assert!(
+        shows_angle,
+        "the angle previews while the pointer is over blank paper"
+    );
+    assert_eq!(h.revision(), revision);
+    click_paper(&mut h, placement);
+    assert_eq!(h.revision(), revision + 1);
+    let annotation = evaluated_model_dimension(&h, 90.);
+    assert!(
+        matches!(annotation.kind, drawings::AnnotationKind::Dimension { measure, .. }
+        if matches!(measure.as_ref(), drawings::DimensionMeasure::ThreePointAngle { .. }))
+    );
+}
+
+#[test]
+fn model_dimension_places_circle_diameter_radius_and_center_to_line() {
+    use multicad_core::{
+        drawings,
+        model::{PrimitiveFrame, PrimitiveParameters, PrimitiveRequest, length, prepare_primitive},
+    };
+
+    let (mut h, box_part) = native_drawing_sheet();
+    let cylinder = PrimitiveRequest::new(
+        "Circular reference",
+        PrimitiveParameters::Cylinder {
+            radius: length(10.),
+            height: length(30.),
+            frame: PrimitiveFrame {
+                origin: [90., 25., 0.].map(length),
+                ..Default::default()
+            },
+        },
+    );
+    let session = &mut h.app.current_mut().session;
+    let prepared = prepare_primitive(
+        session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        &cylinder,
+    )
+    .unwrap();
+    session.commit(prepared.prepared).unwrap();
+    h.frame(vec![]);
+    let view = scaled_dimension_view(&mut h, [0., 1., 0.], vec![box_part, cylinder.body]);
+    let on_paper = |world| view.paper_point(drawings::view_coordinates(&view, world));
+    let center = on_paper([90., 25., 30.]);
+    let rim = on_paper([100., 25., 30.]);
+    assert_eq!(rim[0] - center[0], 5.);
+    let placement = [186., 82.];
+
+    for (mode, expected) in [("Diameter", 20.), ("Radius", 10.)] {
+        wait_for_dimension_view(&mut h);
+        h.click_label("Model dimension");
+        let revision = h.revision();
+        click_paper(&mut h, rim);
+        assert!(h.texts().iter().any(|label| label == "Diameter"));
+        assert!(h.texts().iter().any(|label| label == "Radius"));
+        if mode == "Radius" {
+            h.click_label(mode);
+        }
+        assert_eq!(h.revision(), revision);
+        click_paper(&mut h, placement);
+        assert_eq!(h.revision(), revision + 1);
+        let annotation = evaluated_model_dimension(&h, expected);
+        let drawings::AnnotationKind::Dimension { measure, .. } = annotation.kind else {
+            panic!("expected a persistent radial dimension")
+        };
+        let references = measure.references();
+        assert_eq!(references.len(), 1);
+        assert_eq!(references[0].source, cylinder.body);
+    }
+
+    wait_for_dimension_view(&mut h);
+    h.click_label("Model dimension");
+    let revision = h.revision();
+    click_paper(&mut h, on_paper([60., 25., 30.]));
+    click_paper(&mut h, center);
+    assert_eq!(h.revision(), revision);
+    click_paper(&mut h, [151., 126.]);
+    assert_eq!(h.revision(), revision + 1);
+    let annotation = evaluated_model_dimension(&h, 30.);
+    let drawings::AnnotationKind::Dimension { measure, .. } = annotation.kind else {
+        panic!("expected an associative center-to-line dimension")
+    };
+    assert!(matches!(
+        measure.as_ref(),
+        drawings::DimensionMeasure::Perpendicular { .. }
+    ));
+    let mut sources = measure
+        .references()
+        .iter()
+        .map(|reference| reference.source)
+        .collect::<Vec<_>>();
+    sources.sort();
+    let mut expected = [box_part, cylinder.body];
+    expected.sort();
+    assert_eq!(sources, expected);
+}
+
+#[test]
+fn sheet_dimension_places_drafting_circle_and_center_to_line_in_paper_units() {
+    use multicad_core::drawings;
+
+    let mut h = Harness::new(Document::new("Paper geometry dimensions").unwrap());
+    h.click_label("Drawings");
+    h.click_label("New drawing");
+    sheet_widget(&mut h, "Model length", false);
+    h.type_into_field("Model length", "4");
+    wait_and_apply_page(&mut h);
+    h.click_label("Drafting");
+    h.click_label("Sheet line");
+    click_paper(&mut h, [30., 60.]);
+    click_paper(&mut h, [70., 60.]);
+    wait_and_apply_page(&mut h);
+    h.click_label("Sheet circle");
+    click_paper(&mut h, [52., 90.]);
+    click_paper(&mut h, [62., 90.]);
+    wait_and_apply_page(&mut h);
+    h.click_label("Common");
+    let base = saved_drawing(&h);
+    assert!(base.views.is_empty());
+    assert_eq!(base.settings.scale.denominator, 4);
+
+    h.click_label("Sheet dimension");
+    let revision = h.revision();
+    click_paper(&mut h, [62., 90.]);
+    assert_eq!(h.revision(), revision);
+    click_paper(&mut h, [85., 92.]);
+    assert_eq!(h.revision(), revision + 1);
+    let page = saved_drawing(&h);
+    let annotation = page.annotations.last().unwrap();
+    assert!(matches!(
+        annotation.kind,
+        drawings::AnnotationKind::SheetDimension { .. }
+    ));
+    let graphic = drawings::sheet_graphic(annotation);
+    assert!((graphic.value - 20.).abs() < 1e-10);
+    assert!(graphic.text.starts_with('Ø'));
+
+    h.click_label("Sheet dimension");
+    let revision = h.revision();
+    click_paper(&mut h, [48., 60.]);
+    click_paper(&mut h, [52., 90.]);
+    assert_eq!(h.revision(), revision);
+    click_paper(&mut h, [86., 70.]);
+    assert_eq!(h.revision(), revision + 1);
+    let page = saved_drawing(&h);
+    let annotation = page.annotations.last().unwrap();
+    let drawings::AnnotationKind::DraftDimension {
+        a,
+        b,
+        offset_mm,
+        precision,
+        paper_space: true,
+    } = annotation.kind
+    else {
+        panic!("paper-space perpendicular dimension");
+    };
+    assert_eq!([a, b], [[52., 90.], [52., 60.]]);
+    let graphic = drawings::sheet_dimension(&page, a, b, offset_mm, precision, true);
+    assert_eq!(graphic.value, 30.);
 }
 
 #[test]
@@ -1125,10 +1402,15 @@ fn common_toolbar_builds_native_views_and_annotations_before_changing_the_sheet(
     assert_eq!(page.notes[0].text, message);
 
     h.click_label("Leader");
+    wait_and_apply_page(&mut h);
     h.click_label("Sheet dimension");
-    for point in [[32., 130.], [62., 130.], [46., 118.]] {
-        h.click_at(h.app.current().drawings.sheet_point(point).unwrap());
+    let revision = h.revision();
+    for point in [[32., 142.], [62., 142.]] {
+        click_paper(&mut h, point);
     }
+    assert_eq!(h.revision(), revision);
+    click_paper(&mut h, [46., 160.]);
+    assert_eq!(h.revision(), revision + 1);
     h.click_label("Table");
     wait_and_apply_page(&mut h);
     let page = saved_drawing(&h);

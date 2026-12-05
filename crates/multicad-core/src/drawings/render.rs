@@ -167,9 +167,9 @@ pub fn annotation_texts<'a>(
 
 fn annotation_layer(kind: &AnnotationKind) -> Layer {
     match kind {
-        AnnotationKind::Dimension { .. } | AnnotationKind::DraftDimension { .. } => {
-            Layer::Dimension
-        }
+        AnnotationKind::Dimension { .. }
+        | AnnotationKind::DraftDimension { .. }
+        | AnnotationKind::SheetDimension { .. } => Layer::Dimension,
         AnnotationKind::Note { .. } => Layer::Note,
         AnnotationKind::Leader { .. } => Layer::Leader,
         AnnotationKind::Weld { .. } => Layer::Weld,

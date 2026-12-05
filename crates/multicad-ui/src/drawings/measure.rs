@@ -1,89 +1,84 @@
+mod geometry;
+mod picking;
+
 use super::{DrawingEditor, canvas, egui};
 use crate::{controls, localization::text};
+use geometry::{Measure, Pick};
 use multicad_core::{
-    commands::Session,
+    commands::{Actor, Channel, Session},
     document::EntityId,
-    drawings::{
-        self, AnnotationKind, DimensionMeasure, DrawingEvaluation, DrawingView, LinearDirection,
-        ModelDimensionPoint, Page,
-    },
+    drawings::{self, Annotation, AnnotationGraphic, AnnotationKind, Page, PageAction},
+    references::AnalyticGeometry,
 };
-use multicad_precision::PortableMath as _;
 
-const PRECISION: u8 = 3;
-const PICK_RADIUS: f32 = 9.;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum DimensionSpace {
+    Model,
+    Paper,
+}
 
 pub(super) struct SheetMeasure {
     page: EntityId,
     revision: u64,
-    view: Option<EntityId>,
-    a: Option<ModelDimensionPoint>,
-    b: Option<ModelDimensionPoint>,
-    placing: bool,
+    space: DimensionSpace,
+    picks: Vec<Pick>,
+    diameter: Option<bool>,
 }
 
 impl SheetMeasure {
+    pub(super) fn heading(&self) -> &'static str {
+        match self.space {
+            DimensionSpace::Model => "Measure",
+            DimensionSpace::Paper => "Sheet dimension",
+        }
+    }
+
     pub(super) fn hint(&self) -> &'static str {
-        text(if self.placing {
-            "Click where the dimension line should go"
-        } else if self.b.is_some() {
-            "Choose Place dimension to add this result to the sheet"
-        } else if self.a.is_some() {
-            "Click a second visible model corner in the same view"
+        text(if self.picks.is_empty() {
+            match self.space {
+                DimensionSpace::Model => "Pick a model point, line or circle",
+                DimensionSpace::Paper => "Pick a paper point, line or circle",
+            }
+        } else if self.measure().is_some() {
+            "Click the sheet to place the dimension"
         } else {
-            "Click a visible model corner on the sheet"
+            "Pick another reference"
         })
     }
 
-    fn pair(&self) -> Option<(&ModelDimensionPoint, &ModelDimensionPoint)> {
-        Some((self.a.as_ref()?, self.b.as_ref()?))
+    fn measure(&self) -> Option<Measure<'_>> {
+        let picks = self.picks.iter().collect::<Vec<_>>();
+        Measure::from_picks(&picks, self.diameter)
     }
-}
 
-fn paper_point(view: &DrawingView, point: &ModelDimensionPoint) -> [f64; 2] {
-    view.paper_point(drawings::view_coordinates(view, point.world_mm))
-}
+    fn view(&self) -> Option<EntityId> {
+        self.picks.first().and_then(|pick| pick.view)
+    }
 
-fn point_on_canvas(paper: egui::Rect, scale: f32, mm: [f64; 2]) -> egui::Pos2 {
-    paper.min + egui::vec2(mm[0] as f32, mm[1] as f32) * scale
-}
-
-fn nearest<'a>(
-    page: &'a Page,
-    publication: &'a DrawingEvaluation,
-    measure: &SheetMeasure,
-    to_screen: impl Fn([f64; 2]) -> egui::Pos2,
-    pointer: egui::Pos2,
-    clip: egui::Rect,
-) -> Option<(&'a DrawingView, &'a ModelDimensionPoint, egui::Pos2)> {
-    page.views
-        .iter()
-        .filter(|view| measure.view.is_none_or(|id| view.id == id))
-        .flat_map(|view| {
-            publication
-                .dimension_points
-                .get(&view.id)
-                .into_iter()
-                .flatten()
-                .map(move |point| (view, point))
-        })
-        .filter_map(|(view, point)| {
-            let screen = to_screen(paper_point(view, point));
-            let distance = pointer.distance(screen);
-            (clip.contains(screen) && distance <= PICK_RADIUS)
-                .then_some((view, point, screen, distance))
-        })
-        .min_by(|a, b| a.3.total_cmp(&b.3))
-        .map(|(view, point, screen, _)| (view, point, screen))
+    fn accepts(&self, candidate: &Pick) -> bool {
+        if self.picks.is_empty() {
+            return true;
+        }
+        if self.picks.len() >= 3 || !self.picks.iter().all(|pick| pick.distinct_from(candidate)) {
+            return false;
+        }
+        let picks = self.picks.iter().chain([candidate]).collect::<Vec<_>>();
+        Measure::from_picks(&picks, self.diameter)
+            .and_then(Measure::value)
+            .is_some_and(|(value, _)| value > 1e-8)
+    }
 }
 
 impl DrawingEditor {
-    pub(super) fn begin_sheet_measure(&mut self, session: &Session) -> Result<(), String> {
-        let page = self
-            .draft
-            .as_ref()
-            .filter(|page| !page.views.is_empty())
-            .ok_or("Add a model view first")?;
+    pub(super) fn begin_sheet_measure(
+        &mut self,
+        session: &Session,
+        space: DimensionSpace,
+    ) -> Result<(), String> {
+        let page = self.draft.as_ref().ok_or("Select a page first")?;
+        if space == DimensionSpace::Model && page.views.is_empty() {
+            return Err("Add a model view first".into());
+        }
         if self.placing()
             || self.view_placement_active()
             || self.section_pick.is_some()
@@ -93,13 +88,13 @@ impl DrawingEditor {
             return Err("Finish or cancel the current sheet placement first".into());
         }
         self.error = None;
+        self.selected_annotation = None;
         self.sheet_measure = Some(SheetMeasure {
             page: page.id,
             revision: session.revision(),
-            view: None,
-            a: None,
-            b: None,
-            placing: false,
+            space,
+            picks: Vec::new(),
+            diameter: None,
         });
         Ok(())
     }
@@ -114,25 +109,39 @@ impl DrawingEditor {
             return;
         }
         ui.label(measure.hint());
-        if let Some((a, b)) = measure.pair() {
-            let distance = drawings::model_point_distance(a.world_mm, b.world_mm);
-            ui.heading(format!("{distance:.3} mm"));
-            ui.label(text("True model distance"));
-            if !measure.placing && ui.button(text("Place dimension")).clicked() {
-                measure.placing = true;
-            }
+        if let Some(Measure::Radial { diameter, .. }) = measure.measure() {
+            let mut selected = diameter;
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut selected, true, text("Diameter"));
+                ui.selectable_value(&mut selected, false, text("Radius"));
+            });
+            measure.diameter = Some(selected);
+        }
+        if let Some((value, unit)) = measure.measure().and_then(Measure::value) {
+            ui.heading(match unit {
+                "°" => format!("{value:.3}°"),
+                _ => format!("{value:.3} mm"),
+            });
+            let label = match (measure.space, unit) {
+                (DimensionSpace::Model, "°") => "True model angle",
+                (DimensionSpace::Model, _) => "True model distance",
+                (DimensionSpace::Paper, "°") => "Paper angle",
+                (DimensionSpace::Paper, _) => "Paper millimeters",
+            };
+            ui.label(text(label));
         }
         if ui.button(text("Cancel")).clicked() {
             self.sheet_measure = None;
             self.error = None;
             return;
         }
-        if measure.a.is_none() {
+        if measure.picks.is_empty() && measure.space == DimensionSpace::Model {
             if self.preview_matches(session)
                 && let Some(result) = &self.feed.result
                 && result.dimension_points.is_empty()
+                && result.dimension_edges.is_empty()
             {
-                ui.small(text("No selectable model corners in this view. Try an orthographic view with visible edges."));
+                ui.small(text("No selectable model geometry in this view. Try an orthographic view with visible edges."));
             }
             if multicad_core::inspection::pins(session.document())
                 .next()
@@ -143,9 +152,7 @@ impl DrawingEditor {
                     "sheet-measure-pins",
                     text("Use pinned measurement"),
                     false,
-                    |ui| {
-                        self.pin_dimension_controls(ui, session);
-                    },
+                    |ui| self.pin_dimension_controls(ui, session),
                 );
             }
         }
@@ -156,14 +163,10 @@ impl DrawingEditor {
         ui: &mut egui::Ui,
         paper: egui::Rect,
         scale: f32,
-        session: &Session,
+        session: &mut Session,
     ) {
-        if !self.preview_matches(session) {
-            return;
-        }
-        let (Some(measure), Some(page), Some(result)) =
-            (&mut self.sheet_measure, &self.draft, &self.feed.result)
-        else {
+        let current_model = self.preview_matches(session);
+        let (Some(measure), Some(page)) = (&mut self.sheet_measure, &self.draft) else {
             return;
         };
         if measure.page != page.id || measure.revision != session.revision() {
@@ -173,14 +176,23 @@ impl DrawingEditor {
         let response = ui
             .interact(area, ui.id().with("sheet-measure"), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::Crosshair);
-        let to_screen = |mm| point_on_canvas(paper, scale, mm);
         let painter = ui.painter().with_clip_rect(area);
         let color = egui::Color32::from_rgb(25, 115, 180);
         let mark = |at| painter.circle_stroke(at, 5., egui::Stroke::new(1.7, color));
-        let view = page.views.iter().find(|view| Some(view.id) == measure.view);
-        if let Some(view) = view {
-            for point in [&measure.a, &measure.b].into_iter().flatten() {
-                mark(to_screen(paper_point(view, point)));
+        let screen = |mm| picking::screen(paper, scale, mm);
+        let view = page
+            .views
+            .iter()
+            .find(|view| Some(view.id) == measure.view());
+        for pick in &measure.picks {
+            let point = pick.point().or_else(|| {
+                let AnalyticGeometry::Line { a_mm, b_mm } = pick.geometry else {
+                    return None;
+                };
+                Some(std::array::from_fn(|i| a_mm[i].midpoint(b_mm[i])))
+            });
+            if let Some(point) = point {
+                mark(screen(geometry::paper_point(view, point)));
             }
         }
         let Some(pointer) = response
@@ -189,96 +201,127 @@ impl DrawingEditor {
         else {
             return;
         };
-        if measure.placing {
-            let (Some(view), Some((a, b))) = (view, measure.pair()) else {
+        let target = match measure.space {
+            DimensionSpace::Model if current_model => {
+                self.feed.result.as_deref().and_then(|result| {
+                    picking::model(page, result, measure.view(), paper, scale, area, pointer)
+                })
+            }
+            DimensionSpace::Model => None,
+            DimensionSpace::Paper => picking::paper_geometry(page, paper, scale, area, pointer),
+        };
+        let raw = canvas::paper_point(paper, scale, pointer);
+        let clicked = response.clicked_by(egui::PointerButton::Primary);
+        if let Some((pick, at)) = target
+            && measure.accepts(&pick)
+        {
+            mark(at);
+            if measure.picks.len() == 2 {
+                painter.text(
+                    at + egui::vec2(8., -8.),
+                    egui::Align2::LEFT_BOTTOM,
+                    text("Click to choose angle"),
+                    egui::FontId::proportional(12.),
+                    color,
+                );
+            }
+            if clicked {
+                measure.picks.push(pick.fresh());
+                self.error = None;
+            }
+            return;
+        }
+        if let Some(dimension) = measure.measure() {
+            if measure.space == DimensionSpace::Model && !current_model {
                 return;
-            };
-            let coordinate = (pointer - paper.min) / scale;
-            if let Some((kind, graphic)) =
-                placement(page, view, a, b, [coordinate.x.into(), coordinate.y.into()])
+            }
+            if let Some((kind, graphic)) = dimension
+                .placement(page, view, raw)
+                .filter(|(_, graphic)| inside(page, raw, graphic))
             {
                 canvas::paint_annotation_graphic(
                     &painter, paper.min, scale, &kind, &graphic, 0.18, color,
                 );
-                if response.clicked() {
-                    match self.push_annotation(kind) {
-                        Ok(()) => self.error = None,
-                        Err(error) => self.error = Some(error),
-                    }
+                if clicked && let Err(error) = self.commit_sheet_dimension(session, kind) {
+                    self.error = Some(error);
                 }
-            } else if response.clicked() {
+            } else if clicked {
                 self.error = Some("Choose a dimension position inside the printable sheet.".into());
             }
-        } else if measure.b.is_none()
-            && let Some((view, point, at)) =
-                nearest(page, result, measure, to_screen, pointer, area)
-        {
-            mark(at);
-            if response.clicked() {
-                let mut point = point.clone();
-                point.reference.intent.id = EntityId::new();
-                if let Some(a) = &measure.a {
-                    let [u, v] = paper_point(view, a);
-                    let [x, y] = paper_point(view, &point);
-                    if (u - x).portable_hypot(v - y) > 1e-6 {
-                        measure.b = Some(point);
-                        self.error = None;
-                    } else {
-                        self.error = Some("Pick a different model corner.".into());
-                    }
-                } else {
-                    measure.a = Some(point);
-                    measure.view = Some(view.id);
-                }
+        } else if measure.space == DimensionSpace::Paper && clicked {
+            let ortho = ui
+                .input(|input| input.modifiers.shift)
+                .then(|| measure.picks.last().and_then(Pick::point))
+                .flatten();
+            let pick = picking::paper_point_at(page, raw, ortho);
+            if inside_printable(page, raw) && measure.accepts(&pick) {
+                measure.picks.push(pick);
+                self.error = None;
             }
         }
     }
+
+    fn commit_sheet_dimension(
+        &mut self,
+        session: &mut Session,
+        kind: AnnotationKind,
+    ) -> Result<(), String> {
+        let book = self.book.ok_or("Create a drawing first")?;
+        let revision = self.revision.ok_or("Reload this page")?;
+        let mut saved = self.original.clone().ok_or("Select a saved drawing page")?;
+        let mut draft = self.draft.clone().ok_or("Select a page first")?;
+        if let AnnotationKind::Dimension { view, .. } = &kind
+            && !saved
+                .views
+                .iter()
+                .find(|candidate| candidate.id == *view)
+                .is_some_and(|original| draft.views.iter().any(|candidate| candidate == original))
+        {
+            return Err("Apply this view's edits before placing its dimension".into());
+        }
+        let id = EntityId::new();
+        let annotation = Annotation { id, kind };
+        annotation
+            .validate(&draft)
+            .map_err(|error| error.to_string())?;
+        draft.annotations.push(annotation.clone());
+        saved.annotations.push(annotation);
+        let prepared = drawings::prepare(
+            session,
+            revision,
+            Actor::local(Channel::Ui),
+            book,
+            PageAction::Replace(saved.clone()),
+        )
+        .map_err(|error| error.to_string())?;
+        session
+            .commit(prepared)
+            .map_err(|error| error.to_string())?;
+        self.original = Some(saved);
+        self.draft = Some(draft);
+        self.revision = Some(session.revision());
+        self.selected_annotation = Some(id);
+        self.selected_view = None;
+        self.sheet_measure = None;
+        self.error = None;
+        self.notice = Some("Dimension placed · Undo removes it".into());
+        Ok(())
+    }
 }
 
-fn placement(
-    page: &Page,
-    view: &DrawingView,
-    a: &ModelDimensionPoint,
-    b: &ModelDimensionPoint,
-    pointer: [f64; 2],
-) -> Option<(AnnotationKind, drawings::AnnotationGraphic)> {
-    let [ax, ay] = paper_point(view, a);
-    let [bx, by] = paper_point(view, b);
-    let span = (bx - ax).portable_hypot(by - ay);
-    let offset = ((pointer[0] - ax) * (by - ay) - (pointer[1] - ay) * (bx - ax)) / span;
-    if !offset.is_finite() || offset.abs() > 500. {
-        return None;
-    }
-    let graphic = drawings::linear_dimension(
-        view,
-        a.world_mm,
-        b.world_mm,
-        LinearDirection::TrueLength,
-        offset,
-        PRECISION,
-        false,
-    );
+fn inside_printable(page: &Page, [x, y]: [f64; 2]) -> bool {
     let [width, height] = page.settings.dimensions();
     let margin = page.settings.margin_mm;
-    let inside = |[x, y]: [f64; 2]| {
-        (margin..=width - margin).contains(&x) && (margin..=height - margin).contains(&y)
-    };
-    if !inside(pointer)
-        || !graphic.lines.iter().flatten().copied().all(inside)
-        || !inside(graphic.text_mm)
-    {
-        return None;
-    }
-    let kind = AnnotationKind::Dimension {
-        view: view.id,
-        measure: Box::new(DimensionMeasure::Linear {
-            a: a.reference.clone(),
-            b: b.reference.clone(),
-            direction: LinearDirection::TrueLength,
-        }),
-        offset_mm: offset,
-        precision: PRECISION,
-        reference: false,
-    };
-    Some((kind, graphic))
+    (margin..=width - margin).contains(&x) && (margin..=height - margin).contains(&y)
+}
+
+fn inside(page: &Page, pointer: [f64; 2], graphic: &AnnotationGraphic) -> bool {
+    inside_printable(page, pointer)
+        && inside_printable(page, graphic.text_mm)
+        && graphic
+            .lines
+            .iter()
+            .flatten()
+            .copied()
+            .all(|point| inside_printable(page, point))
 }

@@ -11,9 +11,10 @@ use multicad_core::{
     },
     parameters::BoundExpression,
     project_file::{self, ProjectFile},
-    references::ReferenceFrame,
+    references::{AnalyticGeometry, ReferenceFrame, TopologyKind},
 };
 use multicad_model::*;
+use multicad_precision::PortableMath as _;
 fn actor() -> Actor {
     Actor::local(Channel::Mcp)
 }
@@ -168,6 +169,94 @@ fn xmax(v: &[DrawingVector]) -> f64 {
         .map(|p| p[0])
         .fold(f64::NEG_INFINITY, f64::max)
 }
+#[test]
+fn native_drawing_preview_publishes_only_visible_exact_edge_picks() {
+    let mut f = Fixture::new();
+    let cylinder = PrimitiveRequest::new(
+        "Round stock",
+        PrimitiveParameters::Cylinder {
+            radius: length(10.),
+            height: length(12.),
+            frame: Default::default(),
+        },
+    );
+    let e = model::prepare_primitive(&f.s, f.s.revision(), actor(), &cylinder).unwrap();
+    f.s.commit(e.prepared).unwrap();
+    let mut page = Page::new("Circle views");
+    let plan = view(cylinder.body);
+    let plan_id = plan.id;
+    let mut reverse = view(cylinder.body);
+    reverse.frame.v = [0., -1., 0.];
+    let reverse_id = reverse.id;
+    let mut tilted = view(cylinder.body);
+    tilted.frame.v = [0., 0.5, (0.75_f64).sqrt()];
+    let tilted_id = tilted.id;
+    page.views = vec![plan, reverse, tilted];
+    let circle_page = page.id;
+    let (_, prepared) =
+        prepare_create(&f.s, f.s.revision(), actor(), "Circles", Some(page)).unwrap();
+    f.s.commit(prepared).unwrap();
+
+    let document = f.s.document();
+    let revision = f.s.revision();
+    let model = Compiler::default().compile(document, revision).unwrap();
+    let providers = DrawingProviders::default();
+    let preview = model
+        .drawing_page_preview(document, revision, &providers, f.page)
+        .unwrap();
+    let picks = &preview.dimension_edges[&f.view];
+    assert_eq!(picks.len(), 4, "{picks:#?}");
+    for edge in picks {
+        assert_eq!(edge.reference.source, f.part.body);
+        assert_eq!(edge.reference.intent.kind, TopologyKind::Edge);
+        let AnalyticGeometry::Line { a_mm, b_mm } = edge.geometry else {
+            panic!("expected a straight native edge")
+        };
+        assert_eq!([a_mm[2], b_mm[2]], [20.; 2]);
+        assert_eq!(edge.visible_paths_mm.len(), 1);
+        assert_eq!(edge.visible_paths_mm[0].len(), 2);
+    }
+    let preview = model
+        .drawing_page_preview(document, revision, &providers, circle_page)
+        .unwrap();
+    for (view_id, z) in [(plan_id, 12.), (reverse_id, 0.)] {
+        let edges = &preview.dimension_edges[&view_id];
+        assert_eq!(edges.len(), 1, "{edges:#?}");
+        let edge = &edges[0];
+        assert_eq!(edge.reference.source, cylinder.body);
+        let AnalyticGeometry::CircularArc {
+            frame, radius_mm, ..
+        } = edge.geometry
+        else {
+            panic!("expected a circular native edge")
+        };
+        assert_eq!(radius_mm, 10.);
+        assert_eq!(frame.origin_mm, [0., 0., z]);
+        assert!(edge.visible_paths_mm.iter().flatten().count() > 8);
+        assert!(
+            edge.visible_paths_mm
+                .iter()
+                .flatten()
+                .all(|p| (p[0].portable_hypot(p[1]) - radius_mm).abs() < 1e-9)
+        );
+    }
+    assert!(
+        preview
+            .dimension_edges
+            .get(&tilted_id)
+            .into_iter()
+            .flatten()
+            .all(|edge| { !matches!(edge.geometry, AnalyticGeometry::CircularArc { .. }) })
+    );
+    assert!(
+        model
+            .drawing_page(document, revision, &providers, circle_page)
+            .unwrap()
+            .dimension_edges
+            .is_empty()
+    );
+}
+
 #[test]
 fn source_parameter_and_placed_occurrences_regenerate_vectors_roundtrip_and_reject_stale_export() {
     let mut f = Fixture::new();

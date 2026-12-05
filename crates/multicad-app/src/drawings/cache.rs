@@ -1,6 +1,12 @@
 //! Optional, disposable preview publications. All I/O stays on the drawing
 //! worker. Canonical source and manufacturing export never consume this cache.
-use multicad_core::{document::Document, drawings::DrawingEvaluation, project_file::ContentHash};
+use multicad_core::{
+    document::Document,
+    drawings::{
+        DrawingEvaluation, MODEL_DIMENSION_EDGE_BUDGET, MODEL_DIMENSION_EDGE_PATH_POINT_BUDGET,
+    },
+    project_file::ContentHash,
+};
 use multicad_model::GeometryBackend;
 use std::{
     io::{Read, Write},
@@ -31,7 +37,7 @@ impl Cache {
         let metadata = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
         let build = ContentHash::of(
             format!(
-                "drawing-preview-v1:{}:{}:{}:{}:{:?}",
+                "drawing-preview-v2:{}:{}:{}:{}:{:?}",
                 env!("CARGO_PKG_VERSION"),
                 std::env::consts::OS,
                 std::env::consts::ARCH,
@@ -71,8 +77,11 @@ impl Cache {
             return None;
         }
         let mut result: DrawingEvaluation = serde_json::from_slice(&bytes).ok()?;
+        let (edges, edge_points) = result.dimension_edge_cost();
         if result.stamp.document != document.id()
             || result.stamp.source_hash != ContentHash::document(document).ok()?
+            || edges > MODEL_DIMENSION_EDGE_BUDGET
+            || edge_points > MODEL_DIMENSION_EDGE_PATH_POINT_BUDGET
         {
             return None;
         }
@@ -154,6 +163,7 @@ mod tests {
             },
             views: Default::default(),
             dimension_points: Default::default(),
+            dimension_edges: Default::default(),
             annotations: Default::default(),
             model_weld_symbols: Default::default(),
         };

@@ -308,7 +308,10 @@ impl DrawingEditor {
     }
     pub fn enabled(&self, tool: DrawingTool, session: &Session) -> bool {
         if self.sheet_measure.is_some()
-            && !matches!(tool, DrawingTool::Dimension | DrawingTool::Discard)
+            && !matches!(
+                tool,
+                DrawingTool::Dimension | DrawingTool::DraftDimension | DrawingTool::Discard
+            )
         {
             return false;
         }
@@ -354,7 +357,10 @@ impl DrawingEditor {
         channel: Channel,
     ) -> Result<(), String> {
         if self.sheet_measure.is_some()
-            && !matches!(tool, DrawingTool::Dimension | DrawingTool::Discard)
+            && !matches!(
+                tool,
+                DrawingTool::Dimension | DrawingTool::DraftDimension | DrawingTool::Discard
+            )
         {
             return Err("Finish or cancel Measure first".into());
         }
@@ -420,8 +426,16 @@ impl DrawingEditor {
             }
             return self.add_view(kind);
         }
-        if tool == DrawingTool::Dimension && channel == Channel::Ui {
-            return self.begin_sheet_measure(session);
+        if channel == Channel::Ui {
+            match tool {
+                DrawingTool::Dimension => {
+                    return self.begin_sheet_measure(session, measure::DimensionSpace::Model);
+                }
+                DrawingTool::DraftDimension => {
+                    return self.begin_sheet_measure(session, measure::DimensionSpace::Paper);
+                }
+                _ => {}
+            }
         }
         if channel == Channel::Ui && placement::is_drafting(tool) {
             return self.begin_draft(tool);

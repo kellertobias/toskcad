@@ -3,8 +3,9 @@
 use multicad_core::{
     document::{Document, EntityId},
     drawings::{
-        DrawingEvaluation, DrawingStamp, MODEL_DIMENSION_POINT_BUDGET, MODEL_WELD_POINT_UNITS,
-        MODEL_WELD_VECTOR_UNITS,
+        DrawingEvaluation, DrawingStamp, MODEL_DIMENSION_EDGE_BUDGET,
+        MODEL_DIMENSION_EDGE_PATH_POINT_BUDGET, MODEL_DIMENSION_POINT_BUDGET,
+        MODEL_WELD_POINT_UNITS, MODEL_WELD_VECTOR_UNITS,
     },
     project_file::ContentHash,
     response_trace as trace,
@@ -213,6 +214,17 @@ impl DrawingFeed {
                     self.error =
                         Some("Drawing measurement publication exceeds the point limit".into());
                 }
+                Ok(result)
+                    if {
+                        let (edges, points) = result.dimension_edge_cost();
+                        edges > MODEL_DIMENSION_EDGE_BUDGET
+                            || points > MODEL_DIMENSION_EDGE_PATH_POINT_BUDGET
+                    } =>
+                {
+                    self.result = None;
+                    self.error =
+                        Some("Drawing measurement publication exceeds the edge limit".into());
+                }
                 Ok(result) if result.stamp == reply.stamp => {
                     if let Some(page) = self.page
                         && result.views.values().all(|view| {
@@ -226,9 +238,10 @@ impl DrawingFeed {
                                 self.cache.iter().fold((0, 0), |(v, p), (_, r)| {
                                     let welds =
                                         r.model_weld_symbols.values().map(Vec::len).sum::<usize>();
+                                    let (edges, edge_points) = r.dimension_edge_cost();
                                     let cost = (
-                                        v + welds * MODEL_WELD_VECTOR_UNITS,
-                                        p + welds * MODEL_WELD_POINT_UNITS,
+                                        v + edges + welds * MODEL_WELD_VECTOR_UNITS,
+                                        p + edge_points + welds * MODEL_WELD_POINT_UNITS,
                                     );
                                     r.views.values().fold(cost, |(v, p), view| match view {
                                         multicad_core::drawings::ViewEvaluation::Ready {
@@ -357,6 +370,7 @@ mod page_tests {
                     stamp,
                     views,
                     dimension_points: Default::default(),
+                    dimension_edges: Default::default(),
                     annotations: Default::default(),
                     model_weld_symbols: Default::default(),
                 })),

@@ -256,6 +256,7 @@ fn site_plan_text_uses_the_exported_left_baselines_and_wrap_positions() {
         )]
         .into(),
         dimension_points: Default::default(),
+        dimension_edges: Default::default(),
         annotations: Default::default(),
         model_weld_symbols: Default::default(),
     };

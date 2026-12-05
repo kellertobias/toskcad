@@ -361,6 +361,7 @@ impl DrawingBackend for TestPublisher {
                 stamp,
                 views,
                 dimension_points: Default::default(),
+                dimension_edges: Default::default(),
                 annotations: Default::default(),
                 model_weld_symbols: Default::default(),
             })),
@@ -1026,7 +1027,11 @@ fn sheet_annotations_add_edit_move_copy_and_apply_as_one_page_edit() {
         DrawingTool::DraftDimension,
     ] {
         assert!(editor.enabled(tool, &session), "{tool:?}");
-        editor.invoke(&mut session, tool, Channel::Ui).unwrap();
+        if tool == DrawingTool::DraftDimension {
+            editor.begin_draft(tool).unwrap();
+        } else {
+            editor.invoke(&mut session, tool, Channel::Ui).unwrap();
+        }
         // Drafting tools are placed with clicks on the sheet.
         let [x, y] = [103.95, 73.5];
         let clicks: &[[f64; 2]] = match tool {

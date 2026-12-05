@@ -1944,6 +1944,15 @@ Pick a different model corner.	Eine andere Modellecke wählen.
 The drawing changed. Start Measure again.	Die Zeichnung wurde geändert. Die Messung neu starten.
 No selectable model corners in this view. Try an orthographic view with visible edges.	Diese Ansicht bietet keine auswählbaren Modellecken. Eine orthogonale Ansicht mit sichtbaren Kanten verwenden.
 True model distance	Tatsächlicher Modellabstand
+True model angle	Tatsächlicher Modellwinkel
+Paper angle	Winkel auf dem Blatt
+Paper millimeters	Millimeter auf dem Blatt
+Pick a model point, line or circle	Modellpunkt, Linie oder Kreis auswählen
+Pick a paper point, line or circle	Punkt, Linie oder Kreis auf dem Blatt auswählen
+Pick another reference	Weiteren Bezug auswählen
+Click the sheet to place the dimension	Zum Platzieren des Maßes auf das Blatt klicken
+Click to choose angle	Zum Wählen des Winkels klicken
+No selectable model geometry in this view. Try an orthographic view with visible edges.	Keine auswählbare Modellgeometrie in dieser Ansicht. Eine orthografische Ansicht mit sichtbaren Kanten verwenden.
 Use pinned measurement	Angeheftete Messung verwenden
 Finish or cancel Measure first	Die Messung zuerst abschließen oder abbrechen.
 Measure current B-rep geometry · choose A and B in Inspector	Aktuelle B-Rep-Geometrie messen · A und B im Inspektor auswählen

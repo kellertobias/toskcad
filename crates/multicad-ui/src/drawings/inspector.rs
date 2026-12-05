@@ -7,8 +7,8 @@ use crate::{
 use drawings::{Orientation, PageSettings, PaperSize, Projection, TitleField};
 impl DrawingEditor {
     pub(super) fn inspector_heading(&self) -> &'static str {
-        if self.sheet_measure.is_some() {
-            "Measure"
+        if let Some(measure) = &self.sheet_measure {
+            measure.heading()
         } else if self.schedules.chooser {
             DrawingTool::ScheduleTable.label()
         } else if self.placing_sheet_dimension() {

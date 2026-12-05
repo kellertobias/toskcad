@@ -5,6 +5,7 @@ use super::{DrawingView, Page, source::invalid};
 use crate::{
     document::{DocumentError, EntityId},
     inspection::GeometryReference,
+    references::{ReferenceFrame, TopologyKind},
 };
 use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub const ANNOTATION_CAPABILITY: &str = "drawings.annotations.1";
 pub const TRUE_LENGTH_CAPABILITY: &str = "drawings.true_length.1";
 pub const PAPER_DIMENSION_CAPABILITY: &str = "drawings.paper_dimension.1";
+pub const GEOMETRY_DIMENSION_CAPABILITY: &str = "drawings.geometry_dimension.1";
 pub const MAX_ANNOTATIONS: usize = 2048;
 /// Paper text height of annotation text, in mm.
 pub const ANNOTATION_TEXT_MM: f64 = 2.5;
@@ -38,6 +40,31 @@ pub enum LinearDirection {
     TrueLength,
 }
 
+/// A point derived from current model geometry. A circle center keeps the
+/// reference to its curved edge so it follows the source through a rebuild.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DimensionPoint {
+    Vertex { vertex: GeometryReference },
+    Center { edge: GeometryReference },
+}
+impl DimensionPoint {
+    pub fn reference(&self) -> &GeometryReference {
+        match self {
+            Self::Vertex { vertex } => vertex,
+            Self::Center { edge } => edge,
+        }
+    }
+
+    fn has_expected_kind(&self) -> bool {
+        let expected = match self {
+            Self::Vertex { .. } => TopologyKind::Vertex,
+            Self::Center { .. } => TopologyKind::Edge,
+        };
+        self.reference().intent.kind == expected
+    }
+}
+
 /// What a dimension measures. References are persistent model topology; the
 /// value is recomputed from current geometry on every evaluation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -61,12 +88,68 @@ pub enum DimensionMeasure {
         a: GeometryReference,
         b: GeometryReference,
     },
+    PointDistance {
+        a: DimensionPoint,
+        b: DimensionPoint,
+    },
+    /// Distance to the supporting straight line, including beyond a trim end.
+    Perpendicular {
+        point: DimensionPoint,
+        line: GeometryReference,
+    },
+    ThreePointAngle {
+        a: DimensionPoint,
+        vertex: DimensionPoint,
+        b: DimensionPoint,
+    },
+    /// Callout ray in the circular edge's local analytic frame.
+    RadialAt {
+        edge: GeometryReference,
+        diameter: bool,
+        parameter_rad: f64,
+    },
 }
 impl DimensionMeasure {
     pub fn references(&self) -> Vec<&GeometryReference> {
         match self {
             Self::Linear { a, b, .. } | Self::Angle { a, b } => vec![a, b],
-            Self::Radius { edge } | Self::Diameter { edge } => vec![edge],
+            Self::Radius { edge } | Self::Diameter { edge } | Self::RadialAt { edge, .. } => {
+                vec![edge]
+            }
+            Self::PointDistance { a, b } => vec![a.reference(), b.reference()],
+            Self::Perpendicular { point, line } => vec![point.reference(), line],
+            Self::ThreePointAngle { a, vertex, b } => {
+                vec![a.reference(), vertex.reference(), b.reference()]
+            }
+        }
+    }
+
+    fn validate_geometry(&self) -> Result<(), DocumentError> {
+        let valid = match self {
+            Self::PointDistance { a, b } => a.has_expected_kind() && b.has_expected_kind(),
+            Self::Perpendicular { point, line } => {
+                point.has_expected_kind() && line.intent.kind == TopologyKind::Edge
+            }
+            Self::ThreePointAngle { a, vertex, b } => [a, vertex, b]
+                .into_iter()
+                .all(DimensionPoint::has_expected_kind),
+            Self::RadialAt {
+                edge,
+                parameter_rad,
+                ..
+            } => {
+                edge.intent.kind == TopologyKind::Edge
+                    && parameter_rad.is_finite()
+                    && parameter_rad.abs() <= 1e9
+            }
+            _ => true,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(invalid(
+                "Dimension references or callout direction are invalid",
+            ))
         }
     }
 }
@@ -115,6 +198,22 @@ pub enum DraftGeometry {
         boundary: Vec<[f64; 2]>,
         angle_deg: f64,
         spacing_mm: f64,
+    },
+}
+
+/// Dimension witnesses in paper millimeters. The sheet scale does not apply.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SheetDimensionMeasure {
+    Angle {
+        a_mm: [f64; 2],
+        vertex_mm: [f64; 2],
+        b_mm: [f64; 2],
+    },
+    Radial {
+        center_mm: [f64; 2],
+        rim_mm: [f64; 2],
+        diameter: bool,
     },
 }
 
@@ -179,6 +278,11 @@ pub enum AnnotationKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         paper_space: bool,
     },
+    SheetDimension {
+        measure: SheetDimensionMeasure,
+        offset_mm: f64,
+        precision: u8,
+    },
 }
 
 fn finite(points: &[[f64; 2]]) -> bool {
@@ -220,6 +324,16 @@ impl Annotation {
                 DraftGeometry::Hatch { boundary, .. } => boundary.clone(),
             },
             AnnotationKind::DraftDimension { a, b, .. } => vec![*a, *b],
+            AnnotationKind::SheetDimension { measure, .. } => match measure {
+                SheetDimensionMeasure::Angle {
+                    a_mm,
+                    vertex_mm,
+                    b_mm,
+                } => vec![*a_mm, *vertex_mm, *b_mm],
+                SheetDimensionMeasure::Radial {
+                    center_mm, rim_mm, ..
+                } => vec![*center_mm, *rim_mm],
+            },
         }
     }
     pub fn validate(&self, page: &Page) -> Result<(), DocumentError> {
@@ -251,17 +365,16 @@ impl Annotation {
                         "Dimension offset must be within 500 mm and precision at most 6",
                     ));
                 }
+                let mut identities = std::collections::BTreeSet::new();
                 for reference in measure.references() {
                     reference.validate().map_err(invalid)?;
+                    if !identities.insert(reference.intent.id) {
+                        return Err(invalid(
+                            "A dimension needs independent reference identities",
+                        ));
+                    }
                 }
-                if let DimensionMeasure::Linear { a, b, .. } | DimensionMeasure::Angle { a, b } =
-                    measure.as_ref()
-                    && a.intent.id == b.intent.id
-                {
-                    return Err(invalid(
-                        "A dimension needs independent reference identities",
-                    ));
-                }
+                measure.validate_geometry()?;
             }
             AnnotationKind::Note { text: t, .. } => text(t, 4096)?,
             AnnotationKind::Leader { points_mm, text: t } => {
@@ -372,6 +485,19 @@ impl Annotation {
                     ));
                 }
             }
+            AnnotationKind::SheetDimension {
+                measure,
+                offset_mm,
+                precision,
+            } => {
+                if !offset_mm.is_finite()
+                    || offset_mm.abs() > 500.
+                    || *precision > 6
+                    || sheet_geometry_dimension(measure, *offset_mm, *precision).is_none()
+                {
+                    return Err(invalid("Invalid sheet angle or circular dimension"));
+                }
+            }
         }
         Ok(())
     }
@@ -464,6 +590,23 @@ pub fn transform(kind: &mut AnnotationKind, t: SheetTransform) -> Result<(), Str
             map(a);
             map(b);
         }
+        AnnotationKind::SheetDimension { measure, .. } => match measure {
+            SheetDimensionMeasure::Angle {
+                a_mm,
+                vertex_mm,
+                b_mm,
+            } => {
+                map(a_mm);
+                map(vertex_mm);
+                map(b_mm);
+            }
+            SheetDimensionMeasure::Radial {
+                center_mm, rim_mm, ..
+            } => {
+                map(center_mm);
+                map(rim_mm);
+            }
+        },
     }
     Ok(())
 }
@@ -600,6 +743,83 @@ pub fn model_point_distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     x.portable_hypot(y).portable_hypot(z)
 }
 
+/// Project a point orthogonally onto the line through two witnesses.
+pub fn perpendicular_foot<const N: usize>(
+    point: [f64; N],
+    a: [f64; N],
+    b: [f64; N],
+) -> Option<[f64; N]> {
+    let direction: [f64; N] = std::array::from_fn(|i| b[i] - a[i]);
+    let square = direction.iter().map(|d| d * d).sum::<f64>();
+    if !square.is_finite() || square <= 1e-20 {
+        return None;
+    }
+    let t = (0..N)
+        .map(|i| (point[i] - a[i]) * direction[i])
+        .sum::<f64>()
+        / square;
+    let foot = std::array::from_fn(|i| a[i] + t * direction[i]);
+    foot.iter()
+        .all(|coordinate| coordinate.is_finite())
+        .then_some(foot)
+}
+
+fn circular_trim(start_rad: f64, sweep_rad: f64, parameter_rad: f64) -> f64 {
+    use std::f64::consts::TAU;
+    let span = sweep_rad.abs();
+    if span >= TAU - 1e-9 {
+        return parameter_rad;
+    }
+    let sign = sweep_rad.signum();
+    let relative = ((parameter_rad - start_rad) * sign).rem_euclid(TAU);
+    if relative <= span {
+        start_rad + relative * sign
+    } else if relative - span <= TAU - relative {
+        start_rad + sweep_rad
+    } else {
+        start_rad
+    }
+}
+
+/// Aim a radial callout at a paper point using the projected circle basis.
+/// An edge-on circle has no unique parameter for a paper-space direction.
+pub fn circular_parameter_at(
+    view: &DrawingView,
+    frame: ReferenceFrame,
+    start_rad: f64,
+    sweep_rad: f64,
+    paper_mm: [f64; 2],
+) -> Option<f64> {
+    let dot = |a: [f64; 3], b: [f64; 3]| a.into_iter().zip(b).map(|(a, b)| a * b).sum();
+    let project = |axis| [dot(view.frame.u, axis), dot(view.frame.v, axis)];
+    let cross = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+    let (u, v) = (project(frame.u), project(frame.v));
+    let determinant = cross(u, v);
+    let pointer = sub(
+        view.model_point(paper_mm),
+        view_coordinates(view, frame.origin_mm),
+    );
+    if !determinant.is_finite() || determinant.abs() <= 1e-9 || length(pointer) <= 1e-9 {
+        return None;
+    }
+    let x = cross(pointer, v) / determinant;
+    let y = cross(u, pointer) / determinant;
+    let parameter = circular_trim(start_rad, sweep_rad, y.portable_atan2(x));
+    parameter.is_finite().then_some(parameter)
+}
+
+/// Analytic rim point, with the requested ray constrained to an arc's trim.
+pub fn circular_rim(
+    frame: ReferenceFrame,
+    radius_mm: f64,
+    start_rad: f64,
+    sweep_rad: f64,
+    parameter_rad: f64,
+) -> [f64; 3] {
+    let (s, c) = circular_trim(start_rad, sweep_rad, parameter_rad).portable_sin_cos();
+    std::array::from_fn(|i| frame.origin_mm[i] + radius_mm * (c * frame.u[i] + s * frame.v[i]))
+}
+
 /// A radius or diameter dimension of a circle given in model space.
 #[allow(clippy::too_many_arguments)]
 pub fn radial_dimension(
@@ -614,6 +834,18 @@ pub fn radial_dimension(
 ) -> AnnotationGraphic {
     let c = view.paper_point(view_coordinates(view, center_world));
     let rim = view.paper_point(view_coordinates(view, rim_world));
+    paper_radial_dimension(c, rim, radius_mm, diameter, offset_mm, precision, reference)
+}
+
+fn paper_radial_dimension(
+    c: [f64; 2],
+    rim: [f64; 2],
+    radius_mm: f64,
+    diameter: bool,
+    offset_mm: f64,
+    precision: u8,
+    reference: bool,
+) -> AnnotationGraphic {
     let out = unit(sub(rim, c));
     let knee = add(rim, scale(out, offset_mm.max(2.)));
     let side = if out[0] >= 0. { 1. } else { -1. };
@@ -669,7 +901,6 @@ pub fn angle_dimension(
     } else {
         scale(add(a0, b0), 0.5)
     };
-    let radius = offset_mm.abs().max(4.);
     let far = |q0: [f64; 2], q1: [f64; 2]| {
         if length(sub(q1, center)) >= length(sub(q0, center)) {
             q1
@@ -677,10 +908,13 @@ pub fn angle_dimension(
             q0
         }
     };
-    let (ua, ub) = (
+    let (ua, mut ub) = (
         unit(sub(far(a0, a1), center)),
         unit(sub(far(b0, b1), center)),
     );
+    if angle_deg <= 90. && ua[0] * ub[0] + ua[1] * ub[1] < 0. {
+        ub = scale(ub, -1.);
+    }
     let (sa, sb) = (ua[1].portable_atan2(ua[0]), ub[1].portable_atan2(ub[0]));
     let mut end = sb;
     while end < sa {
@@ -691,6 +925,67 @@ pub fn angle_dimension(
     } else {
         (sa, end)
     };
+    paper_angle_dimension(
+        center,
+        [start, end],
+        angle_deg,
+        offset_mm,
+        precision,
+        reference,
+    )
+}
+
+/// Ordered angle between three picked model points, with the second point as
+/// the vertex. The value comes from model geometry and the arc is drawn on paper.
+pub fn three_point_angle_dimension(
+    view: &DrawingView,
+    a_world: [f64; 3],
+    vertex_world: [f64; 3],
+    b_world: [f64; 3],
+    offset_mm: f64,
+    precision: u8,
+    reference: bool,
+) -> Option<AnnotationGraphic> {
+    let ray = |point| {
+        let length = model_point_distance(point, vertex_world);
+        (length.is_finite() && length > 1e-9)
+            .then(|| std::array::from_fn::<_, 3, _>(|i| (point[i] - vertex_world[i]) / length))
+    };
+    let (a, b) = (ray(a_world)?, ray(b_world)?);
+    let norm = |v: [f64; 3]| model_point_distance(v, [0.; 3]);
+    let sin = norm(std::array::from_fn(|i| a[i] - b[i]));
+    let cos = norm(std::array::from_fn(|i| a[i] + b[i]));
+    let angle = 2. * sin.portable_atan2(cos).to_degrees();
+    let p = |world| view.paper_point(view_coordinates(view, world));
+    let center = p(vertex_world);
+    let arc = paper_angle_rays(p(a_world), center, p(b_world))?;
+    Some(paper_angle_dimension(
+        center, arc, angle, offset_mm, precision, reference,
+    ))
+}
+
+fn paper_angle_rays(a: [f64; 2], vertex: [f64; 2], b: [f64; 2]) -> Option<[f64; 2]> {
+    let (a, b) = (sub(a, vertex), sub(b, vertex));
+    if !finite(&[a, b]) || length(a) <= 1e-9 || length(b) <= 1e-9 {
+        return None;
+    }
+    let sweep = (a[0] * b[1] - a[1] * b[0]).portable_atan2(a[0] * b[0] + a[1] * b[1]);
+    if sweep.abs() <= 1e-9 {
+        return None;
+    }
+    let start = a[1].portable_atan2(a[0]);
+    Some([start + sweep.min(0.), start + sweep.max(0.)])
+}
+
+fn paper_angle_dimension(
+    center: [f64; 2],
+    [start, end]: [f64; 2],
+    angle_deg: f64,
+    offset_mm: f64,
+    precision: u8,
+    reference: bool,
+) -> AnnotationGraphic {
+    let radius = offset_mm.abs().max(4.);
     let mid = (start + end) / 2.;
     let point = |angle: f64| {
         add(
@@ -717,6 +1012,43 @@ pub fn angle_dimension(
         labels: vec![],
         value: angle_deg,
         unit: "deg".into(),
+    }
+}
+
+/// Independent of the page scale, for authored sheet geometry and its preview.
+pub fn sheet_geometry_dimension(
+    measure: &SheetDimensionMeasure,
+    offset_mm: f64,
+    precision: u8,
+) -> Option<AnnotationGraphic> {
+    match *measure {
+        SheetDimensionMeasure::Angle {
+            a_mm,
+            vertex_mm,
+            b_mm,
+        } => {
+            let arc = paper_angle_rays(a_mm, vertex_mm, b_mm)?;
+            Some(paper_angle_dimension(
+                vertex_mm,
+                arc,
+                (arc[1] - arc[0]).to_degrees(),
+                offset_mm,
+                precision,
+                false,
+            ))
+        }
+        SheetDimensionMeasure::Radial {
+            center_mm,
+            rim_mm,
+            diameter,
+        } => {
+            let radius = length(sub(rim_mm, center_mm));
+            (radius.is_finite() && radius > 1e-9).then(|| {
+                paper_radial_dimension(
+                    center_mm, rim_mm, radius, diameter, offset_mm, precision, false,
+                )
+            })
+        }
     }
 }
 
@@ -773,11 +1105,18 @@ pub fn sheet_dimension(
     }
 }
 
-/// Paper graphics of a non-dimension annotation, from source alone.
+/// Paper graphics of an annotation that needs no view or sheet evaluation.
 pub fn sheet_graphic(annotation: &Annotation) -> AnnotationGraphic {
     let mut g = AnnotationGraphic::default();
     match &annotation.kind {
         AnnotationKind::Dimension { .. } | AnnotationKind::DraftDimension { .. } => {}
+        AnnotationKind::SheetDimension {
+            measure,
+            offset_mm,
+            precision,
+        } => {
+            g = sheet_geometry_dimension(measure, *offset_mm, *precision).unwrap_or_default();
+        }
         AnnotationKind::Note { position_mm, text } => {
             g.text = text.clone();
             g.text_mm = *position_mm;
@@ -1106,6 +1445,7 @@ pub fn page_conflicts(
                 sheet_dimension(page, *a, *b, *offset_mm, *precision, *paper_space),
                 false,
             ),
+            AnnotationKind::SheetDimension { .. } => (sheet_graphic(annotation), true),
             _ => (sheet_graphic(annotation), false),
         };
         let bounds = match table_bounds(annotation) {

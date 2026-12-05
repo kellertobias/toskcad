@@ -7,14 +7,12 @@ use placement::{handles, prompt, set_handle};
 
 #[test]
 fn a_rejected_sheet_dimension_offset_keeps_both_witnesses_for_retry() {
-    let (mut editor, mut session, _) = view_editor(false);
+    let (mut editor, _, _) = view_editor(false);
     editor.draft.as_mut().unwrap().settings.paper = drawings::PaperSize::Custom {
         width_mm: 800.,
         height_mm: 800.,
     };
-    editor
-        .invoke(&mut session, DrawingTool::DraftDimension, Channel::Ui)
-        .unwrap();
+    editor.begin_draft(DrawingTool::DraftDimension).unwrap();
     editor.placement_click([100., 100.], false).unwrap();
     editor.placement_click([140., 100.], false).unwrap();
     assert!(
@@ -439,7 +437,11 @@ fn circle_arc_hatch_and_dimension_place_with_guidance_and_editable_handles() {
                  session: &mut Session,
                  tool: DrawingTool,
                  points: &[[f64; 2]]| {
-        editor.invoke(session, tool, Channel::Ui).unwrap();
+        if tool == DrawingTool::DraftDimension {
+            editor.begin_draft(tool).unwrap();
+        } else {
+            editor.invoke(session, tool, Channel::Ui).unwrap();
+        }
         for (i, p) in points.iter().enumerate() {
             assert!(editor.placement_prompt().unwrap().contains(prompt(tool, i)));
             editor.placement_click(*p, false).unwrap();

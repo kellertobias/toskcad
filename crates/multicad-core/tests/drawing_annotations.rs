@@ -115,6 +115,129 @@ fn dimension_values_are_model_values_at_any_view_or_page_scale() {
 }
 
 #[test]
+fn geometry_dimensions_keep_exact_supporting_witnesses_and_the_ordered_angle() {
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+    assert_eq!(
+        perpendicular_foot([14., 0., 5.], [0.; 3], [10., 0., 0.]),
+        Some([14., 0., 0.]),
+    );
+    assert_eq!(perpendicular_foot([14., 5.], [0.; 2], [0.; 2]), None);
+
+    let view = view(4);
+    let radii = [5., 8.];
+    for radius in radii {
+        let rim = circular_rim(view.frame, radius, 0., FRAC_PI_2, PI);
+        near(rim[0], 0.);
+        near(rim[2], radius);
+        let paper = view.paper_point(view_coordinates(&view, rim));
+        let parameter = circular_parameter_at(&view, view.frame, 0., TAU, paper).unwrap();
+        near(parameter, FRAC_PI_2);
+    }
+
+    let graphic = three_point_angle_dimension(
+        &view,
+        [10., 0., 0.],
+        [0.; 3],
+        [-5., 0., 75_f64.sqrt()],
+        9.,
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(graphic.text, "120.0°");
+    near(graphic.arcs[0].3 - graphic.arcs[0].2, 2. * PI / 3.);
+}
+
+#[test]
+fn paper_circle_and_angle_round_trip_and_export_in_native_sheet_units() {
+    use multicad_core::{
+        drawings::render::{Layer, render_page},
+        project_file,
+    };
+
+    let mut session = Session::new(Document::new("Geometry dimensions").unwrap()).unwrap();
+    let mut page = Page::new("1");
+    page.settings.scale = Scale {
+        numerator: 1,
+        denominator: 5,
+    };
+    let radial = SheetDimensionMeasure::Radial {
+        center_mm: [50., 50.],
+        rim_mm: [55., 50.],
+        diameter: true,
+    };
+    let angle = SheetDimensionMeasure::Angle {
+        a_mm: [100., 90.],
+        vertex_mm: [100., 100.],
+        b_mm: [110., 100.],
+    };
+    page.annotations
+        .extend([radial, angle].map(|measure| Annotation {
+            id: EntityId::new(),
+            kind: AnnotationKind::SheetDimension {
+                measure,
+                offset_mm: 6.,
+                precision: 1,
+            },
+        }));
+    let (book, prepared) = prepare_create(
+        &session,
+        0,
+        Actor::local(Channel::Ui),
+        "Sheet",
+        Some(page.clone()),
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    let file = ProjectFile::new(session.document().clone()).unwrap();
+    assert!(file.capabilities().contains(GEOMETRY_DIMENSION_CAPABILITY));
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let capabilities = project_file::supported_capabilities();
+    let loaded = project_file::read(&mut bytes.as_slice(), Default::default(), &capabilities)
+        .unwrap()
+        .project
+        .document;
+    assert_eq!(
+        read(&loaded, book).unwrap().pages[0].annotations,
+        page.annotations
+    );
+    let mut older = capabilities;
+    older.remove(GEOMETRY_DIMENSION_CAPABILITY);
+    assert!(project_file::read(&mut bytes.as_slice(), Default::default(), &older).is_err());
+
+    let revision = 0;
+    let evaluation = DrawingEvaluation {
+        stamp: DrawingStamp {
+            document: loaded.id(),
+            revision,
+            source_hash: project_file::ContentHash::document(&loaded).unwrap(),
+        },
+        views: Default::default(),
+        dimension_points: Default::default(),
+        dimension_edges: Default::default(),
+        annotations: Default::default(),
+        model_weld_symbols: Default::default(),
+    };
+    let rendered = render_page(&loaded, revision, book, page.id, &evaluation).unwrap();
+    for expected in ["Ø10.0", "90.0°"] {
+        assert!(
+            rendered
+                .texts
+                .iter()
+                .any(|text| text.layer == Layer::Dimension && text.text == expected)
+        );
+    }
+    assert!(
+        rendered
+            .arcs
+            .iter()
+            .any(|arc| arc.layer == Layer::Dimension)
+    );
+}
+
+#[test]
 fn sheet_transforms_are_rigid_and_drafting_dimensions_read_in_page_units() {
     let mut page = Page::new("1");
     page.settings.scale = Scale {
@@ -381,6 +504,7 @@ fn page_conflicts_report_title_block_overlaps_and_off_page_annotations() {
         },
         views: Default::default(),
         dimension_points: Default::default(),
+        dimension_edges: Default::default(),
         annotations: Default::default(),
         model_weld_symbols: Default::default(),
     };
@@ -437,6 +561,7 @@ fn leader_and_weld_labels_can_point_into_a_view_but_still_report_real_conflicts(
             )]
             .into(),
             dimension_points: Default::default(),
+            dimension_edges: Default::default(),
             annotations: Default::default(),
             model_weld_symbols: Default::default(),
         };

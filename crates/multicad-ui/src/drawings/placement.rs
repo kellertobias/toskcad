@@ -56,7 +56,7 @@ fn closest_on_segment(raw: [f64; 2], a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] + x * fraction, a[1] + y * fraction]
 }
 
-fn closest_on_drafting(raw: [f64; 2], geometry: &DraftGeometry) -> Option<[f64; 2]> {
+pub(super) fn closest_on_drafting(raw: [f64; 2], geometry: &DraftGeometry) -> Option<[f64; 2]> {
     match geometry {
         DraftGeometry::Line { a, b } => Some(closest_on_segment(raw, *a, *b)),
         DraftGeometry::Circle { center, radius_mm } => {

@@ -19,7 +19,7 @@ struct Candidate {
     point: [f64; 3],
 }
 
-fn topology(
+pub(super) fn topology(
     snapshot: &crate::ModelSnapshot,
     document: &Document,
     source: EntityId,

@@ -214,7 +214,8 @@ impl DrawingEditor {
                     AnnotationKind::Weld { .. } => "Weld symbol",
                     AnnotationKind::Table { .. } => "Table",
                     AnnotationKind::Draft { .. } => "Sheet geometry",
-                    AnnotationKind::DraftDimension { .. } => "Sheet dimension",
+                    AnnotationKind::DraftDimension { .. }
+                    | AnnotationKind::SheetDimension { .. } => "Sheet dimension",
                 };
                 (a.id, name)
             })
@@ -279,9 +280,17 @@ impl DrawingEditor {
                         LinearDirection::Aligned => "Aligned model distance",
                         LinearDirection::TrueLength => "True model distance",
                     },
-                    DimensionMeasure::Radius { .. } => "Model radius",
-                    DimensionMeasure::Diameter { .. } => "Model diameter",
-                    DimensionMeasure::Angle { .. } => "Model angle",
+                    DimensionMeasure::PointDistance { .. } => "True model distance",
+                    DimensionMeasure::Perpendicular { .. } => "Perpendicular model distance",
+                    DimensionMeasure::Radius { .. }
+                    | DimensionMeasure::RadialAt {
+                        diameter: false, ..
+                    } => "Model radius",
+                    DimensionMeasure::Diameter { .. }
+                    | DimensionMeasure::RadialAt { diameter: true, .. } => "Model diameter",
+                    DimensionMeasure::Angle { .. } | DimensionMeasure::ThreePointAngle { .. } => {
+                        "Model angle"
+                    }
                 });
                 controls::inspector_combo(ui, "dimension-view")
                     .selected_text(
@@ -573,6 +582,29 @@ impl DrawingEditor {
                 } else {
                     "Reads paper length divided by the page scale."
                 }));
+            }
+            AnnotationKind::SheetDimension {
+                measure,
+                offset_mm,
+                precision,
+            } => {
+                if let Some(graphic) =
+                    drawings::sheet_geometry_dimension(measure, *offset_mm, *precision)
+                {
+                    ui.label(graphic.text);
+                }
+                ui.add(
+                    egui::DragValue::new(offset_mm)
+                        .range(0.0..=500.)
+                        .speed(0.5)
+                        .prefix("Offset ")
+                        .suffix(" mm"),
+                );
+                ui.add(
+                    egui::DragValue::new(precision)
+                        .range(0..=6)
+                        .prefix("Decimals "),
+                );
             }
         }
         let movable = !matches!(annotation.kind, AnnotationKind::Dimension { .. });

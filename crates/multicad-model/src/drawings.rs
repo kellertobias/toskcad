@@ -9,6 +9,7 @@ use multicad_core::{
 use multicad_kernel::{DrawingHatch, DrawingProjection, DrawingSolid, PlaneFrame, Solid};
 use multicad_precision::PortableMath as _;
 use std::collections::{BTreeMap, BTreeSet};
+mod dimension_edges;
 mod dimension_points;
 mod grain;
 mod surface_edges;
@@ -117,14 +118,8 @@ pub fn drawing_preview_sources(document: &Document, page: EntityId) -> Option<Ve
     }
     for annotation in &page.annotations {
         if let AnnotationKind::Dimension { measure, .. } = &annotation.kind {
-            match measure.as_ref() {
-                DimensionMeasure::Linear { a, b, .. } | DimensionMeasure::Angle { a, b } => {
-                    add_source(a.source)?;
-                    add_source(b.source)?;
-                }
-                DimensionMeasure::Radius { edge } | DimensionMeasure::Diameter { edge } => {
-                    add_source(edge.source)?;
-                }
+            for reference in measure.references() {
+                add_source(reference.source)?;
             }
         }
     }
@@ -863,6 +858,8 @@ impl Model {
         let mut views = BTreeMap::new();
         let mut dimension_points = BTreeMap::new();
         let mut remaining_dimension_points = MODEL_DIMENSION_POINT_BUDGET;
+        let mut dimension_edges = BTreeMap::new();
+        let mut edge_budget = dimension_edges::Budget::default();
         let mut model_weld_symbols = BTreeMap::new();
         let mut schedule = None;
         let (mut vectors_used, mut points_used) = (0usize, 0usize);
@@ -953,6 +950,18 @@ impl Model {
                                 dimension_points.insert(view.id, targets);
                             }
                         }
+                        if preview && edge_budget.available() {
+                            let targets = dimension_edges::visible(
+                                self.snapshot(),
+                                document,
+                                view,
+                                vectors,
+                                &mut edge_budget,
+                            );
+                            if !targets.is_empty() {
+                                dimension_edges.insert(view.id, targets);
+                            }
+                        }
                         if !symbols.is_empty() {
                             model_weld_symbols.insert(view.id, symbols);
                         }
@@ -988,6 +997,7 @@ impl Model {
             },
             views,
             dimension_points,
+            dimension_edges,
             annotations,
             model_weld_symbols,
         })
@@ -1003,6 +1013,10 @@ impl Model {
         annotation: &Annotation,
         preview: bool,
     ) -> AnnotationEvaluation {
+        use multicad_core::{
+            inspection::{GeometryReference, MeasurementQuery, ScalarMetric, analytic_metrics},
+            references::AnalyticGeometry::{CircularArc, Line, Point},
+        };
         let AnnotationKind::Dimension {
             view,
             measure,
@@ -1019,96 +1033,145 @@ impl Model {
         let Some(view) = page.views.iter().find(|v| v.id == *view) else {
             return detached("The dimension's view is no longer on this page".into());
         };
-        let resolve = |r: &multicad_core::inspection::GeometryReference| {
+        let resolve = |r: &GeometryReference| {
             crate::inspection::resolved(self, r)
                 .map(|(_, _, geometry)| geometry)
                 .map_err(|f| f.message)
         };
-        let graphic = match measure.as_ref() {
-            DimensionMeasure::Linear { a, b, direction } => {
-                let query = multicad_core::inspection::MeasurementQuery {
-                    a: a.clone(),
-                    b: b.clone(),
-                };
-                match crate::inspection::measure_geometry(self, &query, preview).result {
-                    Ok(values) => {
-                        let w = values.witnesses[0];
-                        if *direction == LinearDirection::TrueLength {
-                            let [a, b] =
-                                [w.a_mm, w.b_mm].map(|point| view_coordinates(view, point));
-                            if (a[0] - b[0]).portable_hypot(a[1] - b[1]) <= 1e-8 {
-                                return detached("The model points coincide in this view".into());
-                            }
-                        }
-                        linear_dimension(
-                            view, w.a_mm, w.b_mm, *direction, *offset_mm, *precision, *reference,
-                        )
-                    }
-                    Err(failure) => return detached(failure.message),
+        let point = |point: &DimensionPoint| -> Result<[f64; 3], String> {
+            match (point, resolve(point.reference())?) {
+                (DimensionPoint::Vertex { .. }, Some(Point { position_mm })) => Ok(position_mm),
+                (DimensionPoint::Center { .. }, Some(CircularArc { frame, .. })) => {
+                    Ok(frame.origin_mm)
+                }
+                (DimensionPoint::Vertex { .. }, _) => Err("The reference is not a point".into()),
+                (DimensionPoint::Center { .. }, _) => {
+                    Err("The reference is not a circular edge".into())
                 }
             }
-            DimensionMeasure::Radius { edge } | DimensionMeasure::Diameter { edge } => {
-                match resolve(edge) {
-                    Ok(Some(multicad_core::references::AnalyticGeometry::CircularArc {
+        };
+        let visible_span = |a, b| {
+            let [a, b] = [a, b].map(|point| view_coordinates(view, point));
+            (a[0] - b[0]).portable_hypot(a[1] - b[1]) > 1e-8
+        };
+        let linear = |a, b, direction| {
+            if direction == LinearDirection::TrueLength && !visible_span(a, b) {
+                return Err("The model points coincide in this view".into());
+            }
+            Ok(linear_dimension(
+                view, a, b, direction, *offset_mm, *precision, *reference,
+            ))
+        };
+        let evaluated = (|| -> Result<AnnotationGraphic, String> {
+            match measure.as_ref() {
+                DimensionMeasure::Linear { a, b, direction } => {
+                    let query = MeasurementQuery {
+                        a: a.clone(),
+                        b: b.clone(),
+                    };
+                    let values = crate::inspection::measure_geometry(self, &query, preview)
+                        .result
+                        .map_err(|failure| failure.message)?;
+                    let witness = values.witnesses[0];
+                    linear(witness.a_mm, witness.b_mm, *direction)
+                }
+                DimensionMeasure::PointDistance { a, b } => {
+                    linear(point(a)?, point(b)?, LinearDirection::TrueLength)
+                }
+                DimensionMeasure::Perpendicular {
+                    point: witness,
+                    line,
+                } => {
+                    let Some(Line { a_mm, b_mm }) = resolve(line)? else {
+                        return Err("Perpendicular dimensions need a straight edge".into());
+                    };
+                    let witness = point(witness)?;
+                    let foot = perpendicular_foot(witness, a_mm, b_mm)
+                        .ok_or("The perpendicular line is degenerate")?;
+                    linear(witness, foot, LinearDirection::TrueLength)
+                }
+                DimensionMeasure::ThreePointAngle { a, vertex, b } => three_point_angle_dimension(
+                    view,
+                    point(a)?,
+                    point(vertex)?,
+                    point(b)?,
+                    *offset_mm,
+                    *precision,
+                    *reference,
+                )
+                .ok_or_else(|| "The three points do not form a visible angle".into()),
+                DimensionMeasure::Radius { edge }
+                | DimensionMeasure::Diameter { edge }
+                | DimensionMeasure::RadialAt { edge, .. } => {
+                    let Some(CircularArc {
                         frame,
                         radius_mm,
                         start_rad,
                         sweep_rad,
-                    })) => {
-                        let full = sweep_rad.abs() >= std::f64::consts::TAU - 1e-9;
-                        let angle = if full {
+                    }) = resolve(edge)?
+                    else {
+                        return Err("The reference is not a circular edge".into());
+                    };
+                    let (parameter, diameter) = if let DimensionMeasure::RadialAt {
+                        parameter_rad,
+                        diameter,
+                        ..
+                    } = measure.as_ref()
+                    {
+                        (*parameter_rad, *diameter)
+                    } else {
+                        let parameter = if sweep_rad.abs() >= std::f64::consts::TAU - 1e-9 {
                             std::f64::consts::FRAC_PI_4
                         } else {
                             start_rad + sweep_rad / 2.
                         };
-                        let (s, c) = angle.portable_sin_cos();
-                        let rim = std::array::from_fn(|i| {
-                            frame.origin_mm[i] + radius_mm * (c * frame.u[i] + s * frame.v[i])
-                        });
-                        radial_dimension(
-                            view,
-                            frame.origin_mm,
-                            rim,
-                            radius_mm,
+                        (
+                            parameter,
                             matches!(measure.as_ref(), DimensionMeasure::Diameter { .. }),
-                            *offset_mm,
-                            *precision,
-                            *reference,
                         )
+                    };
+                    let rim = circular_rim(frame, radius_mm, start_rad, sweep_rad, parameter);
+                    if matches!(measure.as_ref(), DimensionMeasure::RadialAt { .. })
+                        && !visible_span(frame.origin_mm, rim)
+                    {
+                        return Err("The circular callout has no visible ray in this view".into());
                     }
-                    Ok(_) => return detached("The reference is not a circular edge".into()),
-                    Err(message) => return detached(message),
-                }
-            }
-            DimensionMeasure::Angle { a, b } => match (resolve(a), resolve(b)) {
-                (
-                    Ok(Some(multicad_core::references::AnalyticGeometry::Line {
-                        a_mm: a0,
-                        b_mm: a1,
-                    })),
-                    Ok(Some(multicad_core::references::AnalyticGeometry::Line {
-                        a_mm: b0,
-                        b_mm: b1,
-                    })),
-                ) => {
-                    let da: [f64; 3] = std::array::from_fn(|i| a1[i] - a0[i]);
-                    let db: [f64; 3] = std::array::from_fn(|i| b1[i] - b0[i]);
-                    let dot = |x: [f64; 3], y: [f64; 3]| x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
-                    let cos = (dot(da, db).abs() / (dot(da, da) * dot(db, db)).sqrt()).min(1.);
-                    angle_dimension(
+                    Ok(radial_dimension(
                         view,
-                        (a0, a1),
-                        (b0, b1),
-                        cos.portable_acos().to_degrees(),
+                        frame.origin_mm,
+                        rim,
+                        radius_mm,
+                        diameter,
                         *offset_mm,
                         *precision,
                         *reference,
-                    )
+                    ))
                 }
-                (Err(message), _) | (_, Err(message)) => return detached(message),
-                _ => return detached("Angle dimensions need two straight edges".into()),
-            },
-        };
-        AnnotationEvaluation::Ready { graphic }
+                DimensionMeasure::Angle { a, b } => {
+                    let (a, b) = (resolve(a)?, resolve(b)?);
+                    let (Some(Line { a_mm: a0, b_mm: a1 }), Some(Line { a_mm: b0, b_mm: b1 })) =
+                        (a, b)
+                    else {
+                        return Err("Angle dimensions need two straight edges".into());
+                    };
+                    let (ScalarMetric::Radians { value }, _) = analytic_metrics(a, b)? else {
+                        return Err("The straight edges do not form an angle".into());
+                    };
+                    Ok(angle_dimension(
+                        view,
+                        (a0, a1),
+                        (b0, b1),
+                        value.to_degrees(),
+                        *offset_mm,
+                        *precision,
+                        *reference,
+                    ))
+                }
+            }
+        })();
+        match evaluated {
+            Ok(graphic) => AnnotationEvaluation::Ready { graphic },
+            Err(message) => detached(message),
+        }
     }
 }

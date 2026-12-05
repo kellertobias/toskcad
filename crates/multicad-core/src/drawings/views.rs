@@ -259,6 +259,23 @@ pub fn has_paper_dimensions(book: &super::DrawingBook) -> bool {
             )
         })
 }
+pub fn has_geometry_dimensions(book: &super::DrawingBook) -> bool {
+    use super::{AnnotationKind, DimensionMeasure};
+    book.pages
+        .iter()
+        .flat_map(|page| &page.annotations)
+        .any(|annotation| match &annotation.kind {
+            AnnotationKind::SheetDimension { .. } => true,
+            AnnotationKind::Dimension { measure, .. } => matches!(
+                measure.as_ref(),
+                DimensionMeasure::PointDistance { .. }
+                    | DimensionMeasure::Perpendicular { .. }
+                    | DimensionMeasure::ThreePointAngle { .. }
+                    | DimensionMeasure::RadialAt { .. }
+            ),
+            _ => false,
+        })
+}
 pub fn has_views(book: &super::DrawingBook) -> bool {
     book.pages.iter().any(|p| !p.views.is_empty())
 }
@@ -382,6 +399,19 @@ pub struct ModelDimensionPoint {
 }
 pub const MODEL_DIMENSION_POINT_BUDGET: usize = 512;
 
+/// A persistent native edge and the visible parts of its current drawing projection.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelDimensionEdge {
+    pub reference: crate::inspection::GeometryReference,
+    /// Exact model geometry in world millimeters, independent of view scale.
+    pub geometry: crate::references::AnalyticGeometry,
+    /// Unscaled drawing-view polylines, used only to pick or highlight the edge.
+    pub visible_paths_mm: Vec<Vec<[f64; 2]>>,
+}
+pub const MODEL_DIMENSION_EDGE_BUDGET: usize = 512;
+pub const MODEL_DIMENSION_EDGE_PATH_POINT_BUDGET: usize = 32_768;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DrawingEvaluation {
@@ -390,6 +420,9 @@ pub struct DrawingEvaluation {
     /// Pick targets on the visible projection, by drawing view.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub dimension_points: std::collections::BTreeMap<EntityId, Vec<ModelDimensionPoint>>,
+    /// Pick targets on visible native line and circular-arc projections, by view.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub dimension_edges: std::collections::BTreeMap<EntityId, Vec<ModelDimensionEdge>>,
     /// Evaluated model dimensions, by annotation identity.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub annotations: std::collections::BTreeMap<EntityId, super::AnnotationEvaluation>,
@@ -399,6 +432,19 @@ pub struct DrawingEvaluation {
     pub model_weld_symbols: std::collections::BTreeMap<EntityId, Vec<super::Annotation>>,
 }
 impl DrawingEvaluation {
+    /// Edge identities and path points retained in the preview publication.
+    pub fn dimension_edge_cost(&self) -> (usize, usize) {
+        let count = self.dimension_edges.values().map(Vec::len).sum();
+        let points = self
+            .dimension_edges
+            .values()
+            .flatten()
+            .flat_map(|edge| &edge.visible_paths_mm)
+            .map(Vec::len)
+            .sum();
+        (count, points)
+    }
+
     /// Place the visible callouts at the view's current position, including
     /// during a preview drag of the view.
     pub fn placed_weld_symbols<'a>(

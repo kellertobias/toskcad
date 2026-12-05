@@ -471,11 +471,13 @@ fn bundled_plywood_drawing_stays_inside_its_printable_area() {
         model.snapshot().shapes.len()
     );
     assert!(drawing.dimension_points.is_empty());
+    assert!(drawing.dimension_edges.is_empty());
     assert_eq!(preview.dimension_points.len(), page.views.len());
     for view in &page.views {
         assert!(!preview.dimension_points[&view.id].is_empty());
     }
     preview.dimension_points.clear();
+    preview.dimension_edges.clear();
     assert_eq!(preview, drawing);
     assert_eq!(
         drawing
