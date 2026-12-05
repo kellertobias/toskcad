@@ -807,13 +807,14 @@ mod tests {
             .compile(session.document(), session.revision())
             .unwrap();
         let expected = model
-            .drawing_page(
+            .drawing_page_preview(
                 session.document(),
                 session.revision(),
                 &DrawingProviders::default(),
                 page.id,
             )
             .unwrap();
+        assert_eq!(expected.dimension_points[&page.views[0].id].len(), 4);
         assert_eq!(*actual, expected);
         assert_ne!(actual.stamp.source_hash, original.stamp.source_hash);
         assert_ne!(actual.views, original.views);
