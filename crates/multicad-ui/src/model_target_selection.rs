@@ -203,7 +203,7 @@ impl SketchEditor {
                     Some(crate::modeling::ModelToolOutcome::Placed { parts, .. }) => {
                         self.accept_model_outputs(parts, "Modeling", true)
                     }
-                    None => {}
+                    Some(crate::modeling::ModelToolOutcome::StartFlangeSketch { .. }) | None => {}
                 }
                 result.input_owned
             }

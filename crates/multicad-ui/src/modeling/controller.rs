@@ -176,6 +176,10 @@ pub enum ModelToolOutcome {
         instances: Vec<EntityId>,
     },
     Cancelled,
+    StartFlangeSketch {
+        target: EntityId,
+        body: EntityId,
+    },
 }
 /// Settings a repeated Model tool starts with (CAD-413). Tools without an
 /// entry restart from their defaults with the current selection.
@@ -3892,6 +3896,9 @@ impl ModelToolController {
             self.keyboard_confirm = None;
         }
         let result = match event {
+            Some(ModelEvent::StartFlangeSketch { target, body }) => {
+                Ok(Some(ModelToolOutcome::StartFlangeSketch { target, body }))
+            }
             Some(ModelEvent::CreateStock(kind)) => self
                 .begin_stock_editor(session, resources, kind)
                 .map(|()| None),

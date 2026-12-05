@@ -528,6 +528,10 @@ pub(super) enum ModelEvent {
     CompoundCutout(super::route::Mode),
     JoiningBlock([EntityId; 2]),
     AddJointWeld(EntityId),
+    StartFlangeSketch {
+        target: EntityId,
+        body: EntityId,
+    },
     CreateStock(crate::materials::ToolStock),
     SaveWindowType {
         name: String,

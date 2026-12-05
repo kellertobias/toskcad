@@ -169,6 +169,109 @@ fn close_to(actual: f64, expected: f64) {
 }
 
 #[test]
+fn add_flange_accepts_a_preselected_straight_line_from_the_model_inspector() {
+    let (document, part, sketch, curve) = sketch_flange_document();
+    let (mut source, _, _) = Source::read(&document, sketch).unwrap();
+    let outside_start = source.add_point([160., 110.]);
+    let outside_end = source.add_point([200., 110.]);
+    source.add_line(outside_start, outside_end);
+    let document = document
+        .edited(&source.replace(&document, sketch).unwrap())
+        .unwrap();
+    let mut h = Harness::new(document.clone());
+    h.click_label("Metal");
+    h.click_label(BEND_SKETCH);
+    h.click_label("Line · 40.00 mm");
+    h.click_label("Add flange");
+    assert!(
+        h.app
+            .current()
+            .sketch
+            .model_for_tests()
+            .sheet_sketch_reference_picking()
+    );
+    h.click_label("Cancel");
+    h.click_label(BEND_SKETCH);
+    h.click_label("Line · 100.00 mm");
+    h.click_label("Add flange");
+    assert_eq!(
+        h.app
+            .current()
+            .sketch
+            .model_for_tests()
+            .sheet_reference_line(),
+        Some((sketch, curve))
+    );
+    assert!(sheet_preview(&mut h).native_instance_bounds(part).is_some());
+    assert_eq!(h.app.current().session.document(), &document);
+}
+
+#[test]
+fn add_sketch_returns_to_the_same_flange_and_uses_its_new_bend_line() {
+    let (document, part, _, _) = sketch_flange_document();
+    let feature = model::sheet_feature(&document, part).unwrap();
+    let mut h = Harness::new(document);
+    h.click_label("Metal");
+    h.click_label(BEND_SHEET);
+    h.click_label("Add flange");
+    assert!(
+        h.app
+            .current()
+            .sketch
+            .model_for_tests()
+            .sheet_sketch_reference_picking()
+    );
+    h.click_label("Add Sketch");
+    h.until("the independent bend sketch", |app| {
+        app.mode == Mode::Sketch && app.current().sketch.editing
+    });
+    let sketch = h.app.current().sketch.selected.unwrap();
+    let p = h.app.current();
+    let (_, frame, _) = Source::read(p.session.document(), sketch).unwrap();
+    assert!(
+        !p.session
+            .document()
+            .evaluation_dependencies(sketch)
+            .unwrap()
+            .contains(&feature)
+    );
+    assert_eq!(p.sketch.tool, Some(crate::sketch_editor::DrawTool::Line));
+    // Both endpoints are inside the native flat base and the line splits it.
+    let values = [[16., 40., 0.], [114., 40., 0.]]
+        .into_iter()
+        .flat_map(|world| frame.coordinates(world))
+        .map(|value| value.to_string())
+        .collect::<Vec<_>>();
+    let args = values.iter().map(String::as_str).collect::<Vec<_>>();
+    h.app
+        .invoke(
+            Command::Draw(crate::sketch_editor::DrawTool::Line),
+            &args,
+            Channel::Ui,
+        )
+        .unwrap();
+    h.click_label("Finish sketch");
+    assert_eq!(h.app.mode, Mode::Model);
+    assert_eq!(h.app.current().sketch.model_label(), "Add flange");
+    let p = h.app.current();
+    let (selected_sketch, curve) = p.sketch.model_for_tests().sheet_reference_line().unwrap();
+    assert_eq!(selected_sketch, sketch);
+    let pending = sheet_preview(&mut h).native_instance_bounds(part).unwrap();
+    assert!(pending[1][2] - pending[0][2] > 10.);
+    apply_sheet(&mut h);
+    let (producer, created) = sheet_source(&h);
+    assert_eq!(producer, feature);
+    assert_eq!(created.output.body, part);
+    assert!(matches!(created.flanges[0].reference(),
+        model::FlangeReference::SketchLine { sketch: id, curve: line, .. } if id == sketch && line == curve
+    ));
+    assert_eq!(
+        current_scene(&mut h).native_instance_bounds(part),
+        Some(pending)
+    );
+}
+
+#[test]
 fn profile_base_flange_uses_native_face_and_bend_receipts_in_viewport() {
     let (document, part, sketch, _) = bend_fixture(true);
     let mut h = Harness::new(document.clone());
@@ -189,7 +292,11 @@ fn profile_base_flange_uses_native_face_and_bend_receipts_in_viewport() {
     h.until("a solved bend sketch on a profile-based sheet", |app| {
         app.current().sketch.solved_for_tests(sketch).is_some()
     });
-    h.click_label("Select sketch line");
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Cancel line selection")
+    );
     let editor = &h.app.current().sketch;
     let [x, y, _] = editor
         .camera
@@ -236,8 +343,11 @@ fn sketch_line_flange_keeps_native_angle_position_and_developed_bend_on_reopen()
     h.until("the authored bend sketch in the viewport", |app| {
         app.current().sketch.solved_for_tests(sketch).is_some()
     });
-    h.click_label("Sketch line");
-    h.click_label("Select sketch line");
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Cancel line selection")
+    );
     let editor = &h.app.current().sketch;
     let rect = editor.viewport_rect.unwrap();
     let [circle, line] = [[87., 59., 0.], [75., 35., 0.]].map(|world| {
@@ -534,6 +644,7 @@ fn metal_creates_edits_and_flanges_a_rectangular_stock_sheet_in_separate_steps()
     h.click_label("Add flange");
     assert_eq!(h.app.current().sketch.model_label(), "Add flange");
     assert!(!sheet_preview_ready(&h.app));
+    h.click_label("Sheet edge");
     let camera = Camera {
         yaw: Camera::PLAN_YAW,
         pitch: std::f32::consts::FRAC_PI_2,

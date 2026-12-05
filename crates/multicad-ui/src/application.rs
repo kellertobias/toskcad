@@ -1604,6 +1604,7 @@ impl Application {
                 self.current_mut().sketch.finish()?;
                 self.mode = Mode::Model;
                 self.tab = 0;
+                self.resume_sheet_flange(channel, true)?;
             }
             Command::AbortSketch => {
                 if self.mode != Mode::Sketch {
@@ -1615,6 +1616,7 @@ impl Application {
                 p.sheet_pattern.set_authoring(false);
                 self.mode = Mode::Model;
                 self.tab = 0;
+                self.resume_sheet_flange(channel, false)?;
             }
             Command::FinishCurve => {
                 if !self.enabled(command) {
@@ -3758,6 +3760,10 @@ impl Application {
                     } else if sketch_closed {
                         self.mode = Mode::Model;
                         self.tab = 0;
+                        if let Err(error) = self.resume_sheet_flange(Channel::Ui, false) {
+                            self.message = error;
+                            self.message_error = true;
+                        }
                         ctx.request_repaint();
                     }
                 }

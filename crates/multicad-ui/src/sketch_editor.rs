@@ -269,6 +269,7 @@ pub struct SketchEditor {
     support_used: Vec<(multicad_core::references::TopologyKey, [f64; 2])>,
     /// The face corner or edge the current snap target sits on (CAD-383).
     support_snap: Option<multicad_core::references::TopologyKey>,
+    flange_sketch_return: Option<(EntityId, EntityId)>,
     /// A drawing onto face corners awaiting native validation.
     projection: Option<support_projection::Pending>,
     arc_start: Option<([f64; 2], Option<EntityId>)>,
@@ -418,6 +419,7 @@ impl Default for SketchEditor {
             first_anchor: None,
             support_used: Vec::new(),
             support_snap: None,
+            flange_sketch_return: None,
             projection: None,
             arc_start: None,
             arc_clockwise: false,
@@ -1050,7 +1052,13 @@ impl SketchEditor {
             })
             .unwrap_or(part);
         self.model
-            .begin_sheet_flange(session, resources, target, channel)
+            .begin_sheet_flange(session, resources, target, channel)?;
+        if self.seed_preselected_flange(session, resources).is_err() {
+            self.model.cancel();
+            self.model
+                .begin_sheet_flange(session, resources, target, channel)?;
+        }
+        Ok(())
     }
 
     fn selected_screw_connection(&self, document: &Document) -> Option<EntityId> {
@@ -4750,6 +4758,11 @@ impl SketchEditor {
                                 },
                                 Ok(Some(crate::modeling::ModelToolOutcome::Placed{parts,instances}))=>{self.accept_model_outputs(parts,label,fit);self.tree_selection.extend(instances);},
                                 Ok(Some(crate::modeling::ModelToolOutcome::Cancelled))=>{self.acquisition=None;self.message="Modeling cancelled · document unchanged".into();},
+                                Ok(Some(crate::modeling::ModelToolOutcome::StartFlangeSketch { target, body }))=>{
+                                    if let Err(error) = self.start_flange_sketch(session, scene.as_deref(), target, body, Channel::Ui) {
+                                        self.message = error;
+                                    }
+                                },
                                 Err(error)=>self.message=error,
                                 Ok(None)=>{}
                             }

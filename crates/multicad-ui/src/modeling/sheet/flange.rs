@@ -132,6 +132,10 @@ impl Default for SketchBend {
 }
 
 impl SketchBend {
+    pub(super) fn begin_picking(&mut self) {
+        self.picking = true;
+    }
+
     pub fn saved(reference: FlangeReference, row: FlangeRow, index: usize) -> Self {
         Self {
             reference: Some(reference),
@@ -169,23 +173,26 @@ impl SheetPanel {
             return false;
         }
         let previous = self.reference_mode;
+        let mut mode = previous;
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(
-                &mut self.reference_mode,
-                ReferenceMode::Edge,
-                text("Sheet edge"),
-            );
-            ui.selectable_value(
-                &mut self.reference_mode,
-                ReferenceMode::Sketch,
-                text("Sketch line"),
-            );
+            ui.selectable_value(&mut mode, ReferenceMode::Edge, text("Sheet edge"));
+            ui.selectable_value(&mut mode, ReferenceMode::Sketch, text("Sketch line"));
         });
-        if self.reference_mode != previous {
-            self.sketch_bend.picking = false;
+        if mode != previous {
+            if mode == ReferenceMode::Edge {
+                self.use_sheet_edge_reference();
+            } else {
+                self.reference_mode = mode;
+                self.sketch_bend.picking = self.sketch_bend.reference.is_none();
+            }
             return true;
         }
         false
+    }
+
+    pub(in crate::modeling) fn use_sheet_edge_reference(&mut self) {
+        self.reference_mode = ReferenceMode::Edge;
+        self.sketch_bend.picking = false;
     }
 
     pub(in crate::modeling) fn sketch_reference_picking(&self) -> bool {

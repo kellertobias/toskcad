@@ -121,6 +121,27 @@ impl ModelToolController {
         Ok(changed)
     }
 
+    pub(crate) fn seed_flange_sketch_line(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        sketch: EntityId,
+        curve: EntityId,
+        segment: Option<[[f64; 3]; 2]>,
+    ) -> Result<(), String> {
+        let Some(ModelForm::Sheet(panel)) = &mut self.form else {
+            return Err("Start Add flange before choosing a bend sketch".into());
+        };
+        panel.pick_sketch_reference(FlangeReference::SketchLine {
+            sketch,
+            curve,
+            side: multicad_core::model::FlangeFoldSide::Right,
+        })?;
+        panel.set_sketch_reference_segment(segment);
+        panel.check_seeded_bend(session.document())?;
+        self.preview(session, resources, Channel::Ui)
+    }
+
     pub(crate) fn sheet_flange_viewport_active(&self) -> bool {
         self.sheet_edge_picking() || self.sheet_reference_line().is_some()
     }
@@ -274,6 +295,14 @@ mod tests {
         }
     }
 
+    fn select_sheet_edge(controller: &mut ModelToolController) {
+        assert!(controller.sheet_sketch_reference_picking());
+        let Some(ModelForm::Sheet(panel)) = &mut controller.form else {
+            panic!("expected the sheet form");
+        };
+        panel.use_sheet_edge_reference();
+    }
+
     /// The 200 × 100 × 1 mm front panel: edge 1 is chosen in the viewer,
     /// previewed natively, applied, and reopened with its flange selected.
     #[test]
@@ -303,6 +332,7 @@ mod tests {
         controller
             .begin_sheet_flange(&session, &resources, flat[0].body, Channel::Ui)
             .unwrap();
+        select_sheet_edge(&mut controller);
         assert!(controller.sheet_edge_picking());
         assert!(!click(&mut controller, &session, [100., 0., 0.], false));
         assert!(click(&mut controller, &session, [100., 0., 0.], true));
@@ -368,6 +398,7 @@ mod tests {
         controller
             .begin_sheet_flange(&session, &resources, sheet.body, Channel::Ui)
             .unwrap();
+        select_sheet_edge(&mut controller);
         assert!(click(&mut controller, &session, [100., 100., 0.], true));
         controller
             .preview(&session, &resources, Channel::Ui)
@@ -404,6 +435,7 @@ mod tests {
         controller
             .begin_sheet_flange(&session, &resources, sheet.body, Channel::Ui)
             .unwrap();
+        select_sheet_edge(&mut controller);
         assert_eq!(controller.label(), "Add flange");
         assert!(controller.preview_waits_for_input());
         assert!(!controller.can_apply(&session, &resources));

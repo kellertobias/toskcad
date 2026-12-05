@@ -25,10 +25,12 @@ impl Application {
             return Ok(());
         }
         let document = project.session.document();
-        let part = project
-            .sketch
-            .selected_sheet_part(&project.session)
-            .ok_or("Select one sheet-metal part in the model tree or viewport")?;
+        let part = (if command == Command::SheetFlange {
+            project.sketch.selected_sheet_for_flange(&project.session)
+        } else {
+            project.sketch.selected_sheet_part(&project.session)
+        })
+        .ok_or("Select one sheet-metal part in the model tree or viewport")?;
         match command {
             Command::SheetFlange | Command::SheetFasteners => {
                 if !project.sketch.modeling_available() {
@@ -65,10 +67,12 @@ impl Application {
         let tab = self.workbench_tab(Mode::Model, command);
         let factory = self.sheet_pattern_backends.clone();
         let p = self.current_mut();
-        let part = p
-            .sketch
-            .selected_sheet_part(&p.session)
-            .expect("selection checked");
+        let part = (if command == Command::SheetFlange {
+            p.sketch.selected_sheet_for_flange(&p.session)
+        } else {
+            p.sketch.selected_sheet_part(&p.session)
+        })
+        .expect("selection checked");
         match command {
             Command::SheetFlange => {
                 p.sketch
@@ -76,8 +80,8 @@ impl Application {
                 p.sheet_pattern.close();
                 self.active_tool = Some((self.active, command));
                 self.message = crate::localization::localized_format!(
-                    "Add flange · choose a sheet edge or sketch line",
-                    "Flansch hinzufügen · Blechkante oder Skizzenlinie auswählen"
+                    "Add flange · choose a bend line in the viewport or switch to Sheet edge",
+                    "Flansch hinzufügen · Biegelinie in der Ansicht wählen oder zu Blechkante wechseln"
                 );
             }
             Command::SheetFasteners => {
@@ -100,6 +104,21 @@ impl Application {
             _ => unreachable!("sheet command routing"),
         }
         self.tab = tab;
+        Ok(())
+    }
+
+    pub(super) fn resume_sheet_flange(
+        &mut self,
+        channel: Channel,
+        accept_line: bool,
+    ) -> Result<(), String> {
+        let p = self.current_mut();
+        if p.sketch
+            .resume_flange_sketch(&p.session, &p.resources, channel, accept_line)?
+        {
+            self.tab = self.workbench_tab(Mode::Model, Command::SheetFlange);
+            self.active_tool = Some((self.active, Command::SheetFlange));
+        }
         Ok(())
     }
 

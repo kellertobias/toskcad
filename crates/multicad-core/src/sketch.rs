@@ -141,6 +141,7 @@ impl PlaneOptions {
 #[derive(Clone, Copy)]
 pub enum CreationPlane<'a> {
     Datum(Datum),
+    Fixed(Frame),
     DevelopedSheet {
         part: EntityId,
         face: crate::model::CutoutFace,
@@ -332,6 +333,20 @@ pub fn prepare_new(
                 let (s, c) = options.angle_rad.portable_sin_cos();
                 (id, [c, s, 0.], frame)
             }
+        }
+        CreationPlane::Fixed(base) => {
+            let frame = options.apply(base)?;
+            let plane = Entity::new(
+                format!("{name} plane"),
+                EntityData::Plane {
+                    origin_mm: frame.origin,
+                    normal: frame.n,
+                    anchor: None,
+                },
+            );
+            let id = plane.id;
+            edits.push(Mutation::Insert(plane));
+            (id, frame.u, frame)
         }
         CreationPlane::DevelopedSheet { part, face } => {
             if options != PlaneOptions::default() {

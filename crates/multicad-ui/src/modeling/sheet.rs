@@ -554,9 +554,8 @@ impl SheetPanel {
         if rectangle {
             form.rows = Some(std::array::from_fn(|_| FlangeRow::positioned()));
         }
-        if !rectangle || (0..4).all(|edge| form.kept_flange_at(edge)) {
-            form.reference_mode = ReferenceMode::Sketch;
-        }
+        form.reference_mode = ReferenceMode::Sketch;
+        form.sketch_bend.begin_picking();
         Ok((feature, form))
     }
 
@@ -709,6 +708,18 @@ impl SheetPanel {
         }
         Some(review)
     }
+    pub(super) fn check_seeded_bend(&self, document: &Document) -> Result<(), String> {
+        if let Some(index) = self.sketch_flange_index()
+            && let Some(review) = self.review(document)
+            && let Some(issue) = review
+                .issues
+                .into_iter()
+                .find(|issue| issue.flanges.contains(&index))
+        {
+            return Err(issue.message);
+        }
+        Ok(())
+    }
     /// Whether the viewer offers edge picking: the form edits the flanges
     /// of a rectangle base.
     pub fn edge_picking(&self) -> bool {
@@ -798,6 +809,15 @@ impl SheetPanel {
         }
         if self.reference_mode == ReferenceMode::Sketch {
             changed |= self.show_sketch_bend(ui, document);
+            if let Some(edit) = &self.flange_edit
+                && self.sketch_bend.reference.is_none()
+                && ui.button(crate::localization::text("Add Sketch")).clicked()
+            {
+                return Some(ModelEvent::StartFlangeSketch {
+                    target: edit.target,
+                    body: self.body,
+                });
+            }
             let review = self.review(document);
             self.show_folded_section(ui, document, review.as_ref());
             if let Some(review) = review {
