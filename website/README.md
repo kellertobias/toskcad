@@ -2,28 +2,32 @@
 
 `index.html`, `style.css` and `site.js` form a static project page for GitHub Pages. `releases.html` and `releases.mjs` list native downloads from GitHub Releases. There is no package installation or build step. Relative paths support the `/TOSKCAD/` project prefix.
 
-Five bundled projects appear in alternating image-and-description sections. On smaller screens, each main image sits above its description. Clicking a project or hero image opens an in-page preview with zoom, previous/next controls and arrow-key navigation. Escape closes it and returns focus to the image link. Without JavaScript, links open the original files. Reduced motion disables the entrance and logo animations.
+Six bundled projects appear in alternating image-and-description sections. On smaller screens, each main image sits above its description. Clicking a project or hero image opens an in-page preview with zoom, previous/next controls and arrow-key navigation. Escape closes it and returns focus to the image link. Without JavaScript, links open the original files. Reduced motion disables the entrance and logo animations.
 
 The palette uses `#4599D2`, sampled from the approved logo background, with pale-blue surfaces and navy text. The five named mode fields use the native colours in [`registry.rs`](../crates/multicad-ui/src/registry.rs). The copy describes the actual workbenches and references in each example; the front panel has illustrative hardware, without a KiCad import.
 
 ## Assets and evidence
 
-The cabinet, workbench, front panel and apartment screenshots are from the November 9 macOS inspection build. The drill guide and vise detail captures are from November 1. Each shows an editable copy of a bundled project.
+The six refreshed screenshots show bundled projects opened in the native application from the [v0.19.0 release source](https://github.com/kellertobias/TOSKCAD/tree/3f93035bb429372433f2d1f89d6fe7de97fb4037). They were rendered offscreen with Metal. The gallery serves 1360 × 860 JPEGs and offers 2720 × 1720 WebPs for preview and download. The apartment screenshot is from the November 9 macOS inspection build.
 
 | Assets | Source and capture |
 | --- | --- |
 | `logo.png` | Approved `assets/branding/toskcad-logo-blueprint-tosk-c.png`. |
 | `icon.png` | Approved `assets/branding/app/AppIcon.png`. |
 | `logo-monochrome.png` | Approved `assets/branding/toskcad-logo-titleblock.png`, used on a white footer. |
-| `workbench.jpg`, `workbench-vise.jpg` | November 9 bench in Metal, with the November 1 vise detail in Common. |
-| `drill-guide.jpg`, `drill-guide-print.jpg` | Native 13-part guide in Common; Print preview selects its four tagged printed parts and excludes metal hardware. |
-| `cabinet.jpg` | Wood workbench, angled view with the saved “Doors and drawers open” pose. |
-| `front-panel.jpg` | Metal workbench, showing grey aluminium and black PETG. |
+| `toolcase.jpg`, `toolcase.webp` | Motion previews the saved “Lower drawer extended” pose. |
+| `toolcase-plywood.jpg`, `toolcase-plywood.webp` | Drawings shows the fitted WK-101 sheet with two evaluated plywood side views. |
+| `workbench.jpg`, `workbench.webp` | Metal shows the perforated beech top, vise, welded frame and weld callouts. |
+| `cabinet.jpg`, `cabinet.webp` | Motion previews the saved “Doors and drawers open” pose. |
+| `front-panel.jpg`, `front-panel.webp` | Metal shows the aluminium housing, illustrative controls and printed ends. |
+| `drill-guide.jpg`, `drill-guide.webp` | Common shows the 13-part guide with its bushings and knobs. |
+| `drill-guide-print.jpg` | November 1 Print preview shows the four tagged printed parts and excludes the hardware. |
+| `workbench-vise.jpg` | November 1 vise detail in Common. |
 | `apartment.jpg` | Refreshed apartment in Architecture with its linked bench and cabinet, using a 1.2 m display section to show the furniture. The cut is uncapped and leaves source geometry unchanged. |
 
-The November 1 captures use the native executable from the successful [macOS package job](https://github.com/kellertobias/TOSKCAD/actions/runs/41280782003/job/124772142089) at source commit `0562e39bf798694ab678d0baa950d01c66370994`. The capture copy has a separate bundle identifier and a new ad-hoc signature so input stays separate from other running ToskCAD windows. Its executable SHA-256 is `05cceb75cb46ec4a2cefaee4908c98e7878e00b30cf6d0130b827a20aad9c1f7`. Application code and bundled project files are unchanged. This locally signed capture copy is not a distributed release artifact.
+The November 1 print preview and vise detail use the native executable from the successful [macOS package job](https://github.com/kellertobias/TOSKCAD/actions/runs/41280782003/job/124772142089) at source commit `0562e39bf798694ab678d0baa950d01c66370994`. The capture copy has a separate bundle identifier and a new ad-hoc signature so input stays separate from other running ToskCAD windows. Its executable SHA-256 is `05cceb75cb46ec4a2cefaee4908c98e7878e00b30cf6d0130b827a20aad9c1f7`. Application code and bundled project files are unchanged. This locally signed capture copy is not a distributed release artifact.
 
-Capture copies live under ignored `artifacts/website-revision/captures/` and `artifacts/website-focus/`, with cameras saved through the native MCP API. The sources are [`examples/welded-workbench.tcd`](../examples/welded-workbench.tcd), [`cabinet.tcd`](../examples/cabinet.tcd), [`front-panel.tcd`](../examples/front-panel.tcd), [`drill-guide.tcd`](../examples/drill-guide.tcd) and [`apartment.tcd`](../examples/apartment.tcd). The apartment's references were explicitly refreshed while retaining its project, room and placement identities. Its sofa and coffee table leave the bedroom approach clear.
+The legacy capture copies use cameras saved through the native MCP API. The bundled project files are [`toolcase.tcd`](../examples/toolcase.tcd), [`examples/welded-workbench.tcd`](../examples/welded-workbench.tcd), [`cabinet.tcd`](../examples/cabinet.tcd), [`front-panel.tcd`](../examples/front-panel.tcd), [`drill-guide.tcd`](../examples/drill-guide.tcd) and [`apartment.tcd`](../examples/apartment.tcd). The apartment's references were explicitly refreshed while retaining its project, room and placement identities. Its sofa and coffee table leave the bedroom approach clear.
 
 The print package preserves model coordinates, including the guide fence below Z=0. The slicer must orient and arrange the parts. Export verification does not establish printability or a fit for every printer.
 
