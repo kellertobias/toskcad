@@ -844,10 +844,9 @@ impl DrawingEditor {
             .on_hover_cursor(egui::CursorIcon::Crosshair);
         if response.clicked()
             && let Some(at) = response.interact_pointer_pos()
+            && let Err(error) = self.place_view(canvas::paper_point(paper, scale, at))
         {
-            if let Err(error) = self.place_view(canvas::paper_point(paper, scale, at)) {
-                self.error = Some(error);
-            }
+            self.error = Some(error);
         }
     }
 }
