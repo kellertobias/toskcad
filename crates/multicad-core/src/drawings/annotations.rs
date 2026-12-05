@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 pub const ANNOTATION_CAPABILITY: &str = "drawings.annotations.1";
 pub const TRUE_LENGTH_CAPABILITY: &str = "drawings.true_length.1";
+pub const PAPER_DIMENSION_CAPABILITY: &str = "drawings.paper_dimension.1";
 pub const MAX_ANNOTATIONS: usize = 2048;
 /// Paper text height of annotation text, in mm.
 pub const ANNOTATION_TEXT_MM: f64 = 2.5;
@@ -168,12 +169,15 @@ pub enum AnnotationKind {
         geometry: DraftGeometry,
         line_width_mm: f64,
     },
-    /// A dimension between two sheet points, reading in page-scale units.
+    /// A dimension between two sheet points.
     DraftDimension {
         a: [f64; 2],
         b: [f64; 2],
         offset_mm: f64,
         precision: u8,
+        /// Older records use the page scale. New measurements use paper mm.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        paper_space: bool,
     },
 }
 
@@ -360,6 +364,7 @@ impl Annotation {
                 b,
                 offset_mm,
                 precision,
+                ..
             } => {
                 if a == b || !offset_mm.is_finite() || offset_mm.abs() > 500. || *precision > 6 {
                     return Err(invalid(
@@ -715,14 +720,25 @@ pub fn angle_dimension(
     }
 }
 
-/// A sheet dimension between two paper points, reading in page-scale units
-/// (paper length divided by the page scale).
+/// A legacy sheet dimension reported in page-scale units.
 pub fn draft_dimension(
     page: &Page,
     a: [f64; 2],
     b: [f64; 2],
     offset_mm: f64,
     precision: u8,
+) -> AnnotationGraphic {
+    sheet_dimension(page, a, b, offset_mm, precision, false)
+}
+
+/// A sheet dimension between two paper points.
+pub fn sheet_dimension(
+    page: &Page,
+    a: [f64; 2],
+    b: [f64; 2],
+    offset_mm: f64,
+    precision: u8,
+    paper_space: bool,
 ) -> AnnotationGraphic {
     let s = page.settings.scale;
     let ratio = s.numerator as f64 / s.denominator as f64;
@@ -732,7 +748,12 @@ pub fn draft_dimension(
         add(a, scale(normal, offset_mm)),
         add(b, scale(normal, offset_mm)),
     );
-    let value = length(sub(b, a)) / ratio;
+    let length_mm = length(sub(b, a));
+    let value = if paper_space {
+        length_mm
+    } else {
+        length_mm / ratio
+    };
     let angle = along[1].portable_atan2(along[0]).to_degrees();
     let angle = if angle > 90. || angle <= -90. {
         angle - 180. * angle.signum()
@@ -1080,7 +1101,11 @@ pub fn page_conflicts(
                 b,
                 offset_mm,
                 precision,
-            } => (draft_dimension(page, *a, *b, *offset_mm, *precision), false),
+                paper_space,
+            } => (
+                sheet_dimension(page, *a, *b, *offset_mm, *precision, *paper_space),
+                false,
+            ),
             _ => (sheet_graphic(annotation), false),
         };
         let bounds = match table_bounds(annotation) {

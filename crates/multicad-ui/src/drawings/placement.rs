@@ -44,6 +44,42 @@ fn on_circle(center: [f64; 2], r: f64, deg: f64) -> [f64; 2] {
     ]
 }
 
+fn closest_on_segment(raw: [f64; 2], a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    let [x, y] = sub(b, a);
+    let [u, v] = sub(raw, a);
+    let squared = x * x + y * y;
+    let fraction = if squared > 0. {
+        ((u * x + v * y) / squared).clamp(0., 1.)
+    } else {
+        0.
+    };
+    [a[0] + x * fraction, a[1] + y * fraction]
+}
+
+fn closest_on_drafting(raw: [f64; 2], geometry: &DraftGeometry) -> Option<[f64; 2]> {
+    match geometry {
+        DraftGeometry::Line { a, b } => Some(closest_on_segment(raw, *a, *b)),
+        DraftGeometry::Circle { center, radius_mm } => {
+            Some(on_circle(*center, *radius_mm, angle_deg(*center, raw)))
+        }
+        DraftGeometry::Arc {
+            center,
+            radius_mm,
+            start_deg,
+            sweep_deg,
+        } => {
+            let angle = angle_deg(*center, raw);
+            let travel = ((angle - start_deg) * sweep_deg.signum()).rem_euclid(360.);
+            (travel <= sweep_deg.abs()).then(|| on_circle(*center, *radius_mm, angle))
+        }
+        DraftGeometry::Hatch { boundary, .. } => boundary
+            .iter()
+            .zip(boundary.iter().cycle().skip(1))
+            .map(|(a, b)| closest_on_segment(raw, *a, *b))
+            .min_by(|a, b| dist(raw, *a).total_cmp(&dist(raw, *b))),
+    }
+}
+
 /// Points a drafting tool needs (hatch: at least three, finished explicitly).
 pub fn required_points(tool: DrawingTool) -> Option<usize> {
     match tool {
@@ -139,6 +175,7 @@ pub fn build(tool: DrawingTool, points: &[[f64; 2]]) -> Option<AnnotationKind> {
                 b: *b,
                 offset_mm: offset,
                 precision: 1,
+                paper_space: true,
             })
         }
         _ => None,
@@ -233,6 +270,16 @@ pub fn set_handle(kind: &mut AnnotationKind, index: usize, p: [f64; 2]) {
 }
 
 impl DrawingEditor {
+    pub(super) fn placing_sheet_dimension(&self) -> bool {
+        matches!(
+            self.placement,
+            Some(Placement::Draft {
+                tool: DrawingTool::DraftDimension,
+                ..
+            })
+        )
+    }
+
     pub fn placement(&self) -> Option<&Placement> {
         self.placement.as_ref()
     }
@@ -311,14 +358,39 @@ impl DrawingEditor {
     /// (with `ortho`) horizontal/vertical from the previous point, then to the
     /// paper grid, and always inside the printable area.
     pub fn snap(&self, raw: [f64; 2], ortho: bool) -> [f64; 2] {
-        let nearest = self
-            .snap_targets()
-            .into_iter()
-            .filter(|t| dist(*t, raw) <= SNAP_MM)
-            .min_by(|a, b| dist(*a, raw).total_cmp(&dist(*b, raw)));
+        let line_position = matches!(&self.placement, Some(Placement::Draft {
+            tool: DrawingTool::DraftDimension, points,
+        }) if points.len() == 2);
+        let nearest = if line_position {
+            None
+        } else {
+            self.snap_targets()
+                .into_iter()
+                .filter(|t| dist(*t, raw) <= SNAP_MM)
+                .min_by(|a, b| dist(*a, raw).total_cmp(&dist(*b, raw)))
+                .or_else(|| {
+                    if self.placing_sheet_dimension() {
+                        self.draft
+                            .iter()
+                            .flat_map(|page| &page.annotations)
+                            .filter_map(|annotation| {
+                                let AnnotationKind::Draft { geometry, .. } = &annotation.kind
+                                else {
+                                    return None;
+                                };
+                                closest_on_drafting(raw, geometry)
+                            })
+                            .filter(|point| dist(raw, *point) <= SNAP_MM)
+                            .min_by(|a, b| dist(raw, *a).total_cmp(&dist(raw, *b)))
+                    } else {
+                        None
+                    }
+                })
+        };
         let mut p = nearest.unwrap_or_else(|| {
             let mut p = raw.map(|v| (v / GRID_MM).round() * GRID_MM);
             if ortho
+                && !line_position
                 && let Some(Placement::Draft { points, .. }) = &self.placement
                 && let Some(last) = points.last()
             {
@@ -358,8 +430,13 @@ impl DrawingEditor {
                     return Err("Click a different point".into());
                 }
                 points.push(point);
-                if required_points(tool) == Some(points.len()) {
-                    return self.finish_placement();
+                if required_points(tool) == Some(points.len())
+                    && let Err(error) = self.finish_placement()
+                {
+                    if let Some(Placement::Draft { points, .. }) = &mut self.placement {
+                        points.pop();
+                    }
+                    return Err(error);
                 }
                 Ok(())
             }
@@ -497,10 +574,17 @@ impl DrawingEditor {
             return;
         };
         let (tool, count) = (*tool, points.len());
-        ui.heading(tool.label());
-        ui.label(prompt(tool, count));
-        ui.small(crate::localization::localized_format!("Points snap to drafting points within {SNAP_MM} mm, otherwise to a {GRID_MM} mm grid. Shift keeps lines horizontal or vertical.", "Punkte rasten im Abstand von bis zu {SNAP_MM} mm an Zeichenpunkten ein, sonst am Raster mit {GRID_MM} mm Abstand. Die Shift-Taste hält Linien horizontal oder vertikal."
-        ));
+        if tool == DrawingTool::DraftDimension {
+            ui.label(crate::localization::text(prompt(tool, count)));
+            ui.small(crate::localization::text(
+                "Measures the distance in paper millimeters.",
+            ));
+        } else {
+            ui.heading(tool.label());
+            ui.label(prompt(tool, count));
+            ui.small(crate::localization::localized_format!("Points snap to drafting points within {SNAP_MM} mm, otherwise to a {GRID_MM} mm grid. Shift keeps lines horizontal or vertical.", "Punkte rasten im Abstand von bis zu {SNAP_MM} mm an Zeichenpunkten ein, sonst am Raster mit {GRID_MM} mm Abstand. Die Shift-Taste hält Linien horizontal oder vertikal."
+            ));
+        }
         let mut finish = false;
         let mut cancel = false;
         ui.horizontal_wrapped(|ui| {
@@ -619,8 +703,16 @@ impl DrawingEditor {
                                 b,
                                 offset_mm,
                                 precision,
+                                paper_space,
                             } => page.map(|page| {
-                                drawings::draft_dimension(page, *a, *b, *offset_mm, *precision)
+                                drawings::sheet_dimension(
+                                    page,
+                                    *a,
+                                    *b,
+                                    *offset_mm,
+                                    *precision,
+                                    *paper_space,
+                                )
                             }),
                             _ => Some(drawings::sheet_graphic(&Annotation {
                                 id: EntityId::new(),
@@ -645,9 +737,8 @@ impl DrawingEditor {
             }
             if response.clicked()
                 && let Some(p) = response.interact_pointer_pos()
-                && let Err(error) = self.placement_click(to_paper(p), ortho)
             {
-                self.error = Some(error);
+                self.error = self.placement_click(to_paper(p), ortho).err();
             }
             return;
         }

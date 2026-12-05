@@ -164,6 +164,7 @@ fn fixture() -> Fixture {
             b: [100., 30.],
             offset_mm: -6.,
             precision: 0,
+            paper_space: false,
         },
     });
     let page_id = page.id;

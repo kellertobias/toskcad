@@ -184,6 +184,7 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
         Command::Drawing(
             crate::drawings::DrawingTool::Text
             | crate::drawings::DrawingTool::Dimension
+            | crate::drawings::DrawingTool::DraftDimension
             | crate::drawings::DrawingTool::Leader,
         ) => Some((Mode::Drawings, "Annotate")),
         Command::Extension("duplicate") => Some((Mode::Model, "Common")),
@@ -800,6 +801,7 @@ impl Default for Registry {
                             "drawing-section",
                             "drawing-note",
                             "drawing-dimension",
+                            "draft-dimension",
                             "drawing-leader",
                             "sheet-page",
                             "page-setup",
@@ -819,6 +821,7 @@ impl Default for Registry {
                         &[
                             "drawing-note",
                             "drawing-dimension",
+                            "draft-dimension",
                             "drawing-leader",
                             "drawing-table",
                             "drawing-schedule",
@@ -1389,6 +1392,7 @@ mod tests {
         for tool in [
             DrawingTool::Text,
             DrawingTool::Dimension,
+            DrawingTool::DraftDimension,
             DrawingTool::Leader,
         ] {
             let command = Command::Drawing(tool);

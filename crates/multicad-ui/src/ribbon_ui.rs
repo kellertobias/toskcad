@@ -184,6 +184,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
                 entries: vec![
                     Entry::Tool("drawing-note"),
                     Entry::Tool("drawing-dimension"),
+                    Entry::Tool("draft-dimension"),
                     Entry::Tool("drawing-leader"),
                 ],
             },
@@ -218,7 +219,12 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
             (Mode::Drawings, "Annotate") => &[
                 (
                     "Annotations",
-                    &["drawing-note", "drawing-dimension", "drawing-leader"],
+                    &[
+                        "drawing-note",
+                        "drawing-dimension",
+                        "draft-dimension",
+                        "drawing-leader",
+                    ],
                 ),
                 ("Tables", &["drawing-table", "drawing-schedule"]),
             ],
@@ -1178,6 +1184,8 @@ mod tests {
                     "Add model view",
                     "Detail view",
                     "Text note",
+                    "Model dimension",
+                    "Sheet dimension",
                     "Page setup",
                     "Page actions",
                 ];

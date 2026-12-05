@@ -193,6 +193,123 @@ fn saved_drawing(h: &Harness) -> multicad_core::drawings::Page {
 }
 
 #[test]
+fn sheet_dimension_uses_paper_geometry_without_a_model_view() {
+    use multicad_core::{drawings, project_file};
+
+    let mut h = Harness::new(Document::new("Paper dimension review").unwrap());
+    h.click_label("Drawings");
+    h.click_label("New drawing");
+    sheet_widget(&mut h, "Model length", false);
+    h.type_into_field("Model length", "4");
+    wait_and_apply_page(&mut h);
+    assert_eq!(saved_drawing(&h).settings.scale.denominator, 4);
+    let click = |h: &mut Harness, point| {
+        h.click_at(h.app.current().drawings.sheet_point(point).unwrap());
+        h.frame(vec![]);
+    };
+    h.click_label("Drafting");
+    h.click_label("Sheet line");
+    click(&mut h, [30., 60.]);
+    click(&mut h, [54., 92.]);
+    wait_and_apply_page(&mut h);
+    let base = saved_drawing(&h);
+    assert!(base.views.is_empty());
+    assert_eq!(base.annotations.len(), 1);
+
+    h.click_label("Common");
+    assert!(
+        toolbar_caption(&mut h, "Model dimension").left()
+            < toolbar_caption(&mut h, "Sheet dimension").left()
+    );
+    h.click_label("Sheet dimension");
+    click(&mut h, [30.5, 59.5]);
+    click(&mut h, [54.5, 92.5]);
+    let preview_position = h.app.current().drawings.sheet_point([51.5, 69.]).unwrap();
+    let preview = h.render(vec![egui::Event::PointerMoved(preview_position)]);
+    let accent = egui::Color32::from_rgb(30, 110, 180);
+    for point in [[30., 60.], [54., 92.]] {
+        let screen = h.app.current().drawings.sheet_point(point).unwrap();
+        assert!(preview.shapes.iter().any(|entry| matches!(
+            &entry.shape,
+            egui::Shape::Circle(circle) if circle.fill == accent && circle.center.distance(screen) < 0.1
+        )));
+    }
+    assert!(preview.shapes.iter().any(|entry| matches!(
+        &entry.shape, egui::Shape::Text(text) if text.galley.text() == "40.0"
+    )));
+    preview.drop_without_applying_deltas();
+    assert!(!h.app.current().drawings.dirty());
+    click(&mut h, [51.5, 69.]);
+    wait_and_apply_page(&mut h);
+    let first = saved_drawing(&h).annotations[1].clone();
+    assert!(matches!(
+        first.kind,
+        drawings::AnnotationKind::DraftDimension {
+            a: [30., 60.],
+            b: [54., 92.],
+            paper_space: true,
+            ..
+        }
+    ));
+    assert!(h.texts().iter().any(|text| text == "40.0"));
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    assert_eq!(saved_drawing(&h).annotations, base.annotations);
+    h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+    assert_eq!(saved_drawing(&h).annotations[1], first);
+
+    h.click_label("Sheet dimension");
+    click(&mut h, [42.6, 75.55]);
+    click(&mut h, [54., 92.]);
+    click(&mut h, [37., 92.5]);
+    wait_and_apply_page(&mut h);
+    let saved = saved_drawing(&h);
+    assert_eq!(saved.annotations.len(), 3);
+    assert_eq!(saved.annotations[1], first);
+    let drawings::AnnotationKind::DraftDimension {
+        a, b, paper_space, ..
+    } = saved.annotations[2].kind
+    else {
+        panic!("second sheet dimension")
+    };
+    assert!(paper_space);
+    assert!((a[0] - 42.).abs() < 1e-4 && (a[1] - 76.).abs() < 1e-4);
+    assert_eq!(b, [54., 92.]);
+
+    let current = h.app.current();
+    let sheet = current.drawings.selected_page().unwrap();
+    let file = project_file::ProjectFile::new(current.session.document().clone()).unwrap();
+    assert!(
+        file.capabilities()
+            .contains(drawings::PAPER_DIMENSION_CAPABILITY)
+    );
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    assert_eq!(
+        drawings::read(&reopened, sheet.book).unwrap().pages,
+        [saved]
+    );
+    let evaluation = native_drawing_evaluation(&reopened, 0).unwrap();
+    let rendered =
+        drawings::render::render_page(&reopened, 0, sheet.book, sheet.page, &evaluation).unwrap();
+    let dxf = drawings::dxf::render_dxf(&rendered, 1., 4);
+    let pdf = drawings::pdf::render_pdf(&[rendered], "Paper dimension");
+    let pdf = String::from_utf8_lossy(&pdf);
+    for value in ["40.0", "20.0"] {
+        assert!(pdf.contains(&format!("({value})")));
+        assert!(dxf.lines().any(|line| line == value));
+    }
+    assert!(!pdf.contains("(160.0)"));
+}
+
+#[test]
 fn model_dimension_measures_native_corners_on_the_sheet_and_exports_from_saved_source() {
     use multicad_core::{drawings, inspection, project_file};
 

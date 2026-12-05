@@ -3,7 +3,7 @@
 //! it, so every format shows the same geometry, text and line weights.
 use super::{
     AnnotationEvaluation, AnnotationGraphic, AnnotationKind, DrawingEvaluation, LINE_MM,
-    PageLayout, VectorRole, ViewEvaluation, draft_dimension, layout_page, sheet_graphic,
+    PageLayout, VectorRole, ViewEvaluation, layout_page, sheet_dimension, sheet_graphic,
 };
 use crate::document::{Document, EntityId};
 use multicad_precision::PortableMath as _;
@@ -371,7 +371,11 @@ pub fn render_page(
                 b,
                 offset_mm,
                 precision,
-            } => (draft_dimension(page, *a, *b, *offset_mm, *precision), 0.18),
+                paper_space,
+            } => (
+                sheet_dimension(page, *a, *b, *offset_mm, *precision, *paper_space),
+                0.18,
+            ),
             AnnotationKind::Draft { line_width_mm, .. } => {
                 (sheet_graphic(annotation), *line_width_mm)
             }

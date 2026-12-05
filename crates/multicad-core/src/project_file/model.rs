@@ -409,6 +409,12 @@ impl ProjectFile {
         }) {
             required.insert(crate::drawings::TRUE_LENGTH_CAPABILITY.into());
         }
+        if crate::drawings::books(&self.document).any(|id| {
+            crate::drawings::read(&self.document, id)
+                .is_ok_and(|book| crate::drawings::has_paper_dimensions(&book))
+        }) {
+            required.insert(crate::drawings::PAPER_DIMENSION_CAPABILITY.into());
+        }
         if crate::drawings::guides(&self.document).next().is_some() {
             required.insert(crate::drawings::GUIDE_CAPABILITY.into());
         }
@@ -575,6 +581,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::drawings::PART_FILTER_CAPABILITY.into(),
         crate::drawings::ANNOTATION_CAPABILITY.into(),
         crate::drawings::TRUE_LENGTH_CAPABILITY.into(),
+        crate::drawings::PAPER_DIMENSION_CAPABILITY.into(),
         crate::drawings::GUIDE_CAPABILITY.into(),
         crate::drawings::GUIDED_VIEW_CAPABILITY.into(),
         crate::drawings::TITLE_LOGO_CAPABILITY.into(),

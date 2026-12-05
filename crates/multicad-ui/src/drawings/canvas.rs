@@ -613,8 +613,9 @@ fn annotations(
                 b,
                 offset_mm,
                 precision,
+                paper_space,
             } => (
-                drawings::draft_dimension(page, *a, *b, *offset_mm, *precision),
+                drawings::sheet_dimension(page, *a, *b, *offset_mm, *precision, *paper_space),
                 0.18,
                 egui::Color32::BLACK,
             ),

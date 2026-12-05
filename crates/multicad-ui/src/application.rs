@@ -2875,6 +2875,20 @@ impl Application {
             .hint(command, &self.shortcut_context(ctx))
             .map(|key| format!("{label} · {key}"))
             .unwrap_or_else(|| label.into());
+        if let Command::Drawing(tool) = command {
+            let help = match tool {
+                crate::drawings::DrawingTool::DraftDimension => {
+                    Some("Measure between two points on the sheet in paper millimeters.")
+                }
+                crate::drawings::DrawingTool::Dimension => Some(
+                    "Measure native model corners in a model view and place an associative dimension.",
+                ),
+                _ => None,
+            };
+            if let Some(help) = help {
+                return format!("{hint}\n{}", crate::localization::text(help));
+            }
+        }
         if let Command::Draw(tool) = command {
             format!(
                 "{hint}\n{} {}",

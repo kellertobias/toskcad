@@ -9,6 +9,8 @@ impl DrawingEditor {
     pub(super) fn inspector_heading(&self) -> &'static str {
         if self.sheet_measure.is_some() {
             "Measure"
+        } else if self.placing_sheet_dimension() {
+            DrawingTool::DraftDimension.label()
         } else if self.view_placement_active() {
             "Place model view"
         } else if self.selected_view.is_some() {
@@ -87,6 +89,11 @@ impl DrawingEditor {
         controls::inspector_form_layout(ui);
         if self.sheet_measure.is_some() {
             self.sheet_measure_inspector(ui, session);
+            self.page_actions(ui, session);
+            return;
+        }
+        if self.placing_sheet_dimension() {
+            self.draft_placement_inspector(ui);
             self.page_actions(ui, session);
             return;
         }

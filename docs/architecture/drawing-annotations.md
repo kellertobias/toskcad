@@ -20,11 +20,11 @@ keep their previous wire form.
 | Weld symbol | Leader points, symbol, arrow/other/both side, size, length, all-around, field, tail | Drawn on a 24 mm reference line |
 | Table | Top-left position, title, columns with widths, rows, row height | Placeable schedule; content authored or supplied by a producer |
 | Sheet geometry | Line, circle, arc or hatch polygon, line width | Paper millimeters, independent of model sketches |
-| Sheet dimension | Two paper points, offset, decimals | Reads paper length divided by the page scale |
+| Sheet dimension | Two paper points, offset, decimals, measurement basis | New dimensions read paper millimeters. Previously saved dimensions retain their page-scale values. |
 
 - **Measures.** A model dimension's measure is one of:
   - linear between two references, measured horizontally, vertically or
-    aligned in the view;
+    aligned in the view, or as the true distance between model points;
   - the radius or diameter of a circular edge;
   - the angle between two straight edges.
 - **References.** References are persistent topology intents, the same ones
@@ -47,7 +47,8 @@ references:
 - **Linear.** The native closest-point witnesses of the two references are
   projected into the view's u/v plane. The value is the u, v or in-plane
   distance in model millimeters, as on a standard drawing: a feature oblique
-  to the view reads its projected length.
+  to the view reads its projected length. A true-length dimension uses the
+  projected witnesses for placement and labels their actual 3D distance.
 - **Radius and diameter.** The resolved circular edge gives the true model
   radius. The leader starts at 45° on a full circle, or at the middle of an
   arc.
@@ -99,13 +100,13 @@ CAD-93 owns.
 
 ## Editing
 
-The Drawings ribbon has an Annotate tab (model dimension, leader, weld symbol,
-table) and a Drafting tab (sheet line, circle, arc, hatch, dimension).
+Model dimension and Sheet dimension appear in Common and Annotate. Drafting
+also offers Sheet dimension alongside sheet lines, circles, arcs, and hatches.
 
-- **Model dimensions.** They come from a pinned measurement, so the existing
-  Measure tool supplies the persistent references. The page inspector offers
-  Horizontal, Vertical, Aligned, R of A, Ø of A and Angle for each pin, in the
-  selected view.
+- **Model dimensions.** Model dimension opens Measure in Drawings. Pick two
+  visible native corners, choose Place dimension, then click to position the
+  dimension line. Existing pins offer Horizontal, Vertical, Aligned, R of A,
+  Ø of A and Angle in the selected view.
 - **Editing in the inspector.** Selecting an annotation on the canvas or in
   the inspector edits its fields. It also offers Move, Rotate (about its first
   point), Copy (a new identity, offset) and Remove.

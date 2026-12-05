@@ -245,6 +245,20 @@ pub fn has_true_length_dimensions(book: &super::DrawingBook) -> bool {
             }))
         })
 }
+pub fn has_paper_dimensions(book: &super::DrawingBook) -> bool {
+    book.pages
+        .iter()
+        .flat_map(|page| &page.annotations)
+        .any(|annotation| {
+            matches!(
+                annotation.kind,
+                super::AnnotationKind::DraftDimension {
+                    paper_space: true,
+                    ..
+                }
+            )
+        })
+}
 pub fn has_views(book: &super::DrawingBook) -> bool {
     book.pages.iter().any(|p| !p.views.is_empty())
 }

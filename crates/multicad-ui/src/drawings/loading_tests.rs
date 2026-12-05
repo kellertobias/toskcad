@@ -202,6 +202,7 @@ fn site_plan_text_uses_the_exported_left_baselines_and_wrap_positions() {
                 b: [57., 140.],
                 offset_mm: 6.,
                 precision: 1,
+                paper_space: false,
             },
         },
     ]);

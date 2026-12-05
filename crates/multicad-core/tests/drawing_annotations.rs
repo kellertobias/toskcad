@@ -133,6 +133,7 @@ fn sheet_transforms_are_rigid_and_drafting_dimensions_read_in_page_units() {
         b: [70., 80.],
         offset_mm: 5.,
         precision: 1,
+        paper_space: false,
     };
     let g = |kind: &AnnotationKind| match kind {
         AnnotationKind::DraftDimension {
@@ -140,11 +141,41 @@ fn sheet_transforms_are_rigid_and_drafting_dimensions_read_in_page_units() {
             b,
             offset_mm,
             precision,
+            ..
         } => draft_dimension(&page, *a, *b, *offset_mm, *precision),
         _ => unreachable!(),
     };
     // 50 mm on a 1:2 page reads 100.
     assert_eq!(g(&dim).text, "100.0");
+    let legacy = serde_json::to_value(&dim).unwrap();
+    assert!(legacy.get("paper_space").is_none());
+    assert_eq!(
+        serde_json::from_value::<AnnotationKind>(legacy).unwrap(),
+        dim
+    );
+    let mut new_dimension = dim.clone();
+    if let AnnotationKind::DraftDimension { paper_space, .. } = &mut new_dimension {
+        *paper_space = true;
+    }
+    let new_dimension =
+        serde_json::from_value::<AnnotationKind>(serde_json::to_value(new_dimension).unwrap())
+            .unwrap();
+    if let AnnotationKind::DraftDimension {
+        a,
+        b,
+        offset_mm,
+        precision,
+        paper_space,
+    } = new_dimension
+    {
+        assert!(paper_space);
+        assert_eq!(
+            sheet_dimension(&page, a, b, offset_mm, precision, paper_space).text,
+            "50.0"
+        );
+    } else {
+        panic!("paper dimension");
+    }
     let t = SheetTransform {
         translate_mm: [12., -3.],
         rotate_deg: 33.,

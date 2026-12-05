@@ -5,6 +5,40 @@ use super::*;
 use multicad_core::drawings::{AnnotationKind, DraftGeometry};
 use placement::{handles, prompt, set_handle};
 
+#[test]
+fn a_rejected_sheet_dimension_offset_keeps_both_witnesses_for_retry() {
+    let (mut editor, mut session, _) = view_editor(false);
+    editor.draft.as_mut().unwrap().settings.paper = drawings::PaperSize::Custom {
+        width_mm: 800.,
+        height_mm: 800.,
+    };
+    editor
+        .invoke(&mut session, DrawingTool::DraftDimension, Channel::Ui)
+        .unwrap();
+    editor.placement_click([100., 100.], false).unwrap();
+    editor.placement_click([140., 100.], false).unwrap();
+    assert!(
+        editor
+            .placement_click([120., 700.], false)
+            .unwrap_err()
+            .contains("offset within 500 mm")
+    );
+    assert!(editor.draft.as_ref().unwrap().annotations.is_empty());
+    assert!(
+        matches!(editor.placement(), Some(Placement::Draft { points, .. }) if points.len() == 2)
+    );
+    editor.placement_click([120., 115.], false).unwrap();
+    assert!(!editor.placing());
+    assert!(matches!(
+        editor.draft.as_ref().unwrap().annotations[0].kind,
+        AnnotationKind::DraftDimension {
+            offset_mm: -15.,
+            paper_space: true,
+            ..
+        }
+    ));
+}
+
 /// Run the full editor for one frame with optional input events.
 fn frame(
     ctx: &egui::Context,

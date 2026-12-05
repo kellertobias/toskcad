@@ -99,6 +99,7 @@ impl DrawingEditor {
                 b: [x + 30., y],
                 offset_mm: 6.,
                 precision: 1,
+                paper_space: true,
             },
             _ => return Err("Not an annotation tool".into()),
         };
@@ -552,6 +553,7 @@ impl DrawingEditor {
                 b,
                 offset_mm,
                 precision,
+                paper_space,
             } => {
                 point(ui, "From", a);
                 point(ui, "To", b);
@@ -566,9 +568,11 @@ impl DrawingEditor {
                         .range(0..=6)
                         .prefix("Decimals "),
                 );
-                ui.small(crate::localization::text(
-                    "Reads paper length divided by the page scale.",
-                ));
+                ui.small(crate::localization::text(if *paper_space {
+                    "Measures the distance in paper millimeters."
+                } else {
+                    "Reads paper length divided by the page scale."
+                }));
             }
         }
         let movable = !matches!(annotation.kind, AnnotationKind::Dimension { .. });

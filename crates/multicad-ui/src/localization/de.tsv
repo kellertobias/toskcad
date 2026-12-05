@@ -3380,6 +3380,12 @@ Shared type name	Gemeinsamer Typname
 Sheet arc	Blattbogen
 Sheet circle	Blattkreis
 Sheet dimension	Blattmaß
+Sheet dimension: click the first point	Blattmaß: Den ersten Punkt anklicken.
+Sheet dimension: click the second point	Blattmaß: Den zweiten Punkt anklicken.
+Sheet dimension: click where the dimension line goes	Blattmaß: Die Position der Maßlinie anklicken.
+Measures the distance in paper millimeters.	Misst den Abstand in Papiermillimetern.
+Measure between two points on the sheet in paper millimeters.	Den Abstand zwischen zwei Punkten auf dem Blatt in Papiermillimetern messen.
+Measure native model corners in a model view and place an associative dimension.	Modellecken in einer Modellansicht messen und ein assoziatives Maß platzieren.
 Sheet edit changed its producer identity	Beim Bearbeiten des Blechs hat sich die Identität des erzeugenden Formelements geändert.
 Sheet flange edge chosen · adjust it in the Inspector	Flanschkante ausgewählt · Einstellungen im Inspektor anpassen
 Orbit to drag the bend angle	Ansicht drehen, um den Biegewinkel zu ziehen

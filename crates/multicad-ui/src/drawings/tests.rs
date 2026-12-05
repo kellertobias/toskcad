@@ -1120,8 +1120,8 @@ fn sheet_annotations_add_edit_move_copy_and_apply_as_one_page_edit() {
         "{canvas}"
     );
     assert!(
-        canvas.contains("60.0"),
-        "the 30 mm sheet dimension reads 60 on a 1:2 page: {canvas}"
+        canvas.lines().any(|text| text == "30.0"),
+        "the sheet dimension reads 30 paper millimeters on a 1:2 page: {canvas}"
     );
 
     publish_editor(&mut editor, &session);
