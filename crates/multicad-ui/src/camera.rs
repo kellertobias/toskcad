@@ -80,6 +80,13 @@ impl Camera {
     pub fn quarter_roll(quarters: i32) -> f32 {
         quarters.rem_euclid(4) as f32 * std::f32::consts::FRAC_PI_2
     }
+    /// Roll the image clockwise by an angle without changing the view axis.
+    pub(crate) fn roll_by(&mut self, radians: f32) {
+        if radians.is_finite() && radians != 0. {
+            let turn = std::f32::consts::TAU;
+            self.roll = (self.roll + radians % turn).rem_euclid(turn);
+        }
+    }
     /// Look along `toward_eye` (a unit vector from the target to the eye)
     /// without changing target, zoom or roll. A vertical direction keeps the
     /// current heading.

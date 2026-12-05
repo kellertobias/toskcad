@@ -3397,9 +3397,9 @@ impl Application {
         if self.tick_reviews() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
-        if !self.welcome
-            && self.current().view_restore_pending
-            && ctx.input(|i| {
+        if !self.welcome && self.current().view_restore_pending && {
+            let macos = ctx.os() == egui::os::OperatingSystem::Mac;
+            ctx.input(|i| {
                 i.events.iter().any(|event| {
                     matches!(
                         event,
@@ -3408,10 +3408,10 @@ impl Application {
                             | egui::Event::Key { pressed: true, .. }
                             | egui::Event::PointerButton { pressed: true, .. }
                             | egui::Event::MouseWheel { .. }
-                    )
+                    ) || macos && crate::camera_gestures::is_twist(event)
                 })
             })
-        {
+        } {
             self.cancel_pending_view_restore();
         }
         self.poll_recents(&ctx);

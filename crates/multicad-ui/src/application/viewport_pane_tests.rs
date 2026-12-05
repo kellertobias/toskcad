@@ -303,6 +303,73 @@ fn bottom_grid_menu_switches_between_single_view_and_linked_reference_views() {
 }
 
 #[test]
+fn mac_trackpad_roll_matches_the_arrows_and_keeps_split_references_aligned() {
+    let (document, _) = stock_parts();
+    let mut h = Harness::new(document.clone());
+    h.ctx.set_os(egui::os::OperatingSystem::Mac);
+    h.app.current_mut().sketch.home_view();
+    h.frame(vec![]);
+    let rect = h.app.current().sketch.viewport_rect.unwrap();
+    let shift_swipe = |delta| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta,
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::SHIFT,
+    };
+    h.frame(vec![egui::Event::PointerMoved(rect.center())]);
+    let before = h.app.current().sketch.camera;
+    h.frame(vec![
+        egui::Event::Rotate(std::f32::consts::FRAC_PI_2),
+        shift_swipe(egui::vec2(30., 0.)),
+    ]);
+    let quarter_turn = Camera {
+        roll: Camera::quarter_roll(1),
+        ..before
+    };
+    assert_eq!(h.app.current().sketch.camera, quarter_turn);
+    assert_eq!(quarter_turn.basis()[0], before.basis()[1]);
+    assert_eq!(quarter_turn.basis()[2], before.basis()[2]);
+
+    h.frame(vec![shift_swipe(egui::vec2(4., -25.))]);
+    let rolled = Camera {
+        roll: quarter_turn.roll - 0.25,
+        ..quarter_turn
+    };
+    assert_eq!(h.app.current().sketch.camera, rolled);
+    h.frame(vec![egui::Event::PointerMoved(egui::Pos2::ZERO)]);
+    h.frame(vec![egui::Event::Rotate(0.5)]);
+    assert_eq!(h.app.current().sketch.camera, rolled);
+
+    let split = choose_layout(&mut h, "Multi-view", 4);
+    h.click_label("Top");
+    let top = orthographic_index(&split, 2);
+    h.frame(vec![egui::Event::PointerMoved(split[top].1.center())]);
+    h.frame(vec![egui::Event::Rotate(0.5)]);
+    assert_eq!(h.app.current().sketch.viewport_panes_for_tests(), split);
+
+    let perspective = split
+        .iter()
+        .position(|(camera, _)| camera.perspective)
+        .unwrap();
+    let (perspective_camera, perspective_rect) = split[perspective];
+    h.frame(vec![egui::Event::PointerMoved(perspective_rect.center())]);
+    h.frame(vec![egui::Event::Rotate(0.5)]);
+    h.frame(vec![egui::Event::PointerMoved(egui::Pos2::ZERO)]);
+    let mut expected_split = split;
+    expected_split[perspective].0 = Camera {
+        roll: 0.5,
+        ..perspective_camera
+    };
+    assert_eq!(
+        h.app.current().sketch.viewport_panes_for_tests(),
+        expected_split
+    );
+    assert_eq!(h.app.current().sketch.viewport_rect, Some(perspective_rect));
+    assert_eq!(h.app.current().session.document(), &document);
+    assert_eq!(h.revision(), 0);
+}
+
+#[test]
 fn secondary_pane_picks_share_one_checked_edit_and_undo_history() {
     let (document, parts) = stock_parts();
     let mut h = Harness::new(document.clone());

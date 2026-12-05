@@ -23,6 +23,10 @@ pub(crate) fn feed_native(ctx: &egui::Context, orbit: NativeOrbit) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::new("native-trackpad-frame"), orbit));
 }
 
+pub(crate) fn is_twist(event: &Event) -> bool {
+    matches!(event, Event::Rotate(angle) if angle.is_finite() && *angle != 0.)
+}
+
 #[cfg(test)]
 pub(crate) fn navigate(ui: &egui::Ui, response: &egui::Response, camera: &mut Camera) {
     navigate_with_plane(ui, response, camera, false, None);
@@ -85,7 +89,10 @@ pub(crate) fn navigate_with_plane(
             }
         }
         let scale = camera.scale;
-        ui.input(|input| apply_events_with_plane(camera, &input.events, native.active, planar));
+        let macos = ui.ctx().os() == egui::os::OperatingSystem::Mac;
+        ui.input(|input| {
+            apply_events_with_plane(camera, &input.events, native.active, planar, macos);
+        });
         if camera.scale != scale
             && let Some((scene, section)) = zoom_source
         {
@@ -116,22 +123,26 @@ pub(crate) fn navigate_with_plane(
 
 #[cfg(test)]
 fn apply_events(camera: &mut Camera, events: &[Event], three_fingers: bool) {
-    apply_events_with_plane(camera, events, three_fingers, false);
+    apply_events_with_plane(camera, events, three_fingers, false, false);
 }
 fn apply_events_with_plane(
     camera: &mut Camera,
     events: &[Event],
     three_fingers: bool,
     planar: bool,
+    macos: bool,
 ) {
+    let roll_enabled = macos && !planar && !three_fingers;
     let pinch = events
         .iter()
         .any(|event| matches!(event, Event::Zoom(factor) if factor.is_finite() && *factor > 0.));
+    let twist = roll_enabled && events.iter().any(is_twist);
     for event in events {
         match event {
             Event::Zoom(factor) if !three_fingers && factor.is_finite() && *factor > 0. => {
                 camera.scale = (camera.scale * factor).clamp(0.02, 100.);
             }
+            Event::Rotate(angle) if roll_enabled => camera.roll_by(*angle),
             Event::MouseWheel {
                 unit,
                 delta,
@@ -140,7 +151,19 @@ fn apply_events_with_plane(
             } if delta.is_finite() => {
                 let delta = delta.clamp(Vec2::splat(-2000.), Vec2::splat(2000.));
                 match unit {
-                    MouseWheelUnit::Point if three_fingers || pinch => {}
+                    MouseWheelUnit::Point if three_fingers || pinch || twist => {}
+                    MouseWheelUnit::Point
+                        if roll_enabled && modifiers.matches_exact(egui::Modifiers::SHIFT) =>
+                    {
+                        // Shift scrolling may arrive on either axis. Roll with
+                        // the dominant motion so a diagonal swipe counts once.
+                        let points = if delta.x.abs() > delta.y.abs() {
+                            delta.x
+                        } else {
+                            delta.y
+                        };
+                        camera.roll_by(points * 0.01);
+                    }
                     MouseWheelUnit::Point if modifiers.alt && !planar => camera.orbit(delta),
                     MouseWheelUnit::Point if !(modifiers.ctrl || modifiers.command) => {
                         camera.pan(delta);
@@ -173,11 +196,12 @@ mod tests {
             &[wheel(MouseWheelUnit::Point, delta, egui::Modifiers::ALT)],
             false,
             true,
+            true,
         );
         let mut expected = before;
         expected.pan(delta);
         assert_eq!(camera, expected);
-        apply_events_with_plane(&mut camera, &[Event::Zoom(1.2)], false, true);
+        apply_events_with_plane(&mut camera, &[Event::Zoom(1.2)], false, true, true);
         assert!((camera.scale - expected.scale * 1.2).abs() < 1e-6);
         assert_eq!((camera.yaw, camera.pitch), (before.yaw, before.pitch));
     }

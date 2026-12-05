@@ -147,6 +147,7 @@ pub const ROLL_SECONDS: f64 = 0.2;
 struct RollAnimation {
     from: f32,
     to: f32,
+    shown: f32,
     quarters: i32,
     start: f64,
 }
@@ -157,9 +158,14 @@ pub fn roll_animating(ctx: &egui::Context, widget: egui::Id) -> bool {
 }
 /// Advance a running roll; the last frame lands on the exact quarter turn.
 fn drive_roll(ui: &egui::Ui, id: egui::Id, camera: &mut Camera) {
-    let Some(animation) = ui.data(|d| d.get_temp::<RollAnimation>(id)) else {
+    let Some(mut animation) = ui.data(|d| d.get_temp::<RollAnimation>(id)) else {
         return;
     };
+    // A direct trackpad roll takes over from the button animation.
+    if camera.roll != animation.shown {
+        ui.data_mut(|d| d.remove::<RollAnimation>(id));
+        return;
+    }
     let t = ((ui.input(|i| i.time) - animation.start) / ROLL_SECONDS) as f32;
     if t >= 1.0 || !t.is_finite() {
         camera.roll = Camera::quarter_roll(animation.quarters);
@@ -167,6 +173,8 @@ fn drive_roll(ui: &egui::Ui, id: egui::Id, camera: &mut Camera) {
     } else {
         let eased = t.max(0.0) * t.max(0.0) * (3.0 - 2.0 * t.max(0.0));
         camera.roll = animation.from + (animation.to - animation.from) * eased;
+        animation.shown = camera.roll;
+        ui.data_mut(|d| d.insert_temp(id, animation));
         ui.ctx().request_repaint();
     }
 }
@@ -200,6 +208,7 @@ fn start_roll(
     let animation = RollAnimation {
         from: camera.roll,
         to: camera.roll + delta,
+        shown: camera.roll,
         quarters,
         start: ui.input(|i| i.time),
     };

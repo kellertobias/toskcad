@@ -291,19 +291,22 @@ impl ViewportPanes {
         }
 
         let hovered = responses.iter().position(Response::contains_pointer);
-        let (pressed, down, scroll) = ui.input(|input| {
+        let can_twist = self.drag_owner.or(hovered) == Some(PERSPECTIVE)
+            && ui.ctx().os() == egui::os::OperatingSystem::Mac;
+        let (pressed, down, navigated) = ui.input(|input| {
             (
                 input.pointer.any_pressed(),
                 input.pointer.any_down(),
                 input.events.iter().any(|event| {
                     matches!(event, egui::Event::MouseWheel { .. } | egui::Event::Zoom(_))
+                        || can_twist && crate::camera_gestures::is_twist(event)
                 }),
             )
         });
         if pressed && self.drag_owner.is_none() {
             self.drag_owner = hovered;
         }
-        if (pressed || scroll)
+        if (pressed || navigated)
             && let Some(slot) = self.drag_owner.or(hovered)
         {
             self.active = slot;

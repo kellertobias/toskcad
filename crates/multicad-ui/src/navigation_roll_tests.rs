@@ -89,6 +89,10 @@ impl Widget {
     }
     /// Click a roll arrow and wait until its animation has landed.
     fn click(&mut self, roll: Roll) {
+        self.start(roll);
+        self.settle();
+    }
+    fn start(&mut self, roll: Roll) {
         let (rect, _) = self.button(roll);
         let pos = rect.center();
         for pressed in [true, false] {
@@ -104,7 +108,6 @@ impl Widget {
             .drop_without_applying_deltas();
         }
         assert!(roll_animating(&self.ctx, self.id), "the roll animates");
-        self.settle();
     }
     fn settle(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -237,6 +240,17 @@ fn the_roll_animates_through_intermediate_angles() {
         "{seen:?}"
     );
     assert_eq!(widget.camera.roll, std::f32::consts::FRAC_PI_2);
+}
+
+#[test]
+fn a_direct_roll_takes_over_from_the_arrow_animation() {
+    let mut widget = Widget::new(Camera::default(), None);
+    widget.start(Roll::Clockwise);
+    widget.camera.roll_by(0.35);
+    let gesture_roll = widget.camera.roll;
+    widget.frame(vec![]).drop_without_applying_deltas();
+    assert!(!roll_animating(&widget.ctx, widget.id));
+    assert_eq!(widget.camera.roll, gesture_roll);
 }
 
 #[test]
