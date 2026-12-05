@@ -194,6 +194,19 @@ pub(crate) fn equipment_label(kind: Kind) -> &'static str {
         .map_or_else(|| kind.preset().name, |preset| preset.label)
 }
 
+pub(crate) fn equipment_artwork(kind: Kind) -> crate::icons::Glyph {
+    PRESETS
+        .iter()
+        .find(|preset| preset.kind == kind)
+        .and_then(|preset| {
+            crate::tool_artwork::tool_artwork(crate::registry::Mode::Model, preset.id)
+        })
+        .map_or_else(
+            || crate::icons::Glyph::Vector(equipment_icon(kind)),
+            |(id, art)| crate::icons::Glyph::Art(id, art),
+        )
+}
+
 fn equipment_icon(kind: Kind) -> Icon {
     match kind {
         Kind::CeilingLuminaire | Kind::WallLuminaire | Kind::LampHolderE27 => Icon::Light,

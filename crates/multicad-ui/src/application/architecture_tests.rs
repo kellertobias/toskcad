@@ -2492,6 +2492,154 @@ fn architecture_ribbon_opens_only_the_chosen_inspector() {
 }
 
 #[test]
+fn equipment_catalog_cards_wrap_and_activate_by_preview_or_keyboard() {
+    use super::ui_harness::Harness;
+    use crate::library::{LibraryEntry, LibraryOrigin};
+    use multicad_core::{equipment::Kind, project_file};
+
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../library/equipment-washing-machine-v2.tcd");
+    let entry = project_file::card(
+        &mut std::fs::File::open(&path).unwrap(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    assert!(entry.info.preview.is_some());
+    let washer = LibraryEntry {
+        origin: LibraryOrigin::Bundled,
+        id: entry.document,
+        document: entry.document,
+        path,
+        name: entry.info.name,
+        description: entry.info.description,
+        preview: entry.info.preview,
+        registered_unix_ms: 0,
+        symbol_definitions: entry.symbol_definitions,
+        tags: vec![],
+        mechanical_parts: entry.mechanical_parts,
+        problem: entry.info_error,
+    };
+    let (source, _, _, _) = crate::architecture_view::tests::building();
+    let labels = [
+        "Cooker / oven",
+        "Cooktop",
+        "Washing machine",
+        "Dryer",
+        "Refrigerator",
+        "Dishwasher",
+    ];
+    let as_rect = |bounds: egui::accesskit::Rect| {
+        egui::Rect::from_min_max(
+            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+        )
+    };
+    for (size, columns) in [(egui::vec2(1360., 860.), 4), (egui::vec2(1024., 600.), 3)] {
+        let mut h = Harness::with_size(source.document().clone(), size);
+        h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+        h.app.library.entries = std::sync::Arc::new(vec![washer.clone()]);
+        h.click_label("Architecture");
+        let tab = h.app.tab;
+        h.click_label("Add Equipment");
+        let out = h.render(vec![]);
+        let tree = out.platform_output.accesskit_update.as_ref().unwrap();
+        let cards: Vec<_> = labels
+            .iter()
+            .map(|label| {
+                let matches: Vec<_> = tree
+                    .nodes
+                    .iter()
+                    .filter(|(_, node)| {
+                        node.role() == egui::accesskit::Role::Button && node.label() == Some(*label)
+                    })
+                    .collect();
+                assert_eq!(matches.len(), 1, "{label}");
+                as_rect(matches[0].1.bounds().unwrap())
+            })
+            .collect();
+        assert!(cards.len() > columns);
+        for row in cards.chunks(columns) {
+            assert!(row.windows(2).all(|pair| {
+                pair[1].left() > pair[0].right() && (pair[1].top() - pair[0].top()).abs() < 1.
+            }));
+            assert!(
+                row.iter()
+                    .all(|rect| rect.left() > 0. && rect.right() < size.x)
+            );
+        }
+        assert!(cards[columns].top() > cards[0].bottom());
+        assert!((cards[columns].left() - cards[0].left()).abs() < 1.);
+        for (label, rect) in labels.iter().zip(&cards) {
+            let full_label = out.shapes.iter().any(|entry| match &entry.shape {
+                egui::Shape::Text(text) if text.galley.text() == *label => {
+                    rect.expand(1.).contains_rect(text.visual_bounding_rect())
+                        && entry.clip_rect.contains_rect(text.visual_bounding_rect())
+                }
+                _ => false,
+            });
+            assert!(full_label, "{label} is clipped at {size:?}");
+        }
+        let photo = tree
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.role() == egui::accesskit::Role::Image
+                    && node.label() == Some("Washing machine"))
+                .then(|| as_rect(node.bounds().unwrap()))
+            })
+            .expect("the real bundled washing machine preview");
+        assert!(cards[2].contains_rect(photo));
+        out.drop_without_applying_deltas();
+        h.click_at(photo.center());
+        assert!(
+            h.app
+                .tool_active(Command::EquipmentPreset(Kind::WashingMachine))
+        );
+        h.key(egui::Key::Escape);
+        assert!(!h.modeling());
+
+        h.click_label("Architecture");
+        h.click_label("Add Equipment");
+        let mut focused = false;
+        for _ in 0..24 {
+            h.key(egui::Key::Tab);
+            let out = h.render(vec![]);
+            let tree = out.platform_output.accesskit_update.as_ref().unwrap();
+            focused = tree.nodes.iter().any(|(id, node)| {
+                *id == tree.focus
+                    && node.role() == egui::accesskit::Role::Button
+                    && node.label() == Some("Dishwasher")
+            });
+            out.drop_without_applying_deltas();
+            if focused {
+                break;
+            }
+        }
+        assert!(
+            focused,
+            "Tab reaches the wrapped Dishwasher card at {size:?}"
+        );
+        h.key(egui::Key::Enter);
+        assert!(
+            h.app
+                .tool_active(Command::EquipmentPreset(Kind::Dishwasher))
+        );
+        h.key(egui::Key::Escape);
+        assert!(!h.modeling());
+
+        h.click_label("Architecture");
+        h.click_label("Add Equipment");
+        h.click_label("Cancel");
+        assert!(h.app.current().equipment_catalog.is_none());
+        assert!(!h.modeling());
+        assert_eq!((h.app.mode, h.app.tab), (Mode::Model, tab));
+        assert_eq!(h.revision(), 0);
+        assert_eq!(h.app.current().session.document(), source.document());
+    }
+}
+
+#[test]
 fn equipment_catalog_places_and_moves_the_same_resized_appliance_in_plan_and_3d() {
     use super::ui_harness::Harness;
     use crate::camera::Camera;

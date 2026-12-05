@@ -791,11 +791,27 @@ pub fn modal<R>(
     title: &str,
     contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::ModalResponse<R> {
+    modal_with_width(
+        ctx,
+        id,
+        title,
+        (ctx.content_rect().width() - 48.).clamp(240., 520.),
+        contents,
+    )
+}
+
+pub(crate) fn modal_with_width<R>(
+    ctx: &egui::Context,
+    id: &str,
+    title: &str,
+    width: f32,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::ModalResponse<R> {
     egui::Modal::new(egui::Id::new(id))
         .area(egui::Modal::default_area(egui::Id::new(id)).fade_in(false))
         .backdrop_color(egui::Color32::from_black_alpha(80))
         .show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 48.).clamp(240., 520.));
+            ui.set_width(width);
             ui.heading(crate::localization::text(title));
             ui.add_space(8.);
             contents(ui)

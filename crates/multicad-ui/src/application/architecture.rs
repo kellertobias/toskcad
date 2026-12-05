@@ -1,5 +1,9 @@
 use super::*;
-use crate::{architecture_navigation::Category, modeling::ModelingTool};
+use crate::{
+    architecture_navigation::Category,
+    library::{PROJECT_CARD_GAP, PreviewTextures, project_card_frame, project_card_preview},
+    modeling::ModelingTool,
+};
 use multicad_core::{
     equipment::{Category as EquipmentCategory, Kind},
     plants::PlantKind,
@@ -19,6 +23,61 @@ impl Default for EquipmentCatalog {
     }
 }
 
+fn equipment_card(
+    ui: &mut egui::Ui,
+    thumbnails: &mut PreviewTextures,
+    preview: Option<&multicad_core::project_file::info::PreviewImage>,
+    kind: Kind,
+    label: &str,
+    thumbnail: egui::Vec2,
+    caption: (std::sync::Arc<egui::Galley>, f32),
+) -> bool {
+    let frame = project_card_frame()
+        .show(ui, |ui| {
+            ui.set_width(thumbnail.x);
+            ui.spacing_mut().item_spacing.y = 5.;
+            if let Some(preview) = preview {
+                thumbnails.show_framed(ui, Some(preview), thumbnail, label);
+            } else {
+                let (rect, _) = ui.allocate_exact_size(thumbnail, egui::Sense::hover());
+                if ui.is_rect_visible(rect) {
+                    ui.painter().rect_filled(rect, 0, crate::theme::PANEL);
+                    crate::icons::paint_glyph(
+                        ui,
+                        crate::architecture_navigation::equipment_artwork(kind),
+                        rect.center(),
+                        ui.visuals().text_color(),
+                        rect.height() * 0.66,
+                    );
+                }
+            }
+            let (galley, height) = caption;
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(thumbnail.x, height), egui::Sense::hover());
+            ui.painter()
+                .galley(rect.left_top(), galley, ui.visuals().text_color());
+        })
+        .response;
+    let response = ui.interact(
+        frame.rect,
+        ui.make_persistent_id("equipment-card"),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect,
+            5,
+            egui::Stroke::new(1., egui::Color32::from_rgb(103, 150, 207)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    response.clicked()
+}
+
 impl Application {
     pub(super) fn show_equipment_catalog(&mut self, ctx: &egui::Context) {
         let Some(mut catalog) = self.current_mut().equipment_catalog.take() else {
@@ -27,38 +86,37 @@ impl Application {
         let mut selected = None;
         let entries = &self.library.entries;
         let thumbnails = &mut self.library.textures;
-        let modal = controls::modal(ctx, "equipment-catalog", "Equipment catalog", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut catalog.search)
-                    .hint_text(crate::localization::text("Search equipment"))
-                    .desired_width(ui.available_width())
-                    .id(egui::Id::new("equipment-catalog-query")),
-            );
-            ui.horizontal_wrapped(|ui| {
-                for category in EquipmentCategory::ALL {
-                    if ui
-                        .selectable_value(
-                            &mut catalog.category,
-                            category,
-                            crate::localization::text(category.label()),
-                        )
-                        .changed()
-                    {
-                        catalog.search.clear();
+        let width = (ctx.content_rect().width() * 0.62).clamp(240., 800.);
+        let modal = controls::modal_with_width(
+            ctx,
+            "equipment-catalog",
+            "Equipment catalog",
+            width,
+            |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut catalog.search)
+                        .hint_text(crate::localization::text("Search equipment"))
+                        .desired_width(ui.available_width())
+                        .id(egui::Id::new("equipment-catalog-query")),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    for category in EquipmentCategory::ALL {
+                        if ui
+                            .selectable_value(
+                                &mut catalog.category,
+                                category,
+                                crate::localization::text(category.label()),
+                            )
+                            .changed()
+                        {
+                            catalog.search.clear();
+                        }
                     }
-                }
-            });
-            let query = catalog.search.trim().to_lowercase();
-            egui::ScrollArea::vertical()
-                .id_salt((
-                    "equipment-catalog-results",
-                    catalog.category.label(),
-                    &query,
-                ))
-                .max_height((ctx.content_rect().height() - 230.).clamp(128., 390.))
-                .show(ui, |ui| {
-                    let mut found = false;
-                    for kind in Kind::ALL {
+                });
+                let query = catalog.search.trim().to_lowercase();
+                let presets: Vec<_> = Kind::ALL
+                    .into_iter()
+                    .filter_map(|kind| {
                         let preset = kind.preset();
                         let label = crate::localization::text(
                             crate::architecture_navigation::equipment_label(kind),
@@ -70,41 +128,81 @@ impl Application {
                                 || preset.name.to_lowercase().contains(&query)
                                 || kind.search_terms().contains(&query)
                         };
-                        if !included {
-                            continue;
+                        included.then_some((kind, preset.name, label))
+                    })
+                    .collect();
+                egui::ScrollArea::vertical()
+                    .id_salt((
+                        "equipment-catalog-results",
+                        catalog.category.label(),
+                        &query,
+                    ))
+                    .max_height((ctx.content_rect().height() - 230.).clamp(128., 390.))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        if presets.is_empty() {
+                            ui.label(crate::localization::text("No matching equipment"));
+                            return;
                         }
-                        found = true;
-                        let preview = entries
-                            .iter()
-                            .find(|entry| {
-                                entry.origin == crate::library::LibraryOrigin::Bundled
-                                    && entry.name == preset.name
-                            })
-                            .and_then(|entry| entry.preview.as_ref());
-                        ui.horizontal(|ui| {
-                            if let Some(preview) = preview {
-                                let thumbnail = ui.scope(|ui| {
-                                    thumbnails.show(ui, Some(preview), egui::vec2(78., 52.), label);
-                                });
-                                if thumbnail.response.interact(egui::Sense::click()).clicked() {
-                                    selected = Some(kind);
+                        let gap = PROJECT_CARD_GAP;
+                        let width = ui.available_width();
+                        let columns = (((width + gap) / (168. + gap)).floor() as usize).max(1);
+                        let thumbnail = project_card_preview(
+                            (width - gap * (columns - 1) as f32) / columns as f32,
+                        );
+                        ui.spacing_mut().item_spacing = egui::Vec2::splat(gap);
+                        for row in presets.chunks(columns) {
+                            let captions: Vec<_> = row
+                                .iter()
+                                .map(|&(_, _, label)| {
+                                    ui.painter().layout(
+                                        label.into(),
+                                        egui::TextStyle::Button.resolve(ui.style()),
+                                        ui.visuals().text_color(),
+                                        thumbnail.x,
+                                    )
+                                })
+                                .collect();
+                            let height = captions
+                                .iter()
+                                .map(|galley| galley.size().y)
+                                .fold(0., f32::max);
+                            ui.horizontal(|ui| {
+                                for (&(kind, name, label), caption) in row.iter().zip(captions) {
+                                    let preview = entries
+                                        .iter()
+                                        .find(|entry| {
+                                            entry.origin == crate::library::LibraryOrigin::Bundled
+                                                && entry.name == name
+                                        })
+                                        .and_then(|entry| entry.preview.as_ref());
+                                    let card = ui.scope_builder(
+                                        egui::UiBuilder::new()
+                                            .id_salt(name)
+                                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                                        |ui| {
+                                            equipment_card(
+                                                ui,
+                                                thumbnails,
+                                                preview,
+                                                kind,
+                                                label,
+                                                thumbnail,
+                                                (caption, height),
+                                            )
+                                        },
+                                    );
+                                    if card.inner {
+                                        selected = Some(kind);
+                                    }
                                 }
-                            }
-                            if ui
-                                .add_sized([ui.available_width(), 52.], egui::Button::new(label))
-                                .clicked()
-                            {
-                                selected = Some(kind);
-                            }
-                        });
-                    }
-                    if !found {
-                        ui.label(crate::localization::text("No matching equipment"));
-                    }
-                });
-            ui.separator();
-            ui.button(crate::localization::text("Cancel")).clicked()
-        });
+                            });
+                        }
+                    });
+                ui.separator();
+                ui.button(crate::localization::text("Cancel")).clicked()
+            },
+        );
         if let Some(kind) = selected {
             self.execute(Command::EquipmentPreset(kind), &[], Channel::Ui);
         } else if !modal.inner && !modal.should_close() {
