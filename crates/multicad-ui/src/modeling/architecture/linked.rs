@@ -342,9 +342,21 @@ impl ArchitecturePanel {
             response.labelled_by(caption.id);
             changed |= edited;
         }
-        let resolved = self
-            .stair(document)
-            .ok()
+        let stair = self.stair(document).ok();
+        if let Some(parameters) = &evaluated {
+            let source = stair.as_ref().and_then(|stair| {
+                model::stair_creates_destination(
+                    document,
+                    parameters,
+                    stair,
+                    self.feature.is_some(),
+                )
+                .is_ok_and(|creates| creates)
+                .then_some(stair.level)
+            });
+            changed |= self.show_copy_exterior_offer(ui, document, parameters, source);
+        }
+        let resolved = stair
             .and_then(|stair| model::resolve_stair(document, evaluated.as_ref()?, &stair).ok());
         if let Some(resolved) = &resolved {
             ui.small(crate::localization::localized_format!(

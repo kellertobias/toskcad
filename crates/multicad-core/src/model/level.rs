@@ -21,6 +21,9 @@ use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod exterior_wall_copies;
+use exterior_wall_copies::LevelAdditions;
+
 #[cfg(test)]
 #[path = "level/stair_destination_tests.rs"]
 mod stair_destination_tests;
@@ -1086,10 +1089,7 @@ fn insert_extension(
     inputs: Vec<Link>,
 ) -> Result<(EntityId, Prepared), CommandError> {
     revision(session, expected_revision)?;
-    if name.trim().is_empty() || name.len() > 256 {
-        return Err(error("Name must contain 1–256 bytes"));
-    }
-    let entity = Entity::new(name, EntityData::Extension { definition, inputs });
+    let entity = extension_entity(name, definition, inputs)?;
     let id = entity.id;
     let prepared = session.prepare_scoped(Request {
         expected_revision,
@@ -1098,6 +1098,20 @@ fn insert_extension(
         edits: vec![Mutation::Insert(entity)],
     })?;
     Ok((id, prepared))
+}
+
+fn extension_entity(
+    name: &str,
+    definition: Definition,
+    inputs: Vec<Link>,
+) -> Result<Entity, CommandError> {
+    if name.trim().is_empty() || name.len() > 256 {
+        return Err(error("Name must contain 1–256 bytes"));
+    }
+    Ok(Entity::new(
+        name,
+        EntityData::Extension { definition, inputs },
+    ))
 }
 fn replace_extension(
     session: &Session,
@@ -1129,16 +1143,59 @@ pub fn prepare_level(
     name: &str,
     value: &LevelDefinition,
 ) -> Result<(EntityId, Prepared), CommandError> {
+    prepare_level_with_exterior_walls(session, expected_revision, actor, name, value, false)
+        .map(|(id, prepared)| (id, prepared.prepared))
+}
+
+/// The nearest level strictly below a new level is the manual copy source.
+pub fn level_below(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    elevation: &Dimension,
+) -> Result<Option<EntityId>, DocumentError> {
+    let elevation = number(elevation, Unit::Millimeter, parameters)?;
+    Ok(levels(document)
+        .filter_map(|entity| {
+            let level = resolve_level(document, parameters, entity.id).ok()?;
+            (level.elevation_mm < elevation - 1e-6).then_some((level.elevation_mm, entity.id))
+        })
+        .max_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then_with(|| a_id.cmp(b_id)))
+        .map(|(_, id)| id))
+}
+
+pub fn prepare_level_with_exterior_walls(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    name: &str,
+    value: &LevelDefinition,
+    copy_exterior: bool,
+) -> Result<(EntityId, ModelPrepared), CommandError> {
+    revision(session, expected_revision)?;
     value.validate()?;
-    insert_extension(
-        session,
+    let level = extension_entity(name, definition(LEVEL_KIND, value)?, value.inputs())?;
+    let id = level.id;
+    let mut additions = LevelAdditions::default();
+    additions.edits.push(Mutation::Insert(level));
+    if copy_exterior
+        && let Some(lower) =
+            level_below(session.document(), session.parameters(), &value.elevation)?
+    {
+        additions.copy_walls(session, lower, id)?;
+    }
+    let prepared = session.prepare_scoped(Request {
         expected_revision,
         actor,
-        "Create level",
-        name,
-        definition(LEVEL_KIND, value)?,
-        value.inputs(),
-    )
+        label: "Create level".into(),
+        edits: additions.edits,
+    })?;
+    Ok((
+        id,
+        ModelPrepared {
+            prepared,
+            outputs: additions.outputs,
+        },
+    ))
 }
 /// Edit a level. Every slab, pedestal, stair and wall hosted on it rebuilds.
 pub fn prepare_level_edit(
@@ -1286,7 +1343,7 @@ fn edit(
         suppressed: false,
     };
     edits.push(Mutation::Replace(entity));
-    let prepared = session.prepare(Request {
+    let prepared = session.prepare_scoped(Request {
         expected_revision,
         actor,
         label: label.into(),
@@ -1392,24 +1449,9 @@ fn automatic_stair_destination(
     base: EntityId,
     nearest: bool,
 ) -> Result<(EntityId, Option<Entity>), DocumentError> {
-    const MATCH_MM: f64 = 1e-6;
     let lower = resolve_level(document, parameters, base)?;
     let elevation = lower.elevation_mm + lower.height_mm;
-    let existing = if nearest {
-        nearest_level_above(document, parameters, lower.elevation_mm)
-    } else {
-        levels(document)
-            .filter_map(|entity| {
-                let level = resolve_level(document, parameters, entity.id).ok()?;
-                let distance = (level.elevation_mm - elevation).abs();
-                (distance <= MATCH_MM
-                    && level.elevation_mm - lower.elevation_mm > MIN_STAIR_RISE_MM)
-                    .then_some((distance, entity.id))
-            })
-            .min_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then_with(|| a_id.cmp(b_id)))
-            .map(|(_, id)| id)
-    };
-    if let Some(id) = existing {
+    if let Some(id) = matching_stair_destination(document, parameters, lower, nearest) {
         return Ok((id, None));
     }
 
@@ -1434,12 +1476,55 @@ fn automatic_stair_destination(
     Ok((level.id, Some(level)))
 }
 
+fn matching_stair_destination(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    lower: ResolvedLevel,
+    nearest: bool,
+) -> Option<EntityId> {
+    if nearest {
+        return nearest_level_above(document, parameters, lower.elevation_mm);
+    }
+    let elevation = lower.elevation_mm + lower.height_mm;
+    levels(document)
+        .filter_map(|entity| {
+            let level = resolve_level(document, parameters, entity.id).ok()?;
+            let distance = (level.elevation_mm - elevation).abs();
+            (distance <= 1e-6 && level.elevation_mm - lower.elevation_mm > MIN_STAIR_RISE_MM)
+                .then_some((distance, entity.id))
+        })
+        .min_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then_with(|| a_id.cmp(b_id)))
+        .map(|(_, id)| id)
+}
+
+/// Whether stair authoring will create a level instead of using an existing destination.
+pub fn stair_creates_destination(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    stair: &StairDefinition,
+    editing: bool,
+) -> Result<bool, DocumentError> {
+    if stair.to_level.is_some()
+        || stair.to_pedestal.is_some()
+        || (editing && !stair.automatic_stairwell)
+    {
+        return Ok(false);
+    }
+    let lower = resolve_level(document, parameters, stair.level)?;
+    Ok(
+        matching_stair_destination(document, parameters, lower, stair.automatic_stairwell)
+            .is_none(),
+    )
+}
+
 fn link_stair_destination(
     session: &Session,
     stair: &mut StairDefinition,
-) -> Result<Vec<Mutation>, DocumentError> {
+    copy_exterior: bool,
+) -> Result<LevelAdditions, DocumentError> {
+    let mut additions = LevelAdditions::default();
     if stair.to_level.is_some() || stair.to_pedestal.is_some() {
-        return Ok(vec![]);
+        return Ok(additions);
     }
     let (destination, new_level) = automatic_stair_destination(
         session.document(),
@@ -1448,7 +1533,13 @@ fn link_stair_destination(
         stair.automatic_stairwell,
     )?;
     stair.to_level = Some(destination);
-    Ok(new_level.into_iter().map(Mutation::Insert).collect())
+    if let Some(level) = new_level {
+        additions.edits.push(Mutation::Insert(level));
+        if copy_exterior {
+            additions.copy_walls(session, stair.level, destination)?;
+        }
+    }
+    Ok(additions)
 }
 
 /// Create a stair and link its destination in the same transaction. An
@@ -1462,10 +1553,30 @@ pub fn prepare_stair(
     stair: &StairDefinition,
     material: Option<EntityId>,
 ) -> Result<ModelPrepared, CommandError> {
+    prepare_stair_with_exterior_walls(
+        session,
+        expected_revision,
+        actor,
+        name,
+        stair,
+        material,
+        false,
+    )
+}
+
+pub fn prepare_stair_with_exterior_walls(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    name: &str,
+    stair: &StairDefinition,
+    material: Option<EntityId>,
+    copy_exterior: bool,
+) -> Result<ModelPrepared, CommandError> {
     stair.validate()?;
     let mut stair = stair.clone();
-    let edits = link_stair_destination(session, &mut stair)?;
-    let prepared = create(
+    let additions = link_stair_destination(session, &mut stair, copy_exterior)?;
+    let mut prepared = create(
         session,
         expected_revision,
         actor,
@@ -1478,13 +1589,14 @@ pub fn prepare_stair(
             inputs: stair.inputs(),
             material,
         },
-        edits,
+        additions.edits,
     )?;
     resolve_stair(
         prepared.prepared.document(),
         prepared.prepared.parameters(),
         &stair,
     )?;
+    prepared.outputs.extend(additions.outputs);
     Ok(prepared)
 }
 pub fn prepare_stair_edit(
@@ -1494,18 +1606,29 @@ pub fn prepare_stair_edit(
     feature: EntityId,
     stair: &StairDefinition,
 ) -> Result<ModelPrepared, CommandError> {
+    prepare_stair_edit_with_exterior_walls(session, expected_revision, actor, feature, stair, false)
+}
+
+pub fn prepare_stair_edit_with_exterior_walls(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    feature: EntityId,
+    stair: &StairDefinition,
+    copy_exterior: bool,
+) -> Result<ModelPrepared, CommandError> {
     let current = read_stair(session.document(), feature)?;
     if current.output != stair.output {
         return Err(error("A stair edit keeps its output Part"));
     }
     stair.validate()?;
     let mut stair = stair.clone();
-    let edits = if stair.automatic_stairwell {
-        link_stair_destination(session, &mut stair)?
+    let additions = if stair.automatic_stairwell {
+        link_stair_destination(session, &mut stair, copy_exterior)?
     } else {
-        vec![]
+        LevelAdditions::default()
     };
-    let prepared = edit(
+    let mut prepared = edit(
         session,
         expected_revision,
         actor,
@@ -1514,8 +1637,9 @@ pub fn prepare_stair_edit(
         definition(STAIR_TYPE, &stair)?,
         stair.inputs(),
         stair.output.body,
-        edits,
+        additions.edits,
     )?;
+    prepared.outputs.extend(additions.outputs);
     resolve_stair(
         prepared.prepared.document(),
         prepared.prepared.parameters(),

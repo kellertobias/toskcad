@@ -2672,6 +2672,23 @@ impl ModelToolController {
                 let opening = matches!(request, ModelRequest::Opening(_));
                 let wall_edit = opening || matches!(request, ModelRequest::Wall(_));
                 let document = prepared.prepared.document();
+                let new_stair_level = match request {
+                    ModelRequest::Architecture(command)
+                        if matches!(
+                            command.as_ref(),
+                            super::architecture::ArchitectureCommand::Stair {
+                                copy_exterior: true,
+                                ..
+                            }
+                        ) =>
+                    {
+                        model::read_stair(document, feature)
+                            .ok()
+                            .and_then(|stair| stair.to_level)
+                            .filter(|&level| session.document().get(level).is_none())
+                    }
+                    _ => None,
+                };
                 // Editing a room wall can also rebuild its automatic floor.
                 // Prove both native outputs while keeping the requested host fixed.
                 let anchor_missing = wall_edit
@@ -2687,6 +2704,16 @@ impl ModelToolController {
                                     slab.room_walls.contains(&feature)
                                         && slab.output.body == output.body
                                 }))
+                            && !new_stair_level.is_some_and(|level| {
+                                session.document().get(output.feature).is_none()
+                                    && session.document().get(output.body).is_none()
+                                    && model::read_wall(document, output.feature).is_ok_and(
+                                        |wall| {
+                                            wall.level == Some(level)
+                                                && wall.output.body == output.body
+                                        },
+                                    )
+                            })
                     });
                 if anchor_missing || unexpected_producer {
                     return Err("Feature edit changed its producer identity".into());

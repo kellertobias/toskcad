@@ -132,6 +132,7 @@ pub enum ArchitectureCommand {
         existing: Option<EntityId>,
         name: String,
         value: LevelDefinition,
+        copy_exterior: bool,
     },
     Envelope {
         existing: Option<EntityId>,
@@ -147,6 +148,7 @@ pub enum ArchitectureCommand {
         edit: Option<EntityId>,
         name: String,
         stair: StairDefinition,
+        copy_exterior: bool,
     },
     Guide {
         existing: Option<EntityId>,
@@ -174,9 +176,16 @@ impl ArchitectureCommand {
                 existing: None,
                 name,
                 value,
-            } => {
-                model::prepare_level(session, revision, actor, name, value).map(|(_, p)| source(p))
-            }
+                copy_exterior,
+            } => model::prepare_level_with_exterior_walls(
+                session,
+                revision,
+                actor,
+                name,
+                value,
+                *copy_exterior,
+            )
+            .map(|(_, prepared)| prepared),
             Self::Envelope {
                 existing: Some(id),
                 value,
@@ -201,13 +210,30 @@ impl ArchitectureCommand {
             Self::Stair {
                 edit: Some(feature),
                 stair,
+                copy_exterior,
                 ..
-            } => model::prepare_stair_edit(session, revision, actor, *feature, stair),
+            } => model::prepare_stair_edit_with_exterior_walls(
+                session,
+                revision,
+                actor,
+                *feature,
+                stair,
+                *copy_exterior,
+            ),
             Self::Stair {
                 edit: None,
                 name,
                 stair,
-            } => model::prepare_stair(session, revision, actor, name, stair, None),
+                copy_exterior,
+            } => model::prepare_stair_with_exterior_walls(
+                session,
+                revision,
+                actor,
+                name,
+                stair,
+                None,
+                *copy_exterior,
+            ),
             Self::Guide {
                 existing,
                 name,
@@ -250,6 +276,7 @@ pub(super) struct ArchitecturePanel {
     height: DimensionField,
     slab_thickness: DimensionField,
     level: Option<EntityId>,
+    copy_exterior_from: Option<EntityId>,
     outline: OutlineEditor,
     /// The one room whose boundary the outline was taken from, if any.
     room: Option<EntityId>,
@@ -386,6 +413,7 @@ impl ArchitecturePanel {
             height: mm(2750.)?,
             slab_thickness: mm(model::DEFAULT_LEVEL_SLAB_THICKNESS_MM)?,
             level,
+            copy_exterior_from: None,
             outline: OutlineEditor::from_mm(
                 OutlineKind::SlabOutline,
                 &[[0., 0.], [6000., 0.], [6000., 4000.], [0., 4000.]],
@@ -801,6 +829,34 @@ impl ArchitecturePanel {
         );
         changed
     }
+
+    fn show_copy_exterior_offer(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        parameters: &multicad_core::parameters::EvaluatedParameters,
+        source: Option<EntityId>,
+    ) -> bool {
+        let source =
+            source.filter(|&id| !model::exterior_walls(document, parameters, id).is_empty());
+        let previous = self.copy_exterior_from;
+        if let Some(level) = source.and_then(|id| document.get(id)) {
+            let mut selected = previous == Some(level.id);
+            ui.checkbox(
+                &mut selected,
+                crate::localization::localized_format!(
+                    "Copy exterior walls from {}",
+                    "Außenwände von {} übernehmen",
+                    level.name,
+                ),
+            );
+            self.copy_exterior_from = selected.then_some(level.id);
+        } else {
+            self.copy_exterior_from = None;
+        }
+        previous != self.copy_exterior_from
+    }
+
     pub fn request(
         &self,
         document: &Document,
@@ -832,6 +888,7 @@ impl ArchitecturePanel {
                 existing: None,
                 name: model::GROUND_FLOOR_NAME.into(),
                 value,
+                copy_exterior: false,
             });
         }
         if self.kind == ArchitectureKind::Stair && self.stair_placing {
@@ -859,11 +916,22 @@ impl ArchitecturePanel {
         let name = self.name.clone();
         Ok(match self.kind {
             ArchitectureKind::Plant | ArchitectureKind::Equipment => unreachable!("handled above"),
-            ArchitectureKind::Level => ArchitectureCommand::Level {
-                existing: self.existing,
-                name,
-                value: self.level_definition(document)?,
-            },
+            ArchitectureKind::Level => {
+                let value = self.level_definition(document)?;
+                let copy_exterior = self.existing.is_none()
+                    && self.copy_exterior_from.is_some_and(|source| {
+                        multicad_core::parameters::evaluate(document).is_ok_and(|parameters| {
+                            model::level_below(document, &parameters, &value.elevation)
+                                .is_ok_and(|level| level == Some(source))
+                        })
+                    });
+                ArchitectureCommand::Level {
+                    existing: self.existing,
+                    name,
+                    value,
+                    copy_exterior,
+                }
+            }
             ArchitectureKind::Guide => ArchitectureCommand::Guide {
                 existing: self.existing,
                 name,
@@ -924,11 +992,16 @@ impl ArchitecturePanel {
                     },
                 }
             }
-            ArchitectureKind::Stair => ArchitectureCommand::Stair {
-                edit: self.feature,
-                name,
-                stair: self.stair(document)?,
-            },
+            ArchitectureKind::Stair => {
+                let stair = self.stair(document)?;
+                let copy_exterior = self.copy_exterior_from == Some(stair.level);
+                ArchitectureCommand::Stair {
+                    edit: self.feature,
+                    name,
+                    stair,
+                    copy_exterior,
+                }
+            }
         })
     }
     fn level_combo(
@@ -1052,6 +1125,16 @@ impl ArchitecturePanel {
                     ));
                 }
                 changed |= self.show_level_dimensions(ui, !relative);
+                if self.existing.is_none()
+                    && let Ok(parameters) = multicad_core::parameters::evaluate(document)
+                {
+                    let source = self.level_definition(document).ok().and_then(|value| {
+                        model::level_below(document, &parameters, &value.elevation)
+                            .ok()
+                            .flatten()
+                    });
+                    changed |= self.show_copy_exterior_offer(ui, document, &parameters, source);
+                }
             }
             ArchitectureKind::Slab => changed |= self.show_slab(ui, document, &levels),
             ArchitectureKind::Pedestal => changed |= self.show_pedestal(ui, document, &levels),

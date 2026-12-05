@@ -809,6 +809,184 @@ fn enter_confirms_visible_half_turn_stair_heading_and_keeps_a_blocked_draft_edit
 }
 
 #[test]
+fn new_levels_offer_only_the_closed_exterior_and_commit_it_with_the_stair() {
+    use super::ui_harness::Harness;
+    use crate::camera::Camera;
+    use multicad_core::{
+        model,
+        project_file::{self, FileLimits, ProjectFile},
+    };
+    use multicad_model::Compiler;
+
+    let (mut session, ground, wall) = stair_wall_fixture();
+    let actor = || Actor::local(Channel::Ui);
+    for (name, points, closed) in [
+        ("East wall", vec![[8000., 0.], [8000., 8000.]], false),
+        ("North wall", vec![[8000., 8000.], [0., 8000.]], false),
+        ("West wall", vec![[0., 8000.], [0., 0.]], false),
+        ("Partition", vec![[5000., 0.], [5000., 8000.]], false),
+        (
+            "Interior enclosure",
+            vec![
+                [6000., 1000.],
+                [7000., 1000.],
+                [7000., 2000.],
+                [6000., 2000.],
+            ],
+            true,
+        ),
+    ] {
+        let mut request = model::WallRequest::new(name, wall.wall.clone());
+        request.wall.path = points
+            .into_iter()
+            .map(|point| point.map(model::length))
+            .collect();
+        request.wall.closed = closed;
+        let addition = model::prepare_wall_change(
+            &session,
+            session.revision(),
+            actor(),
+            &[],
+            &model::WallChange::Create(&request),
+        )
+        .unwrap();
+        session.commit(addition.prepared).unwrap();
+    }
+
+    let offer = "Copy exterior walls from Ground";
+    for (stairs, existing, accept) in [
+        (true, false, true),
+        (true, true, false),
+        (false, false, false),
+        (false, false, true),
+    ] {
+        let mut draft = Session::new(session.document().clone()).unwrap();
+        let existing_level = existing.then(|| {
+            let (id, prepared) = model::prepare_level(
+                &draft,
+                draft.revision(),
+                actor(),
+                "Existing upper",
+                &model::LevelDefinition {
+                    elevation: model::length(3000.),
+                    height: model::length(3000.),
+                    slab_thickness: model::length(200.),
+                },
+            )
+            .unwrap();
+            draft.commit(prepared).unwrap();
+            id
+        });
+        let before = draft.document().clone();
+        let mut h = Harness::new(before.clone());
+        h.click_label("Architecture");
+        h.click_label("3D");
+        if stairs {
+            h.click_label("Stairs");
+            h.app.current_mut().sketch.camera = Camera {
+                roll: 0.,
+                yaw: Camera::PLAN_YAW,
+                pitch: std::f32::consts::FRAC_PI_2,
+                target: [3000., 3000., 0.],
+                scale: 0.075,
+                perspective: false,
+            };
+            h.frame(vec![]);
+        } else {
+            h.click_label("New level");
+            h.type_into_field("Elevation", "3000 mm");
+        }
+        assert_eq!(h.texts().iter().any(|label| label == offer), !existing);
+        if accept {
+            h.click_label(offer);
+        }
+        if stairs {
+            for point in [[2000., 1500., 0.], [2000., 2500., 0.]] {
+                let sketch = &h.app.current().sketch;
+                let [x, y, _] = sketch.camera.project(point, sketch.viewport_rect.unwrap());
+                h.click_at(egui::pos2(x, y));
+            }
+        }
+        h.until("a native preview of the level transaction", |app| {
+            let project = app.current();
+            project
+                .sketch
+                .model_can_apply(&project.session, &project.resources)
+        });
+        assert_eq!(h.app.current().session.document(), &before);
+        h.click_label("Apply");
+        h.until("one applied level transaction", |app| {
+            app.current().session.revision() == 1
+        });
+        let committed = h.app.current().session.document();
+        assert_eq!(model::levels(committed).count(), 2);
+        let upper = model::levels(committed)
+            .find(|level| level.id != ground)
+            .unwrap()
+            .id;
+        assert!(existing_level.is_none_or(|id| id == upper));
+        if stairs {
+            let step = committed
+                .entities()
+                .find(|entity| {
+                    matches!(&entity.data, EntityData::Feature { definition, .. }
+                    if definition.type_id == model::STAIR_TYPE)
+                })
+                .unwrap();
+            let stair = model::read_stair(committed, step.id).unwrap();
+            assert_eq!(stair.level, ground);
+            assert_eq!(stair.to_level, Some(upper));
+        }
+        let copies: Vec<_> = model::walls(committed)
+            .filter_map(|entity| {
+                let wall = model::read_wall(committed, entity.id).unwrap();
+                (wall.level == Some(upper)).then_some((entity.id, wall))
+            })
+            .collect();
+        assert_eq!(copies.len(), if accept { 4 } else { 0 });
+        assert_eq!(model::walls(committed).count(), 6 + copies.len());
+        if accept {
+            let mut saved = Vec::new();
+            project_file::write(
+                &ProjectFile::new(committed.clone()).unwrap(),
+                &mut saved,
+                FileLimits::default(),
+            )
+            .unwrap();
+            let reopened = project_file::read(
+                &mut std::io::Cursor::new(saved),
+                FileLimits::default(),
+                &project_file::supported_capabilities(),
+            )
+            .unwrap()
+            .project
+            .document;
+            assert_eq!(&reopened, committed);
+            let compiled = Compiler::default().compile(&reopened, 0).unwrap();
+            for (id, copy) in copies {
+                let part = committed.get(copy.output.body).unwrap();
+                assert!(!["Partition", "Interior enclosure"].contains(&part.name.as_str()));
+                let original = model::walls(&before)
+                    .find_map(|wall| {
+                        let source = model::read_wall(&before, wall.id).unwrap();
+                        (before.get(source.output.body).unwrap().name == part.name)
+                            .then_some(source)
+                    })
+                    .unwrap();
+                assert_ne!(original.output, copy.output);
+                assert_eq!(original.path, copy.path);
+                assert_eq!(original.wall_type, copy.wall_type);
+                let shape = &compiled.snapshot().shapes[&id];
+                assert_eq!(shape.solid_count, 1);
+                assert!((shape.bounds.min[2] - 3000.).abs() < 1e-6);
+            }
+        }
+        h.app.current_mut().session.undo(1, actor()).unwrap();
+        assert_eq!(h.app.current().session.document(), &before);
+    }
+}
+
+#[test]
 fn applying_stairs_uses_the_next_floor_or_override_and_reopens_the_link() {
     use super::ui_harness::Harness;
     use crate::camera::Camera;

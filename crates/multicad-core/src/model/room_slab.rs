@@ -124,7 +124,7 @@ fn split_at_wall_ends(edges: Vec<WallEdge>) -> Vec<WallEdge> {
 
 /// A half-edge index has one direction bit. The immediately clockwise exit
 /// from the reverse arrival traces the face on the left of the walk.
-fn faces(edges: &[WallEdge]) -> Vec<Vec<usize>> {
+fn face_walks(edges: &[WallEdge]) -> Vec<(Vec<usize>, Vec<Point>, f64)> {
     let mut exits = BTreeMap::<Junction, Vec<usize>>::new();
     for (index, edge) in edges.iter().enumerate() {
         for (reverse, &end) in edge.ends.iter().enumerate() {
@@ -146,7 +146,7 @@ fn faces(edges: &[WallEdge]) -> Vec<Vec<usize>> {
         }
     }
     let mut visited = vec![false; next.len()];
-    let mut bounded = Vec::new();
+    let mut walks = Vec::new();
     for start in 0..next.len() {
         if visited[start] {
             continue;
@@ -165,11 +165,129 @@ fn faces(edges: &[WallEdge]) -> Vec<Vec<usize>> {
             .iter()
             .map(|&half| edges[half / 2].ends[half % 2])
             .collect();
-        if ring.len() >= 3 && area(&ring) > 1. {
-            bounded.push(walk);
+        if ring.len() >= 3 {
+            let signed_area = area(&ring);
+            if signed_area.abs() > 1. {
+                walks.push((walk, ring, signed_area));
+            }
         }
     }
-    bounded
+    walks
+}
+
+/// Whole walls on the outside of closed plan boundaries in the current component.
+pub fn exterior_walls(
+    document: &Document,
+    parameters: &EvaluatedParameters,
+    level: EntityId,
+) -> Vec<EntityId> {
+    let Ok(hierarchy) = Index::new(document) else {
+        return vec![];
+    };
+    let mut edges = Vec::new();
+    for source in walls(document) {
+        if !matches!(
+            source.data,
+            EntityData::Feature {
+                suppressed: false,
+                ..
+            }
+        ) {
+            continue;
+        }
+        let Ok(wall) = super::read_wall(document, source.id) else {
+            continue;
+        };
+        if wall.level != Some(level)
+            || hierarchy.parent(wall.output.body).ok()
+                != Some(document.hierarchy().active_component)
+            || !matches!(document.get(wall.output.body).map(|part| &part.data),
+                Some(EntityData::Part { features, .. }) if features.as_slice() == [source.id])
+        {
+            continue;
+        }
+        let lines: Vec<[Point; 2]> = match &wall.route {
+            Some(super::WallRoute::Sketch { .. }) => continue,
+            Some(super::WallRoute::Drawn { curves }) => curves
+                .iter()
+                .flat_map(crate::sketch::Geometry::segments)
+                .collect(),
+            None => {
+                let Ok(resolved) = resolve_wall(document, parameters, &wall) else {
+                    continue;
+                };
+                let next = resolved.points.iter().cycle().skip(1);
+                let count = resolved.points.len() - usize::from(!resolved.closed);
+                resolved
+                    .points
+                    .iter()
+                    .zip(next)
+                    .take(count)
+                    .map(|(&a, &b)| [a, b])
+                    .collect()
+            }
+        };
+        edges.extend(lines.into_iter().filter_map(|ends| {
+            let [x, y] = subtract(ends[1], ends[0]);
+            let length = x.portable_hypot(y);
+            (length > 1e-6).then(|| WallEdge {
+                wall: source.id,
+                enabled: false,
+                ends,
+                direction: [x / length, y / length],
+                normal: [0., 0.],
+                left: 0.,
+                right: 0.,
+            })
+        }));
+    }
+
+    let edges = split_at_wall_ends(edges);
+    let mut outer: Vec<_> = face_walks(&edges)
+        .into_iter()
+        .filter(|(_, _, area)| *area < 0.)
+        .collect();
+    outer.sort_by(|(_, _, first), (_, _, second)| first.total_cmp(second));
+    let mut shells = Vec::<(&[Point], Vec<usize>)>::new();
+    for (walk, ring, _) in &outer {
+        let [a, b] = [ring[0], ring[1]];
+        let between = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+        if !shells.iter().any(|(shell, _)| inside_ring(between, shell)) {
+            shells.push((ring, walk.iter().map(|half| half / 2).collect()));
+        }
+    }
+    // A wall that continues into the interior cannot be copied whole.
+    let outside: BTreeSet<_> = shells
+        .iter()
+        .flat_map(|(_, walk)| walk.iter().copied())
+        .collect();
+    let interior: BTreeSet<_> = edges
+        .iter()
+        .enumerate()
+        .filter_map(|(index, edge)| (!outside.contains(&index)).then_some(edge.wall))
+        .collect();
+    shells
+        .iter()
+        .filter(|(_, walk)| {
+            !walk
+                .iter()
+                .any(|&edge| interior.contains(&edges[edge].wall))
+        })
+        .flat_map(|(_, walk)| walk.iter().map(|&edge| edges[edge].wall))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn inside_ring([x, y]: Point, ring: &[Point]) -> bool {
+    ring.iter()
+        .zip(ring.iter().cycle().skip(1))
+        .filter(|&(&[ax, ay], &[bx, by])| {
+            (ay > y) != (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax
+        })
+        .count()
+        % 2
+        == 1
 }
 
 fn face_outline(edges: &[WallEdge], walk: &[usize], exterior: bool) -> Option<Vec<Point>> {
@@ -271,8 +389,8 @@ fn rooms(
     }
     let edges = split_at_wall_ends(edges);
     let mut ambiguous = BTreeSet::new();
-    for walk in faces(&edges) {
-        if !walk.iter().all(|&half| edges[half / 2].enabled) {
+    for (walk, _, area) in face_walks(&edges) {
+        if area <= 0. || !walk.iter().all(|&half| edges[half / 2].enabled) {
             continue;
         }
         let ids: BTreeSet<_> = walk.iter().map(|&half| edges[half / 2].wall).collect();

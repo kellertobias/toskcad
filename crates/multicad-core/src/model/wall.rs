@@ -1573,6 +1573,31 @@ impl WallRequest {
             wall,
         }
     }
+
+    pub(super) fn insertions(
+        &self,
+        material: Option<EntityId>,
+    ) -> Result<[Mutation; 2], DocumentError> {
+        let mut feature = Entity::new(
+            format!("{} feature", self.name),
+            EntityData::Feature {
+                definition: self.wall.definition()?,
+                inputs: self.wall.inputs(),
+                suppressed: false,
+            },
+        );
+        feature.id = self.feature;
+        let mut body = Entity::new(
+            self.name.clone(),
+            EntityData::Part {
+                features: vec![self.feature],
+                material,
+                tags: BTreeSet::new(),
+            },
+        );
+        body.id = self.body;
+        Ok([Mutation::Insert(feature), Mutation::Insert(body)])
+    }
 }
 /// Create a wall Part carrying its type's material. The source is checked
 /// against its types and parameters; a native evaluator builds the solid.
@@ -1775,25 +1800,7 @@ fn prepare_wall_construction_change_inner(
             if request.name.trim().is_empty() || request.name.len() > 1000 {
                 return Err(error("Wall name must contain 1–1000 bytes"));
             }
-            let mut feature = Entity::new(
-                format!("{} feature", request.name),
-                EntityData::Feature {
-                    definition: wall.definition()?,
-                    inputs: wall.inputs(),
-                    suppressed: false,
-                },
-            );
-            feature.id = request.feature;
-            let mut body = Entity::new(
-                request.name.clone(),
-                EntityData::Part {
-                    features: vec![request.feature],
-                    material,
-                    tags: BTreeSet::new(),
-                },
-            );
-            body.id = request.body;
-            edits.extend([Mutation::Insert(feature), Mutation::Insert(body)]);
+            edits.extend(request.insertions(material)?);
             (
                 CreatedBody {
                     feature: request.feature,

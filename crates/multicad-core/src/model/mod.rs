@@ -91,6 +91,7 @@ pub use profile_connections::*;
 pub use render::*;
 pub use reshape::*;
 pub use revolve::*;
+pub use room_slab::exterior_walls;
 pub use scale::*;
 pub use screw_connection_axis::*;
 pub use screw_connection_kinematics::*;
