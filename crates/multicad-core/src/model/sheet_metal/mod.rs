@@ -11,6 +11,7 @@
 use multicad_precision::PortableMath as _;
 mod developed_sketch;
 mod edges;
+mod flat_support;
 mod hardware;
 mod prepare;
 mod profile_cut;
@@ -21,6 +22,7 @@ pub use developed_sketch::{
 };
 pub(crate) use developed_sketch::{developed_sheet_link, is_developed_sheet_link};
 pub use edges::*;
+pub use flat_support::*;
 pub use hardware::*;
 pub use prepare::*;
 pub use profile_cut::*;
@@ -573,6 +575,11 @@ pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError
     }
     for entity in document.entities() {
         match &entity.data {
+            EntityData::Feature { definition, .. }
+                if definition.type_id == SHEET_FLAT_SUPPORT_TYPE =>
+            {
+                sheet_flat_support_owner(document, entity.id)?;
+            }
             EntityData::Feature { definition, .. }
                 if definition.type_id == SHEET_PROFILE_CUT_TYPE =>
             {

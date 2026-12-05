@@ -106,6 +106,11 @@ fn kind(data: &EntityData) -> Option<NodeKind> {
         EntityData::Sketch { .. } => Some(NodeKind::Sketch),
         EntityData::Instance { .. } => Some(NodeKind::Instance),
         EntityData::Plane { .. } => Some(NodeKind::Plane),
+        EntityData::Feature { definition, .. }
+            if definition.type_id == multicad_core::model::SHEET_FLAT_SUPPORT_TYPE =>
+        {
+            None
+        }
         EntityData::Feature { .. } => Some(NodeKind::Feature),
         data if hierarchy::is_joint_entry(data) => Some(NodeKind::Joint),
         EntityData::Extension { definition, .. }

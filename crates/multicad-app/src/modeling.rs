@@ -691,6 +691,8 @@ fn scene_with_display_cache(
     if let multicad_model::EvaluationScope::Sources(roots) = &model.scope {
         for root in roots {
             if model.shapes.contains_key(root)
+                && !matches!(document.get(*root).map(|entity| &entity.data),
+                    Some(EntityData::Feature { definition, .. }) if definition.type_id == model::SHEET_FLAT_SUPPORT_TYPE)
                 && !instances.iter().any(|instance| instance.geometry == *root)
             {
                 instances.push(viewport::Instance {

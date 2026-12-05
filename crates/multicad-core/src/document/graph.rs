@@ -120,6 +120,9 @@ impl Document {
         if let Some(deps) = crate::model::stairwell_evaluation_dependencies(self, id)? {
             return Ok(deps);
         }
+        if let Some(deps) = crate::model::sheet_flat_support_dependencies(self, id)? {
+            return Ok(deps);
+        }
         crate::model::transfer_evaluation_dependencies(self, id)
     }
     fn edges(&self) -> Result<BTreeMap<EntityId, BTreeSet<EntityId>>, DocumentError> {

@@ -126,7 +126,7 @@ fn check_sketch_bend_dependencies(
     while let Some(node) = pending.pop_first() {
         if node == feature {
             return Err(error(
-                "This bend sketch depends on the sheet it would fold. Use Move sketch with zero offsets to detach its plane without moving the bend line.",
+                "This bend sketch depends on the formed sheet and would create a dependency cycle. Sketch the bend on the flat source face or use an independent plane.",
             ));
         }
         if seen.insert(node) {
@@ -151,7 +151,15 @@ pub fn prepare_sheet_edit(
     if previous.output != sheet.output {
         return Err(error("A sheet edit keeps its output Part"));
     }
-    check_sketch_bend_dependencies(document, feature, sheet)?;
+    let mut edits = super::flat_support::attach_bend_sketches_to_flat_source(
+        document, feature, &previous, sheet,
+    )?;
+    if edits.is_empty() {
+        check_sketch_bend_dependencies(document, feature, sheet)?;
+    } else {
+        let attached = document.edited(&edits)?;
+        check_sketch_bend_dependencies(&attached, feature, sheet)?;
+    }
     resolve_sheet(document, session.parameters(), sheet)?;
     let mut entity = document
         .get(feature)
@@ -162,7 +170,7 @@ pub fn prepare_sheet_edit(
         inputs: sheet.inputs(),
         suppressed: false,
     };
-    let mut edits = vec![Mutation::Replace(entity)];
+    edits.push(Mutation::Replace(entity));
     if previous.stock != sheet.stock {
         let part = sheet.output.body;
         let spec = read_sheet_stock(document, sheet.stock)?;

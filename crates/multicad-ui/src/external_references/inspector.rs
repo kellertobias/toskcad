@@ -46,7 +46,16 @@ impl Controller {
     if active.method==Method::Coplanar{controls::inspector_combo(ui,"external-filter").selected_text(active.filter.label()).show_ui(ui,|ui|{for filter in [PickFilter::Edges,PickFilter::Vertices]{if ui.selectable_value(&mut active.filter,filter,filter.label()).changed(){active.selected=None;active.request=None;}}});}
     ui.checkbox(&mut active.include_hidden,crate::localization::text("Pick occluded edges / vertices")).on_hover_text(crate::localization::text("Allow exact geometry behind other visible faces. Explicit source inspection can display a retained source definition"));
     let mut inspect=active.inspected_source;
-    controls::inspector_combo(ui,"external-inspected-source").selected_text(inspect.and_then(|id|session.document().get(id)).map_or("All visible bodies",|entity|entity.name.as_str())).show_ui(ui,|ui|{ui.selectable_value(&mut inspect,None,crate::localization::text("All visible bodies"));for entity in session.document().entities(){if matches!(entity.data,EntityData::Feature{..})&&(matches!(active.purpose,Purpose::Repair(_))||self.context.as_ref().is_some_and(|context|context.snapshots.contains_key(&entity.id))){ui.selectable_value(&mut inspect,Some(entity.id),&entity.name);}}}).response.on_hover_text(crate::localization::text("Temporarily inspect a current native source, including retained upstream feature geometry"));
+    controls::inspector_combo(ui,"external-inspected-source").selected_text(inspect.and_then(|id|session.document().get(id)).map_or("All visible bodies",|entity|entity.name.as_str())).show_ui(ui,|ui|{
+        ui.selectable_value(&mut inspect,None,crate::localization::text("All visible bodies"));
+        for entity in session.document().entities(){
+            if matches!(&entity.data,EntityData::Feature{definition,..} if definition.type_id != multicad_core::model::SHEET_FLAT_SUPPORT_TYPE)
+                && (matches!(active.purpose,Purpose::Repair(_))||self.context.as_ref().is_some_and(|context|context.snapshots.contains_key(&entity.id)))
+            {
+                ui.selectable_value(&mut inspect,Some(entity.id),&entity.name);
+            }
+        }
+    }).response.on_hover_text(crate::localization::text("Temporarily inspect a current native source, including retained upstream feature geometry"));
     if inspect!=active.inspected_source{active.inspected_source=inspect;active.selected=None;active.request=None;}
     if matches!(active.purpose,Purpose::Repair(_))&&self.native.backend.is_some()&&ui.add_enabled(inspect.is_some()&&!self.native.pending(),egui::Button::new(crate::localization::text("Load selected source geometry"))).on_hover_text(crate::localization::text("Evaluate only this source, the sketch plane and other required reference sources while the downstream model is broken")).clicked(){load_source=inspect;}
     if self.native.pending(){ui.small(crate::localization::text("Evaluating current reference sources…"));}

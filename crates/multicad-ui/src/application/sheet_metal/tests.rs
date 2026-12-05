@@ -272,6 +272,99 @@ fn add_sketch_returns_to_the_same_flange_and_uses_its_new_bend_line() {
 }
 
 #[test]
+fn a_bend_line_drawn_on_the_sheets_own_face_stays_attached_after_folding() {
+    let (document, part, _, _) = sketch_flange_document();
+    let feature = model::sheet_feature(&document, part).unwrap();
+    let mut h = Harness::new(document);
+    let plan = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 3.,
+        target: [65., 45., 2.],
+        ..Default::default()
+    };
+    h.click_label("Common");
+    h.click_label("Sketch");
+    h.app.current_mut().sketch.camera = plan;
+    h.frame(vec![]);
+    click_sheet_world(&mut h, [65., 40., 2.]);
+    h.until("a solved sketch on the sheet face", |app| {
+        let editor = &app.current().sketch;
+        editor.editing
+            && editor
+                .selected
+                .is_some_and(|sketch| editor.solved_for_tests(sketch).is_some())
+    });
+    let sketch = h.app.current().sketch.selected.unwrap();
+    let document = h.app.current().session.document();
+    let (plane, anchor) = multicad_core::sketch_regions::supporting_face(document, sketch).unwrap();
+    assert_eq!(anchor.target, feature);
+    let intent = anchor.geometry.clone().unwrap();
+    h.click_label("Line");
+    click_sheet_world(&mut h, [0., 40., 2.]);
+    click_sheet_world(&mut h, [114., 40., 2.]);
+    h.until("the drawn bend line", |app| {
+        app.current()
+            .sketch
+            .solved_for_tests(sketch)
+            .is_some_and(|solved| {
+                solved
+                    .curves
+                    .iter()
+                    .filter(|curve| !curve.construction)
+                    .count()
+                    == 1
+            })
+    });
+    h.click_label("Finish sketch");
+    let document = h.app.current().session.document();
+    let [projected] = multicad_core::sketch_external::bindings(document, sketch)
+        .unwrap()
+        .try_into()
+        .expect("edge snap created one projected reference");
+    assert_eq!(projected.source, feature);
+    h.click_label("Metal");
+    h.click_label(BEND_SHEET);
+    h.click_label("Add flange");
+    h.app.current_mut().sketch.camera = plan;
+    h.frame(vec![]);
+    click_sheet_world(&mut h, [66., 40., 2.]);
+    let expected = sheet_preview(&mut h).native_instance_bounds(part).unwrap();
+    assert!(expected[1][2] - expected[0][2] > 10.);
+    assert_eq!(
+        multicad_core::sketch_regions::supporting_face(h.app.current().session.document(), sketch)
+            .unwrap()
+            .1
+            .target,
+        feature
+    );
+    apply_sheet(&mut h);
+    let (saved_feature, sheet) = sheet_source(&h);
+    assert_eq!(saved_feature, feature);
+    assert!(matches!(sheet.flanges[0].reference(),
+        model::FlangeReference::SketchLine { sketch: bend_sketch, .. } if bend_sketch == sketch
+    ));
+    let document = h.app.current().session.document();
+    let (saved_plane, anchor) =
+        multicad_core::sketch_regions::supporting_face(document, sketch).unwrap();
+    assert_eq!(saved_plane, plane);
+    assert_eq!(anchor.geometry.as_ref(), Some(&intent));
+    assert_eq!(
+        model::sheet_flat_support_owner(document, anchor.target).unwrap(),
+        feature
+    );
+    let remapped = multicad_core::sketch_external::bindings(document, sketch).unwrap();
+    assert_eq!(remapped.len(), 1);
+    assert_eq!(remapped[0].source, anchor.target);
+    assert_eq!(remapped[0].reference, projected.reference);
+    assert_eq!(remapped[0].intent, projected.intent);
+    assert_eq!(
+        current_scene(&mut h).native_instance_bounds(part),
+        Some(expected)
+    );
+}
+
+#[test]
 fn profile_base_flange_uses_native_face_and_bend_receipts_in_viewport() {
     let (document, part, sketch, _) = bend_fixture(true);
     let mut h = Harness::new(document.clone());

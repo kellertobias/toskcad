@@ -52,7 +52,11 @@ pub fn occurrence_with_index(
                     ) if anchor.geometry.is_some() => return None,
                     Some(EntityData::Feature { .. }) if anchor.geometry.is_some() => {
                         seeds.insert(anchor.target);
-                        component_anchor = Some(anchor.target);
+                        let owner =
+                            multicad_core::model::sheet_flat_support_owner(document, anchor.target)
+                                .unwrap_or(anchor.target);
+                        seeds.insert(owner);
+                        component_anchor = Some(owner);
                         break;
                     }
                     Some(EntityData::Plane { .. })

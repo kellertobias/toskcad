@@ -1864,6 +1864,24 @@ impl Compiler {
                     sheet_layouts.insert(id, layout);
                     solid
                 }
+                (model::SHEET_FLAT_SUPPORT_TYPE, 1) => {
+                    let owner = model::sheet_flat_support_owner(document, id)
+                        .map_err(|e| error(Some(id), e))?;
+                    let source = model::flat_sheet_source(document, owner)
+                        .map_err(|e| error(Some(id), e))?;
+                    let (blank, _) = crate::sheet_metal::build(
+                        document,
+                        context.parameters(),
+                        owner,
+                        self.policy,
+                        backend,
+                        (&source, &Default::default()),
+                        |sketch, region| {
+                            profiles.get(sketch, region, id, &solids, &topologies, interrupt)
+                        },
+                    )?;
+                    blank
+                }
                 (model::SHEET_PROFILE_CUT_TYPE, model::SHEET_PROFILE_CUT_SCHEMA) => {
                     let source = model::read_sheet_profile_cut(document, id)
                         .map_err(|e| error(Some(id), e))?;

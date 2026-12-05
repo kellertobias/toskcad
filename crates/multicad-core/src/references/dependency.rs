@@ -14,7 +14,7 @@ pub fn dependency_hash(
     let mut visited = BTreeSet::new();
     let mut pending = vec![source];
     let mut entities = BTreeMap::new();
-    let mut pose_fingerprints = BTreeMap::new();
+    let mut source_fingerprints = BTreeMap::new();
     while let Some(id) = pending.pop() {
         if !visited.insert(id) {
             continue;
@@ -41,15 +41,24 @@ pub fn dependency_hash(
                     document, entity.id,
                 )?)
             {
-                pose_fingerprints.insert(id, projection.fingerprint);
+                source_fingerprints.insert(id, projection.fingerprint);
+            }
+            if matches!(&entity.data, crate::document::EntityData::Feature { definition, .. }
+                if definition.type_id == crate::model::SHEET_FLAT_SUPPORT_TYPE)
+            {
+                let owner = crate::model::sheet_flat_support_owner(document, id)?;
+                let definition = crate::model::flat_sheet_source(document, owner)?;
+                let payload = serde_json::to_vec(&definition)
+                    .map_err(|error| DocumentError::Invalid(error.to_string()))?;
+                source_fingerprints.insert(id, ContentHash::of(&payload));
             }
         }
         entities.insert(id, entity);
     }
-    let bytes = if pose_fingerprints.is_empty() {
+    let bytes = if source_fingerprints.is_empty() {
         serde_json::to_vec(&(document.id(), entities))
     } else {
-        serde_json::to_vec(&(document.id(), entities, pose_fingerprints))
+        serde_json::to_vec(&(document.id(), entities, source_fingerprints))
     }
     .map_err(|e| DocumentError::Invalid(e.to_string()))?;
     Ok(ContentHash::of(&bytes))

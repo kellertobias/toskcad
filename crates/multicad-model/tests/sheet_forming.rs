@@ -716,12 +716,15 @@ fn positioned_oblique_flange_keeps_other_edges_and_refuses_a_moving_opening() {
 }
 
 #[test]
-fn same_sheet_sketch_must_detach_before_it_can_drive_the_fold() {
+fn a_bend_line_remains_attached_to_the_flat_sheet_after_apply_edit_and_reopen() {
     use multicad_core::{
         constraint_sketch::source::Source,
         model::{FlangeFoldSide, FlangePosition, FlangeReference},
-        references::{AnalyticGeometry, TopologyKind},
+        references::{
+            AnalyticGeometry, GeometryIntent, ReferenceAddress, Resolution, TopologyKind,
+        },
         sketch::{self, CreationPlane, PlaneOptions},
+        sketch_external::{self, Behavior, CaptureInput, CaptureRequest, Method},
     };
     let mut f = fixture(0.5);
     let mut sheet = tray(&f);
@@ -787,41 +790,201 @@ fn same_sheet_sketch_must_detach_before_it_can_drive_the_fold() {
         ..bend(0, angle(90.), 20.)
     });
     let before = f.s.document().clone();
-    let error = model::prepare_sheet_edit(&f.s, f.s.revision(), actor(), request.feature, &sheet)
-        .expect_err("The clipped source would close a dependency cycle");
-    assert_eq!(error.code, ErrorCode::InvalidRequest);
-    assert!(
-        error.message.contains(
-            "Use Move sketch with zero offsets to detach its plane without moving the bend line"
-        ),
-        "{error}"
+    let (plane, anchor) = multicad_core::sketch_regions::supporting_face(&before, id).unwrap();
+    assert_eq!(anchor.target, request.feature);
+    let original_intent = anchor.geometry.clone().unwrap();
+
+    // A projection from a later body producer still depends on the formed
+    // result. Moving the cap attachment must not hide this separate path.
+    let mut cyclic = Session::new(before.clone()).unwrap();
+    let downstream = model::TransformRequest::new(
+        model::BodyInput {
+            body: request.body,
+            producer: request.feature,
+        },
+        model::NumericTransform {
+            translation: [3., 0., 0.].map(length),
+            ..Default::default()
+        },
     );
-    assert_eq!(f.s.document(), &before);
-    let attached = compile(&f.s);
-    let detached = sketch::translate_with_report(
-        f.s.document(),
-        id,
-        f.s.revision(),
-        Some(&attached.snapshot().references),
-        [0.; 3],
+    let moved = model::prepare_transform(&cyclic, cyclic.revision(), actor(), &downstream).unwrap();
+    cyclic.commit(moved.prepared).unwrap();
+    let native = compile(&cyclic);
+    let topology = native.snapshot().shapes[&downstream.feature]
+        .topology
+        .clone();
+    let edge = topology
+        .elements
+        .iter()
+        .find(|element| {
+            matches!(element.geometry, Some(AnalyticGeometry::Line { a_mm, b_mm })
+            if (a_mm[2] - 2.).abs() < 1e-6 && (b_mm[2] - 2.).abs() < 1e-6)
+                && element.key.kind == TopologyKind::Edge
+        })
+        .unwrap();
+    let input = CaptureInput {
+        sketch: id,
+        source: downstream.feature,
+        intent: GeometryIntent::capture(&topology, edge.key).unwrap(),
+        method: Method::Coplanar,
+        behavior: Behavior::ReferenceOnly,
+    };
+    let topologies = [
+        (downstream.feature, topology),
+        (
+            request.feature,
+            native.snapshot().shapes[&request.feature].topology.clone(),
+        ),
+    ]
+    .into();
+    let projection =
+        CaptureRequest::new(cyclic.document(), cyclic.revision(), input, &topologies).unwrap();
+    let mutations = sketch_external::capture_edits(
+        cyclic.document(),
+        cyclic.revision(),
+        &projection,
+        &topologies,
     )
     .unwrap();
+    cyclic
+        .apply(Request {
+            expected_revision: cyclic.revision(),
+            actor: actor(),
+            label: "Project the current sheet edge independently".into(),
+            edits: mutations,
+        })
+        .unwrap();
+    let cyclic_source = cyclic.document().clone();
+    let error =
+        model::prepare_sheet_edit(&cyclic, cyclic.revision(), actor(), request.feature, &sheet)
+            .expect_err("The separate projection must still close a dependency cycle");
+    assert_eq!(error.code, ErrorCode::InvalidRequest);
+    assert!(error.message.contains("dependency cycle"), "{error}");
+    assert_eq!(cyclic.document(), &cyclic_source);
+
+    let prepared =
+        model::prepare_sheet_edit(&f.s, f.s.revision(), actor(), request.feature, &sheet).unwrap();
+    assert_eq!(f.s.document(), &before);
+    let candidate = prepared.prepared.document();
+    let (candidate_plane, link) =
+        multicad_core::sketch_regions::supporting_face(candidate, id).unwrap();
+    assert_eq!(candidate_plane, plane);
+    assert_eq!(link.geometry.as_ref(), Some(&original_intent));
+    let blank = link.target;
+    assert_eq!(
+        model::sheet_flat_support_owner(candidate, blank).unwrap(),
+        request.feature
+    );
+    let inspect = |document: &Document, revision, y| {
+        let compiler = Compiler::default();
+        let report = compiler
+            .sketch_reference_report(document, revision, id, None)
+            .unwrap();
+        let face = report
+            .get(ReferenceAddress {
+                owner: plane,
+                reference: original_intent.id,
+            })
+            .unwrap();
+        assert_eq!(face.source, blank);
+        assert!(matches!(face.resolution, Resolution::Resolved { .. }));
+        let folded = compiler.compile(document, revision).unwrap();
+        assert_eq!(folded.snapshot().bodies[&request.body], request.feature);
+        assert!(
+            !folded
+                .snapshot()
+                .bodies
+                .values()
+                .any(|producer| *producer == blank)
+        );
+        let guides = folded.sheet_flange_guides(document);
+        let guide = &guides[&request.body][0];
+        let flat = folded.unfold(document, request.body).unwrap();
+        assert_eq!(guide.reference, sheet.flanges[0].reference());
+        assert_eq!(flat.bends[0].record.reference, guide.reference);
+        for point in guide.reference_span_mm {
+            near(point[1], y);
+            near(point[2], 0.);
+        }
+        for point in flat.bends[0].record.line {
+            near(point[1], y - 3. + PI * 3. / 4.);
+        }
+        folded.solid(request.feature).unwrap().bounds().unwrap()
+    };
+    let preview = inspect(candidate, f.s.revision() + 1, 35.);
+    f.s.commit(prepared.prepared).unwrap();
+    assert_eq!(inspect(f.s.document(), f.s.revision(), 35.), preview);
+
+    let EntityData::Sketch { definition, .. } = &f.s.document().get(id).unwrap().data else {
+        panic!("bend sketch")
+    };
+    let mut source = Source::from_definition(definition).unwrap();
+    for (point, world) in [a, b].into_iter().zip([[12., 39., 2.], [84., 39., 2.]]) {
+        source
+            .sketch
+            .points
+            .iter_mut()
+            .find(|entry| entry.id == point)
+            .unwrap()
+            .position_mm = frame.coordinates(world);
+    }
+    let edits = source.replace(f.s.document(), id).unwrap();
     f.s.apply(Request {
         expected_revision: f.s.revision(),
         actor: actor(),
-        label: "Detach bend sketch with zero translation".into(),
-        edits: detached,
+        label: "Move the live bend line".into(),
+        edits,
     })
     .unwrap();
-    apply(&mut f, request.feature, &sheet);
-    let folded = compile(&f.s);
-    let guide = &folded.sheet_flange_guides(f.s.document())[&request.body][0];
+    let changed = inspect(f.s.document(), f.s.revision(), 39.);
+    assert_ne!(changed, preview);
+
+    let mut bytes = vec![];
+    project_file::write(
+        &ProjectFile::new(f.s.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let opened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
     assert!(
-        matches!(guide.reference, FlangeReference::SketchLine { sketch, curve, .. }
-        if sketch == id && curve == selected)
+        opened
+            .capabilities()
+            .contains(model::SHEET_FLAT_SUPPORT_CAPABILITY)
     );
-    for point in guide.reference_span_mm {
-        near(point[1], 35.);
-        near(point[2], 0.);
-    }
+    assert_eq!(
+        model::read_sheet(&opened.document, request.feature)
+            .unwrap()
+            .flanges[0],
+        sheet.flanges[0]
+    );
+    let (_, anchor) = multicad_core::sketch_regions::supporting_face(&opened.document, id).unwrap();
+    assert_eq!(anchor.target, blank);
+    assert_eq!(anchor.geometry.as_ref(), Some(&original_intent));
+    assert_eq!(inspect(&opened.document, 0, 39.), changed);
+
+    let saved = Session::new(opened.document).unwrap();
+    let mut resized = model::read_sheet(saved.document(), request.feature).unwrap();
+    let SheetBase::Rectangle {
+        length: base_length,
+        ..
+    } = &mut resized.base
+    else {
+        panic!("rectangular base")
+    };
+    *base_length = length(112.);
+    let changed_base =
+        model::prepare_sheet_edit(&saved, saved.revision(), actor(), request.feature, &resized)
+            .unwrap();
+    assert_ne!(
+        multicad_core::references::dependency_hash(saved.document(), blank).unwrap(),
+        multicad_core::references::dependency_hash(changed_base.prepared.document(), blank)
+            .unwrap()
+    );
 }
