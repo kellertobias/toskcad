@@ -747,6 +747,7 @@ pub(super) struct View {
     pub(super) section: Option<SectionPlane>,
     pub(super) origin_axes: bool,
 }
+#[derive(Clone)]
 struct Callback {
     scene: Arc<Scene>,
     view: View,
@@ -862,6 +863,58 @@ pub(crate) fn painted_scene(ctx: &egui::Context) -> Option<Arc<Scene>> {
         .filter(|(_, drawn)| pass.saturating_sub(*drawn) <= 1)
         .map(|(scene, _)| scene)
 }
+const EXPORT_VIEW: &str = "multicad.viewport-png.active-view";
+const RECORD_EXPORT_VIEW: &str = "multicad.viewport-png.record-view";
+
+pub(crate) fn record_export_view(ctx: &egui::Context, record: bool) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new(RECORD_EXPORT_VIEW), record));
+}
+
+#[derive(Clone)]
+struct ExportView {
+    callback: Callback,
+    rect: egui::Rect,
+}
+
+/// Repaint just the active display scene for the window's next screenshot.
+/// The foreground layer covers guides and controls without changing the model,
+/// view settings, viewport layout, or the interactive selection.
+pub(crate) fn paint_export_frame(
+    ctx: &egui::Context,
+    rect: egui::Rect,
+    document: EntityId,
+    revision: u64,
+) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    let Some(mut export) = ctx.data_mut(|data| {
+        let id = egui::Id::new(EXPORT_VIEW);
+        let export = data.get_temp::<ExportView>(id);
+        data.remove::<ExportView>(id);
+        export
+    }) else {
+        return false;
+    };
+    let stamp = export.callback.scene.stamp();
+    if export.callback.pass != pass
+        || export.rect != rect
+        || stamp.document != document
+        || stamp.revision != revision
+    {
+        return false;
+    }
+    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new(EXPORT_VIEW));
+    ctx.move_to_top(layer);
+    let painter = ctx.layer_painter(layer).with_clip_rect(rect);
+    painter.rect_filled(rect, 0., egui::Color32::from_rgb(21, 27, 35));
+    export.callback.view.selection = None;
+    export.callback.view.origin_axes = false;
+    painter.add(egui_wgpu::Callback::new_paint_callback(
+        rect,
+        export.callback,
+    ));
+    true
+}
+
 pub(super) fn paint_scene_view(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -874,22 +927,29 @@ pub(super) fn paint_scene_view(
         return;
     }
     let pass = painter.ctx().cumulative_pass_nr();
+    let callback = Callback {
+        scene,
+        view,
+        slot,
+        pass,
+    };
     if active {
         crate::preview_capture::record_viewport(painter.ctx(), rect);
-        #[cfg(test)]
-        painter.ctx().data_mut(|d| {
-            d.insert_temp(egui::Id::new(PAINTED_SCENE), (scene.clone(), pass));
+        painter.ctx().data_mut(|data| {
+            #[cfg(test)]
+            data.insert_temp(egui::Id::new(PAINTED_SCENE), (callback.scene.clone(), pass));
+            if data.get_temp::<bool>(egui::Id::new(RECORD_EXPORT_VIEW)) == Some(true) {
+                data.insert_temp(
+                    egui::Id::new(EXPORT_VIEW),
+                    ExportView {
+                        callback: callback.clone(),
+                        rect,
+                    },
+                );
+            }
         });
     }
-    painter.add(egui_wgpu::Callback::new_paint_callback(
-        rect,
-        Callback {
-            scene,
-            view,
-            slot,
-            pass,
-        },
-    ));
+    painter.add(egui_wgpu::Callback::new_paint_callback(rect, callback));
 }
 
 /// Response-trace frame marker (CAD-347): its `prepare` runs after every

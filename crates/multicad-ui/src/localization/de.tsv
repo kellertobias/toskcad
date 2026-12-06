@@ -212,6 +212,11 @@ Append a corner at this length and angle from the last corner	Eine Ecke in diese
 Application preferences for this user. They never change project data and apply to every open document.	Persönliche Einstellungen für alle geöffneten Dokumente. Die Projektdaten bleiben unverändert.
 Apply	Übernehmen
 Apply tags	Tags übernehmen
+Capturing the 3D viewport…	Die 3D-Ansicht wird aufgenommen…
+Choose a destination with a .png extension	Einen Speicherort mit der Dateiendung .png auswählen
+Choose the PNG destination in the save dialog	Den Speicherort für das PNG im Dateidialog auswählen
+Choose where to save the viewport PNG	Speicherort für das PNG der Ansicht auswählen
+Could not capture the Model 3D viewport. Wait for it to draw and try again.	Die 3D-Modellansicht konnte nicht aufgenommen werden. Auf die Darstellung warten und erneut versuchen.
 Discard tag edits	Tag-Änderungen verwerfen
 Apply all	Alle übernehmen
 Apply and Rebuild	Übernehmen & Rechnen
@@ -678,6 +683,9 @@ Choose one current Part definition; Instance-only edge treatment is unsupported	
 Choose one current exact result before Preview	Vor der Vorschau ein aktuelles, exaktes Ergebnis wählen
 Choose one existing pilot operation from the receiving part's history	Eine vorhandene Vorbohrung im Verlauf des aufnehmenden Bauteils wählen
 Choose one simple closed sketch region for a through-sheet cut	Einen einfachen geschlossenen Skizzenbereich für einen durchgehenden Blechschnitt wählen.
+Export viewport PNG	Ansicht als PNG exportieren
+Export viewport PNG…	Ansicht als PNG exportieren…
+Open a Model 3D viewport to export a PNG	Zum PNG-Export eine 3D-Modellansicht öffnen
 Select the extension sketch in the model tree and draw one closed outline	Die Verlängerungsskizze im Modellbaum wählen und eine geschlossene Kontur zeichnen.
 Choose one splitting model or plane; the target field supports multiple bodies.	Ein Trennmodell oder eine Trennebene wählen. Im Zielfeld können mehrere Körper gewählt werden.
 Choose one splitting model or select Plane	Ein Trennmodell wählen oder Ebene auswählen.
@@ -936,6 +944,7 @@ Hardware family (fixed for an existing part)	Normteilfamilie (für vorhandenes B
 Plain washer	Unterlegscheibe
 Hex nut	Sechskantmutter
 Machine screw	Maschinenschraube
+The Model viewport changed during capture. Export it again.	Die Modellansicht hat sich während der Aufnahme geändert. Den Export erneut starten.
 Wood screw envelope	Hüllkörper für Holzschraube
 Bearing mounting envelope	Einbauhülle für Lager
 Create level above	Geschoss darüber anlegen
@@ -4401,6 +4410,7 @@ Write 3MF package	3MF speichern
 Write exactly the previewed schedule as CSV to a file you choose	Genau die in der Vorschau gezeigte Liste als CSV in eine Datei Ihrer Wahl schreiben
 Write product-name attributes	Attribute für Produktnamen schreiben
 Writes the whole project's schedule, exactly as Schedule CSV in Export → Common; the Part scope and pages do not apply.	Exportiert die Liste für das gesamte Projekt, genau wie „Liste als CSV“ unter Export → Allgemein. Die Bauteil- und Blattauswahl gelten hier nicht.
+Writing the viewport PNG…	Das PNG der Ansicht wird geschrieben…
 X / Y mm	X / Y mm
 XY grid	XY-Raster
 XY · +Z normal	XY · Normale +Z

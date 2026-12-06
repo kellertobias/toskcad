@@ -4,7 +4,11 @@
 //! downscales it to the preview bounds and encodes a PNG. Everything after the
 //! screenshot works on a plain `ColorImage`, so tests inject images without a GPU.
 use eframe::egui::{self, Color32, ColorImage, Rect};
-use multicad_core::project_file::info::{MAX_PREVIEW_BYTES, PreviewImage};
+use multicad_core::{
+    document::EntityId,
+    project_file::info::{MAX_PREVIEW_BYTES, PreviewImage},
+};
+use std::{io::Write, path::Path, sync::Arc};
 
 /// Longest preview side written by the capture (well inside core's limits).
 pub const CAPTURE_MAX: [usize; 2] = [640, 480];
@@ -72,6 +76,55 @@ pub fn fit(image: &ColorImage, max: [usize; 2]) -> ColorImage {
     }
     ColorImage::new([nw, nh], pixels)
 }
+#[derive(Debug)]
+struct CaptureTag(EntityId);
+
+pub(crate) fn request_window_screenshot(ctx: &egui::Context, tag: EntityId) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
+        CaptureTag(tag),
+    )));
+}
+
+pub(crate) fn window_screenshot(ctx: &egui::Context, tag: EntityId) -> Option<Arc<ColorImage>> {
+    let target_viewport = ctx.viewport_id();
+    ctx.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            egui::Event::Screenshot {
+                viewport_id,
+                user_data,
+                image,
+            } if *viewport_id == target_viewport
+                && user_data
+                    .data
+                    .as_ref()
+                    .and_then(|value| value.downcast_ref::<CaptureTag>())
+                    .is_some_and(|capture| capture.0 == tag) =>
+            {
+                Some(image.clone())
+            }
+            _ => None,
+        })
+    })
+}
+
+pub(crate) fn write_png(path: &Path, image: &ColorImage) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut temporary =
+        tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+    temporary
+        .write_all(&encode_png(image)?)
+        .map_err(|error| error.to_string())?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|error| error.to_string())?;
+    temporary.persist(path).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 fn encode_png(image: &ColorImage) -> Result<Vec<u8>, String> {
     let [w, h] = image.size;
     let mut bytes = Vec::new();

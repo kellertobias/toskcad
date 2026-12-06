@@ -75,6 +75,7 @@ pub enum Command {
     Redo,
     Save,
     SaveAs,
+    ExportViewportPng,
     CloseProject,
     Import,
     ImportSource,
@@ -294,6 +295,13 @@ impl Default for Registry {
                 icon: Icon::Save,
                 action: Command::SaveAs,
                 aliases: &["saveas"],
+            },
+            Tool {
+                id: "viewport-png",
+                label: "Export viewport PNG",
+                icon: Icon::Save,
+                action: Command::ExportViewportPng,
+                aliases: &["viewport-png"],
             },
             Tool {
                 id: "close-project",

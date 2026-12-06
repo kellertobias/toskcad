@@ -58,6 +58,7 @@ mod sheet_metal;
 mod stairwell_tests;
 mod startup_update;
 mod symbol_files;
+mod viewport_png;
 mod welcome;
 #[cfg(test)]
 use crate::sketch_editor::DrawTool;
@@ -207,6 +208,7 @@ enum FileAction {
     PrintPackage,
     PrintPlate(EntityId),
     ScheduleCsv,
+    ViewportPng,
     ExportFolder,
 }
 struct CommandRecord {
@@ -251,6 +253,7 @@ pub struct Application {
     file_path: String,
     file_document: Option<multicad_core::document::EntityId>,
     file_picker: Option<Box<dyn crate::file_picker::FilePicker>>,
+    viewport_png: viewport_png::State,
     picker_scope: Option<native_picker::PickerScope>,
     picker_started: bool,
     picker_generation: u64,
@@ -337,6 +340,7 @@ impl Application {
             file_path: String::new(),
             file_document: None,
             file_picker: None,
+            viewport_png: Default::default(),
             picker_scope: None,
             picker_started: false,
             picker_generation: 0,
@@ -1396,6 +1400,7 @@ impl Application {
                     self.replacement = None;
                 }
             }
+            Command::ExportViewportPng => self.begin_viewport_png(args)?,
             Command::Import => {
                 if self.current().pending_edits() || self.file_busy() || self.file_action.is_some()
                 {
@@ -2105,6 +2110,7 @@ impl Application {
             Command::Save | Command::SaveAs => {
                 !pending_before_metadata_commit() && !self.file_busy()
             }
+            Command::ExportViewportPng => self.viewport_png_available(),
             Command::RecoverySnapshot => !pending() && !self.file_busy(),
             Command::Open | Command::ImportSource | Command::RecoverProjects => !self.file_busy(),
             Command::NewSketch => !pending() && !self.current().sketch.editing && !self.file_busy(),
@@ -2246,7 +2252,7 @@ impl Application {
                         &[("New Document", Command::New), ("New Window", Command::NewWindow)],
                         &[("Open Project…", Command::Open), ("Examples…", Command::Examples), ("Recover Projects…", Command::RecoverProjects)],
                         &[("Save Project", Command::Save), ("Save Project As…", Command::SaveAs), ("Close Project", Command::CloseProject)],
-                        &[("Import…", Command::Import), ("Create recovery snapshot", Command::RecoverySnapshot)],
+                        &[("Export viewport PNG…", Command::ExportViewportPng), ("Import…", Command::Import), ("Create recovery snapshot", Command::RecoverySnapshot)],
                     ];
                     for (index, group) in groups.iter().enumerate() {
                         if index > 0 {
@@ -3701,6 +3707,7 @@ impl Application {
             )
             .show(ui, |ui| self.command_line(ui));
         self.sync_sheet_pattern(&ctx);
+        crate::viewport::record_export_view(&ctx, self.viewport_png.needs_frame());
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(crate::theme::PANEL))
             .show(ui, |ui| {
@@ -3917,6 +3924,7 @@ impl Application {
         self.show_close_project_dialog(&ctx);
         self.show_close_dialog(&ctx);
         self.show_startup_update(&ctx);
+        self.drive_viewport_png(&ctx);
         self.remember_current_view();
         self.text_input_was_focused = ctx.text_edit_focused();
     }

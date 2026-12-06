@@ -35,6 +35,7 @@ impl FilePicker for NativePicker {
             Kind::ImportHeightMap => "Choose an 8-bit grayscale PNG height map",
             Kind::SavePrintPackage => "Save 3MF print package",
             Kind::SaveCsv => "Export schedule CSV",
+            Kind::SaveViewportPng => "Export viewport PNG",
             Kind::ChooseFolder => "Choose export output folder",
         }));
         dialog = match request.kind {
@@ -49,6 +50,7 @@ impl FilePicker for NativePicker {
             Kind::ImportHeightMap => dialog.add_filter(text("Grayscale PNG"), &["png"]),
             Kind::SavePrintPackage => dialog.add_filter(text("3MF print package"), &["3mf"]),
             Kind::SaveCsv => dialog.add_filter(text("CSV schedule"), &["csv"]),
+            Kind::SaveViewportPng => dialog.add_filter(text("PNG image"), &["png"]),
             Kind::ChooseFolder => dialog,
             _ => dialog.add_filter(
                 text("ToskCAD project"),
@@ -67,7 +69,7 @@ impl FilePicker for NativePicker {
             Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>,
         > = if matches!(
             request.kind,
-            Kind::SaveProject | Kind::SavePrintPackage | Kind::SaveCsv
+            Kind::SaveProject | Kind::SavePrintPackage | Kind::SaveCsv | Kind::SaveViewportPng
         ) {
             Box::pin(dialog.save_file())
         } else if request.kind == Kind::ChooseFolder {

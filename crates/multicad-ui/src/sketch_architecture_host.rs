@@ -25,6 +25,12 @@ impl SketchEditor {
             self.solid.section.plane()
         }
     }
+    pub(crate) fn viewport_png_available(&self) -> bool {
+        !self.architecture.planar()
+            && self.developed_viewport.is_none()
+            && self.viewport_rect.is_some()
+    }
+
     pub fn architecture_recall(&self) -> architecture_view::Recall {
         self.architecture.recall
     }

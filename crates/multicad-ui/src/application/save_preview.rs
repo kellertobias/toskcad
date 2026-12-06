@@ -8,9 +8,6 @@ use super::*;
 use crate::{preview_capture, storage::SaveMode};
 use multicad_core::project_file::info;
 
-/// Identifies this application's screenshot requests.
-#[derive(Debug)]
-struct CaptureTag(EntityId);
 pub(super) struct PendingCapture {
     tag: EntityId,
     local: EntityId,
@@ -61,22 +58,7 @@ impl Application {
         let Some(capture) = &mut self.library.capture else {
             return;
         };
-        let tag = capture.tag;
-        let shot = ctx.input(|input| {
-            input.events.iter().find_map(|event| match event {
-                egui::Event::Screenshot {
-                    user_data, image, ..
-                } if user_data
-                    .data
-                    .as_ref()
-                    .and_then(|d| d.downcast_ref::<CaptureTag>())
-                    .is_some_and(|t| t.0 == tag) =>
-                {
-                    Some(image.clone())
-                }
-                _ => None,
-            })
-        });
+        let shot = preview_capture::window_screenshot(ctx, capture.tag);
         if let Some(image) = shot {
             let rect = capture.rect;
             let result = preview_capture::crop(&image, rect, ctx.pixels_per_point());
@@ -84,9 +66,7 @@ impl Application {
             return;
         }
         if !capture.requested {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
-                CaptureTag(tag),
-            )));
+            preview_capture::request_window_screenshot(ctx, capture.tag);
             capture.requested = true;
         }
         capture.passes += 1;
@@ -129,6 +109,6 @@ impl Application {
         }
     }
     pub(super) fn capture_pending(&self) -> bool {
-        self.library.capture.is_some()
+        self.library.capture.is_some() || self.viewport_png.capturing()
     }
 }

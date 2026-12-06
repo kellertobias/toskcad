@@ -8,6 +8,9 @@ use multicad_core::project_file::RecoveryInfo;
 mod symbol_tests;
 
 pub(super) enum PendingFile {
+    ViewportPng {
+        path: PathBuf,
+    },
     Mesh {
         local: EntityId,
         session: multicad_core::commands::SessionStamp,
@@ -222,6 +225,7 @@ impl Application {
             FileAction::PrintPackage => self.submit_print_package(path),
             FileAction::PrintPlate(id) => self.submit_print_plate(id, path),
             FileAction::ScheduleCsv => self.write_schedule_csv(path),
+            FileAction::ViewportPng => self.write_viewport_png(path),
             FileAction::ExportFolder => self.use_export_folder(path),
         };
         if let Err(error) = result {
@@ -257,6 +261,18 @@ impl Application {
     }
     fn accept_file_reply(&mut self, pending: PendingFile, reply: FileResult) -> Result<(), String> {
         match (pending, reply) {
+            (PendingFile::ViewportPng { path }, FileResult::ViewportPng(result)) => {
+                self.file_action = None;
+                self.file_document = None;
+                result.map_err(|error| {
+                    format!(
+                        "Could not write viewport PNG to {}: {error}",
+                        path.display()
+                    )
+                })?;
+                self.message = format!("Exported viewport PNG to {}", path.display());
+                self.message_error = false;
+            }
             (PendingFile::Mesh { local, session }, FileResult::Mesh(result)) => {
                 self.finish_mesh_import(local, session, result)?;
             }

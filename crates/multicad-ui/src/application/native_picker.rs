@@ -1,6 +1,7 @@
 use super::*;
 use crate::file_picker::{FilePicker, Kind, Reply, Request as PickerRequest};
 use multicad_core::commands::Prepared;
+use std::path::Path;
 
 pub(super) struct PickerScope {
     id: u64,
@@ -65,6 +66,7 @@ impl Application {
                 FileAction::SurfaceHeightMap(_) => Kind::ImportHeightMap,
                 FileAction::PrintPackage | FileAction::PrintPlate(_) => Kind::SavePrintPackage,
                 FileAction::ScheduleCsv => Kind::SaveCsv,
+                FileAction::ViewportPng => Kind::SaveViewportPng,
                 FileAction::ExportFolder => Kind::ChooseFolder,
             },
             directory: match action {
@@ -83,6 +85,12 @@ impl Application {
                 FileAction::Save => Some(suggested),
                 FileAction::PrintPackage => Some(self.print_package_name()?),
                 FileAction::PrintPlate(id) => Some(self.print_plate_filename(id)?),
+                FileAction::ViewportPng => Some(
+                    Path::new(&suggested)
+                        .with_extension("png")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
                 FileAction::ScheduleCsv => Some(
                     self.current()
                         .exchange
@@ -160,6 +168,7 @@ impl Application {
                     FileAction::PrintPackage => self.submit_print_package(path),
                     FileAction::PrintPlate(id) => self.submit_print_plate(id, path),
                     FileAction::ScheduleCsv => self.write_schedule_csv(path),
+                    FileAction::ViewportPng => self.write_viewport_png(path),
                     FileAction::ExportFolder => self.use_export_folder(path),
                 }
             }
@@ -205,6 +214,7 @@ impl Application {
             Some(FileAction::PrintPackage) => "Print package file",
             Some(FileAction::PrintPlate(_)) => "Print plate file",
             Some(FileAction::ExportFolder) => "Export output folder",
+            Some(FileAction::ViewportPng) => "Export viewport PNG",
             Some(FileAction::SurfaceHeightMap(_)) => "Import height map",
             _ => "Project file",
         };

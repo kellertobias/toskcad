@@ -139,6 +139,10 @@ pub enum FileRequest {
     Import(PathBuf),
     ReadHeightMap(PathBuf),
     ReadMesh(PathBuf),
+    WriteViewportPng {
+        path: PathBuf,
+        image: eframe::egui::ColorImage,
+    },
     Snapshot {
         project: ProjectFile,
         revision: u64,
@@ -149,6 +153,7 @@ pub enum FileRequest {
     Restore(EntityId),
 }
 pub enum FileResult {
+    ViewportPng(Result<(), String>),
     HeightMap(Result<multicad_core::model::SurfaceStructurePattern, String>),
     Mesh(Result<multicad_core::model::imports::MeshReference, String>),
     Saved(Result<SavedProject, StorageError>),
@@ -185,6 +190,9 @@ impl FileWorker {
                         FileRequest::ReadHeightMap(path) => {
                             FileResult::HeightMap(crate::surface_height_map::read(&path))
                         }
+                        FileRequest::WriteViewportPng { path, image } => FileResult::ViewportPng(
+                            crate::preview_capture::write_png(&path, &image),
+                        ),
                         FileRequest::ReadMesh(path) => FileResult::Mesh((|| {
                             use multicad_core::model::imports::{
                                 MeshReference, mesh_file::read_mesh_file,
