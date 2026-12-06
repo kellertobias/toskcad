@@ -90,6 +90,11 @@ dd { margin:0; padding-top:10px; font-size:18px; line-height:1.55; }
 .mode-motion { --mode-color:#1c7177; }
 .mode-drawings { --mode-color:#ac5b12; }
 .mode-export { --mode-color:#357241; }
+.workshop-video { padding-block:var(--section-space); background:var(--ink); }
+.workshop-video-heading,.workshop-video video { display:block; width:100%; max-width:1100px; margin-inline:auto; }
+.workshop-video-heading p { max-width:58ch; margin-block:18px 26px; font-size:clamp(17px,2vw,20px); line-height:1.55; }
+.workshop-video video { height:auto; aspect-ratio:1360 / 900; background:#000; border-radius:var(--radius); }
+.workshop-video video:focus-visible { outline:3px solid var(--blue); outline-offset:5px; }
 .development { display:grid; grid-template-columns:1fr 1.6fr; align-items:start; gap:48px; padding-block:var(--section-space); background:var(--muted); }
 .development-copy p { max-width:58ch; font-size:19px; line-height:1.6; }
 .development-copy p:first-child { font-size:clamp(23px,2.2vw,32px); line-height:1.35; font-weight:500; margin-bottom:28px; }
