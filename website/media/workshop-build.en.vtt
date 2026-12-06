@@ -1,267 +1,261 @@
 WEBVTT
 
-00:00:00.550 --> 00:00:05.260
-This is the finished workshop. We’ll build
-it in three projects: the room, the
+00:00:00.280 --> 00:00:05.049
+This is the finished workshop. We’ll draw
+the room, build the table and gearbox in
 
-00:00:05.260 --> 00:00:10.090
-table, and the gearbox. Then we’ll bring
-them together and export a cutaway from
+00:00:05.049 --> 00:00:08.888
+their own projects, then bring them
+together and export a cutaway.
 
-00:00:10.090 --> 00:00:11.721
-the three-dimensional view.
-
-00:00:13.633 --> 00:00:18.663
+00:00:09.483 --> 00:00:14.513
 I start in Architecture. The workshop
 ground level defines the wall height and
 the
 
-00:00:18.663 --> 00:00:23.141
+00:00:14.513 --> 00:00:18.991
 thickness of the floor. The wall tool has
 Automatic floor slab turned on.
 
-00:00:27.189 --> 00:00:32.243
+00:00:19.331 --> 00:00:24.385
 In plan, I click the four corners, then
 click the first corner again. That closes
 
-00:00:32.243 --> 00:00:37.298
+00:00:24.385 --> 00:00:29.440
 the wall loop. When I apply it, the floor
 appears with the walls. If I change the
 
-00:00:37.298 --> 00:00:39.669
+00:00:29.440 --> 00:00:31.811
 footprint later, the floor follows it.
 
-00:00:45.967 --> 00:00:50.769
+00:00:32.400 --> 00:00:37.203
 I choose Door, then click the rear wall to
 host it. The opening gets its height
 
-00:00:50.769 --> 00:00:54.599
+00:00:37.203 --> 00:00:41.033
 and width from the door type. I check the
 preview and apply it.
 
-00:00:59.594 --> 00:01:04.815
+00:00:41.373 --> 00:00:46.593
 The window goes in the same wall. I set
 its position, check the sill and apply.
 
-00:01:04.815 --> 00:01:09.837
+00:00:46.593 --> 00:00:51.616
 Here’s the complete room in three
 dimensions. I save this as its own project
 
-00:01:09.837 --> 00:01:11.555
+00:00:51.616 --> 00:00:53.334
 before starting the table.
 
-00:01:18.800 --> 00:01:23.797
-I choose New Document so the table has its
-own file. In Common I open Add
+00:00:53.942 --> 00:00:59.253
+I choose New Document for the table. The
+first part is the beech worktop. I switch
 
-00:01:23.797 --> 00:01:29.136
-Primitive and choose Box. I enter the size
-of the first foot pad and apply it.
+00:00:59.253 --> 00:01:03.269
+to Wood, open Panel and pick our forty
+millimeter beech stock.
 
-00:01:34.141 --> 00:01:39.242
-For the rail I open Tube or profile and
-choose our square steel stock. Here I type
+00:01:03.609 --> 00:01:08.195
+I enter the length and width, choose the
+grain direction, and set the tabletop
 
-00:01:39.242 --> 00:01:44.219
-the endpoints for the first rail so
-there’s a clear reference. For the leg,
-I’ll
+00:01:08.195 --> 00:01:12.135
+height. This gives me the footprint for
+the steel frame underneath.
 
-00:01:44.219 --> 00:01:45.587
-use the mouse instead.
+00:01:12.475 --> 00:01:16.443
+I hide the worktop in the Model tree while
+I snap the frame together.
 
-00:01:52.842 --> 00:01:57.987
-In Metal I choose Tube or profile and
-select our square tube stock. I drag one
+00:01:17.025 --> 00:01:21.917
+I switch to Metal and open Tube or
+profile. I choose the square steel stock
+and
 
-00:01:57.987 --> 00:02:02.142
-endpoint to the pad. Wait for the midpoint
-marker, then let go.
+00:01:21.917 --> 00:01:24.332
+enter the endpoints for the first rail.
 
-00:02:03.286 --> 00:02:07.975
-I drag the other endpoint to the lower
-edge at the end of the rail. The marker
+00:01:24.672 --> 00:01:29.662
+I set the section above the path so the
+bottom edge can guide the leg. The small
 
-00:02:07.975 --> 00:02:12.785
-confirms that it snapped to the tube. I
-check the preview and apply. The leg now
+00:01:29.662 --> 00:01:32.469
+foot pad is there as a second snap
+reference.
 
-00:02:12.785 --> 00:02:16.032
-meets the rail without having to type its
-coordinates.
+00:01:33.067 --> 00:01:38.474
+I select the whole leg and grab the
+rotation ring to turn it ninety degrees.
+Now I
 
-00:02:19.425 --> 00:02:23.892
+00:01:38.474 --> 00:01:40.716
+can drag its endpoints into place.
+
+00:01:41.056 --> 00:01:45.800
+I snap the lower end to the pad, then the
+upper end to the rail. The midpoint
+
+00:01:45.800 --> 00:01:50.113
+markers tell me both ends have snapped. I
+check the preview and apply.
+
+00:01:50.692 --> 00:01:55.555
 I repeat the profile tool for the other
-legs and the rails. I’ve shortened the
+legs and rails. The lower stretchers tie
 
-00:02:23.892 --> 00:02:27.500
-repeated placements here so we can see the
-frame come together.
+00:01:55.555 --> 00:02:00.297
+the legs together. Once the members are
+placed, I add the corner and stretcher
 
-00:02:32.499 --> 00:02:37.305
-The lower stretchers tie the legs
-together. Once the members are placed, I
-add the
+00:02:00.297 --> 00:02:01.999
+joints and their weld marks.
 
-00:02:37.305 --> 00:02:40.176
-corner and stretcher joints and their weld
-marks.
+00:02:02.339 --> 00:02:04.985
+Here’s the table with its worktop back in
+view.
 
-00:02:47.425 --> 00:02:52.587
-Now I switch to Wood and choose Panel. I
-pick the forty millimeter beech stock,
-
-00:02:52.587 --> 00:02:57.880
-then set the shape and the grain
-direction. The preview shows the worktop
-resting
-
-00:02:57.880 --> 00:03:01.082
-on the frame. Apply adds it to the table
-project.
-
-00:03:12.967 --> 00:03:18.002
+00:02:05.567 --> 00:02:10.602
 The cabinet housing stops short of the
 rear steel tube. To make the drawer, I
 open
 
-00:03:18.002 --> 00:03:22.484
+00:02:10.602 --> 00:02:15.084
 Box, choose the ash stock, and enter the
 outside width, depth and height.
 
-00:03:27.480 --> 00:03:32.543
+00:02:15.424 --> 00:02:20.488
 I leave the top open and choose Finger
 joint. The assistant generates the five
 
-00:03:32.543 --> 00:03:37.672
+00:02:20.488 --> 00:02:25.616
 panels and their joinery together. I place
 the drawer partly open so the joints
 
-00:03:37.672 --> 00:03:39.554
+00:02:25.616 --> 00:02:27.499
 and the interior are visible.
 
-00:03:46.800 --> 00:03:51.708
+00:02:28.108 --> 00:02:33.017
 To make the drill jig, I put a cylinder
 through the blank. I choose Boolean
 
-00:03:51.708 --> 00:03:57.075
+00:02:33.017 --> 00:02:38.383
 Subtract, select the blank as the body to
 cut, and choose the cylinder as the body
 
-00:03:57.075 --> 00:03:59.365
+00:02:38.383 --> 00:02:40.674
 to cut away. Apply leaves the bore.
 
-00:04:02.696 --> 00:04:07.375
+00:02:41.014 --> 00:02:45.693
 I repeat the cut for the other locating
 holes and use the same tools for the
 
-00:04:07.375 --> 00:04:11.932
+00:02:45.693 --> 00:02:50.249
 bearing nest and wrench rack. I assign
 their printed material in the table
 
-00:04:11.932 --> 00:04:12.424
+00:02:50.249 --> 00:02:50.742
 project.
 
-00:04:15.755 --> 00:04:21.185
+00:02:51.082 --> 00:02:56.511
 In Export I add the three fixtures to a
 print plate. I move them apart so they fit
 
-00:04:21.185 --> 00:04:25.952
+00:02:56.511 --> 00:03:01.279
 on the bed, then save the plate when
 ToskCAD shows it’s ready to export.
 
-00:04:31.883 --> 00:04:37.264
+00:03:01.858 --> 00:03:07.239
 I return to the room and choose Place
 project. I select the saved table file and
 
-00:04:37.264 --> 00:04:42.778
+00:03:07.239 --> 00:03:12.753
 move the resulting occurrence onto the
 floor. The table still has its own
 editable
 
-00:04:42.778 --> 00:04:43.585
+00:03:12.753 --> 00:03:13.560
 source file.
 
-00:04:53.967 --> 00:04:59.052
+00:03:14.150 --> 00:03:19.236
 I start the gearbox in a separate project.
 I add a sketch on the horizontal plane,
 
-00:04:59.052 --> 00:05:02.649
+00:03:19.236 --> 00:03:22.833
 pick Rectangle, and click its two corners
 in the viewport.
 
-00:05:07.639 --> 00:05:12.242
+00:03:23.173 --> 00:03:27.776
 I finish the sketch and choose Extrude. I
 keep it as a new body and give the
 
-00:05:12.242 --> 00:05:17.208
+00:03:27.776 --> 00:03:32.742
 mounting plate its thickness. The
 rectangle stays in the project so I can
 edit the
 
-00:05:17.208 --> 00:05:17.935
+00:03:32.742 --> 00:03:33.469
 plate later.
 
-00:05:25.175 --> 00:05:30.466
+00:03:34.067 --> 00:03:39.357
 I’ve added simple solids for the sides of
 the housing and left the cover off. In
 
-00:05:30.466 --> 00:05:35.690
+00:03:39.357 --> 00:03:44.582
 Mechanical I open Gear and choose Create
 mating pair. I use the gear diagram to
 
-00:05:35.690 --> 00:05:39.724
+00:03:44.582 --> 00:03:48.616
 find Module, then set the tooth counts,
 face width and bores.
 
-00:05:44.719 --> 00:05:50.159
+00:03:48.956 --> 00:03:54.396
 ToskCAD positions the mating gears from
 their sizes. I check their preview in the
 
-00:05:50.159 --> 00:05:51.972
+00:03:54.396 --> 00:03:56.209
 housing and apply the pair.
 
-00:05:59.217 --> 00:06:04.538
+00:03:56.817 --> 00:04:02.138
 I use the same tool for the second gear
 pair, then add the shafts, bearing seats
 
-00:06:04.538 --> 00:06:09.593
+00:04:02.138 --> 00:04:07.193
 and fasteners. The housing stays open so
 both stages are visible. I save the
 
-00:06:09.593 --> 00:06:11.854
+00:04:07.193 --> 00:04:09.454
 completed gearbox in its own file.
 
-00:06:13.758 --> 00:06:19.142
-Back in the room, I place the gearbox
-project. I move the housing base up onto
-the
+00:04:10.025 --> 00:04:14.949
+Back in the room, I place the saved
+gearbox. I drag it into position over the
 
-00:06:19.142 --> 00:06:24.198
-beech tabletop and check the contact from
-the side. The room now contains two
+00:04:14.949 --> 00:04:19.681
+table, then enter the tabletop height so
+the base sits flush. The room now
 
-00:06:24.198 --> 00:06:26.036
-separate project references.
+00:04:19.681 --> 00:04:22.303
+contains two separate project references.
 
-00:06:37.717 --> 00:06:42.600
-I switch to Section view, choose the Y
-direction, and slide the cut behind the
+00:04:22.900 --> 00:04:28.016
+I open Section view, choose the Y
+direction, and move the plane behind the
+front
 
-00:06:42.600 --> 00:06:47.420
-front wall. The door, window and all of
-the walls are still part of the room.
+00:04:28.016 --> 00:04:33.067
+wall. The door, window and all of the
+walls are still part of the room. Section
 
-00:06:47.420 --> 00:06:49.674
-Section view changes what I can see.
+00:04:33.067 --> 00:04:34.858
+view changes what I can see.
 
-00:06:50.024 --> 00:06:55.921
+00:04:35.198 --> 00:04:41.094
 When the view is framed, I choose Export
 viewport P N G from File. The image keeps
 
-00:06:55.921 --> 00:07:01.674
+00:04:41.094 --> 00:04:46.847
 the cutaway exactly as it appears in the
 active view. The complete room is still
 
-00:07:01.674 --> 00:07:03.112
+00:04:46.847 --> 00:04:48.286
 editable in ToskCAD.
