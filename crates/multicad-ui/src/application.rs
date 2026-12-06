@@ -46,6 +46,7 @@ mod pedestal_tests;
 mod print;
 mod print_plate;
 mod project;
+mod project_reference;
 mod render;
 mod save_preview;
 mod schedule_files;
@@ -202,6 +203,7 @@ enum FileAction {
     SymbolSave(EntityId),
     Artwork,
     PlaceMesh,
+    PlaceProject(Channel),
     PreviewImage,
     SurfaceHeightMap(crate::modeling::FormStamp),
     Mechanical(crate::mechanical_import::SourceKind, Option<EntityId>),
@@ -737,7 +739,7 @@ impl Application {
                     | Command::AbortSketch
                     | Command::FinishCurve
                     | Command::Delete
-                    | Command::Extension("materials" | "place-from-file")
+                    | Command::Extension("materials" | "place-from-file" | "place-project")
             )
     }
     pub fn set_drawing_backends(&mut self, factory: crate::drawings::DrawingBackendFactory) {
@@ -1423,6 +1425,7 @@ impl Application {
                 self.message = "Choose a DXF or SVG file".into();
             }
             Command::Extension("place-from-file") => self.open_mesh_picker()?,
+            Command::Extension("place-project") => self.open_project_reference_picker(channel)?,
             Command::Open | Command::ImportSource => {
                 self.picker_started = false;
                 self.file_document = None;
@@ -2127,6 +2130,7 @@ impl Application {
                     && self.file_action.is_none()
                     && self.current().sketch.mesh_placement_ready()
             }
+            Command::Extension("place-project") => self.project_reference_picker_ready(),
             Command::FinishCurve => {
                 let sketch = &self.current().sketch;
                 self.mode == Mode::Sketch

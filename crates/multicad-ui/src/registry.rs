@@ -190,7 +190,7 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
             | crate::drawings::DrawingTool::Table
             | crate::drawings::DrawingTool::ScheduleTable,
         ) => Some((Mode::Drawings, "Common")),
-        Command::Extension("duplicate") => Some((Mode::Model, "Common")),
+        Command::Extension("duplicate" | "place-project") => Some((Mode::Model, "Common")),
         Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
             Some((Mode::Model, METAL_TITLE))
         }
@@ -392,6 +392,13 @@ impl Default for Registry {
                     "place 3mf",
                     "mesh reference",
                 ],
+            },
+            Tool {
+                id: "place-project",
+                label: "Place project",
+                icon: Icon::Page,
+                action: Command::Extension("place-project"),
+                aliases: &[],
             },
             Tool {
                 id: "sketch-select",
@@ -756,7 +763,7 @@ impl Default for Registry {
                             })
                             .map(ModelingTool::id)
                             .chain(BOOLEAN_OPERATIONS.map(|(id, ..)| id))
-                            .chain(["duplicate", "symbol"])
+                            .chain(["duplicate", "symbol", "place-project"])
                             .collect(),
                         requires_active_sketch: false,
                     },

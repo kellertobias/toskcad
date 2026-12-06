@@ -261,6 +261,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
                     unavailable: None,
                     split: true,
                 },
+                Entry::Tool("place-project"),
                 Entry::Tool("extrude"),
                 Entry::Tool("revolve"),
                 Entry::Tool("sweep"),
@@ -357,6 +358,7 @@ fn implemented(command: Command) -> bool {
             | "library"
             | "place-hardware"
             | "place-from-file"
+            | "place-project"
             | "materials"
             | "cut-list"
             | "drawing-pdf"

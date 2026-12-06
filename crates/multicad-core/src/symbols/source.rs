@@ -342,6 +342,15 @@ pub(super) fn author(
             queue.push_back(boolean.target.body);
             queue.extend(boolean.tools.iter().map(|tool| tool.body));
         }
+        // The recipe points at its generated faces and group for ownership.
+        // Their physical placement still comes from the requested Assembly.
+        if let EntityData::Extension { definition, .. } = &e.data
+            && definition.type_id == crate::model::WOOD_BOX_KIND
+        {
+            let recipe = crate::model::read_wood_box(&bound, id)?;
+            queue.push_back(recipe.group);
+            queue.extend(recipe.faces.iter().map(|face| recipe.panels[face].body));
+        }
         if matches!(e.data, EntityData::Assembly { .. }) {
             for m in bound.entities() {
                 if let EntityData::Extension { definition, .. } = &m.data

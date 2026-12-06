@@ -51,7 +51,9 @@ impl Application {
         let request = PickerRequest {
             id: self.picker_generation,
             kind: match action {
-                FileAction::Open | FileAction::SymbolOpen => Kind::OpenProject,
+                FileAction::Open | FileAction::SymbolOpen | FileAction::PlaceProject(_) => {
+                    Kind::OpenProject
+                }
                 FileAction::Save | FileAction::SymbolSave(_) => Kind::SaveProject,
                 FileAction::Import => Kind::ImportSource,
                 FileAction::Artwork => Kind::ImportArtwork,
@@ -158,6 +160,9 @@ impl Application {
                     FileAction::SymbolSave(id) => self.save_symbol_library(path, id),
                     FileAction::Artwork => self.begin_artwork_import(path),
                     FileAction::PlaceMesh => self.begin_mesh_import(path),
+                    FileAction::PlaceProject(channel) => {
+                        self.begin_project_reference(path, channel)
+                    }
                     FileAction::Mechanical(kind, target) => {
                         self.begin_mechanical_import(kind, target, path)
                     }

@@ -4,15 +4,17 @@
 //! pinned content.
 use multicad_core::{
     commands::{Actor, Channel, Request, Session},
-    document::{Document, EntityData, EntityId, Mutation, Placement},
+    document::{Document, Entity, EntityData, EntityId, Mutation, Placement},
+    materials::{Grain, LibraryDefinition, Stock, StockKind},
+    model,
     project_file::{self, ProjectFile},
     symbols::{self, ProjectReferenceRequest, ProjectSourceState},
 };
 use multicad_model::{
     Compiler, Model,
     project_references::{
-        check_references, installed_example_dirs, open_project, prepare_reference_file,
-        prepare_reference_refresh, reference_content, stored_path,
+        check_references, installed_example_dirs, open_project, prepare_checked_reference_file,
+        prepare_reference_file, prepare_reference_refresh, reference_content, stored_path,
     },
 };
 use std::path::{Path, PathBuf};
@@ -73,6 +75,154 @@ fn leaf_bounds(model: &Model, instance: EntityId) -> ([f64; 3], [f64; 3], usize)
         }
     }
     (lo, hi, count)
+}
+
+fn wood_box_source() -> Document {
+    let material = Entity::new(
+        "Birch",
+        EntityData::Material {
+            density_kg_m3: Some(650.),
+            color_rgba: [210, 180, 140, 255],
+            section_hatch: None,
+        },
+    );
+    let stock = LibraryDefinition::Stock(Stock {
+        material: material.id,
+        paneling: None,
+        specification: StockKind::Panel {
+            thickness_mm: 18.,
+            length_mm: 2500.,
+            width_mm: 1250.,
+            grain: Grain::None,
+        },
+    })
+    .entity(EntityId::new(), "Birch 18")
+    .unwrap();
+    let mut recipe = model::WoodBoxDefinition::new(
+        stock.id,
+        model::length(600.),
+        model::length(400.),
+        model::length(300.),
+    );
+    recipe.faces.remove(&model::WoodBoxFace::Top);
+    recipe.joint = model::WoodBoxJoint::Finger;
+    let request = model::WoodBoxRequest::new("Open box", recipe);
+    let mut source = Session::new(
+        Document::new("Table fixture")
+            .unwrap()
+            .edited(&[Mutation::Insert(material), Mutation::Insert(stock)])
+            .unwrap(),
+    )
+    .unwrap();
+    let edit = model::prepare_wood_box(
+        &source,
+        0,
+        actor(),
+        &model::WoodBoxChange::Set(Box::new(request)),
+    )
+    .unwrap();
+    source.commit(edit.model.prepared).unwrap();
+    source.document().clone()
+}
+
+fn gearbox_source() -> Document {
+    let gears = [("Pinion", 20., 12.), ("Wheel", 42., 16.)].map(|(name, teeth, bore)| {
+        model::GearRequest::new(
+            name,
+            model::GearParameters {
+                teeth: multicad_core::constraint_sketch::Dimension::Literal {
+                    value: teeth,
+                    unit: "count".into(),
+                },
+                bore_diameter: model::length(bore),
+                ..Default::default()
+            },
+        )
+    });
+    let mut pair = model::GearPairRequest::new("Reduction pair", gears);
+    pair.parameters.drive_angle = model::angle(5.5);
+    let mut source = Session::new(Document::new("Gearbox fixture").unwrap()).unwrap();
+    let prepared = model::prepare_gear_pair(&source, 0, actor(), &pair).unwrap();
+    source.commit(prepared.prepared).unwrap();
+    source.document().clone()
+}
+
+#[test]
+fn checked_placement_pins_wood_box_ownership_and_native_gear_phase_checks() {
+    let dir = temp("wood-box-and-gears");
+    let path = dir.join("Workshop.tcd");
+    let wood = dir.join("Table.tcd");
+    let gears = dir.join("Gearbox.tcd");
+    save(&wood_box_source(), &wood);
+    save(&gearbox_source(), &gears);
+
+    let mut session =
+        Session::new(Document::new("Workshop receiving both files").unwrap()).unwrap();
+    let mut instances = Vec::new();
+    let mut bounds = Vec::new();
+    for (source, translation, expected_leaves) in [
+        (&wood, [200., 100., 0.], 5),
+        (&gears, [200., 100., 760.], 2),
+    ] {
+        let prepared =
+            prepare_checked_reference_file(&session, actor(), Some(&path), source).unwrap();
+        let [instance] = prepared.instances.as_slice() else {
+            panic!("expected one reference occurrence")
+        };
+        let instance = *instance;
+        session.commit(prepared.prepared).unwrap();
+        let (lo, hi, count) = leaf_bounds(&compile(&session), instance);
+        assert_eq!(count, expected_leaves);
+        let move_request = model::PlacementBatchRequest {
+            instances: vec![model::InstanceMoveRequest::new(
+                instance,
+                model::NumericTransform {
+                    translation: translation.map(model::length),
+                    ..Default::default()
+                },
+            )],
+            ..Default::default()
+        };
+        let moved =
+            model::prepare_placement_batch(&session, session.revision(), actor(), &move_request)
+                .unwrap();
+        session.commit(moved.prepared).unwrap();
+        let (moved_lo, moved_hi, count) = leaf_bounds(&compile(&session), instance);
+        assert_eq!(count, expected_leaves);
+        for axis in 0..3 {
+            assert!((moved_lo[axis] - lo[axis] - translation[axis]).abs() < 1e-6);
+            assert!((moved_hi[axis] - hi[axis] - translation[axis]).abs() < 1e-6);
+        }
+        instances.push(instance);
+        bounds.push((moved_lo, moved_hi, count));
+    }
+    let document = session.document();
+    let recipe = model::wood_boxes(document).next().unwrap();
+    assert_eq!(
+        model::read_wood_box(document, recipe.id).unwrap().joint,
+        model::WoodBoxJoint::Finger
+    );
+    let checked = compile(&session);
+    assert_eq!(checked.gear_pair_checks().len(), 1);
+    let pair = checked.gear_pair_checks().values().next().unwrap();
+    assert!(pair.current_pose_checked);
+    assert_eq!(pair.cycle_drive_angles_rad.len(), 9);
+    save(document, &path);
+
+    std::fs::rename(&wood, dir.join("Table-offline.tcd")).unwrap();
+    std::fs::rename(&gears, dir.join("Gearbox-offline.tcd")).unwrap();
+    let reopened = Session::new(open_project(&path).unwrap()).unwrap();
+    assert!(
+        check_references(reopened.document(), Some(&path), &[])
+            .unwrap()
+            .iter()
+            .all(|check| matches!(check.state, ProjectSourceState::Missing))
+    );
+    let reopened = compile(&reopened);
+    for (instance, expected) in instances.into_iter().zip(bounds) {
+        assert_eq!(leaf_bounds(&reopened, instance), expected);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

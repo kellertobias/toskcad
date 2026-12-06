@@ -79,6 +79,9 @@ No absolute developer path is ever written.
   the same content reuses the definition and record. Placing a different
   revision of an already referenced project is refused: update the existing
   reference first.
+- **Window.** In Model, choose **Common → Place project** and select a local
+  `.tcd` file. ToskCAD checks the geometry and selects the new named occurrence
+  so you can position it with **Move / Copy**.
 - **Move.** The outer Instance moves with the existing placement tools.
 - **Update or relocate.** `prepare_project_update` (or
   `prepare_reference_refresh` from a path) takes the source file again. Equal
@@ -140,9 +143,9 @@ pins never occur.
   file name next to it and the bundled folders.
 - References are static: the source's parameters cannot be overridden per
   placement. Edit the source and update the reference.
-- There is no window command or MCP tool for placing, checking or updating
-  references yet. The window shows a placed reference as a symbol instance
-  with its name and revision.
+- Checking or updating a reference still requires the project reference API.
+  The window shows a placed reference as a symbol instance with its name and
+  revision.
 - Every placement embeds its own private copy of the source graph, as for any
   symbol.
 - Evidence is from native tests on macOS. Interactive use in the window and

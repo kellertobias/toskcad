@@ -86,6 +86,15 @@ pub trait DocumentStorage: Send {
             "Native project opening is unavailable in this storage adapter".into(),
         ))
     }
+    fn prepare_project_reference(
+        &mut self,
+        _session: &multicad_core::commands::Session,
+        _actor: multicad_core::commands::Actor,
+        _referencing_file: Option<&Path>,
+        _source_file: &Path,
+    ) -> Result<multicad_core::symbols::SymbolPrepared, String> {
+        Err("Native project placement is unavailable in this storage adapter".into())
+    }
     fn import_source(&mut self, path: &Path) -> Result<LoadedProject, StorageError> {
         let document = self.load(path).map_err(StorageError::Message)?;
         Ok(LoadedProject {
@@ -130,6 +139,12 @@ pub trait DocumentStorage: Send {
     }
 }
 pub enum FileRequest {
+    PlaceProject {
+        source: PathBuf,
+        destination: Option<PathBuf>,
+        session: multicad_core::commands::PreparationSnapshot,
+        actor: multicad_core::commands::Actor,
+    },
     Save {
         path: PathBuf,
         project: ProjectFile,
@@ -154,6 +169,7 @@ pub enum FileRequest {
 }
 pub enum FileResult {
     ViewportPng(Result<(), String>),
+    ProjectReference(Result<Box<multicad_core::symbols::SymbolPrepared>, String>),
     HeightMap(Result<multicad_core::model::SurfaceStructurePattern, String>),
     Mesh(Result<multicad_core::model::imports::MeshReference, String>),
     Saved(Result<SavedProject, StorageError>),
@@ -179,6 +195,21 @@ impl FileWorker {
             .spawn(move || {
                 while let Ok((id, request)) = receive.recv() {
                     let result = match request {
+                        FileRequest::PlaceProject {
+                            source,
+                            destination,
+                            session,
+                            actor,
+                        } => FileResult::ProjectReference(
+                            storage
+                                .prepare_project_reference(
+                                    session.session(),
+                                    actor,
+                                    destination.as_deref(),
+                                    &source,
+                                )
+                                .map(Box::new),
+                        ),
                         FileRequest::Save {
                             path,
                             project,

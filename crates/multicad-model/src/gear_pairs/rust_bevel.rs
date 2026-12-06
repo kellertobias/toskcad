@@ -65,7 +65,6 @@ pub(super) fn validate(
     resolved: &model::ResolvedGearPair,
     (phases, reused): (Vec<f64>, bool),
 ) -> Result<GearPairCheck, ModelError> {
-    let document = inputs.document;
     let evaluated = inputs.evaluated;
     let members = source.parameters.gears.map(|gear| inputs.solids.get(&gear));
     let [Some(a), Some(b)] = members else {
@@ -86,13 +85,9 @@ pub(super) fn validate(
     let start = std::time::Instant::now();
     for &drive in phases.iter().filter(|_| !reused) {
         checkpoint(inputs.interrupt)?;
-        let sample = sample_document(document, pair, source, drive)?;
-        let [pa, pb] = source.outputs.instances.map(|instance| {
-            model::resolve_instance_pose(&sample, instance, evaluated)
-                .map_err(|e| error(Some(pair), e))
-        });
-        let placed_a = placed(a, pa?, pair)?;
-        let placed_b = placed(b, pb?, pair)?;
+        let sample = resolve_sample(inputs, pair, source, drive)?;
+        let placed_a = placed(a, sampled_member_pose(&sample, 0, pair)?, pair)?;
+        let placed_b = placed(b, sampled_member_pose(&sample, 1, pair)?, pair)?;
         check(pair, [&placed_a, &placed_b], drive, clearance, inputs)?;
     }
     let sampled_cycle_ms = if reused {

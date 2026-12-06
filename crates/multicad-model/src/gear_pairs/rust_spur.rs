@@ -247,11 +247,8 @@ fn rotary(
         };
         for &drive in &phases {
             checkpoint(interrupt)?;
-            let sample = sample_document(document, pair, source, drive)?;
-            let [pa, pb] = order.map(|index| {
-                model::resolve_instance_pose(&sample, source.outputs.instances[index], evaluated)
-                    .map_err(|e| error(Some(pair), e))
-            });
+            let sample = resolve_sample(inputs, pair, source, drive)?;
+            let [pa, pb] = order.map(|index| sampled_member_pose(&sample, index, pair));
             pose.check([&placed(a, pa?, pair)?, &placed(b, pb?, pair)?], drive)?;
         }
     }

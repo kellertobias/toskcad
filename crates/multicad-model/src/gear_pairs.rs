@@ -2,7 +2,7 @@
 use crate::{ModelError, OccurrenceSnapshot, compiler::checkpoint, error};
 use multicad_core::{
     constraint_sketch::Dimension,
-    document::{Document, EntityData, EntityId, Mutation},
+    document::{Document, EntityData, EntityId},
     model::{self, GearPairDefinition},
     parameters::EvaluatedParameters,
     references::TopologyKind,
@@ -455,6 +455,20 @@ struct PoseCheck<'a> {
     interrupt: Option<&'a dyn Fn() -> bool>,
 }
 impl PoseCheck<'_> {
+    fn at_sampled_phase(
+        &self,
+        resolved: &model::ResolvedGearPair,
+        solids: [&Solid; 2],
+        drive: f64,
+    ) -> Result<Option<GearEngagementWitness>, ModelError> {
+        let place_member = |index: usize| {
+            let pose = sampled_member_pose(resolved, index, self.pair)?;
+            placed(solids[index], pose, self.pair)
+        };
+        let placed_solids = [place_member(0)?, place_member(1)?];
+        self.placed(resolved, [&placed_solids[0], &placed_solids[1]], drive)
+    }
+
     fn with_placement(
         &self,
         document: &Document,
@@ -670,12 +684,48 @@ impl ValidationInputs<'_> {
     }
 }
 
+fn resolve_sample(
+    inputs: &ValidationInputs<'_>,
+    pair: EntityId,
+    source: &GearPairDefinition,
+    drive: f64,
+) -> Result<model::ResolvedGearPair, ModelError> {
+    let mut sample = source.parameters.clone();
+    sample.drive_angle = Dimension::Literal {
+        value: drive,
+        unit: "rad".into(),
+    };
+    model::resolve_gear_pair_parameters(inputs.document, inputs.evaluated, &sample)
+        .map_err(|cause| error(Some(pair), cause))
+}
+
+fn sampled_member_pose(
+    resolved: &model::ResolvedGearPair,
+    index: usize,
+    pair: EntityId,
+) -> Result<model::RigidPose, ModelError> {
+    // Both canonical pair relationships are fixed with identity bases and no
+    // parent or motion. Align the same local and mating frames in memory so
+    // phase analysis never edits the saved or pinned gear pair source.
+    let frame = resolved.gears[index].frame();
+    let source = multicad_core::references::ReferenceFrame {
+        origin_mm: frame.origin,
+        u: frame.u,
+        v: frame.v,
+    };
+    model::align_frames(source, resolved.mating[index], [0.; 3], 0., false)
+        .map_err(|cause| error(Some(pair), cause))
+}
+
+#[cfg(test)]
 fn sample_document(
     document: &Document,
     pair: EntityId,
     source: &GearPairDefinition,
     drive: f64,
 ) -> Result<Document, ModelError> {
+    // Test fixtures use a detached unpinned document as an independent
+    // placement oracle, including deliberately mismatched member phases.
     let mut source = source.clone();
     source.parameters.drive_angle = Dimension::Literal {
         value: drive,
@@ -686,16 +736,19 @@ fn sample_document(
         .ok_or_else(|| error(Some(pair), "Gear pair is missing"))?
         .clone();
     entity.data = EntityData::Extension {
-        definition: source.definition().map_err(|e| error(Some(pair), e))?,
+        definition: source
+            .definition()
+            .map_err(|cause| error(Some(pair), cause))?,
         inputs: source
             .parameters
             .inputs()
-            .map_err(|e| error(Some(pair), e))?,
+            .map_err(|cause| error(Some(pair), cause))?,
     };
     document
-        .edited(&[Mutation::Replace(entity)])
-        .map_err(|e| error(Some(pair), e))
+        .edited(&[multicad_core::document::Mutation::Replace(entity)])
+        .map_err(|cause| error(Some(pair), cause))
 }
+
 pub(crate) fn validate(
     inputs: ValidationInputs<'_>,
     mut cache: Option<&mut crate::pair_cycle_proofs::CycleTransaction>,
@@ -736,7 +789,7 @@ pub(crate) fn validate(
             shifted: shifted_engagement,
             interrupt,
         };
-        let key = cycle_key("gear-pair-cycle/6", &inputs, pair, &source, &resolved)?;
+        let key = cycle_key("gear-pair-cycle/7", &inputs, pair, &source, &resolved)?;
         let previous = cache.as_deref().and_then(|c| c.lookup(&key));
         let reused = previous.is_some();
         let cycle_started = std::time::Instant::now();
@@ -746,22 +799,10 @@ pub(crate) fn validate(
             let phases = cycle_phases(&resolved);
             for drive in &phases {
                 checkpoint(interrupt)?;
-                let sample = sample_document(document, pair, &source, *drive)?;
                 // Use this sample's drive for both native placement and its
                 // named flank witnesses, including wrapped and rack endpoints.
-                let sampled =
-                    model::read_gear_pair(&sample, pair).map_err(|e| error(Some(pair), e))?;
-                let sampled_resolved =
-                    model::resolve_gear_pair_parameters(&sample, evaluated, &sampled.parameters)
-                        .map_err(|e| error(Some(pair), e))?;
-                checker.with_placement(
-                    &sample,
-                    evaluated,
-                    &sampled,
-                    &sampled_resolved,
-                    [a, b],
-                    *drive,
-                )?;
+                let sampled = resolve_sample(&inputs, pair, &source, *drive)?;
+                checker.at_sampled_phase(&sampled, [a, b], *drive)?;
             }
             if let Some(cache) = cache.as_deref_mut() {
                 cache.stage(key, phases.clone());

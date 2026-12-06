@@ -79,10 +79,57 @@ pub fn prepare_reference_file(
     placement: Placement,
 ) -> Result<SymbolPrepared, CommandError> {
     let source = open_project(source_file).map_err(failed)?;
+    if source.id() == session.document().id() {
+        return Err(failed("Choose another project to reference"));
+    }
     let content = reference_content(&source).map_err(failed)?;
     let path = stored_path(referencing_file, source_file).map_err(failed)?;
     let request = ProjectReferenceRequest::new(content, &source, path, name, placement)?;
     symbols::prepare_project_reference(session, revision, actor, &request)
+}
+
+/// Prepare the native window's one-placement transaction and prove the placed
+/// geometry in the receiving document before the originating session commits.
+pub fn prepare_checked_reference_file(
+    session: &Session,
+    actor: Actor,
+    referencing_file: Option<&Path>,
+    source_file: &Path,
+) -> Result<SymbolPrepared, CommandError> {
+    let name = source_file
+        .file_stem()
+        .and_then(|part| part.to_str())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Project reference");
+    let prepared = prepare_reference_file(
+        session,
+        session.revision(),
+        actor,
+        referencing_file,
+        source_file,
+        name,
+        Placement::default(),
+    )?;
+    let compiled = Compiler::default()
+        .compile(prepared.prepared.document(), session.revision())
+        .map_err(|error| failed(format!("The placed project could not be rebuilt: {error}")))?;
+    let [instance] = prepared.instances.as_slice() else {
+        return Err(failed(
+            "A project reference must place one native occurrence",
+        ));
+    };
+    if !compiled
+        .snapshot()
+        .leaf_occurrences
+        .keys()
+        .any(|path| path.root == *instance)
+    {
+        return Err(failed(
+            "The referenced project does not produce placed native geometry",
+        ));
+    }
+    Ok(prepared)
 }
 
 /// Prepare an explicit update or relocation of reference `record` from the

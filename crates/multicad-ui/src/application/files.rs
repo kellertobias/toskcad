@@ -11,6 +11,11 @@ pub(super) enum PendingFile {
     ViewportPng {
         path: PathBuf,
     },
+    ProjectReference {
+        local: EntityId,
+        session: multicad_core::commands::SessionStamp,
+        resources: ProjectResources,
+    },
     Mesh {
         local: EntityId,
         session: multicad_core::commands::SessionStamp,
@@ -217,6 +222,7 @@ impl Application {
             FileAction::SymbolSave(id) => self.save_symbol_library(path, id),
             FileAction::Artwork => self.begin_artwork_import(path),
             FileAction::PlaceMesh => self.begin_mesh_import(path),
+            FileAction::PlaceProject(channel) => self.begin_project_reference(path, channel),
             FileAction::Mechanical(kind, target) => {
                 self.begin_mechanical_import(kind, target, path)
             }
@@ -273,6 +279,14 @@ impl Application {
                 self.message = format!("Exported viewport PNG to {}", path.display());
                 self.message_error = false;
             }
+            (
+                PendingFile::ProjectReference {
+                    local,
+                    session,
+                    resources,
+                },
+                FileResult::ProjectReference(result),
+            ) => self.finish_project_reference(local, session, resources, result)?,
             (PendingFile::Mesh { local, session }, FileResult::Mesh(result)) => {
                 self.finish_mesh_import(local, session, result)?;
             }

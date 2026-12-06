@@ -112,6 +112,9 @@ fn provider(d: &Definition) -> Result<(), DocumentError> {
         model::PANEL_TYPE => {
             model::PanelDefinition::from_definition(d)?;
         }
+        model::WOOD_BOX_KIND => {
+            model::WoodBoxDefinition::from_definition(d)?;
+        }
         model::CARCASS_KIND => typed::<model::CarcassDefinition>(d)?.validate()?,
         model::STACK_KIND => typed::<model::StackDefinition>(d)?.validate()?,
         model::MACHINING_KIND => typed::<model::MachiningDefinition>(d)?.validate()?,
@@ -152,6 +155,7 @@ pub(super) fn validate_entity(e: &Entity) -> Result<(), DocumentError> {
     match &e.data {
         EntityData::Parameter { .. }
         | EntityData::Plane { .. }
+        | EntityData::Group {}
         | EntityData::Part { .. }
         | EntityData::Assembly { .. }
         | EntityData::Instance { .. } => {}

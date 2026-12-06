@@ -253,6 +253,21 @@ impl DocumentStorage for ProjectStore {
     fn open_project(&mut self, path: &Path) -> Result<LoadedProject, StorageError> {
         self.open(path, false)
     }
+    fn prepare_project_reference(
+        &mut self,
+        session: &multicad_core::commands::Session,
+        actor: multicad_core::commands::Actor,
+        destination: Option<&Path>,
+        source: &Path,
+    ) -> Result<multicad_core::symbols::SymbolPrepared, String> {
+        multicad_model::project_references::prepare_checked_reference_file(
+            session,
+            actor,
+            destination,
+            source,
+        )
+        .map_err(|error| error.to_string())
+    }
     fn write_recovery(
         &mut self,
         project: &ProjectFile,

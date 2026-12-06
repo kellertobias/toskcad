@@ -240,6 +240,29 @@ impl WoodBoxDefinition {
             inputs: self.inputs(),
         })
     }
+
+    pub(crate) fn from_definition(
+        definition: &crate::document::Definition,
+    ) -> Result<Self, DocumentError> {
+        if definition.type_id != WOOD_BOX_KIND
+            || ![WOOD_BOX_SCHEMA, WOOD_BOX_JOINERY_SCHEMA].contains(&definition.schema_version)
+        {
+            return Err(invalid("Unsupported Wood Box recipe schema"));
+        }
+        if definition.schema_version == WOOD_BOX_SCHEMA
+            && (definition.data.get("joint").is_some()
+                || definition.data.get("seam_overrides").is_some())
+        {
+            return Err(invalid("Wood Box joint settings require recipe schema 2"));
+        }
+        let source: Self = serde_json::from_value(definition.data.clone())
+            .map_err(|error| invalid(error.to_string()))?;
+        if source.schema() != definition.schema_version {
+            return Err(invalid("Wood Box recipe fields do not match its schema"));
+        }
+        source.validate()?;
+        Ok(source)
+    }
 }
 pub fn wood_boxes(document: &Document) -> impl Iterator<Item = &Entity> {
     document
@@ -251,21 +274,7 @@ pub fn read_wood_box_definition(
     id: EntityId,
 ) -> Result<WoodBoxDefinition, DocumentError> {
     let definition = extension(document, id, WOOD_BOX_KIND)?;
-    if ![WOOD_BOX_SCHEMA, WOOD_BOX_JOINERY_SCHEMA].contains(&definition.schema_version) {
-        return Err(invalid("Unsupported Wood Box recipe schema"));
-    }
-    if definition.schema_version == WOOD_BOX_SCHEMA
-        && (definition.data.get("joint").is_some()
-            || definition.data.get("seam_overrides").is_some())
-    {
-        return Err(invalid("Wood Box joint settings require recipe schema 2"));
-    }
-    let source: WoodBoxDefinition =
-        serde_json::from_value(definition.data).map_err(|error| invalid(error.to_string()))?;
-    if source.schema() != definition.schema_version {
-        return Err(invalid("Wood Box recipe fields do not match its schema"));
-    }
-    source.validate()?;
+    let source = WoodBoxDefinition::from_definition(&definition)?;
     let EntityData::Extension { inputs, .. } =
         &document.get(id).ok_or(DocumentError::Missing(id))?.data
     else {

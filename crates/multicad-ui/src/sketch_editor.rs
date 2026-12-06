@@ -1826,6 +1826,10 @@ impl SketchEditor {
             "{label} übernommen · ein rückgängig machbarer Bearbeitungsschritt"
         );
     }
+    pub(crate) fn accept_project_reference(&mut self, occurrence: EntityId) {
+        self.accept_model_outputs(Vec::new(), "Place project", false);
+        self.tree_selection.insert(occurrence);
+    }
     pub(crate) fn cancel_model_stock(&mut self) -> bool {
         self.model.cancel_stock_editor()
     }
