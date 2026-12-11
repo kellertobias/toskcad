@@ -664,10 +664,21 @@ fn part_inspector_edits_only_on_request_and_keeps_transaction_boundaries() {
         .document()
         .edited(&[multicad_core::document::Mutation::Insert(material)])
         .unwrap();
+    let assert_edit_pencil = |harness: &mut super::ui_harness::Harness| {
+        let out = harness.render(vec![]);
+        let nodes = &out.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        assert!(nodes.iter().any(|(_, node)| {
+            node.role() == egui::accesskit::Role::Button
+                && node.label() == Some("Edit")
+                && !node.is_disabled()
+        }));
+        out.drop_without_applying_deltas();
+    };
     let mut harness = super::ui_harness::Harness::new(document);
     harness.click_label("Tagged stock");
     let labels = harness.texts();
-    assert!(labels.iter().any(|label| label == "Edit"));
+    assert!(!labels.iter().any(|label| label == "Edit"));
+    assert_edit_pencil(&mut harness);
     assert!(
         labels
             .iter()
@@ -776,7 +787,7 @@ fn part_inspector_edits_only_on_request_and_keeps_transaction_boundaries() {
             .iter()
             .any(|label| label == "Manufacturing material: Mixed")
     );
-    assert!(labels.iter().any(|label| label == "Edit"));
+    assert_edit_pencil(&mut harness);
     assert!(!labels.iter().any(|label| label.contains("Separate tags")));
     assert_eq!(harness.revision(), 2);
 
