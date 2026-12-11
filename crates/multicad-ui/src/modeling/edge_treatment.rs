@@ -541,7 +541,7 @@ impl EdgeTreatmentPanel {
         }
         if self.profile == EdgeTreatmentProfile::Fillet {
             let help = text(
-                "Smooth tapers one straight edge into its original endpoints. Cut keeps a full-radius section up to the adjoining faces.",
+                "Smooth tapers one straight edge at both ends, or tapers a selected rounded corner into the untreated rim. Cut keeps a full-radius section where the adjoining faces allow it.",
             );
             ui.horizontal_wrapped(|ui| {
                 ui.label(text("Fillet termination"));

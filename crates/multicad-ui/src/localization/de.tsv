@@ -4701,7 +4701,7 @@ G2 fillets require the Rust geometry backend	G2-Abrundungen erfordern den Rust-G
 Fillet termination	Ende der Abrundung
 Smooth	Weich auslaufend
 Cut termination	Scharf begrenzt
-Smooth tapers one straight edge into its original endpoints. Cut keeps a full-radius section up to the adjoining faces.	Beim weichen Auslauf verjüngt sich die Abrundung an den Enden einer geraden Kante. Die scharfe Begrenzung führt den vollen Radius bis zu den angrenzenden Flächen.
+Smooth tapers one straight edge at both ends, or tapers a selected rounded corner into the untreated rim. Cut keeps a full-radius section where the adjoining faces allow it.	Beim weichen Auslauf verjüngt sich die Abrundung an beiden Enden einer geraden Kante oder läuft an einer ausgewählten runden Ecke in die unbehandelte Kante aus. Die scharfe Begrenzung behält den vollen Radius bei, sofern die angrenzenden Flächen dies zulassen.
 The G2 blend distance leaves a straight box face below the minimum feature size	Der G2-Übergangsabstand würde die verbleibende Quaderfläche unter die zulässige Mindestgröße verkleinern.
 Enter a positive length or =$parameter	Eine positive Länge oder =$parameter eingeben.
 Pick edges to fillet	Kanten zum Abrunden auswählen

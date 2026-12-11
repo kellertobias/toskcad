@@ -15,6 +15,9 @@ pub(in super::super) fn build_smooth(
     feature: EntityId,
     policy: GeometryPolicy,
 ) -> Result<Solid, GeometryError> {
+    if let Some(runout) = super::arc_runout::Runout::for_pair(plan, false) {
+        return runout.build(plan, feature, policy);
+    }
     let chart = Chart {
         frame: plan.frame,
         normal: plan.frame.normal(),

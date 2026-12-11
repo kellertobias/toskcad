@@ -34,6 +34,7 @@
 //! deviation from the exact curve and from both surfaces stays below a
 //! sixteenth of the tolerance. The boundary validates and integrates itself
 //! and must reproduce the section integral of its volume.
+mod arc_runout;
 mod smooth;
 use super::super::authored_sweep::{AuthoredNaming, FaceName};
 use super::super::imported_brep_body::failure;
@@ -246,6 +247,9 @@ pub(super) fn build(
     feature: EntityId,
     policy: GeometryPolicy,
 ) -> Result<Solid, GeometryError> {
+    if let Some(runout) = arc_runout::Runout::for_pair(plan, true) {
+        return runout.build(plan, feature, policy);
+    }
     let (boundary, names) = build_boundary(plan, policy)?;
     finish_plan(plan, boundary, names, feature, policy, section_volume(plan))
 }
@@ -253,6 +257,14 @@ pub(super) fn build(
 fn build_boundary(
     plan: &Plan,
     policy: GeometryPolicy,
+) -> Result<(Boundary, Vec<FaceName>), GeometryError> {
+    build_boundary_with_runout(plan, policy, None)
+}
+
+fn build_boundary_with_runout(
+    plan: &Plan,
+    policy: GeometryPolicy,
+    runout: Option<&arc_runout::Runout>,
 ) -> Result<(Boundary, Vec<FaceName>), GeometryError> {
     let n = plan.ring.len();
     let size = plan.size;
@@ -262,6 +274,9 @@ fn build_boundary(
         frame: plan.frame,
         normal: plan.frame.normal(),
     };
+    let runout_geometry = runout
+        .map(|end| end.geometry(&chart, tolerance))
+        .transpose()?;
     let levels = (0..2).filter(|&l| (0..n).any(|k| plan.flag(l, k))).count();
     if plan.span[1] - plan.span[0] - levels as f64 * size < minimum {
         return Err(refused(
@@ -342,6 +357,10 @@ fn build_boundary(
             let deltas = [plan.inset_of(level, plan.prev[k]), plan.inset_of(level, k)];
             cap[k] = profile::joint_ends(plan.previous(k), plan.seg(k), corners[k], deltas)
                 .ok_or_else(|| refused("The edge treatment is too large for the faces it joins"))?;
+            if runout.is_some_and(|runout| runout.joins(level, k)) {
+                let treated_side = usize::from(!plan.flag(level, plan.prev[k]));
+                cap[k] = [cap[k][treated_side]; 2];
+            }
         }
         for k in 0..n {
             if full[k] && plan.collapsed(level, k) {
@@ -364,7 +383,10 @@ fn build_boundary(
         }
         // Each cap curve keeps a positive length in its own direction.
         for k in 0..n {
-            if plan.collapsed(level, k) || full[k] {
+            if plan.collapsed(level, k)
+                || full[k]
+                || runout.is_some_and(|end| end.matches(level, k))
+            {
                 continue;
             }
             let seg = plan.seg(k);
@@ -504,6 +526,20 @@ fn build_boundary(
                 }
             }
             let next = plan.next[k];
+            if runout.is_some_and(|end| end.matches(level, k)) {
+                let (rim, tangent, _) = runout_geometry.as_ref().ok_or_else(invalid)?;
+                rims[level][k] = Some(add(
+                    rim.clone(),
+                    [joint.rim[1], joints[level][next].rim[0]],
+                    &vertices,
+                )?);
+                tangents[level][k] = Some(add(
+                    tangent.clone(),
+                    [joint.low, joints[level][next].low],
+                    &vertices,
+                )?);
+                continue;
+            }
             if !plan.collapsed(level, k) {
                 let (from, to) = (rim_point(level, k, 1), rim_point(level, next, 0));
                 let curve = carried(k, plan.inset_of(level, k), z, from, to);
@@ -676,6 +712,26 @@ fn build_boundary(
         let (z, inward) = plan.level(level);
         let up = [0., 0., -inward];
         for k in 0..n {
+            if let Some(runout) = runout.filter(|end| end.matches(level, k)) {
+                let (_, _, surface) = runout_geometry.as_ref().ok_or_else(invalid)?;
+                let tangent = level_tangents[k].ok_or_else(invalid)?;
+                let rim = rims[level][k].ok_or_else(invalid)?;
+                let seam = ends[level][runout.joint()].ok_or_else(invalid)?;
+                let seam_at_end = runout.joint() == plan.next[k];
+                let mut uses = vec![(tangent, true), (rim, false)];
+                uses.insert(if seam_at_end { 1 } else { 2 }, (seam, seam_at_end));
+                if level == 0 {
+                    uses.reverse();
+                    uses.iter_mut().for_each(|edge| edge.1 = !edge.1);
+                }
+                faces.push(Face {
+                    surface: surface.clone(),
+                    same_sense: level == 0,
+                    loops: vec![Loop { uses, vertex: None }],
+                });
+                names.push(runout.face_name());
+                continue;
+            }
             let Some(origins) = &plan.caps[level][k] else {
                 continue;
             };

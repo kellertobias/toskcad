@@ -780,6 +780,40 @@ mod tests {
             assert_eq!(document, &applied);
             assert_solid(document, 0, filleted, expected);
         }
+
+        // The second fillet can use the same radius as the first. Its curved
+        // segment tapers into the untouched straight edge on the right.
+        let filleted = apply(&mut session, rounded, &straight_and_corner, 2, "3 mm");
+        let applied = session.document().clone();
+        let assert_runout = |document: &Document| {
+            let native = Compiler::default().compile(document, 0).unwrap();
+            let solid = native.solid(stock.body).unwrap();
+            assert_eq!(solid.solid_count().unwrap(), 1);
+            assert!(solid.volume_mm3().unwrap() < rounded_volume - 24. * 9. * inset);
+            let topology = solid.topology_snapshot(filleted, 0).unwrap();
+            assert!(topology.elements.iter().any(|edge| {
+                matches!(edge.geometry, Some(AnalyticGeometry::Line { a_mm, b_mm })
+                    if [a_mm, b_mm].iter().all(|p| top_z(p[2]) && (p[0] - 30.).abs() < 1e-8)
+                        && ((a_mm[1] - b_mm[1]).abs() - 14.).abs() < 1e-8)
+            }));
+        };
+        assert_runout(&applied);
+        session.undo(session.revision(), actor).unwrap();
+        assert_eq!(session.document(), &rounded_document);
+        let mut bytes = vec![];
+        project_file::write(
+            &project_file::ProjectFile::new(applied).unwrap(),
+            &mut bytes,
+            Default::default(),
+        )
+        .unwrap();
+        let reopened = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap();
+        assert_runout(&reopened.project.document);
     }
 
     #[test]

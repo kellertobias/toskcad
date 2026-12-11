@@ -794,16 +794,55 @@ fn vertically_rounded_box_accepts_exact_top_rim_fillets() {
         .unwrap();
     near(bottom.volume_mm3().unwrap(), smooth_expected);
     closed_mesh(&bottom);
-    let unsupported = vertical
+    let smooth_corner = vertical
         .fillet_edges_with_smooth_runout_named(&with_corner, 1., feature, Default::default(), None)
-        .err()
-        .expect("Smooth requires one straight rim edge");
-    assert!(
-        unsupported
-            .message
-            .contains("start near (3.000, 0.000, 10.000) mm"),
-        "{unsupported}"
+        .unwrap();
+    assert_eq!(smooth_corner.solid_count().unwrap(), 1);
+    closed_mesh(&smooth_corner);
+    let equal_radius = vertical
+        .treat_edges_named(&with_corner, fillet(3.), feature, Default::default())
+        .unwrap();
+    assert_eq!(equal_radius.solid_count().unwrap(), 1);
+    assert!(equal_radius.volume_mm3().unwrap() < smooth_corner.volume_mm3().unwrap());
+    closed_mesh(&equal_radius);
+    let (text, imported) = step_text(&equal_radius);
+    assert!(text.contains("B_SPLINE_SURFACE_WITH_KNOTS"));
+    near(
+        equal_radius.volume_mm3().unwrap(),
+        imported.volume_mm3().unwrap(),
     );
+    let bottom_corner = source
+        .elements
+        .iter()
+        .find(|edge| {
+            matches!(
+                edge.geometry,
+                Some(AnalyticGeometry::CircularArc { frame, .. }) if frame.origin_mm == [3., 3., 0.]
+            )
+        })
+        .unwrap();
+    let bottom_corner = vertical
+        .treat_edges_named(
+            &[
+                TreatmentEdge {
+                    key: bottom_corner.key,
+                    origin: with_corner[1].origin.clone(),
+                },
+                TreatmentEdge {
+                    key: bottom_edge.key,
+                    origin: with_corner[0].origin.clone(),
+                },
+            ],
+            fillet(3.),
+            feature,
+            Default::default(),
+        )
+        .unwrap();
+    near(
+        bottom_corner.volume_mm3().unwrap(),
+        equal_radius.volume_mm3().unwrap(),
+    );
+    closed_mesh(&bottom_corner);
     assert_eq!(vertical.volume_mm3().unwrap(), unchanged);
 }
 
