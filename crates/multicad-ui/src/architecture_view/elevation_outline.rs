@@ -3,7 +3,8 @@ use crate::{localization, theme};
 use eframe::egui::{self, Align, Align2, Color32, FontId, Rect, RichText, Stroke, pos2, vec2};
 use multicad_core::document::EntityId;
 
-const LABEL_PITCH: f32 = 23.;
+const LABEL_PITCH: f32 = 44.;
+const LINE_HEIGHT: f32 = 13.;
 const TICK_WIDTH: f32 = 8.;
 const ACTIVE: Color32 = Color32::from_rgb(112, 215, 242);
 const NEUTRAL: Color32 = Color32::from_rgb(186, 198, 211);
@@ -36,7 +37,7 @@ impl Levels {
                 .then_with(|| a.name.cmp(&b.name))
                 .then_with(|| a.id.cmp(&b.id))
         });
-        let width = (viewport.width() * 0.39).clamp(112., 174.);
+        let width = (viewport.width() * 0.28).clamp(112., 132.);
         let height = (rows.len() as f32 * LABEL_PITCH)
             .max(visible_height.min(if rows.len() == 1 { LABEL_PITCH } else { 320. }));
         let scroll = height > visible_height;
@@ -132,32 +133,20 @@ fn paint_outline(
                 [pos2(axis, tick), pos2(tail, tick)],
                 Stroke::new(if selected { 2. } else { 1. }, color),
             );
-            let start = tail + 10.;
+            let start = tail + 6.;
+            let name_y = label - LINE_HEIGHT;
             painter.line_segment(
-                [pos2(tail, tick), pos2(start - 3., label)],
+                [pos2(tail, tick), pos2(start - 3., name_y)],
                 Stroke::new(1., color),
             );
 
-            let value = elevation_label(*elevation);
-            let font = FontId::proportional(11.);
-            let number = painter.layout_no_wrap(value.clone(), font.clone(), color);
-            painter.text(
-                pos2(canvas.right(), label),
-                Align2::RIGHT_CENTER,
-                &value,
-                font,
-                color,
-            );
             let row_rect = Rect::from_min_max(
                 pos2(start, label - LABEL_PITCH * 0.5),
                 pos2(canvas.right(), label + LABEL_PITCH * 0.5),
             );
-            let name_rect = Rect::from_min_max(
-                row_rect.min,
-                pos2(
-                    (canvas.right() - number.size().x - 6.).max(start),
-                    row_rect.bottom(),
-                ),
+            let name_rect = Rect::from_center_size(
+                pos2(row_rect.center().x, name_y),
+                vec2(row_rect.width(), LINE_HEIGHT),
             );
             let name = RichText::new(&row.name).size(12.).color(color);
             let name = if selected { name.strong() } else { name };
@@ -169,14 +158,37 @@ fn paint_outline(
                     |ui| ui.add(egui::Label::new(name).truncate()),
                 )
                 .inner;
+            let text_painter = painter.with_clip_rect(row_rect);
+            let value = elevation_label(*elevation);
+            text_painter.text(
+                pos2(start, label),
+                Align2::LEFT_CENTER,
+                &value,
+                FontId::proportional(11.),
+                color,
+            );
+            let mut detail = format!("{} · {value}", row.name);
+            if let Some(thickness) = row.slab_thickness_mm {
+                let thickness = elevation_label(thickness);
+                text_painter.text(
+                    pos2(start, label + LINE_HEIGHT),
+                    Align2::LEFT_CENTER,
+                    localization::localized_format!("Slab {thickness}", "Platte {thickness}"),
+                    FontId::proportional(10.),
+                    color,
+                );
+                detail = localization::localized_format!(
+                    "{detail} · Slab thickness {thickness}",
+                    "{detail} · Plattendicke {thickness}"
+                );
+            }
             let detail = if selected {
                 localization::localized_format!(
-                    "{} · {value} · Active level",
-                    "{} · {value} · Aktive Ebene",
-                    row.name
+                    "{detail} · Active level",
+                    "{detail} · Aktive Ebene"
                 )
             } else {
-                format!("{} · {value}", row.name)
+                detail
             };
             let accessible = localization::localized_format!("Level {detail}", "Ebene {detail}");
             ui.ctx()

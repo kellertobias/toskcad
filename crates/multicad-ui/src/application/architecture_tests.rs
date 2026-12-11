@@ -1536,18 +1536,28 @@ fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level(
     use super::ui_harness::Harness;
     use multicad_core::model;
 
-    let definition = |z| model::LevelDefinition {
+    let definition = |z, thickness| model::LevelDefinition {
         elevation: model::length(z),
         height: model::length(2800.),
-        slab_thickness: model::length(200.),
+        slab_thickness: model::length(thickness),
     };
     let actor = || Actor::local(Channel::Ui);
     let mut session =
         Session::new(Document::new("Architecture elevation outline").unwrap()).unwrap();
-    let ids = [("Basement", -1000.), ("Mezzanine", 1000.), ("Roof", 5000.)].map(|(name, z)| {
-        let (id, prepared) =
-            model::prepare_level(&session, session.revision(), actor(), name, &definition(z))
-                .unwrap();
+    let ids = [
+        ("Basement", -1000., 180.),
+        ("Mezzanine", 1000., 212.5),
+        ("Roof", 5000., 250.),
+    ]
+    .map(|(name, z, thickness)| {
+        let (id, prepared) = model::prepare_level(
+            &session,
+            session.revision(),
+            actor(),
+            name,
+            &definition(z, thickness),
+        )
+        .unwrap();
         session.commit(prepared).unwrap();
         id
     });
@@ -1587,19 +1597,45 @@ fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level(
                 .filter(|label| label.starts_with("Level "))
                 .map(str::to_owned)
                 .collect();
+            let plot_width = output.shapes.iter().find_map(|shape| {
+                let egui::Shape::Rect(rect) = &shape.shape else {
+                    return None;
+                };
+                (rect
+                    .rect
+                    .min
+                    .distance(viewport.left_top() + egui::vec2(12., 44.))
+                    < 1.)
+                    .then_some(rect.rect.width())
+            });
+            let inside_plot = |label: &str| {
+                output.shapes.iter().find_map(|shape| {
+                    let egui::Shape::Text(text) = &shape.shape else {
+                        return None;
+                    };
+                    (text.galley.text() == label && viewport.contains(text.pos)).then_some(text.pos)
+                })
+            };
+            let basement = ["Basement", "-1000 mm", "Slab 180 mm"].map(inside_plot);
             output.drop_without_applying_deltas();
-            (ticks, labels)
+            (ticks, labels, plot_width, basement)
         };
         assert!(outline(&mut h).0.is_empty());
         h.click_label("Architecture");
-        let (ticks, labels) = outline(&mut h);
+        let (ticks, labels, width, basement) = outline(&mut h);
         assert_eq!(ticks.len(), 3, "{ticks:?}");
         assert!(
-            labels.contains(&"Level Basement · -1000 mm · Active level".into()),
+            labels.contains(
+                &"Level Basement · -1000 mm · Slab thickness 180 mm · Active level".into()
+            ),
             "{labels:?}"
         );
-        assert!(labels.contains(&"Level Mezzanine · 1000 mm".into()));
-        assert!(labels.contains(&"Level Roof · 5000 mm".into()));
+        assert!(labels.contains(&"Level Mezzanine · 1000 mm · Slab thickness 212.5 mm".into()));
+        assert!(labels.contains(&"Level Roof · 5000 mm · Slab thickness 250 mm".into()));
+        assert!(width.is_some_and(|width| (112. ..=132.).contains(&width)));
+        let [name, elevation, thickness] = basement.map(Option::unwrap);
+        assert!(name.y < elevation.y && elevation.y < thickness.y);
+        assert!((name.x - elevation.x).abs() < 1. && (elevation.x - thickness.x).abs() < 1.);
         assert_eq!(
             ticks.iter().map(|tick| tick.1).collect::<Vec<_>>(),
             [false, false, true]
@@ -1627,22 +1663,24 @@ fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level(
             active.revision(),
             actor(),
             ids[1],
-            &definition(2000.),
+            &definition(2000., 240.75),
         )
         .unwrap();
         active.commit(updated).unwrap();
         h.frame(vec![]);
-        let (updated, labels) = outline(&mut h);
+        let (updated, labels, _, _) = outline(&mut h);
         assert_eq!(updated.len(), 3);
         assert_eq!(
             updated.iter().map(|tick| tick.1).collect::<Vec<_>>(),
             [true, false, false]
         );
         assert!(
-            labels.contains(&"Level Mezzanine · 2000 mm".into()),
+            labels.contains(&"Level Mezzanine · 2000 mm · Slab thickness 240.75 mm".into()),
             "{labels:?}"
         );
-        assert!(labels.contains(&"Level Roof · 5000 mm · Active level".into()));
+        assert!(
+            labels.contains(&"Level Roof · 5000 mm · Slab thickness 250 mm · Active level".into())
+        );
         assert!((updated[1].0 - (updated[0].0 + updated[2].0) * 0.5).abs() < 0.05);
         h.click_label("3D");
         assert!(outline(&mut h).0.is_empty());

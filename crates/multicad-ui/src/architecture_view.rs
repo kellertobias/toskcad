@@ -44,6 +44,7 @@ pub struct Level {
     pub id: Option<EntityId>,
     pub name: String,
     pub elevation_mm: Result<f64, String>,
+    slab_thickness_mm: Option<f64>,
     pub owner: Result<String, String>,
     pub members: Vec<Member>,
 }
@@ -68,19 +69,22 @@ impl Levels {
             })
         };
         let mut rows: Vec<_> = model::levels(document)
-            .map(|entity| Level {
-                id: Some(entity.id),
-                name: entity.name.clone(),
-                elevation_mm: parameters
+            .map(|entity| {
+                let resolved = parameters
                     .as_ref()
                     .map_err(Clone::clone)
                     .and_then(|parameters| {
                         model::resolve_level(document, parameters, entity.id)
-                            .map(|level| level.elevation_mm)
                             .map_err(|e| e.to_string())
-                    }),
-                owner: owner(entity.id),
-                members: vec![],
+                    });
+                Level {
+                    id: Some(entity.id),
+                    name: entity.name.clone(),
+                    slab_thickness_mm: resolved.as_ref().ok().map(|level| level.slab_mm),
+                    elevation_mm: resolved.map(|level| level.elevation_mm),
+                    owner: owner(entity.id),
+                    members: vec![],
+                }
             })
             .collect();
         rows.sort_by(|a, b| {
@@ -103,6 +107,7 @@ impl Levels {
             id: None,
             name: "World / unassigned".into(),
             elevation_mm: Ok(0.),
+            slab_thickness_mm: None,
             owner: Ok(document.name().into()),
             members: vec![],
         });
@@ -179,6 +184,7 @@ impl Levels {
                         id: level,
                         name: message.clone(),
                         elevation_mm: Err(message),
+                        slab_thickness_mm: None,
                         owner: Err("Restore the level or repair its dependent objects".into()),
                         members: vec![],
                     });
