@@ -625,6 +625,70 @@ fn native_inspector_g2_survives_apply_save_rebuild_and_feature_edit() {
 }
 
 #[test]
+fn three_edges_at_a_box_corner_preview_and_apply_a_spherical_fillet() {
+    use multicad_core::project_file;
+
+    let mut h = Host::new();
+    let original = h.session.document().clone();
+    let revision = h.session.revision();
+    h.editor.tree_selection = BTreeSet::from([h.body]);
+    h.editor
+        .activate_model_tool(
+            &h.session,
+            &Default::default(),
+            &h.feed,
+            ModelingTool::EdgeTreatment,
+            Channel::Ui,
+        )
+        .unwrap();
+    h.frame(vec![]);
+
+    // The test camera faces the X-min, Y-max and Z-max sides of this box.
+    for (index, point) in [[15., 20., 10.], [0., 10., 10.], [0., 20., 5.]]
+        .into_iter()
+        .enumerate()
+    {
+        let rect = h.editor.viewport_rect.unwrap();
+        let [x, y, _] = h.editor.camera.project(point, rect);
+        h.click(Pos2::new(x, y), false);
+        assert_eq!(
+            h.editor.model.edge_treatment_edges().unwrap().len(),
+            index + 1,
+            "{}",
+            h.editor.message
+        );
+    }
+    h.ready();
+    assert_eq!(h.session.document(), &original);
+    h.click_label("Apply");
+    assert_eq!(h.session.revision(), revision + 1);
+    let native = multicad_model::Compiler::default()
+        .compile(h.session.document(), h.session.revision())
+        .unwrap();
+    let solid = native.solid(h.body).unwrap();
+    assert_eq!(solid.solid_count().unwrap(), 1);
+    let volume = solid.volume_mm3().unwrap();
+    assert!(volume < 6000.);
+    let applied = project_file::ProjectFile::new(h.session.document().clone()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&applied, &mut bytes, Default::default()).unwrap();
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap();
+    let native = multicad_model::Compiler::default()
+        .compile(&reopened.project.document, 0)
+        .unwrap();
+    assert!((native.solid(h.body).unwrap().volume_mm3().unwrap() - volume).abs() < 1e-8);
+    h.session
+        .undo(h.session.revision(), Actor::local(Channel::Ui))
+        .unwrap();
+    assert_eq!(h.session.document(), &original);
+}
+
+#[test]
 fn native_tool_first_part_edges_shift_toggle_and_cancel_preserve_canonical_source() {
     let mut h = Host::new();
     let original = h.session.document().clone();

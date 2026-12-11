@@ -142,10 +142,7 @@ impl SketchEditor {
                     let same = current.iter().position(|intent| {
                         matches!(snapshot.as_ref().map(|snapshot| references::resolve(intent, snapshot, session.revision())), Some(Resolution::Resolved {key, ..}) if key == hit.key)
                     });
-                    let modifiers = crate::selection_input::click_modifiers(ui, response);
-                    let edges = if kind == TopologyKind::Edge
-                        && (modifiers.shift || modifiers.command)
-                    {
+                    let edges = if kind == TopologyKind::Edge {
                         let mut edges = current.to_vec();
                         if let Some(index) = same {
                             edges.remove(index);

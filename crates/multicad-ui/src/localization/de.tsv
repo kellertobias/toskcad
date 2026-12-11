@@ -4706,7 +4706,7 @@ The G2 blend distance leaves a straight box face below the minimum feature size	
 Enter a positive length or =$parameter	Eine positive Länge oder =$parameter eingeben.
 Pick edges to fillet	Kanten zum Abrunden auswählen
 Pick edges to chamfer	Kanten zum Anfasen auswählen
-Click an edge to preview. Shift adds or removes edges.	Für die Vorschau eine Kante anklicken. Mit der Umschalttaste Kanten hinzufügen oder entfernen.
+Click edges to add or remove them from the fillet or chamfer.	Klicken Sie auf Kanten, um sie zur Abrundung oder Fase hinzuzufügen oder daraus zu entfernen.
 Choose one adjacent face for the indicated edge.	Für die markierte Kante eine angrenzende Fläche auswählen.
 Capture to save this camera and display style.	Kamera und Darstellungsstil als Renderansicht speichern.
 Capture stores this preview's camera position, target, projection and display style in the project. Show saved view restores them.	„Renderansicht speichern“ übernimmt Kameraposition, Zielpunkt, Projektion und Darstellungsstil ins Projekt. „Gespeicherte Ansicht anzeigen“ stellt diese Einstellungen wieder her.

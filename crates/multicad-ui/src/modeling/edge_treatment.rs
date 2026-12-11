@@ -461,6 +461,13 @@ impl EdgeTreatmentPanel {
         ui.small(crate::localization::text("Part definition · changes propagate to linked Instances. Instance-only edge treatment is unavailable."));
         let mut changed = false;
         let text = crate::localization::text;
+        if self.picking() {
+            ui.small(text(if self.face_for.is_some() {
+                "Choose one adjacent face for the indicated edge."
+            } else {
+                "Click edges to add or remove them from the fillet or chamfer."
+            }));
+        }
         ui.horizontal_wrapped(|ui| {
             let chamfer = self.profile == EdgeTreatmentProfile::Chamfer;
             let help = text(
@@ -588,13 +595,6 @@ impl EdgeTreatmentPanel {
             "Erfasste Kanten: {}",
             self.edges.len()
         ));
-        if self.picking() {
-            ui.small(text(if self.face_for.is_some() {
-                "Choose one adjacent face for the indicated edge."
-            } else {
-                "Click an edge to preview. Shift adds or removes edges."
-            }));
-        }
         changed |= self.show_edge_sides(ui);
         let validation = self.request(document, enabled);
         if enabled && self.edges.is_empty() {
