@@ -88,6 +88,15 @@ pub(crate) fn inspector_text_edit(text: &mut dyn egui::TextBuffer) -> egui::Text
         .margin(INSPECTOR_TEXT_MARGIN)
 }
 
+pub(crate) fn inspector_action(
+    ui: &mut egui::Ui,
+    label: impl Into<egui::WidgetText>,
+    enabled: bool,
+) -> egui::Response {
+    let size = egui::vec2(inspector_width(ui), 26.);
+    ui.add_enabled(enabled, egui::Button::new(label).min_size(size))
+}
+
 pub(crate) fn inspector_form_layout(ui: &mut egui::Ui) {
     inspector_layout(ui);
     mark_inspector_form_visible(ui);

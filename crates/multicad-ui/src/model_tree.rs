@@ -1,6 +1,7 @@
 //! Reusable source hierarchy tree and Inspector tools. Collapse and selection are
 //! host/UI state; model edits use the same prepared commands as external callers.
 use crate::{
+    controls::inspector_action,
     egui::{self, Color32},
     icons::{self, Icon},
 };
@@ -1613,8 +1614,7 @@ impl ModelTree {
                     ui.small(crate::localization::text(
                         "This entry opens the saved feature that created or modified the part.",
                     ));
-                    if ui
-                        .button(crate::localization::text("Show source entry"))
+                    if inspector_action(ui, crate::localization::text("Show source entry"), true)
                         .on_hover_text(crate::localization::text(
                             "Reveal this feature under its actual owning container",
                         ))
@@ -1625,19 +1625,23 @@ impl ModelTree {
                 }
                 ui.add_enabled_ui(enabled, |ui| {
                     if matches!(node_kind, NodeKind::Root | NodeKind::Component)
-                        && ui
-                            .button(crate::localization::text("Activate modeling scope"))
-                            .on_hover_text(crate::localization::text(
-                                "Use this component for new model geometry",
-                            ))
-                            .clicked()
+                        && inspector_action(
+                            ui,
+                            crate::localization::text("Activate modeling scope"),
+                            true,
+                        )
+                        .on_hover_text(crate::localization::text(
+                            "Use this component for new model geometry",
+                        ))
+                        .clicked()
                     {
                         action = Some(Action::SetActive {
                             component: (!root).then_some(id),
                         });
                     }
                     if inline_renamable(node_kind) {
-                        rename = ui.button(crate::localization::text("Rename…")).clicked();
+                        rename = inspector_action(ui, crate::localization::text("Rename…"), true)
+                            .clicked();
                     }
                 });
             })

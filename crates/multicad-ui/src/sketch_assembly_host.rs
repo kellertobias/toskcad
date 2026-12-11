@@ -295,7 +295,7 @@ impl SketchEditor {
         feed: &SceneFeed,
     ) {
         for (entity, label) in self.assembly_edit_actions(session.document()) {
-            if ui.add_enabled(self.modeling_available(),egui::Button::new(label))
+            if crate::controls::inspector_action(ui, label, self.modeling_available())
                 .on_hover_text(crate::localization::text("Reopen the stored controls; a matching native Preview is required before Apply")).clicked()
                 && let Err(error)=self.begin_assembly_edit(session,resources,feed,entity){self.message=error;}
         }

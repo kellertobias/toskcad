@@ -114,7 +114,28 @@ fn empty_model_opens_the_sketch_picker_and_a_populated_model_guides_selection() 
         );
         assert!(!h.texts().iter().any(|text| text == select));
         assert_visible(&mut h, "Manufacturing properties");
-        assert_visible(&mut h, "Edit");
+        let out = h.render(vec![]);
+        let tree = out.platform_output.accesskit_update.as_ref().unwrap();
+        let button = |label| {
+            tree.nodes
+                .iter()
+                .find_map(|(_, node)| {
+                    (node.role() == egui::accesskit::Role::Button && node.label() == Some(label))
+                        .then(|| node.bounds())
+                        .flatten()
+                })
+                .unwrap_or_else(|| panic!("Missing accessible Inspector button: {label}"))
+        };
+        let edit = button("Edit");
+        let rename = button("Rename…");
+        let edit_box = button("Edit Box");
+        assert_eq!(edit.size(), egui::accesskit::Size::new(24., 24.));
+        assert!(edit.x0 > rename.x0 && edit.y1 <= rename.y0);
+        assert!(rename.width() >= 150.);
+        assert_eq!((rename.x0, rename.x1), (edit_box.x0, edit_box.x1));
+        assert_eq!(rename.height(), edit_box.height());
+        out.drop_without_applying_deltas();
+        assert!(!h.texts().iter().any(|text| text == "Edit"));
         assert!(!h.texts().iter().any(|text| text == "Part tags"));
         h.click_label("Edit");
         assert_visible(&mut h, "Part tags");
