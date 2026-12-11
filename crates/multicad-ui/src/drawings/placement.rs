@@ -542,23 +542,17 @@ impl DrawingEditor {
             }
         });
         let ready = !text.trim().is_empty();
-        let mut add = false;
-        let mut cancel = false;
-        ui.horizontal_wrapped(|ui| {
-            add = ui
-                .add_enabled(
-                    ready,
-                    egui::Button::new(crate::localization::text("Add note")),
-                )
+        let (add, cancel) = ui.columns(2, |columns| {
+            let add = super::inspector::action(&mut columns[0], "Add note", ready)
                 .on_hover_text(crate::localization::text(
                     "Add this note to the page draft; Apply page commits it",
                 ))
                 .on_disabled_hover_text(crate::localization::text("Type the note text first"))
                 .clicked();
-            cancel = ui
-                .button(crate::localization::text("Cancel"))
+            let cancel = super::inspector::action(&mut columns[1], "Cancel", true)
                 .on_hover_text(crate::localization::text("Discard this pending note"))
                 .clicked();
+            (add, cancel)
         });
         if add && let Err(error) = self.finish_placement() {
             self.error = Some(error);
@@ -585,27 +579,25 @@ impl DrawingEditor {
             ui.small(crate::localization::localized_format!("Points snap to drafting points within {SNAP_MM} mm, otherwise to a {GRID_MM} mm grid. Shift keeps lines horizontal or vertical.", "Punkte rasten im Abstand von bis zu {SNAP_MM} mm an Zeichenpunkten ein, sonst am Raster mit {GRID_MM} mm Abstand. Die Shift-Taste hält Linien horizontal oder vertikal."
             ));
         }
-        let mut finish = false;
-        let mut cancel = false;
-        ui.horizontal_wrapped(|ui| {
-            if tool == DrawingTool::Hatch {
-                finish = ui
-                    .add_enabled(
-                        count >= 3,
-                        egui::Button::new(crate::localization::text("Finish hatch")),
-                    )
+        let cancel_button = |ui: &mut egui::Ui| {
+            super::inspector::action(ui, "Cancel", true)
+                .on_hover_text(crate::localization::text(
+                    "Discard the pending geometry (Escape)",
+                ))
+                .clicked()
+        };
+        let (finish, cancel) = if tool == DrawingTool::Hatch {
+            ui.columns(2, |columns| {
+                let finish = super::inspector::action(&mut columns[0], "Finish hatch", count >= 3)
                     .on_hover_text(crate::localization::text(
                         "Close the boundary and add the hatch to the page draft",
                     ))
                     .clicked();
-            }
-            cancel = ui
-                .button(crate::localization::text("Cancel"))
-                .on_hover_text(crate::localization::text(
-                    "Discard the pending geometry (Escape)",
-                ))
-                .clicked();
-        });
+                (finish, cancel_button(&mut columns[1]))
+            })
+        } else {
+            (false, cancel_button(ui))
+        };
         if finish && let Err(error) = self.finish_placement() {
             self.error = Some(error);
         }

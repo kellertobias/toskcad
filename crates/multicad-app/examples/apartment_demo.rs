@@ -862,8 +862,10 @@ fn build_drawings(s: &mut Scenario) -> Result<(), Error> {
     s.book = book;
     s.pages = ids;
 
-    // Fit every view to its sheet with the native Fit steps, leaving room
-    // for the plan's dimension chains.
+    // Fit the two apartment views, leaving room for the plan's dimension
+    // chains. Keep their published paper anchor so title block layout changes
+    // do not move the views or their accompanying room notes.
+    const APARTMENT_VIEW_ANCHOR_MM: [f64; 2] = [210., 123.4625];
     let model = Compiler::default().compile(s.session.document(), s.session.revision())?;
     let evaluation = model.drawings(
         s.session.document(),
@@ -890,6 +892,7 @@ fn build_drawings(s: &mut Scenario) -> Result<(), Error> {
             FitMode::Standard
         };
         fit(page, 0, min, max, mode)?;
+        page.views[0].position_mm = APARTMENT_VIEW_ANCHOR_MM;
     }
 
     // Plan annotations: room names and areas, overall and room dimensions.

@@ -742,7 +742,7 @@ fn render(
                 if drawing {
                     let context_ready = match review {
                         Review::DrawingInspector { selected_view } => selected_view == output.shapes.iter().any(|shape| matches!(
-                            &shape.shape, egui::Shape::Text(text) if text.galley.text() == "Back to sheet"
+                            &shape.shape, egui::Shape::Text(text) if text.galley.text() == "Parts shown"
                         )),
                         _ => true,
                     };

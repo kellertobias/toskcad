@@ -523,9 +523,8 @@ fn logo_checks(bytes: &[u8], pages: usize, shown: bool) {
             let i = ((y * px) as usize * width + (x * px) as usize) * 3;
             [buf[i], buf[i + 1], buf[i + 2]]
         };
-        let [r, g, b] = at(logo[0] + 1., (logo[1] + logo[3]) * 0.5);
-        assert!(r >= 245 && g >= 245 && b >= 245, "paper pixel {r},{g},{b}");
         let mut ink = 0;
+        let mut paper = 0;
         for y in 1..((logo[3] - logo[1]) * px) as usize {
             for x in 1..((logo[2] - logo[0]) * px) as usize {
                 let [r, g, b] = at(logo[0] + x as f64 / px, logo[1] + y as f64 / px);
@@ -534,11 +533,16 @@ fn logo_checks(bytes: &[u8], pages: usize, shown: bool) {
                     "coloured logo pixel {r},{g},{b}"
                 );
                 ink += usize::from(r.max(g).max(b) < 180);
+                paper += usize::from(r.min(g).min(b) >= 245);
             }
         }
         assert!(
             ink > 4,
             "print logo is blank or too faint: {ink} ink pixels"
+        );
+        assert!(
+            paper > ink,
+            "print logo has {paper} paper and {ink} ink pixels"
         );
     }
 }

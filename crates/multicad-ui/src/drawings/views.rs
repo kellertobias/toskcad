@@ -350,9 +350,12 @@ impl DrawingEditor {
         )
     }
     /// Which parts the selected view shows, and its tag filter.
-    fn view_parts_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session, id: EntityId) {
-        use crate::localization::text;
-
+    pub(super) fn view_parts_inspector(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &mut Session,
+        id: EntityId,
+    ) {
         let Some(page) = self.draft.as_ref() else {
             return;
         };
@@ -360,11 +363,11 @@ impl DrawingEditor {
             return;
         };
         let document = session.document();
+        let ViewSource::Model { entities } = &view.source else {
+            return;
+        };
         let parts = drawings::view_parts(document, view);
         let filter = page.part_filter(id).cloned().unwrap_or_default();
-        if parts.is_empty() && filter.is_empty() {
-            return;
-        }
         let shown = parts.iter().filter(|p| filter.shows(document, **p)).count();
         let mut tags = std::collections::BTreeSet::new();
         for part in &parts {
@@ -372,7 +375,6 @@ impl DrawingEditor {
                 tags.extend(t.iter().cloned());
             }
         }
-        crate::controls::form_section(ui, "Parts shown", None);
         ui.label(if filter.is_empty() {
             crate::localization::localized_format!("All {} parts", "Alle {} Teile", parts.len())
         } else {
@@ -385,33 +387,11 @@ impl DrawingEditor {
         });
         let editable = !self.dirty();
         let mut part_change = None;
-        egui::ScrollArea::vertical()
-            .id_salt("drawing-part-checklist")
-            .max_height(112.)
-            .show(ui, |ui| {
-                for part in parts {
-                    let name = document
-                        .get(part)
-                        .map_or(text("Missing part"), |e| e.name.as_str());
-                    let mut visible = filter.shows(document, part);
-                    let response = ui
-                        .push_id(part, |ui| {
-                            ui.add_enabled(editable, egui::Checkbox::new(&mut visible, name))
-                        })
-                        .inner;
-                    if response
-                        .on_hover_text(text(
-                            "Show or hide this part in the view; one undoable edit",
-                        ))
-                        .on_disabled_hover_text(text(
-                            "Select this sheet and apply or discard its edits first",
-                        ))
-                        .changed()
-                    {
-                        part_change = Some((part, visible));
-                    }
-                }
-            });
+        for node in super::view_parts::tree(document, entities) {
+            if let Some(change) = node.show(ui, document, &filter, editable) {
+                part_change = Some(change);
+            }
+        }
         let mut change = None;
         if !tags.is_empty() {
             for (title, include) in [("Only parts tagged", true), ("Hide parts tagged", false)] {
@@ -425,7 +405,7 @@ impl DrawingEditor {
                         };
                         let on = set.contains(tag);
                         if ui
-                            .selectable_label(on, tag)
+                            .add_enabled(editable, egui::Button::selectable(on, tag))
                             .on_hover_text(if include {
                                 "Show only parts with one of the chosen tags"
                             } else {
@@ -454,8 +434,7 @@ impl DrawingEditor {
             }
         }
         if !filter.is_empty()
-            && ui
-                .button(crate::localization::text("Show everything"))
+            && super::inspector::action(ui, "Show everything", editable)
                 .on_hover_text(crate::localization::text(
                     "Clear the tag filter and part toggles of this view",
                 ))
@@ -688,9 +667,6 @@ impl DrawingEditor {
         let Some(id) = self.selected_view else {
             return;
         };
-        ui.push_id((self.selected, id, "parts"), |ui| {
-            self.view_parts_inspector(ui, session, id)
-        });
         let Some(page) = self.draft.as_mut() else {
             return;
         };
@@ -742,8 +718,7 @@ impl DrawingEditor {
                     "Wird als „{}“ gedruckt",
                     drawings::caption_text(view)
                 ));
-                let remove =
-                    crate::icons::labeled_button(ui, Icon::Trash, text("Remove view")).clicked();
+                let remove = super::inspector::action(ui, "Remove view", true).clicked();
                 (fit, pick, remove, welds_changed)
             })
             .inner;
@@ -949,32 +924,23 @@ fn view_layout(
                 .value(ui, coordinate, f64::MIN..=f64::MAX);
         }
     });
-    let fit_controls = |ui: &mut egui::Ui| {
-        let fit = ui
-            .button(crate::localization::text("Fit view to page"))
-            .on_hover_text(crate::localization::text(
-                "Center this view in the free paper beside the title block and choose its scale",
-            ))
-            .clicked();
-        crate::controls::inspector_combo(ui, "view-fit-mode")
-                .selected_text(fit_mode.label())
-                .show_ui(ui, |ui| {
-                    for mode in drawings::FitMode::ALL {
-                        ui.selectable_value(fit_mode, mode, mode.label())
-                            .on_hover_text(match mode {
-                                drawings::FitMode::Standard => "Largest standard scale that fits; small parts are enlarged (2:1 … 100:1)",
-                                drawings::FitMode::Exact => "Tightest whole-number ratio that fits",
-                                drawings::FitMode::KeepScale => "Retain the current scale, e.g. 1:1, and only center the view",
-                            });
-                    }
+    crate::controls::inspector_combo(ui, "view-fit-mode")
+        .selected_text(fit_mode.label())
+        .show_ui(ui, |ui| {
+            for mode in drawings::FitMode::ALL {
+                ui.selectable_value(fit_mode, mode, mode.label())
+                    .on_hover_text(match mode {
+                        drawings::FitMode::Standard => "Largest standard scale that fits; small parts are enlarged (2:1 … 100:1)",
+                        drawings::FitMode::Exact => "Tightest whole-number ratio that fits",
+                        drawings::FitMode::KeepScale => "Retain the current scale, e.g. 1:1, and only center the view",
+                    });
+            }
         });
-        fit
-    };
-    if crate::controls::inspector_width(ui) < 190. {
-        ui.vertical(fit_controls).inner
-    } else {
-        ui.horizontal_wrapped(fit_controls).inner
-    }
+    super::inspector::action(ui, "Fit view to page", true)
+        .on_hover_text(text(
+            "Center this view in the free paper beside the title block and choose its scale",
+        ))
+        .clicked()
 }
 
 fn view_display(ui: &mut egui::Ui, view: &mut DrawingView) {
@@ -1026,14 +992,14 @@ fn view_kind_controls(ui: &mut egui::Ui, view: &mut DrawingView, picking: bool) 
                 ui.small(crate::localization::text(
                     "Click the start, then the end of the section line on the page.",
                 ));
-                ui.button(crate::localization::text("Cancel section line"))
+                super::inspector::action(ui, "Cancel section line", true)
                     .on_hover_text(crate::localization::text(
                         "Stop picking without adding a section",
                     ))
                     .clicked()
                     .then_some(false)
             } else {
-                ui.button(crate::localization::text("Pick section line"))
+                super::inspector::action(ui, "Pick section line", true)
                         .on_hover_text(crate::localization::text("Click two points in this view to add a finite section through them; it looks toward the left of the picked direction"))
                         .clicked()
                         .then_some(true)
@@ -1176,18 +1142,17 @@ fn custom_direction(ui: &mut egui::Ui, view: &mut DrawingView) {
                     "Direction the camera looks along, in world coordinates",
                 ));
         }
-        if ui
-            .button(crate::localization::text("Apply"))
-            .on_hover_text(crate::localization::text(
-                "Orient this exterior view along the custom direction, world Z up",
-            ))
-            .clicked()
-            && let Some((u, v)) = frame_for_direction(look)
-        {
-            view.frame.u = u;
-            view.frame.v = v;
-        }
     });
+    if super::inspector::action(ui, "Apply", true)
+        .on_hover_text(crate::localization::text(
+            "Orient this exterior view along the custom direction, world Z up",
+        ))
+        .clicked()
+        && let Some((u, v)) = frame_for_direction(look)
+    {
+        view.frame.u = u;
+        view.frame.v = v;
+    }
     ui.data_mut(|d| d.insert_temp(id, look));
 }
 fn section_controls(

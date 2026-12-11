@@ -2,39 +2,36 @@
 //!
 //! ```text
 //! +---------------------------------------+-----------+
-//! | Project                               |   logo    |  identity row
-//! +---------------------------------------+-----------+
-//! | Title (large)                                     |  title row
-//! +------------+------------+------------+------------+
-//! | Drawn by   | Checked by | Revision   | Drawing no.|
-//! +------------+------------+------------+------------+
-//! | Scale      | Units      | Projection | Sheet      |
-//! +------------+------------+------------+------------+
+//! | Project                               |           |
+//! +---------------------------------------+    logo   |
+//! | Title                                 |           |
+//! +-----------+----------------+----------+-----------+
+//! | Sheet     | Units / scale  | Drawn by | Revision  |
+//! +-----------+----------------+----------+-----------+
 //! ```
 //!
-//! Without the logo the project cell spans the full width, so there is no
-//! empty branding hole. Values wrap within their cells and rows grow; nothing
-//! is ellipsized or clipped. This module is independent of view and
-//! room-plan rendering.
-use super::{Page, Projection, TextCell, source::invalid};
+//! Without the logo both identity fields span the full width. Values wrap
+//! within their cells and rows grow to keep the printed information readable.
+use super::{Page, TextCell, source::invalid};
 use crate::document::DocumentError;
 
 /// Label text height in every cell.
 pub const LABEL_MM: f64 = 1.8;
 /// Ordinary value text height.
-pub const VALUE_MM: f64 = 2.5;
+pub const VALUE_MM: f64 = 2.3;
 /// Drawing title text height.
-pub const TITLE_MM: f64 = 3.5;
+pub const TITLE_MM: f64 = 3.;
 /// Line pitch relative to text height.
-pub const PITCH: f64 = 1.35;
+pub const PITCH: f64 = 1.25;
 /// Monospaced advance relative to text height (matches the page layout).
 const ADVANCE: f64 = super::CHAR_MM / super::FONT_MM;
 /// Outer frame and inner cell line widths.
 pub const FRAME_MM: f64 = 0.5;
 pub const CELL_MM: f64 = 0.25;
-const MAX_WIDTH_MM: f64 = 180.;
-const PAD_MM: f64 = 1.2;
-const IDENTITY_MIN_MM: f64 = 15.;
+const MAX_WIDTH_MM: f64 = 140.;
+/// Insets shared by the paper renderer and inline editor.
+pub const TITLE_PAD_MM: f64 = 1.;
+pub const TITLE_LABEL_GAP_MM: f64 = 0.6;
 /// The bundled application logo: an 8-bit RGB, non-interlaced PNG.
 pub const LOGO_PNG: &[u8] =
     include_bytes!("../../../../assets/branding/toskcad-logo-titleblock.png");
@@ -137,10 +134,12 @@ fn editable(key: TitleField, label: &'static str, page: &Page, height: f64) -> F
     }
 }
 fn chars(width: f64, height: f64) -> usize {
-    ((width - 2. * PAD_MM) / (height * ADVANCE)).floor().max(0.) as usize
+    ((width - 2. * TITLE_PAD_MM) / (height * ADVANCE))
+        .floor()
+        .max(0.) as usize
 }
 fn cell_height(lines: usize, height: f64) -> f64 {
-    PAD_MM + LABEL_MM + 1.0 + lines.max(1) as f64 * height * PITCH + PAD_MM
+    2. * TITLE_PAD_MM + LABEL_MM + TITLE_LABEL_GAP_MM + lines.max(1) as f64 * height * PITCH
 }
 
 /// Lay out the title block for page `index` of `total`, bottom-right inside
@@ -153,53 +152,54 @@ pub(super) fn title_block(
 ) -> Result<TitleBlock, DocumentError> {
     let [px0, py0, px1, py1] = printable;
     let width = (px1 - px0).min(MAX_WIDTH_MM);
-    let column = width / 4.;
-    if chars(column, VALUE_MM) < 8 {
+    let sheet_width = 0.20 * width;
+    let units_width = 0.31 * width;
+    let author_width = 0.30 * width;
+    let revision_width = width - sheet_width - units_width - author_width;
+    if chars(revision_width, LABEL_MM) < "Revision".len() {
         return Err(invalid(
             "The printable area is too narrow for a title block",
         ));
     }
-    let projection = match page.settings.projection {
-        Projection::FirstAngle => "First angle",
-        Projection::ThirdAngle => "Third angle",
+    let logo_width = if page.settings.app_logo {
+        0.22 * width
+    } else {
+        0.
     };
-    let logo = page.settings.app_logo;
-    let project_width = if logo { 3. * column } else { width };
-    // Rows of (fields, column span of each field).
-    let rows: [Vec<(Field, f64)>; 4] = [
+    let identity_width = width - logo_width;
+    let number = page.number.trim();
+    let count = format!("{index} / {total}");
+    let sheet = if number.is_empty() || number == index.to_string() {
+        count
+    } else {
+        format!("{count} · {number}")
+    };
+    let rows = [
         vec![(
             editable(TitleField::Project, "Project", page, VALUE_MM),
-            project_width,
+            identity_width,
         )],
-        vec![(editable(TitleField::Title, "Title", page, TITLE_MM), width)],
+        vec![(
+            editable(TitleField::Title, "Title", page, TITLE_MM),
+            identity_width,
+        )],
         vec![
+            (field("Sheet", &sheet, VALUE_MM), sheet_width),
             (
-                editable(TitleField::Author, "Drawn by", page, VALUE_MM),
-                column,
+                field(
+                    "Units / scale",
+                    &format!("mm / {}", super::sheet_scale_label(page)),
+                    VALUE_MM,
+                ),
+                units_width,
             ),
             (
-                editable(TitleField::Checker, "Checked by", page, VALUE_MM),
-                column,
+                editable(TitleField::Author, "Drawn by", page, VALUE_MM),
+                author_width,
             ),
             (
                 editable(TitleField::Revision, "Revision", page, VALUE_MM),
-                column,
-            ),
-            (
-                editable(TitleField::Number, "Drawing no.", page, VALUE_MM),
-                column,
-            ),
-        ],
-        vec![
-            (
-                field("Scale", &super::sheet_scale_label(page), VALUE_MM),
-                column,
-            ),
-            (field("Units", "mm", VALUE_MM), column),
-            (field("Projection", projection, VALUE_MM), column),
-            (
-                field("Sheet", &format!("{index} / {total}"), VALUE_MM),
-                column,
+                revision_width,
             ),
         ],
     ];
@@ -216,17 +216,10 @@ pub(super) fn title_block(
         .collect();
     let heights: Vec<f64> = wrapped
         .iter()
-        .enumerate()
-        .map(|(i, row)| {
-            let h = row
-                .iter()
+        .map(|row| {
+            row.iter()
                 .map(|(f, _, lines)| cell_height(lines.len(), f.height))
-                .fold(0., f64::max);
-            if i == 0 && logo {
-                h.max(IDENTITY_MIN_MM)
-            } else {
-                h
-            }
+                .fold(0., f64::max)
         })
         .collect();
     let total_height: f64 = heights.iter().sum();
@@ -239,8 +232,7 @@ pub(super) fn title_block(
     let top = py1 - total_height;
     let mut cells = vec![];
     let mut y = top;
-    let mut logo_rect = None;
-    for ((row, height), r) in wrapped.into_iter().zip(&heights).zip(0..) {
+    for (row, height) in wrapped.into_iter().zip(&heights) {
         let mut x = x0;
         for (f, span, lines) in row {
             cells.push(TextCell {
@@ -252,18 +244,19 @@ pub(super) fn title_block(
             });
             x += span;
         }
-        if r == 0 && logo {
-            // Fit the logo with preserved proportions inside the last column.
-            let [pw, ph] = logo_size().map(f64::from);
-            let (bw, bh) = (column - 2. * PAD_MM, height - 2. * PAD_MM);
-            let s = (bw / pw).min(bh / ph);
-            let (lw, lh) = (pw * s, ph * s);
-            let cx = x + column * 0.5;
-            let cy = y + height * 0.5;
-            logo_rect = Some([cx - lw * 0.5, cy - lh * 0.5, cx + lw * 0.5, cy + lh * 0.5]);
-        }
         y += height;
     }
+    let logo_rect = page.settings.app_logo.then(|| {
+        let identity_height = heights[0] + heights[1];
+        let [pw, ph] = logo_size().map(f64::from);
+        let bw = logo_width - 2. * TITLE_PAD_MM;
+        let bh = identity_height - 2. * TITLE_PAD_MM;
+        let scale = (bw / pw).min(bh / ph);
+        let (lw, lh) = (pw * scale, ph * scale);
+        let cx = px1 - logo_width * 0.5;
+        let cy = top + identity_height * 0.5;
+        [cx - lw * 0.5, cy - lh * 0.5, cx + lw * 0.5, cy + lh * 0.5]
+    });
     // The title row's cell order puts the title first, then the project, so
     // consumers can find both without knowing the geometry.
     cells.swap(0, 1);

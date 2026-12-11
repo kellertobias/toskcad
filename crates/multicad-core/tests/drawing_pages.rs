@@ -153,10 +153,11 @@ fn title_block_wraps_complete_long_and_missing_values_without_overlap_or_silent_
             .unwrap()
             .clone()
     };
-    assert_eq!(cell(&layout, "Sheet").lines, ["2 / 7"]);
-    assert_eq!(cell(&layout, "Drawing no.").lines, ["A-01"]);
-    assert_eq!(cell(&layout, "Units").lines, ["mm"]);
-    assert_eq!(cell(&layout, "Projection").lines, ["First angle"]);
+    assert_eq!(cell(&layout, "Sheet").lines, ["2 / 7 · A-01"]);
+    assert_eq!(
+        cell(&layout, "Units / scale").lines,
+        [format!("mm / {}", drawings::sheet_scale_label(&page))]
+    );
     assert_eq!(cell(&layout, "Drawn by").lines.concat(), page.info.author);
     for (i, a) in layout.title_cells.iter().enumerate() {
         for b in layout.title_cells.iter().skip(i + 1) {
@@ -243,19 +244,29 @@ fn title_block_has_hierarchy_inside_margins_with_the_logo_on_or_off() {
                 .all(|c| c.height_mm < title.height_mm)
         );
         const { assert!(drawings::LABEL_MM < drawings::VALUE_MM) };
-        // The logo keeps its proportions inside the block, beside the project.
+        // One metadata row, with the logo centered across both identity rows.
         let logo = on.logo_mm.expect("logo by default");
         let [w, h] = drawings::logo_size().map(f64::from);
         assert!((((logo[2] - logo[0]) / (logo[3] - logo[1])) - w / h).abs() < 1e-9);
         assert!(logo[0] >= block[0] && logo[2] <= block[2] && logo[1] >= block[1]);
-        // 640 px across the printed logo width is above 300 dpi.
         assert!(w / ((logo[2] - logo[0]) / 25.4) >= 300.);
-        let project = on
-            .title_cells
-            .iter()
-            .find(|c| c.label == "Project")
-            .unwrap();
+        let project = &on.title_cells[1];
+        assert_eq!(project.label, "Project");
+        assert_eq!(project.rect_mm[2], title.rect_mm[2]);
         assert!(project.rect_mm[2] <= logo[0]);
+        assert!((logo[1] + logo[3] - project.rect_mm[1] - title.rect_mm[3]).abs() < 1e-9);
+        assert_eq!(
+            on.title_cells[2..]
+                .iter()
+                .map(|cell| cell.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Sheet", "Units / scale", "Drawn by", "Revision"]
+        );
+        assert!(on.title_cells[2..].iter().all(|cell| {
+            (cell.rect_mm[1] - title.rect_mm[3]).abs() < 1e-9
+                && (cell.rect_mm[3] - block[3]).abs() < 1e-9
+        }));
+        assert!(block[2] - block[0] <= 140. && block[3] - block[1] < 25.);
         for (i, a) in on.title_cells.iter().enumerate() {
             let r = a.rect_mm;
             assert!(
@@ -286,6 +297,8 @@ fn title_block_has_hierarchy_inside_margins_with_the_logo_on_or_off() {
             [block[0], block[2]]
         );
         assert_eq!(project.lines, ["Workshop"]);
+        let title = &off.title_cells[0];
+        assert_eq!([title.rect_mm[0], title.rect_mm[2]], [block[0], block[2]]);
     }
 }
 #[test]

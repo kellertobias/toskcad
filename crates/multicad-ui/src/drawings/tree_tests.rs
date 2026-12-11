@@ -62,6 +62,17 @@ fn click_row(ctx: &egui::Context, editor: &mut DrawingEditor, session: &mut Sess
     output.drop_without_applying_deltas();
     click_at(ctx, editor, session, row.rect.center());
 }
+fn open_parts_tab(ctx: &egui::Context, editor: &mut DrawingEditor, session: &mut Session) {
+    let output = run(ctx, editor, session, vec![]);
+    let tab = nodes(&output, "Parts shown")
+        .into_iter()
+        .find(|node| node.rect.left() > 900.)
+        .expect("Parts shown tab in the drawing Inspector");
+    assert!(nodes(&output, "Back to sheet").is_empty());
+    output.drop_without_applying_deltas();
+    click_at(ctx, editor, session, tab.rect.center());
+}
+
 /// The one tree row with this label in the left sidebar.
 fn tree_row(output: &egui::FullOutput, label: &str) -> Node {
     let mut rows: Vec<_> = nodes(output, label)
@@ -388,6 +399,7 @@ fn a_view_shows_everything_by_default() {
         assert_eq!(drawn(&editor, view.id), parts.iter().copied().collect());
     }
     click_row(&ctx, &mut editor, &mut session, "Front view");
+    open_parts_tab(&ctx, &mut editor, &mut session);
     let output = run(&ctx, &mut editor, &mut session, vec![]);
     assert_eq!(inspector_checkbox(&output, "Block 1").checked, Some(true));
     assert_eq!(inspector_checkbox(&output, "Block 2").checked, Some(true));
@@ -399,11 +411,9 @@ fn tag_include_and_exclude_filter_what_a_view_draws_as_undoable_edits() {
     let (mut editor, mut session, parts, ctx) = fixture();
     let front = view_id(&editor, "Front view");
     let top = view_id(&editor, "Top view");
-    // Select the front view; its inspector offers each model tag twice.
-    let output = run(&ctx, &mut editor, &mut session, vec![]);
-    let row = tree_row(&output, "Front view");
-    output.drop_without_applying_deltas();
-    click_at(&ctx, &mut editor, &mut session, row.rect.center());
+    // The front view's Parts shown tab offers each model tag twice.
+    click_row(&ctx, &mut editor, &mut session, "Front view");
+    open_parts_tab(&ctx, &mut editor, &mut session);
     let output = run(&ctx, &mut editor, &mut session, vec![]);
     let mut frame_chips = nodes(&output, "frame");
     assert_eq!(frame_chips.len(), 2, "include and exclude chips");
@@ -491,12 +501,59 @@ fn tag_include_and_exclude_filter_what_a_view_draws_as_undoable_edits() {
 }
 
 #[test]
-fn toggling_a_part_in_the_inspector_changes_only_the_selected_view_as_one_undo_step() {
+fn toggling_a_nested_part_in_its_tab_changes_only_the_selected_view_as_one_undo_step() {
+    use multicad_core::hierarchy::{self, Action, ContainerKind};
     let (mut editor, mut session, parts, ctx) = fixture();
+    let mut prepare = |action| {
+        let changes = hierarchy::prepare(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            action,
+        )
+        .unwrap();
+        let created = changes.created;
+        session.commit(changes.prepared).unwrap();
+        created
+    };
+    let group = prepare(Action::Create {
+        kind: ContainerKind::Group,
+        name: "Workbench".into(),
+        parent: None,
+    })
+    .unwrap();
+    let sub_group = prepare(Action::Create {
+        kind: ContainerKind::Group,
+        name: "Fixtures".into(),
+        parent: Some(group),
+    })
+    .unwrap();
+    prepare(Action::Move {
+        entries: vec![parts[1]],
+        parent: Some(sub_group),
+        before: None,
+    });
+
     let front = view_id(&editor, "Front view");
     click_row(&ctx, &mut editor, &mut session, "Front view");
     let output = run(&ctx, &mut editor, &mut session, vec![]);
+    assert!(nodes(&output, "Block 2").is_empty());
+    output.drop_without_applying_deltas();
+    open_parts_tab(&ctx, &mut editor, &mut session);
+    let output = run(&ctx, &mut editor, &mut session, vec![]);
     let toggle = inspector_checkbox(&output, "Block 2");
+    let label_x = |label| {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos.x),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert!(label_x("Workbench") < label_x("Fixtures"));
+    assert!(label_x("Fixtures") < label_x("Block 2"));
     output.drop_without_applying_deltas();
     let revision = session.revision();
     let before = session.document().clone();
@@ -575,6 +632,7 @@ fn section_checkboxes_follow_the_sidebar_selection_and_protect_pending_page_edit
         .unwrap();
     click_row(&ctx, &mut editor, &mut session, "Section A-A");
     assert_eq!(editor.selected_view, Some(section_id));
+    open_parts_tab(&ctx, &mut editor, &mut session);
 
     editor.draft.as_mut().unwrap().info.title = "Pending title".into();
     let revision = session.revision();

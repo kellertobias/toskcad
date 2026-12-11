@@ -820,8 +820,8 @@ fn two_page_pdf_and_page_dxfs_keep_sizes_titles_scales_dimensions_and_section_se
             "Bench block",
             "T. Keller",
             "Workshop",
-            "QA",
-            "A-101",
+            "1 / 2 · A-101",
+            "mm / 1:1",
             "40.0",
             "Break sharp edges",
             "Parts",
@@ -830,7 +830,8 @@ fn two_page_pdf_and_page_dxfs_keep_sizes_titles_scales_dimensions_and_section_se
         ] {
             assert!(one.contains(expected), "page 1 lacks {expected}: {one}");
         }
-        assert!(two.contains("A-102") && two.contains("a4"), "{two}");
+        assert!(!one.contains("Projection") && !one.split_whitespace().any(|word| word == "QA"));
+        assert!(two.contains("2 / 2 · A-102") && two.contains("a4"), "{two}");
     }
     // Ghostscript renders both pages; its bounding boxes must stay on paper.
     let rendered = Command::new("gs")

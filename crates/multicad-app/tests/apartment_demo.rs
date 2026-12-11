@@ -253,6 +253,11 @@ fn shipped_file_opens_with_rooms_walls_openings_and_both_workshop_references() {
     ] {
         assert!(pdf_text.contains(needle), "{needle}");
     }
+    let sheet_reference = b"(1 / 3 \xb7 AP-101)";
+    assert!(
+        pdf.windows(sheet_reference.len())
+            .any(|bytes| bytes == sheet_reference)
+    );
     // Optional visual evidence: MULTICAD_DRAWING_REVIEW=<dir> keeps the PDF.
     if let Some(dir) = std::env::var_os("MULTICAD_DRAWING_REVIEW") {
         std::fs::write(Path::new(&dir).join("apartment.pdf"), &pdf).unwrap();
@@ -508,7 +513,7 @@ fn generator_rebuilds_the_shipped_project() {
                     p.info.title,
                     p.views
                         .iter()
-                        .map(|v| (v.name.clone(), v.scale))
+                        .map(|v| (v.name.clone(), v.scale, v.position_mm))
                         .collect::<Vec<_>>(),
                     notes,
                 )

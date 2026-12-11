@@ -108,14 +108,14 @@ impl Text {
 
 /// Shared paper baselines for a sheet's title fields and free text notes.
 pub fn layout_texts(layout: &PageLayout) -> Vec<Text> {
-    use super::{LABEL_MM, PITCH};
+    use super::{LABEL_MM, PITCH, TITLE_LABEL_GAP_MM, TITLE_PAD_MM};
     let mut texts = Vec::new();
     for cell in &layout.title_cells {
         let [x, y, _, _] = cell.rect_mm;
-        let left = x + 1.2;
+        let left = x + TITLE_PAD_MM;
         texts.push(Text {
             layer: Layer::Title,
-            at: [left, y + 1.2 + LABEL_MM],
+            at: [left, y + TITLE_PAD_MM + LABEL_MM],
             height_mm: LABEL_MM,
             angle_deg: 0.,
             text: cell.label.clone(),
@@ -124,7 +124,10 @@ pub fn layout_texts(layout: &PageLayout) -> Vec<Text> {
         for (i, line) in cell.lines.iter().enumerate() {
             texts.push(Text {
                 layer: Layer::Title,
-                at: [left, y + 1.2 + LABEL_MM + 1.0 + h + i as f64 * h * PITCH],
+                at: [
+                    left,
+                    y + TITLE_PAD_MM + LABEL_MM + TITLE_LABEL_GAP_MM + h + i as f64 * h * PITCH,
+                ],
                 height_mm: h,
                 angle_deg: 0.,
                 text: line.trim_end().to_owned(),

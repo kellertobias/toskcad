@@ -169,10 +169,7 @@ pub fn view_parts(document: &Document, view: &DrawingView) -> Vec<EntityId> {
                 }
             }
             Some(EntityData::Instance { component, .. }) => pending.push(*component),
-            Some(EntityData::Assembly { instances }) => {
-                pending.extend(instances.iter().rev().copied());
-            }
-            Some(EntityData::Group { .. }) => {
+            Some(EntityData::Assembly { .. } | EntityData::Group { .. }) => {
                 if let Some(children) = hierarchy.as_ref().and_then(|h| h.children(Some(id)).ok()) {
                     pending.extend(children.into_iter().rev());
                 }

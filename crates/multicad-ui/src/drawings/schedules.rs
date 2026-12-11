@@ -363,20 +363,20 @@ impl DrawingEditor {
                 None => "Building the current schedule…".into(),
             };
             ui.small(status);
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(
-                        !self.dirty() && self.schedules.place.is_none(),
-                        egui::Button::new(crate::localization::text("Place on page")),
-                    )
-                    .on_hover_text(crate::localization::text(
-                        "Place the schedule as a table on this page; one Undo step",
-                    ))
-                    .clicked()
+            ui.columns(2, |columns| {
+                if super::inspector::action(
+                    &mut columns[0],
+                    "Place on page",
+                    !self.dirty() && self.schedules.place.is_none(),
+                )
+                .on_hover_text(crate::localization::text(
+                    "Place the schedule as a table on this page; one Undo step",
+                ))
+                .clicked()
                 {
                     action = Some(self.place_schedule(session, choice, Channel::Ui));
                 }
-                if ui.button(crate::localization::text("Close")).clicked() {
+                if super::inspector::action(&mut columns[1], "Close", true).clicked() {
                     self.schedules.chooser = false;
                 }
             });
@@ -423,16 +423,16 @@ impl DrawingEditor {
                 }
                 ScheduleStatus::Unlinked => {}
             }
-            if ui
-                .add_enabled(
-                    !self.dirty()
-                        && matches!(self.schedule_status(session, id), ScheduleStatus::Stale(_)),
-                    egui::Button::new(crate::localization::text("Refresh table")),
-                )
-                .on_hover_text(crate::localization::text(
-                    "Replace the cells with the current schedule; one Undo step",
-                ))
-                .clicked()
+            if super::inspector::action(
+                ui,
+                "Refresh table",
+                !self.dirty()
+                    && matches!(self.schedule_status(session, id), ScheduleStatus::Stale(_)),
+            )
+            .on_hover_text(crate::localization::text(
+                "Replace the cells with the current schedule; one Undo step",
+            ))
+            .clicked()
             {
                 action = Some(self.refresh_schedule_table(session, id, Channel::Ui));
             }

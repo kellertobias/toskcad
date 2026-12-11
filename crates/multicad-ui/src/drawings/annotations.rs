@@ -474,23 +474,27 @@ impl DrawingEditor {
                                 }
                             });
                         });
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(crate::localization::text("Add row")).clicked()
-                            && rows.len() < 256
+                    ui.columns(2, |columns_ui| {
+                        if super::inspector::action(&mut columns_ui[0], "Add row", rows.len() < 256)
+                            .clicked()
                         {
                             rows.push(vec![String::new(); columns.len()]);
                         }
-                        if ui.button(crate::localization::text("Remove row")).clicked() {
+                        if super::inspector::action(
+                            &mut columns_ui[1],
+                            "Remove row",
+                            !rows.is_empty(),
+                        )
+                        .clicked()
+                        {
                             rows.pop();
                         }
-                        if ui.button(crate::localization::text("Add column")).clicked()
-                            && columns.len() < 32
-                        {
-                            columns.push(String::new());
-                            widths_mm.push(20.);
-                            rows.iter_mut().for_each(|r| r.push(String::new()));
-                        }
                     });
+                    if super::inspector::action(ui, "Add column", columns.len() < 32).clicked() {
+                        columns.push(String::new());
+                        widths_mm.push(20.);
+                        rows.iter_mut().for_each(|r| r.push(String::new()));
+                    }
                 }
             }
             AnnotationKind::Draft {
@@ -619,27 +623,26 @@ impl DrawingEditor {
                 ui.add(egui::DragValue::new(&mut step[2]).suffix("°"));
             });
         }
-        ui.horizontal_wrapped(|ui| {
-            if movable
-                && ui
-                    .button(crate::localization::text("Move"))
+        if movable {
+            ui.columns(2, |columns| {
+                if super::inspector::action(&mut columns[0], "Move", true)
                     .on_hover_text(crate::localization::text("Translate by X / Y on the sheet"))
                     .clicked()
-            {
-                action = Some(0);
-            }
-            if movable
-                && ui
-                    .button(crate::localization::text("Rotate"))
+                {
+                    action = Some(0);
+                }
+                if super::inspector::action(&mut columns[1], "Rotate", true)
                     .on_hover_text(crate::localization::text(
                         "Rotate about the first point; lengths are preserved",
                     ))
                     .clicked()
-            {
-                action = Some(1);
-            }
-            if ui
-                .button(crate::localization::text("Copy"))
+                {
+                    action = Some(1);
+                }
+            });
+        }
+        ui.columns(2, |columns| {
+            if super::inspector::action(&mut columns[0], "Copy", true)
                 .on_hover_text(crate::localization::text(
                     "Duplicate with a new identity, offset on the sheet",
                 ))
@@ -647,13 +650,7 @@ impl DrawingEditor {
             {
                 action = Some(2);
             }
-            if crate::icons::compact_button(
-                ui,
-                Icon::Trash,
-                crate::localization::text("Remove annotation"),
-            )
-            .clicked()
-            {
+            if super::inspector::action(&mut columns[1], "Remove annotation", true).clicked() {
                 action = Some(3);
             }
         });

@@ -1220,18 +1220,21 @@ fn native_sheet_paints_the_professional_title_block_and_decodes_the_logo() {
         "Project",
         "Workshop",
         "Drawn by",
-        "Drawing no.",
-        "D-7",
-        "Units",
+        "Units / scale",
         "Sheet",
-        "2 / 4",
-        "First angle",
+        "2 / 4 · D-7",
+        "Revision",
     ] {
         assert!(
             canvas.lines().any(|l| l == expected),
             "{expected}: {canvas}"
         );
     }
+    assert!(
+        !canvas
+            .lines()
+            .any(|line| matches!(line, "Projection" | "First angle"))
+    );
     let context = egui::Context::default();
     let mut size = None;
     let output = context.run_ui(egui::RawInput::default(), |ui| {

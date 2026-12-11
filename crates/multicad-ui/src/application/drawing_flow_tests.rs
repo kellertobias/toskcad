@@ -192,6 +192,21 @@ fn saved_drawing(h: &Harness) -> multicad_core::drawings::Page {
         .unwrap()
 }
 
+fn click_current_drawing_sidebar_sheet(h: &mut Harness) {
+    let page = saved_drawing(h);
+    let title = if page.info.title.trim().is_empty() {
+        "Untitled sheet"
+    } else {
+        &page.info.title
+    };
+    let pending = if h.app.current().drawings.dirty() {
+        " •"
+    } else {
+        ""
+    };
+    h.click_label(&format!("{} · {title}{pending}", page.number));
+}
+
 fn click_paper(h: &mut Harness, point: [f64; 2]) {
     h.click_at(h.app.current().drawings.sheet_point(point).unwrap());
     h.frame(vec![]);
@@ -843,7 +858,7 @@ fn drawing_inspector_replays_sheet_and_view_setup_at_native_widths() {
         h.click_at(scale.center());
         h.click_label("1:2");
         assert!(h.app.current().drawings.dirty());
-        h.click_label("Back to sheet");
+        click_current_drawing_sidebar_sheet(&mut h);
         h.frame(vec![]);
         assert!(h.texts().iter().any(|text| text == "Sheet settings"));
         h.until("the changed native drawing preview", |app| {
@@ -1008,7 +1023,7 @@ fn title_block_double_click_edits_the_printed_cell_at_standard_and_compact_sizes
         });
         let start = h.revision();
         assert!(saved_drawing(&h).info.project.is_empty());
-        for label in ["Scale", "Units", "Projection", "Sheet"] {
+        for label in ["Units / scale", "Sheet"] {
             click_cell(&mut h, label, 2);
             assert!(!h.app.current().drawings.title_edit_open(), "{label}");
         }
@@ -1025,7 +1040,7 @@ fn title_block_double_click_edits_the_printed_cell_at_standard_and_compact_sizes
         // Placing the fixture projection selects it. Inline editing leaves
         // that selection alone; page metadata belongs to Sheet settings.
         assert!(h.texts().iter().any(|text| text == "Model view"));
-        h.click_label("Back to sheet");
+        click_current_drawing_sidebar_sheet(&mut h);
         assert!(h.texts().iter().any(|text| text == "Sheet settings"));
         let (inspector, _, _) = sheet_widget(&mut h, "Project", false);
         let cell = cell_on_sheet(&h, "Project");
@@ -1126,12 +1141,14 @@ fn title_block_double_click_edits_the_printed_cell_at_standard_and_compact_sizes
         let contents = String::from_utf8_lossy(&pdf);
         assert!(contents.contains("(Oak project)") && contents.contains("(A. Maker)"));
         assert!(contents.contains(&format!("({expected_title})")));
+        assert!(contents.contains("(Units / scale)") && contents.contains("(Sheet)"));
+        assert!(!contents.contains("(Projection)") && !contents.contains("(First angle)"));
         assert!(!contents.contains("Rejected project"));
     }
 }
 
 #[test]
-fn blank_paper_back_to_sheet_and_escape_clear_only_the_selected_drawing_view() {
+fn blank_paper_sheet_tree_and_escape_clear_only_the_selected_drawing_view() {
     let (mut h, _) = native_drawing_sheet();
     h.click_label("Add model view");
     h.until("a native model view ready for paper placement", |app| {
@@ -1206,7 +1223,7 @@ fn blank_paper_back_to_sheet_and_escape_clear_only_the_selected_drawing_view() {
 
     h.click_at(row);
     sheet_row(&mut h, true);
-    h.click_label("Back to sheet");
+    click_current_drawing_sidebar_sheet(&mut h);
     let row = sheet_row(&mut h, false);
     assert!(h.texts().iter().any(|text| text == "Paper and scale"));
 
@@ -1429,9 +1446,9 @@ fn fitted_drawings_show_the_complete_paper_and_the_same_top_model_edge_as_pdf() 
         let fitted = check_fit(&mut h);
         if resized.y >= 600. {
             h.click_at(h.app.current().drawings.sheet_point([68., 28.]).unwrap());
-            assert!(h.texts().iter().any(|text| text == "Back to sheet"));
+            assert!(h.texts().iter().any(|text| text == "Parts shown"));
             check_fit(&mut h);
-            h.click_label("Back to sheet");
+            click_current_drawing_sidebar_sheet(&mut h);
             check_fit(&mut h);
         }
         let revision = h.revision();
@@ -1744,7 +1761,7 @@ fn sheet_settings_edit_new_and_saved_pages_with_a_reachable_apply() {
             assert!(
                 h.texts()
                     .iter()
-                    .any(|text| text.starts_with("Saved text wraps in the title block"))
+                    .any(|text| text.starts_with("Project and title can wrap in the title block"))
             );
             h.key(egui::Key::Escape);
             h.click_at(help_rect.center());
@@ -1752,7 +1769,7 @@ fn sheet_settings_edit_new_and_saved_pages_with_a_reachable_apply() {
             assert!(
                 h.texts()
                     .iter()
-                    .any(|text| text.starts_with("Saved text wraps in the title block"))
+                    .any(|text| text.starts_with("Project and title can wrap in the title block"))
             );
             h.key(egui::Key::Escape);
             sheet_widget(&mut h, "Title", false);

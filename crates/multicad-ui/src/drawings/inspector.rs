@@ -4,7 +4,15 @@ use crate::{
     localization::text,
     numeric_field::{Emphasis, NumericField},
 };
-use drawings::{Orientation, PageSettings, PaperSize, Projection, TitleField};
+use drawings::{Orientation, PageSettings, PaperSize, Projection, TitleField, ViewSource};
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum ViewInspectorTab {
+    #[default]
+    Settings,
+    Parts,
+}
+
 impl DrawingEditor {
     pub(super) fn inspector_heading(&self) -> &'static str {
         if let Some(measure) = &self.sheet_measure {
@@ -24,16 +32,43 @@ impl DrawingEditor {
         }
     }
 
-    pub(super) fn inspector_back_to_sheet(&self, ui: &mut egui::Ui) -> bool {
-        ui.add_enabled(
-            self.can_clear_view_selection(),
-            egui::Button::new(crate::localization::localized_format!(
-                "Back to sheet",
-                "Zurück zum Blatt"
-            )),
-        )
-        .on_hover_text(text("Edit paper, title block and text notes"))
-        .clicked()
+    pub(super) fn view_inspector_tabs_available(&self) -> bool {
+        self.sheet_measure.is_none()
+            && !self.schedules.chooser
+            && !self.placing_sheet_dimension()
+            && !self.view_placement_active()
+            && self.selected_view.is_some_and(|id| {
+                self.draft.as_ref().is_some_and(|page| {
+                    page.views.iter().any(|view| {
+                        view.id == id && matches!(view.source, ViewSource::Model { .. })
+                    })
+                })
+            })
+    }
+
+    pub(super) fn view_inspector_tabs(&mut self, ui: &mut egui::Ui) {
+        let options = [
+            (
+                ViewInspectorTab::Settings,
+                crate::localization::localized_format!("View", "Ansicht"),
+            ),
+            (ViewInspectorTab::Parts, text("Parts shown").to_owned()),
+        ];
+        ui.columns(2, |columns| {
+            for (ui, (tab, label)) in columns.iter_mut().zip(options) {
+                if ui
+                    .add(
+                        egui::Button::selectable(self.view_inspector_tab == tab, label.as_str())
+                            .min_size(egui::vec2(ui.available_width(), 30.))
+                            .truncate(),
+                    )
+                    .on_hover_text(label)
+                    .clicked()
+                {
+                    self.view_inspector_tab = tab;
+                }
+            }
+        });
     }
 
     pub(super) fn inspector_status(&self, ui: &mut egui::Ui, session: &Session) {
@@ -109,8 +144,17 @@ impl DrawingEditor {
             self.view_placement_inspector(ui);
             return;
         }
-        if self.selected_view.is_some() {
-            self.views_inspector(ui, session);
+        if let Some(view) = self.selected_view {
+            if self.view_inspector_tab == ViewInspectorTab::Parts
+                && self.view_inspector_tabs_available()
+            {
+                ui.push_id((self.selected, view, "parts"), |ui| {
+                    self.view_parts_inspector(ui, session, view);
+                });
+                self.page_actions(ui, session);
+            } else {
+                self.views_inspector(ui, session);
+            }
             return;
         }
         let Some(page) = &mut self.draft else {
@@ -119,16 +163,14 @@ impl DrawingEditor {
         };
         ui.push_id(page.id, |ui| {
             paper_settings(ui, &mut page.settings);
-            controls::form_section(ui, "Title block", Some(
-                "The title block prints inside the margins. Hiding the logo gives the project field the full width.",
-            ));
+            controls::form_section(ui, "Title block", None);
             ui.checkbox(&mut page.settings.title_block, text("Show title block"));
             ui.add_enabled(
                 page.settings.title_block,
                 egui::Checkbox::new(&mut page.settings.app_logo, text("Show app logo in title block")),
             );
             controls::form_intro(ui, "Drawing information", Some(
-                "Saved text wraps in the title block. Blank values print as —, and the sheet count follows the saved page order.",
+                "Project and title can wrap in the title block. The sheet count follows the saved page order.",
             ));
             page_text(ui, title_edit::label(TitleField::Number), &mut page.number, false);
             for field in [
@@ -325,4 +367,15 @@ pub(super) fn page_text(ui: &mut egui::Ui, label: &str, value: &mut String, mult
             .min_size(egui::vec2(0., ui.spacing().interact_size.y)),
     )
     .labelled_by(caption.id);
+}
+
+/// Use the same dimensions and native focus states for drawing actions, with
+/// widths following the available inspector width or the caller's column.
+pub(super) fn action(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(text(label))
+            .min_size(egui::vec2(controls::inspector_width(ui), 32.))
+            .truncate(),
+    )
 }

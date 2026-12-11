@@ -12,6 +12,7 @@ mod schedules;
 mod sidebar;
 mod snapping;
 mod title_edit;
+mod view_parts;
 mod views;
 pub use evaluation::{DrawingBackend, DrawingBackendFactory, DrawingReply};
 pub use fixtures::{FixtureOutcome, FixturePlanSpec, FixtureReply, FixtureRequest};
@@ -223,6 +224,7 @@ pub struct DrawingEditor {
     feed: evaluation::DrawingFeed,
     preview_input: Option<(EntityId, u64, Option<EntityId>, Option<Page>)>,
     selected_view: Option<EntityId>,
+    view_inspector_tab: inspector::ViewInspectorTab,
     /// Picking a section line in this parent view; the first paper point.
     section_pick: Option<(EntityId, Option<[f64; 2]>)>,
     selected_annotation: Option<EntityId>,
@@ -588,6 +590,9 @@ impl DrawingEditor {
         )
     }
     fn select_view(&mut self, view: EntityId) {
+        if self.selected_view.is_none() {
+            self.view_inspector_tab = Default::default();
+        }
         self.selected_view = Some(view);
         self.selected_annotation = None;
     }
@@ -665,11 +670,9 @@ impl DrawingEditor {
                         .clicked()
                     },
                 );
-                let back = self.selected_view.is_some()
-                    && self.sheet_measure.is_none()
-                    && !self.schedules.chooser
-                    && !self.view_placement_active()
-                    && self.inspector_back_to_sheet(ui);
+                if self.view_inspector_tabs_available() {
+                    self.view_inspector_tabs(ui);
+                }
                 self.inspector_status(ui, session);
                 let owner =
                     (self.dirty() && !self.view_placement_active()).then_some(Owner::DrawingPage);
@@ -682,9 +685,6 @@ impl DrawingEditor {
                         |ui| self.inspector(ui, session),
                     );
                 });
-                if back {
-                    self.clear_view_selection();
-                }
                 new_drawing
             })
             .inner;

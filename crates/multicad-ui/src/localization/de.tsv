@@ -4572,7 +4572,7 @@ Printable margin	Druckrand
 View appearance	Ansichtsdarstellung
 Custom	Benutzerdefiniert
 The title block prints inside the margins. Hiding the logo gives the project field the full width.	Das Schriftfeld wird innerhalb der Ränder gedruckt. Ohne Logo nutzt das Projektfeld die volle Breite.
-Saved text wraps in the title block. Blank values print as —, and the sheet count follows the saved page order.	Gespeicherter Text wird im Schriftfeld umgebrochen. Leere Werte erscheinen als —. Die Blattzählung folgt der gespeicherten Reihenfolge.
+Project and title can wrap in the title block. The sheet count follows the saved page order.	Projekt und Titel können im Schriftfeld umgebrochen werden. Die Blattzählung folgt der gespeicherten Reihenfolge.
 Orientation decides which side of the paper is wider. Default scale gives the ratio of paper length to model length.	Die Ausrichtung bestimmt die breitere Papierseite. Der Standardmaßstab ist das Verhältnis der Papierlänge zur Modelllänge.
 Enter a page number with 1–64 bytes	Eine Seitennummer mit 1–64 Byte eingeben.
 This field supports up to 4096 bytes	Dieses Feld unterstützt bis zu 4096 Byte.

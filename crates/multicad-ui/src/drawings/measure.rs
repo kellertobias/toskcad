@@ -130,7 +130,7 @@ impl DrawingEditor {
             };
             ui.label(text(label));
         }
-        if ui.button(text("Cancel")).clicked() {
+        if super::inspector::action(ui, "Cancel", true).clicked() {
             self.sheet_measure = None;
             self.error = None;
             return;

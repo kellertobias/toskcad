@@ -579,7 +579,7 @@ impl DrawingEditor {
                 ui.add(egui::DragValue::new(&mut kind.quantity).range(0..=1024));
             });
         }
-        if ui.button(crate::localization::text("Save table")).clicked() {
+        if super::inspector::action(ui, "Save table", true).clicked() {
             result = Some(self.save_fixture_table(session, Channel::Ui));
         }
         // Setup: the frame and how it lies on the table.
@@ -592,15 +592,12 @@ impl DrawingEditor {
                 ));
             }
             for (id, name) in &frames {
-                if ui
-                    .add_enabled(
-                        self.fixtures.table.is_some(),
-                        egui::Button::new(crate::localization::localized_format!(
-                            "Place {name}",
-                            "{name} platzieren"
-                        )),
-                    )
-                    .clicked()
+                if super::inspector::action(
+                    ui,
+                    &crate::localization::localized_format!("Place {name}", "{name} platzieren"),
+                    self.fixtures.table.is_some(),
+                )
+                .clicked()
                 {
                     result = Some(self.new_fixture_setup(*id).map(|_| String::new()));
                 }
@@ -687,21 +684,20 @@ impl DrawingEditor {
             });
         }
         if self.fixtures.setup_form.is_some() {
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(crate::localization::text("Add fixture")).clicked() {
+            ui.columns(2, |columns| {
+                if super::inspector::action(&mut columns[0], "Add fixture", true).clicked() {
                     result = Some(self.add_fixture());
                 }
-                if ui.button(crate::localization::text("Save setup")).clicked() {
+                if super::inspector::action(&mut columns[1], "Save setup", true).clicked() {
                     result = Some(self.save_fixture_setup(session, Channel::Ui));
                 }
-                if ui
-                    .add_enabled(self.fixtures.setup.is_some(), egui::Button::new(crate::localization::text("Auto-place")))
-                    .on_hover_text(crate::localization::text("Native solver: two contacts per member, widest spread, least gap, fewest fixtures; the frame stays where it is"))
-                    .clicked()
-                {
-                    result = Some(self.auto_place_fixtures(session));
-                }
             });
+            if super::inspector::action(ui, "Auto-place", self.fixtures.setup.is_some())
+                .on_hover_text(crate::localization::text("Native solver: two contacts per member, widest spread, least gap, fewest fixtures; the frame stays where it is"))
+                .clicked()
+            {
+                result = Some(self.auto_place_fixtures(session));
+            }
         }
         // Report and plan.
         match self.fixture_outcome(session) {
@@ -745,8 +741,7 @@ impl DrawingEditor {
                 ui.add(egui::DragValue::new(&mut p.table_mm[0]).speed(1.));
                 ui.add(egui::DragValue::new(&mut p.table_mm[1]).speed(1.));
             });
-            if ui
-                .add_enabled(!self.dirty(), egui::Button::new(crate::localization::text("Place fixture plan")))
+            if super::inspector::action(ui, "Place fixture plan", !self.dirty())
                 .on_hover_text(crate::localization::text("Table, fixtures with IDs, weld positions with sequence steps and the location tables on this page; replaces this setup's earlier plan"))
                 .clicked()
             {

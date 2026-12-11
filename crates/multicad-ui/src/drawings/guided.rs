@@ -575,8 +575,7 @@ impl DrawingEditor {
                     }
                 }
             });
-        if ui
-            .button(crate::localization::text("Cancel"))
+        if super::inspector::action(ui, "Cancel", true)
             .on_hover_text(crate::localization::text(
                 "Stop adding the view; the page stays as it was",
             ))

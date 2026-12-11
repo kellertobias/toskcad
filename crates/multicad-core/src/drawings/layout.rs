@@ -50,6 +50,7 @@ pub fn layout_page(page: &Page, index: usize, total: usize) -> Result<PageLayout
         result.title_cells = block.cells;
         result.logo_mm = block.logo;
     }
+    let title_block = super::title_block_rect(&result);
     for note in &page.notes {
         let [x, y] = note.position_mm;
         let chars = ((w - m - x - 2.) / CHAR_MM).floor().max(0.) as usize;
@@ -59,12 +60,7 @@ pub fn layout_page(page: &Page, index: usize, total: usize) -> Result<PageLayout
         let lines = wrap_text(&note.text, chars);
         let bottom = y + LINE_MM * lines.len() as f64 + 2.;
         let note_rect = [x, y, w - m, bottom];
-        if bottom > h - m
-            || result
-                .title_cells
-                .iter()
-                .any(|cell| overlaps(note_rect, cell.rect_mm))
-        {
+        if bottom > h - m || title_block.is_some_and(|block| overlaps(note_rect, block)) {
             return Err(invalid(format!(
                 "Text note extends beyond available paper or overlaps the title block (block starts at {block_top:.1} mm)"
             )));

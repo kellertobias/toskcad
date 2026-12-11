@@ -531,10 +531,10 @@ pub(super) fn show(
         // Keep the printed caption above the editable value, using the same
         // label height and insets as the sheet's text renderer.
         let value = rect([
-            left + 1.2,
-            top + 1.2 + drawings::LABEL_MM + 1.,
-            right - 1.2,
-            bottom - 1.2,
+            left + drawings::TITLE_PAD_MM,
+            top + drawings::TITLE_PAD_MM + drawings::LABEL_MM + drawings::TITLE_LABEL_GAP_MM,
+            right - drawings::TITLE_PAD_MM,
+            bottom - drawings::TITLE_PAD_MM,
         ]);
         *target = Some(TitleCellTarget {
             field,

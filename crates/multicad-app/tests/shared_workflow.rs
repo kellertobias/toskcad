@@ -226,12 +226,19 @@ fn shared_workflow_propagates_edits_into_solids_drawings_and_files() {
     );
     assert_eq!(files.dxf.len(), 2);
     let texts = dxf_texts(&files.dxf[0]);
-    for value in ["100.0", "150.0", "W-101", "Plate from plate.dxf"] {
+    for value in [
+        "100.0",
+        "150.0",
+        "1 / 2 . W-101",
+        "mm / 1:5",
+        "Plate from plate.dxf",
+    ] {
         assert!(
             texts.iter().any(|t| t == value),
             "page 1 DXF lacks {value}: {texts:?}"
         );
     }
+    assert!(!texts.iter().any(|text| text == "Projection"));
     assert!(dxf_lines(&files.dxf[0], "VIEW_VISIBLE") > 0);
     assert!(dxf_lines(&files.dxf[1], "VIEW_SECTION") > 0);
     assert!(dxf_lines(&files.dxf[1], "VIEW_HATCH") > 0);
