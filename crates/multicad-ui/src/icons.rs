@@ -85,6 +85,7 @@ pub enum Icon {
     Furniture,
     Plant,
     Back,
+    Close,
     Fit,
     ClearSelection,
     Settings,
@@ -1256,6 +1257,10 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
         Icon::Back => {
             line([20., 12.], [4., 12.]);
             path(&[[10., 6.], [4., 12.], [10., 18.]]);
+        }
+        Icon::Close => {
+            line([6., 6.], [18., 18.]);
+            line([18., 6.], [6., 18.]);
         }
         Icon::Stairs => {
             path(&[

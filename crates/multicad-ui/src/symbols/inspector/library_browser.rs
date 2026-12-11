@@ -5,6 +5,7 @@ use super::{
 };
 use crate::{
     egui,
+    icons::{self, Icon},
     library::{
         CatalogueStatus,
         facets::{CatalogFilters, SearchQuery},
@@ -140,6 +141,7 @@ impl LibraryBrowser {
 
 pub(in crate::symbols) struct LibraryFeedback<'a> {
     pub enabled: bool,
+    pub can_place_project: bool,
     pub form_error: Option<&'a str>,
     pub catalogue: CatalogueStatus<'a>,
 }
@@ -472,9 +474,7 @@ pub(in crate::symbols) fn show_library(
         .horizontal(|ui| {
             ui.heading(crate::localization::text("Library"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.button(crate::localization::text("Close"))
-                    .on_hover_text(crate::localization::text("Close Library (Escape)"))
-                    .clicked()
+                icons::compact_button(ui, Icon::Close, "Close").clicked()
             })
             .inner
         })
@@ -485,32 +485,32 @@ pub(in crate::symbols) fn show_library(
     let mut action = None;
     let mut next = None;
     let enabled = feedback.enabled;
+    let control_size = egui::vec2(144., 30.);
+    let content_height = ui
+        .text_style_height(&egui::TextStyle::Button)
+        .max(ui.spacing().icon_width);
+    ui.spacing_mut().button_padding.y = ((control_size.y - content_height) / 2.).max(0.);
+    ui.spacing_mut().interact_size.y = control_size.y;
     let search_id = ui.make_persistent_id("library-search");
     ui.add_enabled_ui(enabled, |ui| {
-        ui.horizontal(|ui| {
-            let search = ui.add(
-                egui::TextEdit::singleline(&mut form.filter)
-                    .id(search_id)
-                    .hint_text(crate::localization::text(
-                        "Search by name, tag, size, or M3",
-                    ))
-                    .desired_width((ui.available_width() - 170.).max(70.)),
-            );
-            ui.ctx().accesskit_node_builder(search.id, |node| {
-                node.set_role(egui::accesskit::Role::SearchInput);
-                node.set_label(crate::localization::text("Search Library"));
-            });
-            if !browser.focused_search {
-                search.request_focus();
-                browser.focused_search = true;
-            }
-            if ui
-                .button(crate::localization::text("Open library file…"))
-                .clicked()
-            {
-                action = Some(SymbolAction::ImportLibrary);
-            }
+        let search = ui.add(
+            crate::controls::inspector_text_edit(&mut form.filter)
+                .id(search_id)
+                .margin(egui::Margin::symmetric(10, 4))
+                .hint_text(crate::localization::text(
+                    "Search by name, tag, size, or M3",
+                ))
+                .desired_width(f32::INFINITY)
+                .min_size(egui::vec2(0., 36.)),
+        );
+        ui.ctx().accesskit_node_builder(search.id, |node| {
+            node.set_role(egui::accesskit::Role::SearchInput);
+            node.set_label(crate::localization::text("Search Library"));
         });
+        if !browser.focused_search {
+            search.request_focus();
+            browser.focused_search = true;
+        }
     });
     let previous = (browser.category, browser.tag.clone());
     if browser
@@ -523,6 +523,7 @@ pub(in crate::symbols) fn show_library(
     ui.add_enabled_ui(enabled, |ui| {
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("library-category")
+                .width(control_size.x.min(ui.available_width()))
                 .selected_text(browser.category.label())
                 .show_ui(ui, |ui| {
                     for category in Category::ALL {
@@ -535,6 +536,7 @@ pub(in crate::symbols) fn show_library(
                     .as_deref()
                     .unwrap_or_else(|| crate::localization::text("All tags"));
                 egui::ComboBox::from_id_salt("library-tag")
+                    .width(control_size.x.min(ui.available_width()))
                     .selected_text(label)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(
@@ -546,6 +548,22 @@ pub(in crate::symbols) fn show_library(
                             ui.selectable_value(&mut browser.tag, Some(tag.clone()), tag);
                         }
                     });
+            }
+            if ui
+                .button(crate::localization::text("Open library file…"))
+                .clicked()
+            {
+                action = Some(SymbolAction::ImportLibrary);
+            }
+            if !browser.hardware_only()
+                && ui
+                    .add_enabled(
+                        feedback.can_place_project,
+                        egui::Button::new(crate::localization::text("Place project")),
+                    )
+                    .clicked()
+            {
+                action = Some(SymbolAction::PlaceProject);
             }
         })
     });
@@ -730,10 +748,12 @@ pub(in crate::symbols) fn show_library(
             enabled && tile.as_ref().is_some_and(|tile| tile.unavailable.is_none()),
             egui::Button::new(crate::localization::text(label))
                 .fill(ui.visuals().selection.bg_fill)
-                .min_size(egui::vec2(115., 30.)),
+                .min_size(control_size),
         );
         if let (Some(tile), Some(item)) = (tile, browser.selected) {
-            let details = ui.button(crate::localization::text("Details"));
+            let details = ui.add(
+                egui::Button::new(crate::localization::text("Details")).min_size(control_size),
+            );
             egui::Popup::from_toggle_button_response(&details)
                 .align(egui::RectAlign::TOP_START)
                 .show(|ui| {

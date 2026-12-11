@@ -3877,6 +3877,7 @@ impl Application {
                 }
             });
         self.render_window(&ctx);
+        let can_place_project = self.project_reference_from_library_ready();
         let catalogue_status = self.library.catalogue_status();
         let project = &mut self.projects[self.active];
         project.sketch.show_symbol_library(
@@ -3884,6 +3885,7 @@ impl Application {
             &mut project.session,
             &project.resources,
             catalogue_status,
+            can_place_project,
         );
         if defer_library_placement {
             let previous = self.pending_files.len();

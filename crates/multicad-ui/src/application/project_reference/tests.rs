@@ -51,15 +51,22 @@ impl FilePicker for Picker {
     }
 }
 
-fn choose(h: &mut Harness, path: Option<PathBuf>) {
+fn choose(h: &mut Harness, path: Option<PathBuf>, from_library: bool) {
     let requests = Arc::new(Mutex::new(Vec::new()));
     h.app.set_file_picker(Box::new(Picker(requests.clone())));
+    if from_library {
+        h.click_label("Library");
+    } else {
+        h.click_label("Relations");
+    }
     h.click_label("Place project");
     h.until("the native project picker", |_| {
         !requests.lock().unwrap().is_empty()
     });
     let request = requests.lock().unwrap().pop().unwrap();
     assert_eq!(request.kind, file_picker::Kind::OpenProject);
+    assert_eq!(h.app.mode(), Mode::Model);
+    assert!(!h.app.current().sketch.symbol_library_active());
     h.app.accept_picker_reply(file_picker::Reply {
         id: request.id,
         result: Ok(path),
@@ -90,20 +97,21 @@ fn model_places_one_pinned_project_and_reuses_move_after_picker_cancel_and_failu
     let original = Document::new("Workshop receiving project").unwrap();
     let mut h = Harness::new(original.clone());
     h.app.storage = crate::storage::FileWorker::new(Box::new(NativeProjectFixture)).unwrap();
-    choose(&mut h, None);
+    choose(&mut h, None, false);
     assert_eq!(h.revision(), 0);
     assert_eq!(h.app.current().session.document(), &original);
 
     let broken = temporary.path().join("broken.tcd");
     std::fs::write(&broken, b"not a native project").unwrap();
-    choose(&mut h, Some(broken));
+    choose(&mut h, Some(broken), false);
     h.until("the visible project placement error", |app| {
         app.message_error
     });
     assert!(h.app.message.contains("Cannot read"), "{}", h.app.message);
     assert_eq!(h.app.current().session.document(), &original);
 
-    choose(&mut h, Some(path));
+    h.click_label("Drawings");
+    choose(&mut h, Some(path), true);
     h.until("the native project occurrence is ready to move", |app| {
         assert!(!app.message_error, "{}", app.message);
         let project = app.current();

@@ -6,15 +6,34 @@ use multicad_core::{commands::SessionStamp, symbols::SymbolPrepared};
 mod tests;
 
 impl Application {
-    fn project_reference_target_ready(&self) -> bool {
-        self.mode == Mode::Model
-            && self.current().shared_geometry.is_none()
+    fn project_reference_document_ready(&self) -> bool {
+        self.current().shared_geometry.is_none()
             && !self.current().pending_edits()
             && self.current().sketch.mesh_placement_ready()
     }
 
+    fn project_reference_target_ready(&self) -> bool {
+        self.mode == Mode::Model && self.project_reference_document_ready()
+    }
+
+    pub(super) fn project_reference_from_library_ready(&self) -> bool {
+        self.project_reference_document_ready() && !self.file_busy() && self.file_action.is_none()
+    }
+
     pub(super) fn project_reference_picker_ready(&self) -> bool {
-        self.project_reference_target_ready() && !self.file_busy() && self.file_action.is_none()
+        self.mode == Mode::Model && self.project_reference_from_library_ready()
+    }
+
+    pub(super) fn place_project_from_library(&mut self) -> Result<(), String> {
+        if !self.project_reference_from_library_ready() {
+            return Err("Finish the active edit before placing a project".into());
+        }
+        if self.mode != Mode::Model {
+            self.invoke(Command::Mode(Mode::Model), &[], Channel::Ui)?;
+        }
+        self.invoke(Command::Extension("place-project"), &[], Channel::Ui)?;
+        self.current_mut().sketch.close_symbol_browser();
+        Ok(())
     }
 
     pub(super) fn open_project_reference_picker(&mut self, channel: Channel) -> Result<(), String> {

@@ -261,7 +261,6 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
                     unavailable: None,
                     split: true,
                 },
-                Entry::Tool("place-project"),
                 Entry::Tool("extrude"),
                 Entry::Tool("revolve"),
                 Entry::Tool("sweep"),

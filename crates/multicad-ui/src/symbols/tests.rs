@@ -451,7 +451,8 @@ fn frame(
             },
             |ui| {
                 if library {
-                    outcome = c.show_library_modal(ctx, s, &Default::default(), Default::default());
+                    outcome =
+                        c.show_library_modal(ctx, s, &Default::default(), Default::default(), true);
                 } else {
                     inspector_actions::scope(ui, Some(Owner::Symbols), egui::Color32::BLUE, |ui| {
                         outcome = c.show(ui, s, &Default::default(), true);
@@ -1751,11 +1752,44 @@ fn compact_library_scrolls_catalogue_between_fixed_search_close_and_placement() 
     ));
     begin(&mut c, &session, SymbolTool::Library, Default::default());
     let ctx = egui::Context::default();
+    ctx.enable_accesskit();
     let height = 600.;
+    let bounds = |output: &egui::FullOutput, label: &str| {
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.label() == Some(label))
+                    .then(|| node.bounds())
+                    .flatten()
+            })
+            .unwrap_or_else(|| panic!("Missing accessible control: {label}"))
+    };
+    let close_at = |output: &egui::FullOutput| {
+        let close = bounds(output, "Close");
+        egui::pos2(
+            ((close.x0 + close.x1) / 2.) as f32,
+            ((close.y0 + close.y1) / 2.) as f32,
+        )
+    };
     let (output, _) = frame(&ctx, &mut c, &mut session, vec![], height);
     let open = point(&output, "Open library file…");
-    let close = point(&output, "Close");
+    let close = close_at(&output);
     let place = point(&output, "Place selected");
+    let place_bounds = bounds(&output, "Place selected");
+    let details_bounds = bounds(&output, "Details");
+    let search_bounds = bounds(&output, "Search Library");
+    assert_eq!(place_bounds.size(), details_bounds.size());
+    assert!(search_bounds.width() > 2. * place_bounds.width());
+    assert!(
+        search_bounds.height() >= place_bounds.height(),
+        "search hit area {search_bounds:?} is shorter than placement hit area {place_bounds:?}"
+    );
+    point(&output, "Place project");
     let first = point(&output, "Fixture 0");
     let second = point(&output, "Fixture 1");
     assert!(second.x > first.x && (second.y - first.y).abs() < 1.);
@@ -1791,7 +1825,7 @@ fn compact_library_scrolls_catalogue_between_fixed_search_close_and_placement() 
     }
     let (output, _) = frame(&ctx, &mut c, &mut session, vec![], height);
     point(&output, "Fixture 29");
-    assert_eq!(point(&output, "Close"), close);
+    assert_eq!(close_at(&output), close);
     assert_eq!(point(&output, "Place selected"), place);
     output.drop_without_applying_deltas();
     click(&ctx, &mut c, &mut session, place, height);

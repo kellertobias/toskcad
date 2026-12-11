@@ -79,9 +79,9 @@ No absolute developer path is ever written.
   the same content reuses the definition and record. Placing a different
   revision of an already referenced project is refused: update the existing
   reference first.
-- **Window.** In Model, choose **Common → Place project** and select a local
-  `.tcd` file. ToskCAD checks the geometry and selects the new named occurrence
-  so you can position it with **Move / Copy**.
+- **Window.** Choose **Place project** from **Model → Relations** or from the
+  **Library**. Select a local `.tcd` file. ToskCAD checks the geometry and selects
+  the new named occurrence so you can position it with **Move / Copy**.
 - **Move.** The outer Instance moves with the existing placement tools.
 - **Update or relocate.** `prepare_project_update` (or
   `prepare_reference_refresh` from a path) takes the source file again. Equal

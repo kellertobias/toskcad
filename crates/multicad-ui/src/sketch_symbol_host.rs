@@ -95,11 +95,16 @@ impl SketchEditor {
         session: &mut Session,
         resources: &ProjectResources,
         catalogue_status: crate::library::CatalogueStatus<'_>,
+        can_place_project: bool,
     ) {
         if self.symbols.library_active()
-            && let Some(outcome) =
-                self.symbols
-                    .show_library_modal(ctx, session, resources, catalogue_status)
+            && let Some(outcome) = self.symbols.show_library_modal(
+                ctx,
+                session,
+                resources,
+                catalogue_status,
+                can_place_project,
+            )
         {
             self.accept_symbol_outcome(outcome);
         }

@@ -684,6 +684,7 @@ impl SymbolController {
         session: &mut Session,
         resources: &ProjectResources,
         catalogue_status: crate::library::CatalogueStatus<'_>,
+        can_place_project: bool,
     ) -> Option<SymbolOutcome> {
         if !self.library_active() {
             return None;
@@ -725,6 +726,7 @@ impl SymbolController {
                     },
                     super::inspector::LibraryFeedback {
                         enabled: current.is_ok(),
+                        can_place_project,
                         form_error: failure,
                         catalogue: catalogue_status,
                     },

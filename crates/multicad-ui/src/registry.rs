@@ -190,7 +190,8 @@ fn command_home(command: Command) -> Option<(Mode, &'static str)> {
             | crate::drawings::DrawingTool::Table
             | crate::drawings::DrawingTool::ScheduleTable,
         ) => Some((Mode::Drawings, "Common")),
-        Command::Extension("duplicate" | "place-project") => Some((Mode::Model, "Common")),
+        Command::Extension("duplicate") => Some((Mode::Model, "Common")),
+        Command::Extension("place-project") => Some((Mode::Model, "Relations")),
         Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
             Some((Mode::Model, METAL_TITLE))
         }
@@ -763,7 +764,7 @@ impl Default for Registry {
                             })
                             .map(ModelingTool::id)
                             .chain(BOOLEAN_OPERATIONS.map(|(id, ..)| id))
-                            .chain(["duplicate", "symbol", "place-project"])
+                            .chain(["duplicate", "symbol"])
                             .collect(),
                         requires_active_sketch: false,
                     },
@@ -797,7 +798,7 @@ impl Default for Registry {
                         ],
                     ),
                     tab("Other", &["fdm-bridge", "fdm-support", "surface-structure"]),
-                    tab("Relations", &["align", "transfer"]),
+                    tab("Relations", &["place-project", "align", "transfer"]),
                 ],
             },
             Workspace {

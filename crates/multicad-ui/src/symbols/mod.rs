@@ -53,6 +53,7 @@ pub enum SymbolAction {
         role: multicad_core::symbols::architecture::ArchitectureRole,
     },
     ImportLibrary,
+    PlaceProject,
     RetryLibraryCatalogue,
     OpenInstalled(std::path::PathBuf),
     OpenInstalledForPlace(std::path::PathBuf),
