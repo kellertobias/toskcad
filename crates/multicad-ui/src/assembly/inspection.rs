@@ -140,9 +140,18 @@ impl InspectionPanel {
         session: &Session,
         scene: &Scene,
     ) -> Option<Result<ClearanceMarker, String>> {
+        self.marker_for(session, session.document(), scene)
+    }
+
+    pub fn marker_for(
+        &self,
+        session: &Session,
+        document: &Document,
+        scene: &Scene,
+    ) -> Option<Result<ClearanceMarker, String>> {
         let report = match self.report.as_ref()? {
             AssemblyInspectionReport::Current(report) => {
-                if let Err(error) = report.stamp.check(session.document(), session.revision()) {
+                if let Err(error) = report.stamp.check(document, session.revision()) {
                     return Some(Err(error));
                 }
                 report
@@ -347,24 +356,36 @@ impl InspectionPanel {
         self.error = None;
     }
     pub fn request(&mut self, session: &Session) -> Result<(), String> {
+        self.request_for(session, session.document())
+    }
+
+    pub fn request_for(&mut self, session: &Session, document: &Document) -> Result<(), String> {
         self.invalidate();
-        let query = self.query(session)?;
+        let query = self.query_for(session, document)?;
         let request = self
             .backend
             .as_mut()
             .ok_or("The native assembly inspection provider is unavailable")?
-            .request(session.document(), &query)?;
+            .request(document, &query)?;
         self.expected = Some((request, query));
         self.pending = true;
         self.error = None;
         Ok(())
     }
     fn query(&self, session: &Session) -> Result<AssemblyInspectionQuery, String> {
+        self.query_for(session, session.document())
+    }
+
+    fn query_for(
+        &self,
+        session: &Session,
+        document: &Document,
+    ) -> Result<AssemblyInspectionQuery, String> {
         self.required_mm(session)?;
         if let Some(error) = self.fields.validation_error(session.document(), false) {
             return Err(error);
         }
-        let stamp = InspectionStamp::capture(session.document(), session.revision())?;
+        let stamp = InspectionStamp::capture(document, session.revision())?;
         let query = if self.range {
             let joint = self.joint.ok_or("Choose a driven relationship")?;
             let (source, _) =
@@ -412,6 +433,10 @@ impl InspectionPanel {
         Ok(query)
     }
     pub fn poll(&mut self, session: &Session) {
+        self.poll_for(session, session.document());
+    }
+
+    pub fn poll_for(&mut self, session: &Session, document: &Document) {
         for _ in 0..16 {
             let Some(reply) = self.backend.as_mut().and_then(|b| b.poll()) else {
                 break;
@@ -423,12 +448,10 @@ impl InspectionPanel {
                 continue;
             }
             let result = (|| {
-                query
-                    .stamp()
-                    .check(session.document(), session.revision())?;
+                query.stamp().check(document, session.revision())?;
                 if reply.stamp != query.stamp()
                     || reply.query != *query
-                    || self.query(session)? != *query
+                    || self.query_for(session, document)? != *query
                 {
                     return Err(
                         "Native inspection reply belongs to different source or inputs".into(),
@@ -458,6 +481,9 @@ impl InspectionPanel {
                 }
             }
         }
+    }
+    pub fn has_pairs(&self) -> bool {
+        !self.pairs.is_empty()
     }
     fn show_inputs(&mut self, ui: &mut egui::Ui, session: &Session) {
         self.fields.start();
@@ -648,6 +674,16 @@ impl InspectionPanel {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, session: &Session, scene: Option<&Arc<Scene>>) {
+        self.show_for(ui, session, session.document(), scene);
+    }
+
+    pub fn show_for(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        document: &Document,
+        scene: Option<&Arc<Scene>>,
+    ) {
         ui.small(if self.range{"Samples only · no continuous collision, dynamics or safety guarantee between poses."}else{"Exact native solid overlap and finite-BRep minimum clearance at the current assembled pose."});
         if self.saved_study {
             let unit = if self.coordinate == JointCoordinate::Rotation {
@@ -716,7 +752,7 @@ impl InspectionPanel {
                         let status = scene.map(|scene| {
                             report
                                 .stamp
-                                .check(session.document(), session.revision())
+                                .check(document, session.revision())
                                 .and_then(|_| {
                                     ClearanceMarker::build(
                                         report,
@@ -778,15 +814,10 @@ impl InspectionPanel {
                         .selected_sample
                         .and_then(|index| report.samples.get(index))
                     {
+                        let position = sample_position(sample.value, report.unit);
                         ui.label(crate::localization::localized_format!(
-                            "Sample preview: {} {} · saved pose unchanged",
-                            "Beispielvorschau: {} {} · Gespeicherte Pose unverändert",
-                            sample.value,
-                            if report.unit == SampleUnit::Radians {
-                                "rad"
-                            } else {
-                                "mm"
-                            }
+                            "Sample preview at {position}",
+                            "Beispielvorschau bei {position}"
                         ));
                     }
                     if self.sample_pending() {
@@ -805,29 +836,30 @@ impl InspectionPanel {
                     }
                     let mut next_sample = self.selected_sample;
                     let mut next_pair = self.selected;
-                    ui.small(crate::localization::localized_format!(
-                        "Actual intervals: {:?} {}",
-                        "Tatsächliche Intervalle: {:?} {}",
-                        report.actual_intervals,
-                        if report.unit == SampleUnit::Radians {
-                            "rad"
-                        } else {
-                            "mm"
+                    if report.samples.len() > 1 {
+                        let label = ui.label(crate::localization::localized_format!(
+                            "Move through samples",
+                            "Proben durchlaufen"
+                        ));
+                        let mut sample_index = self.selected_sample.unwrap_or(0);
+                        let response = ui
+                            .add(
+                                egui::Slider::new(&mut sample_index, 0..=report.samples.len() - 1)
+                                    .show_value(false),
+                            )
+                            .labelled_by(label.id);
+                        if response.changed() || response.drag_started() {
+                            next_sample = Some(sample_index);
+                            next_pair = report.samples[sample_index].result.as_ref().ok().and_then(
+                                |result| result.pairs.iter().position(|pair| pair.result.is_ok()),
+                            );
                         }
-                    ));
+                    }
                     for (i, sample) in report.samples.iter().enumerate() {
                         controls::inspector_collapsing(
                             ui,
                             format!("range-result/{i}"),
-                            &format!(
-                                "{} {}",
-                                sample.value,
-                                if report.unit == SampleUnit::Radians {
-                                    "rad"
-                                } else {
-                                    "mm"
-                                }
-                            ),
+                            &sample_position(sample.value, report.unit),
                             |ui| match &sample.result {
                                 Ok(report) => {
                                     if ui
@@ -896,6 +928,14 @@ impl InspectionPanel {
         }
     }
 }
+fn sample_position(value: f64, unit: SampleUnit) -> String {
+    if unit == SampleUnit::Radians {
+        format!("{:.2}°", value.to_degrees())
+    } else {
+        crate::preferences::format_mm(value)
+    }
+}
+
 fn coordinate_name(coordinate: JointCoordinate) -> &'static str {
     match coordinate {
         JointCoordinate::X => "Local X",

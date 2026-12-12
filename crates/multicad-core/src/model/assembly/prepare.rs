@@ -550,21 +550,84 @@ pub fn prepare_apply_pose(
 ) -> Result<AssemblyPrepared, CommandError> {
     revision(session, expected_revision)?;
     let source = read_named_pose(session.document(), pose)?;
+    prepare_joint_positions(
+        session,
+        expected_revision,
+        actor,
+        source.values,
+        Some(pose),
+        format!(
+            "Apply {}",
+            session.document().get(pose).expect("read pose").name
+        ),
+    )
+}
+
+/// Prepare the coordinates of several active relationships in one transaction.
+pub fn prepare_apply_joint_values(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    values: Vec<JointPoseValue>,
+) -> Result<AssemblyPrepared, CommandError> {
+    revision(session, expected_revision)?;
+    if values.is_empty() {
+        return Err(error(
+            "Move at least one joint before previewing joint positions",
+        ));
+    }
+    prepare_joint_positions(
+        session,
+        expected_revision,
+        actor,
+        values,
+        None,
+        "Apply joint positions".into(),
+    )
+}
+
+fn prepare_joint_positions(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    values: Vec<JointPoseValue>,
+    pose: Option<EntityId>,
+    label: String,
+) -> Result<AssemblyPrepared, CommandError> {
     let mut edits = vec![];
     let mut instances = vec![];
     let mut joints = vec![];
-    for entry in source.values {
+    let mut unique_joints = BTreeSet::new();
+    for entry in values {
+        if !unique_joints.insert(entry.joint) {
+            return Err(error("Joint positions contain a duplicate relationship"));
+        }
         let (mut joint, refs) = read_joint(session.document(), entry.joint)?;
         if joint_driver(session.document(), joint.owner)? != Some(entry.joint) {
+            return Err(error(if pose.is_some() {
+                "Named pose targets an inactive joint; repair the pose"
+            } else {
+                "Joint positions target an inactive relationship"
+            }));
+        }
+        if pose.is_none()
+            && [&joint.parameters.moving, &joint.parameters.target]
+                .iter()
+                .any(|anchor| matches!(anchor, JointAnchor::GearPairFrame { .. }))
+        {
             return Err(error(
-                "Named pose targets an inactive joint; repair the pose",
+                "This relationship is controlled by a gear pair; edit the pair drive or gear recipes",
             ));
         }
         joint.parameters.values = entry.values;
         joint.parameters.resolve(session.parameters())?;
         edits.push(Mutation::Replace(extension(
             entry.joint,
-            joint.parameters.kind.label(),
+            &session
+                .document()
+                .get(entry.joint)
+                .expect("read joint")
+                .name,
             joint.definition()?,
             joint.inputs(&refs)?,
         )));
@@ -574,10 +637,7 @@ pub fn prepare_apply_pose(
     let prepared = session.prepare(Request {
         expected_revision,
         actor,
-        label: format!(
-            "Apply {}",
-            session.document().get(pose).expect("read pose").name
-        ),
+        label,
         edits,
     })?;
     Ok(AssemblyPrepared {
@@ -585,6 +645,6 @@ pub fn prepare_apply_pose(
         instances,
         assemblies: vec![],
         joints,
-        pose: Some(pose),
+        pose,
     })
 }

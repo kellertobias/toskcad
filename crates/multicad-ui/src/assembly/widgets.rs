@@ -69,6 +69,9 @@ impl Fields {
         self.fields.clear();
         self.changed = true;
     }
+    pub fn forget(&mut self, key: &str) {
+        self.fields.remove(key);
+    }
     pub fn start(&mut self) {
         self.changed = false;
         self.action_error = None;

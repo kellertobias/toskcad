@@ -6,6 +6,9 @@ use crate::{
     viewport::{Scene, SceneBackend, SceneReply, SceneStamp},
 };
 use multicad_core::{
+    assembly_inspection::{
+        AssemblyInspectionQuery, AssemblyInspectionReply, OccurrencePair, PairRelation,
+    },
     commands::{Actor, Channel, Session},
     document::Document,
     model::*,
@@ -134,6 +137,243 @@ fn joint(c: &mut AssemblyController) -> &mut JointRequest {
     };
     request
 }
+
+#[test]
+fn motion_sliders_pose_two_native_joints_and_inspect_the_staged_configuration() {
+    use crate::assembly::AssemblyInspectionBackend;
+    use egui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
+    use multicad_model::assembly_inspection::AssemblyInspectionWorker;
+    struct NativeInspection(AssemblyInspectionWorker);
+    impl AssemblyInspectionBackend for NativeInspection {
+        fn request(
+            &mut self,
+            document: &Document,
+            query: &AssemblyInspectionQuery,
+        ) -> Result<u64, String> {
+            self.0.submit(document, query.clone())
+        }
+        fn poll(&mut self) -> Option<AssemblyInspectionReply> {
+            self.0.poll()
+        }
+        fn cancel(&mut self) {
+            self.0.cancel();
+        }
+    }
+
+    let (mut session, part, slider_body) = setup();
+    let hinge_body = ComponentPlacementRequest::new(part.body, Default::default());
+    session
+        .commit(
+            prepare_place_component(&session, session.revision(), actor(), &hinge_body)
+                .unwrap()
+                .prepared,
+        )
+        .unwrap();
+    let slider = JointRequest::new(
+        slider_body.instance,
+        JointParameters {
+            kind: JointKind::Slider,
+            values: JointValues {
+                translation: [length(0.), length(0.), length(40.)],
+                ..Default::default()
+            },
+            limits: JointLimits {
+                translation: [
+                    None,
+                    None,
+                    Some(JointLimit {
+                        min: length(0.),
+                        max: length(60.),
+                    }),
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        vec![],
+    );
+    let hinge = JointRequest::new(
+        hinge_body.instance,
+        JointParameters {
+            kind: JointKind::Revolute,
+            target: JointAnchor::Frame {
+                frame: Box::new(PrimitiveFrame {
+                    origin: [length(120.), length(0.), length(0.)],
+                    ..Default::default()
+                }),
+            },
+            limits: JointLimits {
+                rotation: Some(JointLimit {
+                    min: angle(0.),
+                    max: angle(110.),
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        vec![],
+    );
+    for joint in [&slider, &hinge] {
+        session
+            .commit(
+                prepare_joint(&session, session.revision(), actor(), joint)
+                    .unwrap()
+                    .prepared,
+            )
+            .unwrap();
+    }
+    let before = session.document().clone();
+    let compiler = Compiler::default();
+    let model = compiler
+        .compile(session.document(), session.revision())
+        .unwrap();
+    let original = publish(session.document(), model.snapshot(), 100).unwrap();
+    let resources = ProjectResources::default();
+    let mut controller = controller();
+    let factory: AssemblyInspectionBackendFactory = Arc::new(|| {
+        Box::new(NativeInspection(
+            AssemblyInspectionWorker::new(Compiler::default()).unwrap(),
+        ))
+    });
+    controller.set_query_factory(factory.clone());
+    controller
+        .begin(
+            AssemblyTool::Motion,
+            &session,
+            &resources,
+            Some(&original),
+            AssemblySelection::default(),
+            Channel::Ui,
+        )
+        .unwrap();
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut frame = |controller: &mut AssemblyController, time, events| {
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(260., 900.),
+                )),
+                time: Some(time),
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                assert!(
+                    controller
+                        .show(ui, &mut session, &resources)
+                        .unwrap()
+                        .is_none()
+                );
+            },
+        )
+    };
+    let mut first = frame(&mut controller, 1., vec![]);
+    let nodes = first.platform_output.accesskit_update.take().unwrap().nodes;
+    first.drop_without_applying_deltas();
+    let move_slider = |label, number| {
+        let value_label = nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::Label && node.value() == Some(label))
+            .unwrap()
+            .0;
+        let (slider, _) = nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == Role::Slider && node.labelled_by().contains(&value_label)
+            })
+            .unwrap();
+        egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::SetValue,
+            target_node: *slider,
+            target_tree: TreeId::ROOT,
+            data: Some(ActionData::NumericValue(number)),
+        })
+    };
+    frame(
+        &mut controller,
+        1.05,
+        vec![move_slider("Z travel", 10.), move_slider("Rotation", 90.)],
+    )
+    .drop_without_applying_deltas();
+    frame(&mut controller, 1.3, vec![]).drop_without_applying_deltas();
+    assert!(
+        controller.pending(),
+        "the sliders should submit a native preview"
+    );
+    let until = Instant::now() + Duration::from_secs(20);
+    while controller.pending() {
+        controller.poll(&session, &resources);
+        assert!(Instant::now() < until, "joint slider preview timed out");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let staged = controller.display_scene(&session, &resources).unwrap();
+    assert_eq!(
+        staged.native_instance_bounds(slider_body.instance).unwrap()[0][2],
+        10.
+    );
+    let hinge_leaf = staged
+        .assembly_evaluation()
+        .unwrap()
+        .leaves
+        .iter()
+        .find(|leaf| leaf.path.root == hinge_body.instance)
+        .unwrap();
+    let rotated = hinge_leaf.pose.vector([1., 0., 0.]);
+    assert!(rotated[0].abs() < 1e-8 && (rotated[1] - 1.).abs() < 1e-8);
+    assert_eq!(session.document(), &before);
+
+    let pair = OccurrencePair {
+        a: OccurrencePath {
+            root: part.body,
+            members: vec![],
+        },
+        b: OccurrencePath {
+            root: slider_body.instance,
+            members: vec![],
+        },
+    };
+    let mut check = InspectionPanel::new(
+        false,
+        session.document(),
+        Some(&staged),
+        &AssemblySelection {
+            occurrences: vec![pair.a.clone(), pair.b.clone()],
+            ..Default::default()
+        },
+        Some(&factory),
+    );
+    let candidate = controller.candidate.as_ref().unwrap();
+    check
+        .request_for(&session, candidate.prepared.document())
+        .unwrap();
+    controller.motion_inspection = Some(check);
+    let until = Instant::now() + Duration::from_secs(20);
+    while controller.pending() {
+        controller.poll(&session, &resources);
+        assert!(
+            Instant::now() < until,
+            "native staged interference check timed out"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let marker = controller
+        .clearance_marker(&session, &staged)
+        .expect("native result matches staged geometry");
+    assert_eq!(marker.pair, pair);
+    assert_eq!(marker.relation, PairRelation::Overlapping);
+    assert!(controller.clearance_marker(&session, &original).is_none());
+    assert_eq!(session.document(), &before);
+    let revision = session.revision();
+    controller.apply(&mut session, &resources).unwrap();
+    assert_eq!(session.revision(), revision + 1);
+    session.undo(session.revision(), actor()).unwrap();
+    assert_eq!(session.document(), &before);
+}
+
 #[test]
 fn native_controller_joint_motion_named_poses_saved_edit_and_atomic_undo_reopen() {
     let (mut s, _part, placed) = setup();
@@ -220,7 +460,10 @@ fn native_controller_joint_motion_named_poses_saved_edit_and_atomic_undo_reopen(
         Channel::Ui,
     )
     .unwrap();
-    joint(&mut c).parameters.values.translation[2] = length(40.);
+    let Operation::MoveJoints(controls) = &mut c.form.as_mut().unwrap().operation else {
+        panic!("Joint motion must expose its staged positions");
+    };
+    controls.staged(driver).values.translation[2] = length(40.);
     let scene = preview(&mut c, &s);
     assert_eq!(
         scene.native_instance_bounds(placed.instance).unwrap(),

@@ -5,8 +5,9 @@ use super::{
     forms::{Form, Operation, RelationshipInputs},
 };
 use crate::{
-    egui,
+    controls, egui,
     inspector_actions::{self, Button, Owner},
+    localization::localized_format,
     viewport::{Scene, SceneBackend, SceneStamp, VisibilityFilter},
 };
 use multicad_core::{
@@ -50,6 +51,9 @@ pub struct AssemblyController {
     base_scene: Option<Arc<Scene>>,
     query_factory: Option<AssemblyInspectionBackendFactory>,
     inspection: Option<InspectionPanel>,
+    motion_inspection: Option<InspectionPanel>,
+    show_motion_inspection: bool,
+    motion_preview_at: Option<f64>,
     saved_view: Option<EntityId>,
 }
 impl AssemblyController {
@@ -57,6 +61,11 @@ impl AssemblyController {
         if let Some(p) = &mut self.inspection {
             p.invalidate();
         }
+        if let Some(p) = &mut self.motion_inspection {
+            p.invalidate();
+        }
+        self.motion_inspection = None;
+        self.show_motion_inspection = false;
         self.query_factory = Some(factory);
     }
     pub fn has_query_factory(&self) -> bool {
@@ -92,6 +101,18 @@ impl AssemblyController {
                 .inspection
                 .as_ref()
                 .is_some_and(|p| p.pending || p.sample_pending())
+            || self.motion_preview_at.is_some()
+            || self.motion_inspection.as_ref().is_some_and(|p| p.pending)
+    }
+    pub(crate) fn has_moving_relationships(document: &multicad_core::document::Document) -> bool {
+        super::motion::MotionControls::available(document)
+    }
+
+    fn motion_changes(&self) -> Option<bool> {
+        match &self.form.as_ref()?.operation {
+            Operation::MoveJoints(controls) => Some(controls.has_changes()),
+            _ => None,
+        }
     }
     pub fn begin(
         &mut self,
@@ -244,6 +265,12 @@ impl AssemblyController {
             p.invalidate();
         }
         self.inspection = None;
+        if let Some(p) = &mut self.motion_inspection {
+            p.invalidate();
+        }
+        self.motion_inspection = None;
+        self.show_motion_inspection = false;
+        self.motion_preview_at = None;
         self.saved_view = None;
     }
     pub fn preview(
@@ -252,6 +279,7 @@ impl AssemblyController {
         resources: &ProjectResources,
         channel: Channel,
     ) -> Result<(), String> {
+        self.motion_preview_at = None;
         if self.inspection.is_none()
             && self.current(session, resources).is_ok()
             && let Some(form) = &self.form
@@ -289,6 +317,7 @@ impl AssemblyController {
 
     pub(crate) fn can_preview(&self, session: &Session, resources: &ProjectResources) -> bool {
         !self.pending()
+            && self.motion_changes() != Some(false)
             && self.current(session, resources).is_ok()
             && (self.inspection.is_some()
                 || self.form.as_ref().is_some_and(|form| {
@@ -359,6 +388,10 @@ impl AssemblyController {
             if let Some(p) = &mut self.inspection {
                 p.invalidate();
             }
+            if let Some(p) = &mut self.motion_inspection {
+                p.invalidate();
+            }
+            self.motion_preview_at = None;
         }
         if self.current(session, resources).is_ok()
             && let Some(p) = &mut self.inspection
@@ -425,6 +458,16 @@ impl AssemblyController {
                     candidate.scene = None;
                     self.error = Some(error);
                 }
+            }
+        }
+        let current_ready = self.current(session, resources).is_ok();
+        let candidate_ready = self.candidate_ready(session, resources);
+        let original_pose = self.motion_changes() == Some(false);
+        if current_ready && let Some(panel) = &mut self.motion_inspection {
+            if candidate_ready && let Some(candidate) = &self.candidate {
+                panel.poll_for(session, candidate.prepared.document());
+            } else if original_pose {
+                panel.poll(session);
             }
         }
     }
@@ -645,14 +688,74 @@ impl AssemblyController {
     /// Viewport evidence of the selected Interference/Clearance result, only
     /// when `scene` is the complete model the result was evaluated against.
     pub fn clearance_marker(&self, session: &Session, scene: &Scene) -> Option<ClearanceMarker> {
-        self.inspection.as_ref()?.marker(session, scene)?.ok()
+        if let Some(panel) = &self.inspection {
+            return panel.marker(session, scene)?.ok();
+        }
+        let panel = self.motion_inspection.as_ref()?;
+        if let Some(candidate) = self.candidate.as_ref().filter(|c| c.stamp == scene.stamp()) {
+            return panel
+                .marker_for(session, candidate.prepared.document(), scene)?
+                .ok();
+        }
+        panel.marker(session, scene)?.ok()
     }
     /// Consume an explicit Fit result request (camera framing only).
     pub fn take_clearance_fit(&mut self) -> bool {
         self.inspection.as_mut().is_some_and(|p| p.take_fit())
+            || self
+                .motion_inspection
+                .as_mut()
+                .is_some_and(|p| p.take_fit())
     }
     pub fn clearance_reveal(&self) -> bool {
         self.inspection.as_ref().is_some_and(|p| p.reveal())
+            || self.motion_inspection.as_ref().is_some_and(|p| p.reveal())
+    }
+
+    fn show_motion_check(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        resources: &ProjectResources,
+    ) {
+        let candidate_ready = self.candidate_ready(session, resources);
+        let current_pose =
+            self.motion_changes() == Some(false) && self.current(session, resources).is_ok();
+        let Some(panel) = &mut self.motion_inspection else {
+            return;
+        };
+        let staged = self.candidate.as_ref().filter(|_| candidate_ready);
+        let (document, scene) = if let Some(candidate) = staged {
+            (candidate.prepared.document(), candidate.scene.as_ref())
+        } else {
+            (
+                session.document(),
+                self.base_scene.as_ref().filter(|_| current_pose),
+            )
+        };
+        panel.show_for(ui, session, document, scene);
+        if scene.is_none() {
+            controls::form_instruction(
+                ui,
+                &localized_format!(
+                    "Wait for the native pose preview before checking interference.",
+                    "Warte auf die native Vorschau der Pose, bevor du auf Kollisionen prüfst."
+                ),
+            );
+        }
+        if ui
+            .add_enabled(
+                scene.is_some() && panel.has_pairs() && !panel.pending,
+                egui::Button::new(if staged.is_some() {
+                    localized_format!("Check staged pose", "Vorgemerkte Pose prüfen")
+                } else {
+                    localized_format!("Check current pose", "Aktuelle Pose prüfen")
+                }),
+            )
+            .clicked()
+        {
+            panel.error = panel.request_for(session, document).err();
+        }
     }
     pub fn show(
         &mut self,
@@ -670,6 +773,29 @@ impl AssemblyController {
                 .as_ref()
                 .is_some_and(|form| !form.editing && form.version == 0)
             && self.current(session, resources).is_ok();
+        let motion = self.motion_changes().is_some();
+        if motion {
+            let label = if self.show_motion_inspection {
+                localized_format!("Back to joint sliders", "Zurück zu den Gelenkreglern")
+            } else {
+                crate::localization::text("Interference / Clearance").into()
+            };
+            if crate::controls::inspector_action(ui, label, self.has_query_factory()).clicked() {
+                self.show_motion_inspection = !self.show_motion_inspection;
+                if self.show_motion_inspection && self.motion_inspection.is_none() {
+                    self.motion_inspection = Some(InspectionPanel::new(
+                        false,
+                        session.document(),
+                        self.candidate
+                            .as_ref()
+                            .and_then(|candidate| candidate.scene.as_ref())
+                            .or(self.base_scene.as_ref()),
+                        &AssemblySelection::default(),
+                        self.query_factory.as_ref(),
+                    ));
+                }
+            }
+        }
         let Some(form) = &mut self.form else {
             return Ok(None);
         };
@@ -698,14 +824,46 @@ impl AssemblyController {
                 "Preview of the saved joint coordinates.",
             ));
             false
+        } else if self.show_motion_inspection {
+            false
         } else {
-            form.show(ui, session.document())
+            form.show(ui, session)
         };
         if changed {
             self.candidate = None;
             self.error = None;
+            if let Some(panel) = &mut self.motion_inspection {
+                panel.invalidate();
+            }
+            if motion {
+                if self.motion_changes() == Some(true) {
+                    self.motion_preview_at
+                        .get_or_insert_with(|| ui.input(|input| input.time + 0.12));
+                } else {
+                    self.motion_preview_at = None;
+                }
+            }
         }
         self.preserve_placement(session)?;
+        if self.show_motion_inspection {
+            self.show_motion_check(ui, session, resources);
+        }
+        if let Some(at) = self.motion_preview_at {
+            let remaining = at - ui.input(|input| input.time);
+            if remaining > 0. {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+            } else {
+                self.motion_preview_at = None;
+                if self.can_preview(session, resources) {
+                    let channel = self
+                        .scope
+                        .as_ref()
+                        .map_or(Channel::Ui, |scope| scope.channel);
+                    let _ = self.preview(session, resources, channel);
+                }
+            }
+        }
         if let Some(p) = &mut self.inspection {
             p.show(ui, session, self.base_scene.as_ref());
         }

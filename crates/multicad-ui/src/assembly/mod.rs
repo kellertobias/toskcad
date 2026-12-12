@@ -6,6 +6,7 @@ mod controller;
 mod forms;
 mod inspection;
 pub use inspection::{AssemblyInspectionBackend, AssemblyInspectionBackendFactory};
+mod motion;
 mod proof;
 pub(crate) use proof::validate as validate_scene;
 mod widgets;

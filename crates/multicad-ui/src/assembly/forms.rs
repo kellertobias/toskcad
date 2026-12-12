@@ -1,5 +1,6 @@
 use super::{
     AnchorPick, AnchorSide, AssemblySelection, AssemblyTool,
+    motion::MotionControls,
     widgets::{self, Fields},
 };
 use crate::{controls, egui};
@@ -16,6 +17,7 @@ pub(super) enum Operation {
     Place(Box<ComponentPlacementRequest>),
     Assembly(AssemblyRequest),
     Joint(Box<JointRequest>),
+    MoveJoints(MotionControls),
     Pose(NamedPoseRequest),
     ApplyPose(EntityId),
     ReadOnly,
@@ -55,16 +57,17 @@ impl Form {
         document: &Document,
         selection: AssemblySelection,
     ) -> Result<Self, String> {
-        let existing_joint = if matches!(tool, AssemblyTool::Relationship | AssemblyTool::Motion) {
+        let selected_joint = || {
             selection.joint.or_else(|| {
                 selection
                     .instances
                     .first()
                     .and_then(|id| model::joint_driver(document, *id).ok().flatten())
             })
-        } else {
-            None
         };
+        let existing_joint = (tool == AssemblyTool::Relationship)
+            .then(selected_joint)
+            .flatten();
         let operation = match tool {
             AssemblyTool::Place => Operation::Place(Box::new(ComponentPlacementRequest::new(
                 selection.component.unwrap_or(missing()),
@@ -75,7 +78,7 @@ impl Form {
                 selection.instances,
                 vec![],
             )),
-            AssemblyTool::Relationship | AssemblyTool::Motion => existing_joint
+            AssemblyTool::Relationship => existing_joint
                 .map(|id| {
                     JointRequest::existing(document, id)
                         .map(|request| Operation::Joint(Box::new(request)))
@@ -89,6 +92,9 @@ impl Form {
                         vec![],
                     )))
                 }),
+            AssemblyTool::Motion => {
+                Operation::MoveJoints(MotionControls::new(document, selected_joint()))
+            }
             AssemblyTool::NamedPose => {
                 Operation::Pose(NamedPoseRequest::new("Closed", joint_values(document)))
             }
@@ -97,7 +103,7 @@ impl Form {
         Ok(Self {
             tool,
             operation,
-            editing: tool == AssemblyTool::Motion || existing_joint.is_some(),
+            editing: existing_joint.is_some(),
             pick: None,
             fields: Fields::default(),
             version: 0,
@@ -157,6 +163,12 @@ impl Form {
                     model::prepare_joint(session, revision, actor, request)
                 }
             }
+            Operation::MoveJoints(controls) => model::prepare_apply_joint_values(
+                session,
+                revision,
+                actor,
+                controls.changed_values(),
+            ),
             Operation::Pose(request) => {
                 if self.editing {
                     model::prepare_named_pose_edit(session, revision, actor, request)
@@ -220,7 +232,8 @@ impl Form {
                 })
             })
     }
-    pub fn show(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
+    pub fn show(&mut self, ui: &mut egui::Ui, session: &Session) -> bool {
+        let document = session.document();
         self.fields.start();
         let mut changed = false;
         let instances = choices(document, |d| matches!(d, EntityData::Instance { .. }));
@@ -312,188 +325,149 @@ impl Form {
                 );
             }
             Operation::Joint(request) => {
-                if self.tool == AssemblyTool::Motion {
-                    let joints = choices(
-                        document,
-                        |d| matches!(d,EntityData::Extension{definition,..}if definition.type_id==model::JOINT_TYPE),
-                    );
-                    let mut selected =
-                        Some(request.driver).filter(|id| document.get(*id).is_some());
-                    if widgets::choose(
+                let mut owner = Some(request.owner).filter(|id| !id.is_nil());
+                if !self.editing
+                    && widgets::choose(
                         ui,
-                        "motion-joint",
-                        "Relationship",
-                        &mut selected,
-                        &joints,
+                        "joint-moving",
+                        "Moving occurrence",
+                        &mut owner,
+                        &instances,
                         None,
-                    ) && let Some(id) = selected
-                        && let Ok(next) = JointRequest::existing(document, id)
+                    )
+                {
+                    request.owner = owner.unwrap_or(missing());
+                    request.parameters.moving = Default::default();
+                    retain_references(request);
+                    self.fields.reset();
+                    self.pick = None;
+                    self.preserve_placement = true;
+                    if let Ok(Some(driver)) = model::joint_driver(document, request.owner)
+                        && let Ok(existing) = JointRequest::existing(document, driver)
                     {
-                        **request = next;
-                        self.fields.reset();
-                        changed = true;
+                        **request = existing;
+                        self.editing = true;
+                        self.preserve_placement = false;
                     }
-                    ui.small(crate::localization::text("Set exact joint coordinates within the inclusive limits. Preview checks the complete assembled model."));
-                } else {
-                    let mut owner = Some(request.owner).filter(|id| !id.is_nil());
-                    if !self.editing
-                        && widgets::choose(
-                            ui,
-                            "joint-moving",
-                            "Moving occurrence",
-                            &mut owner,
-                            &instances,
-                            None,
-                        )
-                    {
-                        request.owner = owner.unwrap_or(missing());
-                        request.parameters.moving = Default::default();
-                        retain_references(request);
-                        self.fields.reset();
-                        self.pick = None;
-                        self.preserve_placement = true;
-                        if let Ok(Some(driver)) = model::joint_driver(document, request.owner)
-                            && let Ok(existing) = JointRequest::existing(document, driver)
-                        {
-                            **request = existing;
-                            self.editing = true;
-                            self.preserve_placement = false;
+                    changed = true;
+                }
+                if !moving_instance_exists(document, request.owner) {
+                    controls::form_instruction(
+                        ui,
+                        RelationshipInputs::ChooseMovingOccurrence.instruction(),
+                    );
+                    if changed {
+                        self.changed();
+                    }
+                    return changed;
+                }
+                let old = request.parameters.kind;
+                ui.label(crate::localization::text("Relationship type"));
+                controls::inspector_combo(ui, "joint-kind")
+                    .selected_text(old.label())
+                    .show_ui(ui, |ui| {
+                        for kind in [
+                            JointKind::Fixed,
+                            JointKind::Slider,
+                            JointKind::Revolute,
+                            JointKind::Cylindrical,
+                            JointKind::Planar,
+                        ] {
+                            if ui
+                                .selectable_value(&mut request.parameters.kind, kind, kind.label())
+                                .clicked()
+                            {
+                                ui.close();
+                            }
                         }
-                        changed = true;
-                    }
-                    if !moving_instance_exists(document, request.owner) {
-                        controls::form_instruction(
-                            ui,
-                            RelationshipInputs::ChooseMovingOccurrence.instruction(),
-                        );
-                        if changed {
-                            self.changed();
-                        }
-                        return changed;
-                    }
-                    let old = request.parameters.kind;
-                    ui.label(crate::localization::text("Relationship type"));
-                    controls::inspector_combo(ui, "joint-kind")
-                        .selected_text(old.label())
-                        .show_ui(ui, |ui| {
-                            for kind in [
-                                JointKind::Fixed,
-                                JointKind::Slider,
-                                JointKind::Revolute,
-                                JointKind::Cylindrical,
-                                JointKind::Planar,
-                            ] {
-                                if ui
-                                    .selectable_value(
-                                        &mut request.parameters.kind,
-                                        kind,
-                                        kind.label(),
-                                    )
+                    });
+                if old != request.parameters.kind {
+                    request.parameters.values = JointValues::default();
+                    request.parameters.limits = Default::default();
+                    self.fields.reset();
+                    changed = true;
+                }
+                if self.editing {
+                    ui.label(crate::localization::localized_format!(
+                        "Moving: {}",
+                        "Beweglich: {}",
+                        widgets::name(document, request.owner)
+                    ));
+                }
+                let parents = instances
+                    .iter()
+                    .filter(|(id, _)| *id != request.owner)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                if widgets::choose(
+                    ui,
+                    "joint-parent",
+                    "Relative to",
+                    &mut request.parameters.parent,
+                    &parents,
+                    Some("World"),
+                ) {
+                    request.parameters.target = Default::default();
+                    retain_references(request);
+                    self.fields.reset();
+                    self.pick = None;
+                    self.preserve_placement = true;
+                    changed = true;
+                }
+                if ui.button(crate::localization::text("Use current placement")).on_hover_text(crate::localization::text("Capture the moving occurrence’s present position and directions as a numeric target anchor")).clicked(){self.preserve_placement=true;changed=true;}
+                ui.small(crate::localization::text("Coordinates follow the target anchor: slider Z; hinge about Z; planar X/Y and rotation about Z."));
+                for side in [AnchorSide::Moving, AnchorSide::Target] {
+                    let (label, instance, anchor) = match side {
+                        AnchorSide::Moving => (
+                            "Moving local anchor",
+                            Some(request.owner),
+                            &mut request.parameters.moving,
+                        ),
+                        AnchorSide::Target => (
+                            "Target local anchor",
+                            request.parameters.parent,
+                            &mut request.parameters.target,
+                        ),
+                    };
+                    controls::inspector_collapsing(ui, format!("anchor-{side:?}"), label, |ui| {
+                        if instance.is_some_and(|id| !id.is_nil()) {
+                            let picking = self.pick == Some(side);
+                            if ui
+                                    .button(crate::localization::text(if picking {
+                                        "Cancel face selection"
+                                    } else {
+                                        "Pick face"
+                                    }))
+                                    .on_hover_text(crate::localization::text("Select an explicitly named native face frame on this occurrence"))
                                     .clicked()
                                 {
-                                    ui.close();
+                                    self.pick = (!picking).then_some(side);
                                 }
+                            if self.pick == Some(side) {
+                                controls::form_instruction(
+                                    ui,
+                                    "Select a planar face in the viewport or cancel face selection.",
+                                );
                             }
-                        });
-                    if old != request.parameters.kind {
-                        request.parameters.values = JointValues::default();
-                        request.parameters.limits = Default::default();
-                        self.fields.reset();
-                        changed = true;
-                    }
-                    if self.editing {
-                        ui.label(crate::localization::localized_format!(
-                            "Moving: {}",
-                            "Beweglich: {}",
-                            widgets::name(document, request.owner)
-                        ));
-                    }
-                    let parents = instances
-                        .iter()
-                        .filter(|(id, _)| *id != request.owner)
-                        .cloned()
-                        .collect::<Vec<_>>();
-                    if widgets::choose(
-                        ui,
-                        "joint-parent",
-                        "Relative to",
-                        &mut request.parameters.parent,
-                        &parents,
-                        Some("World"),
-                    ) {
-                        request.parameters.target = Default::default();
-                        retain_references(request);
-                        self.fields.reset();
-                        self.pick = None;
-                        self.preserve_placement = true;
-                        changed = true;
-                    }
-                    if ui.button(crate::localization::text("Use current placement")).on_hover_text(crate::localization::text("Capture the moving occurrence’s present position and directions as a numeric target anchor")).clicked(){self.preserve_placement=true;changed=true;}
-                    ui.small(crate::localization::text("Coordinates follow the target anchor: slider Z; hinge about Z; planar X/Y and rotation about Z."));
-                    for side in [AnchorSide::Moving, AnchorSide::Target] {
-                        let (label, instance, anchor) = match side {
-                            AnchorSide::Moving => (
-                                "Moving local anchor",
-                                Some(request.owner),
-                                &mut request.parameters.moving,
-                            ),
-                            AnchorSide::Target => (
-                                "Target local anchor",
-                                request.parameters.parent,
-                                &mut request.parameters.target,
-                            ),
-                        };
-                        controls::inspector_collapsing(
-                            ui,
-                            format!("anchor-{side:?}"),
-                            label,
-                            |ui| {
-                                if instance.is_some_and(|id| !id.is_nil()) {
-                                    let picking = self.pick == Some(side);
-                                    if ui
-                                        .button(crate::localization::text(if picking {
-                                            "Cancel face selection"
-                                        } else {
-                                            "Pick face"
-                                        }))
-                                        .on_hover_text(crate::localization::text("Select an explicitly named native face frame on this occurrence"))
-                                        .clicked()
-                                    {
-                                        self.pick = (!picking).then_some(side);
-                                    }
-                                    if self.pick == Some(side) {
-                                        controls::form_instruction(
-                                            ui,
-                                            "Select a planar face in the viewport or cancel face selection.",
-                                        );
-                                    }
-                                }
-                                if matches!(anchor, JointAnchor::Geometry { .. }) {
-                                    ui.label(crate::localization::text("Referenced native frame"));
-                                    if ui
-                                        .small_button(crate::localization::text(
-                                            "Use numeric local frame",
-                                        ))
-                                        .clicked()
-                                    {
-                                        *anchor = Default::default();
-                                        self.fields.reset();
-                                        changed = true;
-                                    }
-                                }
-                                if let JointAnchor::Frame { frame } = anchor {
-                                    self.fields.frame(
-                                        ui,
-                                        document,
-                                        &format!("anchor/{side:?}"),
-                                        frame,
-                                    );
-                                }
-                            },
-                        );
-                    }
-                    retain_references(request);
+                        }
+                        if matches!(anchor, JointAnchor::Geometry { .. }) {
+                            ui.label(crate::localization::text("Referenced native frame"));
+                            if ui
+                                .small_button(crate::localization::text("Use numeric local frame"))
+                                .clicked()
+                            {
+                                *anchor = Default::default();
+                                self.fields.reset();
+                                changed = true;
+                            }
+                        }
+                        if let JointAnchor::Frame { frame } = anchor {
+                            self.fields
+                                .frame(ui, document, &format!("anchor/{side:?}"), frame);
+                        }
+                    });
                 }
+                retain_references(request);
                 self.fields.values(
                     ui,
                     document,
@@ -501,20 +475,15 @@ impl Form {
                     request.parameters.kind,
                     &mut request.parameters.values,
                 );
-                if self.tool != AssemblyTool::Motion {
-                    self.fields.limits(
-                        ui,
-                        document,
-                        request.parameters.kind,
-                        &mut request.parameters.limits,
-                    );
-                } else {
-                    for line in
-                        widgets::limit_labels(request.parameters.kind, &request.parameters.limits)
-                    {
-                        ui.small(line);
-                    }
-                }
+                self.fields.limits(
+                    ui,
+                    document,
+                    request.parameters.kind,
+                    &mut request.parameters.limits,
+                );
+            }
+            Operation::MoveJoints(controls) => {
+                changed |= controls.show(ui, document, session.parameters(), &mut self.fields);
             }
             Operation::Pose(request) => {
                 ui.label(crate::localization::text("Pose name"));

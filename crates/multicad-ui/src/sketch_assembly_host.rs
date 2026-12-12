@@ -1,7 +1,7 @@
 //! Assembly tools use the same document, native scene and fixed Inspector lane.
 use super::*;
 use crate::{
-    assembly::{AnchorSide, AssemblyOutcome, AssemblySelection, AssemblyTool},
+    assembly::{AnchorSide, AssemblyController, AssemblyOutcome, AssemblySelection, AssemblyTool},
     viewport::{PickFilter, PickOptions, Scene, SceneFeed, Selection},
 };
 use std::sync::Arc;
@@ -51,7 +51,8 @@ impl SketchEditor {
                 }
             }
         }
-        if studies.is_empty() && poses.is_empty() {
+        let moving = AssemblyController::has_moving_relationships(session.document());
+        if !moving && studies.is_empty() && poses.is_empty() {
             return;
         }
         studies.sort_by(|a, b| a.name.cmp(&b.name));
@@ -65,6 +66,38 @@ impl SketchEditor {
                 "Waiting for the current native model…",
             ));
         }
+        if moving {
+            ui.strong(crate::localization::localized_format!(
+                "Joint positions",
+                "Gelenkpositionen"
+            ));
+            if crate::controls::inspector_action(
+                ui,
+                crate::localization::localized_format!("Move joints", "Gelenke bewegen"),
+                scene.is_some() && self.assembly.has_backend(),
+            )
+            .on_hover_text(crate::localization::localized_format!(
+                "Preview how the current hinges and sliders move together",
+                "Zeigt in der Vorschau, wie sich die aktuellen Scharniere und Schieber gemeinsam bewegen"
+            ))
+            .clicked()
+            {
+                if self.assembly.saved_view().is_some() {
+                    self.assembly.cancel();
+                }
+                if let Err(error) = self.begin_assembly_tool(
+                    session,
+                    resources,
+                    feed,
+                    AssemblyTool::Motion,
+                    Channel::Ui,
+                ) {
+                    self.message = error;
+                }
+                ui.ctx().request_repaint();
+                return;
+            }
+        }
         if !studies.is_empty() {
             ui.strong(crate::localization::text("Motion studies"));
             for study in studies {
@@ -75,7 +108,8 @@ impl SketchEditor {
                             "Run {}",
                             "{} ausführen",
                             study.name
-                        )),
+                        ))
+                        .selected(self.assembly.saved_view() == Some(study.id)),
                     )
                     .on_hover_text(crate::localization::text(
                         "Evaluate the saved native samples without changing the assembly",
