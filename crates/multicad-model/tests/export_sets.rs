@@ -363,22 +363,14 @@ fn altered_or_unowned_output_bundles_are_never_overwritten() {
     let receipt = f.run(&preview.key, root.path()).unwrap();
     let extra = Path::new(&receipt.directory).join("operator-note.txt");
     std::fs::write(&extra, "keep this").unwrap();
-    assert!(
-        f.run(&preview.key, root.path())
-            .unwrap_err()
-            .message
-            .contains("additional")
-    );
+    let error = f.run(&preview.key, root.path()).unwrap_err();
+    assert!(error.message.contains("additional"), "{error:?}");
     assert_eq!(std::fs::read_to_string(&extra).unwrap(), "keep this");
     std::fs::remove_file(extra).unwrap();
     let path = Path::new(&receipt.directory).join(&receipt.files[0].artifact.output.filename);
     std::fs::write(&path, "operator changed this file").unwrap();
-    assert!(
-        f.run(&preview.key, root.path())
-            .unwrap_err()
-            .message
-            .contains("modified")
-    );
+    let error = f.run(&preview.key, root.path()).unwrap_err();
+    assert!(error.message.contains("modified"), "{error:?}");
     assert_eq!(
         std::fs::read_to_string(path).unwrap(),
         "operator changed this file"

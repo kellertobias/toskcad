@@ -1723,6 +1723,39 @@ fn reuse(
         reused: true,
     })
 }
+
+struct BundleLock(fs::File);
+
+impl BundleLock {
+    fn acquire(path: &Path) -> Result<Self, ExportError> {
+        if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(io("Export lock cannot be a symlink"));
+        }
+        // Keep one persistent lock inode so cooperating exporters serialize.
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(io)?;
+        file.try_lock().map_err(|error| {
+            io(format!(
+                "Export destination is busy or cannot be locked: {error}"
+            ))
+        })?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for BundleLock {
+    fn drop(&mut self) {
+        // A forked or cloned descriptor can retain the same lock after this
+        // handle closes. Release our ownership on every return path.
+        let _ = self.0.unlock();
+    }
+}
+
 pub(super) fn run(
     exporter: &Exporter,
     built: &Built,
@@ -1756,23 +1789,7 @@ pub(super) fn run(
     );
     let directory = root.join(&name);
     let lock_path = root.join(format!(".multicad-{}.lock", preview.key.set));
-    if fs::symlink_metadata(&lock_path).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(io("Export lock cannot be a symlink"));
-    }
-    // A persistent OS lock releases on crash; deleting lock files would allow
-    // different inode locks to race across application instances.
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(&lock_path)
-        .map_err(io)?;
-    lock.try_lock().map_err(|e| {
-        io(format!(
-            "Export destination is busy or cannot be locked: {e}"
-        ))
-    })?;
+    let _lock = BundleLock::acquire(&lock_path)?;
     if fs::symlink_metadata(&directory).is_ok() {
         return reuse(exporter, built, &directory, actor, interrupt);
     }
@@ -1868,4 +1885,34 @@ fn verify_csv(written: &[u8], evidence: &ScheduleEvidence) -> Result<(), String>
         return Err("Schedule CSV readback differs from the planned kind, revision or size".into());
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundle_lock_releases_while_a_duplicate_handle_stays_open() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(".multicad-test.lock");
+        let owner = BundleLock::acquire(&path).unwrap();
+        let retained = owner.0.try_clone().unwrap();
+        let independent = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        assert!(matches!(
+            independent.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+
+        drop(owner);
+        independent
+            .try_lock()
+            .expect("a retained descriptor must not hold an ended publication's lock");
+        independent.unlock().unwrap();
+        assert!(retained.metadata().unwrap().is_file());
+        assert!(path.is_file());
+    }
 }
