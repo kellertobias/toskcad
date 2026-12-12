@@ -674,15 +674,26 @@ impl DrawingEditor {
                 if self.view_inspector_tabs_available() {
                     self.view_inspector_tabs(ui);
                 }
-                self.inspector_status(ui, session);
+                let status = self.inspector_status(ui, session);
+                let bottom_status = if heading == "Sheet settings" {
+                    Some(status)
+                } else {
+                    status.show_above(ui);
+                    None
+                };
                 let owner =
                     (self.dirty() && !self.view_placement_active()).then_some(Owner::DrawingPage);
                 ui.push_id((heading, self.selected_view), |ui| {
-                    inspector_actions::scope_with_preview(
+                    inspector_actions::scope_with_body_bottom(
                         ui,
                         owner,
                         ui.visuals().selection.bg_fill,
                         true,
+                        |ui| {
+                            if let Some(status) = bottom_status {
+                                status.show_bottom(ui);
+                            }
+                        },
                         |ui| self.inspector(ui, session),
                     );
                 });

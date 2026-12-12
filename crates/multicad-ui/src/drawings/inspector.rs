@@ -15,6 +15,55 @@ pub(super) enum ViewInspectorTab {
     Parts,
 }
 
+pub(super) struct InspectorStatus {
+    sheet: (Option<EntityId>, Option<EntityId>),
+    messages: Vec<egui::RichText>,
+    pending: bool,
+}
+
+impl InspectorStatus {
+    fn show(self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical()
+            .id_salt(("drawing-status-scroll", self.sheet))
+            .max_height(ui.available_height())
+            .min_scrolled_height(0.)
+            .show(ui, |ui| {
+                for message in self.messages {
+                    ui.label(message);
+                }
+                if self.pending {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(text("Building this drawing page…"));
+                    });
+                }
+            });
+    }
+
+    pub(super) fn show_bottom(self, ui: &mut egui::Ui) {
+        if self.pending || !self.messages.is_empty() {
+            egui::Panel::bottom("drawing-inspector-status")
+                .exact_size(38.)
+                .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 3)))
+                .show(ui, |ui| self.show(ui));
+        }
+    }
+
+    pub(super) fn show_above(self, ui: &mut egui::Ui) {
+        // Keep placement and view tool actions at the same position while
+        // preview notices appear or clear between pointer press and release.
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.), egui::Sense::hover());
+        let mut status = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("drawing-inspector-status", self.sheet))
+                .max_rect(rect),
+        );
+        status.set_clip_rect(rect.intersect(ui.clip_rect()));
+        self.show(&mut status);
+    }
+}
+
 impl DrawingEditor {
     pub(super) fn inspector_heading(&self) -> &'static str {
         if let Some(measure) = &self.sheet_measure {
@@ -73,7 +122,7 @@ impl DrawingEditor {
         });
     }
 
-    pub(super) fn inspector_status(&self, ui: &mut egui::Ui, session: &Session) {
+    pub(super) fn inspector_status(&self, ui: &egui::Ui, session: &Session) -> InspectorStatus {
         use egui::{Color32, RichText};
         let margin_error = self
             .draft
@@ -139,46 +188,10 @@ impl DrawingEditor {
             }
         }
 
-        let pending = self.feed.pending();
-        let has_status = pending || !messages.is_empty();
-        let show_status = |ui: &mut egui::Ui| {
-            egui::ScrollArea::vertical()
-                .id_salt(("drawing-status-scroll", self.book, self.selected))
-                .max_height(ui.available_height())
-                .min_scrolled_height(0.)
-                .show(ui, |ui| {
-                    for message in messages {
-                        ui.label(message);
-                    }
-                    if pending {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(text("Building this drawing page…"));
-                        });
-                    }
-                });
-        };
-        if self.inspector_heading() == "Sheet settings" {
-            // Dock feedback below the sheet form so async preview updates
-            // leave Paper and scale in the same position.
-            if has_status {
-                egui::Panel::bottom("drawing-inspector-status")
-                    .exact_size(38.)
-                    .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 3)))
-                    .show(ui, show_status);
-            }
-        } else {
-            // The placement and view tools keep a fixed status row above
-            // their actions, including between pointer press and release.
-            let (rect, _) =
-                ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.), egui::Sense::hover());
-            let mut status = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt(("drawing-inspector-status", self.book, self.selected))
-                    .max_rect(rect),
-            );
-            status.set_clip_rect(rect.intersect(ui.clip_rect()));
-            show_status(&mut status);
+        InspectorStatus {
+            sheet: (self.book, self.selected),
+            messages,
+            pending: self.feed.pending(),
         }
     }
 

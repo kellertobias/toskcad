@@ -1739,6 +1739,13 @@ fn sheet_settings_edit_new_and_saved_pages_with_a_reachable_apply() {
             h.click_at(apply_rect.center());
             assert_eq!(h.revision(), revision);
             h.type_into_field("Printable margin", "12");
+            assert_eq!(sheet_widget(&mut h, apply, true).1, apply_rect);
+            assert_eq!(sheet_widget(&mut h, discard, true).1, discard_rect);
+            assert!(
+                h.texts()
+                    .iter()
+                    .all(|text| !text.contains("or less for this paper"))
+            );
 
             let (_, page_number, _) = sheet_widget(&mut h, "Page number", false);
             h.click_at(page_number.center());

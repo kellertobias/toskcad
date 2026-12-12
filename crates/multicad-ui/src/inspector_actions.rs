@@ -74,6 +74,19 @@ pub(crate) fn scope_with_preview<R>(
     automatic_preview: bool,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    scope_with_body_bottom(ui, owner, accent, automatic_preview, |_| {}, body)
+}
+
+/// A docked region may take space from the scroll body while the action
+/// footer keeps its position against the outer inspector edge.
+pub(crate) fn scope_with_body_bottom<R>(
+    ui: &mut egui::Ui,
+    owner: Option<Owner>,
+    accent: Color32,
+    automatic_preview: bool,
+    dock: impl FnOnce(&mut egui::Ui),
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     let available = ui.available_rect_before_wrap();
     // Capture the non-scrolling parent's UI context. Action rows must never
     // inherit a scroll body's culling, opacity, interaction ancestry or IDs.
@@ -141,12 +154,18 @@ pub(crate) fn scope_with_preview<R>(
             .max_rect(rect),
     );
     content.set_clip_rect(rect.intersect(ui.clip_rect()));
+    dock(&mut content);
+    content.set_clip_rect(
+        content
+            .clip_rect()
+            .intersect(content.available_rect_before_wrap()),
+    );
     let result = egui::ScrollArea::vertical()
         .id_salt((
             "inspector-content",
             crate::controls::active_inspector_heading(ui),
         ))
-        .max_height(rect.height())
+        .max_height(content.available_height())
         .auto_shrink([false, false])
         .show(&mut content, body)
         .inner;
