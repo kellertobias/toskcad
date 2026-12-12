@@ -4587,6 +4587,7 @@ impl SketchEditor {
                 .size_range(160. ..=(ui.available_width() * 0.35).max(160.))
                 .resizable(true)
                 .show(ui, |ui| {
+                    crate::theme::sidebar_buttons(ui);
                     // CAD-415: while a sketch is open, Model and Sketch tabs;
                     // the Sketch tab opens with the sketch.
                     let tab = self.sidebar_tabs(ui);
@@ -4659,6 +4660,7 @@ impl SketchEditor {
         if self.show_inspector {
             crate::controls::inspector_panel(ui,"source-inspector")
             .show(ui, |ui| {
+                crate::theme::sidebar_buttons(ui);
                 crate::controls::inspector_layout(ui);
                 let title = self.active_inspector_title(sketch_mode);
                 let part_inspector_idle = self.model_workspace && !sketch_mode

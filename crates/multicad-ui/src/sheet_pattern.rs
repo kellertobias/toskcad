@@ -212,6 +212,7 @@ impl Workspace {
         let part = view.source.2;
         let folded = crate::controls::inspector_panel(ui, "source-inspector")
             .show(ui, |ui| {
+                crate::theme::sidebar_buttons(ui);
                 crate::controls::inspector_layout(ui);
                 ui.heading(crate::localization::text("Inspector"));
                 ui.separator();

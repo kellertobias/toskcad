@@ -884,6 +884,7 @@ impl ExportWorkspace {
                     .inner_margin(12),
             )
             .show(ui, |ui| {
+                crate::theme::sidebar_buttons(ui);
                 crate::controls::inspector_layout(ui);
                 ui.heading(crate::localization::text("Exports"));
                 egui::ScrollArea::vertical()
@@ -989,6 +990,7 @@ impl ExportWorkspace {
             )
             .show(ui, |ui| {
                 use crate::inspector_actions::{self, Button, Owner};
+                crate::theme::sidebar_buttons(ui);
                 crate::controls::inspector_layout(ui);
                 if self.draft.is_some() {
                     ui.heading(crate::localization::text("Output settings"));

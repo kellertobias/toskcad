@@ -650,6 +650,7 @@ impl DrawingEditor {
             .default_size(270.)
             .show(ui, |ui| {
                 use crate::inspector_actions::{self, Owner};
+                crate::theme::sidebar_buttons(ui);
                 let heading = self.inspector_heading();
                 let new_drawing = crate::controls::sidebar_heading(
                     ui,

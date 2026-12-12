@@ -49,6 +49,7 @@ impl Application {
                     .inner_margin(12),
             )
             .show(ui, |ui| {
+                crate::theme::sidebar_buttons(ui);
                 project.plate.show_settings(ui, &project.session, scene)
             })
             .inner;

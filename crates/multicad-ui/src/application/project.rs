@@ -280,6 +280,7 @@ impl Application {
                     .inner_margin(crate::theme::SIDEBAR_MARGIN),
             )
             .show(ui, |ui| {
+                crate::theme::sidebar_buttons(ui);
                 egui::ScrollArea::vertical()
                     .id_salt("project-details-scroll")
                     .auto_shrink([false, false])

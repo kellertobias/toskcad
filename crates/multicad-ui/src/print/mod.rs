@@ -561,6 +561,7 @@ impl PrintWorkspace {
         crate::controls::sidebar(ui, egui::Panel::right("quick-3mf-inspector"))
             .frame(egui::Frame::new().fill(crate::theme::PANEL).inner_margin(12))
             .show(ui, |ui| {
+                crate::theme::sidebar_buttons(ui);
                 crate::controls::inspector_form(ui, "Output settings");
                 egui::ScrollArea::vertical()
                     .id_salt("quick-3mf-settings")
