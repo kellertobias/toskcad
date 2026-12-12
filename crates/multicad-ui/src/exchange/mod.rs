@@ -1,4 +1,5 @@
 //! Saved output sets and nonblocking, attributable export jobs.
+mod archive;
 mod backend;
 mod destination;
 mod drawing_pdf;
@@ -219,6 +220,7 @@ struct JobSummary {
 }
 #[derive(Default)]
 pub struct ExportWorkspace {
+    archive: Option<archive::Job>,
     drawing_pdf: drawing_pdf::State,
     backend: Option<Box<dyn ExportBackend>>,
     selected: Option<EntityId>,
@@ -316,14 +318,16 @@ impl ExportWorkspace {
         self.draft != self.original
     }
     pub fn writing(&self) -> bool {
-        self.pending.values().any(|p| p.run)
+        self.archive.is_some()
+            || self.pending.values().any(|p| p.run)
             || self.writing_schedule()
             // Direct PDF accepts publication before its automatic preview.
             // Keep lifecycle guards until the complete job acknowledges it.
             || self.drawing_pdf.pending()
     }
     pub fn pending(&self) -> bool {
-        !self.pending.is_empty()
+        self.archive.is_some()
+            || !self.pending.is_empty()
             || self.drawing_pdf.pending()
             || self.backend.as_ref().is_some_and(|b| b.pending())
     }
@@ -642,6 +646,9 @@ impl ExportWorkspace {
             ExportTool::Cancel => {
                 self.cancel_drawing_pdf();
                 if let Some(b) = self.backend.as_mut() {
+                    if let Some(archive) = &self.archive {
+                        b.cancel(archive.id);
+                    }
                     for id in self.pending.keys().chain(self.schedule.jobs.keys()) {
                         b.cancel(*id);
                     }
@@ -669,6 +676,10 @@ impl ExportWorkspace {
             }
         }
         for reply in replies {
+            if self.archive.as_ref().is_some_and(|job| job.id == reply.id) {
+                self.accept_archive(reply);
+                continue;
+            }
             if self.drawing_pdf.owns(reply.id) {
                 self.receive_drawing_pdf(reply, s);
                 continue;

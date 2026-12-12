@@ -167,6 +167,13 @@ pub struct RunReceipt {
     pub reused: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchiveReceipt {
+    pub path: std::path::PathBuf,
+    pub files: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(
     tag = "kind",
@@ -179,6 +186,7 @@ pub enum ExportResult {
     Run(Result<RunReceipt, ExportError>),
     PlanarCatalog(Result<Box<PlanarCatalog>, ExportError>),
     Schedule(Result<Box<ScheduleReceipt>, ExportError>),
+    Archive(Result<ArchiveReceipt, ExportError>),
 }
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

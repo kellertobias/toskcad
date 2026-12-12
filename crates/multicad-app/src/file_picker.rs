@@ -36,6 +36,7 @@ impl FilePicker for NativePicker {
             Kind::SavePrintPackage => "Save 3MF print package",
             Kind::SaveCsv => "Export schedule CSV",
             Kind::SaveViewportPng => "Export viewport PNG",
+            Kind::SaveExportArchive => "Save export ZIP",
             Kind::ChooseFolder => "Choose export output folder",
         }));
         dialog = match request.kind {
@@ -51,6 +52,7 @@ impl FilePicker for NativePicker {
             Kind::SavePrintPackage => dialog.add_filter(text("3MF print package"), &["3mf"]),
             Kind::SaveCsv => dialog.add_filter(text("CSV schedule"), &["csv"]),
             Kind::SaveViewportPng => dialog.add_filter(text("PNG image"), &["png"]),
+            Kind::SaveExportArchive => dialog.add_filter(text("ZIP archive"), &["zip"]),
             Kind::ChooseFolder => dialog,
             _ => dialog.add_filter(
                 text("ToskCAD project"),
@@ -69,7 +71,11 @@ impl FilePicker for NativePicker {
             Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>,
         > = if matches!(
             request.kind,
-            Kind::SaveProject | Kind::SavePrintPackage | Kind::SaveCsv | Kind::SaveViewportPng
+            Kind::SaveProject
+                | Kind::SavePrintPackage
+                | Kind::SaveCsv
+                | Kind::SaveViewportPng
+                | Kind::SaveExportArchive
         ) {
             Box::pin(dialog.save_file())
         } else if request.kind == Kind::ChooseFolder {
@@ -91,6 +97,9 @@ impl FilePicker for NativePicker {
                     }
                     if request.kind == Kind::SaveCsv && path.extension().is_none() {
                         path.set_extension("csv");
+                    }
+                    if request.kind == Kind::SaveExportArchive && path.extension().is_none() {
+                        path.set_extension("zip");
                     }
                     path
                 });

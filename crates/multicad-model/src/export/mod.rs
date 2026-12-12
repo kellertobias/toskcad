@@ -1,5 +1,6 @@
 //! Native output jobs rebuild an immutable source snapshot. No Scene, display
 //! mesh, retained viewport state or foreign native handle is an export input.
+mod archive;
 pub mod dxf;
 pub mod mesh;
 mod mesh_indexing;

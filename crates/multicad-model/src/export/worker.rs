@@ -40,6 +40,12 @@ enum Request {
         target: Option<(PathBuf, ContentHash)>,
         actor: Actor,
     },
+    Archive {
+        document: Document,
+        revision: u64,
+        path: PathBuf,
+        actor: Actor,
+    },
 }
 impl Request {
     fn info(&self, id: EntityId) -> Info {
@@ -67,6 +73,12 @@ impl Request {
                 revision,
                 actor,
                 ..
+            }
+            | Self::Archive {
+                document,
+                revision,
+                actor,
+                ..
             } => Info {
                 id,
                 document: document.id(),
@@ -82,6 +94,7 @@ impl Request {
                 ),
                 catalog: matches!(self, Self::PlanarCatalog { .. }),
                 schedule: matches!(self, Self::Schedule { .. }),
+                archive: matches!(self, Self::Archive { .. }),
             },
         }
     }
@@ -95,6 +108,7 @@ struct Info {
     run: bool,
     catalog: bool,
     schedule: bool,
+    archive: bool,
 }
 impl Info {
     fn reply(&self, result: ExportResult) -> ExportReply {
@@ -107,15 +121,17 @@ impl Info {
         }
     }
     fn failed(&self, message: &str) -> ExportReply {
-        let error = Err(failure(ErrorKind::Io, None, message));
-        self.reply(if self.schedule {
-            ExportResult::Schedule(Err(failure(ErrorKind::Io, None, message)))
+        let error = || failure(ErrorKind::Io, None, message);
+        self.reply(if self.archive {
+            ExportResult::Archive(Err(error()))
+        } else if self.schedule {
+            ExportResult::Schedule(Err(error()))
         } else if self.catalog {
-            ExportResult::PlanarCatalog(Err(failure(ErrorKind::Io, None, message)))
+            ExportResult::PlanarCatalog(Err(error()))
         } else if self.run {
-            ExportResult::Run(error)
+            ExportResult::Run(Err(error()))
         } else {
-            ExportResult::Preview(Err(failure(ErrorKind::Io, None, message)))
+            ExportResult::Preview(Err(error()))
         })
     }
 }
@@ -228,6 +244,23 @@ impl ExportWorker {
                         )
                         .map(Box::new),
                 ),
+                Request::Archive {
+                    document,
+                    revision,
+                    path,
+                    actor,
+                } => {
+                    // Batch previews cannot replace the last interactive preview.
+                    let mut batch = None;
+                    ExportResult::Archive(
+                        exporter
+                            .with_backend(
+                                backend,
+                                (backend == GeometryBackend::Rust).then_some(&mut batch),
+                            )
+                            .archive(&document, revision, &path, &actor, Some(interrupt)),
+                    )
+                }
             }
         })
     }
@@ -366,6 +399,20 @@ impl ExportWorker {
             revision,
             spec,
             target: target.map(|(p, h)| (p.to_owned(), h)),
+            actor,
+        })
+    }
+    pub fn archive(
+        &self,
+        document: &Document,
+        revision: u64,
+        path: &Path,
+        actor: Actor,
+    ) -> Result<EntityId, ExportError> {
+        self.enqueue(Request::Archive {
+            document: document.clone(),
+            revision,
+            path: path.to_owned(),
             actor,
         })
     }

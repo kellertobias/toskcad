@@ -257,7 +257,10 @@ fn general_commits_details_without_an_apply_button_and_starts_modeling() {
         .unwrap()
         .outer_rect;
     assert!(enabled && header.contains_rect(start));
-    assert!(header.center().distance(start.center()) <= 1.);
+    let (archive, available) = button(&out, "Export all");
+    assert!(!available && header.contains_rect(archive));
+    assert!(start.right() < archive.left());
+    assert!(header.center().distance(start.union(archive).center()) <= 1.);
     assert!((metadata.top() - header.bottom()).abs() <= 1.);
     for label in ["Project Contents", "No saved poses", "No drawings yet."] {
         assert!(
@@ -300,7 +303,10 @@ fn empty_general_starts_the_same_model_from_the_keyboard() {
         .unwrap()
         .outer_rect;
     assert!(enabled && header.contains_rect(start));
-    assert!(header.center().distance(start.center()) <= 1.);
+    let (archive, available) = button(&out, "Export all");
+    assert!(!available && header.contains_rect(archive));
+    assert!(start.right() < archive.left());
+    assert!(header.center().distance(start.union(archive).center()) <= 1.);
     let access = out.platform_output.accesskit_update.as_ref().unwrap();
     let start = access
         .nodes
@@ -334,6 +340,139 @@ fn empty_general_starts_the_same_model_from_the_keyboard() {
     frame(&ctx, &mut app, size, key_events(egui::Key::Enter)).drop_without_applying_deltas();
     assert_eq!(app.mode, Mode::Model);
     assert_eq!(app.current().session.document().id(), document);
+}
+
+#[test]
+fn export_archive_action_chooses_a_zip_and_preserves_project_source() {
+    use crate::file_picker::{FilePicker, Kind, Reply, Request as PickerRequest};
+    use multicad_core::{
+        drawings::{DrawingBook, Page},
+        exchange::{ArchiveReceipt, ExportError, ExportReply, ExportResult, PreviewKey},
+    };
+    use std::{
+        path::Path,
+        sync::{Arc, Mutex},
+    };
+
+    #[derive(Default)]
+    struct ArchiveService {
+        accepted: Option<ExportReply>,
+        reply: Option<ExportReply>,
+    }
+    struct Backend(Arc<Mutex<ArchiveService>>);
+    impl crate::exchange::ExportBackend for Backend {
+        fn preview(
+            &mut self,
+            _: &Document,
+            _: u64,
+            _: EntityId,
+            _: Actor,
+        ) -> Result<EntityId, ExportError> {
+            panic!("Export all must use the archive worker");
+        }
+        fn run(
+            &mut self,
+            _: &Document,
+            _: u64,
+            _: &PreviewKey,
+            _: &Path,
+            _: Actor,
+        ) -> Result<EntityId, ExportError> {
+            panic!("Export all must use the archive worker");
+        }
+        fn archive(
+            &mut self,
+            document: &Document,
+            revision: u64,
+            path: &Path,
+            actor: Actor,
+        ) -> Result<EntityId, ExportError> {
+            let id = EntityId::new();
+            self.0.lock().unwrap().accepted = Some(ExportReply {
+                id,
+                document: document.id(),
+                revision,
+                actor,
+                result: ExportResult::Archive(Ok(ArchiveReceipt {
+                    path: path.into(),
+                    files: 1,
+                })),
+            });
+            Ok(id)
+        }
+        fn cancel(&mut self, _: EntityId) -> bool {
+            false
+        }
+        fn poll(&mut self) -> Option<ExportReply> {
+            self.0.lock().unwrap().reply.take()
+        }
+        fn pending(&self) -> bool {
+            false
+        }
+    }
+    struct Picker(Arc<Mutex<Vec<PickerRequest>>>);
+    impl FilePicker for Picker {
+        fn start(&mut self, request: PickerRequest) -> Result<(), String> {
+            self.0.lock().unwrap().push(request);
+            Ok(())
+        }
+        fn poll(&mut self) -> Option<Reply> {
+            None
+        }
+    }
+
+    let document = Document::new("Cabinet")
+        .unwrap()
+        .edited(&[Mutation::Insert(
+            DrawingBook {
+                pages: vec![Page::new("A-1"), Page::new("A-2")],
+            }
+            .entity("Cabinet drawing")
+            .unwrap(),
+        )])
+        .unwrap();
+    let mut app = Application::with_document(Box::new(Storage), document.clone()).unwrap();
+    app.pending_files.clear();
+    let service = Arc::new(Mutex::new(ArchiveService::default()));
+    let provider = service.clone();
+    app.set_export_backends(Arc::new(move || Box::new(Backend(provider.clone()))))
+        .unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    app.set_file_picker(Box::new(Picker(requests.clone())));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::theme::configure(&ctx);
+    let size = egui::vec2(1024., 600.);
+    click(&ctx, &mut app, size, "Export all");
+    frame(&ctx, &mut app, size, vec![]).drop_without_applying_deltas();
+    let request = requests.lock().unwrap()[0].clone();
+    assert_eq!(request.kind, Kind::SaveExportArchive);
+    assert_eq!(request.suggested_name.as_deref(), Some("Cabinet.zip"));
+    let chosen = std::env::temp_dir().join("archive");
+    app.accept_picker_reply(Reply {
+        id: request.id,
+        result: Ok(Some(chosen.clone())),
+    });
+    assert!(app.file_action.is_none());
+    assert!(app.current().exchange.writing());
+    assert!(app.should_defer_close());
+    {
+        let mut service = service.lock().unwrap();
+        let accepted = service.accepted.take().unwrap();
+        assert_eq!(
+            accepted.result,
+            ExportResult::Archive(Ok(ArchiveReceipt {
+                path: chosen.with_extension("zip"),
+                files: 1,
+            }))
+        );
+        service.reply = Some(accepted);
+    }
+    frame(&ctx, &mut app, size, vec![]).drop_without_applying_deltas();
+    assert!(!app.current().exchange.writing());
+    assert!(app.message.contains("Exported 1 file") && !app.message_error);
+    assert_eq!(app.current().session.document(), &document);
+    assert_eq!(app.current().session.revision(), 0);
 }
 #[test]
 fn parameters_put_actions_in_a_ribbon_and_keep_the_table_below_it() {

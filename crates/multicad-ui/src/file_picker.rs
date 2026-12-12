@@ -17,6 +17,7 @@ pub enum Kind {
     /// A schedule CSV destination.
     SaveCsv,
     SaveViewportPng,
+    SaveExportArchive,
     /// An existing folder that receives an export bundle.
     ChooseFolder,
 }

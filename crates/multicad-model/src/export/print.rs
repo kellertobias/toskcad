@@ -1011,7 +1011,7 @@ impl GeometryExporter<'_> {
             )?
             .preview)
     }
-    fn print_plate_preview(
+    pub(super) fn print_plate_preview(
         &self,
         document: &Document,
         revision: u64,
@@ -1048,7 +1048,7 @@ impl GeometryExporter<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn write_print_plate(
+    pub(super) fn write_print_plate(
         &self,
         document: &Document,
         revision: u64,

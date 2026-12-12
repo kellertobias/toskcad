@@ -35,6 +35,19 @@ pub trait ExportBackend {
         directory: &Path,
         actor: Actor,
     ) -> Result<EntityId, ExportError>;
+    fn archive(
+        &mut self,
+        _document: &Document,
+        _revision: u64,
+        _path: &Path,
+        _actor: Actor,
+    ) -> Result<EntityId, ExportError> {
+        Err(ExportError::new(
+            multicad_core::exchange::ErrorKind::Unsupported,
+            None,
+            "Native ZIP export is unavailable",
+        ))
+    }
     /// Build one schedule on the snapshot. With a target, write its CSV to
     /// that path only when it still hashes to the accepted preview.
     fn schedule(

@@ -197,42 +197,123 @@ impl Application {
             self.project_ribbon(ui, MATERIALS_TAB, "project-material-ribbon");
         } else {
             let command = Command::Mode(Mode::Model);
-            let start = egui::Panel::top("project-general-header")
+            if let Some((message, error)) = self.current_mut().exchange.take_notice() {
+                self.message = message;
+                self.message_error = error;
+            }
+            let (start, export) = egui::Panel::top("project-general-header")
                 .exact_size(project_ribbon_height())
                 .frame(egui::Frame::new().fill(crate::theme::PANEL))
                 .show(ui, |ui| {
-                    let button = egui::Rect::from_center_size(
-                        ui.max_rect().center(),
-                        egui::vec2(ui.available_width().min(176.), 36.),
+                    crate::theme::sidebar_buttons(ui);
+                    let gap = 10.;
+                    let width = ((ui.available_width() - gap) * 0.5).clamp(0., 176.);
+                    let group = egui::Rect::from_center_size(
+                        ui.max_rect().center(), egui::vec2(2. * width + gap, 36.),
                     );
-                    ui.scope_builder(
+                    let bounds = |left| egui::Rect::from_min_size(
+                        egui::pos2(left, group.top()), egui::vec2(width, group.height()),
+                    );
+                    let enabled = self.enabled(command);
+                    let start = ui.scope_builder(
                         egui::UiBuilder::new()
                             .id_salt("start-modeling")
-                            .max_rect(button),
+                            .max_rect(bounds(group.left())),
                         |ui| {
-                            let enabled = self.enabled(command);
-                            let response = controls::centered_action(
+                            controls::centered_action(
                                 ui,
                                 "Start Modeling",
                                 enabled,
                                 ui.visuals().selection.bg_fill,
-                            );
-                            controls::register_workspace_entry(ui, enabled.then_some(response.id));
-                            response
-                                .on_disabled_hover_text(crate::localization::text(
-                                    "Finish editing the project details first",
-                                ))
-                                .clicked()
+                            )
+                            .on_disabled_hover_text(crate::localization::text(
+                                "Finish editing the project details first",
+                            ))
                         },
-                    )
-                    .inner
+                    ).inner;
+                    let blocker = self.export_archive_blocker();
+                    let export = ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .id_salt("export-all")
+                            .max_rect(bounds(group.left() + width + gap)),
+                        |ui| {
+                            let label = crate::localization::localized_format!("Export all", "Alles exportieren");
+                            controls::centered_action(
+                                ui,
+                                &label,
+                                blocker.is_none(),
+                                ui.visuals().widgets.inactive.weak_bg_fill,
+                            )
+                            .on_hover_text(crate::localization::text(
+                                "Collect saved exports, print plates, and drawing PDFs in one ZIP",
+                            ))
+                            .on_disabled_hover_text(crate::localization::text(blocker.unwrap_or_default()))
+                        },
+                    ).inner;
+                    controls::register_workspace_entry(ui, [&start, &export].into_iter()
+                        .find(|response| response.enabled()).map(|r| r.id));
+                    (start.clicked(), export.clicked())
                 })
                 .inner;
             if start {
                 self.execute(command, &[], Channel::Ui);
                 ui.ctx().request_repaint();
             }
+            if export {
+                self.begin_export_archive_dialog();
+                ui.ctx().request_repaint();
+            }
         }
+    }
+
+    fn export_archive_blocker(&self) -> Option<&'static str> {
+        let project = self.current();
+        if project.exchange.archive_pending() {
+            Some("Export ZIP is still being built")
+        } else if self.file_busy() || self.file_action.is_some() {
+            Some("Finish the current file operation first")
+        } else if project.pending_edits() || project.exchange.pending() {
+            Some("Apply or discard edits and finish current exports first")
+        } else if !crate::exchange::ExportWorkspace::has_archive_outputs(project.session.document())
+        {
+            Some("Add a saved export or drawing first")
+        } else if self.file_picker.is_none() || !project.exchange.has_backend() {
+            Some("Native ZIP export is unavailable")
+        } else {
+            None
+        }
+    }
+
+    fn begin_export_archive_dialog(&mut self) {
+        if let Some(message) = self.export_archive_blocker() {
+            self.message = message.into();
+            self.message_error = true;
+            return;
+        }
+        self.file_action = Some(FileAction::ExportArchive);
+        self.file_document = Some(self.current().local_id);
+        self.file_path.clear();
+        self.picker_started = false;
+        self.replacement = None;
+    }
+
+    pub(super) fn write_export_archive(&mut self, mut path: PathBuf) -> Result<(), String> {
+        if self.file_document != Some(self.current().local_id) {
+            return Err("Return to the project that opened the ZIP dialog".into());
+        }
+        let project = self.current_mut();
+        if project.pending_edits() {
+            return Err("Apply or discard pending edits before exporting".into());
+        }
+        if path.extension().is_none() {
+            path.set_extension("zip");
+        }
+        project.exchange.start_archive(&project.session, &path)?;
+        self.file_action = None;
+        self.file_document = None;
+        self.message = "Building export ZIP…".into();
+        self.message_error = false;
+        Ok(())
     }
 
     /// Parameters and Materials draw their ribbon like Export: the same tiles,

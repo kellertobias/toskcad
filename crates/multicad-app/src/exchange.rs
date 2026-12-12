@@ -59,6 +59,15 @@ impl multicad_ui::exchange::ExportBackend for Backend {
     ) -> Result<EntityId, ExportError> {
         self.worker()?.run(d, r, k, p, a)
     }
+    fn archive(
+        &mut self,
+        d: &Document,
+        r: u64,
+        path: &Path,
+        a: Actor,
+    ) -> Result<EntityId, ExportError> {
+        self.worker()?.archive(d, r, path, a)
+    }
     fn schedule(
         &mut self,
         d: &Document,

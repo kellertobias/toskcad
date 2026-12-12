@@ -212,6 +212,7 @@ enum FileAction {
     ScheduleCsv,
     ViewportPng,
     ExportFolder,
+    ExportArchive,
 }
 struct CommandRecord {
     input: String,

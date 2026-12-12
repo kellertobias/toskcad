@@ -69,6 +69,7 @@ impl Application {
                 FileAction::PrintPackage | FileAction::PrintPlate(_) => Kind::SavePrintPackage,
                 FileAction::ScheduleCsv => Kind::SaveCsv,
                 FileAction::ViewportPng => Kind::SaveViewportPng,
+                FileAction::ExportArchive => Kind::SaveExportArchive,
                 FileAction::ExportFolder => Kind::ChooseFolder,
             },
             directory: match action {
@@ -90,6 +91,12 @@ impl Application {
                 FileAction::ViewportPng => Some(
                     Path::new(&suggested)
                         .with_extension("png")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                FileAction::ExportArchive => Some(
+                    Path::new(&suggested)
+                        .with_extension("zip")
                         .to_string_lossy()
                         .into_owned(),
                 ),
@@ -174,6 +181,7 @@ impl Application {
                     FileAction::PrintPlate(id) => self.submit_print_plate(id, path),
                     FileAction::ScheduleCsv => self.write_schedule_csv(path),
                     FileAction::ViewportPng => self.write_viewport_png(path),
+                    FileAction::ExportArchive => self.write_export_archive(path),
                     FileAction::ExportFolder => self.use_export_folder(path),
                 }
             }
@@ -220,6 +228,7 @@ impl Application {
             Some(FileAction::PrintPlate(_)) => "Print plate file",
             Some(FileAction::ExportFolder) => "Export output folder",
             Some(FileAction::ViewportPng) => "Export viewport PNG",
+            Some(FileAction::ExportArchive) => "Save export ZIP",
             Some(FileAction::SurfaceHeightMap(_)) => "Import height map",
             _ => "Project file",
         };

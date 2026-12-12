@@ -232,6 +232,7 @@ impl Application {
             FileAction::PrintPlate(id) => self.submit_print_plate(id, path),
             FileAction::ScheduleCsv => self.write_schedule_csv(path),
             FileAction::ViewportPng => self.write_viewport_png(path),
+            FileAction::ExportArchive => self.write_export_archive(path),
             FileAction::ExportFolder => self.use_export_folder(path),
         };
         if let Err(error) = result {
