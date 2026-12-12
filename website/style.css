@@ -355,3 +355,14 @@ footer p { margin:0; }
   .manual-workspace { grid-template-columns:1fr; gap:24px; }
   .manual-feature-list { position:static; max-height:235px; }
 }
+
+.manual-categories { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 24px; }
+.manual-categories a { display:block; min-height:44px; padding:11px 15px; background:var(--ink); text-decoration:none; }
+.manual-categories a[aria-current] { background:var(--blue); color:var(--ink); font-weight:650; }
+.manual-categories a:not([aria-current]):hover { background:var(--surface); }
+@media (min-width:801px) {
+  .workshop-hero .intro { grid-template-columns:minmax(0,.72fr) minmax(0,1.48fr); }
+}
+@media (min-width:1000px) {
+  .move-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
