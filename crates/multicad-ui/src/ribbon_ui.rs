@@ -457,6 +457,9 @@ pub(crate) fn tools_height(
     editing: bool,
     category: Option<crate::architecture_navigation::Category>,
 ) -> f32 {
+    if !tab.uses_tool_strip(mode) {
+        return 0.;
+    }
     let height = Contents::new(registry, mode, tab, editing, category).height();
     if matches!(mode, Mode::Model | Mode::Motion | Mode::Drawings) {
         height.max(workspace_tool_height())
@@ -814,6 +817,9 @@ pub fn show_selectable_with_category(
     selected: impl Fn(Command) -> bool,
     category: Option<crate::architecture_navigation::Category>,
 ) -> Option<Command> {
+    if !tab.uses_tool_strip(mode) {
+        return None;
+    }
     if mode == Mode::Sketch {
         ui.ctx().data_mut(|data| {
             data.remove::<egui::Id>(egui::Id::new(SKETCH_SPLIT_FOCUS));
@@ -1695,16 +1701,13 @@ mod tests {
     /// Regression for the reported empty Wood / Sheet metal workspaces: in
     /// builds between eff1e2d and 5dffdb3 / f9988f9 every entry on those tabs
     /// was an unimplemented extension placeholder, so the ribbon showed only
-    /// the empty-workspace guidance. Every built-in tab must now render at
-    /// least one implemented tool.
+    /// the empty-workspace guidance. Every ribbon with a tool strip must
+    /// render at least one implemented tool.
     #[test]
     fn every_workspace_tab_renders_implemented_tools_including_wood_and_sheet_metal() {
         let registry = Registry::default();
         for workspace in &registry.workspaces {
             for tab in &workspace.tabs {
-                if workspace.mode == Mode::Parameters && matches!(tab.title, "General" | "Export") {
-                    continue;
-                }
                 let ctx = egui::Context::default();
                 let output = frame(&ctx, vec![], |ui| {
                     show(
@@ -1719,6 +1722,15 @@ mod tests {
                 });
                 let shown = labels(&output);
                 output.drop_without_applying_deltas();
+                if !tab.uses_tool_strip(workspace.mode) {
+                    assert!(
+                        shown.is_empty(),
+                        "{} / {} draws a tool strip",
+                        workspace.mode.title(),
+                        tab.title
+                    );
+                    continue;
+                }
                 assert!(
                     !shown
                         .iter()

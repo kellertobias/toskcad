@@ -154,6 +154,7 @@ fn check(size: egui::Vec2, pixels_per_point: f32) {
         frame(&mut app, &ctx, size);
         let painted = frame(&mut app, &ctx, size);
         let ribbon = painted.ribbon;
+        let tab_spec = &app.registry.workspace(mode).tabs[tab];
         let place = format!(
             "{} / {} (editing {editing}) at {size:?} × {pixels_per_point}",
             mode.title(),
@@ -231,10 +232,25 @@ fn check(size: egui::Vec2, pixels_per_point: f32) {
                 }
             }
         }
-        assert!(
-            !tiles.is_empty() || mode == Mode::Sketch,
-            "{place}: no tiles"
-        );
+        if tab_spec.uses_tool_strip(mode) {
+            assert!(
+                !tiles.is_empty() || mode == Mode::Sketch,
+                "{place}: no tiles"
+            );
+        } else {
+            assert!(tiles.is_empty(), "{place}: unexpected tools");
+            assert!(
+                ribbon.height() <= RIBBON_TAB_STRIP + RIBBON_BOTTOM_PAD + 0.5,
+                "{place}: unused tool strip"
+            );
+            assert!(
+                painted
+                    .texts
+                    .iter()
+                    .any(|label| label.text == tab_spec.title && ribbon.contains_rect(label.rect)),
+                "{place}: tab title missing from the ribbon"
+            );
+        }
     }
 }
 #[test]

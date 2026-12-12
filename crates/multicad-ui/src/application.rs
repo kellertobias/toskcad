@@ -2650,7 +2650,7 @@ impl Application {
         self.tab = self.effective_ribbon_tab();
         let (selected_tab, mut action) = self.workspace_tab_bar(ui);
         ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
-        if !self.force_workspace_active() {
+        if workspace.tabs[self.tab].uses_tool_strip(self.mode) {
             egui::Frame::new()
                 .fill(Color32::BLACK)
                 .inner_margin(egui::Margin {
@@ -3718,17 +3718,13 @@ impl Application {
         } else {
             let category = self.active_architecture_category();
             let tab = &self.registry.workspace(self.mode).tabs[self.effective_ribbon_tab()];
-            let tool_height = if self.force_workspace_active() {
-                0.
-            } else {
-                crate::ribbon_ui::tools_height(
-                    &self.registry,
-                    self.mode,
-                    tab,
-                    self.current().sketch.editing,
-                    category,
-                )
-            };
+            let tool_height = crate::ribbon_ui::tools_height(
+                &self.registry,
+                self.mode,
+                tab,
+                self.current().sketch.editing,
+                category,
+            );
             egui::Panel::top("ribbon")
                 .exact_size(RIBBON_TAB_STRIP + tool_height + RIBBON_BOTTOM_PAD)
                 .frame(egui::Frame::new())

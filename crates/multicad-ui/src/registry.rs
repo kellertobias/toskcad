@@ -151,6 +151,12 @@ impl RibbonTab {
     pub fn display_title(&self) -> &'static str {
         crate::localization::text(self.title)
     }
+    pub(crate) fn uses_tool_strip(&self, mode: Mode) -> bool {
+        !matches!(
+            (mode, self.title),
+            (Mode::Parameters, "General" | "Export") | (Mode::Motion, FORCES_TAB)
+        )
+    }
 }
 #[derive(Clone)]
 pub struct Workspace {
