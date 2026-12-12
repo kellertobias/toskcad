@@ -324,3 +324,34 @@ footer p { margin:0; }
   .move-intro,.move-grid { grid-template-columns:1fr; }
   .move-intro { margin-bottom:24px; }
 }
+
+.manual-browser { max-width:1512px; margin-inline:auto; padding:clamp(28px,5vw,68px) var(--margin); }
+.manual-browser .manual-intro { margin:12px 0 24px; }
+.manual-browser .manual-search { margin-bottom:22px; }
+.manual-feature-list { display:none; }
+.manual-browser.is-enhanced .manual-feature-list { display:block; }
+.manual-workspace { display:grid; grid-template-columns:minmax(210px,300px) minmax(0,1fr); align-items:start; gap:clamp(24px,4vw,70px); }
+.manual-feature-list { position:sticky; top:14px; max-height:calc(100dvh - 28px); overflow:auto; background:var(--ink); padding:16px; }
+.manual-feature-group { padding:0; margin-bottom:18px; }
+.manual-feature-group h2 { font-size:17px; margin:4px 0 8px; color:#b6e2ff; }
+.manual-feature-group ul { list-style:none; margin:0; padding:0; }
+.manual-feature-group a { display:flex; gap:10px; align-items:center; min-height:40px; padding:7px; color:var(--white); line-height:1.2; text-decoration:none; }
+.manual-feature-group a:hover,.manual-feature-group a[aria-current] { background:var(--surface); }
+.manual-feature-group a:focus-visible { outline-offset:-2px; }
+.manual-feature-group img { width:20px; height:20px; flex:none; }
+.manual-detail { min-width:0; scroll-margin-top:16px; }
+.manual-detail .manual-entry { border:0; padding:0 0 22px; }
+.manual-detail h2 { display:flex; gap:14px; align-items:center; font-size:clamp(29px,4vw,52px); margin-bottom:12px; }
+.manual-detail h2 img { width:1em; height:1em; flex:none; }
+.manual-detail h2:focus { outline:none; }
+.manual-entry .manual-subheading { margin:26px 0 8px; font-size:19px; }
+.manual-entry .manual-location { font-size:16px; margin-bottom:16px; }
+.manual-entry .command-example { display:flex; align-items:baseline; gap:12px; margin:10px 0; background:#0a1823; }
+.command-example span { color:var(--blue); }
+.manual-entry .command-note { color:#c3dfec; font-size:15px; }
+.manual-source { grid-column:1/-1; }
+.manual-entry figure > a { display:block; position:static; }
+@media (max-width:740px) {
+  .manual-workspace { grid-template-columns:1fr; gap:24px; }
+  .manual-feature-list { position:static; max-height:235px; }
+}

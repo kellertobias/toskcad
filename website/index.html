@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#4599d2">
 <meta property="og:title" content="ToskCAD · Open-source CAD for people who build">
 <meta property="og:description" content="Open-source CAD for people who build. Design wooden, metal and printed parts together.">
-<meta property="og:image" content="https://kellertobias.github.io/toskcad/assets/workshop-in-app.webp?v=20261212-clean-captures">
+<meta property="og:image" content="https://kellertobias.github.io/toskcad/assets/workshop-in-app.webp?v=20261212-manual-browser">
 <link rel="icon" href="assets/icon.png">
 <link rel="stylesheet" href="style.css?v=20261212-move-examples">
 <script src="site.js?v=20261212-move-examples" defer></script>
@@ -25,7 +25,7 @@
 <div class="hero-actions"><a class="action" href="releases.html">Download ToskCAD</a><a class="hero-secondary" href="manual.html">Read the manual</a></div>
 </div>
 <div class="hero-visual">
-<a class="hero-shot native-capture" href="assets/workshop-in-app.webp?v=20261212-clean-captures" aria-label="Preview the completed workshop in ToskCAD"><img src="assets/workshop-in-app.webp?v=20261212-clean-captures" width="1360" height="860" fetchpriority="high" alt="The completed workshop cutaway open in ToskCAD, with the worktable and printed fixtures visible and the gearbox placement editor open in the Inspector."></a>
+<a class="hero-shot native-capture" href="assets/workshop-in-app.webp?v=20261212-manual-browser" aria-label="Preview the completed workshop in ToskCAD"><img src="assets/workshop-in-app.webp?v=20261212-manual-browser" width="1360" height="860" fetchpriority="high" alt="The completed workshop cutaway open in ToskCAD, with the worktable and printed fixtures visible and the gearbox placement editor open in the Inspector."></a>
 <p class="hero-caption">The finished workshop in ToskCAD. <a href="#workshop-video">Watch it come together</a></p>
 </div>
 </div>
@@ -68,11 +68,11 @@
 </figcaption>
 </figure>
 <figure id="drill-guide">
-<a class="native-capture" href="assets/drill-guide-sketch.webp?v=20261212-clean-captures" aria-label="Preview the top-plane sketch"><img src="assets/drill-guide-sketch.webp?v=20261212-clean-captures" width="1360" height="860" loading="lazy" alt="Three circular bushing seats sketched over the drill guide on the XY plane, with the selected 12.2 mm diameter visible in the Inspector."></a>
+<a class="native-capture" href="assets/drill-guide-sketch.webp?v=20261212-manual-browser" aria-label="Preview the top-plane sketch"><img src="assets/drill-guide-sketch.webp?v=20261212-manual-browser" width="1360" height="860" loading="lazy" alt="An inset rectangle and three circular bushing seats over the drill guide on the XY plane."></a>
 <figcaption>
 <h3>Common + 3D printing</h3>
 <p class="project-name">Adjustable drill guide</p>
-<p>Lay out the three bushing seats from above. Their centres are 30 mm apart, and the 12.2 mm seat diameter leaves room for the fit allowance. The model uses Common primitives and Boolean cuts for its body, sliding fence, knobs and the seats for three steel bushings.</p><p>In Project → Export, place the four PETG parts on a print plate. Arrange them on the bed and save the plate to enable 3MF export.</p>
+<p>Lay out the three bushing seats from above. Their centres are 30 mm apart, and the 12.2 mm seat diameter leaves room for the fit allowance. A rectangle follows the top surface with a 4 mm inset. The model uses Common primitives and Boolean cuts for its body, sliding fence, knobs and the seats for three steel bushings.</p><p>In Project → Export, place the four PETG parts on a print plate. Arrange them on the bed and save the plate to enable 3MF export.</p>
 <div class="export-gallery"><a class="supporting-shot native-capture" href="assets/drill-guide-plate.webp?v=20261212-clean-captures" aria-label="Print plate ready for export"><span class="shot-frame"><img src="assets/drill-guide-plate.webp?v=20261212-clean-captures" width="1360" height="860" loading="lazy" alt="The print plate with the body, fence and two knobs arranged on the virtual bed, ready for 3MF export."></span><span>Print plate ready for export ↗</span></a></div>
 </figcaption>
 </figure>
@@ -82,7 +82,7 @@
 <h3>Architecture + library parts</h3>
 <p class="project-name">Apartment with workshop</p>
 <p>Lay out the walls and openings in Architecture. Place the cabinet and workbench as linked projects so they keep their original definitions and can be refreshed after a source edit.</p><p>Generate a floor-plan view in Drawings and check the door swings and room dimensions against the furnished model.</p>
-<div class="export-gallery"><a class="supporting-shot native-capture" href="assets/apartment-reference.webp?v=20261212-clean-captures" aria-label="Linked projects in 3D"><span class="shot-frame"><img src="assets/apartment-reference.webp?v=20261212-clean-captures" width="1360" height="860" loading="lazy" alt="ToskCAD Architecture with the linked workbench and cabinet placed in the apartment."></span><span>Linked projects in 3D ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/apartment-plan.svg?v=20261212-clean-captures"><img src="assets/apartment-plan.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Dimensioned apartment floor plan with wall hatches and door swings."><span>Floor plan ↗</span></a></div>
+<div class="export-gallery"><a class="supporting-shot native-capture" href="assets/apartment-reference.webp?v=20261212-manual-browser" aria-label="Linked projects in 3D"><span class="shot-frame"><img src="assets/apartment-reference.webp?v=20261212-manual-browser" width="1360" height="860" loading="lazy" alt="ToskCAD Architecture with the linked workbench and cabinet placed in the apartment."></span><span>Linked projects in 3D ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/apartment-plan.svg?v=20261212-clean-captures"><img src="assets/apartment-plan.svg?v=20261212-clean-captures" width="420" height="297" loading="lazy" alt="Dimensioned apartment floor plan with wall hatches and door swings."><span>Floor plan ↗</span></a></div>
 </figcaption>
 </figure>
 <figure id="toolcase">
@@ -107,9 +107,9 @@
 <p>Move / Copy translates Box 1 by 28 mm along X. The whole block keeps its shape.</p>
 </article>
 <article>
-<h3>Move a face</h3>
-<a class="native-capture" href="assets/move-face.webp?v=20261212-move-examples" aria-label="Preview: move a face"><img src="assets/move-face-detail.webp?v=20261212-move-examples" width="1360" height="860" loading="lazy" decoding="async" alt="The top surface rises 10 mm with Join active."></a>
-<p>Select the top face, then use Extrude with Join to raise it 10 mm and make the block thicker.</p>
+<h3>Raise a face</h3>
+<a class="native-capture" href="assets/move-face.webp?v=20261212-move-examples" aria-label="Preview: raise a face"><img src="assets/move-face-detail.webp?v=20261212-move-examples" width="1360" height="860" loading="lazy" decoding="async" alt="The top surface rises 10 mm with Join active."></a>
+<p>Extrude with Join raises the top face by 10 mm. Moving a face directly by its boundary edges is <a href="https://plans.tokenet.de/CAD/687">tracked in CAD-687</a>.</p>
 </article>
 <article>
 <h3>Move a corner</h3>
