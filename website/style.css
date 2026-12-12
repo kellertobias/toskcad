@@ -256,3 +256,33 @@ footer p { margin:0; }
   .workflow-strip a { padding:12px 6px; }
 }
 @media (max-width:480px) { .guide-directory { grid-template-columns:1fr; } }
+
+/* Window chrome frames a native capture without obscuring its toolbar. */
+.mac-window { position:relative; }
+.application figure > a.mac-window { position:sticky; }
+.mac-window::before,.image-preview.is-mac-window .preview-image::before {
+  content:"";
+  display:block;
+  height:25px;
+  background:#20252c url("assets/window-controls.svg") 11px center / 39px 9px no-repeat;
+}
+.workshop-hero .hero-shot { clip-path:none; border-radius:var(--radius); }
+.workshop-hero .hero-shot img { aspect-ratio:auto; object-fit:contain; }
+.supporting-shot.mac-window img { border-radius:0 0 var(--radius) var(--radius); }
+.image-preview.is-mac-window .preview-image::before { position:sticky; top:0; left:0; z-index:1; }
+.manual-intro { margin:22px 0 28px; max-width:65ch; font-size:19px; line-height:1.55; }
+.manual-search { margin-bottom:34px; }
+.manual-search label { display:block; font-size:17px; font-weight:650; margin-bottom:8px; }
+.manual-search input { width:min(100%,520px); padding:12px 14px; color:var(--white); background:var(--ink); border:2px solid #477186; font:inherit; font-size:17px; }
+.manual-search input:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+.manual-search p { margin:9px 0 0; color:#c3dfec; }
+.manual-section { padding:0 0 38px; scroll-margin-top:16px; }
+.manual-section > h2 { margin:0 0 16px; }
+.manual-entry { padding:18px 0; border-top:2px solid #477186; scroll-margin-top:16px; }
+.manual-entry:target { padding-inline:14px; background:var(--surface); }
+.manual-entry h3 { margin:0 0 7px; font-size:clamp(22px,2.4vw,27px); }
+.manual-entry h3 a { text-decoration:none; }
+.manual-entry h3 a:hover { text-decoration:underline; }
+.manual-entry p { margin:0; max-width:68ch; font-size:17px; line-height:1.6; }
+.manual-entry .manual-location { margin-bottom:7px; color:#b6e2ff; font-size:15px; }
+@media (max-width:800px) { .application figure > a.mac-window { position:relative; } }

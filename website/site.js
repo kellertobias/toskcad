@@ -32,6 +32,7 @@ function showImage(index) {
   download.href = link.href;
   download.download = new URL(link.href).pathname.split('/').pop();
   caption.textContent = (link.querySelector('span')?.textContent || link.closest('figure')?.querySelector('.project-name')?.textContent || link.closest('figure')?.querySelector('h3')?.textContent || image.alt).replace(/ ↗$/, '');
+  preview.classList.toggle('is-mac-window', link.classList.contains('mac-window'));
   preview.classList.toggle('is-drawing', new URL(link.href).pathname.endsWith('.svg'));
   preview.classList.remove('is-zoomed');
   zoom.setAttribute('aria-pressed', 'false');
