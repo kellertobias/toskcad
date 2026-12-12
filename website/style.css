@@ -64,8 +64,6 @@ figcaption { font-size:18px; line-height:1.6; min-width:0; }
 .export-gallery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:24px; margin-block:26px; }
 .export-gallery .supporting-shot { margin:0; max-width:none; }
 .export-gallery > .supporting-shot:only-child { grid-column:1/-1; max-width:380px; }
-.export-downloads { display:flex; flex-wrap:wrap; gap:8px 22px; margin-block:24px; font-size:16px; }
-.export-downloads a { padding-block:8px; }
 .supporting-shot { display:block; max-width:320px; margin-block:26px; font-size:16px; text-decoration:none; }
 .supporting-shot img { display:block; width:100%; height:auto; border-radius:var(--radius); margin-bottom:12px; }
 .supporting-shot span { display:inline-block; padding-block:6px; text-decoration:underline; text-underline-offset:5px; }
@@ -111,6 +109,7 @@ footer p { margin:0; }
 .preview-toolbar p { flex:1; font-size:16px; margin:0; }
 .preview-toolbar button,.preview-toolbar a { border:0; padding:12px 16px; min-width:44px; min-height:44px; font:inherit; color:var(--ink); background:var(--blue); cursor:pointer; }
 .preview-toolbar a { display:inline-flex; align-items:center; text-decoration:none; }
+.preview-toolbar a[hidden] { display:none; }
 .preview-image { flex:1; min-height:0; overflow:auto; padding:12px; }
 .preview-image img { display:block; width:100%; height:100%; max-width:100%; max-height:100%; object-fit:contain; }
 .is-drawing .preview-image img { background:#fff; }
@@ -124,7 +123,7 @@ footer p { margin:0; }
 .release-status h2 { margin-bottom:24px; }
 .release-status button { border:0; padding:16px 22px; font:inherit; background:var(--blue); color:var(--ink); cursor:pointer; min-height:44px; }
 .release-entry { display:grid; grid-template-columns:1fr 2fr; gap:48px; padding-block:56px; }
-.release-entry:nth-child(even),.install-notes { background:var(--surface); }
+.install-notes { background:var(--surface); }
 .release-heading time { display:block; margin-top:18px; font-size:18px; }
 .release-heading p { font-size:18px; line-height:1.5; margin-top:16px; }
 .release-heading a { display:inline-block; padding-block:8px; }
@@ -257,19 +256,35 @@ footer p { margin:0; }
 }
 @media (max-width:480px) { .guide-directory { grid-template-columns:1fr; } }
 
-/* Window chrome frames a native capture without obscuring its toolbar. */
-.mac-window { position:relative; }
+/* Scale the controls with the captured header, including in the zoomable preview. */
+.mac-window,.shot-frame { position:relative; }
+.mac-window:not(.supporting-shot),.shot-frame { container-type:inline-size; }
 .application figure > a.mac-window { position:sticky; }
-.mac-window::before,.image-preview.is-mac-window .preview-image::before {
+.mac-window:not(.supporting-shot)::before,.mac-window .shot-frame::before,
+.image-preview.is-mac-window .shot-frame::before {
   content:"";
-  display:block;
-  height:25px;
-  background:#20252c url("assets/window-controls.svg") 11px center / 39px 9px no-repeat;
+  position:absolute;
+  z-index:2;
+  pointer-events:none;
+  left:1cqw;
+  top:.64cqw;
+  width:4.85cqw;
+  height:1.55cqw;
+  background:#1b222d url("assets/window-controls.svg") 0 center / 3.65cqw auto no-repeat;
 }
 .workshop-hero .hero-shot { clip-path:none; border-radius:var(--radius); }
 .workshop-hero .hero-shot img { aspect-ratio:auto; object-fit:contain; }
-.supporting-shot.mac-window img { border-radius:0 0 var(--radius) var(--radius); }
-.image-preview.is-mac-window .preview-image::before { position:sticky; top:0; left:0; z-index:1; }
+.supporting-shot .shot-frame { display:block; padding:0; }
+.preview-image .shot-frame { height:100%; }
+.image-preview.is-mac-window .preview-image .shot-frame {
+  width:min(100%, calc((100dvh - 180px) * var(--capture-ratio, 1.58)));
+  height:auto;
+  margin-inline:auto;
+}
+.image-preview.is-mac-window .preview-image img { width:100%; height:auto; }
+.image-preview.is-mac-window.is-zoomed .preview-image .shot-frame {
+  width:max(100%,var(--capture-width,1360px));
+}
 .manual-intro { margin:22px 0 28px; max-width:65ch; font-size:19px; line-height:1.55; }
 .manual-search { margin-bottom:34px; }
 .manual-search label { display:block; font-size:17px; font-weight:650; margin-bottom:8px; }
@@ -286,3 +301,28 @@ footer p { margin:0; }
 .manual-entry p { margin:0; max-width:68ch; font-size:17px; line-height:1.6; }
 .manual-entry .manual-location { margin-bottom:7px; color:#b6e2ff; font-size:15px; }
 @media (max-width:800px) { .application figure > a.mac-window { position:relative; } }
+
+.manual-entry > p + p { margin-top:12px; }
+.manual-entry figure { display:block; background:none; padding:0; margin:18px 0; max-width:860px; }
+.manual-entry .shot-frame { display:block; }
+.manual-entry .manual-command { margin-top:5px; font-size:15px; color:#c3dfec; }
+.manual-entry figure img { display:block; width:100%; height:auto; border-radius:var(--radius); }
+.manual-entry figcaption { margin-top:8px; color:#c3dfec; font-size:15px; }
+.manual-entry ol,.manual-entry ul { padding-left:1.4em; line-height:1.6; }
+.manual-entry table { border-collapse:collapse; width:100%; margin-top:16px; }
+.manual-entry th,.manual-entry td { text-align:left; vertical-align:top; border-bottom:1px solid #477186; padding:9px 10px; }
+.manual-entry th:first-child,.manual-entry td:first-child { padding-left:0; }
+.manual-entry kbd,.manual-entry code { color:#b6e2ff; overflow-wrap:anywhere; }
+.manual-entry pre { margin:12px 0; padding:12px; background:var(--surface); white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.release-heading .release-version { margin-top:12px; margin-bottom:0; color:#b6e2ff; font-size:clamp(20px,2.1vw,28px); }
+.release-archive { padding-block:40px 58px; }
+.release-archive[hidden] { display:none; }
+.release-archive > h2 { font-size:28px; margin-bottom:18px; }
+.archive-row { padding-inline:12px; }
+.archive-row:nth-child(odd) { background:var(--surface); }
+.archive-summary { cursor:pointer; padding-block:14px; }
+.archive-summary strong { margin-inline:8px 20px; font-size:18px; }
+.archive-summary time { color:#c3dfec; font-size:15px; }
+.archive-downloads { padding:8px 0 24px; }
+.archive-downloads > a { display:inline-block; margin-top:24px; }

@@ -8,10 +8,10 @@
 <meta name="theme-color" content="#4599d2">
 <meta property="og:title" content="ToskCAD · Open-source CAD for people who build">
 <meta property="og:description" content="Open-source CAD for people who build. Design wooden, metal and printed parts together.">
-<meta property="og:image" content="https://kellertobias.github.io/toskcad/assets/workbench.jpg?v=20261205-native">
+<meta property="og:image" content="https://kellertobias.github.io/toskcad/assets/workshop-in-app.webp?v=20261212-tool-states">
 <link rel="icon" href="assets/icon.png">
-<link rel="stylesheet" href="style.css?v=20261212-manual">
-<script src="site.js?v=20261212-manual" defer></script>
+<link rel="stylesheet" href="style.css?v=20261212-tool-states">
+<script src="site.js?v=20261212-tool-states" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -25,41 +25,75 @@
 <div class="hero-actions"><a class="action" href="releases.html">Download ToskCAD</a><a class="hero-secondary" href="manual.html">Read the manual</a></div>
 </div>
 <div class="hero-visual">
-<a class="hero-shot mac-window" href="assets/workbench.jpg?v=20261205-native" aria-label="Preview the ToskCAD Model workspace"><img src="assets/workbench.jpg?v=20261205-native" srcset="assets/workbench.jpg?v=20261205-native 1360w, assets/workbench.webp?v=20261205-native 2720w" sizes="(max-width: 800px) 100vw, 55vw" fetchpriority="high" width="1360" height="860" alt="ToskCAD Model workspace showing the Metal ribbon, model tree, workbench with weld callouts and Inspector."></a>
-<p class="hero-caption">ToskCAD’s Metal workbench with the tool ribbon, model tree and inspector. <a href="#workbench">See the project</a></p>
+<a class="hero-shot mac-window" href="assets/workshop-in-app.webp?v=20261212-tool-states" aria-label="Preview the completed workshop in ToskCAD"><img src="assets/workshop-in-app.webp?v=20261212-tool-states" width="1360" height="824" fetchpriority="high" alt="The completed workshop cutaway open in ToskCAD, with the worktable, 3D-printed fixtures and gearbox inside the room."></a>
+<p class="hero-caption">The finished workshop in ToskCAD. <a href="#workshop-video">Watch it come together</a></p>
 </div>
 </div>
 </section>
 <nav class="workflow-strip" aria-label="ToskCAD workflows">
-<a class="mode-project" href="manual.html#project">Project</a>
+<a class="mode-project" href="manual.html#project">Setup project</a>
 <a class="mode-model" href="manual.html#model">Model</a>
-<a class="mode-motion" href="manual.html#motion">Motion</a>
-<a class="mode-drawings" href="manual.html#drawings">Drawings</a>
+<a class="mode-motion" href="manual.html#motion">Simulate</a>
+<a class="mode-drawings" href="manual.html#drawings">Drawing</a>
 <a class="mode-export" href="manual.html#export">Export</a>
 </nav>
 <section class="application" id="application" aria-labelledby="application-title">
 <div class="section-head"><h2 id="application-title">Pick a project.</h2><p>The projects below come with the app. Open one from Examples for an editable copy, and try a different size or construction.</p><nav class="project-links" aria-label="Example projects"><a href="#workbench">Workbench</a><a href="#cabinet">Cabinet</a><a href="#front-panel">Front panel</a><a href="#drill-guide">Drill guide</a><a href="#apartment">Apartment</a><a href="#toolcase">Toolcase</a></nav></div>
 
-<figure id="workbench"><a href="assets/workbench.webp?v=20261205-native" aria-label="Preview the workbench screenshot" class="mac-window"><img src="assets/workbench.jpg?v=20261205-native" srcset="assets/workbench.jpg?v=20261205-native 1x, assets/workbench.webp?v=20261205-native 2x" width="1360" height="860" loading="lazy" alt="A welded steel workbench with a perforated beech top, a vise and weld callouts in ToskCAD's Metal workbench."></a><figcaption><h3>Woodworking + metalworking</h3><p class="project-name">Workbench with a welded frame</p><p>Define the beech stock and make the top in Wood. Drive its 10 × 10 drilling grid with hole diameter, pitch and edge-offset parameters. Use the Metal workbench to build the tube frame, miter the rails and join the members.</p><p>Add the vise jaws with Wood; Common makes the screw shaft, guide rods and handle. Set the welding order and add step notes. The schedule lists all 22 welds in that order, with their joint details.</p><div class="export-gallery"><a class="supporting-shot drawing-sheet" href="assets/workbench-assembly-plan.svg?v=20261102-blueprint"><img src="assets/workbench-assembly-plan.svg?v=20261102-blueprint" width="420" height="297" loading="lazy" alt="Native bench assembly sheet with front, side and top views and overall dimensions."><span>Assembly plan ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/workbench-top-plan.svg?v=20261102-blueprint"><img src="assets/workbench-top-plan.svg?v=20261102-blueprint" width="420" height="297" loading="lazy" alt="Drawing sheet of the beech top and its 100-hole grid, with machining and panel cut schedules."><span>Bench-top hole plan ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/workbench-weld-plan.svg?v=20261102-blueprint"><img src="assets/workbench-weld-plan.svg?v=20261102-blueprint" width="297" height="420" loading="lazy" alt="Native weld plan showing 22 marked joints and their numbered welding sequence."><span>Welding schedule + order ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/workbench-frame-cut-list.svg?v=20261102-blueprint"><img src="assets/workbench-frame-cut-list.svg?v=20261102-blueprint" width="420" height="297" loading="lazy" alt="Native member cut list and bill of materials for the workbench."><span>Frame cuts and parts list ↗</span></a></div><p class="project-note">The weld order documents the example; it is not a qualified welding procedure or structural approval.</p></figcaption></figure>
-<figure id="cabinet"><a href="assets/cabinet.webp?v=20261205-native" aria-label="Preview the cabinet screenshot" class="mac-window"><img src="assets/cabinet.jpg?v=20261205-native" srcset="assets/cabinet.jpg?v=20261205-native 1x, assets/cabinet.webp?v=20261205-native 2x" width="1360" height="860" loading="lazy" alt="The plywood cabinet in ToskCAD Motion with its doors and drawers open, showing the shelves and drawer runners."></a><figcaption><h3>Woodworking + cabinet assistant</h3><p class="project-name">Plywood cabinet</p><p>Use the cabinet assistant to generate the carcass from its width, height, depth and plywood stock. Choose full-height sides and an inset back, then add Domino joints, doors and finger-jointed drawer boxes with the Wood tools.</p><p>Place hinges and drawer runners from the hardware library, and add System 32 shelf-pin rows. Set door rotation and drawer travel in the assembly poses. The cutting list and connector drawings come from the same panel and hardware definitions.</p><div class="export-gallery"><a class="supporting-shot drawing-sheet" href="assets/cabinet-cut-list.svg?v=20261102-blueprint"><img src="assets/cabinet-cut-list.svg?v=20261102-blueprint" width="420" height="297" loading="lazy" alt="Native cabinet panel cutting list with quantities, stock, grain-aware dimensions and edge information."><span>Panel cutting list ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/cabinet-connector-plan.svg?v=20261102-blueprint"><img src="assets/cabinet-connector-plan.svg?v=20261102-blueprint" width="420" height="297" loading="lazy" alt="Native drawing locating cabinet hinge cups, drawer-runner screws and System 32 shelf-pin holes."><span>Connector and drilling plan ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/cabinet-assembly-plan.svg?v=20261102-blueprint"><img src="assets/cabinet-assembly-plan.svg?v=20261102-blueprint" width="420" height="297" loading="lazy" alt="Native cabinet assembly drawing with three views and overall dimensions."><span>Cabinet assembly plan ↗</span></a></div></figcaption></figure>
-<figure id="front-panel"><a href="assets/front-panel.webp?v=20261205-native" aria-label="Preview the front panel screenshot" class="mac-window"><img src="assets/front-panel.jpg?v=20261205-native" srcset="assets/front-panel.jpg?v=20261205-native 1x, assets/front-panel.webp?v=20261205-native 2x" width="1360" height="860" loading="lazy" alt="The bent aluminium front panel with red buttons, a green display and black printed ends in ToskCAD's Metal workbench."></a><figcaption><h3>Metal + Common</h3><p class="project-name">Aluminium front panel</p><p>Sheet metal defines the rectangular base, two flanges and bend settings for the 1.5 mm aluminium stock. Parameters position the display opening and button holes; the inside radius and K-factor control the developed blank.</p><p>Use Common geometry for the PETG end pieces and their fastener holes. Develop the sheet to inspect its cut outline and bend centre lines, keeping the printed ends in a separate export set.</p><div class="export-gallery"><a class="supporting-shot drawing-sheet" href="assets/front-panel-flat-plan.svg?v=20261102-blueprint"><img src="assets/front-panel-flat-plan.svg?v=20261102-blueprint" width="420" height="297" loading="lazy" alt="Dimensioned developed front-panel blank with the display cutout, fourteen circular openings and two 90-degree bend lines."><span>Unfolded sheet drawing ↗</span></a></div><div class="export-downloads" aria-label="Download export files"><a href="assets/front-panel-flat-plan.svg?v=20261102-blueprint" download>Unfolded plan SVG ↓</a><a href="assets/front-panel-developed.dxf" download>Developed sheet DXF ↓</a></div><p class="project-note">The buttons and display are illustrative. Check the real hardware and bending setup before making the panel.</p></figcaption></figure>
-<figure id="drill-guide"><a href="assets/drill-guide.webp?v=20261205-native" aria-label="Preview the adjustable drill guide" class="mac-window"><img src="assets/drill-guide.jpg?v=20261205-native" srcset="assets/drill-guide.jpg?v=20261205-native 1x, assets/drill-guide.webp?v=20261205-native 2x" width="1360" height="860" loading="lazy" alt="The adjustable drill guide in ToskCAD's Common workbench with a teal printed body, two orange thumb knobs and three steel bushings."></a><figcaption><h3>Common + 3D printing</h3><p class="project-name">Adjustable drill guide</p><p>Combine Common primitives and Boolean cuts to make the body, sliding fence and two thumb knobs. Cut seats for the metal bushings and drive the fence and clamps with the shared edge-distance parameter.</p><p>Tag the four PETG parts as <em>printed</em>. Project → Export selects those parts and leaves out the bushings and fasteners. Orient them in the slicer and check the bushing fit on your printer.</p><div class="detail-pair"><a class="supporting-shot mac-window" href="assets/drill-guide-print.jpg?v=20261102-workflows"><img src="assets/drill-guide-print.jpg?v=20261102-workflows" width="1360" height="860" loading="lazy" alt="Native Print preview selecting the guide body, fence and two thumb knobs, excluding metal hardware."><span>Printed-part selection ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/drill-guide-plan.svg?v=20261102-blueprint"><img src="assets/drill-guide-plan.svg?v=20261102-blueprint" width="420" height="297" loading="lazy" alt="Native drill-guide drawing with associative overall dimensions."><span>Guide dimensions ↗</span></a></div></figcaption></figure>
-<figure id="apartment"><a href="assets/apartment-plan.svg?v=20261102-blueprint" aria-label="Preview the apartment floor plan"><img src="assets/apartment-plan.svg?v=20261102-blueprint" width="1587" height="1122" loading="lazy" alt="The apartment floor-plan drawing generated from the model, with wall sections, door swings and dimensions."></a><figcaption><h3>Architecture + library parts</h3><p class="project-name">Apartment with workshop</p><p>Lay out the walls, partitions and openings in Architecture, then place the furniture with Common. Bring in the cabinet and workbench from their existing project files as linked parts.</p><p>Each reference retains its source identity and pinned revision. Refresh the references after editing a source project, then generate the floor plan to check wall sections, door swings and dimensions.</p><a class="supporting-shot mac-window" href="assets/apartment.jpg?v=20261109-ui"><img src="assets/apartment.jpg?v=20261109-ui" width="1360" height="860" loading="lazy" alt="Native Architecture view with the cabinet and workbench placed as linked project references."><span>Linked projects in the 3D layout ↗</span></a><p class="project-note">This is a layout example; structural and building-code checks remain separate.</p></figcaption></figure>
-<figure id="toolcase">
-<a href="assets/toolcase.webp?v=20261205-native" aria-label="Preview the Toolcase screenshot" class="mac-window"><img src="assets/toolcase.jpg?v=20261205-native" srcset="assets/toolcase.jpg?v=20261205-native 1x, assets/toolcase.webp?v=20261205-native 2x" width="1360" height="860" loading="lazy" alt="The Toolcase in ToskCAD Motion with its lower drawer extended, showing the plywood enclosure, aluminium trim and printed drawers."></a>
+<figure id="workbench">
+<a class="mac-window" href="assets/workbench-weld-inspector.webp?v=20261212-tool-states" aria-label="Preview the weld definition"><img src="assets/workbench-weld-inspector.webp?v=20261212-tool-states" width="1360" height="860" loading="lazy" alt="Metal workbench with the Weld joint editor beside the model and an enlarged inset of the Tube / profile ribbon tool."></a>
 <figcaption>
-<h3>Woodworking + Motion</h3>
-<p class="project-name">Toolcase with sliding drawers</p>
-<p>The case combines birch plywood panels, aluminium trim and printed drawers. Open the saved Lower drawer extended pose in Motion to see the drawer on its runners.</p>
-<p>In Drawings, the plywood sheet shows both side profiles, with the slots and drilling positions taken from the model.</p>
-<a class="supporting-shot mac-window" href="assets/toolcase-plywood.webp?v=20261205-native"><img src="assets/toolcase-plywood.jpg?v=20261205-native" srcset="assets/toolcase-plywood.jpg?v=20261205-native 1x, assets/toolcase-plywood.webp?v=20261205-native 2x" width="1360" height="860" loading="lazy" alt="ToskCAD Drawings showing the WK-101 sheet with mirrored plywood side profiles, their slots and drill locations."><span>Plywood side drawing in ToskCAD ↗</span></a>
+<h3>Woodworking + metalworking</h3>
+<p class="project-name">Workbench with a welded frame</p>
+<p>In Wood, define the beech stock and drive the hole grid with diameter, pitch and edge offsets. In Metal, use Tube / profile for the frame and add weld marks to the connections. Common tools make the vise screw, guide rods and handle.</p><p>The assembly drawing shows how the bench fits together. The weld sheet pairs the numbered joints with the order of all 22 welds.</p>
+<div class="export-gallery"><a class="supporting-shot drawing-sheet" href="assets/workbench-assembly-plan.svg?v=20261212-tool-states"><img src="assets/workbench-assembly-plan.svg?v=20261212-tool-states" width="420" height="297" loading="lazy" alt="Front, side and top views with overall bench dimensions."><span>Assembly plan ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/workbench-weld-landscape.svg?v=20261212-tool-states"><img src="assets/workbench-weld-landscape.svg?v=20261212-tool-states" width="420" height="297" loading="lazy" alt="Landscape blueprint with frame weld callouts and their 22-step sequence."><span>Weld plan and sequence ↗</span></a></div>
 </figcaption>
 </figure>
-</section>
-<section class="workflow guide-callout" id="tools" aria-labelledby="workflow-title">
-<h2 id="workflow-title">Find a tool in the manual</h2>
-<p>Look up commands by name and see what to select before using them.</p>
-<a class="action" href="manual.html">Open the manual</a>
+<figure id="cabinet">
+<a class="mac-window" href="assets/cabinet-assistant.webp?v=20261212-tool-states" aria-label="Preview the Cabinet Assistant"><img src="assets/cabinet-assistant.webp?v=20261212-tool-states" width="1360" height="860" loading="lazy" alt="The Cabinet Assistant open in Wood beside the plywood model, showing carcass dimensions and construction choices."></a>
+<figcaption>
+<h3>Woodworking + cabinet assistant</h3>
+<p class="project-name">Plywood cabinet</p>
+<p>Start with the Cabinet Assistant and choose the carcass dimensions, panel stock and back construction. Use Wood to make the doors and finger-jointed drawer boxes, then place hinges and runners from the hardware library.</p><p>The panel cutting list records the stock and grain sizes. The drilling plan locates the hinge cups, runner screws and System 32 shelf pins.</p>
+<div class="export-gallery"><a class="supporting-shot drawing-sheet" href="assets/cabinet-cut-list.svg?v=20261212-tool-states"><img src="assets/cabinet-cut-list.svg?v=20261212-tool-states" width="420" height="297" loading="lazy" alt="Cutting list with panel sizes, quantities, stock and grain."><span>Panel cutting list ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/cabinet-connector-plan.svg?v=20261212-tool-states"><img src="assets/cabinet-connector-plan.svg?v=20261212-tool-states" width="420" height="297" loading="lazy" alt="Drilling locations for the hinge cups, drawer runners and shelf pins."><span>Connector drilling plan ↗</span></a></div>
+</figcaption>
+</figure>
+<figure id="front-panel">
+<a class="mac-window" href="assets/front-panel-inspector.webp?v=20261212-tool-states" aria-label="Preview the sheet-metal definition"><img src="assets/front-panel-inspector.webp?v=20261212-tool-states" width="1360" height="860" loading="lazy" alt="The aluminium front panel selected in Model with its sheet stock, bend radius, K-factor and bend order in the Inspector."></a>
+<figcaption>
+<h3>Metal + Common</h3>
+<p class="project-name">Aluminium front panel</p>
+<p>Build the base and two flanges using 1.5 mm aluminium sheet. Drive the display opening and button holes with parameters, and use Common geometry for the two printed ends and their fastener holes.</p><p>Unfold the sheet to see the cut outline and the two bend lines on the same blank.</p>
+<div class="export-gallery"><a class="supporting-shot drawing-sheet" data-preview-only href="assets/front-panel-flat-plan.svg?v=20261212-tool-states"><img src="assets/front-panel-flat-plan.svg?v=20261212-tool-states" width="420" height="297" loading="lazy" alt="Developed aluminium blank with the display cutout, fourteen holes and two bend lines."><span>Unfolded sheet drawing ↗</span></a></div>
+</figcaption>
+</figure>
+<figure id="drill-guide">
+<a class="mac-window" href="assets/drill-guide-sketch.webp?v=20261212-tool-states" aria-label="Preview the top-plane sketch"><img src="assets/drill-guide-sketch.webp?v=20261212-tool-states" width="1360" height="860" loading="lazy" alt="ToskCAD Sketch showing a rectangular layout on the horizontal XY plane with the drill guide visible from above."></a>
+<figcaption>
+<h3>Common + 3D printing</h3>
+<p class="project-name">Adjustable drill guide</p>
+<p>Open a sketch on the horizontal XY plane to lay out the guide from above. The model uses Common primitives and Boolean cuts for its body, sliding fence, knobs and the seats for three steel bushings.</p><p>In Project → Export, place the four PETG parts on a print plate. Arrange them on the bed and save the plate to enable 3MF export.</p>
+<div class="export-gallery"><a class="supporting-shot mac-window" href="assets/drill-guide-plate.webp?v=20261212-tool-states" aria-label="Print plate ready for export"><span class="shot-frame"><img src="assets/drill-guide-plate.webp?v=20261212-tool-states" width="1360" height="860" loading="lazy" alt="The print plate with the body, fence and two knobs arranged on the virtual bed, ready for 3MF export."></span><span>Print plate ready for export ↗</span></a></div>
+</figcaption>
+</figure>
+<figure id="apartment">
+<a class="mac-window" href="assets/apartment-drawings.webp?v=20261212-tool-states" aria-label="Preview the apartment in Drawings"><img src="assets/apartment-drawings.webp?v=20261212-tool-states" width="1360" height="860" loading="lazy" alt="ToskCAD Drawings mode with the apartment floor plan, drawing tree and Sheet settings visible."></a>
+<figcaption>
+<h3>Architecture + library parts</h3>
+<p class="project-name">Apartment with workshop</p>
+<p>Lay out the walls and openings in Architecture. Place the cabinet and workbench as linked projects so they keep their original definitions and can be refreshed after a source edit.</p><p>Generate a floor-plan view in Drawings and check the door swings and room dimensions against the furnished model.</p>
+<div class="export-gallery"><a class="supporting-shot mac-window" href="assets/apartment.jpg?v=20261109-ui" aria-label="Linked projects in 3D"><span class="shot-frame"><img src="assets/apartment.jpg?v=20261109-ui" width="1360" height="860" loading="lazy" alt="ToskCAD Architecture with the linked workbench and cabinet placed in the apartment."></span><span>Linked projects in 3D ↗</span></a><a class="supporting-shot drawing-sheet" href="assets/apartment-plan.svg?v=20261212-tool-states"><img src="assets/apartment-plan.svg?v=20261212-tool-states" width="420" height="297" loading="lazy" alt="Dimensioned apartment floor plan with wall hatches and door swings."><span>Floor plan ↗</span></a></div>
+</figcaption>
+</figure>
+<figure id="toolcase">
+<a class="mac-window" href="assets/toolcase-motion-study.webp?v=20261212-tool-states" aria-label="Preview the drawer travel study"><img src="assets/toolcase-motion-study.webp?v=20261212-tool-states" width="1360" height="860" loading="lazy" alt="ToskCAD Motion showing the Toolcase with a drawer extended at a sampled travel position and the study results in the Inspector."></a>
+<figcaption>
+<h3>Woodworking + motion study</h3>
+<p class="project-name">Toolcase with sliding drawers</p>
+<p>Build the plywood enclosure in Wood, then use a slider joint for the lower drawer. Run the Lower drawer clearance study in Motion and select a sampled travel position to inspect clearances.</p><p>The plywood drawing takes the side profiles, slots and drilling positions from the same model.</p>
+<div class="export-gallery"><a class="supporting-shot mac-window" href="assets/toolcase-plywood.webp?v=20261212-tool-states" aria-label="Plywood side drawing"><span class="shot-frame"><img src="assets/toolcase-plywood.webp?v=20261212-tool-states" width="1360" height="860" loading="lazy" alt="ToskCAD Drawings showing the plywood side profiles with slots and hole positions."></span><span>Plywood side drawing ↗</span></a></div>
+</figcaption>
+</figure>
 </section>
 <section class="workshop-video" id="workshop-video" aria-labelledby="workshop-video-title">
 <div class="workshop-video-heading"><h2 id="workshop-video-title">Build the workshop in ToskCAD.</h2><p>Draw the room, build the table and gearbox in separate projects, then bring them together and export the cutaway.</p></div>
@@ -78,7 +112,7 @@
 <footer><a href="./" aria-label="ToskCAD home"><img class="footer-logo" src="assets/logo-monochrome.png" width="640" height="215" alt="ToskCAD"></a><p>Open-source native CAD · GPL v3 or later</p><a href="https://github.com/kellertobias/TOSKCAD">Explore the source ↗</a></footer>
 <dialog class="image-preview" aria-label="Image preview">
 <div class="preview-toolbar"><button type="button" data-preview="previous" aria-label="Previous image">←</button><p id="preview-caption" aria-live="polite" aria-atomic="true"></p><button type="button" data-preview="next" aria-label="Next image">→</button><button type="button" data-preview="zoom" aria-label="Zoom image" aria-pressed="false">Zoom</button><a data-preview="download" download aria-label="Download full-size image or drawing">Save ↓</a><button type="button" data-preview="close" aria-label="Close image preview">Close ×</button></div>
-<div class="preview-image"><img alt=""></div>
+<div class="preview-image"><div class="shot-frame"><img alt=""></div></div>
 </dialog>
 </body>
 </html>

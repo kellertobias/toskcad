@@ -56,15 +56,20 @@ function link(text, href, className) {
 function downloadSize(asset) {
   return (asset.size / 1024 / 1024).toLocaleString('en', { maximumFractionDigits: 1 });
 }
-function renderRelease(release, index) {
+function renderRelease(release) {
   const section = element('section', null, 'release-entry');
   const heading = element('div', null, 'release-heading');
-  const title = element('h2', release.tag_name);
-  title.id = `release-${index}`;
+  const title = element('h2', 'Latest release');
+  title.id = 'latest-release-title';
   section.setAttribute('aria-labelledby', title.id);
   const date = element('time', new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date(release.published_at)));
   date.dateTime = release.published_at;
-  heading.append(title, date, element('p', release.prerelease ? 'Pre-release development build' : 'Development build'), link('Release notes on GitHub ↗', release.html_url));
+  heading.append(title, element('p', release.tag_name, 'release-version'), date, element('p', release.prerelease ? 'Pre-release development build' : 'Development build'), link('Release notes on GitHub ↗', release.html_url));
+  section.append(heading, renderDownloads(release));
+  return section;
+}
+
+function renderDownloads(release) {
   const downloads = element('div', null, 'download-list');
   for (const platform of downloadsFor(release)) {
     const row = element('div', null, 'download-row');
@@ -94,8 +99,7 @@ function renderRelease(release, index) {
     row.append(label, files);
     downloads.append(row);
   }
-  section.append(heading, downloads);
-  return section;
+  return downloads;
 }
 
 export async function loadReleases() {
@@ -103,19 +107,35 @@ export async function loadReleases() {
   const title = document.querySelector('#status-title');
   const copy = document.querySelector('#status-copy');
   const retry = document.querySelector('#retry-releases');
-  const list = document.querySelector('#releases');
+  const latest = document.querySelector('#latest-release');
+  const archive = document.querySelector('#release-archive');
+  const earlier = document.querySelector('#earlier-releases');
   retry.hidden = true;
   status.hidden = false;
   title.textContent = 'Finding the latest release…';
   copy.textContent = 'Checking GitHub for published downloads.';
-  list.setAttribute('aria-busy', 'true');
+  latest.setAttribute('aria-busy', 'true');
+  earlier.setAttribute('aria-busy', 'true');
   try {
     const response = await fetch('https://api.github.com/repos/kellertobias/TOSKCAD/releases?per_page=20', {
       headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
     const releases = publishedReleases(await response.json());
-    list.replaceChildren(...releases.map(renderRelease));
+    const [current, ...older] = releases;
+    latest.replaceChildren(...(current ? [renderRelease(current)] : []));
+    earlier.replaceChildren(...older.map(release => {
+      const row = element('details', null, 'archive-row');
+      const summary = element('summary', null, 'archive-summary');
+      const date = element('time', new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date(release.published_at)));
+      date.dateTime = release.published_at;
+      summary.append(element('strong', release.tag_name), date);
+      const content = element('div', null, 'archive-downloads');
+      content.append(renderDownloads(release), link('Release notes on GitHub ↗', release.html_url));
+      row.append(summary, content);
+      return row;
+    }));
+    archive.hidden = older.length === 0;
     if (releases.length) status.hidden = true;
     else {
       title.textContent = 'No downloads published yet.';
@@ -126,7 +146,8 @@ export async function loadReleases() {
     copy.textContent = 'GitHub may be temporarily unavailable or limiting requests. Try again, or use the GitHub Releases link above to download directly.';
     retry.hidden = false;
   } finally {
-    list.setAttribute('aria-busy', 'false');
+    latest.setAttribute('aria-busy', 'false');
+    earlier.setAttribute('aria-busy', 'false');
   }
 }
 if (typeof document !== 'undefined') {

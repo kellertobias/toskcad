@@ -50,7 +50,7 @@ The front-panel drawing uses a different route because this release has no flat-
 
 Regenerate that presentation with `node tools/website-flat-plan.mjs website/assets/front-panel-flat-pattern.json website/assets/front-panel-flat-plan.svg`. The developer-only renderer accepts closed straight contours and full circles, and rejects unsupported or inconsistent input. `node --test tools/website-flat-plan.test.mjs` checks the actual blank against independent bend-allowance and area calculations, and checks failure cases. No Node.js runtime is added to the application.
 
-Website drawing sheets use the Blueprint palette: white ink on #143e70 paper. After regenerating a sheet and its parameter callouts, run `node tools/website-blueprint.mjs PATH.svg`. This adds an idempotent SVG presentation block; the model geometry, annotations, line weights and embedded logo source stay intact. The same sheet opens in the preview and downloads through Save. `node --test tools/website-blueprint.test.mjs` checks all ten published sheets and rejects invalid paper extents.
+Website drawing sheets use the Blueprint palette: white ink on #143e70 paper. After regenerating a sheet and its parameter callouts, run `node tools/website-blueprint.mjs PATH.svg`. This adds an idempotent SVG presentation block; the model geometry, annotations, line weights and embedded logo source stay intact. Sheets open in the preview. Most also offer Save. `node --test tools/website-blueprint.test.mjs` checks the published example sheets and rejects invalid paper extents.
 
 All imagery belongs to this project. No stock images, synthetic application screenshots or substituted geometry are used. Keep captions and provenance current when replacing captures.
 
@@ -65,3 +65,9 @@ The [Pages workflow](../.github/workflows/pages.yml) uploads only `website/` and
 The downloads page fetches the public releases API for `kellertobias/TOSKCAD`, showing up to six published semantic releases with platform binaries, sources and SHA-256 links. It accepts asset URLs only from that repository and release. A platform download appears when its runtime ZIP, source ZIP and checksum are present. Missing releases, API failures and timeouts leave the direct GitHub Releases link available; failures also offer Retry. No token is needed or included.
 
 Run `node --test tools/website-releases.test.mjs` to check release filtering and asset selection. The same checks run with `npm test`.
+
+### Tool-state captures
+
+The homepage and manual use native ToskCAD 0.22.0 captures of the Cabinet Assistant, weld W1, folded front-panel stock and bend properties, a trial XY sketch on a copy of the drill-guide example, the arranged drill-guide print plate, the apartment's active drawing sheet and the Toolcase's 148 mm sampled drawer preview. The weld image includes a crop of the active Tube / profile ribbon from the same project. The displayed traffic lights are a website overlay at the original title line. The hero and the manual's Tube / profile image come from the original workshop video at 04:33 and 01:06.
+
+The landscape WB-102 presentation keeps the native isometric and its 22 weld callouts at drawing scale on the left. The unchanged order table is on the right, with the original title block below. The viewport paper in the apartment capture reflects the running app. The plan next to it opens as a blueprint.
