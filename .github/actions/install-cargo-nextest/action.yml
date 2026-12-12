@@ -1,0 +1,36 @@
+name: Install pinned cargo-nextest
+description: Install the release test runner for archive and test jobs.
+
+runs:
+  using: composite
+  steps:
+    - name: Install cargo-nextest on Linux and macOS
+      if: runner.os != 'Windows'
+      uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+      with:
+        tool: nextest@0.9.152
+
+    - name: Install the pinned Windows cargo-nextest ZIP
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $version = '0.9.152'
+        $sha256 = 'cc6bf4b6a7ac18e462cd6c9bae67e26921b888249c2988c6acabf3df387ed9d6'
+        $directory = Join-Path $env:RUNNER_TEMP "toskcad-nextest-$version"
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+        $asset = "cargo-nextest-${version}-x86_64-pc-windows-msvc.zip"
+        $archive = Join-Path $directory $asset
+        Invoke-WebRequest -Uri "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$version/$asset" -OutFile $archive
+        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $sha256) {
+          throw "SHA-256 mismatch for $asset"
+        }
+        Expand-Archive -LiteralPath $archive -DestinationPath $directory -Force
+        Remove-Item -LiteralPath $archive
+        $executable = Join-Path $directory 'cargo-nextest.exe'
+        $reportedVersion = @(& $executable nextest --version)
+        $pattern = '^cargo-nextest ' + [regex]::Escape($version) + '(?:\s|$)'
+        if ($LASTEXITCODE -ne 0 -or $reportedVersion.Count -eq 0 -or $reportedVersion[0] -notmatch $pattern) {
+          throw "Unexpected Windows nextest version: $reportedVersion"
+        }
+        Write-Output $reportedVersion
+        $directory | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append

@@ -108,9 +108,7 @@ jobs:
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install pinned cargo-nextest
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: nextest@0.9.152
+        uses: ./.github/actions/install-cargo-nextest
       - name: Linux native window development libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev
@@ -176,9 +174,7 @@ jobs:
           node-version: "24"
       - run: rustup show active-toolchain
       - name: Install pinned cargo-nextest
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: nextest@0.9.152
+        uses: ./.github/actions/install-cargo-nextest
       - name: Linux native window libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev

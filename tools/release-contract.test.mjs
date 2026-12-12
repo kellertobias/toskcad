@@ -128,8 +128,17 @@ test('native regression suites are read-only and stay runnable by hand',()=>{
   const install=`- name: Install pinned cargo-nextest\n        run: cargo install cargo-nextest --version ${nextestVersion} --locked\n`;
   assert.equal(regression.split(install).length-1,1);
   // CI downloads the same pinned nextest release instead of compiling it.
-  const prebuilt=`- name: Install pinned cargo-nextest\n        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3\n        with:\n          tool: nextest@${nextestVersion}\n`;
-  assert.equal(release.split(prebuilt).length-1,2);
+  const bootstrap=readFileSync(new URL('../.github/actions/install-cargo-nextest/action.yml',import.meta.url),'utf8');
+  assert.equal(release.split('uses: ./.github/actions/install-cargo-nextest').length-1,2);
+  assert(bootstrap.includes(`tool: nextest@${nextestVersion}`));
+  assert(bootstrap.includes(`$version = '${nextestVersion}'`));
+  assert.match(bootstrap,/if: runner\.os != 'Windows'\n      uses: taiki-e\/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39/);
+  assert.match(bootstrap,/if: runner\.os == 'Windows'\n      shell: pwsh/);
+  assert.match(bootstrap,/Get-FileHash -LiteralPath \$archive -Algorithm SHA256[\s\S]*Expand-Archive -LiteralPath \$archive/);
+  assert.match(bootstrap,/\$sha256 = '[0-9a-f]{64}'/);
+  assert.match(bootstrap,/& \$executable nextest --version/);
+  assert.match(bootstrap,/\$reportedVersion\[0\] -notmatch \$pattern/);
+  assert.doesNotMatch(bootstrap,/\bunzip\b|cargo-binstall/);
   assert.doesNotMatch(release,/cargo install cargo-nextest/);
   const cargo=readFileSync(new URL('../Cargo.toml',import.meta.url),'utf8');
   const profile=cargo.split('[profile.ci]')[1]?.split(/\n\[/)[0];
