@@ -282,16 +282,37 @@ fn wall_route_selects_one_full_circle_from_a_sketch_with_other_curves() {
     h.frame(vec![]);
     let document = h.app.current().session.document();
     let feature = model::walls(document).next().unwrap().id;
-    h.click_label(&format!(
+    let edit_label = format!(
         "Edit {}",
         crate::model_tree::feature_operation(document, feature)
-    ));
-    let right = h
-        .texts()
-        .into_iter()
-        .find(|label| label.starts_with("Right"))
-        .unwrap();
-    h.click_label(&right);
+    );
+    // Finishing the scene and sketch jobs removes their inspector status rows.
+    h.until("the saved wall edit and its current sketch", |app| {
+        let project = app.current();
+        let editor = &project.sketch;
+        project
+            .scene
+            .is_current(project.session.document().id(), project.session.revision())
+            && !project.scene.pending()
+            && !editor.sketch_evaluation_pending()
+            && editor.solved_for_tests(sketch).is_some()
+            && editor.feature_edit_ready(&project.session, &project.scene, feature)
+    });
+    h.click_label(&edit_label);
+    let project = h.app.current();
+    let Some(crate::modeling::ModelRequest::Wall(edit)) = project
+        .sketch
+        .model_for_tests()
+        .request_for_tests(&project.session)
+    else {
+        panic!(
+            "saved wall editor did not open: {}",
+            project.sketch.status_message()
+        );
+    };
+    assert_eq!(edit.edit_id(), Some(feature));
+    assert_eq!(edit.wall.route, wall.route);
+    h.click_label("Right");
     let (shifted, shifted_bounds) = apply_wall(&mut h);
     assert_eq!(shifted.route, wall.route);
     assert_eq!(shifted.output.body, wall.output.body);

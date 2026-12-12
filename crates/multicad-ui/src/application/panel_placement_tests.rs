@@ -2942,10 +2942,31 @@ fn wood_panel_from_selected_outline_keeps_face_cut_and_join_through_reopen() {
     };
     camera(&mut h);
     pick(&mut h, [40., 70., 18.]);
+    // Finish both workers before the pointer clicks through the inspector rows.
+    h.until("the saved panel outline and its current sketch", |app| {
+        let project = app.current();
+        let editor = &project.sketch;
+        project
+            .scene
+            .is_current(project.session.document().id(), project.session.revision())
+            && !project.scene.pending()
+            && !editor.sketch_evaluation_pending()
+            && editor.solved_for_tests(sketch).is_some()
+            && editor.selected_solid() == Some(part)
+            && editor.primitive_ready()
+    });
     h.click_label("Edit panel outline");
-    h.until("the native linked panel sketch", |app| {
+    let editor = &h.app.current().sketch;
+    assert!(
+        editor.editing,
+        "saved panel outline did not open: {}",
+        editor.status_message()
+    );
+    assert_eq!(editor.selected, Some(sketch));
+    h.until("the native linked panel sketch solution", |app| {
         let sketch_editor = &app.current().sketch;
-        sketch_editor.editing && !sketch_editor.sketch_evaluation_pending()
+        !sketch_editor.sketch_evaluation_pending()
+            && sketch_editor.solved_for_tests(sketch).is_some()
     });
     h.click_label("Constraints");
     h.click_label("Select geometry (in order)");
