@@ -36,7 +36,7 @@ function showImage(index) {
   caption.textContent = (link.getAttribute('aria-label') || link.querySelector('.supporting-shot > span:last-child')?.textContent || link.closest('figure')?.querySelector('.project-name')?.textContent || link.closest('figure')?.querySelector('h3')?.textContent || image.alt).replace(/ ↗$/, '');
   frame.style.setProperty('--capture-ratio', Number(image.getAttribute('width')) / Number(image.getAttribute('height')));
   frame.style.setProperty('--capture-width', `${image.getAttribute('width')}px`);
-  preview.classList.toggle('is-mac-window', link.classList.contains('mac-window'));
+  preview.classList.toggle('is-native-capture', link.classList.contains('native-capture'));
   preview.classList.toggle('is-drawing', new URL(link.href).pathname.endsWith('.svg'));
   preview.classList.remove('is-zoomed');
   zoom.setAttribute('aria-pressed', 'false');
