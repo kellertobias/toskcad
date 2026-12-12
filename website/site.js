@@ -15,7 +15,7 @@ if (motion) {
 }
 
 const preview = document.querySelector('.image-preview');
-const imageLinks = [...document.querySelectorAll('.application a[href], .hero-shot')].filter(link => link.querySelector('img'));
+const imageLinks = [...document.querySelectorAll('.application a[href], .hero-shot, .move-grid a[href]')].filter(link => link.querySelector('img'));
 const gallery = [...new Map(imageLinks.map(link => [link.href, link])).values()];
 const previewImage = preview.querySelector('img');
 const caption = preview.querySelector('#preview-caption');
@@ -33,7 +33,7 @@ function showImage(index) {
   download.hidden = link.hasAttribute('data-preview-only');
   download.href = link.href;
   download.download = new URL(link.href).pathname.split('/').pop();
-  caption.textContent = (link.getAttribute('aria-label') || link.querySelector('.supporting-shot > span:last-child')?.textContent || link.closest('figure')?.querySelector('.project-name')?.textContent || link.closest('figure')?.querySelector('h3')?.textContent || image.alt).replace(/ ↗$/, '');
+  caption.textContent = (link.getAttribute('aria-label') || link.querySelector('.supporting-shot > span:last-child')?.textContent || link.closest('figure')?.querySelector('.project-name')?.textContent || link.closest('figure')?.querySelector('h3')?.textContent || image.alt).replace(/^Preview: /, '').replace(/ ↗$/, '');
   frame.style.setProperty('--capture-ratio', Number(image.getAttribute('width')) / Number(image.getAttribute('height')));
   frame.style.setProperty('--capture-width', `${image.getAttribute('width')}px`);
   preview.classList.toggle('is-native-capture', link.classList.contains('native-capture'));

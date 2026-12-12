@@ -10,8 +10,8 @@
 <meta property="og:description" content="Open-source CAD for people who build. Design wooden, metal and printed parts together.">
 <meta property="og:image" content="https://kellertobias.github.io/toskcad/assets/workshop-in-app.webp?v=20261212-clean-captures">
 <link rel="icon" href="assets/icon.png">
-<link rel="stylesheet" href="style.css?v=20261212-clean-captures">
-<script src="site.js?v=20261212-clean-captures" defer></script>
+<link rel="stylesheet" href="style.css?v=20261212-move-examples">
+<script src="site.js?v=20261212-move-examples" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -38,7 +38,7 @@
 <a class="mode-export" href="manual.html#export">Export</a>
 </nav>
 <section class="application" id="application" aria-labelledby="application-title">
-<div class="section-head"><h2 id="application-title">Pick a project.</h2><p>The projects below come with the app. Open one from Examples for an editable copy, and try a different size or construction.</p><nav class="project-links" aria-label="Example projects"><a href="#workbench">Workbench</a><a href="#cabinet">Cabinet</a><a href="#front-panel">Front panel</a><a href="#drill-guide">Drill guide</a><a href="#apartment">Apartment</a><a href="#toolcase">Toolcase</a></nav></div>
+<div class="section-head"><h2 id="application-title">Pick a project.</h2><p>The projects below come with the app. Open one from Examples for an editable copy, and try a different size or construction.</p><nav class="project-links" aria-label="Example projects"><a href="#workbench">Workbench</a><a href="#cabinet">Cabinet</a><a href="#front-panel">Front panel</a><a href="#drill-guide">Drill guide</a><a href="#apartment">Apartment</a><a href="#toolcase">Toolcase</a><a href="#move-geometry">Direct editing</a></nav></div>
 
 <figure id="workbench">
 <a class="native-capture" href="assets/workbench-weld-inspector.webp?v=20261212-clean-captures" aria-label="Preview the weld definition"><img src="assets/workbench-weld-inspector.webp?v=20261212-clean-captures" width="1360" height="860" loading="lazy" alt="Metal workbench with the Weld joint editor beside the model and an enlarged inset of the Tube / profile ribbon tool."></a>
@@ -94,6 +94,35 @@
 <div class="export-gallery"><a class="supporting-shot native-capture" href="assets/toolcase-plywood.webp?v=20261212-clean-captures" aria-label="Plywood side drawing"><span class="shot-frame"><img src="assets/toolcase-plywood.webp?v=20261212-clean-captures" width="1360" height="860" loading="lazy" alt="ToskCAD Drawings showing the plywood side profiles with slots and hole positions."></span><span>Plywood side drawing ↗</span></a></div>
 </figcaption>
 </figure>
+</section>
+<section class="move-examples" id="move-geometry" aria-labelledby="move-title">
+<div class="move-intro">
+<h2 id="move-title">Move a part or reshape it</h2>
+<p>Four edits start from the same rectangular block. Open any preview to see the tool and dimensions in ToskCAD.</p>
+</div>
+<div class="move-grid">
+<article>
+<h3>Move a part</h3>
+<a class="native-capture" href="assets/move-part.webp?v=20261212-move-examples" aria-label="Preview: move a part"><img src="assets/move-part-detail.webp?v=20261212-move-examples" width="1360" height="860" loading="lazy" decoding="async" alt="The entire block shifts along the red X axis."></a>
+<p>Move / Copy translates Box 1 by 28 mm along X. The whole block keeps its shape.</p>
+</article>
+<article>
+<h3>Move a face</h3>
+<a class="native-capture" href="assets/move-face.webp?v=20261212-move-examples" aria-label="Preview: move a face"><img src="assets/move-face-detail.webp?v=20261212-move-examples" width="1360" height="860" loading="lazy" decoding="async" alt="The top surface rises 10 mm with Join active."></a>
+<p>Select the top face, then use Extrude with Join to raise it 10 mm and make the block thicker.</p>
+</article>
+<article>
+<h3>Move a corner</h3>
+<a class="native-capture" href="assets/move-corner.webp?v=20261212-move-examples" aria-label="Preview: move a corner"><img src="assets/move-corner-detail.webp?v=20261212-move-examples" width="1360" height="860" loading="lazy" decoding="async" alt="The Move vertex preview pulls the upper-right corner outward."></a>
+<p>Select a vertex, open Move / Copy, and enter 18 mm along X. The faces meeting that corner change shape.</p>
+</article>
+<article>
+<h3>Move an edge</h3>
+<a class="native-capture" href="assets/move-edge.webp?v=20261212-move-examples" aria-label="Preview: move an edge"><img src="assets/move-edge-detail.webp?v=20261212-move-examples" width="1360" height="860" loading="lazy" decoding="async" alt="The Move edge preview raises the long top edge."></a>
+<p>Select the long top edge in Move / Copy and raise it 12 mm along Z. The edge rises and the top slopes.</p>
+</article>
+</div>
+<p class="move-manual"><a href="manual.html#feature-move">Move / Copy in the manual</a></p>
 </section>
 <section class="workshop-video" id="workshop-video" aria-labelledby="workshop-video-title">
 <div class="workshop-video-heading"><h2 id="workshop-video-title">Build the workshop in ToskCAD.</h2><p>Draw the room, build the table and gearbox in separate projects, then bring them together and export the cutaway.</p></div>
