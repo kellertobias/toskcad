@@ -95,6 +95,11 @@ test('version and repository inputs cannot escape their intended scope',()=>{
   assert.equal(githubRepositoryUrl({GITHUB_REPOSITORY:'owner/repo'}),'https://github.com/owner/repo.git');
 });
 
+test('Windows portable smoke uses bounded retries to remove its scratch directory',()=>{
+  const portable=readFileSync(new URL('./windows-portable.mjs',import.meta.url),'utf8');
+  assert.match(portable,/finally\s*\{[^}]*rmSync\(scratch,\{recursive:true,force:true,maxRetries:10,retryDelay:200\}\)/);
+});
+
 test('native regression suites are read-only and stay runnable by hand',()=>{
   const regression=readFileSync(new URL('../.github/workflows/native-regression.yml',import.meta.url),'utf8');
   const release=readFileSync(new URL('../.github/workflows/release.yml',import.meta.url),'utf8');

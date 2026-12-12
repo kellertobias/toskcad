@@ -48,5 +48,8 @@ export async function smokePortable(executable,{version,commit,validateDiagnosti
     const mcp=await mcpSmoke(isolated,{cwd,env,project:join(output,'examples','drill-guide.tcd'),exportDirectory:join(output,'export')});
     if(readdirSync(binaryDirectory).length!==1)throw new Error('Standalone smoke created companion files next to the executable');
     console.log(`Isolated Windows executable MCP smoke: ${JSON.stringify(mcp)}`);
-  }finally{rmSync(scratch,{recursive:true,force:true});}
+  }finally{
+    // Windows can briefly retain file handles after the smoke process exits.
+    rmSync(scratch,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+  }
 }
