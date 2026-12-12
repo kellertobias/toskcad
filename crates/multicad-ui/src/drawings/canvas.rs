@@ -461,7 +461,7 @@ pub(super) fn show(
                     anchor,
                     egui::Align2::CENTER_CENTER,
                     format!("{}\nUnresolved: {}", view.name, message),
-                    egui::FontId::proportional(11.),
+                    egui::FontId::proportional((drawings::SOURCE_LABEL_MM as f32 * scale).max(1.)),
                     egui::Color32::DARK_RED,
                 );
             }
@@ -653,13 +653,15 @@ fn section_guides(
             };
             let cut = guide.cut.map(screen);
             painter.line_segment(cut, egui::Stroke::new(1.4, color));
-            painter.text(
-                cut[1],
-                egui::Align2::LEFT_BOTTOM,
+            for text in Text::lines(
+                Layer::ViewLabel,
+                parent.paper_point(guide.cut[1]),
+                drawings::SOURCE_LABEL_MM,
+                0.,
                 &section.name,
-                egui::FontId::proportional(10.),
-                color,
-            );
+            ) {
+                paint_paper_text(painter, origin, scale, text, color);
+            }
             if let Some(far) = guide.far {
                 painter.extend(egui::Shape::dashed_line(
                     &far.map(screen),
@@ -711,7 +713,9 @@ fn annotations(
                             to([anchor[0], anchor[1] + 12.]),
                             egui::Align2::CENTER_TOP,
                             text,
-                            egui::FontId::proportional(10.),
+                            egui::FontId::proportional(
+                                (drawings::ANNOTATION_TEXT_MM as f32 * scale).max(1.),
+                            ),
                             egui::Color32::DARK_RED,
                         );
                         continue;

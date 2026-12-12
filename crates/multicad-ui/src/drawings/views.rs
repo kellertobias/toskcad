@@ -747,60 +747,6 @@ impl DrawingEditor {
         self.page_actions(ui, session);
     }
 
-    pub(super) fn view_status(&self, ui: &mut egui::Ui, session: &Session) {
-        let Some(id) = self.selected_view else { return };
-        if self.preview_matches(session)
-            && let Some(result) = &self.feed.result
-            && let Some(evaluation) = result.views.get(&id)
-        {
-            match evaluation {
-                ViewEvaluation::Ready { warnings, .. } => {
-                    for warning in warnings {
-                        ui.colored_label(egui::Color32::YELLOW, warning);
-                    }
-                }
-                ViewEvaluation::Unresolved { message } => {
-                    ui.colored_label(
-                        egui::Color32::LIGHT_RED,
-                        crate::localization::feedback(message),
-                    );
-                }
-            }
-        }
-    }
-
-    pub(super) fn page_edit_feedback(&self, ui: &mut egui::Ui, session: &Session) {
-        if self.draft.is_some()
-            && let Err(error) = self.validate_draft()
-            && !(error
-                .contains("Paper needs finite dimensions, printable margins and a positive scale")
-                && self.draft.as_ref().is_some_and(|page| {
-                    super::inspector::printable_margin_error(&page.settings).is_some()
-                }))
-        {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                crate::localization::feedback(error),
-            );
-        }
-        if !self.dirty() {
-            return;
-        }
-        if self.revision != Some(session.revision()) {
-            ui.colored_label(
-                egui::Color32::LIGHT_RED,
-                crate::localization::text(
-                    "The source changed. Discard this stale page draft before editing again.",
-                ),
-            );
-        }
-        if !self.changed_views_ready(session) {
-            ui.small(crate::localization::text(
-                "A changed view needs a successful current native preview before Apply.",
-            ));
-        }
-    }
-
     pub(super) fn page_actions(&mut self, ui: &mut egui::Ui, session: &mut Session) {
         // Nothing pending: no Apply or Discard to offer.
         if !self.dirty() {

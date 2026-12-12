@@ -6,6 +6,90 @@ fn session() -> Session {
 }
 
 #[test]
+fn cabinet_cutaway_section_labels_scale_with_the_sheet() {
+    use multicad_core::project_file;
+    use multicad_model::{Compiler, DrawingProviders, GeometryBackend, drawing_preview_sources};
+
+    let project = project_file::read(
+        &mut include_bytes!("../../../../examples/cabinet.tcd").as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    let document = &project.document;
+    let book = drawings::books(document).next().unwrap();
+    let source = drawings::read(document, book).unwrap();
+    let page = &source.pages[1];
+    assert_eq!(page.number, "C-102");
+    let roots = drawing_preview_sources(document, page.id).unwrap();
+    let model = Compiler {
+        omit_display: true,
+        ..Default::default()
+    }
+    .compile_sources_with_backend(document, 0, &roots, GeometryBackend::Rust, None)
+    .unwrap();
+    let evaluation = model
+        .drawing_page_preview(document, 0, &DrawingProviders::default(), page.id)
+        .unwrap();
+    let ctx = egui::Context::default();
+    let mut camera = canvas::SheetView::default();
+    let mut paint = |events| {
+        let mut paper = None;
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1250., 850.),
+                )),
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                paper = canvas::show(
+                    ui,
+                    &mut camera,
+                    page,
+                    2,
+                    source.pages.len(),
+                    Some(&evaluation),
+                    None,
+                    None,
+                    None,
+                    false,
+                    None,
+                    None,
+                    loading::PreviewState::Idle,
+                )
+                .paper;
+            },
+        );
+        let (paper, scale) = paper.unwrap();
+        let label_size = output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == page.views[1].name => {
+                    Some(text.galley.job.sections[0].format.font_id.size)
+                }
+                _ => None,
+            })
+            .expect("a section guide label from cabinet sheet C-102");
+        output.drop_without_applying_deltas();
+        (paper, scale, label_size)
+    };
+
+    let (paper, fit, original_size) = paint(vec![]);
+    let (_, zoom, zoomed_size) = paint(vec![
+        egui::Event::PointerMoved(paper.center()),
+        egui::Event::Zoom(2.),
+    ]);
+    assert!((zoom / fit - 2.).abs() < 0.01);
+    assert!((zoomed_size / original_size - zoom / fit).abs() < 0.01);
+}
+
+#[test]
 fn saved_page_preview_reuses_the_canonical_document_snapshot() {
     let (mut editor, mut session, source) = view_editor(false);
     editor

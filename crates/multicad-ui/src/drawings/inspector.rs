@@ -4,7 +4,9 @@ use crate::{
     localization::text,
     numeric_field::{Emphasis, NumericField},
 };
-use drawings::{Orientation, PageSettings, PaperSize, Projection, TitleField, ViewSource};
+use drawings::{
+    Orientation, PageSettings, PaperSize, Projection, TitleField, ViewEvaluation, ViewSource,
+};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum ViewInspectorTab {
@@ -72,54 +74,112 @@ impl DrawingEditor {
     }
 
     pub(super) fn inspector_status(&self, ui: &mut egui::Ui, session: &Session) {
-        // Async errors and progress must not move fields or change their IDs
-        // while the user types. Reserve two compact lines and scroll longer diagnostics.
-        let (status_rect, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.), egui::Sense::hover());
-        let mut status = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(("drawing-inspector-status", self.book, self.selected))
-                .max_rect(status_rect),
-        );
-        status.set_clip_rect(status_rect.intersect(ui.clip_rect()));
-        egui::ScrollArea::vertical()
-            .id_salt("drawing-status-scroll")
-            .max_height(status_rect.height())
-            .min_scrolled_height(0.)
-            .show(&mut status, |ui| {
-                if let Some(error) = self
-                    .draft
-                    .as_ref()
-                    .and_then(|page| printable_margin_error(&page.settings))
-                {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
+        use egui::{Color32, RichText};
+        let margin_error = self
+            .draft
+            .as_ref()
+            .and_then(|page| printable_margin_error(&page.settings));
+        let mut messages = Vec::new();
+        if let Some(error) = &margin_error {
+            messages.push(RichText::new(error).color(ui.visuals().error_fg_color));
+        }
+        for error in [&self.error, &self.feed.error].into_iter().flatten() {
+            messages.push(
+                RichText::new(crate::localization::feedback(error)).color(Color32::LIGHT_RED),
+            );
+        }
+        if let Some(notice) = &self.notice {
+            messages.push(RichText::new(notice).color(Color32::LIGHT_GREEN));
+        }
+        if !self.view_placement_active() && self.draft.is_some() {
+            if let Err(error) = self.validate_draft()
+                && !(error.contains(
+                    "Paper needs finite dimensions, printable margins and a positive scale",
+                ) && margin_error.is_some())
+            {
+                messages.push(
+                    RichText::new(crate::localization::feedback(error)).color(Color32::LIGHT_RED),
+                );
+            }
+            if self.dirty() {
+                if self.revision != Some(session.revision()) {
+                    messages.push(RichText::new(text(
+                        "The source changed. Discard this stale page draft before editing again.",
+                    )).color(Color32::LIGHT_RED));
                 }
-                if let Some(error) = &self.error {
-                    ui.colored_label(
-                        egui::Color32::LIGHT_RED,
-                        crate::localization::feedback(error),
+                if !self.changed_views_ready(session) {
+                    messages.push(RichText::new(text(
+                        "A changed view needs a successful current native preview before Apply.",
+                    )).small());
+                }
+            }
+        }
+        if let Some(view) = self.selected_view
+            && self.preview_matches(session)
+            && let Some(evaluation) = self
+                .feed
+                .result
+                .as_ref()
+                .and_then(|result| result.views.get(&view))
+        {
+            match evaluation {
+                ViewEvaluation::Ready { warnings, .. } => {
+                    messages.extend(
+                        warnings
+                            .iter()
+                            .map(|warning| RichText::new(warning).color(Color32::YELLOW)),
                     );
                 }
-                if let Some(notice) = &self.notice {
-                    ui.colored_label(egui::Color32::LIGHT_GREEN, notice);
-                }
-                if let Some(error) = &self.feed.error {
-                    ui.colored_label(
-                        egui::Color32::LIGHT_RED,
-                        crate::localization::feedback(error),
+                ViewEvaluation::Unresolved { message } => {
+                    messages.push(
+                        RichText::new(crate::localization::feedback(message))
+                            .color(Color32::LIGHT_RED),
                     );
                 }
-                if self.feed.pending() {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(crate::localization::text("Building this drawing page…"));
-                    });
-                }
-                if !self.view_placement_active() {
-                    self.page_edit_feedback(ui, session);
-                }
-                self.view_status(ui, session);
-            });
+            }
+        }
+
+        let pending = self.feed.pending();
+        let has_status = pending || !messages.is_empty();
+        let show_status = |ui: &mut egui::Ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(("drawing-status-scroll", self.book, self.selected))
+                .max_height(ui.available_height())
+                .min_scrolled_height(0.)
+                .show(ui, |ui| {
+                    for message in messages {
+                        ui.label(message);
+                    }
+                    if pending {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(text("Building this drawing page…"));
+                        });
+                    }
+                });
+        };
+        if self.inspector_heading() == "Sheet settings" {
+            // Dock feedback below the sheet form so async preview updates
+            // leave Paper and scale in the same position.
+            if has_status {
+                egui::Panel::bottom("drawing-inspector-status")
+                    .exact_size(38.)
+                    .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 3)))
+                    .show(ui, show_status);
+            }
+        } else {
+            // The placement and view tools keep a fixed status row above
+            // their actions, including between pointer press and release.
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.), egui::Sense::hover());
+            let mut status = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(("drawing-inspector-status", self.book, self.selected))
+                    .max_rect(rect),
+            );
+            status.set_clip_rect(rect.intersect(ui.clip_rect()));
+            show_status(&mut status);
+        }
     }
 
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {

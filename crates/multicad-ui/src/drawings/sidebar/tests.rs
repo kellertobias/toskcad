@@ -96,6 +96,39 @@ fn context() -> egui::Context {
     crate::theme::configure(&ctx);
     ctx
 }
+
+#[test]
+fn sheet_settings_starts_below_the_heading_and_stays_put_when_status_appears() {
+    let mut session = Session::new(Document::new("Drawing settings").unwrap()).unwrap();
+    let (book, pages) = book(&mut session, "Construction", &[("A1", "Overview")]);
+    let mut editor = DrawingEditor::default();
+    editor.select_sheet(&session, book, Some(pages[0])).unwrap();
+    let ctx = context();
+    let text_bounds = |out: &egui::FullOutput, label| {
+        out.shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("Missing {label}"))
+    };
+    frame(&ctx, &mut editor, &mut session, vec![]).drop_without_applying_deltas();
+    let idle = frame(&ctx, &mut editor, &mut session, vec![]);
+    let header = text_bounds(&idle, "Sheet settings");
+    let paper = text_bounds(&idle, "Paper and scale");
+    assert!(paper.top() - header.bottom() < 24., "{header:?} {paper:?}");
+    idle.drop_without_applying_deltas();
+
+    let message = "Current drawing test diagnostic";
+    editor.error = Some(message.into());
+    let warning = frame(&ctx, &mut editor, &mut session, vec![]);
+    assert_eq!(text_bounds(&warning, "Paper and scale"), paper);
+    assert!(text_bounds(&warning, message).top() > paper.bottom());
+    warning.drop_without_applying_deltas();
+}
 #[test]
 fn long_sheet_catalog_scrolls_to_the_last_sheet_and_selects_it() {
     let mut s = Session::new(Document::new("Long drawing list").unwrap()).unwrap();

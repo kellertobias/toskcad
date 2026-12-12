@@ -241,6 +241,10 @@ fn sidebar_labels_icons_and_hit_targets_stay_put_through_hover_and_keyboard_sele
                     _ => None,
                 })
                 .unwrap_or_else(|| panic!("no sidebar text for {label} at {hit:?}"));
+            assert!(
+                (text.0.x - hit.left() - 12.).abs() <= 2.,
+                "{label} should start at its row inset: {text:?} in {hit:?}"
+            );
             let icon_area = egui::Rect::from_min_max(
                 egui::pos2(hit.left() - 24., hit.top()),
                 egui::pos2(hit.left() - 1., hit.bottom()),
@@ -307,7 +311,8 @@ fn sidebar_labels_icons_and_hit_targets_stay_put_through_hover_and_keyboard_sele
         let output = run(&ctx, &mut editor, &mut session, vec![]);
         let original = snapshot(&output);
         let long = tree_row(&output, LONG_VIEW).rect.center();
-        let front = tree_row(&output, "Front view").rect.center();
+        let front = tree_row(&output, "Front view").rect;
+        let front = egui::pos2(front.right() - 3., front.center().y);
         output.drop_without_applying_deltas();
         assert_eq!(
             egui::PanelState::load(&ctx, egui::Id::new("drawing-sidebar"))

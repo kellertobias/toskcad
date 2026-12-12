@@ -53,7 +53,7 @@ fn row(
         }
         let response = ui.add_enabled(
             enabled,
-            egui::Button::selectable(selected, label)
+            egui::Button::selectable(selected, (label, egui::Atom::grow()))
                 .frame_when_inactive(true)
                 .wrap()
                 .min_size(egui::vec2(ui.available_width(), 26.)),
