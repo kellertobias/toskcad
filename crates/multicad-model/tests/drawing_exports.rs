@@ -814,7 +814,11 @@ fn two_page_pdf_and_page_dxfs_keep_sizes_titles_scales_dimensions_and_section_se
         );
         assert!(info.contains("Title: Drawing export"));
     }
-    if let Some(words) = tool("pdftotext", &["-layout", pdf_path.to_str().unwrap(), "-"]) {
+    // Some Windows builds default to Latin-1, which cannot be read as UTF-8.
+    if let Some(words) = tool(
+        "pdftotext",
+        &["-layout", "-enc", "UTF-8", pdf_path.to_str().unwrap(), "-"],
+    ) {
         let (one, two) = words.split_once('\u{c}').unwrap();
         for expected in [
             "Bench block",
