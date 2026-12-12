@@ -201,3 +201,58 @@ footer p { margin:0; }
   :root { scroll-behavior:auto; }
   *,*::before,*::after { animation:none !important; transition:none !important; }
 }
+
+/* The cutaway leads the homepage. The mode colours carry into the guide strip. */
+.workshop-hero { padding-block:clamp(38px,6vw,92px) 28px; }
+.workshop-hero .intro { grid-template-columns:minmax(0,.84fr) minmax(0,1.3fr); gap:clamp(28px,5vw,86px); }
+.workshop-hero h1 { font-size:clamp(44px,6vw,96px); max-width:9ch; letter-spacing:-.06em; }
+.workshop-hero .hero-shot { clip-path:polygon(0 0,100% 0,100% calc(100% - 24px),calc(100% - 24px) 100%,0 100%); border-radius:0; }
+.hero-caption { margin:13px 0 0; font-size:15px; line-height:1.55; }
+.hero-caption a { margin-inline-start:.35em; }
+.hero-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 24px; }
+.hero-actions .hero-secondary { display:inline-block; margin:0; }
+.workshop-hero .hero-visual,.workshop-hero .hero-copy { display:block; }
+.workflow-strip { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:0; padding-inline:var(--margin); background:var(--ink); }
+.workflow-strip a { border-block-start:5px solid var(--mode-color); padding:22px 14px; text-align:center; font-weight:650; }
+.workflow-strip a:hover { background:var(--surface); }
+.guide-callout { display:grid; grid-template-columns:1fr 1fr; gap:20px 48px; align-items:start; }
+.guide-callout p { font-size:19px; line-height:1.55; max-width:48ch; }
+.guide-callout .action { width:fit-content; }
+.guide-index,.guide-layout { max-width:1500px; margin:auto; padding:clamp(36px,6vw,84px) var(--margin); }
+.guide-index > p { max-width:56ch; font-size:20px; line-height:1.55; margin:22px 0 38px; }
+.guide-directory,.guide-layout ul { list-style:none; margin:0; padding:0; }
+.guide-directory { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 52px; }
+.guide-directory a { display:grid; gap:9px; padding:20px 0; border-top:2px solid #477186; text-decoration:none; }
+.guide-directory strong { font-size:24px; }
+.guide-directory span { font-size:17px; line-height:1.5; color:#c3dfec; }
+.guide-directory a:hover strong { text-decoration:underline; }
+.guide-layout { display:grid; grid-template-columns:minmax(145px,.55fr) minmax(0,2.4fr); gap:clamp(28px,5vw,78px); align-items:start; }
+.guide-sidebar { position:sticky; top:20px; display:block; padding:0 12px 0 0; }
+.guide-sidebar a,.guide-topics a { display:block; padding:9px 5px; font-size:16px; }
+.guide-sidebar > a { font-weight:700; border-bottom:2px solid #477186; }
+.guide-sidebar [aria-current="page"] { color:#b6e2ff; border-inline-start:3px solid var(--blue); padding-inline-start:10px; }
+.guide-article { min-width:0; }
+.guide-article h1 { font-size:clamp(36px,5vw,67px); max-width:19ch; }
+.guide-lead { display:grid; grid-template-columns:minmax(0,2.15fr) minmax(0,1fr); align-items:center; gap:24px; margin-block:28px 40px; }
+.guide-image { display:block; font-size:15px; }
+.guide-image img { display:block; width:100%; height:auto; max-height:430px; object-fit:contain; object-position:left center; margin-bottom:12px; }
+.guide-topics { display:block; }
+.guide-topics a { text-decoration:underline; text-underline-offset:4px; }
+.guide-topic { padding:24px 0; border-top:2px solid #477186; max-width:70ch; scroll-margin-top:16px; }
+.guide-topic h2 { font-size:clamp(25px,3vw,34px); margin-bottom:15px; }
+.guide-topic p { font-size:18px; line-height:1.65; }
+.guide-topic p:last-child { margin-bottom:0; }
+.guide-topic code { overflow-wrap:anywhere; color:#b6e2ff; }
+.guide-back { display:inline-block; padding-block:12px; }
+@media (max-width:800px) {
+  .workshop-hero .intro,.guide-layout,.guide-lead,.guide-callout { grid-template-columns:1fr; }
+  .workshop-hero h1 { max-width:14ch; }
+  .guide-sidebar { position:static; padding:0; }
+  .guide-sidebar ul { display:flex; flex-wrap:wrap; gap:0 12px; }
+  .guide-sidebar [aria-current="page"] { border-inline-start:0; border-bottom:3px solid var(--blue); padding-inline-start:5px; }
+  .guide-lead { margin-bottom:25px; }
+  .guide-topics { grid-row:1; }
+  .workflow-strip { grid-template-columns:repeat(auto-fit,minmax(92px,1fr)); }
+  .workflow-strip a { padding:12px 6px; }
+}
+@media (max-width:480px) { .guide-directory { grid-template-columns:1fr; } }
