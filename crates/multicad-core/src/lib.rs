@@ -23,6 +23,7 @@ pub mod project_path;
 pub mod references;
 pub mod response_trace;
 pub mod schedules;
+pub mod simulation;
 pub mod sketch;
 pub mod sketch_corner;
 pub mod sketch_draw;

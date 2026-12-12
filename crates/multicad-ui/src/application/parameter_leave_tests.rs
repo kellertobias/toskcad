@@ -219,7 +219,7 @@ fn apply_and_continue_applies_one_undo_step_then_switches_mode() {
 fn discard_changes_restores_the_table_then_switches_mode() {
     let mut ui = Ui::new();
     ui.edit_parameter();
-    ui.click("Motion");
+    ui.click("Simulation");
     assert!(ui.prompt_visible());
     ui.click(DISCARD_LABEL);
     assert_eq!(ui.app.mode, Mode::Motion);

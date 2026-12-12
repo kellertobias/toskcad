@@ -88,7 +88,7 @@ fn workbench_preferences(
                     let title = registry.workspace(mode).tabs[index].title;
                     ui.horizontal(|ui| {
                         let mut shown = visible;
-                        let locked = title == ALWAYS_VISIBLE;
+                        let locked = title == crate::preferences::required_workbench(mode);
                         let response = ui
                             .add_enabled(!locked, egui::Checkbox::new(&mut shown, text(title)))
                             .on_hover_text(message(

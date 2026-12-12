@@ -16,6 +16,13 @@ use std::{
 /// Every mode's first workbench. It stays visible so no mode can lose its
 /// whole navigation, and it is the fallback when the active one is hidden.
 pub const ALWAYS_VISIBLE: &str = "Common";
+pub(crate) fn required_workbench(mode: Mode) -> &'static str {
+    if mode == Mode::Motion {
+        "Motion"
+    } else {
+        ALWAYS_VISIBLE
+    }
+}
 const MAX_TITLE: usize = 80;
 pub const DEFAULT_SCALE_STEP_PERCENT: u8 = 10;
 pub(crate) const SCALE_STEP_PERCENT_RANGE: std::ops::RangeInclusive<u8> = 1..=100;
@@ -159,7 +166,7 @@ impl Preferences {
                 entries.insert(before, fdm);
             }
             for entry in &mut entries {
-                if entry.title == ALWAYS_VISIBLE {
+                if entry.title == required_workbench(mode) {
                     entry.visible = true;
                 }
             }
@@ -215,9 +222,9 @@ impl Preferences {
         self.visible_tabs(registry, mode).contains(&tab)
     }
     pub fn set_visible(&mut self, mode: Mode, title: &str, visible: bool) -> Result<(), String> {
-        if !visible && title == ALWAYS_VISIBLE {
+        if !visible && title == required_workbench(mode) {
             return Err(format!(
-                "{} › {ALWAYS_VISIBLE} stays visible so the mode keeps a workbench",
+                "{} › {title} stays visible so the mode keeps a workbench",
                 mode.title()
             ));
         }
@@ -369,7 +376,7 @@ mod tests {
             let first = if mode == Mode::Parameters {
                 "General"
             } else {
-                ALWAYS_VISIBLE
+                required_workbench(mode)
             };
             assert_eq!(tabs[0].title, first, "{mode:?}");
             assert_eq!(
@@ -604,9 +611,16 @@ mod tests {
             for (index, _) in preferences.order(&registry, mode) {
                 let title = registry.workspace(mode).tabs[index].title;
                 let result = preferences.set_visible(mode, title, false);
-                assert_eq!(result.is_err(), title == ALWAYS_VISIBLE, "{title}");
+                assert_eq!(
+                    result.is_err(),
+                    title == required_workbench(mode),
+                    "{title}"
+                );
             }
-            assert_eq!(titles(&preferences, &registry, mode), [ALWAYS_VISIBLE]);
+            assert_eq!(
+                titles(&preferences, &registry, mode),
+                [required_workbench(mode)]
+            );
         }
         // Stored data cannot hide Common either.
         preferences

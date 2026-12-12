@@ -18,6 +18,8 @@ pub(crate) fn workspace_tab_icon(mode: Mode, title: &str) -> Option<Icon> {
         (Mode::Model, "Other") => Icon::Grid,
         (Mode::Model, "Relations") => Icon::Link,
         (Mode::Model, _) => Icon::Box,
+        (Mode::Motion, "Motion") => Icon::Motion,
+        (Mode::Motion, crate::registry::FORCES_TAB) => Icon::ArrowDown,
         _ => return None,
     })
 }

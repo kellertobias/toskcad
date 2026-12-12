@@ -4,6 +4,7 @@ use crate::{
 };
 use eframe::egui::Color32;
 pub(crate) const PROJECT_ACTIONS: [&str; 5] = ["apply", "discard", "preview", "undo", "redo"];
+pub(crate) const FORCES_TAB: &str = "Forces";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mode {
     Parameters,
@@ -35,6 +36,9 @@ impl Mode {
         if name == "Parameters" {
             return Some(Self::Parameters);
         }
+        if name == "Motion" {
+            return Some(Self::Motion);
+        }
         Self::WORKSPACES
             .into_iter()
             .find(|mode| mode.title() == name)
@@ -44,7 +48,7 @@ impl Mode {
             Self::Parameters => "Project",
             Self::Sketch => "Sketch",
             Self::Model => "Model",
-            Self::Motion => "Motion",
+            Self::Motion => "Simulation",
             Self::Drawings => "Drawings",
             Self::Export => "Export",
         }
@@ -529,10 +533,10 @@ impl Default for Registry {
         for mode in Mode::ALL.into_iter().chain([Mode::Export]) {
             registry.tools.push(Tool {
                 // Keep saved command identifiers and old command-line aliases.
-                id: if mode == Mode::Parameters {
-                    "Parameters"
-                } else {
-                    mode.title()
+                id: match mode {
+                    Mode::Parameters => "Parameters",
+                    Mode::Motion => "Motion",
+                    _ => mode.title(),
                 },
                 label: mode.title(),
                 icon: Icon::Page,
@@ -540,7 +544,7 @@ impl Default for Registry {
                 aliases: match mode {
                     Mode::Parameters => &["project-mode", "parameters", "params"],
                     Mode::Sketch => unreachable!("contextual Model editor"),
-                    Mode::Motion => &["motion-mode"],
+                    Mode::Motion => &["motion-mode", "simulation", "simulation-mode"],
                     Mode::Model => &["model"],
                     Mode::Drawings => &["drawings"],
                     Mode::Export => &["export"],
@@ -803,15 +807,18 @@ impl Default for Registry {
             },
             Workspace {
                 mode: Mode::Motion,
-                tabs: vec![RibbonTab {
-                    title: "Common",
-                    tools: crate::assembly::AssemblyTool::ALL
-                        .into_iter()
-                        .filter(|tool| tool.motion_workspace())
-                        .map(|tool| tool.id())
-                        .collect(),
-                    requires_active_sketch: false,
-                }],
+                tabs: vec![
+                    RibbonTab {
+                        title: "Motion",
+                        tools: crate::assembly::AssemblyTool::ALL
+                            .into_iter()
+                            .filter(|tool| tool.motion_workspace())
+                            .map(|tool| tool.id())
+                            .collect(),
+                        requires_active_sketch: false,
+                    },
+                    tab(FORCES_TAB, &[]),
+                ],
             },
             Workspace {
                 mode: Mode::Drawings,
@@ -1190,6 +1197,15 @@ mod tests {
             Command::Extension("library")
         );
         let motion = registry.workspace(Mode::Motion);
+        assert_eq!(
+            motion.tabs.iter().map(|tab| tab.title).collect::<Vec<_>>(),
+            ["Motion", "Forces"]
+        );
+        assert_eq!(Mode::from_stored_name("Motion"), Some(Mode::Motion));
+        assert_eq!(
+            registry.resolve("simulation").unwrap().action,
+            Command::Mode(Mode::Motion)
+        );
         for tool in crate::assembly::AssemblyTool::ALL
             .into_iter()
             .filter(|tool| tool.motion_workspace())
@@ -1262,7 +1278,7 @@ mod tests {
         let registry = Registry::default();
         assert_eq!(
             Mode::ALL.map(Mode::title),
-            ["Project", "Model", "Motion", "Drawings"]
+            ["Project", "Model", "Simulation", "Drawings"]
         );
         let model = registry.workspace(Mode::Model);
         let mechanical = model

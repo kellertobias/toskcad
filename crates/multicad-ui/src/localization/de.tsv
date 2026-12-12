@@ -5279,3 +5279,63 @@ Restart Without Saving	Ohne Speichern neu starten
 Save every unsaved document, then restart after all writes succeed	Alle ungespeicherten Dokumente speichern und nach erfolgreichem Speichern neu starten
 Restart without saving the unsaved documents	Neu starten, ohne ungespeicherte Dokumente zu speichern
 Restarting discards pending tool edits. To save first, cancel this dialog and apply or discard the edits.	Beim Neustart gehen ausstehende Werkzeugänderungen verloren. Um vorher zu speichern, den Dialog abbrechen und die Änderungen übernehmen oder verwerfen.
+Simulation	Simulation
+Forces	Kräfte
+Force study	Kraftstudie
+Panel bending	Plattenbiegung
+Tipping	Kippen
+Open cabinet tipping example	Kippbeispiel für den Schrank öffnen
+Current cabinet pose	Aktuelle Stellung des Schranks
+Choose a horizontal panel	Waagerechte Platte wählen
+Saved studies	Gespeicherte Studien
+New study	Neue Studie
+Supports and load	Auflager und Last
+Support A	Auflager A
+Support B	Auflager B
+Support A position	Position von Auflager A
+Support B position	Position von Auflager B
+Force position	Kraftposition
+Downward	Nach unten
+Sideways	Seitlich
+Point load	Punktlast
+Use project material properties	Materialeigenschaften aus dem Projekt übernehmen
+Save properties to project material	Eigenschaften im Projektmaterial speichern
+Update shared material	Gemeinsames Material aktualisieren
+Shared material properties saved.	Gemeinsame Materialeigenschaften gespeichert.
+Elastic modulus	Elastizitätsmodul
+Bending strength	Biegefestigkeit
+Shear strength	Scherfestigkeit
+Use illustrative plywood properties	Beispielwerte für Sperrholz verwenden
+Support connections	Auflagerverbindungen
+Support A fasteners	Befestiger an Auflager A
+Support B fasteners	Befestiger an Auflager B
+Fastener count	Anzahl der Befestiger
+Capacity per fastener	Tragfähigkeit je Befestiger
+Save force study	Kraftstudie speichern
+Force study saved in the project.	Kraftstudie im Projekt gespeichert.
+Deflection	Durchbiegung
+Material demand	Materialbeanspruchung
+Sampled peak deflection	Maximale ermittelte Durchbiegung
+Panel mass	Plattenmasse
+Bending	Biegung
+Shear	Scherung
+Support reactions	Auflagerreaktionen
+Fastener capacity used	Auslastung der Befestiger
+Side view	Seitenansicht
+Plan view	Draufsicht
+Floor footprint	Aufstandsfläche
+Half width from center	Halbe Breite ab Mitte
+Half depth from center	Halbe Tiefe ab Mitte
+Anchored to the floor or wall	Am Boden oder an der Wand verankert
+Empty body	Leerer Korpus
+Body mass	Korpusmasse
+Center of mass, forward from center	Schwerpunkt vor der Mitte
+Applied loads	Aufgebrachte Lasten
+Payload mass	Nutzlastmasse
+Payload side position	Seitliche Position der Nutzlast
+Payload forward position	Vordere Position der Nutzlast
+Side load	Seitenlast
+Side load height	Angriffshöhe der Seitenlast
+Signed distance to the nearest support edge	Vorzeichenbehafteter Abstand zur nächsten Aufstandskante
+Floor support	Bodenauflage
+Tipping warning · the resultant is on or beyond the floor support edge.	Kippwarnung · Die Resultierende liegt auf oder außerhalb der Aufstandskante.

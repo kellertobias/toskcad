@@ -54,6 +54,7 @@ mod screw_connections;
 mod settings;
 mod shared_symbol_geometry;
 mod sheet_metal;
+mod simulation;
 #[cfg(test)]
 #[path = "application/stairwell_tests.rs"]
 mod stairwell_tests;
@@ -106,6 +107,7 @@ pub struct Project {
     pub drawings: crate::drawings::DrawingEditor,
     pub exchange: crate::exchange::ExportWorkspace,
     pub print: crate::print::PrintWorkspace,
+    simulation: simulation::Workspace,
     plate: crate::print::PlateEditor,
     plate_jobs: crate::print::PlateJobs,
     plate_active: bool,
@@ -146,6 +148,7 @@ impl Project {
             drawings: Default::default(),
             exchange: Default::default(),
             print: Default::default(),
+            simulation: Default::default(),
             plate: Default::default(),
             plate_jobs: Default::default(),
             plate_active: false,
@@ -1852,6 +1855,9 @@ impl Application {
                 self.invoke_sheet_action(command, channel)?;
             }
             Command::Delete => {
+                if self.force_workspace_active() {
+                    return Err("Delete model geometry from Model or Motion.".into());
+                }
                 if !args.is_empty() {
                     return Err("Delete uses the active selection and takes no arguments".into());
                 }
@@ -2150,6 +2156,7 @@ impl Application {
             }
             Command::Delete => {
                 !pending()
+                    && !self.force_workspace_active()
                     && (matches!(self.mode, Mode::Model | Mode::Motion)
                         || (self.mode == Mode::Sketch && self.current().sketch.editing))
             }
@@ -2530,6 +2537,11 @@ impl Application {
             tab
         }
     }
+    fn force_workspace_active(&self) -> bool {
+        self.mode == Mode::Motion
+            && self.registry.workspace(Mode::Motion).tabs[self.effective_ribbon_tab()].title
+                == crate::registry::FORCES_TAB
+    }
     fn workspace_tab_bar(&self, ui: &mut egui::Ui) -> (Option<usize>, Option<Command>) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let project = self.mode.top_level() == Mode::Parameters;
@@ -2638,41 +2650,54 @@ impl Application {
         self.tab = self.effective_ribbon_tab();
         let (selected_tab, mut action) = self.workspace_tab_bar(ui);
         ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
-        egui::Frame::new()
-            .fill(Color32::BLACK)
-            .inner_margin(egui::Margin {
-                left: crate::theme::GUTTER,
-                right: crate::theme::GUTTER,
-                top: 0,
-                bottom: RIBBON_BOTTOM_PAD as i8,
-            })
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let category = self.active_architecture_category();
-                let context = ui.ctx().clone();
-                let sketch = &self.current().sketch;
-                let tool_active = |command| self.tool_active(command);
-                let chosen = crate::ribbon_ui::show_selectable_with_category(
-                    ui,
-                    &self.registry,
-                    self.mode,
-                    &workspace.tabs[self.tab],
-                    sketch.editing,
-                    |command| self.enabled(command),
-                    |command, label| self.command_help(command, label, &context),
-                    |command| match command {
-                        Command::Draw(tool) => sketch.editing && sketch.tool == Some(tool),
-                        Command::Construction => sketch.editing && sketch.construction(),
-                        Command::SketchSelect => sketch.select_active(),
-                        command => tool_active(command),
-                    },
-                    category,
-                );
-                if chosen.is_some() {
-                    action = chosen;
-                }
-            });
+        if !self.force_workspace_active() {
+            egui::Frame::new()
+                .fill(Color32::BLACK)
+                .inner_margin(egui::Margin {
+                    left: crate::theme::GUTTER,
+                    right: crate::theme::GUTTER,
+                    top: 0,
+                    bottom: RIBBON_BOTTOM_PAD as i8,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let category = self.active_architecture_category();
+                    let context = ui.ctx().clone();
+                    let sketch = &self.current().sketch;
+                    let tool_active = |command| self.tool_active(command);
+                    let chosen = crate::ribbon_ui::show_selectable_with_category(
+                        ui,
+                        &self.registry,
+                        self.mode,
+                        &workspace.tabs[self.tab],
+                        sketch.editing,
+                        |command| self.enabled(command),
+                        |command, label| self.command_help(command, label, &context),
+                        |command| match command {
+                            Command::Draw(tool) => sketch.editing && sketch.tool == Some(tool),
+                            Command::Construction => sketch.editing && sketch.construction(),
+                            Command::SketchSelect => sketch.select_active(),
+                            command => tool_active(command),
+                        },
+                        category,
+                    );
+                    if chosen.is_some() {
+                        action = chosen;
+                    }
+                });
+        }
         if let Some(index) = selected_tab {
+            if self.mode == Mode::Motion
+                && workspace.tabs[index].title == crate::registry::FORCES_TAB
+                && self.current().sketch.has_pending_edits()
+            {
+                self.message = crate::localization::text(
+                    "Finish the current Motion edits before opening Forces.",
+                )
+                .into();
+                self.message_error = true;
+                return;
+            }
             // Lay out the old band's tools until the next frame sizes the panel
             // for the newly selected workbench.
             self.tab = index;
@@ -3546,7 +3571,8 @@ impl Application {
             }
         }
         let active = self.active;
-        let viewport = matches!(self.mode, Mode::Sketch | Mode::Model | Mode::Motion);
+        let viewport = matches!(self.mode, Mode::Sketch | Mode::Model | Mode::Motion)
+            && !self.force_workspace_active();
         for (index, p) in self.projects.iter_mut().enumerate() {
             if index != active || !viewport {
                 p.sketch.measurement.suspend();
@@ -3692,13 +3718,17 @@ impl Application {
         } else {
             let category = self.active_architecture_category();
             let tab = &self.registry.workspace(self.mode).tabs[self.effective_ribbon_tab()];
-            let tool_height = crate::ribbon_ui::tools_height(
-                &self.registry,
-                self.mode,
-                tab,
-                self.current().sketch.editing,
-                category,
-            );
+            let tool_height = if self.force_workspace_active() {
+                0.
+            } else {
+                crate::ribbon_ui::tools_height(
+                    &self.registry,
+                    self.mode,
+                    tab,
+                    self.current().sketch.editing,
+                    category,
+                )
+            };
             egui::Panel::top("ribbon")
                 .exact_size(RIBBON_TAB_STRIP + tool_height + RIBBON_BOTTOM_PAD)
                 .frame(egui::Frame::new())
@@ -3723,6 +3753,12 @@ impl Application {
                     self.project_workspace(ui);
                 } else if self.mode == Mode::Export {
                     self.show_export_workspace(ui);
+                } else if self.force_workspace_active() {
+                    let project = self.current_mut();
+                    let can_edit = !project.pending_edits();
+                    project
+                        .simulation
+                        .show(ui, &mut project.session, &project.scene, can_edit);
                 } else if self.mode == Mode::Drawings {
                     let p = self.current_mut();
                     let before = p.session.revision();

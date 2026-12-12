@@ -102,7 +102,7 @@ fn motion_project() -> (Document, EntityId, EntityId, EntityId) {
 fn motion_keeps_authored_relationships_and_saved_poses_after_tool_removal() {
     let (source, mounted, joint, service_pose) = motion_project();
     let mut h = Harness::new(source.clone());
-    h.click_label("Motion");
+    h.click_label("Simulation");
     h.click_label("Mounted mechanism");
     assert_eq!(h.app.mode, Mode::Motion);
     assert!(

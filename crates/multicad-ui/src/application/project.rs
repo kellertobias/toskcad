@@ -383,7 +383,7 @@ impl Application {
                             _ => {}
                         }
                     }
-                    for (mode, title) in [(Mode::Model, "Model"), (Mode::Motion, "Motion"), (Mode::Drawings, "Drawings")] {
+                    for (mode, title) in [(Mode::Model, "Model"), (Mode::Motion, "Simulation"), (Mode::Drawings, "Drawings")] {
                         contents_section(ui, title, |ui| {
                             let command = Command::Mode(mode);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
