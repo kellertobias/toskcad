@@ -22,6 +22,9 @@ pub struct ConnectionCheck {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ConnectionKind {
+    Library {
+        install: super::catalog::Installation,
+    },
     Screws {
         count: u32,
         shear_each_n: Option<f64>,
@@ -144,6 +147,7 @@ pub struct ConnectionDemand {
     pub normal_n: f64,
     pub moment_nm: f64,
     pub screw: Option<ScrewDemand>,
+    pub catalog: Option<super::catalog::Comparison>,
     pub per_screw_n: Option<f64>,
     pub line_n_mm: Option<f64>,
     pub stress_mpa: Option<f64>,
@@ -162,6 +166,12 @@ impl ConnectionCheck {
             return Err("Choose X, Y or Z as the connection normal.".into());
         }
         match self.kind {
+            ConnectionKind::Library { install } => {
+                if self.markers.len() != 1 {
+                    return Err("Choose one library screw.".into());
+                }
+                install.rating()?;
+            }
             ConnectionKind::Screws {
                 count,
                 shear_each_n,
@@ -212,12 +222,17 @@ impl ConnectionCheck {
             shear_n,
             moment_nm,
             screw: None,
+            catalog: None,
             per_screw_n: None,
             line_n_mm: None,
             stress_mpa: None,
             utilization: None,
         };
         match self.kind {
+            ConnectionKind::Library { install } => {
+                demand.catalog =
+                    Some(install.compare(self.axis, shear_n, force[self.axis], moment)?);
+            }
             ConnectionKind::Screws {
                 count,
                 shear_each_n,
@@ -346,7 +361,21 @@ impl ForceResult {
         };
         let [a, b] = bounds(&check.link[0])?;
         let [c, d] = bounds(&check.link[1])?;
-        let joint = [0, 1, 2].map(|i| a[i].max(c[i]).midpoint(b[i].min(d[i])));
+        let joint = if let ConnectionKind::Library { install } = check.kind {
+            if !source.connections.contains(check) {
+                return Err(STALE.into());
+            }
+            if free
+                .iter()
+                .any(|&i| self.body.loads[i].path == check.link[install.receiver])
+            {
+                return Err("The receiver must be on the supported side of the joint.".into());
+            }
+            install.check_position(check.axis, [[a, b], [c, d]])?;
+            install.origin_mm
+        } else {
+            [0, 1, 2].map(|i| a[i].max(c[i]).midpoint(b[i].min(d[i])))
+        };
         let mut force = [0.; 3];
         let mut moment = [0.; 3];
         // Support-to-free direction is independent of link endpoint order.

@@ -342,6 +342,16 @@ impl ForceStudy {
             );
         }
 
+        let mut parameters = None;
+        for check in &self.connections {
+            if let super::ConnectionKind::Library { install } = check.kind {
+                if parameters.is_none() {
+                    parameters = Some(crate::parameters::evaluate(doc).map_err(|e| e.to_string())?);
+                }
+                install.verify(doc, parameters.as_ref().unwrap(), info, check)?;
+            }
+        }
+
         let mut edges = vec![Vec::new(); info.leaves.len()];
         for &id in &self.one_part {
             let entries = scopes

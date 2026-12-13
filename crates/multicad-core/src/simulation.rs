@@ -1,6 +1,7 @@
 //! Body loads, rectangular panel bending and floor stability.
 mod balance;
 mod body;
+pub mod catalog;
 mod connections;
 pub mod deformation;
 mod forces;
