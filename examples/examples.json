@@ -7,6 +7,8 @@
     { "file": "front-panel.tcd" },
     { "file": "drill-guide.tcd" },
     { "file": "apartment.tcd", "requires": ["cabinet.tcd", "libraries/cabinet-hardware-library.tcd", "welded-workbench.tcd"] },
-    { "file": "toolcase.tcd" }
+    { "file": "toolcase.tcd" },
+    { "file": "linked-motion.tcd" },
+    { "file": "heavy-books.tcd" }
   ]
 }

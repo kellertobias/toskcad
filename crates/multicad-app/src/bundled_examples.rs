@@ -210,6 +210,8 @@ mod tests {
                         ],
                     ]
                 }
+                "linked-motion.tcd" => &[&["Three-stage rail"], &["Crank and slider"]],
+                "heavy-books.tcd" => &[&["Bookcase"]],
                 other => panic!("Add expected Model tree paths for {other}"),
             };
             let visible = paths(&mut tree, &session);

@@ -21,6 +21,7 @@ mod mechanical_catalog_matrix;
 mod profile_library;
 mod rack_plate_timing;
 mod release_hardening;
+mod simulation_demo;
 mod step_assembly;
 mod tool_case;
 
