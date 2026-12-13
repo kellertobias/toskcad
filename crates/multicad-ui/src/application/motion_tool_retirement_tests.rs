@@ -136,6 +136,11 @@ fn joint_motion_shortcut_shows_inline_sliders_and_close_restores_source() {
     });
     assert!(!h.app.current().sketch.has_pending_edits());
     assert!(!h.app.enabled(Command::Apply));
+    assert!(
+        h.texts()
+            .iter()
+            .any(|label| label == "Motion preview · Close restores the starting position")
+    );
     h.click_label("Close");
     let p = h.app.current();
     assert!(!p.sketch.model_active());
@@ -162,7 +167,23 @@ fn motion_keeps_authored_relationships_and_saved_poses_after_tool_removal() {
     let (source, mounted, joint, service_pose) = motion_project();
     let mut h = Harness::new(source.clone());
     h.click_label("Simulation");
-    h.click_label("Mounted mechanism");
+    // The Joints tab also displays this occurrence name. Target the model
+    // tree explicitly, independent of the order of accessibility nodes.
+    h.frame(vec![]);
+    let left = h.app.current().sketch.viewport_rect.unwrap().left();
+    let output = h.render(vec![]);
+    let row = output
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.pos.x < left && t.galley.text() == "Mounted mechanism" => {
+                Some(t.pos + t.galley.size() * 0.5)
+            }
+            _ => None,
+        })
+        .expect("mounted mechanism in the model tree");
+    output.drop_without_applying_deltas();
+    h.click_at(row);
     assert_eq!(h.app.mode, Mode::Motion);
     assert!(
         h.app

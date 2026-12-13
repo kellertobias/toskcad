@@ -111,6 +111,10 @@ impl AssemblyController {
         self.saved_view.is_some() || self.motion_changes().is_some()
     }
 
+    pub(crate) fn temporary_motion(&self) -> bool {
+        self.motion_changes().is_some() || (self.saved_view.is_some() && self.inspection.is_some())
+    }
+
     /// Browsing the joint list does not start a tool or block document actions.
     /// Adopt the same controls for native evaluation only on the first edit.
     pub(crate) fn show_idle_joints(
@@ -829,9 +833,7 @@ impl AssemblyController {
             return Ok(None);
         };
         crate::controls::inspector_layout(ui);
-        if let Some(entity) = self.saved_view.and_then(|id| session.document().get(id)) {
-            ui.heading(&entity.name);
-        } else if !motion {
+        if self.saved_view.is_none() && !motion {
             crate::controls::inspector_tool_label(ui, form.tool.label());
         }
         let changed = if empty_relationship {
@@ -949,7 +951,7 @@ impl AssemblyController {
         } else if !motion && self.candidate_ready(session, resources) {
             ui.label(crate::localization::text("Native preview ready"));
         }
-        if motion || (self.saved_view.is_some() && self.inspection.is_some()) {
+        if self.temporary_motion() {
             if inspector_actions::close_preview(
                 ui,
                 Owner::Assembly,

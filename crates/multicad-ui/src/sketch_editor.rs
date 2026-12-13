@@ -5592,6 +5592,12 @@ impl SketchEditor {
                 self.model
                     .member_joint_preview_caption(session.document())
                     .unwrap_or_else(|| {
+                        if self.assembly.temporary_motion() {
+                            return crate::localization::localized_format!(
+                                "Motion preview · Close restores the starting position",
+                                "Bewegungsvorschau · Schließen stellt die Ausgangsposition wieder her"
+                            );
+                        }
                         crate::localization::localized_format!(
                             "{} preview · not applied",
                             "Vorschau: {} · noch nicht übernommen",
