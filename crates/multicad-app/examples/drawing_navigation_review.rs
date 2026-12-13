@@ -1,6 +1,6 @@
 //! CAD-226 production PDF controller/backend evidence; creates no OS window.
 #[path = "../src/exchange.rs"]
-pub mod exchange;
+pub(crate) mod exchange;
 use multicad_core::{
     commands::{Actor, Channel, Session},
     document::{Document, EntityId},
