@@ -3,6 +3,25 @@ use multicad_core::constraint_sketch::CurveKind;
 use std::collections::BTreeSet;
 
 impl SketchEditor {
+    pub(crate) fn command_operation(
+        &mut self,
+        session: &Session,
+        tool: crate::sketch_operations::OperationTool,
+        args: &[&str],
+        channel: Channel,
+    ) -> Result<(), String> {
+        let (_, source) = self.command_source(session)?;
+        let panel = crate::sketch_operations::Panel::from_command(
+            tool,
+            args,
+            self.constraints.selection(),
+        )?;
+        let request = panel.request(&source, self.constraints.selection())?;
+        self.begin_operation(tool)?;
+        self.operations = panel;
+        self.prepare_operation_from(session, request, channel)
+    }
+
     pub(crate) fn command_path(
         &mut self,
         session: &Session,

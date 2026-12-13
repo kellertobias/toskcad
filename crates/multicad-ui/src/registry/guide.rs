@@ -78,6 +78,7 @@ impl Tool {
             Command::Modeling(
                 ModelingTool::Box | ModelingTool::Cylinder | ModelingTool::Sphere,
             )
+            | Command::SketchOperation(_)
             | Command::Parameter
             | Command::NewSketch
             | Command::Dimension

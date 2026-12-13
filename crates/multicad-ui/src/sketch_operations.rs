@@ -80,11 +80,16 @@ impl OperationTool {
         }
     }
     pub fn usage(self) -> String {
-        format!(
-            "Usage: {} (opens {} controls; enter values in the Inspector, then Preview)",
-            self.id(),
-            self.label()
-        )
+        let fields = match self {
+            Self::Move => "DX DY [connected]",
+            Self::Rotate => "CX CY ANGLE_DEG [connected]",
+            Self::Mirror => "X Y horizontal|vertical|ANGLE_DEG [connected]",
+            Self::LinearPattern => "DX DY COUNT [connected]",
+            Self::CircularPattern => "CX CY STEP_DEG COUNT [connected]",
+            Self::Trim => "X Y",
+            Self::Extend => "start|end [MAX_LENGTH_MM]",
+        };
+        format!("Usage: {} {fields}", self.id())
     }
     fn curve_operation(self) -> bool {
         matches!(self, Self::Trim | Self::Extend)
@@ -157,6 +162,81 @@ impl Default for Panel {
     }
 }
 impl Panel {
+    pub(super) fn from_command(
+        tool: OperationTool,
+        args: &[&str],
+        selected: &[EntityId],
+    ) -> Result<Self, String> {
+        use OperationTool::*;
+        let mut panel = Self::default();
+        panel.begin(tool);
+        let number = |value: &str| {
+            value
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| tool.usage())
+        };
+        let count = |value: &str| value.parse::<usize>().map_err(|_| tool.usage());
+        let args = if !tool.curve_operation() && args.last() == Some(&"connected") {
+            panel.expand_connected = true;
+            &args[..args.len() - 1]
+        } else {
+            args
+        };
+        if tool.curve_operation() {
+            let [target, boundary, more @ ..] = selected else {
+                return Err("Use pick curve TARGET,BOUNDARY[,BOUNDARY] first".into());
+            };
+            panel.target = Some(*target);
+            panel.boundaries.insert(*boundary);
+            panel.boundaries.extend(more.iter().copied());
+            panel.selection_seeded = true;
+        }
+        match (tool, args) {
+            (Move, [x, y]) => panel.delta_mm = [number(x)?, number(y)?],
+            (Rotate, [x, y, a]) => {
+                panel.center_mm = [number(x)?, number(y)?];
+                panel.angle_deg = number(a)?;
+            }
+            (Mirror, [x, y, axis]) => {
+                panel.center_mm = [number(x)?, number(y)?];
+                panel.mirror_axis = match *axis {
+                    "horizontal" => MirrorAxis::Horizontal,
+                    "vertical" => MirrorAxis::Vertical,
+                    _ => {
+                        panel.angle_deg = number(axis)?;
+                        MirrorAxis::Angle
+                    }
+                };
+            }
+            (LinearPattern, [x, y, n]) => {
+                panel.delta_mm = [number(x)?, number(y)?];
+                panel.count = count(n)?;
+            }
+            (CircularPattern, [x, y, a, n]) => {
+                panel.center_mm = [number(x)?, number(y)?];
+                panel.angle_deg = number(a)?;
+                panel.count = count(n)?;
+            }
+            (Trim, [x, y]) => panel.pick_mm = [number(x)?, number(y)?],
+            (Extend, [end, rest @ ..]) if rest.len() <= 1 => {
+                panel.endpoint = match *end {
+                    "start" => Endpoint::Start,
+                    "end" => Endpoint::End,
+                    _ => return Err(tool.usage()),
+                };
+                if let [limit] = rest {
+                    panel.max_length_mm = number(limit)?;
+                    if panel.max_length_mm <= 0. {
+                        return Err(tool.usage());
+                    }
+                }
+            }
+            _ => return Err(tool.usage()),
+        }
+        Ok(panel)
+    }
     pub fn begin(&mut self, tool: OperationTool) {
         *self = Self {
             tool: Some(tool),

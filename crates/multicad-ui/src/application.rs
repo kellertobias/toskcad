@@ -1011,7 +1011,14 @@ impl Application {
         if let Command::SketchOperation(tool) = command
             && !args.is_empty()
         {
-            return Err(tool.usage());
+            if channel != Channel::CommandLine || !self.enabled(command) {
+                return Err(tool.usage());
+            }
+            let p = self.current_mut();
+            p.sketch
+                .command_operation(&p.session, tool, args, channel)?;
+            self.message = "Sketch edit preview requested · Apply when ready or discard".into();
+            return Ok(());
         }
         if let Command::Modeling(tool) = command
             && !args.is_empty()

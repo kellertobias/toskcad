@@ -127,6 +127,7 @@ impl SketchEditor {
         session: &Session,
         request: TrimRequest,
         policy: TrimPolicy,
+        channel: Channel,
     ) -> Result<(), String> {
         let id = self.selected.ok_or("Select an active sketch")?;
         let presentation = self
@@ -207,6 +208,7 @@ impl SketchEditor {
         self.trim_worker.request(
             session,
             trim_worker::Input {
+                channel,
                 sketch: id,
                 evaluation: context,
                 report: self.evaluated.clone(),
@@ -221,7 +223,7 @@ impl SketchEditor {
             session
                 .prepare(Request {
                     expected_revision: session.revision(),
-                    actor: Actor::local(Channel::Ui),
+                    actor: Actor::local(channel),
                     label: "Guard exact sketch operation".into(),
                     edits: vec![],
                 })

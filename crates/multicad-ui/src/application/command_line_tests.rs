@@ -751,3 +751,61 @@ fn command_selects_a_face_after_extrude_is_already_open() {
     run(&mut h, "apply");
     assert_eq!(h.revision(), revision + 1);
 }
+
+#[test]
+fn command_transforms_and_patterns_use_selected_curves_and_preview() {
+    for operation in [
+        "smove 2 3",
+        "srotate 0 0 45",
+        "smirror 0 0 vertical",
+        "array 20 0 3",
+        "polar-array 0 0 90 4",
+    ] {
+        let mut h = sketch();
+        run(&mut h, "line 5 5 15 5");
+        wait_for_command_sketch(&mut h);
+        run(&mut h, "pick curve 1");
+        let before = h.revision();
+        run(&mut h, operation);
+        run(&mut h, "preview");
+        assert_eq!(h.revision(), before);
+        run(&mut h, "apply");
+        assert_eq!(h.revision(), before + 1);
+        run(&mut h, "undo");
+    }
+}
+
+fn wait_for_command_sketch(h: &mut Harness) {
+    h.until("sketch solution", |app| {
+        let sketch = &app.current().sketch;
+        sketch.solved_for_tests(sketch.selected.unwrap()).is_some()
+    });
+    h.frame(vec![]);
+}
+
+#[test]
+fn command_trim_extend_preserve_boundary_order() {
+    for (x, operation) in [(5, "trim 8 0"), (15, "extend end")] {
+        let mut h = sketch();
+        run(&mut h, "line 0 0 10 0");
+        run(&mut h, &format!("line {x} -5 {x} 5"));
+        wait_for_command_sketch(&mut h);
+        run(&mut h, "pick curve 1,2");
+        let before = h.revision();
+        run(&mut h, operation);
+        run(&mut h, "preview");
+        run(&mut h, "apply");
+        assert_eq!(h.revision(), before + 1);
+        assert_eq!(
+            h.app
+                .current()
+                .session
+                .activity()
+                .last()
+                .unwrap()
+                .actor
+                .channel,
+            Channel::CommandLine
+        );
+    }
+}

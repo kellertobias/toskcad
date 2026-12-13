@@ -39,6 +39,7 @@ pub(crate) struct Reply {
     pub result: Result<Outcome, String>,
 }
 struct Job {
+    channel: Channel,
     stamp: Stamp,
     source: PreparationSnapshot,
     report: Option<ReferenceReport>,
@@ -55,6 +56,7 @@ pub(crate) struct PickProjection {
     pub viewport: eframe::egui::Rect,
 }
 pub(crate) struct Input {
+    pub channel: Channel,
     pub sketch: EntityId,
     pub evaluation: EvaluationStamp,
     pub report: Option<ReferenceReport>,
@@ -173,7 +175,7 @@ fn evaluate(job: &Job, cancelled: &dyn Fn() -> bool) -> Result<Outcome, String> 
     let edit = multicad_solver::prepare_trim_with_queries(
         session,
         session.revision(),
-        Actor::local(Channel::Ui),
+        Actor::local(job.channel),
         job.stamp.sketch,
         job.report.as_ref(),
         &request,
@@ -240,6 +242,7 @@ impl Drop for Feed {
 impl Feed {
     pub fn request(&mut self, session: &Session, input: Input) -> Result<Stamp, String> {
         let Input {
+            channel,
             sketch,
             evaluation,
             report,
@@ -267,6 +270,7 @@ impl Feed {
         };
         self.expected = Some((stamp, request.clone(), policy, pick.is_some()));
         self.queued = Some(Job {
+            channel,
             stamp,
             source: session.preparation_snapshot(),
             report,

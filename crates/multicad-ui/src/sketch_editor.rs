@@ -3867,6 +3867,14 @@ impl SketchEditor {
         session: &Session,
         request: crate::sketch_operations::OperationRequest,
     ) -> Result<(), String> {
+        self.prepare_operation_from(session, request, Channel::Ui)
+    }
+    fn prepare_operation_from(
+        &mut self,
+        session: &Session,
+        request: crate::sketch_operations::OperationRequest,
+        channel: Channel,
+    ) -> Result<(), String> {
         let id = self.selected.ok_or("Select an active sketch")?;
         if !self.operation_ready() {
             return Err("Apply or discard the current preview first".into());
@@ -3877,10 +3885,10 @@ impl SketchEditor {
                 .read_source(session.document(), id, session.revision())
                 .map_err(|e| e.to_string())?;
             if self.exact_operation(&source, trim) {
-                return self.request_exact_operation(session, trim.clone(), policy);
+                return self.request_exact_operation(session, trim.clone(), policy, channel);
             }
         }
-        let actor = Actor::local(Channel::Ui);
+        let actor = Actor::local(channel);
         use crate::sketch_operations::OperationRequest;
         let edit = match request {
             OperationRequest::Transform(request) => multicad_solver::prepare_transform(
