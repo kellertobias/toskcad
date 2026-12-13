@@ -650,9 +650,127 @@ fn connection_demo(output: &Path, weld: bool) -> Result<(), Error> {
     d.finish(&output.join(file), description)
 }
 
+fn wall_plug(output: &Path) -> Result<(), Error> {
+    use multicad_core::{
+        document::Placement,
+        simulation::catalog::{self, Base, Setup},
+        symbols::{self, SymbolPlaceRequest},
+    };
+    use std::f64::consts::FRAC_1_SQRT_2;
+    let mut d = Demo::new("Wall plug")?;
+    let wall = d.block("Concrete wall", [-140., 0., 0.], [280., 100., 240.])?;
+    let plate = d.block("Bracket", [-56., -14., 36.], [112., 14., 144.])?;
+    let load = d.block("Payload", [-42., -106., 46.], [84., 92., 42.])?;
+    let s = &mut d.session;
+    materials::assign_new(
+        s,
+        &[wall],
+        materials::material("Concrete C20/25", 2400., [132, 143, 158, 255]),
+    )?;
+    materials::hardware_steel(s, &[plate])?;
+    materials::assign_new(
+        s,
+        &[load],
+        materials::material("Load block", 7850., [224, 124, 54, 255]),
+    )?;
+    let lib = project_file::read(
+        &mut &include_bytes!("../../../library/wood-screw-bitork-din571-d6-l60.tcd")[..],
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )?
+    .project;
+    let (_, def) = symbols::definitions(&lib.document)?
+        .pop()
+        .ok_or("Missing screw")?;
+    let imported = symbols::prepare_import(s, s.revision(), actor(), &def)?;
+    let id = imported.definition;
+    s.commit(imported.prepared)?;
+    let placement = SymbolPlaceRequest::new(
+        s.document(),
+        id,
+        "DIN 571 · 6 × 60",
+        Default::default(),
+        Placement {
+            translation_mm: [0., -14., 120.],
+            rotation_xyzw: [-FRAC_1_SQRT_2, 0., 0., FRAC_1_SQRT_2],
+        },
+    )?;
+    let prepared = symbols::prepare_place(s, s.revision(), actor(), &placement)?;
+    s.commit(prepared.prepared)?;
+    let screw = Compiler::default()
+        .compile(s.document(), s.revision())?
+        .assembly_evaluation()
+        .leaves
+        .into_iter()
+        .find(|l| l.path.root == placement.instance)
+        .ok_or("Screw not found")?
+        .component;
+    // The pinned library instance owns its contents. Use its catalog mass.
+    d.parts.push(screw);
+    let scope = d.group("Wall plug", vec![wall, plate, load, placement.instance])?;
+    let s = &mut d.session;
+    let info = Compiler::default()
+        .compile(s.document(), s.revision())?
+        .assembly_evaluation();
+    let path = |part| {
+        info.leaves
+            .iter()
+            .find(|l| l.component == part)
+            .unwrap()
+            .path
+            .clone()
+    };
+    let link = [path(wall), path(plate)];
+    let (axis, install) = catalog::installation(
+        s.document(),
+        s.parameters(),
+        &info,
+        &link,
+        &path(screw),
+        Setup {
+            receiver: 0,
+            base: Base::Concrete,
+            grip_mm: 14.,
+            contact_mm: Some(60.),
+        },
+    )?;
+    let study = ForceStudy {
+        scope: Some(scope),
+        acceleration_m_s2: [0.; 3],
+        fixed: [path(wall)].into(),
+        rigid_links: vec![
+            link.clone(),
+            [path(plate), path(load)],
+            [path(plate), path(screw)],
+        ],
+        connections: vec![ConnectionCheck {
+            link,
+            axis,
+            markers: [path(screw)].into(),
+            kind: ConnectionKind::Library { install },
+        }],
+        inputs: [(
+            path(load),
+            ForceInput {
+                force_n: [0., 0., -400.],
+                ..Default::default()
+            },
+        )]
+        .into(),
+        ..Default::default()
+    };
+    simulation::save_force_study(s, &info, &study, "DuoPower in concrete", None)?;
+    d.finish(&output.join("wall-plug.tcd"),"Open Simulation → Forces → Connections. The placed 6 × 60 mm wood screw passes through a 14 mm bracket. The study assumes a single fischer DuoPower 8 × 40 plug in dry C20/25 concrete with a 60 mm contact arm. Gravity is off. Change Payload Force Z from −400 to −800 N to exceed the plug recommendation. Schematic, without drilled holes or a physical sleeve. Verify installation and fixture strength separately.")
+}
+
 fn main() -> Result<(), Error> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next().ok_or("Supply a new output directory")?;
+    if first == "--wall-plug" {
+        let dir = args.next().ok_or("Supply a new output directory")?;
+        std::fs::create_dir(&dir)?;
+        return wall_plug(Path::new(&dir));
+    }
     let connections = first == "--connections";
     let path = if connections {
         args.next().ok_or("Supply a new output directory")?

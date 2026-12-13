@@ -11,6 +11,7 @@
     { "file": "linked-motion.tcd" },
     { "file": "heavy-books.tcd" },
     { "file": "screw-shear.tcd" },
-    { "file": "weld-load.tcd" }
+    { "file": "weld-load.tcd" },
+    { "file": "wall-plug.tcd" }
   ]
 }

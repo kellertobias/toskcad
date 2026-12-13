@@ -2908,6 +2908,7 @@ fn rust_model_worker_publishes_all_bundled_project_scenes() {
         ("linked-motion.tcd", 11),
         ("screw-shear.tcd", 5),
         ("weld-load.tcd", 4),
+        ("wall-plug.tcd", 4),
         ("drill-guide.tcd", 13),
         ("front-panel.tcd", 13),
         ("toolcase.tcd", 153),

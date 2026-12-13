@@ -184,3 +184,94 @@ fn saved_screw_and_weld_studies_react_to_an_adjusted_payload() {
         }
     }
 }
+
+#[test]
+fn wall_plug_reopens_with_placed_library_screw_and_rejects_stale_substrate() {
+    use multicad_core::{
+        commands::{Actor, Channel, Request},
+        document::Mutation,
+        simulation::{
+            self, ConnectionKind,
+            catalog::{self, Rating},
+        },
+    };
+    let mut session = open("wall-plug.tcd");
+    let doc = session.document();
+    let mut study = doc.entities().find_map(simulation::force_study).unwrap();
+    let check = study.connections[0].clone();
+    let ConnectionKind::Library { install } = check.kind else {
+        panic!("library")
+    };
+    let model = Compiler::default()
+        .compile(doc, session.revision())
+        .unwrap();
+    let info = model.assembly_evaluation();
+    let receiver = info
+        .leaves
+        .iter()
+        .find(|l| l.path == check.link[install.receiver])
+        .unwrap();
+    let mut material = doc
+        .get(catalog::receiver_material(doc, receiver).unwrap())
+        .unwrap()
+        .clone();
+    let marker = check.markers.first().unwrap();
+    let leaf = info.leaves.iter().find(|l| &l.path == marker).unwrap();
+    let placed = catalog::placed_screw(doc, session.parameters(), leaf).unwrap();
+    assert_eq!(
+        (placed.diameter_mm, placed.length_mm, placed.axis),
+        (6, 60, 1)
+    );
+    for (force, expected) in [(400., 0.51425947722658), (800., 1.02851895445316)] {
+        study.inputs.values_mut().next().unwrap().force_n[2] = -force;
+        let result = study
+            .solve(doc, &info, |id| model.solid(id)?.volume_mm3().ok())
+            .unwrap();
+        let mass = result
+            .body
+            .loads
+            .iter()
+            .find(|r| &r.path == marker)
+            .unwrap()
+            .load
+            .as_ref()
+            .unwrap()
+            .mass_kg;
+        assert!((mass - 0.0112).abs() < 1e-10);
+        let d = result
+            .connection_demand(&study, &check, |p| {
+                let b = &model.leaf_snapshot(p)?.bounds;
+                Some([b.min, b.max])
+            })
+            .unwrap();
+        let rated = d.catalog.unwrap();
+        assert!(matches!(
+            rated.rating,
+            Rating::Wall {
+                recommended_n: 1100.,
+                ..
+            }
+        ));
+        assert!((rated.ratio.unwrap() - expected).abs() < 1e-7);
+        assert!((rated.tension_n - force).abs() < 1e-7);
+    }
+    material.name = "Different substrate".into();
+    session
+        .apply(Request {
+            expected_revision: session.revision(),
+            actor: Actor::local(Channel::Ui),
+            label: "Change material".into(),
+            edits: vec![Mutation::Replace(material)],
+        })
+        .unwrap();
+    let fresh = Compiler::default()
+        .compile(session.document(), session.revision())
+        .unwrap()
+        .assembly_evaluation();
+    assert!(
+        study
+            .solve(session.document(), &fresh, |_| Some(1.))
+            .unwrap_err()
+            .contains("changed")
+    );
+}

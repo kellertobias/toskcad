@@ -214,6 +214,7 @@ mod tests {
                 "heavy-books.tcd" => &[&["Bookcase"]],
                 "screw-shear.tcd" => &[&["Screw shear"]],
                 "weld-load.tcd" => &[&["Weld load"]],
+                "wall-plug.tcd" => &[&["Wall plug"]],
                 other => panic!("Add expected Model tree paths for {other}"),
             };
             let visible = paths(&mut tree, &session);
