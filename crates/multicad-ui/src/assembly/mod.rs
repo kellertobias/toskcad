@@ -92,7 +92,11 @@ impl AssemblyTool {
     pub fn authoring(self) -> bool {
         matches!(
             self,
-            Self::Place | Self::CreateAssembly | Self::Relationship | Self::NamedPose
+            Self::Place
+                | Self::CreateAssembly
+                | Self::Relationship
+                | Self::NamedPose
+                | Self::MotionRange
         )
     }
 }

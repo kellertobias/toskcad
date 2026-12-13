@@ -147,6 +147,7 @@ pub(crate) fn study_project() -> (
     let (mut session, _, selection) = setup_joint(JointKind::Cylindrical);
     let ids = std::array::from_fn(|_| EntityId::new());
     let mut study = SavedMotionStudy {
+        followers: vec![],
         pairs: vec![OccurrencePair {
             a: selection.occurrences[0].clone(),
             b: selection.occurrences[1].clone(),
@@ -421,6 +422,7 @@ fn saved_motion_slider_previews_a_native_pose_between_checks_without_a_clearance
         Some(&factory),
     );
     panel.seed_study(SavedMotionStudy {
+        followers: vec![],
         pairs: panel.pairs.clone(),
         joint: selection.joint.unwrap(),
         coordinate: JointCoordinate::Z,

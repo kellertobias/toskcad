@@ -108,6 +108,7 @@ fn range(
         contact_tolerance_mm: f.query.contact_tolerance_mm,
         joint: f.joint.driver,
         coordinate,
+        followers: vec![],
         start,
         end,
         step,
@@ -307,4 +308,158 @@ fn real_worker_returns_complete_current_and_range_queries() {
         reply.result.unwrap().validate_against(&query).unwrap();
         assert!(worker.poll().is_none());
     }
+}
+
+/// Replace the fixed block with a second independent, limited joint, so
+/// measuring the clearance actually exercises both movements.
+fn coupled() -> (Fixture, MotionRangeQuery) {
+    let mut f = fixture(JointKind::Cylindrical);
+    let s = &mut f.session;
+    let owner = f.joint.parameters.parent.take().unwrap();
+    f.joint.parameters.limits.rotation = None;
+    let edit = prepare_joint_edit(s, s.revision(), actor(), &f.joint).unwrap();
+    commit(s, edit);
+    let mut parameters = f.joint.parameters.clone();
+    parameters.limits.rotation = Some(JointLimit {
+        min: angle(-90.),
+        max: angle(90.),
+    });
+    let second = JointRequest::new(owner, parameters, vec![]);
+    let edit = prepare_joint(s, s.revision(), actor(), &second).unwrap();
+    commit(s, edit);
+    f.query.expected = InspectionStamp::capture(s.document(), s.revision()).unwrap();
+    let mut query = range(&f, JointCoordinate::Z, 0., 12., 6.);
+    query.followers.push(MotionFollower {
+        joint: second.driver,
+        coordinate: JointCoordinate::Z,
+        offset: 0.,
+        drive: MotionDrive::Ratio { ratio: 0.5 },
+    });
+    (f, query)
+}
+
+#[test]
+fn coupled_travel_changes_native_interference_and_rejects_partial_positions() {
+    let (f, mut query) = coupled();
+    let document = f.session.document();
+    let source = document.clone();
+    query.validate_motion(document).unwrap();
+    let report = sample_assembly_range(&Compiler::default(), document, &query, None).unwrap();
+    report.validate_against(&query).unwrap();
+    for (sample, expected) in report.samples.iter().zip([1000., 700., 400.]) {
+        let pair = sample.result.as_ref().unwrap().pairs[0]
+            .result
+            .as_ref()
+            .unwrap();
+        near(pair.overlap_volume_mm3, expected);
+    }
+    query.followers[0].drive = MotionDrive::Ratio { ratio: 2. };
+    assert!(report.validate_against(&query).is_err());
+    assert!(query.validate_motion(document).is_err());
+    assert!(query.prepare_position(document, 6.).is_ok());
+    assert!(query.prepare_position(document, 7.).is_err());
+    query.followers[0].coordinate = JointCoordinate::X;
+    assert_eq!(
+        sample_assembly_range(&Compiler::default(), document, &query, None)
+            .unwrap_err()
+            .kind,
+        InspectionFailureKind::Unsupported
+    );
+    assert_eq!(document, &source);
+}
+
+#[test]
+fn coupled_preview_handles_signed_hinges_cross_units_and_unsampled_crank_extrema() {
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    let (f, mut query) = coupled();
+    let document = f.session.document();
+    let preview = |q: &MotionRangeQuery, value| {
+        let candidate = q.prepare_position(document, value).unwrap();
+        assert_eq!(candidate.joints, [q.joint, q.followers[0].joint]);
+        read_joint(candidate.prepared.document(), q.followers[0].joint)
+            .unwrap()
+            .0
+            .parameters
+            .resolve(f.session.parameters())
+            .unwrap()
+    };
+    query.followers[0].coordinate = JointCoordinate::Rotation;
+    query.followers[0].drive = MotionDrive::Ratio { ratio: 0.1 };
+    near(preview(&query, 4.).rotation_rad, 0.4);
+    query.coordinate = JointCoordinate::Rotation;
+    query.followers[0].drive = MotionDrive::Ratio { ratio: -1. };
+    near(preview(&query, 0.7).rotation_rad, -0.7);
+
+    query.start = TAU;
+    query.end = 0.;
+    query.step = -TAU;
+    query.followers[0].drive = MotionDrive::CrankRod {
+        radius_mm: 6.,
+        rod_mm: 10.,
+        reversed: true,
+    };
+    near(
+        preview(&query, FRAC_PI_2).rotation_rad,
+        -0.643_501_108_793_284_4,
+    );
+    query.followers[0].offset = 1.;
+    assert!(query.validate_motion(document).is_err());
+    query.followers[0].coordinate = JointCoordinate::Z;
+    query.followers[0].offset = 0.;
+    query.followers[0].drive = MotionDrive::CrankSlider {
+        radius_mm: 6.,
+        rod_mm: 10.,
+        reversed: false,
+    };
+    query.validate_motion(document).unwrap();
+    near(preview(&query, FRAC_PI_2).translation_mm[2], 8.);
+    near(preview(&query, PI).translation_mm[2], 12.);
+    query.followers[0].offset = 1.;
+    assert!(query.prepare_sample(document, 0).is_ok());
+    assert!(query.prepare_sample(document, 1).is_ok());
+    assert!(query.validate_motion(document).is_err());
+    assert!(query.prepare_position(document, PI).is_err());
+}
+
+#[test]
+fn saved_coupling_round_trips_with_required_follower_link() {
+    use multicad_core::{
+        commands::Request,
+        document::{EntityData, EntityId, Link, Mutation},
+    };
+    let (mut f, q) = coupled();
+    let study = SavedMotionStudy {
+        pairs: q.pairs,
+        joint: q.joint,
+        coordinate: q.coordinate,
+        followers: q.followers,
+        start: length(q.start),
+        end: length(q.end),
+        step: length(q.step),
+        contact_tolerance_mm: q.contact_tolerance_mm,
+        required_clearance_mm: 0.,
+    };
+    let id = EntityId::new();
+    let entity = study.entity(id, "Runner travel").unwrap();
+    let mut broken = entity.clone();
+    let EntityData::Extension { inputs, .. } = &mut broken.data else {
+        panic!()
+    };
+    let link = Link::new(study.followers[0].joint, "study/follower");
+    assert!(inputs.contains(&link));
+    inputs.retain(|input| input != &link);
+    let revision = f.session.revision();
+    let insert = |entity| Request {
+        expected_revision: revision,
+        actor: actor(),
+        label: "Save travel".into(),
+        edits: vec![Mutation::Insert(entity)],
+    };
+    assert!(f.session.apply(insert(broken)).is_err());
+    f.session.apply(insert(entity)).unwrap();
+    let saved = read_saved_motion_study(f.session.document(), id).unwrap();
+    assert_eq!(saved, study);
+    let query = saved.query(&f.session).unwrap();
+    assert_eq!(query.followers, study.followers);
+    query.validate_motion(f.session.document()).unwrap();
 }

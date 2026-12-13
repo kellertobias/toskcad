@@ -18,6 +18,9 @@ use multicad_core::{
     project_file::ProjectResources,
 };
 use std::sync::Arc;
+mod study;
+use study::{Follower, StudyPage};
+
 pub trait AssemblyInspectionBackend {
     fn request(
         &mut self,
@@ -41,6 +44,9 @@ pub(super) struct InspectionPanel {
     range: bool,
     saved_study: bool,
     edit_name: Option<String>,
+    study_page: StudyPage,
+    followers: Vec<Follower>,
+    joints: Vec<study::Joint>,
     catalog: Vec<(OccurrencePath, String)>,
     a: Option<OccurrencePath>,
     b: Option<OccurrencePath>,
@@ -61,6 +67,7 @@ pub(super) struct InspectionPanel {
     position: Option<f64>,
     sample_view: Option<SampleView>,
     reset_sample_backend: bool,
+    show_linked_clearance: bool,
     reveal: bool,
     fit_requested: bool,
     pub error: Option<String>,
@@ -71,28 +78,45 @@ impl InspectionPanel {
         self.edit_name.is_some()
     }
 
+    pub(super) fn study_inputs_ready(&self, document: &Document) -> bool {
+        self.joint.is_some()
+            && self
+                .edit_name
+                .as_ref()
+                .is_some_and(|name| !name.trim().is_empty())
+            && !self.pairs.is_empty()
+            && self.fields.validation_error(document, false).is_none()
+            && self.followers.iter().all(|link| link.value().is_ok())
+    }
+
+    fn scrubbing_study(&self) -> bool {
+        self.saved_study || self.editing_study()
+    }
+
     pub(super) fn begin_edit(&mut self, name: &str) {
         self.invalidate();
         self.saved_study = false;
         self.edit_name = Some(name.into());
     }
 
-    pub(super) fn replacement(&self, session: &Session, id: EntityId) -> Result<Entity, String> {
+    pub(super) fn study_entity(
+        &self,
+        session: &Session,
+        existing: Option<EntityId>,
+    ) -> Result<Entity, String> {
         let name = self
             .edit_name
             .as_deref()
             .ok_or("Select a motion study")?
             .trim();
-        let original = session.document().get(id).ok_or("Select a motion study")?;
+        let id = existing.unwrap_or_default();
         let AssemblyInspectionQuery::Range(query) = self.query(session)? else {
             return Err("Select a motion study".into());
         };
-        // Check the actual joint's limits in either travel direction without
-        // ever committing a pose as part of editing the study.
-        query.prepare_position(session.document(), query.start)?;
-        query.prepare_position(session.document(), query.end)?;
+        query.validate_motion(session.document())?;
         let mut entity = SavedMotionStudy {
             pairs: query.pairs,
+            followers: query.followers,
             joint: query.joint,
             coordinate: query.coordinate,
             start: self.start.clone(),
@@ -102,12 +126,17 @@ impl InspectionPanel {
             required_clearance_mm: self.required_mm(session)?,
         }
         .entity(id, name)?;
-        entity.description.clone_from(&original.description);
+        if let Some(id) = existing {
+            let original = session.document().get(id).ok_or("Select a motion study")?;
+            entity.description.clone_from(&original.description);
+        }
         Ok(entity)
     }
 
     pub(super) fn seed_study(&mut self, study: SavedMotionStudy) {
         self.saved_study = true;
+        self.edit_name = None;
+        self.followers = study.followers.into_iter().map(Follower::new).collect();
         self.a = study.pairs.first().map(|pair| pair.a.clone());
         self.b = study.pairs.first().map(|pair| pair.b.clone());
         self.pairs = study.pairs;
@@ -149,6 +178,9 @@ impl InspectionPanel {
             range,
             saved_study: false,
             edit_name: None,
+            study_page: StudyPage::default(),
+            followers: vec![],
+            joints: vec![],
             catalog,
             a: selection.occurrences.first().cloned(),
             b: selection.occurrences.get(1).cloned(),
@@ -168,6 +200,7 @@ impl InspectionPanel {
             position: None,
             sample_view: None,
             reset_sample_backend: false,
+            show_linked_clearance: false,
             reveal: false,
             fit_requested: false,
             error: None,
@@ -199,6 +232,11 @@ impl InspectionPanel {
                 report
             }
             AssemblyInspectionReport::Range(report) => {
+                // In linked playback the witness caption can span the whole mechanism.
+                // Keep the numeric report visible and let the user opt into the overlay.
+                if !self.followers.is_empty() && !self.show_linked_clearance {
+                    return None;
+                }
                 if !self.sample_view.as_ref().is_some_and(|view| {
                     Some(view.value) == self.position
                         && view.scene.is_some()
@@ -266,9 +304,10 @@ impl InspectionPanel {
             .check(session.document(), session.revision())
             .ok()?;
         let view = self.sample_view.as_ref()?;
-        // A saved study keeps its last evaluated frame while scrubbing. A
+        // Keep the last evaluated frame while scrubbing any study. A
         // witness, unlike a frame, must always match the exact target pose.
-        if self.position.is_none() || (!self.saved_study && Some(view.value) != self.position) {
+        if self.position.is_none() || (!self.scrubbing_study() && self.position != Some(view.value))
+        {
             return None;
         }
         view.scene.clone()
@@ -310,7 +349,7 @@ impl InspectionPanel {
         if self
             .sample_view
             .as_ref()
-            .is_some_and(|view| view.value == value || self.saved_study && view.pending)
+            .is_some_and(|view| view.value == value || self.scrubbing_study() && view.pending)
         {
             return Ok(());
         }
@@ -352,7 +391,11 @@ impl InspectionPanel {
             stamp,
             source: candidate_stamp,
             prepared: candidate.prepared,
-            scene: if self.saved_study { previous } else { None },
+            scene: if self.scrubbing_study() {
+                previous
+            } else {
+                None
+            },
             pending: true,
         });
         self.error = None;
@@ -364,7 +407,8 @@ impl InspectionPanel {
         };
         if !view.pending
             || view.stamp != reply.stamp
-            || (!self.saved_study && Some(view.value) != self.position)
+            || self.position.is_none()
+            || (!self.scrubbing_study() && self.position != Some(view.value))
         {
             return;
         }
@@ -429,7 +473,7 @@ impl InspectionPanel {
             .as_mut()
             .ok_or("The native assembly inspection provider is unavailable")?
             .request(document, &query)?;
-        if self.saved_study
+        if self.scrubbing_study()
             && let AssemblyInspectionQuery::Range(range) = &query
         {
             self.position = Some(range.start);
@@ -467,6 +511,11 @@ impl InspectionPanel {
             };
             AssemblyInspectionQuery::Range(MotionRangeQuery {
                 expected: stamp,
+                followers: self
+                    .followers
+                    .iter()
+                    .map(Follower::value)
+                    .collect::<Result<_, _>>()?,
                 pairs: self.pairs.clone(),
                 contact_tolerance_mm: self.tolerance,
                 joint,
@@ -556,6 +605,17 @@ impl InspectionPanel {
     }
     fn show_inputs(&mut self, ui: &mut egui::Ui, session: &Session) {
         self.fields.start();
+        let changed = if self.range {
+            self.show_study_inputs(ui, session)
+        } else {
+            self.show_pair_inputs(ui, session)
+        };
+        if changed || self.fields.changed {
+            self.invalidate();
+        }
+    }
+
+    fn show_pair_inputs(&mut self, ui: &mut egui::Ui, session: &Session) -> bool {
         let mut changed = false;
         if self.catalog.is_empty() {
             ui.label(crate::localization::text("Wait for a current native model with physical Part occurrences, then reopen this tool."));
@@ -642,104 +702,7 @@ impl InspectionPanel {
                 ))
                 .changed();
         });
-        if self.range {
-            let joints = session
-                .document()
-                .entities()
-                .filter_map(|e| {
-                    model::read_joint(session.document(), e.id)
-                        .ok()
-                        .filter(|(s, _)| s.parameters.kind != model::JointKind::Fixed)
-                        .map(|_| (e.id, e.name.clone()))
-                })
-                .collect::<Vec<_>>();
-            if widgets::choose(
-                ui,
-                "range-joint",
-                "Driven relationship",
-                &mut self.joint,
-                &joints,
-                None,
-            ) {
-                changed = true;
-            }
-            if let Some(joint) = self.joint
-                && let Ok((source, _)) = model::read_joint(session.document(), joint)
-            {
-                let allowed = [
-                    JointCoordinate::X,
-                    JointCoordinate::Y,
-                    JointCoordinate::Z,
-                    JointCoordinate::Rotation,
-                ]
-                .into_iter()
-                .filter(|c| source.parameters.kind.allows(*c))
-                .collect::<Vec<_>>();
-                let previous = self.coordinate;
-                if !allowed.contains(&self.coordinate)
-                    && let Some(c) = allowed.first()
-                {
-                    self.coordinate = *c;
-                }
-                ui.label(crate::localization::text("Coordinate"));
-                controls::inspector_combo(ui, "range-coordinate")
-                    .selected_text(coordinate_name(self.coordinate))
-                    .show_ui(ui, |ui| {
-                        for coordinate in allowed {
-                            if ui
-                                .selectable_value(
-                                    &mut self.coordinate,
-                                    coordinate,
-                                    coordinate_name(coordinate),
-                                )
-                                .clicked()
-                            {
-                                ui.close();
-                            }
-                        }
-                    });
-                if previous != self.coordinate {
-                    let unit = if self.coordinate == JointCoordinate::Rotation {
-                        "deg"
-                    } else {
-                        "mm"
-                    };
-                    self.start = widgets::literal(0., unit);
-                    self.end = widgets::literal(90., unit);
-                    self.step = widgets::literal(10., unit);
-                    self.fields.reset();
-                    changed = true;
-                }
-            }
-            let unit = if self.coordinate == JointCoordinate::Rotation {
-                "deg"
-            } else {
-                "mm"
-            };
-            for (key, label, value) in [
-                ("range-start", "Start", &mut self.start),
-                ("range-end", "End (included)", &mut self.end),
-                ("range-step", "Explicit step", &mut self.step),
-            ] {
-                self.fields
-                    .dimension(ui, session.document(), key, label, value, unit);
-            }
-            if let Ok(AssemblyInspectionQuery::Range(query)) = self.query(session)
-                && let Ok(values) = query.sample_values()
-            {
-                ui.small(crate::localization::localized_format!(
-                    "{} samples · {} pairs · final interval may be shorter",
-                    "{} Proben · {} Paare · Das letzte Intervall kann kürzer sein",
-                    values.len(),
-                    query.pairs.len()
-                ));
-            }
-        }
-        changed |= self.fields.changed;
-        if changed {
-            self.invalidate();
-            self.error = None;
-        }
+        changed
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, session: &Session, scene: Option<&Arc<Scene>>) {
@@ -753,26 +716,6 @@ impl InspectionPanel {
         document: &Document,
         scene: Option<&Arc<Scene>>,
     ) {
-        if let Some(name) = &mut self.edit_name {
-            ui.strong(crate::localization::localized_format!(
-                "Edit study",
-                "Studie bearbeiten"
-            ));
-            let label = ui.label(crate::localization::localized_format!(
-                "Study name",
-                "Studienname"
-            ));
-            ui.add(
-                controls::inspector_text_edit(name).desired_width(controls::inspector_width(ui)),
-            )
-            .labelled_by(label.id);
-        }
-        if !self.saved_study {
-            if !self.range {
-                ui.small("Exact native solid overlap and finite-BRep minimum clearance at the current assembled pose.");
-            }
-            self.show_inputs(ui, session);
-        }
         if let Some(range) = self.range_query() {
             if let Some(value) = travel_control(ui, range, self.position) {
                 self.position = Some(value);
@@ -792,6 +735,14 @@ impl InspectionPanel {
                 self.position = None;
                 self.selected = None;
             }
+        }
+        if self.saved_study {
+            self.show_linked_parts(ui);
+        } else {
+            if !self.range {
+                ui.small("Exact native solid overlap and finite-BRep minimum clearance at the current assembled pose.");
+            }
+            self.show_inputs(ui, session);
         }
         if self.backend.is_none() {
             ui.colored_label(
@@ -927,17 +878,33 @@ impl InspectionPanel {
                                     && self.display_scene(session).is_some()
                                     && !self.sample_pending()
                                 {
+                                    if !self.followers.is_empty() {
+                                        ui.checkbox(
+                                            &mut self.show_linked_clearance,
+                                            crate::localization::localized_format!(
+                                                "Show clearance in view",
+                                                "Abstand in der Ansicht zeigen"
+                                            ),
+                                        );
+                                    }
                                     ui.horizontal_wrapped(|ui| {
                                         if ui
                                             .button(crate::localization::text("Fit result"))
                                             .clicked()
                                         {
                                             self.fit_requested = true;
+                                            self.show_linked_clearance = true;
                                         }
-                                        ui.checkbox(
-                                            &mut self.reveal,
-                                            crate::localization::text("Reveal targets"),
-                                        );
+                                        if ui
+                                            .checkbox(
+                                                &mut self.reveal,
+                                                crate::localization::text("Reveal targets"),
+                                            )
+                                            .changed()
+                                            && self.reveal
+                                        {
+                                            self.show_linked_clearance = true;
+                                        }
                                     });
                                 }
                             }
@@ -1061,7 +1028,7 @@ fn path_choice(
     selected: &mut Option<OccurrencePath>,
     catalog: &[(OccurrencePath, String)],
 ) -> bool {
-    ui.label(label);
+    ui.label(crate::localization::text(label));
     let mut changed = false;
     controls::inspector_combo(ui, id)
         .selected_text(
@@ -1073,7 +1040,7 @@ fn path_choice(
                         .find(|(p, _)| p == s)
                         .map(|(_, n)| n.as_str())
                 })
-                .unwrap_or("Choose physical occurrence…"),
+                .unwrap_or_else(|| crate::localization::text("Choose physical occurrence…")),
         )
         .show_ui(ui, |ui| {
             for (path, name) in catalog {

@@ -20,7 +20,12 @@ struct MotionJoint {
     staged: JointPoseValue,
 }
 
-fn is_movable(document: &Document, joint: EntityId, owner: EntityId, p: &JointParameters) -> bool {
+pub(super) fn is_movable(
+    document: &Document,
+    joint: EntityId,
+    owner: EntityId,
+    p: &JointParameters,
+) -> bool {
     p.kind != JointKind::Fixed
         && ![&p.moving, &p.target]
             .into_iter()
@@ -246,11 +251,11 @@ impl MotionJoint {
 }
 
 #[derive(Clone, Copy)]
-struct Axis(usize);
+pub(super) struct Axis(usize);
 
 impl Axis {
-    const ALL: [Self; 4] = [Self(0), Self(1), Self(2), Self(3)];
-    fn coordinate(self) -> JointCoordinate {
+    pub(super) const ALL: [Self; 4] = [Self(0), Self(1), Self(2), Self(3)];
+    pub(super) fn coordinate(self) -> JointCoordinate {
         [
             JointCoordinate::X,
             JointCoordinate::Y,
@@ -275,7 +280,7 @@ impl Axis {
         }
     }
 
-    fn unit_text(self) -> &'static str {
+    pub(super) fn unit_text(self) -> &'static str {
         if self.0 == 3 { "deg" } else { "mm" }
     }
 
@@ -291,7 +296,7 @@ impl Axis {
         }
     }
 
-    fn bounds(
+    pub(super) fn bounds(
         self,
         source: &JointParameters,
         parameters: &EvaluatedParameters,

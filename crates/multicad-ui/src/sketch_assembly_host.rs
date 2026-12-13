@@ -114,13 +114,34 @@ impl SketchEditor {
             .filter(|entity| matches!(&entity.data, EntityData::Extension {definition,..} if definition.type_id == kind))
             .collect();
         entries.sort_by(|a, b| (a.name != "Closed", &a.name).cmp(&(b.name != "Closed", &b.name)));
+        let enabled = scene.is_some()
+            && self.assembly.has_backend()
+            && (!study || self.assembly.has_query_factory());
+        if study
+            && !self.assembly.active()
+            && crate::controls::inspector_action(
+                ui,
+                localized_format!("New study", "Neue Studie"),
+                enabled,
+            )
+            .clicked()
+        {
+            if let Err(error) = self.begin_assembly_tool(
+                session,
+                resources,
+                feed,
+                AssemblyTool::MotionRange,
+                Channel::Ui,
+            ) {
+                self.message = error;
+            }
+            ui.ctx().request_repaint();
+            return !self.assembly.active();
+        }
         if entries.is_empty() {
             ui.small(empty);
             return true;
         }
-        let enabled = scene.is_some()
-            && self.assembly.has_backend()
-            && (!study || self.assembly.has_query_factory());
         let mut selected = None;
         let mut edit = false;
         let active = self.assembly.saved_view();

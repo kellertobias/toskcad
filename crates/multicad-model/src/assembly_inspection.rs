@@ -163,13 +163,16 @@ pub fn sample_assembly_range_with_backend(
         .expected
         .check(document, query.expected.revision)
         .map_err(|e| failure(InspectionFailureKind::Stale, e))?;
-    let request = JointRequest::existing(document, query.joint)
-        .map_err(|e| failure(InspectionFailureKind::Missing, e.to_string()))?;
-    if !request.parameters.kind.allows(query.coordinate) {
-        return Err(failure(
-            InspectionFailureKind::Unsupported,
-            "The selected joint kind does not drive this coordinate",
-        ));
+    let followers = query.followers.iter().map(|f| (f.joint, f.coordinate));
+    for (joint, coordinate) in std::iter::once((query.joint, query.coordinate)).chain(followers) {
+        let request = JointRequest::existing(document, joint)
+            .map_err(|e| failure(InspectionFailureKind::Missing, e.to_string()))?;
+        if !request.parameters.kind.allows(coordinate) {
+            return Err(failure(
+                InspectionFailureKind::Unsupported,
+                "The selected joint kind does not drive this coordinate",
+            ));
+        }
     }
     // Validate the full unmodified source before evaluating derived candidates.
     let baseline = compiler

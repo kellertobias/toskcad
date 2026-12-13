@@ -195,13 +195,18 @@ impl AssemblyController {
             self.motion_tab = MotionTab::Joints;
         }
         if matches!(kind, AssemblyTool::Interference | AssemblyTool::MotionRange) {
-            self.inspection = Some(InspectionPanel::new(
+            let mut panel = InspectionPanel::new(
                 kind == AssemblyTool::MotionRange,
                 session.document(),
                 self.base_scene.as_ref(),
                 &selection,
                 self.query_factory.as_ref(),
-            ));
+            );
+            if kind == AssemblyTool::MotionRange {
+                self.motion_tab = MotionTab::Studies;
+                panel.begin_new_study(session);
+            }
+            self.inspection = Some(panel);
         }
         Ok(())
     }
@@ -548,7 +553,12 @@ impl AssemblyController {
     }
     pub fn can_apply(&self, session: &Session, resources: &ProjectResources) -> bool {
         if self.editing_study() {
-            return !self.pending() && self.current(session, resources).is_ok();
+            return !self.pending()
+                && self.current(session, resources).is_ok()
+                && self
+                    .inspection
+                    .as_ref()
+                    .is_some_and(|p| p.study_inputs_ready(session.document()));
         }
         let restoring_pose = self
             .form
@@ -579,18 +589,23 @@ impl AssemblyController {
             );
         }
         if self.editing_study() {
-            let id = self.saved_view.expect("selected study");
-            let replacement = self
+            let entity = self
                 .inspection
                 .as_ref()
                 .expect("study editor")
-                .replacement(session, id)?;
+                .study_entity(session, self.saved_view)?;
+            let id = entity.id;
+            let (label, edit) = if self.saved_view.is_some() {
+                ("Edit motion study", Mutation::Replace(entity))
+            } else {
+                ("Create motion study", Mutation::Insert(entity))
+            };
             session
                 .apply(Request {
                     expected_revision: session.revision(),
                     actor: Actor::local(self.scope.as_ref().expect("active study").channel),
-                    label: "Edit motion study".into(),
-                    edits: vec![Mutation::Replace(replacement)],
+                    label: label.into(),
+                    edits: vec![edit],
                 })
                 .map_err(|error| error.to_string())?;
             self.cancel();
@@ -883,7 +898,14 @@ impl AssemblyController {
             return Ok(None);
         };
         crate::controls::inspector_layout(ui);
-        if self.saved_view.is_none() && !motion {
+        if self.saved_view.is_some()
+            && self
+                .inspection
+                .as_ref()
+                .is_some_and(InspectionPanel::editing_study)
+        {
+            ui.strong(localized_format!("Edit study", "Studie bearbeiten"));
+        } else if self.saved_view.is_none() && !motion {
             crate::controls::inspector_tool_label(ui, form.tool.label());
         }
         let changed = if empty_relationship {

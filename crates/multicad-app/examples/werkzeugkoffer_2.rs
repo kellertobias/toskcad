@@ -355,6 +355,7 @@ impl CaseBuilder {
     ) -> Result<EntityId, Error> {
         let id = EntityId::new();
         let study = SavedMotionStudy {
+            followers: vec![],
             pairs: targets
                 .into_iter()
                 .map(|target| OccurrencePair {

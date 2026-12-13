@@ -1,5 +1,6 @@
 //! Source for a saved, runnable assembly inspection range.
-use super::{JointCoordinate, read_joint};
+mod coupling;
+use super::JointCoordinate;
 use crate::{
     assembly_inspection::{
         InspectionStamp, MAX_INSPECTION_PAIRS, MotionRangeQuery, OccurrencePair,
@@ -10,6 +11,7 @@ use crate::{
     model::{common::parameter_links, source::check_dimension},
     parameters::Unit,
 };
+pub use coupling::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -22,6 +24,8 @@ pub struct SavedMotionStudy {
     pub pairs: Vec<OccurrencePair>,
     pub joint: EntityId,
     pub coordinate: JointCoordinate,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub followers: Vec<MotionFollower>,
     pub start: Dimension,
     pub end: Dimension,
     pub step: Dimension,
@@ -60,6 +64,7 @@ impl SavedMotionStudy {
                     .into(),
             );
         }
+        validate_followers(self.joint, self.coordinate, &self.followers)?;
         for dimension in [&self.start, &self.end, &self.step] {
             check_dimension(dimension, self.unit()).map_err(|error| error.to_string())?;
         }
@@ -73,6 +78,11 @@ impl SavedMotionStudy {
         }
         let mut links = parameter_links(vec![&self.start, &self.end, &self.step]);
         links.push(Link::new(self.joint, "study/joint"));
+        links.extend(
+            self.followers
+                .iter()
+                .map(|f| Link::new(f.joint, "study/follower")),
+        );
         links.extend(
             members
                 .into_iter()
@@ -97,12 +107,16 @@ impl SavedMotionStudy {
         Ok(entity)
     }
 
-    pub fn query(&self, session: &Session) -> Result<MotionRangeQuery, String> {
-        let (joint, _) =
-            read_joint(session.document(), self.joint).map_err(|error| error.to_string())?;
-        if !joint.parameters.kind.allows(self.coordinate) {
-            return Err("The saved motion study coordinate is unavailable on its joint".into());
+    fn check_joints(&self, document: &Document) -> Result<(), String> {
+        coupling::motion_joint(document, self.joint, self.coordinate)?;
+        for follower in &self.followers {
+            coupling::motion_joint(document, follower.joint, follower.coordinate)?;
         }
+        Ok(())
+    }
+
+    pub fn query(&self, session: &Session) -> Result<MotionRangeQuery, String> {
+        self.check_joints(session.document())?;
         let value = |dimension: &Dimension| {
             dimension
                 .value_in(self.unit(), Some(session.parameters()))
@@ -114,6 +128,7 @@ impl SavedMotionStudy {
             contact_tolerance_mm: self.contact_tolerance_mm,
             joint: self.joint,
             coordinate: self.coordinate,
+            followers: self.followers.clone(),
             start: value(&self.start)?,
             end: value(&self.end)?,
             step: value(&self.step)?,
@@ -137,9 +152,6 @@ pub fn read_saved_motion_study(
     if links.len() != inputs.len() || links.iter().any(|link| !inputs.contains(link)) {
         return Err("Motion study inputs disagree with its saved source".into());
     }
-    let (joint, _) = read_joint(document, study.joint).map_err(|error| error.to_string())?;
-    if !joint.parameters.kind.allows(study.coordinate) {
-        return Err("The saved motion study coordinate is unavailable on its joint".into());
-    }
+    study.check_joints(document)?;
     Ok(study)
 }

@@ -1,6 +1,8 @@
 //! Source-bound, read-only assembly inspection receipts. These DTOs contain no
 //! meshes/native handles and never assert safety between explicitly sampled poses.
-pub use crate::model::{SavedMotionStudy, read_saved_motion_study};
+pub use crate::model::{
+    MAX_MOTION_FOLLOWERS, MotionDrive, MotionFollower, SavedMotionStudy, read_saved_motion_study,
+};
 use crate::{
     document::{Document, EntityId},
     model::{JointCoordinate, OccurrencePath},
@@ -233,6 +235,8 @@ pub struct MotionRangeQuery {
     pub contact_tolerance_mm: f64,
     pub joint: EntityId,
     pub coordinate: JointCoordinate,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub followers: Vec<MotionFollower>,
     pub start: f64,
     pub end: f64,
     pub step: f64,
@@ -272,38 +276,23 @@ impl MotionRangeQuery {
     ) -> Result<crate::model::AssemblyPrepared, String> {
         use crate::{
             commands::{Actor, Channel, Session},
-            model::{self, JointRequest},
+            model::prepare_apply_joint_values,
         };
         self.validate()?;
         self.expected.check(document, self.expected.revision)?;
         if !(self.start.min(self.end)..=self.start.max(self.end)).contains(&value) {
             return Err("Position is outside this motion range".into());
         }
-        let mut request =
-            JointRequest::existing(document, self.joint).map_err(|e| e.to_string())?;
-        if !request.parameters.kind.allows(self.coordinate) {
-            return Err("The selected joint kind does not drive this coordinate".into());
-        }
-        match self.coordinate {
-            JointCoordinate::X => request.parameters.values.translation[0] = model::length(value),
-            JointCoordinate::Y => request.parameters.values.translation[1] = model::length(value),
-            JointCoordinate::Z => request.parameters.values.translation[2] = model::length(value),
-            JointCoordinate::Rotation => {
-                request.parameters.values.rotation = crate::constraint_sketch::Dimension::Literal {
-                    value,
-                    unit: "rad".into(),
-                }
-            }
-        }
+        let positions = self.positions(document, value)?;
         let session = Session::new(document.clone()).map_err(|e| e.to_string())?;
-        model::prepare_joint_edit(
+        prepare_apply_joint_values(
             &session,
             session.revision(),
             Actor {
                 id: "read-only-assembly-inspection".into(),
                 channel: Channel::Ui,
             },
-            &request,
+            positions,
         )
         .map_err(|e| e.to_string())
     }
@@ -363,6 +352,7 @@ impl MotionRangeQuery {
     }
     pub fn validate(&self) -> Result<(), String> {
         self.pair_query().validate()?;
+        crate::model::validate_followers(self.joint, self.coordinate, &self.followers)?;
         let count = self.sample_values()?.len();
         if count * self.pairs.len() > MAX_RANGE_PAIR_CHECKS {
             return Err("Range exceeds the 4096 native pair-check budget".into());
@@ -509,11 +499,47 @@ mod tests {
             contact_tolerance_mm: 1e-7,
             joint: EntityId::new(),
             coordinate: JointCoordinate::Z,
+            followers: vec![],
             start: 0.,
             end: 1.,
             step: 0.3,
         }
     }
+    #[test]
+    fn legacy_query_and_invalid_couplings() {
+        let mut q = query();
+        let data = serde_json::to_value(&q).unwrap();
+        assert!(data.get("followers").is_none());
+        assert_eq!(serde_json::from_value::<MotionRangeQuery>(data).unwrap(), q);
+        q.followers.push(MotionFollower {
+            joint: q.joint,
+            coordinate: JointCoordinate::Z,
+            offset: 0.,
+            drive: MotionDrive::Ratio { ratio: 0.5 },
+        });
+        assert!(q.validate().is_err());
+        q.followers[0].joint = EntityId::new();
+        q.validate().unwrap();
+        q.followers.push(q.followers[0]);
+        assert!(q.validate().is_err());
+        q.followers.pop();
+        for ratio in [0., f64::NAN, f64::INFINITY] {
+            q.followers[0].drive = MotionDrive::Ratio { ratio };
+            assert!(q.validate().is_err());
+        }
+        let crank = |rod_mm| MotionDrive::CrankSlider {
+            radius_mm: 10.,
+            rod_mm,
+            reversed: false,
+        };
+        q.followers[0].drive = crank(20.);
+        assert!(q.validate().is_err());
+        q.coordinate = JointCoordinate::Rotation;
+        q.validate().unwrap();
+        q.followers[0].drive = crank(10.);
+        assert!(q.validate().is_err());
+    }
+
     #[test]
     fn range_retains_explicit_endpoint_and_actual_nonuniform_final_step() {
         let mut q = query();

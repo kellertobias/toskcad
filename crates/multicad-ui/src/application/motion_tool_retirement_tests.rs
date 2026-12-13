@@ -193,6 +193,162 @@ fn editing_a_selected_motion_study_cancels_or_commits_one_undoable_change() {
     assert_eq!(session.document(), &source);
 }
 
+fn follower_project() -> (Harness, [EntityId; 4]) {
+    let (source, driver, ids, factory) = crate::assembly::study_project();
+    let part = read_saved_motion_study(&source, ids[0]).unwrap().pairs[0]
+        .a
+        .root;
+    let mut session = Session::new(source).unwrap();
+    let actor = || Actor::local(Channel::Ui);
+    let [middle, runner, hinge] = [
+        ("Rail midpoint", JointKind::Slider, 80.),
+        ("Runner", JointKind::Slider, 120.),
+        ("Second hinge", JointKind::Revolute, 160.),
+    ]
+    .map(|(name, kind, x)| {
+        let mut instance = ComponentPlacementRequest::new(part, Default::default());
+        instance.name = name.into();
+        let prepared =
+            prepare_place_component(&session, session.revision(), actor(), &instance).unwrap();
+        session.commit(prepared.prepared).unwrap();
+        let joint = JointRequest::new(
+            instance.instance,
+            JointParameters {
+                kind,
+                target: JointAnchor::Frame {
+                    frame: Box::new(PrimitiveFrame {
+                        origin: [x, 20., 0.].map(length),
+                        ..Default::default()
+                    }),
+                },
+                ..Default::default()
+            },
+            vec![],
+        );
+        let prepared = prepare_joint(&session, session.revision(), actor(), &joint).unwrap();
+        session.commit(prepared.prepared).unwrap();
+        instance.instance
+    });
+    let mut h = Harness::with_size(reopened(session.document()), egui::vec2(1024., 600.));
+    h.app.set_assembly_query_backends(factory);
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Simulation");
+    h.click_label("Studies");
+    (h, [driver, middle, runner, hinge])
+}
+
+#[test]
+fn linked_motion_study_saves_multiple_sliders_restores_and_removes_a_follower() {
+    let (mut h, [driver, middle, runner, _]) = follower_project();
+    let before = h.app.current().session.document().clone();
+    h.click_label("New study");
+    h.type_into_field("Study name", "Linked rails");
+    h.click_label("Links");
+    h.click_label("Add follower");
+    h.click_label("Rail midpoint · Slider");
+    h.type_into_field("Multiplier", "-");
+    h.click_label("Range");
+    assert!(!h.app.enabled(Command::Apply));
+    h.click_label("Links");
+    h.type_into_field("Multiplier", "0.5");
+    h.click_label("Add follower");
+    h.click_label("Runner · Slider");
+    h.click_label("Preview");
+    h.type_into_field("Exact travel", "4.375");
+    h.until(
+        "simultaneous linked travel between sample positions",
+        |app| {
+            let p = app.current();
+            p.sketch
+                .assembly_for_tests()
+                .display_scene(&p.session, &p.resources)
+                .is_some_and(|view| {
+                    [(driver, 9.375), (middle, 2.1875), (runner, 4.375)]
+                        .into_iter()
+                        .all(|(id, z)| {
+                            view.native_instance_bounds(id)
+                                .is_some_and(|bounds| bounds[0][2] == z)
+                        })
+                })
+        },
+    );
+    assert_eq!(h.app.current().session.document(), &before);
+    h.until("all inspection replies", |app| app.enabled(Command::Apply));
+    h.click_label("Apply");
+    let stored = reopened(h.app.current().session.document());
+    let id = stored
+        .entities()
+        .find(|e| e.name == "Linked rails")
+        .unwrap()
+        .id;
+    let study = read_saved_motion_study(&stored, id).unwrap();
+    assert_eq!(study.followers.len(), 2);
+    assert_eq!(study.followers[0].drive, MotionDrive::Ratio { ratio: 0.5 });
+    assert_eq!(study.followers[1].drive, MotionDrive::Ratio { ratio: 1. });
+    h.until("stored study source", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    h.resize(egui::vec2(1360., 960.));
+    h.click_label("Linked rails");
+    h.type_into_field("Exact travel", "8");
+    let labels = h.texts();
+    assert!(labels.iter().any(|label| label == "Rail midpoint · Slider"));
+    assert!(labels.contains(&format!("{} · 0.5 ×", crate::preferences::format_mm(4.))));
+    assert!(labels.contains(&format!("{} · 1 ×", crate::preferences::format_mm(8.))));
+    h.click_label("Edit study");
+    h.click_label("Links");
+    h.click_label("Remove follower");
+    h.click_label("Apply");
+    let session = &mut h.app.current_mut().session;
+    let updated = read_saved_motion_study(session.document(), id).unwrap();
+    assert_eq!(updated.followers, study.followers[1..]);
+    session.undo(2, Actor::local(Channel::Ui)).unwrap();
+    assert_eq!(session.document(), &stored);
+}
+
+#[test]
+fn linked_motion_study_previews_paired_hinges_and_a_crank_slider_together() {
+    let (mut h, [_, middle, _, hinge]) = follower_project();
+    h.resize(egui::vec2(1360., 960.));
+    let before = h.app.current().session.document().clone();
+    h.click_label("D swing");
+    h.click_label("Edit study");
+    h.click_label("Links");
+    h.click_label("Add follower");
+    h.click_label("Rail midpoint · Slider");
+    h.click_label("Crank slider");
+    h.type_into_field("Crank radius", "8");
+    h.type_into_field("Rod length", "25");
+    h.click_label("Add follower");
+    h.click_label("Second hinge · Revolute");
+    h.click_label("Preview");
+    h.type_into_field("Exact travel", "90");
+    h.until("simultaneous slide and hinge rotation", |app| {
+        let p = app.current();
+        p.sketch
+            .assembly_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .is_some_and(|view| {
+                let x = view
+                    .assembly_evaluation()
+                    .unwrap()
+                    .leaves
+                    .iter()
+                    .find(|leaf| leaf.path.root == hinge)
+                    .unwrap()
+                    .pose
+                    .vector([1., 0., 0.]);
+                let z = view.native_instance_bounds(middle).unwrap()[0][2];
+                (x[1] - 1.).abs() < 1e-8 && (z - (8. + 25. - (625_f64 - 64.).sqrt())).abs() < 1e-8
+            })
+    });
+    h.click_label("Cancel");
+    assert_eq!(h.app.current().session.document(), &before);
+    assert_eq!(h.app.current().session.revision(), 0);
+}
+
 #[test]
 fn joint_motion_shortcut_shows_inline_sliders_and_close_restores_source() {
     use egui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};

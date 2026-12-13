@@ -396,6 +396,7 @@ impl Scenario {
     pub fn travel_query(&self, step: f64) -> Result<MotionRangeQuery, Error> {
         let pair = self.pair_query()?;
         Ok(MotionRangeQuery {
+            followers: vec![],
             expected: pair.expected,
             pairs: pair.pairs,
             contact_tolerance_mm: pair.contact_tolerance_mm,

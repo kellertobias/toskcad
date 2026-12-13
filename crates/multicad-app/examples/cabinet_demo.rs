@@ -18,7 +18,7 @@
 //! drawer boxes are finger jointed. Runners, hinges and mounting plates are
 //! pinned symbols imported from the hardware library file. Doors and
 //! drawers move through revolute and slider joints with saved poses and a
-//! sampled study of the first drawer’s full travel.
+//! individual and paired movement studies.
 #[path = "support/example_hierarchy.rs"]
 mod example_hierarchy;
 #[path = "support/example_materials.rs"]
@@ -1513,6 +1513,7 @@ pub fn add_motion_study(
         _ => return Err("Expected a drawer slider or a door hinge".into()),
     };
     let study = SavedMotionStudy {
+        followers: vec![],
         pairs: vec![OccurrencePair {
             a: leaf_path(moving)?,
             b: leaf_path(fixed)?,
@@ -1525,7 +1526,15 @@ pub fn add_motion_study(
         contact_tolerance_mm: 1e-6,
         required_clearance_mm: 1.,
     };
-    study.query(session)?;
+    save_motion_study(session, name, study)
+}
+
+fn save_motion_study(
+    session: &mut Session,
+    name: &str,
+    study: SavedMotionStudy,
+) -> Result<EntityId, Error> {
+    study.query(session)?.validate_motion(session.document())?;
     let id = EntityId::new();
     let entity = study.entity(id, name)?;
     let prepared = session.prepare(Request {
@@ -1536,6 +1545,28 @@ pub fn add_motion_study(
     })?;
     checked(session, prepared)?;
     Ok(id)
+}
+
+pub fn paired_doors(session: &mut Session) -> Result<EntityId, Error> {
+    let lookup = |name: &str| -> Result<SavedMotionStudy, String> {
+        let doc = session.document();
+        let entry = doc
+            .entities()
+            .find(|e| e.name == name)
+            .ok_or("Missing door study")?;
+        model::read_saved_motion_study(doc, entry.id)
+    };
+    let mut study = lookup("Left door swing")?;
+    let right = lookup("Right door swing")?;
+    study.pairs.extend(right.pairs);
+    // The hinges have opposite local axes, so positive travel opens both.
+    study.followers.push(model::MotionFollower {
+        joint: right.joint,
+        coordinate: JointCoordinate::Rotation,
+        offset: 0.,
+        drive: model::MotionDrive::Ratio { ratio: 1. },
+    });
+    save_motion_study(session, "Both doors", study)
 }
 
 fn add_poses(c: &mut Cabinet) -> Result<(), Error> {
@@ -2223,7 +2254,7 @@ fn set_info(
     Ok(())
 }
 
-pub const CABINET_DESCRIPTION: &str = "Editable 2000 × 800 × 500 mm birch plywood cabinet. Bottom to top: a door compartment behind a left-hand and a right-hand full-overlay door on concealed 35 mm hinges, with one adjustable shelf; two drawers on side-mount full-extension runners with finger-jointed boxes; open adjustable shelving on System 32 shelf-pin rows. The carcass is joined with Domino 8 × 22 × 40 loose tenons. Runners, hinges and plates are pinned symbols from the Cabinet hardware library. Parameters: cabinet_width, cabinet_depth, cabinet_height, door_zone, drawer_zone, door_max_angle, drawer_travel. Poses: Closed, Doors open 90°, Drawers open, Doors and drawers open. Motion includes a travel study for each drawer and a swing study for each door. Drawings C-101 to C-106 hold the assembly, cutaway sections, joint and drilling details and the parts, hardware, cut-list and machining schedules.";
+pub const CABINET_DESCRIPTION: &str = "Editable 2000 × 800 × 500 mm birch plywood cabinet. Bottom to top: a door compartment behind a left-hand and a right-hand full-overlay door on concealed 35 mm hinges, with one adjustable shelf; two drawers on side-mount full-extension runners with finger-jointed boxes; open adjustable shelving on System 32 shelf-pin rows. The carcass is joined with Domino 8 × 22 × 40 loose tenons. Runners, hinges and plates are pinned symbols from the Cabinet hardware library. Parameters: cabinet_width, cabinet_depth, cabinet_height, door_zone, drawer_zone, door_max_angle, drawer_travel. Poses: Closed, Doors open 90°, Drawers open, Doors and drawers open. Motion includes a travel study for each drawer and individual and paired door swings. Drawings C-101 to C-106 hold the assembly, cutaway sections, joint and drilling details and the parts, hardware, cut-list and machining schedules.";
 pub const LIBRARY_DESCRIPTION: &str = "Reusable cabinet hardware as pinned symbols: a 450 mm side-mount full-extension drawer runner (cabinet and drawer members, runner_length exposed), a concealed 35 mm cup hinge (110°, full overlay) and its cruciform mounting plate. Generic example dimensions, not a product compatibility claim. Matching drilling patterns are defined in the cabinet demo.";
 
 /// The complete demo: library, cabinet, poses, motion study, drawings and file info,
@@ -2258,6 +2289,7 @@ pub fn build() -> Result<(Library, Cabinet), Error> {
             side,
         )?;
     }
+    paired_doors(&mut cabinet.session)?;
     add_drawings(&mut cabinet)?;
     // Preview with doors and drawers open, then save in the Closed pose.
     apply_pose(&mut cabinet, POSE_ALL)?;
