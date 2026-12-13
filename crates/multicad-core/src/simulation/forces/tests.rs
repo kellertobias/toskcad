@@ -190,6 +190,7 @@ fn saved_study_tracks_links_rejects_stale_geometry_and_round_trips() {
         )]
         .into(),
         fallback_modulus_mpa: 2500.,
+        support_edge: Some(crate::simulation::SupportEdge::MinY),
         ..Default::default()
     };
     let mut session = Session::new(doc).unwrap();
@@ -276,4 +277,86 @@ fn explicit_mass_on_a_loose_part_survives_saving_without_a_material() {
     let entity = session.document().get(saved).unwrap();
     assert_eq!(force_study(entity), Some(study));
     assert!(session.document().reference_diagnostics().is_empty());
+}
+
+#[test]
+fn loaded_balance_uses_effective_mass_and_all_forces_about_ground_edges() {
+    use crate::simulation::SupportEdge::*;
+    let (doc, receipt, _, group) = pair();
+    let base = receipt.leaves[0].path.clone();
+    let drawer = receipt.leaves[1].path.clone();
+    let mut study = ForceStudy {
+        scope: Some(group),
+        acceleration_m_s2: [2., -1., -10.],
+        fixed: [base.clone()].into(),
+        one_part: [group].into(),
+        inputs: [(
+            drawer.clone(),
+            ForceInput {
+                mass_kg: Some(3.),
+                force_n: [4., -2., -10.],
+                ..Default::default()
+            },
+        )]
+        .into(),
+        ..Default::default()
+    };
+    let run = |s: &ForceStudy| s.solve(&doc, &receipt, |_| Some(2_000_000.)).unwrap();
+    // Offset from the world origin. Base 1 kg, projecting drawer 3 kg.
+    let bounds = |path: &OccurrencePath| {
+        Some(if *path == base {
+            [[500., -250., 200.], [1500., 250., 300.]]
+        } else {
+            assert_eq!(*path, drawer);
+            [[1500., -100., 500.], [2000., 100., 600.]]
+        })
+    };
+    let balance = run(&study).balance(bounds).unwrap();
+    assert_eq!(balance.center_mm, [1562.5, 0., 475.]);
+    assert_eq!(balance.floor_z_mm, 200.);
+    let footprint = balance.footprint.unwrap();
+    assert!(footprint.downward);
+    assert_eq!(
+        footprint.segment_mm(MaxX),
+        [[1500., -250., 200.], [1500., 250., 200.]]
+    );
+    assert_eq!(footprint.critical_edge(), MaxX);
+    // F_base = (2,-1,-10) N and F_drawer = (10,-5,-40) N.
+    // +X moment = -0.5*10 + 0.05*2 + 0.25*40 + 0.35*10 N m.
+    for (edge, expected) in [(MaxX, 8.6), (MinX, -58.6), (MaxY, -14.3), (MinY, -10.7)] {
+        assert!((footprint.moment_nm(edge) - expected).abs() < 1e-10);
+    }
+
+    study.acceleration_m_s2 = [0.; 3];
+    study.inputs.get_mut(&drawer).unwrap().force_n = [0., 10., 0.];
+    let lateral = run(&study).balance(bounds).unwrap();
+    assert_eq!(lateral.center_mm, balance.center_mm);
+    let lateral = lateral.footprint.unwrap();
+    assert!(!lateral.downward);
+    assert_eq!(lateral.critical_edge(), MaxY);
+    assert_eq!(lateral.moment_nm(MaxY), 3.5);
+    study.fixed.clear();
+    let free = run(&study).balance(bounds).unwrap();
+    assert_eq!(free.center_mm, balance.center_mm);
+    assert!(free.footprint.is_none());
+}
+
+#[test]
+fn balance_never_reports_partial_or_degenerate_inputs() {
+    let (doc, receipt, _, _) = pair();
+    let study = ForceStudy::default();
+    let incomplete = study.solve(&doc, &receipt, |_| None).unwrap();
+    assert!(incomplete.balance(|_| Some([[0.; 3], [1.; 3]])).is_err());
+    let complete = study.solve(&doc, &receipt, |_| Some(1_000_000.)).unwrap();
+    for invalid in [None, Some([[0.; 3]; 2]), Some([[0.; 3], [f64::NAN; 3]])] {
+        assert!(
+            complete
+                .balance(|path| if path == &receipt.leaves[0].path {
+                    invalid
+                } else {
+                    Some([[0.; 3], [1.; 3]])
+                })
+                .is_err()
+        );
+    }
 }

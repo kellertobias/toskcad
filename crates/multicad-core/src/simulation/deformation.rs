@@ -4,6 +4,9 @@
 //! This spring model does not resolve local stress, contact or failure.
 use std::collections::{BTreeMap, BTreeSet};
 
+mod profiles;
+pub use profiles::{Profile, solve_profiles};
+
 #[derive(Clone, Copy, Debug)]
 pub struct Part {
     pub bounds_mm: [[f64; 3]; 2],
@@ -31,6 +34,29 @@ pub fn solve(
     links: &[(usize, usize)],
     groups: &[Vec<usize>],
 ) -> Result<Vec<Result<f64, String>>, String> {
+    Ok(solve_vectors(parts, links, groups)?
+        .displacements
+        .into_iter()
+        .map(|vector| vector.and_then(magnitude))
+        .collect())
+}
+
+fn magnitude(vector: [f64; 3]) -> Result<f64, String> {
+    let mm = vector.iter().map(|x| x * x).sum::<f64>().sqrt();
+    mm.is_finite().then_some(mm).ok_or_else(|| RANGE.into())
+}
+
+struct Solution {
+    nodes: Vec<Node>,
+    owner: Vec<usize>,
+    displacements: Vec<Result<[f64; 3], String>>,
+}
+
+fn solve_vectors(
+    parts: &[Part],
+    links: &[(usize, usize)],
+    groups: &[Vec<usize>],
+) -> Result<Solution, String> {
     let n = parts.len();
     if n == 0 {
         return Err("Select parts for the deformation preview.".into());
@@ -66,7 +92,7 @@ pub fn solve(
         }
     }
 
-    let mut result = vec![Ok(0.); n];
+    let mut displacements = vec![Ok([0.; 3]); n];
     let mut seen = vec![false; n];
     for (id, node) in nodes.iter().enumerate() {
         if seen[id] || node.members.is_empty() || node.fixed {
@@ -97,14 +123,18 @@ pub fn solve(
         };
         for (i, id) in component.into_iter().enumerate() {
             for &member in &nodes[id].members {
-                result[member] = solution
+                displacements[member] = solution
                     .as_ref()
                     .map(|values| values[i])
                     .map_err(|s| (*s).into());
             }
         }
     }
-    Ok(result)
+    Ok(Solution {
+        nodes,
+        owner,
+        displacements,
+    })
 }
 
 /// Compliance (mm/N) from the center to the estimated joint. Use the
@@ -151,7 +181,7 @@ fn solve_component(
     nodes: &[Node],
     owner: &[usize],
     component: &[usize],
-) -> Result<Vec<f64>, &'static str> {
+) -> Result<Vec<[f64; 3]>, &'static str> {
     let count = component.len();
     let local: BTreeMap<_, _> = component
         .iter()
@@ -205,13 +235,10 @@ fn solve_component(
     for axis in 0..3 {
         equilibrium(&mut stiffness, &mut loads, axis)?;
     }
-    loads
-        .into_iter()
-        .map(|v| {
-            let mm = v.iter().map(|x| x * x).sum::<f64>().sqrt();
-            mm.is_finite().then_some(mm).ok_or(RANGE)
-        })
-        .collect()
+    if !loads.iter().flatten().all(|v| v.is_finite()) {
+        return Err(RANGE);
+    }
+    Ok(loads)
 }
 
 /// Eliminate a spring junction by distributing its load and stiffness

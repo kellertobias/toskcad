@@ -28,6 +28,9 @@ pub struct ForceStudy {
     pub scope: Option<EntityId>,
     pub acceleration_m_s2: [f64; 3],
     pub fallback_modulus_mpa: f64,
+    /// None selects the edge with the largest outward moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support_edge: Option<super::SupportEdge>,
     pub fixed: BTreeSet<OccurrencePath>,
     pub rigid_links: Vec<[OccurrencePath; 2]>,
     /// Use the document identity for the implicit project assembly.
@@ -42,6 +45,7 @@ impl Default for ForceStudy {
             scope: None,
             acceleration_m_s2: [0., 0., -GRAVITY_M_S2],
             fallback_modulus_mpa: 10_000.,
+            support_edge: None,
             fixed: BTreeSet::new(),
             rigid_links: vec![],
             one_part: BTreeSet::new(),

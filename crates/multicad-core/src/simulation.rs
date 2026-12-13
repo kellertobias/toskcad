@@ -1,4 +1,5 @@
 //! Body loads, rectangular panel bending and floor stability.
+mod balance;
 mod body;
 pub mod deformation;
 mod forces;
@@ -7,6 +8,7 @@ use crate::{
     document::{Definition, Entity, EntityData, EntityId, Link, Mutation},
     model::{PanelBox, PanelShape, panel_feature, read_panel, resolve_panel},
 };
+pub use balance::{Balance, Footprint, SupportEdge};
 pub use body::{BodyLoad, BodyResult, BodyStudy, MassLoad};
 pub use forces::{
     ForceInput, ForceResult, ForceScope, ForceStudy, force_scopes, force_study, save_force_study,
@@ -478,6 +480,14 @@ pub struct FloorForce {
     pub force_n: [f64; 3],
 }
 
+impl FloorForce {
+    /// Moment about a horizontal axis through the reference point. Positive
+    /// rolls toward the positive side of the given horizontal coordinate.
+    fn moment_n_mm(&self, axis: usize) -> f64 {
+        -self.force_n[2] * self.position_mm[axis] + self.force_n[axis] * self.position_mm[2]
+    }
+}
+
 pub struct FloorResult {
     pub resultant_mm: [f64; 2],
     /// Positive when the resultant is inside the support rectangle.
@@ -505,10 +515,7 @@ pub fn floor_result(footprint_mm: [f64; 2], forces: &[FloorForce]) -> Result<Flo
     let resultant_mm = [0, 1].map(|axis| {
         forces
             .iter()
-            .map(|force| {
-                -force.force_n[2] * force.position_mm[axis]
-                    + force.force_n[axis] * force.position_mm[2]
-            })
+            .map(|force| force.moment_n_mm(axis))
             .sum::<f64>()
             / normal
     });
