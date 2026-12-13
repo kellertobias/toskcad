@@ -682,5 +682,70 @@ impl Interaction {
         }
     }
 }
+
+impl Scene {
+    pub(crate) fn command_hit(
+        &self,
+        owner: EntityId,
+        kind: TopologyKind,
+        ordinal: u32,
+    ) -> Result<Hit, String> {
+        use multicad_core::references::TopologyKey;
+        let instance = self
+            .instances()
+            .iter()
+            .find(|i| i.id == owner)
+            .ok_or("Choose a visible part or instance")?;
+        let key = TopologyKey { kind, ordinal };
+        let geometry = self
+            .geometries()
+            .get(&instance.geometry)
+            .ok_or("Missing visible geometry")?;
+        // Only the visual anchor uses tessellation. The source reference comes from
+        // the native topology snapshot in make_hit, just as for a pointer pick.
+        let point = match kind {
+            TopologyKind::Face => geometry
+                .triangle_faces()
+                .iter()
+                .position(|f| *f == ordinal)
+                .and_then(|i| {
+                    let tri = geometry.indices().get(i * 3..i * 3 + 3)?;
+                    Some(std::array::from_fn(|axis| {
+                        tri.iter()
+                            .map(|&v| geometry.vertices()[v as usize][axis])
+                            .sum::<f64>()
+                            / 3.
+                    }))
+                }),
+            TopologyKind::Edge => geometry
+                .edges()
+                .iter()
+                .find(|e| e.index == ordinal)
+                .and_then(|e| e.points_mm.get(e.points_mm.len() / 2).copied()),
+            TopologyKind::Vertex => geometry
+                .points()
+                .iter()
+                .find(|v| v.index == ordinal)
+                .map(|v| v.position_mm),
+        }
+        .ok_or("No visible element for this ordinal. List the current topology.")?;
+        self.make_hit(owner, key, instance.transform.point(point), 0.)
+            .filter(|h| h.intent.is_some())
+            .ok_or_else(|| "This element has no unambiguous native reference".into())
+    }
+}
+impl Interaction {
+    pub(crate) fn select_command_hit(&mut self, hit: Hit) {
+        self.clear();
+        self.filter = match hit.key.kind {
+            TopologyKind::Face => PickFilter::Faces,
+            TopologyKind::Edge => PickFilter::Edges,
+            TopologyKind::Vertex => PickFilter::Vertices,
+        };
+        self.last_stamp = Some(hit.stamp);
+        self.selected = Some(hit);
+    }
+}
+
 #[cfg(test)]
 mod tests;

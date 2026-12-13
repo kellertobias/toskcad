@@ -17,6 +17,12 @@ impl Tool {
             Command::Export(ExportTool::ScheduleCsv) => format!("{} [ABSOLUTE_CSV_PATH]", self.id),
             Command::Extension("help") => "help COMMAND".into(),
             Command::Extension("commands") => "commands [FILTER]".into(),
+            Command::Extension("list") => "list projects|sketches|parts|instances|features|entities|constraints|faces|edges|vertices [OWNER]".into(),
+            Command::Extension("use-project") => "use-project NAME_OR_ID".into(),
+            Command::Extension("open-sketch") => "open-sketch NAME_OR_ID".into(),
+            Command::Extension("pick") => "pick part|instance|sketch|curve|point|constraint NAME_OR_ID [, MORE] or face|edge|vertex OWNER ORDINAL or mixed point:1,point:2,curve:3".into(),
+            Command::Extension("edit-feature") => "edit-feature NAME_OR_ID".into(),
+            Command::Extension("constrain") => "constrain TYPE [VALUE [UNIT]] | value NUMBER [UNIT] | remove".into(),
             _ => self.id.into(),
         }
     }
@@ -27,6 +33,9 @@ impl Tool {
             Command::WoodPreset(preset) => preset.tool().requirements(),
             Command::BooleanOperation(_) => ModelingTool::Boolean.requirements(),
             Command::Draw(_) | Command::SketchOperation(_) => "Open an editable sketch.",
+            Command::Extension("constrain") => {
+                "Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard."
+            }
             Command::Dimension => "Select a curve in the active sketch.",
             _ => "",
         }
@@ -44,7 +53,10 @@ impl Tool {
             | Command::NewSketch
             | Command::Dimension
             | Command::Export(ExportTool::Run | ExportTool::ScheduleCsv)
-            | Command::Extension("help" | "commands") => true,
+            | Command::Extension(
+                "help" | "list" | "use-project" | "open-sketch" | "pick" | "edit-feature"
+                | "constrain" | "commands",
+            ) => true,
             _ => false,
         }
     }

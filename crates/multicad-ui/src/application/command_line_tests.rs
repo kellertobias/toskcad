@@ -265,3 +265,221 @@ fn command_invalid_primitives_leave_active_sketch_and_document_intact() {
         assert_eq!(h.revision(), revision);
     }
 }
+
+#[test]
+fn command_project_selection_rejects_duplicate_names_and_accepts_explicit_ids() {
+    let mut h = Harness::new(Document::new("Tool room").unwrap());
+    h.app
+        .projects
+        .push(Project::new(Document::new("Tool room").unwrap()).unwrap());
+    run(&mut h, "list projects");
+    let id = h.app.projects[1].local_id;
+    assert!(h.app.message.contains(&id.to_string()));
+    h.app.submit_line("use-project Tool room".into());
+    assert!(h.app.command_log.back().unwrap().error && h.app.message.contains("Ambiguous"));
+    assert_eq!(h.app.active, 0);
+    run(&mut h, &format!("use-project {id}"));
+    assert_eq!(h.app.active, 1);
+    run(&mut h, "use-project #1");
+    assert_eq!(h.app.active, 0);
+}
+
+#[test]
+fn command_reopens_a_named_sketch_and_edits_constraints_without_pointer_input() {
+    let mut h = sketch();
+    run(&mut h, "line 0 0 25 0");
+    let id = h.app.current().sketch.selected.unwrap();
+    let name = h
+        .app
+        .current()
+        .session
+        .document()
+        .get(id)
+        .unwrap()
+        .name
+        .clone();
+    run(&mut h, "finish-sketch");
+    run(&mut h, "list sketches");
+    assert!(h.app.message.contains(&name));
+    run(&mut h, &format!("open-sketch {name}"));
+    run(&mut h, &format!("pick sketch {name}"));
+    assert_eq!(h.app.mode, Mode::Model);
+    assert!(!h.app.current().sketch.editing);
+    h.app.submit_line("pick curve 1".into());
+    assert!(h.app.command_log.back().unwrap().error);
+    run(&mut h, &format!("open-sketch {id}"));
+    run(&mut h, "list entities");
+    assert!(h.app.message.contains("curve 1 · Line"));
+    run(&mut h, "pick point 1,2");
+    run(&mut h, "pick curve 1");
+    h.frame(vec![]);
+    let revision = h.revision();
+    run(&mut h, "constrain length 45 mm");
+    run(&mut h, "preview");
+    assert_eq!(h.revision(), revision);
+    run(&mut h, "apply");
+    assert_eq!(h.revision(), revision + 1);
+    let constraint = h
+        .app
+        .current()
+        .sketch
+        .canonical_source(h.app.current().session.document(), id)
+        .sketch
+        .constraints
+        .last()
+        .unwrap()
+        .id;
+    run(&mut h, "list constraints");
+    assert!(h.app.message.contains(&constraint.to_string()));
+    run(&mut h, &format!("pick constraint {constraint}"));
+    h.frame(vec![]);
+    h.app.submit_line("delete".into());
+    assert!(h.app.command_log.back().unwrap().error);
+    assert_eq!(h.revision(), revision + 1);
+    run(&mut h, "constrain value 31");
+    run(&mut h, "discard");
+    assert_eq!(h.revision(), revision + 1);
+    run(&mut h, &format!("pick constraint {constraint}"));
+    run(&mut h, "constrain remove");
+    run(&mut h, "apply");
+    run(&mut h, "list constraints");
+    assert!(!h.app.message.contains(&constraint.to_string()));
+    run(&mut h, "undo");
+    run(&mut h, "list constraints");
+    assert!(h.app.message.contains(&constraint.to_string()));
+}
+
+#[test]
+fn command_topology_uses_current_native_references_and_rejects_missing_ordinals() {
+    let mut h = Harness::new(Document::new("Selections").unwrap());
+    run(&mut h, "box 0 0 0 100 60 20");
+    wait_for_preview(&mut h);
+    run(&mut h, "apply");
+    h.until("applied native box", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    let owner = h.app.current().scene.visible().unwrap().instances()[0].id;
+    run(&mut h, &format!("pick part {owner}"));
+    for kind in ["edges", "vertices", "faces"] {
+        run(&mut h, &format!("list {kind} {owner}"));
+        let command = h
+            .app
+            .message
+            .lines()
+            .next()
+            .unwrap()
+            .split(" · ")
+            .next()
+            .unwrap()
+            .to_string();
+        run(&mut h, &command);
+        assert_eq!(h.app.current().sketch.selected_solid(), Some(owner));
+        h.app.submit_line(format!("pick face {owner} 4294967295"));
+        assert!(h.app.command_log.back().unwrap().error);
+    }
+    run(&mut h, "place");
+    assert!(h.app.current().sketch.topology_move_active());
+    run(&mut h, "discard");
+}
+
+#[test]
+fn command_manual_constraint_examples_preview_and_apply_in_one_transaction() {
+    for (setup, selection, command) in [
+        ("line 0 0 25 0", "pick point 1", "constrain fix"),
+        (
+            "line 0 0 25 0;line 26 1 36 10",
+            "pick point 2,3",
+            "constrain coincident",
+        ),
+        ("line 0 0 25 1", "pick curve 1", "constrain horizontal"),
+        ("line 0 0 1 25", "pick curve 1", "constrain vertical"),
+        (
+            "line 0 0 25 0;line 0 10 20 11",
+            "pick curve 1,2",
+            "constrain parallel",
+        ),
+        (
+            "line 0 0 25 0;line 5 5 6 25",
+            "pick curve 1,2",
+            "constrain perpendicular",
+        ),
+        (
+            "line 0 0 25 0;circle 12 6 5",
+            "pick curve 1,2",
+            "constrain tangent",
+        ),
+        (
+            "line 0 0 25 0;line 0 10 20 10",
+            "pick curve 1,2",
+            "constrain equal",
+        ),
+        (
+            "line -5 1 6 1;line 0 -10 0 10",
+            "pick mixed point:1,point:2,curve:2",
+            "constrain symmetry",
+        ),
+        (
+            "line 0 0 25 0",
+            "pick point 1,2",
+            "constrain distance 30 mm",
+        ),
+        ("line 0 0 25 0", "pick curve 1", "constrain length 45 mm"),
+        ("circle 0 0 10", "pick curve 1", "constrain radius 12 mm"),
+        ("circle 0 0 10", "pick curve 1", "constrain diameter 24 mm"),
+        (
+            "line 0 0 25 0;line 5 5 6 25",
+            "pick curve 1,2",
+            "constrain angle 75 deg",
+        ),
+    ] {
+        let mut h = sketch();
+        for line in setup.split(';') {
+            run(&mut h, line);
+        }
+        h.until("sketch solution", |app| {
+            let sketch = &app.current().sketch;
+            sketch.solved_for_tests(sketch.selected.unwrap()).is_some()
+        });
+        run(&mut h, selection);
+        h.frame(vec![]);
+        let before = h.revision();
+        run(&mut h, command);
+        assert_eq!(h.revision(), before);
+        run(&mut h, "apply");
+        assert_eq!(h.revision(), before + 1);
+        assert_eq!(
+            h.app
+                .current()
+                .session
+                .activity()
+                .last()
+                .unwrap()
+                .actor
+                .channel,
+            Channel::CommandLine
+        );
+    }
+}
+
+#[test]
+fn command_selections_cannot_interrupt_measurement() {
+    let mut h = Harness::new(Document::new("Measure").unwrap());
+    run(&mut h, "measure");
+    run(&mut h, "list sketches");
+    for line in [
+        "open-sketch S",
+        "pick part A",
+        "edit-feature A",
+        "constrain length 10",
+    ] {
+        h.app.submit_line(line.into());
+        assert!(
+            h.app.command_log.back().unwrap().error && h.app.message.contains("Close Measure"),
+            "{}",
+            h.app.message
+        );
+        assert!(h.app.current().sketch.measurement.active());
+    }
+}

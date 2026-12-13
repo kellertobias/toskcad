@@ -36,6 +36,7 @@ mod assembly_host;
 #[cfg(test)]
 #[path = "sketch_assembly_host_tests.rs"]
 mod assembly_host_tests;
+mod command_targets;
 mod cutout_outline;
 mod developed_sheet;
 #[path = "sketch_draw_modes.rs"]
@@ -4134,6 +4135,9 @@ impl SketchEditor {
     }
 
     pub fn delete(&mut self, session: &mut Session, channel: Channel) -> Result<(), String> {
+        if self.constraints.command_constraint_selected() {
+            return Err("Use constrain remove to preview removing the selected constraint".into());
+        }
         if self.has_pending_edits() {
             return Err("Apply or discard pending edits before deleting geometry".into());
         }

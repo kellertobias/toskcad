@@ -239,6 +239,48 @@ impl Default for Registry {
     fn default() -> Self {
         let tools = vec![
             Tool {
+                id: "list",
+                label: "List project and geometry IDs",
+                icon: Icon::Keyboard,
+                action: Command::Extension("list"),
+                aliases: &[],
+            },
+            Tool {
+                id: "use-project",
+                label: "Activate open project",
+                icon: Icon::Keyboard,
+                action: Command::Extension("use-project"),
+                aliases: &[],
+            },
+            Tool {
+                id: "open-sketch",
+                label: "Edit named sketch",
+                icon: Icon::Keyboard,
+                action: Command::Extension("open-sketch"),
+                aliases: &[],
+            },
+            Tool {
+                id: "pick",
+                label: "Select by name or ID",
+                icon: Icon::Keyboard,
+                action: Command::Extension("pick"),
+                aliases: &[],
+            },
+            Tool {
+                id: "edit-feature",
+                label: "Edit applied feature",
+                icon: Icon::Keyboard,
+                action: Command::Extension("edit-feature"),
+                aliases: &[],
+            },
+            Tool {
+                id: "constrain",
+                label: "Preview a sketch constraint",
+                icon: Icon::Keyboard,
+                action: Command::Extension("constrain"),
+                aliases: &[],
+            },
+            Tool {
                 id: "commands",
                 label: "List commands",
                 icon: Icon::Keyboard,

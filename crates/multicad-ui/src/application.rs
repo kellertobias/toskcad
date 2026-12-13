@@ -51,6 +51,7 @@ mod render;
 mod save_preview;
 mod schedule_files;
 mod screw_connections;
+mod selectors;
 mod settings;
 mod shared_symbol_geometry;
 mod sheet_metal;
@@ -743,7 +744,15 @@ impl Application {
                     | Command::AbortSketch
                     | Command::FinishCurve
                     | Command::Delete
-                    | Command::Extension("materials" | "place-from-file" | "place-project")
+                    | Command::Extension(
+                        "materials"
+                            | "place-from-file"
+                            | "place-project"
+                            | "open-sketch"
+                            | "pick"
+                            | "edit-feature"
+                            | "constrain"
+                    )
             )
     }
     pub fn set_drawing_backends(&mut self, factory: crate::drawings::DrawingBackendFactory) {
@@ -941,6 +950,9 @@ impl Application {
         {
             self.close_measurement();
         }
+        if let Command::Extension(id @ ("list" | "use-project")) = command {
+            return self.select_command(id, args, channel);
+        }
         if self.measurement_blocks(command) {
             return Err(
                 "Close Measure before editing geometry; inspection leaves pending tools unchanged"
@@ -968,6 +980,20 @@ impl Application {
                 "Apply or discard material and stock edits before changing workspace or parameters"
                     .into(),
             );
+        }
+        if let Command::Extension(id @ ("open-sketch" | "pick" | "edit-feature" | "constrain")) =
+            command
+        {
+            return self.select_command(id, args, channel);
+        }
+        if args.is_empty()
+            && channel == Channel::CommandLine
+            && let Some(message) = project
+                .sketch
+                .constraint_command(&mut project.session, command)?
+        {
+            self.message = message;
+            return Ok(());
         }
         if let Command::SketchOperation(tool) = command
             && !args.is_empty()

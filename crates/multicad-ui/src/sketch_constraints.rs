@@ -255,6 +255,7 @@ pub struct ConstraintEditor {
     error: Option<String>,
     selection: Vec<EntityId>,
     last_element: Option<EntityId>,
+    command_constraint: Option<EntityId>,
     tool: Tool,
     value: f64,
     evaluation: Option<ReferenceReport>,
@@ -283,6 +284,7 @@ impl Default for ConstraintEditor {
             error: None,
             selection: vec![],
             last_element: None,
+            command_constraint: None,
             tool: Tool::Length,
             value: 10.,
             evaluation: None,
@@ -448,6 +450,7 @@ impl ConstraintEditor {
         self.preview_geometry = None;
         self.error = None;
         self.owner = None;
+        self.command_constraint = None;
         self.selection.clear();
         self.last_element = None;
         self.dimension_fields.clear();
@@ -631,6 +634,95 @@ impl ConstraintEditor {
             .ok()
             .cloned()
     }
+    pub(crate) fn command_constraint_selected(&self) -> bool {
+        self.command_constraint.is_some()
+    }
+    pub(crate) fn select_command_constraint(&mut self, id: Option<EntityId>) {
+        self.command_constraint = id;
+        self.last_element = None;
+    }
+
+    pub(crate) fn edit_by_command(
+        &self,
+        session: &Session,
+        id: EntityId,
+        source: &mut Source,
+        args: &[&str],
+    ) -> Result<(), String> {
+        let (action, values) = args.split_first().ok_or("Choose a constraint kind")?;
+        let read = |default: &str| -> Result<Dimension, String> {
+            let [number, rest @ ..] = values else {
+                return Err("Supply a dimension value".into());
+            };
+            let unit = match rest {
+                [] => default,
+                [unit] => unit,
+                _ => return Err("Use VALUE [UNIT]".into()),
+            };
+            let value = number.parse::<f64>().map_err(|_| "Invalid dimension")?;
+            if !value.is_finite() {
+                return Err("Supply a finite dimension".into());
+            }
+            Ok(Dimension::Literal {
+                value,
+                unit: unit.into(),
+            })
+        };
+        match *action {
+            "remove" | "value" => {
+                let selected = self
+                    .command_constraint
+                    .ok_or("Use pick constraint NUMBER first")?;
+                let index = source
+                    .sketch
+                    .constraints
+                    .iter()
+                    .position(|c| c.id == selected)
+                    .ok_or("Select a current constraint")?;
+                if *action == "remove" {
+                    if !values.is_empty() {
+                        return Err("Usage: constrain remove".into());
+                    }
+                    source.sketch.constraints.remove(index);
+                } else {
+                    let constraint = &mut source.sketch.constraints[index];
+                    if constraint.reference {
+                        return Err("Reference dimensions cannot drive a sketch".into());
+                    }
+                    let unit = if matches!(constraint.kind, Kind::Angle { .. }) {
+                        "deg"
+                    } else {
+                        "mm"
+                    };
+                    *constraint
+                        .kind
+                        .dimension_mut()
+                        .ok_or("This constraint has no dimension")? = read(unit)?;
+                }
+                Ok(())
+            }
+            name => {
+                let tool = Tool::ALL
+                    .into_iter()
+                    .find(|t| {
+                        t.label()
+                            .split_whitespace()
+                            .next()
+                            .unwrap()
+                            .eq_ignore_ascii_case(name)
+                    })
+                    .ok_or("Unknown constraint kind. Try help constrain")?;
+                let mut kind = tool.kind(self.selection(), 0., tool.unit().unwrap_or("mm"))?;
+                if let Some(unit) = tool.unit() {
+                    *kind.dimension_mut().ok_or("No dimension")? = read(unit)?;
+                } else if !values.is_empty() {
+                    return Err("This constraint does not take a value".into());
+                }
+                self.add_kind(session, id, source, kind)
+            }
+        }
+    }
+
     fn add_kind(
         &self,
         session: &Session,
@@ -944,6 +1036,7 @@ impl ConstraintEditor {
         element: Option<EntityId>,
         extend: bool,
     ) -> bool {
+        self.command_constraint = None;
         if !extend {
             self.selection.clear();
             self.selection.push(id);
@@ -957,6 +1050,7 @@ impl ConstraintEditor {
     /// Select every id in `ids` at once (box selection). Without `extend`
     /// they replace the selection; with it they are added, never toggled off.
     pub fn select_many(&mut self, ids: impl IntoIterator<Item = EntityId>, extend: bool) {
+        self.command_constraint = None;
         if !extend {
             self.selection.clear();
         }
@@ -968,6 +1062,7 @@ impl ConstraintEditor {
         self.last_element = self.selection.last().copied();
     }
     pub fn clear_geometry_selection(&mut self) {
+        self.command_constraint = None;
         self.selection.clear();
         self.last_element = None;
     }
@@ -979,6 +1074,7 @@ impl ConstraintEditor {
             .is_some_and(|e| e.diagnostics.free_entities.contains(&id))
     }
     fn toggle(&mut self, id: EntityId) {
+        self.command_constraint = None;
         if let Some(i) = self.selection.iter().position(|s| *s == id) {
             self.selection.remove(i);
         } else {
@@ -998,6 +1094,7 @@ impl ConstraintEditor {
             return;
         }
         if self.owner != Some(id) {
+            self.command_constraint = None;
             self.selection.clear();
             self.last_element = None;
             self.owner = Some(id);
@@ -1008,6 +1105,7 @@ impl ConstraintEditor {
             self.point_display = None;
         }
         if self.last_element != element {
+            self.command_constraint = None;
             self.last_element = element;
             self.selection = element.into_iter().collect();
         }

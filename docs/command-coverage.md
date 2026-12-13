@@ -36,6 +36,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [close-project](../website/manual.html#feature-close-project) | Shared | No | `close-project` |  |
 | [command-line](../website/manual.html#feature-command-line) | Model | — | Manual topic | |
 | commands | Shared | Yes | `commands [FILTER]` |  |
+| constrain | Shared | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. |
 | [constraints](../website/manual.html#feature-constraints) | Sketch | — | Manual topic | |
 | [construction](../website/manual.html#feature-construction) | Sketch | No | `construction` |  |
 | [cope](../website/manual.html#feature-cope) | Model | No | `cope (choose miter, butt or cope, the two members and a gap in the Inspector; Preview and Apply)` | Requires native modeling, two weldment members and no pending edits. Cuts are derived from both members; unsupported joints are refused with a reason. |
@@ -70,6 +71,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [drill](../website/manual.html#feature-drill) | Model | No | `drill` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. |
 | [duplicate](../website/manual.html#feature-duplicate) | Model | No | `duplicate` |  |
 | [edge-treatment](../website/manual.html#feature-edge-treatment) | Model | No | `edge-treatment (choose Part edges, a Fillet radius or Chamfer distances/angle and explicit adjacent faces, then Preview and Apply)` | Select native edges of one Part definition. Sided Chamfer distances/angles use explicit adjacent face captures. Linked Instances follow the definition. |
+| edit-feature | Shared | Yes | `edit-feature NAME_OR_ID` |  |
 | [equipment](../website/manual.html#feature-equipment) | Model | No | `equipment (choose a catalog preset, set dimensions and floor, then place, Preview and Apply)` | Requires native modeling and no pending edits. Generic apartment equipment uses explicit floor, wall and ceiling references. |
 | [equipment-bathtub](../website/manual.html#feature-equipment-bathtub) | Model | No | `equipment-bathtub` |  |
 | [equipment-ceiling-luminaire](../website/manual.html#feature-equipment-ceiling-luminaire) | Model | No | `equipment-ceiling-luminaire` |  |
@@ -135,6 +137,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [level](../website/manual.html#feature-level) | Model | No | `level (create or edit a level and its elevation, height and slab thickness)` | Requires native modeling and no pending edits. Editing a level rebuilds its hosted geometry. |
 | [library](../website/manual.html#feature-library) | Model | No | `library` |  |
 | [line](../website/manual.html#feature-line) | Sketch | Yes | `line <x1> <y1> <x2> <y2> (mm)` | Open an editable sketch. |
+| list | Shared | Yes | `list projects\|sketches\|parts\|instances\|features\|entities\|constraints\|faces\|edges\|vertices [OWNER]` |  |
 | [loft](../website/manual.html#feature-loft) | Model | No | `choose explicit source geometry and controls in the Inspector, then Preview and Apply` | Choose current closed sketch profiles and an explicitly ordered path or section list. Native Preview validates the resulting solid. |
 | [machining](../website/manual.html#feature-machining) | Model | No | `machining (choose a machining operation on a panel, or Drill on a solid rectangular batten, pick the face, then Preview and Apply)` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. |
 | [materials](../website/manual.html#feature-materials) | Shared | No | `materials` |  |
@@ -162,6 +165,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [new-sketch](../website/manual.html#feature-new-sketch) | Shared | Yes | `new-sketch [xy\|xz\|yz]` |  |
 | [new-window](../website/manual.html#feature-new-window) | Shared | No | `new-window` |  |
 | [open](../website/manual.html#feature-open) | Shared | No | `open` |  |
+| open-sketch | Shared | Yes | `open-sketch NAME_OR_ID` |  |
 | [page-apply](../website/manual.html#feature-page-apply) | Drawings | No | `page-apply` |  |
 | [page-discard](../website/manual.html#feature-page-discard) | Drawings | No | `page-discard` |  |
 | [page-duplicate](../website/manual.html#feature-page-duplicate) | Drawings | No | `page-duplicate` |  |
@@ -175,6 +179,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [parameter](../website/manual.html#feature-parameter) | Shared | Yes | `param NAME UNIT VALUE_OR_EXPRESSION` |  |
 | [parameters](../website/manual.html#feature-parameters) | Project | — | Manual topic | |
 | [pedestal](../website/manual.html#feature-pedestal) | Model | No | `pedestal (choose a level, enter rectangle dimensions or pick a closed sketch outline, then Preview and Apply)` | Requires native modeling, an existing level and no pending edits. |
+| pick | Shared | Yes | `pick part\|instance\|sketch\|curve\|point\|constraint NAME_OR_ID [, MORE] or face\|edge\|vertex OWNER ORDINAL or mixed point:1,point:2,curve:3` |  |
 | [place-component](../website/manual.html#feature-place-component) | Shared | No | `Place component` |  |
 | [place-from-file](../website/manual.html#feature-place-from-file) | Model | No | `place-from-file` |  |
 | [place-hardware](../website/manual.html#feature-place-hardware) | Model | No | `place-hardware` |  |
@@ -251,6 +256,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [transfer](../website/manual.html#feature-transfer) | Model | No | `transfer` |  |
 | [tube](../website/manual.html#feature-tube) | Model | No | `tube (choose profile stock, then a sketch whose lines become members or two points, and the section placement in the Inspector; Preview and Apply)` | Requires native modeling, profile stock defined in Project → Materials and no pending edits. Members follow straight sketch lines or point pairs. |
 | [undo](../website/manual.html#feature-undo) | Project | No | `undo` |  |
+| use-project | Shared | Yes | `use-project NAME_OR_ID` |  |
 | [vertical-cutout](../website/manual.html#feature-vertical-cutout) | Model | No | `vertical-cutout (click a wall face or choose the wall, segment and offset, set the width and through or chase depth, then Preview and Apply)` | Requires an existing wall or floor slab, native modeling and no pending edits. Choose what it cuts: the full wall height, through the wall or as a chase from one face, and/or the floor slabs under it on a range of levels (shafts, floor penetrations). Cutouts that would split the wall or cross a slab edge are refused. |
 | viewport-png | Shared | No | `viewport-png` |  |
 | [wall](../website/manual.html#feature-wall) | Model | No | `wall (choose a construction and route, then Preview and Apply. Use the dedicated Door and Window tools to place openings.)` | Requires native modeling and no pending edits. Wall and opening types are created with the wall or reused from the project. |
