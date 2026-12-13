@@ -98,3 +98,56 @@ fn cabinet_paired_hinges_swing_in_opposite_directions() {
     assert!((a[1].abs() - 1.).abs() < 1e-7);
     near(a, b.map(|n| -n));
 }
+
+#[test]
+fn saved_screw_and_weld_studies_react_to_an_adjusted_payload() {
+    use multicad_core::simulation::{ForceStudy, force_study};
+
+    for (file, title, shear, moment) in [
+        ("screw-shear.tcd", "Two screws", 1200., 48.),
+        ("weld-load.tcd", "Fillet weld", 4800., 480.),
+    ] {
+        let session = open(file);
+        let doc = session.document();
+        let mut study = doc
+            .entities()
+            .filter(|e| e.name == title)
+            .find_map(force_study)
+            .unwrap();
+        assert_eq!(study.connections.len(), 1);
+        assert_eq!(study.fixed.len(), 1);
+        let model = Compiler::default()
+            .compile(doc, session.revision())
+            .unwrap();
+        let info = model.assembly_evaluation();
+        let calculate = |study: &ForceStudy| {
+            let result = study
+                .solve(doc, &info, |id| model.solid(id)?.volume_mm3().ok())
+                .unwrap();
+            assert!(result.unsupported.is_empty());
+            result
+                .connection_demand(study, &study.connections[0], |path| {
+                    let b = &model.leaf_snapshot(path)?.bounds;
+                    Some([b.min, b.max])
+                })
+                .unwrap()
+        };
+        let demand = calculate(&study);
+        near(
+            [demand.shear_n, demand.normal_n, demand.moment_nm],
+            [shear, 0., moment],
+        );
+        assert_eq!(
+            demand.per_screw_n,
+            (file == "screw-shear.tcd").then_some(600.)
+        );
+        assert_eq!(demand.line_n_mm, (file == "weld-load.tcd").then_some(48.));
+        assert_eq!(demand.stress_mpa, (file == "weld-load.tcd").then_some(16.));
+        assert!((demand.utilization.unwrap() - 0.8).abs() < 1e-8);
+        let (path, load) = study.inputs.iter_mut().next().unwrap();
+        assert_eq!(doc.get(path.root).unwrap().name, "Payload");
+        load.force_n[2] *= 2.;
+        let doubled = calculate(&study);
+        assert!((doubled.utilization.unwrap() - 1.6).abs() < 1e-8);
+    }
+}

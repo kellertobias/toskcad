@@ -1,5 +1,6 @@
-//! Generate the two standalone simulation examples into a new output directory.
+//! Generate standalone simulation examples into a new output directory.
 //! cargo run --locked -p multicad-app --example simulation_demo -- OUTPUT
+//! cargo run --locked -p multicad-app --example simulation_demo -- --connections OUTPUT
 #[path = "support/example_materials.rs"]
 #[allow(dead_code)]
 mod materials;
@@ -16,7 +17,7 @@ use multicad_core::{
         PrimitiveParameters, PrimitiveRequest, angle, length,
     },
     project_file::{self, ProjectFile, info::FileInfo},
-    simulation::{self, ForceStudy},
+    simulation::{self, ConnectionCheck, ConnectionKind, ForceInput, ForceStudy},
 };
 use multicad_model::Compiler;
 use std::path::Path;
@@ -527,12 +528,130 @@ fn mechanisms(output: &Path) -> Result<(), Error> {
     d.finish(&output.join("linked-motion.tcd"),"Open Simulation → Motion → Studies. In Telescopic rail, move the orange rail 240 mm and watch the blue middle rail move 120 mm. In Crank and slider, rotate the 50 mm crank from 0° to 180°. A 150 mm rod constrains the piston to 100 mm of travel. Pins are schematic.")
 }
 
+fn connection_demo(output: &Path, weld: bool) -> Result<(), Error> {
+    let (title, study_name, file, description) = if weld {
+        (
+            "Weld load",
+            "Fillet weld",
+            "weld-load.tcd",
+            "Open Simulation → Forces → Fillet weld. The orange payload applies 4,800 N downward, 100 mm from the support. A 100 mm seam with a 3 mm throat carries 16 MPa average direct shear. In Adjust forces, double the magnitude of Payload’s Force Z to exceed the illustrative 20 MPa limit. Gravity is off. The highlighted seam is schematic. This comparison excludes bending stress and is no safety rating.",
+        )
+    } else {
+        (
+            "Screw shear",
+            "Two screws",
+            "screw-shear.tcd",
+            "Open Simulation → Forces → Two screws. The orange payload applies 1,200 N downward, 40 mm from the support. Each screw shares 600 N of direct shear. In Adjust forces, double the magnitude of Payload’s Force Z to exceed the illustrative 750 N per screw. Gravity is off. Only the heads are shown. This comparison excludes prying and pullout and is no safety rating.",
+        )
+    };
+    let mut d = Demo::new(title)?;
+    let support = d.block("Fixed support", [-90., 0., 0.], [180., 12., 180.])?;
+    let (carrier, payload, markers, load, kind) = if weld {
+        (
+            d.block("Cantilever plate", [-60., -160., 75.], [120., 160., 10.])?,
+            d.block("Payload", [-45., -140., 85.], [90., 80., 35.])?,
+            vec![d.block("Weld seam", [-50., -5., 85.], [100., 5., 5.])?],
+            4800.,
+            ConnectionKind::Weld {
+                length_mm: 100.,
+                throat_mm: 3.,
+                shear_mpa: Some(20.),
+            },
+        )
+    } else {
+        let mut heads = Vec::new();
+        for (name, x) in [("Left screw head", -34.), ("Right screw head", 34.)] {
+            heads.push(d.part(
+                name,
+                PrimitiveParameters::Cylinder {
+                    radius: length(10.),
+                    height: length(7.),
+                    frame: PrimitiveFrame {
+                        origin: [x, -8., 108.].map(length),
+                        u: [1., 0., 0.],
+                        v: [0., 0., 1.],
+                    },
+                },
+            )?);
+        }
+        (
+            d.block("Lap plate", [-60., -8., 30.], [120., 8., 120.])?,
+            d.block("Payload", [-45., -72., 36.], [90., 64., 32.])?,
+            heads,
+            1200.,
+            ConnectionKind::Screws {
+                count: 2,
+                shear_each_n: Some(750.),
+            },
+        )
+    };
+    let scope = d.group(title, d.parts.clone())?;
+    let s = &mut d.session;
+    for (parts, name, color) in [
+        (&[support][..], "Backing steel", [65, 81, 102, 255]),
+        (&[carrier][..], "Blue steel", [65, 142, 175, 255]),
+        (&[payload][..], "Load block", [224, 124, 54, 255]),
+        (markers.as_slice(), "Highlighted steel", [239, 195, 86, 255]),
+    ] {
+        materials::assign_new(s, parts, materials::material(name, 7850., color))?;
+    }
+    let info = Compiler::default()
+        .compile(s.document(), s.revision())?
+        .assembly_evaluation();
+    let path = |id| {
+        info.leaves
+            .iter()
+            .find(|l| l.component == id)
+            .map(|l| l.path.clone())
+            .ok_or("Missing connection study member")
+    };
+    let interface = [path(support)?, path(carrier)?];
+    // No parallel load paths through the schematic screw heads or weld bead.
+    let mut rigid_links = vec![interface.clone()];
+    for id in markers.into_iter().chain([payload]) {
+        rigid_links.push([path(carrier)?, path(id)?]);
+    }
+    let study = ForceStudy {
+        scope: Some(scope),
+        acceleration_m_s2: [0.; 3],
+        fallback_modulus_mpa: 210_000.,
+        fixed: [path(support)?].into(),
+        rigid_links,
+        connections: vec![ConnectionCheck {
+            link: interface,
+            axis: 1,
+            kind,
+        }],
+        inputs: [(
+            path(payload)?,
+            ForceInput {
+                force_n: [0., 0., -load],
+                ..Default::default()
+            },
+        )]
+        .into(),
+        ..Default::default()
+    };
+    simulation::save_force_study(s, &info, &study, study_name, None)?;
+    d.finish(&output.join(file), description)
+}
+
 fn main() -> Result<(), Error> {
-    let path = std::env::args_os()
-        .nth(1)
-        .ok_or("Supply a new output directory")?;
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next().ok_or("Supply a new output directory")?;
+    let connections = first == "--connections";
+    let path = if connections {
+        args.next().ok_or("Supply a new output directory")?
+    } else {
+        first
+    };
     let output = Path::new(&path);
     std::fs::create_dir(output)?;
-    bookcase(output)?;
-    mechanisms(output)
+    if connections {
+        connection_demo(output, false)?;
+        connection_demo(output, true)
+    } else {
+        bookcase(output)?;
+        mechanisms(output)
+    }
 }
