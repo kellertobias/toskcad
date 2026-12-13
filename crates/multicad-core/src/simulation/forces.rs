@@ -1,6 +1,8 @@
 //! Saved, occurrence-level force studies. Rigid links transmit load, while
 //! an assembly marked as one part additionally suppresses internal bending.
-use super::{BodyResult, BodyStudy, GRAVITY_M_S2, body::validate_source, positive};
+use super::{
+    BodyResult, BodyStudy, ConnectionCheck, GRAVITY_M_S2, body::validate_source, positive,
+};
 use crate::{
     commands::{Actor, Channel, Request, Session},
     document::{Definition, Document, Entity, EntityData, EntityId, Link, Mutation},
@@ -63,6 +65,8 @@ pub struct ForceStudy {
     pub support_edge: Option<super::SupportEdge>,
     pub fixed: BTreeSet<OccurrencePath>,
     pub rigid_links: Vec<[OccurrencePath; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<ConnectionCheck>,
     /// Use the document identity for the implicit project assembly.
     pub one_part: BTreeSet<EntityId>,
     #[serde(with = "input_rows")]
@@ -79,6 +83,7 @@ impl Default for ForceStudy {
             support_edge: None,
             fixed: BTreeSet::new(),
             rigid_links: vec![],
+            connections: vec![],
             one_part: BTreeSet::new(),
             inputs: BTreeMap::new(),
         }
@@ -117,6 +122,8 @@ pub struct ForceScope {
 
 #[derive(Debug)]
 pub struct ForceResult {
+    // Connection checks may be edited without changing the solved loads.
+    pub(super) source: Box<ForceStudy>,
     pub body: BodyResult,
     /// Only merged sets. Explicit links do not make a single body.
     pub groups: Vec<Vec<OccurrencePath>>,
@@ -217,7 +224,7 @@ struct Layout {
     unsupported: BTreeSet<OccurrencePath>,
 }
 
-fn connected(edges: &[Vec<usize>], indices: &[usize]) -> Vec<Vec<usize>> {
+pub(super) fn connected(edges: &[Vec<usize>], indices: &[usize]) -> Vec<Vec<usize>> {
     let mut seen = vec![false; edges.len()];
     let mut sets = vec![];
     for &start in indices {
@@ -262,6 +269,7 @@ impl ForceStudy {
         if self.fixed.len() > MAX_ASSEMBLY_LEAVES
             || self.inputs.len() > MAX_ASSEMBLY_LEAVES
             || self.rigid_links.len() > MAX_ASSEMBLY_LEAVES
+            || self.connections.len() > MAX_ASSEMBLY_LEAVES
             || self.one_part.len() > MAX_ASSEMBLY_LEAVES
             || self.marked().any(|p| {
                 p.root.is_nil() || p.members.len() > 32 || p.members.iter().any(EntityId::is_nil)
@@ -292,6 +300,18 @@ impl ForceStudy {
         for [a, b] in &self.rigid_links {
             if a == b || !seen.insert((a.min(b), a.max(b))) {
                 return Err("Each rigid link needs a distinct pair of parts.".into());
+            }
+        }
+        let mut checked = BTreeSet::new();
+        for connection in &self.connections {
+            connection.validate()?;
+            let [a, b] = &connection.link;
+            let key = (a.min(b), a.max(b));
+            if !seen.contains(&key) {
+                return Err("Choose a rigid link for the connection check.".into());
+            }
+            if !checked.insert(key) {
+                return Err("Use one connection check per rigid link.".into());
             }
         }
         Ok(())
@@ -389,6 +409,7 @@ impl ForceStudy {
             &unsupported,
         )?;
         Ok(ForceResult {
+            source: Box::new(self.clone()),
             body,
             groups,
             fixed,

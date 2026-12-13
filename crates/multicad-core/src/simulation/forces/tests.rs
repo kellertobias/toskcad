@@ -1,4 +1,5 @@
 use super::*;
+use crate::simulation::ConnectionKind;
 use crate::{
     model::AssemblyLeafReceipt,
     project_file::{self, ContentHash, ProjectFile},
@@ -198,6 +199,20 @@ fn saved_study_tracks_links_rejects_stale_geometry_and_round_trips() {
     assert_eq!(session.revision(), 1);
     let mut changed = study.clone();
     changed.one_part.insert(group);
+    assert!(
+        serde_json::to_value(&study)
+            .unwrap()
+            .get("connections")
+            .is_none()
+    );
+    changed.connections.push(ConnectionCheck {
+        link: changed.rigid_links[0].clone(),
+        axis: 2,
+        kind: ConnectionKind::Screws {
+            count: 4,
+            shear_each_n: Some(200.),
+        },
+    });
     changed.displacement_scale = DisplacementScale {
         palette: DisplacementPalette::Viridis,
         range_mm: Some([0.2, 0.7]),
@@ -373,5 +388,223 @@ fn balance_never_reports_partial_or_degenerate_inputs() {
                 })
                 .is_err()
         );
+    }
+}
+
+#[test]
+fn connection_cut_sums_grouped_loads_and_reports_only_direct_shear_ratios() {
+    let (doc, receipt, assembly, _) = pair();
+    let path = |i: usize| receipt.leaves[i].path.clone();
+    let mut check = ConnectionCheck {
+        link: [path(2), path(1)], // Reversed from the stored rigid link.
+        axis: 0,
+        kind: ConnectionKind::Screws {
+            count: 5,
+            shear_each_n: Some(4.),
+        },
+    };
+    let mut study = ForceStudy {
+        acceleration_m_s2: [0., 0., -10.],
+        fixed: [path(0)].into(),
+        one_part: [assembly].into(),
+        rigid_links: vec![[path(1), path(2)]],
+        connections: vec![check.clone()],
+        inputs: [
+            (
+                path(2),
+                ForceInput {
+                    force_n: [-12., 15., 0.],
+                    ..Default::default()
+                },
+            ),
+            (
+                path(3),
+                ForceInput {
+                    mass_kg: Some(2.),
+                    force_n: [0., 0., 10.],
+                    ..Default::default()
+                },
+            ),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let result = study.solve(&doc, &receipt, |_| Some(2_000_000.)).unwrap();
+    // Offset so an origin-based or support-center-based calculation fails.
+    let bounds = |p: &OccurrencePath| {
+        let (lo, hi) = if *p == path(1) {
+            (980., 1000.)
+        } else if *p == path(2) {
+            (1000., 1200.)
+        } else if *p == path(3) {
+            (1200., 1400.)
+        } else {
+            return None;
+        };
+        Some([[lo, -10., 190.], [hi, 10., 210.]])
+    };
+    let screws = result.connection_demand(&study, &check, bounds).unwrap();
+    // Forces (-12,15,-10) and (0,0,-10) N act at +0.1 and +0.3 m.
+    assert_eq!(screws.shear_n, 25.);
+    assert_eq!(screws.normal_n, 12.);
+    assert!((screws.moment_nm - 18.25_f64.sqrt()).abs() < 1e-10);
+    assert_eq!(screws.per_screw_n, Some(5.));
+    assert_eq!(screws.utilization, Some(1.25));
+    assert_eq!((screws.line_n_mm, screws.stress_mpa), (None, None));
+
+    check.link.reverse();
+    check.kind = ConnectionKind::Weld {
+        length_mm: 50.,
+        throat_mm: 2.,
+        shear_mpa: Some(2.),
+    };
+    study.connections = vec![check.clone()];
+    let weld = result.connection_demand(&study, &check, bounds).unwrap();
+    assert_eq!(weld.shear_n, screws.shear_n);
+    assert_eq!(weld.moment_nm, screws.moment_nm);
+    assert_eq!(weld.per_screw_n, None);
+    assert_eq!(weld.line_n_mm, Some(0.5));
+    assert_eq!(weld.stress_mpa, Some(0.25));
+    assert_eq!(weld.utilization, Some(0.125));
+    let bytes = serde_json::to_vec(&study).unwrap();
+    assert_eq!(serde_json::from_slice::<ForceStudy>(&bytes).unwrap(), study);
+
+    check.axis = 2;
+    check.kind = ConnectionKind::Screws {
+        count: 2,
+        shear_each_n: None,
+    };
+    let rerouted = result.connection_demand(&study, &check, bounds).unwrap();
+    assert_eq!(rerouted.normal_n, 20.);
+    assert_eq!(rerouted.utilization, None);
+    assert!((rerouted.shear_n - 369_f64.sqrt()).abs() < 1e-10);
+    assert!(result.connection_demand(&study, &check, |_| None).is_err());
+    study.acceleration_m_s2[2] = 0.;
+    assert!(
+        result
+            .connection_demand(&study, &check, bounds)
+            .unwrap_err()
+            .contains("Recalculate")
+    );
+}
+
+#[test]
+fn connection_cut_rejects_cycles_second_supports_missing_mass_and_floating_loads() {
+    let (doc, receipt, assembly, _) = pair();
+    let path = |i: usize| receipt.leaves[i].path.clone();
+    let check = ConnectionCheck {
+        link: [path(0), path(1)],
+        axis: 1,
+        kind: ConnectionKind::Weld {
+            length_mm: 10.,
+            throat_mm: 3.,
+            shear_mpa: None,
+        },
+    };
+    let mut study = ForceStudy {
+        fixed: [path(0)].into(),
+        rigid_links: vec![check.link.clone(), [path(1), path(2)]],
+        ..Default::default()
+    };
+    let demand = |s: &ForceStudy, volume| {
+        s.solve(&doc, &receipt, |_| volume)
+            .unwrap()
+            .connection_demand(s, &check, |_| Some([[0.; 3], [1.; 3]]))
+    };
+    let volume = Some(2_000_000.);
+    let result = demand(&study, volume).unwrap();
+    // The fourth, unrelated part does not load this connection.
+    assert_eq!(result.shear_n, 2. * GRAVITY_M_S2);
+    assert_eq!(result.utilization, None);
+    assert!(demand(&study, None).unwrap_err().contains("load data"));
+    study.rigid_links.push([path(2), path(0)]);
+    assert!(
+        demand(&study, volume)
+            .unwrap_err()
+            .contains("more than one")
+    );
+    study.rigid_links.pop();
+    study.fixed.insert(path(2));
+    assert!(
+        demand(&study, volume)
+            .unwrap_err()
+            .contains("more than one")
+    );
+    study.fixed.clear();
+    assert!(
+        demand(&study, volume)
+            .unwrap_err()
+            .contains("fixed support")
+    );
+    study.fixed.insert(path(0));
+    study.one_part.insert(assembly);
+    assert!(
+        demand(&study, volume)
+            .unwrap_err()
+            .contains("more than one")
+    );
+}
+
+#[test]
+fn connection_checks_require_unique_real_links_and_valid_dimensions() {
+    let (_, receipt, _, _) = pair();
+    let link = [
+        receipt.leaves[0].path.clone(),
+        receipt.leaves[1].path.clone(),
+    ];
+    let mut check = ConnectionCheck {
+        link: link.clone(),
+        axis: 0,
+        kind: ConnectionKind::Screws {
+            count: 2,
+            shear_each_n: None,
+        },
+    };
+    let mut study = ForceStudy {
+        connections: vec![check.clone()],
+        ..Default::default()
+    };
+    assert!(study.validate().is_err());
+    study.rigid_links.push(link);
+    study.validate().unwrap();
+    check.link.reverse();
+    study.connections.push(check.clone());
+    assert!(study.validate().is_err());
+    study.connections.pop();
+    study.connections[0].axis = 3;
+    assert!(study.validate().is_err());
+    study.connections[0].axis = 0;
+    for kind in [
+        ConnectionKind::Screws {
+            count: 0,
+            shear_each_n: None,
+        },
+        ConnectionKind::Screws {
+            count: 1,
+            shear_each_n: Some(-1.),
+        },
+        ConnectionKind::Weld {
+            length_mm: 0.,
+            throat_mm: 3.,
+            shear_mpa: None,
+        },
+        ConnectionKind::Weld {
+            length_mm: 1.,
+            throat_mm: f64::NAN,
+            shear_mpa: None,
+        },
+        ConnectionKind::Weld {
+            length_mm: 1.,
+            throat_mm: 1.,
+            shear_mpa: Some(0.),
+        },
+        ConnectionKind::Weld {
+            length_mm: f64::MAX,
+            throat_mm: 2.,
+            shear_mpa: None,
+        },
+    ] {
+        study.connections[0].kind = kind;
+        assert!(study.validate().is_err());
     }
 }
