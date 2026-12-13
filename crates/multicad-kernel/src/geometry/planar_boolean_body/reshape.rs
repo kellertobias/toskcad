@@ -1,18 +1,18 @@
-//! A local move of one edge or vertex of a convex box-like planar solid.
+//! A local move of a planar face, straight edge or vertex.
 use super::*;
 use multicad_core::references::TopologyElement;
 
 fn unsupported() -> GeometryError {
     error(
-        "Move edge or vertex",
+        "Move face, edge or vertex",
         GeometryErrorKind::Unsupported,
-        "Select an edge or vertex of a convex solid with six straight quadrilateral faces",
+        "Select a straight extrusion cap or a face, edge or vertex of a convex box",
     )
 }
 
 fn invalid() -> GeometryError {
     error(
-        "Move edge or vertex",
+        "Move face, edge or vertex",
         GeometryErrorKind::InvalidResult,
         "This move would collapse the solid or create an unsupported concave or crossed face; use a smaller displacement",
     )
@@ -126,8 +126,103 @@ impl FiniteAncestry {
     }
 }
 
+fn move_polygon_cap(
+    stock: &PlacedPolygon,
+    start: bool,
+    delta: Point,
+    policy: GeometryPolicy,
+) -> Result<Solid, GeometryError> {
+    use multicad_rust_kernel::linear_sweep::{MAX_PROFILE_VERTICES, Sweep};
+    if !stock.pockets.is_empty() || stock.bore_treatments.is_some() {
+        return Err(unsupported());
+    }
+    let mut frame = stock.frame;
+    let relative = if start {
+        frame.origin = std::array::from_fn(|i| frame.origin[i] + delta[i]);
+        delta.map(|v| -v)
+    } else {
+        delta
+    };
+    if stock.reverse_sweep {
+        frame.v = frame.v.map(|x| -x);
+    }
+    let height = stock.prism.height().as_f64() + dot(frame.normal(), relative);
+    if height < policy.minimum_feature_mm {
+        return Err(invalid());
+    }
+    let offset = [frame.u, frame.v].map(|axis| dot(axis, relative));
+    if offset == [0.; 2] {
+        let prism = PolygonPrism::with_circular_holes(
+            stock.prism.rings().to_vec(),
+            stock.prism.circular_holes().to_vec(),
+            stock
+                .prism
+                .height()
+                .checked_add(construction::exact(dot(frame.normal(), relative))?)
+                .map_err(|_| invalid())?,
+        )
+        .map_err(|_| invalid())?;
+        let (origins, reversed): (Vec<_>, Vec<_>) = stock.edges.iter().cloned().unzip();
+        return Solid::from_polygon_prism_sweep(
+            prism,
+            PlaneFrame {
+                origin: frame.origin,
+                ..stock.frame
+            },
+            stock.reverse_sweep,
+            stock.feature,
+            &origins,
+            &reversed,
+            policy,
+        );
+    }
+    // A lateral offset makes the walls oblique. A circular bore would
+    // require a different surface representation, so refuse it explicitly.
+    if !stock.prism.circular_holes().is_empty() {
+        return Err(error(
+            "Move face",
+            GeometryErrorKind::Unsupported,
+            "Move a face with circular holes along its normal",
+        ));
+    }
+    let mut edges = stock.edges.to_vec();
+    let mut first = 0;
+    let mut base = Vec::new();
+    for ring in stock.prism.rings() {
+        let mut points: Vec<_> = ring.iter().map(|p| p.map(Rational::as_f64)).collect();
+        if stock.reverse_sweep {
+            for p in &mut points {
+                p[1] = -p[1];
+            }
+            points[1..].reverse();
+            let wire = &mut edges[first..first + ring.len()];
+            wire.reverse();
+            for (_, reversed) in wire {
+                *reversed = !*reversed;
+            }
+        }
+        first += ring.len();
+        base.push(points);
+    }
+    let mut top = base.clone();
+    for point in top.iter_mut().flatten() {
+        *point = std::array::from_fn(|i| point[i] + offset[i]);
+    }
+    let sweep = Sweep::with_profile_budget(base, top, height, MAX_PROFILE_VERTICES)
+        .map_err(|_| invalid())?;
+    Solid::from_linear_sweep(
+        sweep,
+        frame,
+        stock.feature,
+        edges,
+        offset,
+        stock.reverse_sweep,
+        policy,
+    )
+}
+
 impl Solid {
-    /// Move only the selected analytic edge endpoints or vertex. Publish an
+    /// Move the selected boundary vertices exactly once. Publish an
     /// exact closed planar boundary and preserve every original finite edge.
     pub fn rust_reshape_planar(
         &self,
@@ -143,7 +238,7 @@ impl Solid {
         policy.point(delta_mm)?;
         if norm(delta_mm) < policy.minimum_feature_mm {
             return Err(error(
-                "Move edge or vertex",
+                "Move face, edge or vertex",
                 GeometryErrorKind::Input,
                 "Enter a nonzero displacement within model precision",
             ));
@@ -153,10 +248,25 @@ impl Solid {
         }
         if self.topology_snapshot(topology.owner, topology.revision)? != *topology {
             return Err(error(
-                "Move edge or vertex",
+                "Move face, edge or vertex",
                 GeometryErrorKind::Input,
                 "The selection does not belong to the current source solid",
             ));
+        }
+        if target.kind == TopologyKind::Face && target.ordinal < 2 {
+            let start = target.ordinal == 0;
+            let cap = if let Some((linear, frame)) = self.linear_body() {
+                Some(linear.move_cap(frame, start, delta_mm, policy)?)
+            } else if let Some(stock) = self.polygon_prism() {
+                Some(move_polygon_cap(stock, start, delta_mm, policy)?)
+            } else {
+                None
+            };
+            if let Some(mut result) = cap {
+                result.rust_origins.clone_from(&self.rust_origins);
+                checkpoint(interrupt)?;
+                return Ok(result);
+            }
         }
         let (rings, source_faces) = convex_faces(self, topology, policy).ok_or_else(unsupported)?;
         if rings.len() != 6 || rings.iter().any(|ring| ring.len() != 4) {
@@ -193,6 +303,13 @@ impl Solid {
             .find(|element| element.key == target);
         let mut moved = points.clone();
         let selected_points = match selected.and_then(|element| element.geometry) {
+            Some(AnalyticGeometry::Plane { .. }) => {
+                let index = source_faces
+                    .iter()
+                    .position(|&i| topology.elements[i].key == target)
+                    .ok_or_else(unsupported)?;
+                rings[index].clone()
+            }
             Some(AnalyticGeometry::Line { a_mm, b_mm }) => vec![a_mm, b_mm],
             Some(AnalyticGeometry::Point { position_mm }) => vec![position_mm],
             _ => return Err(unsupported()),
@@ -240,7 +357,14 @@ impl Solid {
                 let b = subtract(face[2], face[0]);
                 let normal = unit(cross(a, b)).ok_or_else(invalid)?;
                 let tangent = unit(a).ok_or_else(invalid)?;
-                let anchors = if indices.iter().all(|&i| points[i] == moved[i]) {
+                let anchors = if element.key == target {
+                    let mut anchors = element.frames.clone();
+                    for anchor in &mut anchors {
+                        anchor.frame.origin_mm =
+                            std::array::from_fn(|i| anchor.frame.origin_mm[i] + delta_mm[i]);
+                    }
+                    anchors
+                } else if indices.iter().all(|&i| points[i] == moved[i]) {
                     element.frames.clone()
                 } else {
                     element
@@ -333,6 +457,117 @@ mod tests {
         .unwrap();
         let topology = stock.topology_snapshot(feature, 0).unwrap();
         (stock, topology)
+    }
+
+    #[test]
+    fn reshape_extrusion_caps_preserves_inner_wires_and_named_edges() {
+        use crate::{Profile, ProfileEdge};
+        let policy = GeometryPolicy::default();
+        let owner = EntityId::new();
+        let mut profile = Profile::rectangle(8., 6.);
+        let hole = [[1., 1.], [3., 1.], [3., 2.], [1., 2.]];
+        profile.holes.push(
+            (0..4)
+                .map(|i| ProfileEdge::Line {
+                    a: hole[i],
+                    b: hole[(i + 1) % 4],
+                })
+                .collect(),
+        );
+        let origins: Vec<_> = (0..8)
+            .map(|i| Origin {
+                source: owner,
+                role: format!("profile.{i}"),
+            })
+            .collect();
+        for height in [-3., 3.] {
+            let linear = construction::profile(&profile, height, owner, &origins, policy).unwrap();
+            let exact = |n| Rational::new(n, 1).unwrap();
+            let rings = [
+                [[0, 0], [8, 0], [8, 6], [0, 6]],
+                [[1, 1], [1, 2], [3, 2], [3, 1]],
+            ]
+            .map(|wire| wire.map(|p| p.map(exact)).to_vec())
+            .to_vec();
+            let polygon = Solid::from_polygon_prism_sweep(
+                PolygonPrism::new(rings, exact(3)).unwrap(),
+                PlaneFrame::default(),
+                height < 0.,
+                owner,
+                &origins,
+                &[false; 8],
+                policy,
+            )
+            .unwrap();
+            for solid in [linear, polygon] {
+                let original = solid
+                    .with_component_origin(EntityId::new(), EntityId::new())
+                    .unwrap();
+                let topology = original.topology_snapshot(owner, 0).unwrap();
+                for ordinal in [0, 1] {
+                    let key = TopologyKey {
+                        kind: TopologyKind::Face,
+                        ordinal,
+                    };
+                    let z = if ordinal == 0 { 0. } else { height };
+                    let outward = if ordinal == 0 {
+                        -height.signum()
+                    } else {
+                        height.signum()
+                    };
+                    for delta in [[2., -1., outward], [0., 0., outward]] {
+                        let edit = EntityId::new();
+                        let moved = original
+                            .rust_reshape_planar(&topology, key, delta, edit, policy, None)
+                            .unwrap();
+                        assert!((moved.volume_mm3().unwrap() - 184.).abs() < 1e-6);
+                        let result = moved.topology_snapshot(edit, 1).unwrap();
+                        let mut count = 0;
+                        for element in &topology.elements {
+                            let capture = GeometryIntent::capture(&topology, element.key).unwrap();
+                            let Resolution::Resolved { key: after, .. } =
+                                references::resolve(&capture, &result, 1)
+                            else {
+                                panic!("lost {:?}", element.key);
+                            };
+                            if let Some(AnalyticGeometry::Point { position_mm }) = element.geometry
+                            {
+                                let expected = if position_mm[2] == z {
+                                    count += 1;
+                                    std::array::from_fn(|i| position_mm[i] + delta[i])
+                                } else {
+                                    position_mm
+                                };
+                                assert_eq!(
+                                    result
+                                        .elements
+                                        .iter()
+                                        .find(|e| e.key == after)
+                                        .unwrap()
+                                        .geometry,
+                                    Some(AnalyticGeometry::Point {
+                                        position_mm: expected
+                                    })
+                                );
+                            }
+                        }
+                        assert_eq!(count, 8);
+                    }
+                    assert!(
+                        original
+                            .rust_reshape_planar(
+                                &topology,
+                                key,
+                                [1., 0., -4. * outward],
+                                EntityId::new(),
+                                policy,
+                                None
+                            )
+                            .is_err()
+                    );
+                }
+            }
+        }
     }
 
     #[test]

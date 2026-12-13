@@ -39,7 +39,7 @@ pub(crate) fn build(inputs: Inputs<'_>, feature: EntityId) -> Result<Solid, Mode
         cause => {
             return Err(error(
                 Some(feature),
-                format!("The moved edge or vertex needs repair: {cause:?}"),
+                format!("The moved face, edge or vertex needs repair: {cause:?}"),
             ));
         }
     };

@@ -553,6 +553,70 @@ fn linear_ring(
 }
 
 impl LinearBody {
+    /// Move every outer and inner vertex on one cap. Keep the profile
+    /// correspondence and authored names, including negatively swept stock.
+    pub(super) fn move_cap(
+        &self,
+        mut frame: PlaneFrame,
+        start: bool,
+        delta: Point,
+        policy: GeometryPolicy,
+    ) -> Result<Solid, GeometryError> {
+        let Geometry::Ruled(sweep) = &self.geometry else {
+            return Err(error(
+                "Move face",
+                GeometryErrorKind::Unsupported,
+                "Moving a plane-trimmed extrusion cap is unsupported",
+            ));
+        };
+        // Changing the start also translates the local coordinate system.
+        let relative = if start {
+            frame.origin = std::array::from_fn(|i| frame.origin[i] + delta[i]);
+            delta.map(|d| -d)
+        } else {
+            delta
+        };
+        let [u, v, w] = local_vector(frame, relative);
+        let height = sweep.height_mm() + w;
+        if height < policy.minimum_feature_mm {
+            return Err(error(
+                "Move face",
+                GeometryErrorKind::InvalidResult,
+                "This move would collapse or invert the extrusion",
+            ));
+        }
+        let mut top = sweep.top().to_vec();
+        for [x, y] in top.iter_mut().flatten() {
+            *x += u;
+            *y += v;
+        }
+        let moved = Sweep::with_profile_budget(
+            sweep.base().to_vec(),
+            top,
+            height,
+            multicad_rust_kernel::linear_sweep::MAX_PROFILE_VERTICES,
+        )
+        .map_err(|_| {
+            error(
+                "Move face",
+                GeometryErrorKind::InvalidResult,
+                "This move would invalidate the extrusion boundaries",
+            )
+        })?;
+        Solid::from_linear_body(
+            Self {
+                geometry: Geometry::Ruled(moved),
+                feature: self.feature,
+                edges: self.edges.clone(),
+                draft_face_origins: self.draft_face_origins.clone(),
+                authored_offset: [self.authored_offset[0] + u, self.authored_offset[1] + v],
+                reverse: self.reverse,
+            },
+            frame,
+            policy,
+        )
+    }
+
     pub(super) fn straight_source(&self) -> Option<&Sweep> {
         match &self.geometry {
             Geometry::Ruled(sweep) if sweep.base() == sweep.top() => Some(sweep),

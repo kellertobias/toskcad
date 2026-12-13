@@ -1,4 +1,4 @@
-//! Authored displacement of one captured solid edge or vertex.
+//! Authored displacement of one captured solid face, edge or vertex.
 use super::{
     BodyInput, BodyOutput, CreatedBody, ModelPrepared,
     boolean::available,
@@ -25,7 +25,7 @@ const SELECTION_ROLE: &str = "selection";
 pub struct ReshapeDefinition {
     pub input: BodyInput,
     pub output: BodyOutput,
-    /// World-space displacement of the captured edge or vertex.
+    /// World-space displacement of the captured face, edge or vertex.
     pub displacement: [Dimension; 3],
 }
 
@@ -49,7 +49,7 @@ impl ReshapeDefinition {
             .all(|component| matches!(component, Dimension::Literal { value, .. } if *value == 0.))
         {
             return Err(invalid(
-                "Move the selected edge or vertex by a nonzero distance",
+                "Move the selected face, edge or vertex by a nonzero distance",
             ));
         }
         Ok(())
@@ -65,7 +65,7 @@ impl ReshapeDefinition {
         let displacement = [resolve(x)?, resolve(y)?, resolve(z)?];
         if displacement == [0.; 3] {
             return Err(invalid(
-                "Move the selected edge or vertex by a nonzero distance",
+                "Move the selected face, edge or vertex by a nonzero distance",
             ));
         }
         Ok(displacement)
@@ -93,10 +93,8 @@ impl ReshapeDefinition {
     pub fn inputs(&self, selection: &GeometryIntent) -> Result<Vec<Link>, DocumentError> {
         self.validate()?;
         selection.validate().map_err(invalid)?;
-        if !matches!(selection.kind, TopologyKind::Edge | TopologyKind::Vertex)
-            || selection.attachment.is_some()
-        {
-            return Err(invalid("Choose one captured solid edge or vertex"));
+        if selection.attachment.is_some() {
+            return Err(invalid("Choose one captured solid face, edge or vertex"));
         }
         let mut links = vec![Link {
             target: self.input.producer,
@@ -123,7 +121,7 @@ pub fn read_reshape(
         .iter()
         .find(|link| link.role == SELECTION_ROLE)
         .and_then(|link| link.geometry.as_ref())
-        .ok_or_else(|| invalid("The reshape needs one saved edge or vertex reference"))?;
+        .ok_or_else(|| invalid("The reshape needs one saved face, edge or vertex reference"))?;
     let expected = source.inputs(selection)?;
     if inputs.len() != expected.len() || expected.iter().any(|link| !inputs.contains(link)) {
         return Err(invalid(
@@ -217,10 +215,10 @@ pub fn prepare_reshape(
     };
     source.resolve_displacement(session.parameters())?;
     let inputs = source.inputs(&request.selection)?;
-    let title = if request.selection.kind == TopologyKind::Vertex {
-        "Move vertex"
-    } else {
-        "Move edge"
+    let title = match request.selection.kind {
+        TopologyKind::Face => "Move face",
+        TopologyKind::Edge => "Move edge",
+        TopologyKind::Vertex => "Move vertex",
     };
     let mut feature = Entity::new(
         title,

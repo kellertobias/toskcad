@@ -44,8 +44,8 @@ fn check_vertices(shape: &ShapeSnapshot, expected: &[[f64; 3]]) {
 }
 
 #[test]
-fn exact_edge_and_vertex_moves_keep_other_vertices_and_round_trip_history() {
-    for kind in [TopologyKind::Edge, TopologyKind::Vertex] {
+fn exact_face_edge_and_vertex_moves_keep_other_vertices_and_round_trip_history() {
+    for kind in [TopologyKind::Face, TopologyKind::Edge, TopologyKind::Vertex] {
         let mut session = Session::new(Document::new("Direct reshape").unwrap()).unwrap();
         let make_box = |name, offset| {
             PrimitiveRequest::new(
@@ -74,7 +74,9 @@ fn exact_edge_and_vertex_moves_keep_other_vertices_and_round_trip_history() {
         let old_points = vertices(starting);
         assert_eq!(old_points.len(), 8);
         let chosen_point = |point: [f64; 3]| {
-            point[0] == 100. && point[1] == 80. && (kind == TopologyKind::Edge || point[2] == 60.)
+            point[0] == 100.
+                && (kind == TopologyKind::Face
+                    || (point[1] == 80. && (kind == TopologyKind::Edge || point[2] == 60.)))
         };
         let picked = starting
             .topology
@@ -83,6 +85,9 @@ fn exact_edge_and_vertex_moves_keep_other_vertices_and_round_trip_history() {
             .find(|element| {
                 element.key.kind == kind
                     && match element.geometry {
+                        Some(AnalyticGeometry::Plane { frame }) => {
+                            frame.normal()[0].abs() == 1. && frame.origin_mm[0] == 100.
+                        }
                         Some(AnalyticGeometry::Point { position_mm }) => chosen_point(position_mm),
                         Some(AnalyticGeometry::Line { a_mm, b_mm }) => {
                             chosen_point(a_mm) && chosen_point(b_mm)
@@ -90,7 +95,7 @@ fn exact_edge_and_vertex_moves_keep_other_vertices_and_round_trip_history() {
                         _ => false,
                     }
             })
-            .expect("native starting edge or corner");
+            .expect("native starting face, edge or corner");
         let intent = GeometryIntent::capture(&starting.topology, picked.key).unwrap();
         let input = BodyInput {
             body: target.body,

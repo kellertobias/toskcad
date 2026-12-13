@@ -167,7 +167,10 @@ fn reshape_refuses_invalid_capture_displacement_and_source_without_changes() {
             ..valid.clone()
         },
         ReshapeRequest {
-            selection: selection(&input, TopologyKind::Face),
+            selection: GeometryIntent {
+                id: EntityId::nil(),
+                ..selection(&input, TopologyKind::Face)
+            },
             ..valid.clone()
         },
         ReshapeRequest {
