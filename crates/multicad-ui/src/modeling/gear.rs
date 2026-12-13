@@ -792,7 +792,7 @@ impl GearPanel {
         false
     }
 
-    fn family_picker(&mut self, ui: &mut egui::Ui) -> bool {
+    fn family_picker(&mut self, ui: &mut egui::Ui, caption: egui::Id) -> bool {
         let current = self.family;
         let picked = controls::inspector_combo(ui, (self.request.feature, "gear-family-selector"))
             .selected_text(crate::localization::text(current.label()))
@@ -809,9 +809,9 @@ impl GearPanel {
                     }
                 }
                 picked
-            })
-            .inner;
-        if let Some(family) = picked
+            });
+        picked.response.labelled_by(caption);
+        if let Some(family) = picked.inner
             && family != current
         {
             self.select_family(family);
@@ -831,11 +831,11 @@ impl GearPanel {
     ) -> bool {
         let mut changed = false;
         if choose_family {
-            ui.label(crate::localization::text("Gear family"));
+            let caption = ui.label(crate::localization::text("Gear family"));
             if paired {
                 changed |= self.family_tiles(ui);
             } else {
-                changed |= self.family_picker(ui);
+                changed |= self.family_picker(ui, caption.id);
             }
         }
         if paired {

@@ -539,7 +539,7 @@ fn command_changes_menu_values_and_aborts_on_workspace_change() {
     let mut h = Harness::new(Document::new("Menus").unwrap());
     run(&mut h, "box");
     wait_for_preview(&mut h);
-    control(&mut h, "choose XY = YZ").unwrap();
+    control(&mut h, "choose Orientation plane = YZ").unwrap();
     let bounds = wait_for_preview(&mut h);
     assert!(
         (bounds[1][0] - 20.).abs() < 1e-6 && (bounds[1][1] - 100.).abs() < 1e-6,
@@ -859,4 +859,17 @@ fn command_corner_and_text_edits_commit_with_actor_and_undo() {
             Channel::CommandLine
         );
     }
+}
+
+#[test]
+fn command_metadata_fields_have_distinct_names() {
+    let mut h = Harness::new(Document::new("Sample").unwrap());
+    run(&mut h, "project-mode");
+    control(&mut h, "set Project Name = New workbench").unwrap();
+    control(&mut h, "set Project Description = A small table").unwrap();
+    let rows = control(&mut h, "controls Project").unwrap();
+    assert!(
+        rows.contains("New workbench") && rows.contains("A small table"),
+        "{rows}"
+    );
 }

@@ -171,8 +171,9 @@ impl Draft {
         planar: Option<&PlanarCatalog>,
     ) -> bool {
         let mut request_planar = false;
-        ui.label(crate::localization::text("Export name"));
+        let caption = ui.label(crate::localization::text("Export name"));
         ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()))
+            .labelled_by(caption.id)
             .on_hover_text(crate::localization::text(
                 "Saved name; the set's stable identity is independent of its display name",
             ));

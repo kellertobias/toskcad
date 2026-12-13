@@ -486,8 +486,11 @@ impl Form {
                 changed |= controls.show(ui, document, session.parameters(), &mut self.fields);
             }
             Operation::Pose(request) => {
-                ui.label(crate::localization::text("Pose name"));
-                changed |= ui.text_edit_singleline(&mut request.name).changed();
+                let caption = ui.label(crate::localization::text("Pose name"));
+                changed |= ui
+                    .text_edit_singleline(&mut request.name)
+                    .labelled_by(caption.id)
+                    .changed();
                 ui.small(crate::localization::text("Store explicit joint coordinates as one named pose. Saving does not move the assembly."));
                 ui.horizontal_wrapped(|ui| {
                     for name in ["Closed", "Half-open", "Open"] {

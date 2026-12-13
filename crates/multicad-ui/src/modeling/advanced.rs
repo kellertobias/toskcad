@@ -295,9 +295,10 @@ impl AdvancedPanel {
         }
         let mut changed = false;
         if self.input().is_none() && !self.editing {
-            ui.label(crate::localization::text("New Part name"));
+            let caption = ui.label(crate::localization::text("New Part name"));
             changed |= ui
                 .text_edit_singleline(&mut self.request.name)
+                .labelled_by(caption.id)
                 .on_hover_text(crate::localization::text(
                     "Name of the new native Part; output identities remain fixed across Preview",
                 ))

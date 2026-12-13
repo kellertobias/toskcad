@@ -1093,13 +1093,14 @@ impl WallPanel {
             (!allow_curve).then_some("Use a uniform wall without openings, cutouts or joined ends"),
         );
         changed |= self.route.show_tools(ui, &mut self.outline);
-        ui.label(crate::localization::text("Wall name"));
+        let caption = ui.label(crate::localization::text("Wall name"));
         changed |= ui
             .add_enabled(
                 !self.editing,
                 crate::controls::inspector_text_edit(&mut self.name)
                     .desired_width(ui.available_width()),
             )
+            .labelled_by(caption.id)
             .changed();
         ui.label(crate::localization::text("Hosting level"));
         controls::inspector_combo(ui, "wall-level")

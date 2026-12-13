@@ -552,7 +552,7 @@ impl WeldmentPanel {
         } else {
             "Place one profile between two points or create one profile per solid sketch line."
         }));
-        ui.label(crate::localization::text(
+        let caption = ui.label(crate::localization::text(
             if self.existing.is_some() || self.path_kind == PathKind::Points {
                 "Name"
             } else {
@@ -565,6 +565,7 @@ impl WeldmentPanel {
                 crate::controls::inspector_text_edit(&mut self.name)
                     .desired_width(ui.available_width()),
             )
+            .labelled_by(caption.id)
             .changed();
         let stocks = profile_stock_specs(document, self.batten);
         if self.batten && !stocks.is_empty() {

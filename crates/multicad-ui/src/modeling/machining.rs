@@ -1156,13 +1156,14 @@ impl MachiningPanel {
                 ))
                 .changed();
         }
-        ui.label(crate::localization::text("Name"));
+        let caption = ui.label(crate::localization::text("Name"));
         changed |= ui
             .add_enabled(
                 self.existing.is_none(),
                 crate::controls::inspector_text_edit(&mut self.name)
                     .desired_width(ui.available_width()),
             )
+            .labelled_by(caption.id)
             .changed();
         let choices: &[(Kind, &str)] = match self.family {
             Some(Preset::Drill) => &[

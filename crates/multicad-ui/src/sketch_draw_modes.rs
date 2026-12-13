@@ -281,7 +281,7 @@ impl SketchEditor {
         let before = self.corner_size_mm;
         let response = ui
             .horizontal(|ui| {
-                ui.label(if tool == DrawTool::Fillet {
+                let caption = ui.label(if tool == DrawTool::Fillet {
                     "Fillet radius"
                 } else {
                     "Chamfer distance"
@@ -294,6 +294,7 @@ impl SketchEditor {
                         // A typed size applies once, on Enter or focus loss.
                         .update_while_editing(false),
                 )
+                .labelled_by(caption.id)
                 .on_hover_text(
                     "Applied to the next corner you click and to the corners already treated \
                      in this tool session, through their solver dimension",

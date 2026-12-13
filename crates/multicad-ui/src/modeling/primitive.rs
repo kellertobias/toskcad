@@ -475,7 +475,7 @@ impl PrimitivePanel {
             snap_hint(self.snap),
         );
         controls::form_section(ui, "Placement", Some(&placement_help));
-        ui.label(crate::localization::text("Orientation plane"));
+        let caption = ui.label(crate::localization::text("Orientation plane"));
         let current = self.plane();
         controls::inspector_combo(ui,"primitive-plane").selected_text(current.map_or("Custom orientation", Datum::label)).show_ui(ui,|ui| {
             for plane in Datum::ALL {
@@ -487,7 +487,7 @@ impl PrimitivePanel {
                     ui.close();
                 }
             }
-        }).response.on_hover_text(crate::localization::text("Choose a datum orientation or rotate freely in the viewport. The origin stays in world XYZ."));
+        }).response.labelled_by(caption.id).on_hover_text(crate::localization::text("Choose a datum orientation or rotate freely in the viewport. The origin stays in world XYZ."));
         controls::form_instruction(
             ui,
             match self.plane() {

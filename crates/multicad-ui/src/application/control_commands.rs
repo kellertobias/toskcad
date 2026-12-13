@@ -9,6 +9,7 @@ struct Control {
     name: String,
     kind: &'static str,
     value: String,
+    position: (i32, i32),
 }
 
 fn controls(nodes: &[(NodeId, Node)]) -> Vec<Control> {
@@ -16,7 +17,7 @@ fn controls(nodes: &[(NodeId, Node)]) -> Vec<Control> {
         .iter()
         .filter_map(|(id, node)| node.label().or(node.value()).map(|text| (*id, text)))
         .collect();
-    nodes
+    let mut rows: Vec<_> = nodes
         .iter()
         .filter_map(|(id, node)| {
             if node.is_disabled() || node.is_hidden() || node.is_read_only() {
@@ -30,7 +31,7 @@ fn controls(nodes: &[(NodeId, Node)]) -> Vec<Control> {
                 "number"
             } else if node.role() == Role::ComboBox && node.supports_action(Action::Click) {
                 "choice"
-            } else if node.supports_action(Action::Click) {
+            } else if node.role() != Role::Label && node.supports_action(Action::Click) {
                 "action"
             } else {
                 return None;
@@ -46,7 +47,12 @@ fn controls(nodes: &[(NodeId, Node)]) -> Vec<Control> {
                     matches!(kind, "action" | "choice")
                         .then(|| node.value())
                         .flatten()
-                })?
+                })
+                .unwrap_or(if kind == "action" {
+                    ""
+                } else {
+                    "Unlabelled input"
+                })
                 .trim();
             if name.is_empty() {
                 return None;
@@ -64,9 +70,15 @@ fn controls(nodes: &[(NodeId, Node)]) -> Vec<Control> {
                 name: name.into(),
                 kind,
                 value,
+                position: node
+                    .bounds()
+                    .map(|b| (b.y0.round() as i32, b.x0.round() as i32))
+                    .unwrap_or_default(),
             })
         })
-        .collect()
+        .collect();
+    rows.sort_by_key(|row| (row.position, row.id.0));
+    rows
 }
 
 #[derive(Default)]
@@ -166,8 +178,13 @@ impl Pending {
                         .filter(|row| row.name.to_lowercase().contains(&query))
                         .map(|row| {
                             format!(
-                                "#{} · {} · {} · {}",
-                                row.id.0, row.kind, row.name, row.value
+                                "#{} · {} · {} · {} (x {}, y {})",
+                                row.id.0,
+                                row.kind,
+                                row.name,
+                                row.value,
+                                row.position.1,
+                                row.position.0
                             )
                         })
                         .collect();
@@ -196,7 +213,9 @@ impl Pending {
                         matches!(row.kind, "number" | "text")
                     } else {
                         matches!(row.kind, "action" | "choice")
-                    }) && (row.name.eq_ignore_ascii_case(name) || name == format!("#{}", row.id.0))
+                    }) && (row.name.eq_ignore_ascii_case(name)
+                        || (opening_menu && row.value.eq_ignore_ascii_case(name))
+                        || name == format!("#{}", row.id.0))
                 });
                 let Some(row) = matches.next() else {
                     if let Some(previous) = &self.previous {

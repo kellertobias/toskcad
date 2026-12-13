@@ -77,18 +77,20 @@ pub fn show(
     }
     let mut info_focused = false;
     ui.add_enabled_ui(locked.is_none(), |ui| {
-        ui.label(
+        let caption = ui.label(
             egui::RichText::new(crate::localization::text("Project Name"))
                 .strong()
                 .color(Color32::WHITE),
         );
-        let name = ui.add(
-            egui::TextEdit::singleline(&mut editor.info.name)
-                .hint_text(crate::localization::text("For example, Workshop cabinet"))
-                .text_color(Color32::WHITE)
-                .char_limit(info::MAX_NAME_CHARS)
-                .desired_width(f32::INFINITY),
-        );
+        let name = ui
+            .add(
+                egui::TextEdit::singleline(&mut editor.info.name)
+                    .hint_text(crate::localization::text("For example, Workshop cabinet"))
+                    .text_color(Color32::WHITE)
+                    .char_limit(info::MAX_NAME_CHARS)
+                    .desired_width(f32::INFINITY),
+            )
+            .labelled_by(caption.id);
         info_focused |= name.has_focus();
         if info::validate_name(&editor.info.name).is_err() {
             ui.colored_label(
@@ -136,16 +138,19 @@ pub fn show(
             );
         }
         ui.add_space(13.);
-        ui.label(egui::RichText::new(crate::localization::text("Project Description")).strong());
-        let description = ui.add(
-            egui::TextEdit::multiline(&mut editor.info.description)
-                .char_limit(info::MAX_DESCRIPTION_CHARS)
-                .desired_rows(6)
-                .desired_width(f32::INFINITY)
-                .hint_text(crate::localization::text(
-                    "What is this part or project for?",
-                )),
-        );
+        let caption = ui
+            .label(egui::RichText::new(crate::localization::text("Project Description")).strong());
+        let description = ui
+            .add(
+                egui::TextEdit::multiline(&mut editor.info.description)
+                    .char_limit(info::MAX_DESCRIPTION_CHARS)
+                    .desired_rows(6)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(crate::localization::text(
+                        "What is this part or project for?",
+                    )),
+            )
+            .labelled_by(caption.id);
         info_focused |= description.has_focus();
         ui.add_space(13.);
         ui.label(egui::RichText::new(crate::localization::text("Preview Image")).strong());
