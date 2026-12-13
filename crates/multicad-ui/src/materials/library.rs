@@ -1131,8 +1131,14 @@ fn edit_draft(
             .style
             .as_ref()
             .and_then(|(_, s)| s.hatch.as_ref().map(|r| r.id));
-        let changed = choice(ui, "Default appearance", &mut appearance, s, 2)
-            | choice(ui, "Default section hatch", &mut hatch, s, 3);
+        let changed =
+            default_choice(
+                ui,
+                "Default appearance",
+                &mut appearance,
+                s,
+                Property::Appearance,
+            ) | default_choice(ui, "Default section hatch", &mut hatch, s, Property::Hatch);
         let acknowledge = ui.button(crate::localization::text("Acknowledge current defaults")).on_hover_text(crate::localization::text("Review the live definitions, then acknowledge their current content without changing their IDs")).clicked();
         if changed || acknowledge {
             let capture =
@@ -1494,45 +1500,75 @@ fn missing_prerequisite(d: &Draft, document: &multicad_core::document::Document)
         )),
     }
 }
-pub(super) fn choice(
+#[derive(Clone, Copy)]
+pub(super) enum Property {
+    Material,
+    Stock,
+    Appearance,
+    Hatch,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Choice {
+    Mixed,
+    // None is an explicit choice to inherit, even when some parts already inherit.
+    Value(Option<EntityId>),
+}
+
+fn default_choice(
     ui: &mut egui::Ui,
     label: &str,
     value: &mut Option<EntityId>,
     s: &Session,
-    kind: usize,
+    property: Property,
 ) -> bool {
+    let mut selected = Choice::Value(*value);
+    let changed = choice(ui, label, &mut selected, s, property);
+    if let Choice::Value(id) = selected {
+        *value = id;
+    }
+    changed
+}
+
+pub(super) fn choice(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut Choice,
+    s: &Session,
+    property: Property,
+) -> bool {
+    use crate::localization::text;
     let old = *value;
-    let name = value
-        .and_then(|id| s.document().get(id).map(|e| e.name.clone()))
-        .unwrap_or_else(|| {
-            if value.is_some() {
-                crate::localization::text("Missing definition").into()
-            } else {
-                crate::localization::text("Inherit / none").into()
-            }
-        });
-    let caption = ui.label(crate::localization::text(label));
+    let name = match old {
+        Choice::Mixed => text("Mixed"),
+        Choice::Value(None) => text("Inherit / none"),
+        Choice::Value(Some(id)) => s
+            .document()
+            .get(id)
+            .map_or_else(|| text("Missing definition"), |e| e.name.as_str()),
+    };
+    let caption = ui.label(text(label));
     controls::inspector_combo(ui, label)
         .selected_text(name)
         .show_ui(ui, |ui| {
-            ui.selectable_value(value, None, crate::localization::text("Inherit / none"));
+            ui.selectable_value(value, Choice::Value(None), text("Inherit / none"));
             for e in s.document().entities() {
-                let eligible = match kind {
-                    0 => matches!(e.data, EntityData::Material { .. }),
-                    1 => matches!(read(e), Ok(Some(LibraryDefinition::Stock(_)))),
-                    2 => matches!(read(e), Ok(Some(LibraryDefinition::Appearance(_)))),
-                    _ => matches!(read(e), Ok(Some(LibraryDefinition::Hatch(_)))),
+                let eligible = match property {
+                    Property::Material => matches!(e.data, EntityData::Material { .. }),
+                    Property::Stock => matches!(read(e), Ok(Some(LibraryDefinition::Stock(_)))),
+                    Property::Appearance => {
+                        matches!(read(e), Ok(Some(LibraryDefinition::Appearance(_))))
+                    }
+                    Property::Hatch => matches!(read(e), Ok(Some(LibraryDefinition::Hatch(_)))),
                 };
                 if eligible {
-                    ui.selectable_value(value, Some(e.id), &e.name);
+                    ui.selectable_value(value, Choice::Value(Some(e.id)), &e.name);
                 }
             }
         })
         .response
         .labelled_by(caption.id)
-        .on_hover_text(crate::localization::text(
-            "Choose a reusable definition by its stable identity",
-        ));
+        .on_hover_text(text("Choose a reusable definition by its stable identity"));
     old != *value
 }
 fn number(

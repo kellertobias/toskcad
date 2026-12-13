@@ -1,5 +1,5 @@
 use super::{
-    library::choice,
+    library::{Choice, Property, choice},
     tag_input::{self, Tags},
 };
 use eframe::egui::{self, Color32};
@@ -9,13 +9,40 @@ use multicad_core::{
     materials::*,
 };
 use std::collections::BTreeSet;
+
+const PROPERTIES: [(Property, &str); 4] = [
+    (Property::Material, "Manufacturing material"),
+    (Property::Stock, "Stock"),
+    (Property::Appearance, "Appearance override"),
+    (Property::Hatch, "Section hatch override"),
+];
+
+impl Property {
+    fn assignment(self, a: &mut Assignment) -> &mut Option<EntityId> {
+        match self {
+            Self::Material => &mut a.material,
+            Self::Stock => &mut a.stock,
+            Self::Appearance => &mut a.appearance,
+            Self::Hatch => &mut a.hatch,
+        }
+    }
+
+    fn reference(self, p: &mut PartProperties) -> &mut Option<LibraryRef> {
+        match self {
+            Self::Material => &mut p.material,
+            Self::Stock => &mut p.stock,
+            Self::Appearance => &mut p.appearance,
+            Self::Hatch => &mut p.hatch,
+        }
+    }
+}
+
 struct Draft {
     document: EntityId,
     revision: u64,
     guard: SessionStamp,
     parts: Vec<EntityId>,
-    assignment: Assignment,
-    original: Assignment,
+    choices: [Choice; PROPERTIES.len()],
     tags: Tags,
     original_tags: BTreeSet<String>,
     tag_mode: usize,
@@ -56,8 +83,7 @@ impl PartEditor {
     }
     pub fn dirty(&self) -> bool {
         self.draft.as_ref().is_some_and(|d| {
-            d.assignment != d.original
-                || !d.tags.text.trim().is_empty()
+            !d.tags.text.trim().is_empty()
                 || d.tags.values() != d.original_tags
                 || d.tag_mode != d.original_mode
         })
@@ -65,12 +91,22 @@ impl PartEditor {
     fn load(&mut self, s: &Session, parts: &[EntityId]) {
         self.draft = None;
         self.error = None;
-        let Some(part) = parts.first() else {
+        let Some((part, others)) = parts.split_first() else {
             return;
         };
         let loaded = (|| {
-            let assignment =
-                Assignment::from_part(s.document(), *part).map_err(|e| e.to_string())?;
+            let read = |id| Assignment::from_part(s.document(), id).map_err(|e| e.to_string());
+            let mut first = read(*part)?;
+            let mut choices =
+                PROPERTIES.map(|(field, _)| Choice::Value(*field.assignment(&mut first)));
+            for &id in others {
+                let mut other = read(id)?;
+                for ((field, _), selected) in PROPERTIES.into_iter().zip(&mut choices) {
+                    if *selected != Choice::Value(*field.assignment(&mut other)) {
+                        *selected = Choice::Mixed;
+                    }
+                }
+            }
             let original_tags = if parts.len() == 1 {
                 match &s
                     .document()
@@ -90,8 +126,7 @@ impl PartEditor {
                 revision: s.revision(),
                 guard: s.stamp(),
                 parts: parts.to_vec(),
-                original: assignment.clone(),
-                assignment,
+                choices,
                 tags: Tags::from_values(original_tags.clone()),
                 original_tags,
                 tag_mode: mode,
@@ -114,29 +149,25 @@ impl PartEditor {
         }
         Ok(())
     }
-    fn apply_properties(&mut self, s: &mut Session, parts: &[EntityId]) -> Result<(), String> {
+    fn apply_property(
+        &mut self,
+        s: &mut Session,
+        parts: &[EntityId],
+        index: usize,
+        value: Option<EntityId>,
+    ) -> Result<(), String> {
         self.current(s, parts)?;
         let d = self.draft.as_ref().expect("current draft");
-        let chosen = &d.assignment;
-        let previous = &d.original;
+        let (field, _) = PROPERTIES[index];
         let mut edits = Vec::new();
         for part in &d.parts {
             let mut assignment =
                 Assignment::from_part(s.document(), *part).map_err(|e| e.to_string())?;
-            for (value, old, target) in [
-                (chosen.material, previous.material, &mut assignment.material),
-                (chosen.stock, previous.stock, &mut assignment.stock),
-                (
-                    chosen.appearance,
-                    previous.appearance,
-                    &mut assignment.appearance,
-                ),
-                (chosen.hatch, previous.hatch, &mut assignment.hatch),
-            ] {
-                if value != old {
-                    *target = value;
-                }
+            let target = field.assignment(&mut assignment);
+            if *target == value {
+                continue;
             }
+            *target = value;
             let candidate = prepare_assignment(
                 s,
                 d.revision,
@@ -157,35 +188,11 @@ impl PartEditor {
                 .ok_or("Prepared Part properties are missing")?;
             // Only the edited assignment acknowledges its library content.
             // Existing review diagnostics on other definitions stay visible.
-            if let Some((_, old)) =
+            if let Some((_, mut old)) =
                 part_properties(s.document(), *part).map_err(|e| e.to_string())?
             {
-                for (changed, target, original) in [
-                    (
-                        chosen.material != previous.material,
-                        &mut properties.material,
-                        old.material,
-                    ),
-                    (
-                        chosen.stock != previous.stock,
-                        &mut properties.stock,
-                        old.stock,
-                    ),
-                    (
-                        chosen.appearance != previous.appearance,
-                        &mut properties.appearance,
-                        old.appearance,
-                    ),
-                    (
-                        chosen.hatch != previous.hatch,
-                        &mut properties.hatch,
-                        old.hatch,
-                    ),
-                ] {
-                    if !changed {
-                        *target = original;
-                    }
-                }
+                *field.reference(&mut old) = field.reference(&mut properties).take();
+                properties = old;
             }
             let entity = LibraryDefinition::PartProperties(properties)
                 .entity(
@@ -216,7 +223,7 @@ impl PartEditor {
         let d = self.draft.as_mut().expect("current draft");
         d.revision = s.revision();
         d.guard = next;
-        d.original = d.assignment.clone();
+        d.choices[index] = Choice::Value(value);
         Ok(())
     }
     fn apply_tags(&mut self, s: &mut Session, parts: &[EntityId]) -> Result<(), String> {
@@ -276,17 +283,26 @@ impl PartEditor {
         if stale {
             ui.colored_label(Color32::LIGHT_YELLOW,crate::localization::localized_format!("Tag draft for {names}. Source or selection changed; discard to load the current selection.", "Tag-Entwurf für {names}. Quelle oder Auswahl wurde geändert. Verwerfen Sie den Entwurf, um die aktuelle Auswahl zu laden."));
         }
-        let mut properties_changed = false;
-        ui.add_enabled_ui(enabled&&!stale,|ui|{let d=self.draft.as_mut().expect("loaded");ui.small(crate::localization::localized_format!("{} selected part(s)", "{} ausgewählte Bauteile",d.parts.len()));if d.parts.len()>1{ui.small(crate::localization::text("Each changed property applies immediately to all selected Parts; other assignments are kept."));}properties_changed|=choice(ui,"Manufacturing material",&mut d.assignment.material,s,0);properties_changed|=choice(ui,"Stock",&mut d.assignment.stock,s,1);properties_changed|=choice(ui,"Appearance override",&mut d.assignment.appearance,s,2);properties_changed|=choice(ui,"Section hatch override",&mut d.assignment.hatch,s,3);});
-        if properties_changed {
-            match self.apply_properties(s, &parts) {
-                Ok(()) => self.error = None,
-                Err(error) => {
-                    let d = self.draft.as_mut().expect("loaded");
-                    d.assignment = d.original.clone();
-                    self.error = Some(error);
+        let mut edit = None;
+        ui.add_enabled_ui(enabled && !stale, |ui| {
+            ui.small(crate::localization::localized_format!(
+                "{} selected part(s)", "{} ausgewählte Bauteile", d.parts.len()
+            ));
+            if d.parts.len() > 1 {
+                ui.small(crate::localization::text(
+                    "Each changed property applies immediately to all selected Parts; other assignments are kept.",
+                ));
+            }
+            for (index, ((field, label), mut selected)) in PROPERTIES.into_iter().zip(d.choices).enumerate() {
+                if choice(ui, label, &mut selected, s, field)
+                    && let Choice::Value(value) = selected
+                {
+                    edit = Some((index, value));
                 }
             }
+        });
+        if let Some((index, value)) = edit {
+            self.error = self.apply_property(s, &parts, index, value).err();
         }
         ui.separator();
         let tags_label = ui.label(crate::localization::text("Part tags"));
@@ -709,8 +725,10 @@ mod tests {
                     _ => None,
                 }
             }
+            // The open popup paints over fields that can show the same text.
             self.shapes
                 .iter()
+                .rev()
                 .find_map(|s| find(&s.shape, label))
                 .unwrap_or_else(|| panic!("Missing text {label}; {:?}", self.editor.error))
         }
@@ -896,6 +914,137 @@ mod tests {
             .unwrap();
         assert_eq!(h.tags(part).len(), 3);
     }
+    #[test]
+    fn mixed_property_popups_apply_one_choice_to_all_parts_and_undo_together() {
+        let (mut h, library) = fixture();
+        h.selection.sort_unstable();
+        let initial = [
+            Assignment {
+                material: Some(library[0]),
+                stock: None,
+                appearance: Some(library[3]),
+                hatch: Some(library[4]),
+            },
+            Assignment {
+                material: Some(library[1]),
+                stock: None,
+                appearance: None,
+                hatch: None,
+            },
+        ];
+        for (&part, assignment) in h.selection.iter().zip(&initial) {
+            let prepared = prepare_assignment(
+                &h.session,
+                h.session.revision(),
+                Actor::local(Channel::Ui),
+                &[part],
+                assignment,
+            )
+            .unwrap();
+            h.session.commit(prepared).unwrap();
+        }
+        let before = h.session.document().clone();
+        for (label, option, field, value) in [
+            (
+                "Manufacturing material",
+                "Birch",
+                Property::Material,
+                Some(library[0]),
+            ),
+            (
+                "Manufacturing material",
+                "Steel",
+                Property::Material,
+                Some(library[1]),
+            ),
+            (
+                "Manufacturing material",
+                "Inherit / none",
+                Property::Material,
+                None,
+            ),
+            (
+                "Appearance override",
+                "Blue appearance",
+                Property::Appearance,
+                Some(library[3]),
+            ),
+            (
+                "Section hatch override",
+                "Fine hatch",
+                Property::Hatch,
+                Some(library[4]),
+            ),
+        ] {
+            h.frame(vec![]);
+            h.frame(vec![]);
+            h.text_point("Mixed");
+            let revision = h.session.revision();
+            h.choose(label, option);
+            assert_eq!(
+                h.session.revision(),
+                revision + 1,
+                "{label}: {option} {:?}",
+                h.editor.error
+            );
+            for (&part, mut expected) in h.selection.iter().zip(initial.clone()) {
+                *field.assignment(&mut expected) = value;
+                assert_eq!(
+                    Assignment::from_part(h.session.document(), part).unwrap(),
+                    expected,
+                    "{label}: {option}",
+                );
+            }
+            h.session
+                .undo(revision + 1, Actor::local(Channel::Ui))
+                .unwrap();
+            assert_eq!(h.session.document(), &before);
+        }
+
+        // Panel stock belongs to Birch. Reject a mixed-material assignment
+        // without changing even the compatible part.
+        h.frame(vec![]);
+        h.choose("Stock", "Panel stock");
+        assert!(
+            h.editor
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("different manufacturing material")
+        );
+        assert_eq!(h.session.document(), &before);
+
+        h.choose("Manufacturing material", "Birch");
+        let part = h.selection[0];
+        let mut first = Assignment::from_part(h.session.document(), part).unwrap();
+        first.stock = Some(library[2]);
+        let prepared = prepare_assignment(
+            &h.session,
+            h.session.revision(),
+            Actor::local(Channel::Ui),
+            &[part],
+            &first,
+        )
+        .unwrap();
+        h.session.commit(prepared).unwrap();
+        h.frame(vec![]);
+        let before = h.session.document().clone();
+        let revision = h.session.revision();
+        h.choose("Stock", "Panel stock");
+        for &part in &h.selection {
+            assert_eq!(
+                Assignment::from_part(h.session.document(), part)
+                    .unwrap()
+                    .stock,
+                first.stock
+            );
+        }
+        h.session
+            .undo(revision + 1, Actor::local(Channel::Ui))
+            .unwrap();
+        assert_eq!(h.session.document(), &before);
+    }
+
     #[test]
     fn immediate_property_dropdowns_preserve_pending_tags_and_other_mixed_assignments() {
         let (mut h, library) = fixture();
