@@ -938,6 +938,9 @@ Apply creates a linked copy	Beim Übernehmen wird eine verknüpfte Kopie erstell
 Apply creates the destination level and saves the opening for a future slab.	Übernehmen erstellt das Zielgeschoss und speichert die Öffnung für eine spätere Deckenplatte.
 Apply creates linked copies	Beim Übernehmen werden verknüpfte Kopien erstellt.
 Create group	Gruppe erstellen
+New child group	Neue Untergruppe
+Keep reference sketches together and hide them as a set. They still belong to the same component.	Referenzskizzen zusammenfassen und gemeinsam ausblenden. Sie bleiben Teil derselben Baugruppe.
+Build a reusable component from parts, like a hinge with two leaves and a pin. Add joints to control motion.	Aus Teilen eine wiederverwendbare Baugruppe erstellen, etwa ein Scharnier aus zwei Bändern und einem Stift. Gelenke steuern die Bewegung.
 Create hardware	Normteil erstellen
 Hardware family	Normteilfamilie
 Hardware family (fixed for an existing part)	Normteilfamilie (für vorhandenes Bauteil festgelegt)

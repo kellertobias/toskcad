@@ -121,6 +121,31 @@ fn icon_button(
     library_link: bool,
     selected: Option<bool>,
 ) -> egui::Response {
+    icon_control(ui, icon, label, size, library_link, selected).on_hover_text(label)
+}
+
+pub(crate) fn compact_button_with_help(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    help: &str,
+) -> egui::Response {
+    let label = crate::localization::text(label);
+    icon_control(ui, icon, label, 24., false, None).on_hover_ui(|ui| {
+        ui.set_max_width(270.);
+        ui.strong(label);
+        ui.add(egui::Label::new(help).wrap());
+    })
+}
+
+fn icon_control(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    size: f32,
+    library_link: bool,
+    selected: Option<bool>,
+) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::click());
     if selected == Some(true) {
         let selection = ui.visuals().selection;
@@ -165,7 +190,7 @@ fn icon_button(
             egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
         }
     });
-    response.on_hover_text(label)
+    response
 }
 pub fn compact_button(ui: &mut egui::Ui, icon: Icon, label: &str) -> egui::Response {
     icon_button(

@@ -19,6 +19,17 @@ mod presentation;
 #[cfg(test)]
 mod rename_tests;
 use presentation::{Catalog, Presentation};
+fn container_help(kind: ContainerKind) -> &'static str {
+    crate::localization::text(match kind {
+        ContainerKind::Group => {
+            "Keep reference sketches together and hide them as a set. They still belong to the same component."
+        }
+        ContainerKind::Component => {
+            "Build a reusable component from parts, like a hinge with two leaves and a pin. Add joints to control motion."
+        }
+    })
+}
+
 pub(crate) fn source_panel(ui: &egui::Ui) -> egui::Panel {
     egui::Panel::left("source-tree")
         .default_size(225.)
@@ -1125,8 +1136,18 @@ impl ModelTree {
         let mut create =
             crate::controls::sidebar_heading(ui, crate::localization::text("Model"), |ui| {
                 ui.add_enabled_ui(mutations_enabled, |ui| {
-                    let group = icons::compact_button(ui, Icon::Library, "Create group");
-                    let assembly = icons::compact_button(ui, Icon::Assembly, "Create Assembly");
+                    let group = icons::compact_button_with_help(
+                        ui,
+                        Icon::Library,
+                        "Create group",
+                        container_help(ContainerKind::Group),
+                    );
+                    let assembly = icons::compact_button_with_help(
+                        ui,
+                        Icon::Assembly,
+                        "Create Assembly",
+                        container_help(ContainerKind::Component),
+                    );
                     if group.clicked() {
                         Some(ContainerKind::Group)
                     } else if assembly.clicked() {
@@ -1334,7 +1355,7 @@ impl ModelTree {
                                     }
                                     if row.kind.container() {
                                         for (kind, label) in [(ContainerKind::Component, "Create Assembly"), (ContainerKind::Group, "New child group")] {
-                                            if ui.button(label).clicked() {
+                                            if ui.button(crate::localization::text(label)).on_hover_text(container_help(kind)).clicked() {
                                                 create = Some((kind, if row.kind == NodeKind::Root { None } else { Some(row.id) }));
                                                 ui.close();
                                             }
@@ -1535,7 +1556,8 @@ impl ModelTree {
             ui.add_enabled_ui(enabled, |ui| {
                 crate::controls::inspector_tool_label(ui, tool.title());
                 match tool {
-                    Tool::Create { name, parent, .. } => {
+                    Tool::Create { kind, name, parent, .. } => {
+                        ui.add(egui::Label::new(container_help(*kind)).wrap());
                         ui.label(crate::localization::text("Name"));
                         ui.add(crate::controls::inspector_text_edit(name).desired_width(f32::INFINITY)).on_hover_text(crate::localization::text("Name for the new model container"));
                         parent_choice(ui, "create-parent", parent, &view.destinations);

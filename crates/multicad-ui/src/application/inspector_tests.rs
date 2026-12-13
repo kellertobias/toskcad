@@ -334,11 +334,18 @@ fn model_tree_heading_actions_and_sources_match_the_application_sidebar_layout()
                 assert!(!idle.iter().any(|text| {
                     ["Create Assembly", "Create group", "Datum witness"].contains(&text.as_str())
                 }));
-                for (icon, label) in [(icons[0], "Create Assembly"), (icons[1], "Create group")] {
+                for (icon, label, example) in [
+                    (icons[0], "Create Assembly", "hinge"),
+                    (icons[1], "Create group", "reference sketches"),
+                ] {
                     h.frame(vec![egui::Event::PointerMoved(icon.center())]);
                     assert!(
                         h.texts().iter().any(|text| text == label),
                         "{label} tooltip missing"
+                    );
+                    assert!(
+                        h.texts().iter().any(|text| text.contains(example)),
+                        "{label} example missing"
                     );
                     h.frame(vec![egui::Event::PointerGone]);
                     h.frame(vec![]);
@@ -370,6 +377,9 @@ fn model_tree_heading_actions_and_sources_match_the_application_sidebar_layout()
                         })
                         .collect();
                     out.drop_without_applying_deltas();
+                    assert!(painted_inspector.iter().any(|text| {
+                        text.contains(["reusable component", "same component"][index])
+                    }));
                     assert!(
                         painted_inspector.iter().any(|text| text == title),
                         "{label} should open {title}; painted Inspector text: {painted_inspector:?}"
