@@ -12,7 +12,7 @@ use crate::RevolutionAxis;
 const REVOLVE: &str = "Rust curved revolution";
 
 /// Rotation about the unit axis `a` through `origin` by `angle`.
-fn rotation(origin: P, a: P, angle: f64) -> Affine {
+pub(super) fn rotation(origin: P, a: P, angle: f64) -> Affine {
     let (s, c) = angle.portable_sin_cos();
     let m: [P; 3] = std::array::from_fn(|i| {
         std::array::from_fn(|j| {

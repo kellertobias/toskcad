@@ -63,6 +63,31 @@ impl Profiles<'_> {
         topologies: &BTreeMap<EntityId, TopologySnapshot>,
         interrupt: Option<&dyn Fn() -> bool>,
     ) -> Result<Path, ModelError> {
+        use multicad_core::model::spatial;
+        let document = self.context.document();
+        if document
+            .get(path.sketch)
+            .is_some_and(|e| spatial::is_sketch(&e.data))
+        {
+            let selected = spatial::read(document, path.sketch)
+                .and_then(|s| s.selected(&path.curves))
+                .map_err(|e| error(Some(feature), e))?;
+            if selected.segments.iter().any(|s| s.through.is_some()) {
+                return Ok(Path::Curved(selected));
+            }
+            return Ok(Path::Lines(
+                std::iter::once(selected.start)
+                    .chain(selected.segments.iter().map(|s| s.end))
+                    .collect(),
+                path.curves
+                    .iter()
+                    .map(|id| Origin {
+                        source: *id,
+                        role: "path.edge".into(),
+                    })
+                    .collect(),
+            ));
+        }
         let mut report = references::inspect(
             self.context.document(),
             self.context.stamp().revision,
@@ -138,6 +163,6 @@ impl Profiles<'_> {
         if first == previous {
             return Err(error(Some(feature), "Sweep path must remain open"));
         }
-        Ok((points, origins))
+        Ok(Path::Lines(points, origins))
     }
 }

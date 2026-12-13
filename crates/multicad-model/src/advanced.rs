@@ -1,4 +1,5 @@
 //! Exact advanced geometry from canonical selection and bound source parameters.
+mod guide;
 use crate::{GeometryBackend, ModelError, error};
 use multicad_core::{
     document::EntityId,
@@ -12,7 +13,10 @@ use multicad_kernel::{
 };
 use std::collections::BTreeMap;
 pub(crate) type Section = (CurvedProfile, Vec<Origin>);
-pub(crate) type Path = (Vec<[f64; 3]>, Vec<Origin>);
+pub(crate) enum Path {
+    Lines(Vec<[f64; 3]>, Vec<Origin>),
+    Curved(model::spatial::Sketch),
+}
 #[derive(Default)]
 pub(crate) struct ProfileInputs {
     pub sections: Vec<Section>,
@@ -50,10 +54,24 @@ pub(crate) fn build(
             .sections
             .first()
             .ok_or_else(|| error(Some(feature), "Sweep profile is unavailable"))?;
-        let (points, path_origins) = inputs
+        let (points, path_origins) = match inputs
             .path
             .as_ref()
-            .ok_or_else(|| error(Some(feature), "Sweep path is unavailable"))?;
+            .ok_or_else(|| error(Some(feature), "Sweep path is unavailable"))?
+        {
+            Path::Lines(points, origins) => (points, origins),
+            Path::Curved(path) => {
+                return Solid::rust_sweep_spatial_named(
+                    profile,
+                    path,
+                    feature,
+                    origins,
+                    None,
+                    inputs.policy,
+                )
+                .map_err(|e| error(Some(feature), e));
+            }
+        };
         let sweep = match inputs.backend {
             GeometryBackend::Rust => Solid::rust_sweep_polyline_named,
             GeometryBackend::OpenCascade => Solid::sweep_polyline_named,
@@ -69,6 +87,9 @@ pub(crate) fn build(
         .map_err(|e| error(Some(feature), e));
     }
     if let ResolvedAdvanced::Loft { ruled } = resolved {
+        if let Some(path) = &inputs.path {
+            return guide::guided_loft(&inputs.sections, path, feature, ruled, inputs.policy);
+        }
         let profiles = inputs
             .sections
             .iter()

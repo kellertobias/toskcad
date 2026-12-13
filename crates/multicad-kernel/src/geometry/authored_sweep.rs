@@ -17,6 +17,7 @@ use multicad_rust_kernel::brep::{
 use multicad_rust_kernel::spline_sweep::Cubic;
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
+mod centerline;
 mod glue;
 mod revolution;
 

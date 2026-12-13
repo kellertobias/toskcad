@@ -2625,3 +2625,6 @@ fn missing_seam_and_unsupported_curved_path_fail_without_committing_source() {
     assert_eq!(session.document(), &original);
     assert_eq!(session.revision(), revision);
 }
+
+#[path = "profiles/spatial.rs"]
+mod spatial;
