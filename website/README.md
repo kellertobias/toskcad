@@ -8,7 +8,7 @@ The palette uses `#4599D2`, sampled from the approved logo background, with pale
 
 ## Assets and evidence
 
-The six refreshed screenshots show bundled projects opened in the native application from the [v0.19.0 release source](https://github.com/kellertobias/TOSKCAD/tree/3f93035bb429372433f2d1f89d6fe7de97fb4037). They were rendered offscreen with Metal. The gallery serves 1360 × 860 JPEGs and offers 2720 × 1720 WebPs for preview and download. The apartment screenshot is from the November 9 macOS inspection build.
+The six refreshed screenshots show bundled projects opened in the native application from the [v0.19.0 release source](https://github.com/kellertobias/TOSKCAD/tree/3f93035bb429372433f2d1f89d6fe7de97fb4037). They were rendered offscreen with Metal. The gallery serves 1360 × 860 JPEGs and offers 2720 × 1720 WebPs for preview and download. The legacy apartment.jpg is from the November 9 macOS inspection build. The current Architecture capture is documented below.
 
 | Assets | Source and capture |
 | --- | --- |
@@ -78,8 +78,10 @@ The manual preserves each feature’s bookmark and makes the full text available
 
 The command panels show current in-app tokens and arguments. ToskCAD 0.22.0 opens the Inspector for `box`. It rejects extra arguments to `box` and reports `model.box` as unknown. Follow [CAD-688](https://plans.tokenet.de/CAD/688) for argument-driven modeling tools and [CAD-687](https://plans.tokenet.de/CAD/687) for direct face movement.
 
-The workshop and apartment captures enlarge the authentic native viewports while retaining their application frames. The drill-guide sketch uses `rect 4 4 116 86` on a copy of the bundled project with the three working bushing circles visible.
+The workshop image enlarges the viewport. The apartment uses the native camera to frame the model, keeping the complete Levels sidebar, Elevation overlay and origin marker in view. The drill-guide sketch uses `rect 4 4 116 86` on a copy of the bundled project with the three working bushing circles visible.
 
 ### Screenshot composition
+
+To update the Architecture image, run `node tools/with-temporary-cargo-target.mjs cargo run --locked -p multicad-ui --example project_shell_review -- examples/apartment.tcd /tmp/toskcad-apartment --website-apartment` on a machine with a GPU. Check the floor name and elevation at the origin and the slab thickness in the side overlay. Copy `/tmp/toskcad-apartment/apartment-1360x860-2x.png` to `tools/fixtures/website-screenshots/apartment.png` before rebuilding the WebP. This mode renders the real application offscreen and removes the pointer.
 
 Run `python3 tools/website-screenshots.py` with Pillow installed to rebuild the five published images from the native inputs in `tools/fixtures/website-screenshots/`. Pass a capture directory to regenerate from a fresh set. The compositor accepts 2720 × 1720 native captures named `workshop.png`, `apartment.png`, `drill-guide.png`, `cylinder.png` and `sketch-select.png`. Use the workshop Move / Copy Inspector, the apartment Architecture viewport, the drill-guide XY sketch, a ready Cylinder preview, and Sketch Select with a circle selected. Park the pointer on unused command-bar space before capturing. Use `--output` to check a candidate set without writing into the site. This script reproduces the composition and WebP encoding from those five inputs. Driving ToskCAD to capture every tool from scratch is tracked with the remaining feature captures.

@@ -88,8 +88,7 @@ def main():
     encode(hero, args.output, "workshop-in-app")
 
     apartment = images["apartment"]
-    patch(apartment, (739, 279, 787, 313), (116, 0))
-    zoom_view(apartment, (470, 343, 2218, 1646), (899, 656, 1786, 1317))
+    # The native camera frames the scene. Keep the floor list and origin marker in view.
     encode(apartment, args.output, "apartment-reference")
 
     drill = images["drill-guide"]

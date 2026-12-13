@@ -81,6 +81,7 @@ enum Review {
     Model,
     Architecture(Option<Category>),
     ArchitecturePlan,
+    WebsiteApartment,
     CompoundCutout(bool),
     WoodBox(bool),
     FdmAid,
@@ -116,6 +117,7 @@ impl Review {
             }
             .into(),
             Self::Architecture(None) => "architecture-root".into(),
+            Self::WebsiteApartment => "apartment".into(),
             Self::ArchitecturePlan => "architecture-plan".into(),
             Self::CompoundCutout(plan) => if plan {
                 "compound-cutout-plan"
@@ -191,6 +193,7 @@ fn render(
         Review::Model
             | Review::Architecture(_)
             | Review::ArchitecturePlan
+            | Review::WebsiteApartment
             | Review::CompoundCutout(_)
             | Review::WoodBox(_)
             | Review::FdmAid
@@ -236,7 +239,9 @@ fn render(
         Review::Materials(_) => ["Materials", "New material"].into_iter().collect(),
         Review::WoodBox(_) => ["Wood"].into_iter().collect(),
         Review::FdmAid => ["Other"].into_iter().collect(),
-        Review::Architecture(None) => ["Architecture"].into_iter().collect(),
+        Review::Architecture(None) | Review::WebsiteApartment => {
+            ["Architecture"].into_iter().collect()
+        }
         Review::ArchitecturePlan | Review::CompoundCutout(true) => {
             ["Architecture", "2D plan"].into_iter().collect()
         }
@@ -737,6 +742,12 @@ fn render(
                 tool_preview_requested = true;
             } else {
                 if stable == 0 {
+                    if matches!(review, Review::WebsiteApartment) {
+                        // Frame the actual scene before painting its screen-space floor list.
+                        let camera = &mut app.current_mut().sketch.camera;
+                        camera.pitch = 0.88;
+                        camera.zoom(230.);
+                    }
                     events = vec![egui::Event::PointerGone];
                 }
                 if drawing {
@@ -904,9 +915,10 @@ fn main() -> Result<(), Error> {
         Some(arg) if arg == "--drawings" => 7,
         Some(arg) if arg == "--drawing-inspector" => 8,
         Some(arg) if arg == "--model" => 9,
+        Some(arg) if arg == "--website-apartment" => 10,
         _ => {
             return Err(
-                "Expected optional --model, --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
+                "Expected optional --website-apartment, --model, --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
                     .into(),
             );
         }
@@ -952,6 +964,8 @@ fn main() -> Result<(), Error> {
                 selected_view: true,
             },
         ]
+    } else if review_mode == 10 {
+        vec![Review::WebsiteApartment]
     } else if review_mode == 9 {
         vec![Review::Model]
     } else if review_mode == 6 {
@@ -963,7 +977,9 @@ fn main() -> Result<(), Error> {
     } else {
         vec![Review::Project]
     };
-    let sizes: &[_] = if review_mode == 8 {
+    let sizes: &[_] = if review_mode == 10 {
+        &[([1360, 860], 2.)]
+    } else if review_mode == 8 {
         &[([1024, 600], 1.), ([1360, 860], 1.)]
     } else if review_mode == 9 {
         &[([1360, 860], 1.)]
