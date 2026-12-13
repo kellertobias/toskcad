@@ -5922,6 +5922,7 @@ impl SketchEditor {
             .filter(|scene| developed_view && self.model.owns_display_scene(scene))
             .cloned();
         let scene = scene.filter(|_| !developed_view);
+        self.solid.section.resolve(session, self.evaluated.as_ref());
         let split_available = (self.model_workspace || sketch_mode)
             && model_context.is_some()
             && !developed_view
@@ -8164,8 +8165,9 @@ impl SketchEditor {
                 let solid_placement = self.model.placement_active() && !reshape;
                 let fallback = self.inherited_transform_frame();
                 let model_frame = self.model_coordinates.frame();
+                let can_edit_plane = self.model_workspace && !self.has_pending_edits() && !self.measurement.active() && !sketch_mode;
                 let reference_name = if let Some(TransformFrame::Reference(id)) = model_frame {
-                    session.document().get(id).map(|object| object.name.as_str())
+                    session.document().get(id).map(|object| object.name.clone())
                 } else {
                     None
                 };
@@ -8181,7 +8183,7 @@ impl SketchEditor {
                 } else {
                     selected_frame
                 };
-                let coordinate_label = active_frame.toolbar_label(reference_name, orientation_error.is_none());
+                let coordinate_label = active_frame.toolbar_label(reference_name.as_deref(), orientation_error.is_none());
                 let mut coordinate_action = None;
                 let mut opened_custom = false;
                 let actions = navigation::toolbar_for_model(
@@ -8213,7 +8215,7 @@ impl SketchEditor {
                             switch_architecture_view = ui.button(label).on_hover_text(help).clicked();
                         }
                         ui.add_enabled_ui(!self.architecture.planar(),|ui| {
-                            self.solid.section.control(ui,scene.as_ref().and_then(|s|s.world_bounds()));
+                            self.solid.section.model_control(ui,scene.as_ref().and_then(|s|s.world_bounds()),session,can_edit_plane);
                         }).response.on_disabled_hover_text(crate::localization::text("2D plans use native wall plan cuts. Switch to 3D model for section planes."));
                         let transform = ui.add_enabled_ui((self.model.placement_active() || self.model.scaling_active() || (self.selected.is_some() && !self.model.active() && self.acquisition.is_none())) && !self.measurement.active() && (!solid_placement || !self.model.gesture_active()),|ui|{
                             if self.model.scaling_active() {
@@ -8234,7 +8236,7 @@ impl SketchEditor {
                             egui::Popup::menu(&transform)
                                 .open_memory((transform.clicked() || transform.secondary_clicked()).then(|| true.into()))
                                 .show(|ui| {
-                                    coordinate_action = self.model_coordinates.menu(ui, fallback, reference_name);
+                                    coordinate_action = self.model_coordinates.menu(ui, fallback, reference_name.as_deref());
                                     opened_custom = self.model_coordinates.editing();
                                 });
                         } else {

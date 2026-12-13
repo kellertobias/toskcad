@@ -1,4 +1,5 @@
 //! View-only clipping. It never creates a manufacturing face or modifies source.
+mod reference;
 use super::Ray;
 use crate::{
     camera::Camera,
@@ -77,6 +78,7 @@ impl SectionPlane {
 }
 #[derive(Clone, Default)]
 pub struct SectionView {
+    reference: Option<reference::Reference>,
     enabled: bool,
     axis: usize,
     offset_mm: f64,
@@ -87,6 +89,9 @@ impl SectionView {
         if !self.enabled {
             return None;
         }
+        if let Some(reference) = &self.reference {
+            return reference.plane(self.flipped);
+        }
         let sign = if self.flipped { -1. } else { 1. };
         SectionPlane::new(
             std::array::from_fn(|i| if i == self.axis { sign } else { 0. }),
@@ -95,6 +100,23 @@ impl SectionView {
         .ok()
     }
     pub fn control(&mut self, ui: &mut egui::Ui, bounds: Option<[[f64; 3]; 2]>) {
+        self.popup(ui, bounds, None);
+    }
+    pub(crate) fn model_control(
+        &mut self,
+        ui: &mut egui::Ui,
+        bounds: Option<[[f64; 3]; 2]>,
+        session: &mut multicad_core::commands::Session,
+        can_edit: bool,
+    ) {
+        self.popup(ui, bounds, Some((session, can_edit)));
+    }
+    fn popup(
+        &mut self,
+        ui: &mut egui::Ui,
+        bounds: Option<[[f64; 3]; 2]>,
+        context: Option<(&mut multicad_core::commands::Session, bool)>,
+    ) {
         let button = icons::compact_button(
             ui,
             Icon::Section,
@@ -116,27 +138,53 @@ impl SectionView {
                 .on_hover_text(crate::localization::text(
                     "Clip the display; source geometry and exports stay unchanged",
                 ));
-                ui.horizontal(|ui| {
-                    ui.label(crate::localization::text("Normal"));
-                    for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
-                        ui.selectable_value(&mut self.axis, axis, crate::localization::text(label))
-                            .on_hover_text(crate::localization::localized_format!(
-                                "Section perpendicular to {label}",
-                                "Schnitt senkrecht zu {label}"
-                            ));
+                if let Some((session, can_edit)) = context {
+                    ui.set_min_width(245.);
+                    self.reference_controls(ui, session, can_edit);
+                }
+                if self.reference.is_none() {
+                    ui.horizontal(|ui| {
+                        ui.label(crate::localization::text("Normal"));
+                        for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
+                            ui.selectable_value(
+                                &mut self.axis,
+                                axis,
+                                crate::localization::text(label),
+                            )
+                            .on_hover_text(
+                                crate::localization::localized_format!(
+                                    "Section perpendicular to {label}",
+                                    "Schnitt senkrecht zu {label}"
+                                ),
+                            );
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(crate::localization::text("Position · mm"));
+                        ui.add(
+                            egui::DragValue::new(&mut self.offset_mm)
+                                .range(-1e7..=1e7)
+                                .speed(0.5),
+                        )
+                        .on_hover_text(crate::localization::text(
+                            "World coordinate of the clipping plane",
+                        ));
+                    });
+                    if ui
+                        .add_enabled(
+                            bounds.is_some(),
+                            egui::Button::new(crate::localization::text("Center in model")),
+                        )
+                        .on_hover_text(crate::localization::text(
+                            "Place the section through the middle of the scene bounds",
+                        ))
+                        .clicked()
+                        && let Some(bounds) = bounds
+                    {
+                        self.offset_mm = (bounds[0][self.axis] + bounds[1][self.axis]) * 0.5;
+                        self.enabled = true;
                     }
-                });
-                ui.horizontal(|ui| {
-                    ui.label(crate::localization::text("Position · mm"));
-                    ui.add(
-                        egui::DragValue::new(&mut self.offset_mm)
-                            .range(-1e7..=1e7)
-                            .speed(0.5),
-                    )
-                    .on_hover_text(crate::localization::text(
-                        "World coordinate of the clipping plane",
-                    ));
-                });
+                }
                 ui.checkbox(
                     &mut self.flipped,
                     crate::localization::text("Reverse visible side"),
@@ -144,20 +192,6 @@ impl SectionView {
                 .on_hover_text(crate::localization::text(
                     "Keep the other side of the plane",
                 ));
-                if ui
-                    .add_enabled(
-                        bounds.is_some(),
-                        egui::Button::new(crate::localization::text("Center in model")),
-                    )
-                    .on_hover_text(crate::localization::text(
-                        "Place the section through the middle of the scene bounds",
-                    ))
-                    .clicked()
-                    && let Some(bounds) = bounds
-                {
-                    self.offset_mm = (bounds[0][self.axis] + bounds[1][self.axis]) * 0.5;
-                    self.enabled = true;
-                }
                 ui.small(crate::localization::text(
                     "Display cut only · uncapped · no source changes",
                 ));
@@ -173,6 +207,16 @@ impl SectionView {
         let (Some(_), Some(bounds)) = (self.plane(), bounds) else {
             return;
         };
+        if let Some(reference) = &self.reference {
+            painter.text(
+                rect.left_bottom() + egui::vec2(14., -14.),
+                Align2::LEFT_BOTTOM,
+                format!("Section · {}", reference.name),
+                FontId::proportional(11.),
+                Color32::from_rgb(94, 205, 215),
+            );
+            return;
+        }
         let axes: Vec<_> = (0..3).filter(|i| *i != self.axis).collect();
         let corners: [[f64; 3]; 4] = std::array::from_fn(|corner| {
             std::array::from_fn(|i| {
