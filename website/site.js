@@ -15,10 +15,11 @@ if (motion) {
 }
 
 const preview = document.querySelector('.image-preview');
-const imageLinks = [...document.querySelectorAll('.application a[href], .hero-shot')].filter(link => link.querySelector('img'));
+const imageLinks = [...document.querySelectorAll('.application a[href], .hero-shot, .move-grid a[href]')].filter(link => link.querySelector('img'));
 const gallery = [...new Map(imageLinks.map(link => [link.href, link])).values()];
 const previewImage = preview.querySelector('img');
 const caption = preview.querySelector('#preview-caption');
+const frame = preview.querySelector('.shot-frame');
 const zoom = preview.querySelector('[data-preview="zoom"]');
 const download = preview.querySelector('[data-preview="download"]');
 let imageIndex = 0;
@@ -29,9 +30,13 @@ function showImage(index) {
   const image = link.querySelector('img');
   previewImage.src = link.href;
   previewImage.alt = image.alt;
+  download.hidden = link.hasAttribute('data-preview-only');
   download.href = link.href;
   download.download = new URL(link.href).pathname.split('/').pop();
-  caption.textContent = (link.querySelector('span')?.textContent || link.closest('figure')?.querySelector('.project-name')?.textContent || link.closest('figure')?.querySelector('h3')?.textContent || image.alt).replace(/ ↗$/, '');
+  caption.textContent = (link.getAttribute('aria-label') || link.querySelector('.supporting-shot > span:last-child')?.textContent || link.closest('figure')?.querySelector('.project-name')?.textContent || link.closest('figure')?.querySelector('h3')?.textContent || image.alt).replace(/^Preview: /, '').replace(/ ↗$/, '');
+  frame.style.setProperty('--capture-ratio', Number(image.getAttribute('width')) / Number(image.getAttribute('height')));
+  frame.style.setProperty('--capture-width', `${image.getAttribute('width')}px`);
+  preview.classList.toggle('is-native-capture', link.classList.contains('native-capture'));
   preview.classList.toggle('is-drawing', new URL(link.href).pathname.endsWith('.svg'));
   preview.classList.remove('is-zoomed');
   zoom.setAttribute('aria-pressed', 'false');
