@@ -130,3 +130,16 @@ fn command_line_suppresses_completion_when_the_caret_is_inside_the_name() {
     assert_eq!(h.app.command, "rec");
     assert!(h.app.command_log.is_empty());
 }
+
+#[test]
+fn command_line_replays_the_simulation_tab_without_starting_joint_motion() {
+    let mut h = Harness::new(Document::new("Command line simulation").unwrap());
+    h.click_label("Simulation");
+    let echo = h.app.command_log.back().unwrap().input.clone();
+    assert_eq!(echo, "Simulation");
+    h.click_label("Model");
+    assert_eq!(h.app.mode, Mode::Model);
+    h.app.submit_line(echo);
+    assert_eq!(h.app.mode, Mode::Motion);
+    assert!(!h.app.command_log.back().unwrap().error);
+}

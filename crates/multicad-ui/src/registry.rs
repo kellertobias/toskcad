@@ -538,10 +538,10 @@ impl Default for Registry {
         });
         for mode in Mode::ALL.into_iter().chain([Mode::Export]) {
             registry.tools.push(Tool {
-                // Keep saved command identifiers and old command-line aliases.
+                // "Motion" in saved workspaces is handled by Mode::from_stored_name.
+                // In the command line, "motion" starts Joint motion.
                 id: match mode {
                     Mode::Parameters => "Parameters",
-                    Mode::Motion => "Motion",
                     _ => mode.title(),
                 },
                 label: mode.title(),
@@ -642,7 +642,6 @@ impl Default for Registry {
             ("cut-list", "Cut list", Icon::Page),
             ("materials", "Materials", Icon::Library),
             ("drawing-pdf", "Export as PDF", Icon::Export),
-            ("text", "Text / leader", Icon::Sketch),
             ("appearance", "Capture render view", Icon::Box),
             ("render-view", "Show render view", Icon::Box),
             ("blender", "Blender handoff", Icon::Export),
@@ -1410,15 +1409,58 @@ mod tests {
         );
     }
     #[test]
+    fn simulation_joint_motion_and_sketch_text_have_distinct_commands() {
+        let registry = Registry::default();
+        let simulation = Command::Mode(Mode::Motion);
+        let motion = Command::Assembly(crate::assembly::AssemblyTool::Motion);
+        let text = Command::Draw(DrawTool::Text);
+        for (name, action) in [
+            ("simulation", simulation),
+            ("motion-mode", simulation),
+            ("simulation-mode", simulation),
+            ("Motion", motion),
+            ("joint-value", motion),
+            ("text", text),
+        ] {
+            assert_eq!(registry.parse_line(name).unwrap().0, action);
+            let echo = registry.command_name(action).unwrap();
+            assert_eq!(registry.parse_line(echo).unwrap().0, action);
+        }
+        assert_eq!(registry.complete("SIM", |_| Some(0)), Some("simulation"));
+        assert_eq!(registry.complete("tex", |_| Some(0)), Some("text"));
+        assert_eq!(registry.search("Simulation")[0].action, simulation);
+        assert_eq!(registry.search("Text")[0].action, text);
+        assert!(registry.search("Text / leader").is_empty());
+        assert!(
+            registry
+                .search("leader")
+                .iter()
+                .any(|tool| tool.id == "drawing-leader")
+        );
+    }
+
+    #[test]
     fn definitions_have_unique_ids_aliases_and_resolvable_ribbon_references() {
         let r = Registry::default();
         let mut ids = BTreeSet::new();
         let mut aliases = BTreeSet::new();
         for t in &r.tools {
-            assert!(ids.insert(t.id));
-            for a in t.aliases {
-                assert!(aliases.insert(*a), "Duplicate alias {a} on {}", t.id);
-                assert_eq!(r.resolve(a).unwrap().id, t.id);
+            assert!(
+                ids.insert(t.id.to_ascii_lowercase()),
+                "Duplicate ID {}",
+                t.id
+            );
+            for alias in t.aliases {
+                assert!(
+                    aliases.insert(alias.to_ascii_lowercase()),
+                    "Duplicate alias {alias} on {}",
+                    t.id
+                );
+            }
+            // IDs and aliases share one namespace. A tool can alias its own ID.
+            for name in std::iter::once(t.id).chain(t.aliases.iter().copied()) {
+                let owner = r.resolve(&name.to_ascii_uppercase()).unwrap();
+                assert_eq!(owner.id, t.id, "Conflicting command name {name}");
             }
         }
         for w in &r.workspaces {
