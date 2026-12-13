@@ -20,6 +20,7 @@ impl ExternalControl for ReadOnly {
 }
 
 pub struct Recipe {
+    pub command_audit: bool,
     id: String,
     fixture: String,
     mode: Mode,
@@ -177,12 +178,14 @@ pub fn run(
     queue: &wgpu::Queue,
     path: &Path,
     out: &Path,
+    command_audit: bool,
 ) -> Result<(), Error> {
     let data: Vec<Value> = serde_json::from_slice(&std::fs::read(path)?)?;
     let mut ids = BTreeSet::new();
     let mut failed = vec![];
     for item in &data {
         let recipe = Recipe {
+            command_audit,
             id: key(&item["id"])?,
             fixture: key(&item["fixture"])?,
             mode: Mode::from_stored_name(item["mode"].as_str().ok_or("Missing workspace")?)
@@ -329,7 +332,15 @@ impl Driver {
                     {
                         return Err("Use press for external actions".into());
                     }
-                    app.invoke(action, &[], Channel::Ui)?;
+                    if r.command_audit {
+                        let (resolved, args) = app.registry.parse_line(arg)?;
+                        if resolved != action {
+                            return Err(format!("Ambiguous registry token {arg}").into());
+                        }
+                        app.invoke(resolved, &args, Channel::CommandLine)?;
+                    } else {
+                        app.invoke(action, &[], Channel::Ui)?;
+                    }
                     self.command = Some(action);
                 }
                 "import" => {
@@ -636,10 +647,13 @@ impl Driver {
                 return Err(format!("Unpublishable control or path: {label}").into());
             }
         }
-        let state = json!({"id":r.id,"fixture":r.fixture,"steps":r.steps,"labels":labels,"mode":app.mode().title(),
+        let mut state = json!({"id":r.id,"fixture":r.fixture,"steps":r.steps,"labels":labels,"mode":app.mode().title(),
             "expected":r.expected,"pressed":self.pressed,"geometry":geometry,
             "model":p.sketch.model_label(),"active":p.sketch.model_active(),"preview":p.sketch.model_can_apply(&p.session,&p.resources),
             "selection":p.sketch.selected_solid().is_some(),"error":p.sketch.model_error()});
+        if r.command_audit {
+            state["controls"] = json!(Application::command_fields(output));
+        }
         std::fs::write(
             dest.with_extension("json"),
             serde_json::to_vec_pretty(&state)?,

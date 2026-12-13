@@ -334,6 +334,22 @@ impl Pending {
 }
 
 impl Application {
+    /// Enumerate exactly what the local controls command can address in this
+    /// frame. The offscreen manual runner uses this to verify its field guide.
+    pub fn command_fields(output: &egui::FullOutput) -> Vec<(String, &'static str, String)> {
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .map(|tree| {
+                controls(&tree.nodes)
+                    .into_iter()
+                    .map(|c| (c.name, c.kind, c.value))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub(super) fn queue_control(
         &mut self,
         operation: &'static str,

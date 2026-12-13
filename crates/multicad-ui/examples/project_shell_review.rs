@@ -1073,6 +1073,9 @@ fn render(
     {
         return Err("Offscreen navigation mutated the source".into());
     }
+    if manual.is_some_and(|recipe| recipe.command_audit) {
+        return Ok(current_scene);
+    }
     let row_bytes = (pixels[0] * 4).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("UI image readback"),
@@ -1142,9 +1145,10 @@ fn main() -> Result<(), Error> {
         Some(arg) if arg == "--website-apartment" => 10,
         Some(arg) if arg == "--move-face" => 11,
         Some(arg) if arg == "--manual" => 12,
+        Some(arg) if arg == "--command-audit" => 13,
         _ => {
             return Err(
-                "Expected optional --manual, --move-face, --website-apartment, --model, --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
+                "Expected optional --command-audit, --manual, --move-face, --website-apartment, --model, --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
                     .into(),
             );
         }
@@ -1156,8 +1160,8 @@ fn main() -> Result<(), Error> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = wait(instance.request_adapter(&Default::default()))?;
     let (device, queue) = wait(adapter.request_device(&Default::default()))?;
-    if review_mode == 12 {
-        return manual::run(&device, &queue, &source, &output);
+    if matches!(review_mode, 12 | 13) {
+        return manual::run(&device, &queue, &source, &output, review_mode == 13);
     }
     let project = if review_mode == 11 {
         block_project("Move a face", false)?
