@@ -1,14 +1,37 @@
 //! Render production Project or Architecture UI offscreen with a real native project.
 //! This creates no window and provides no macOS interaction acceptance evidence.
+#[path = "project_shell_review/fixtures.rs"]
+mod fixtures;
+#[path = "project_shell_review/manual.rs"]
+mod manual;
 #[allow(dead_code)]
 #[path = "../../multicad-app/src/modeling.rs"]
 mod modeling;
 #[allow(dead_code)]
+#[path = "../../multicad-app/src/assembly_inspection.rs"]
+mod native_assembly;
+#[allow(dead_code)]
 #[path = "../../multicad-app/src/drawings.rs"]
 mod native_drawings;
+use navigation::exchange as native_exchange;
 #[allow(dead_code)]
-#[path = "../../multicad-app/src/exchange.rs"]
-mod native_exchange;
+#[path = "../../multicad-app/src/external_queries.rs"]
+mod native_external;
+#[allow(dead_code)]
+#[path = "../../multicad-app/src/mechanical_imports.rs"]
+mod native_import;
+#[allow(dead_code)]
+#[path = "../../multicad-app/src/inspection.rs"]
+mod native_inspection;
+#[allow(dead_code)]
+#[path = "../../multicad-app/src/print.rs"]
+mod native_print;
+#[allow(dead_code)]
+#[path = "../../multicad-app/src/sheet_pattern.rs"]
+mod native_sheet;
+#[allow(dead_code)]
+#[path = "../../multicad-app/examples/drawing_navigation_review.rs"]
+mod navigation;
 use eframe::{egui, egui_wgpu, wgpu};
 use multicad_core::{
     document::{Document, EntityId},
@@ -29,6 +52,37 @@ use std::{
 type Error = Box<dyn std::error::Error>;
 struct ReadOnly;
 impl DocumentStorage for ReadOnly {
+    fn open_project(
+        &mut self,
+        path: &Path,
+    ) -> Result<multicad_ui::storage::LoadedProject, multicad_ui::storage::StorageError> {
+        use multicad_ui::storage::{FileStamp, LoadedProject, StorageError};
+        use std::io::Read;
+        if path != Path::new("examples/drill-guide.tcd") {
+            return Err(StorageError::Message(
+                "Only the manual example can be opened".into(),
+            ));
+        }
+        let mut file = std::fs::File::open(path)?;
+        let opened = project_file::read(
+            &mut file,
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .map_err(StorageError::Message)?;
+        let mut header = [0; 52];
+        std::fs::File::open(path)?.read_exact(&mut header)?;
+        let stamp = FileStamp {
+            manifest: project_file::ContentHash(header[20..].try_into().expect("fixed length")),
+            length: file.metadata()?.len(),
+        };
+        Ok(LoadedProject {
+            file: opened.project,
+            stamp: Some(stamp),
+            diagnostics: vec![],
+        })
+    }
+
     fn save(&mut self, _: &Path, _: &Document) -> Result<(), String> {
         Err("Offscreen review does not write project files".into())
     }
@@ -36,9 +90,14 @@ impl DocumentStorage for ReadOnly {
         Err("Project is supplied directly".into())
     }
 }
-impl LibraryStore for ReadOnly {
+struct ReviewLibrary(bool);
+impl LibraryStore for ReviewLibrary {
     fn load(&mut self) -> Result<Vec<LibraryEntry>, String> {
-        Ok(vec![])
+        if self.0 {
+            fixtures::hardware()
+        } else {
+            Ok(vec![])
+        }
     }
     fn register(
         &mut self,
@@ -76,7 +135,8 @@ fn wait<T>(future: impl Future<Output = T>) -> T {
     }
 }
 #[derive(Clone, Copy)]
-enum Review {
+enum Review<'a> {
+    Manual(&'a manual::Recipe),
     Project,
     Model,
     Architecture(Option<Category>),
@@ -90,9 +150,10 @@ enum Review {
     Drawings(u8),
     DrawingInspector { selected_view: bool },
 }
-impl Review {
+impl Review<'_> {
     fn name(self) -> String {
         match self {
+            Self::Manual(_) => "manual".into(),
             Self::Project => "project".into(),
             Self::Model => "model".into(),
             Self::DrawingInspector { selected_view } => if selected_view {
@@ -163,12 +224,12 @@ fn control(output: &egui::FullOutput, label: &str) -> Result<egui::Pos2, Error> 
     })
     .ok_or_else(|| format!("Missing painted control: {label}").into())
 }
-fn move_project() -> Result<project_file::ProjectFile, Error> {
+fn block_project(name: &str, pair: bool) -> Result<project_file::ProjectFile, Error> {
     use multicad_core::{
         commands::{Actor, Channel, Session},
         model::{self, PrimitiveParameters, PrimitiveRequest},
     };
-    let mut session = Session::new(Document::new("Move a face")?)?;
+    let mut session = Session::new(Document::new(name)?)?;
     let stock = PrimitiveRequest::new(
         "Box 1",
         PrimitiveParameters::Box {
@@ -178,6 +239,25 @@ fn move_project() -> Result<project_file::ProjectFile, Error> {
     );
     let candidate = model::prepare_primitive(&session, 0, Actor::local(Channel::Ui), &stock)?;
     session.commit(candidate.prepared)?;
+    if pair {
+        let cutter = PrimitiveRequest::new(
+            "Box 2",
+            PrimitiveParameters::Box {
+                size: [35., 25., 50.].map(model::length),
+                frame: model::PrimitiveFrame {
+                    origin: [55., 10., -10.].map(model::length),
+                    ..Default::default()
+                },
+            },
+        );
+        let second = model::prepare_primitive(
+            &session,
+            session.revision(),
+            Actor::local(Channel::Ui),
+            &cutter,
+        )?;
+        session.commit(second.prepared)?;
+    }
     Ok(project_file::ProjectFile::new(session.document().clone())?)
 }
 
@@ -235,7 +315,7 @@ struct Capture<'a> {
     output: &'a Path,
     size: [u32; 2],
     density: f32,
-    review: Review,
+    review: Review<'a>,
 }
 fn render(
     device: &wgpu::Device,
@@ -253,23 +333,34 @@ fn render(
     let mut app = Application::with_document(Box::new(ReadOnly), file.document.clone())?;
     app.current_mut().resources = file.resources.clone();
     app.current_mut().path = Some(source.to_path_buf());
-    app.set_library_store(Box::new(ReadOnly));
-    let native_model = matches!(
-        review,
-        Review::Model
-            | Review::Architecture(_)
-            | Review::ArchitecturePlan
-            | Review::WebsiteApartment
-            | Review::MoveFace
-            | Review::CompoundCutout(_)
-            | Review::WoodBox(_)
-            | Review::FdmAid
-    );
+
+    let manual = if let Review::Manual(recipe) = review {
+        Some(recipe)
+    } else {
+        None
+    };
+    app.set_library_store(Box::new(ReviewLibrary(
+        manual.is_some_and(manual::Recipe::hardware),
+    )));
+    let mut driver = manual::Driver::default();
+    let native_model = manual.is_some_and(manual::Recipe::scene)
+        || matches!(
+            review,
+            Review::Model
+                | Review::Architecture(_)
+                | Review::ArchitecturePlan
+                | Review::WebsiteApartment
+                | Review::MoveFace
+                | Review::CompoundCutout(_)
+                | Review::WoodBox(_)
+                | Review::FdmAid
+        );
     let materials = matches!(review, Review::Materials(_));
-    let drawing = matches!(
-        review,
-        Review::Drawings(_) | Review::DrawingInspector { .. }
-    );
+    let drawing = manual.is_some_and(manual::Recipe::drawings)
+        || matches!(
+            review,
+            Review::Drawings(_) | Review::DrawingInspector { .. }
+        );
     if drawing {
         app.mode = Mode::Drawings;
         use multicad_model::GeometryBackend::Rust;
@@ -283,12 +374,15 @@ fn render(
             .exchange
             .set_directory(std::env::temp_dir().to_str().unwrap());
     }
-    if native_model || materials {
+    if native_model || materials || manual.is_some() {
         if native_model {
             app.mode = Mode::Model;
         }
         app.set_scene_backends(Arc::new(|| Box::new(modeling::Backend::new())));
         app.set_model_backends(Arc::new(|| Box::new(modeling::Backend::new())));
+    }
+    if let Some(recipe) = manual {
+        recipe.setup(&mut app)?;
     }
     let source_hash = project_file::ContentHash::document(app.current().session.document())?;
     let mut routes: std::collections::VecDeque<_> = match review {
@@ -301,7 +395,7 @@ fn render(
         ]
         .into_iter()
         .collect(),
-        Review::Project | Review::Model => [].into_iter().collect(),
+        Review::Manual(_) | Review::Project | Review::Model => [].into_iter().collect(),
         Review::DrawingInspector { selected_view } => std::iter::once("A1 · Plate overview")
             .chain(selected_view.then_some("Top projection"))
             .collect(),
@@ -341,6 +435,9 @@ fn render(
     let context = egui::Context::default();
     multicad_ui::theme::configure(&context);
     context.enable_accesskit();
+    if manual.is_some() {
+        context.all_styles_mut(|style| style.animation_time = 0.);
+    }
     if matches!(review, Review::DrawingInspector { .. }) && size[0] == 1024 {
         context.data_mut(|data| {
             data.insert_persisted(
@@ -363,7 +460,7 @@ fn render(
             ..Default::default()
         },
     );
-    if native_model || materials {
+    if native_model || materials || manual.is_some() {
         multicad_ui::viewport::install_renderer(device, format, &mut renderer.callback_resources);
     }
     let pixels = [
@@ -399,7 +496,7 @@ fn render(
     let depth_view = depth.create_view(&Default::default());
     let mut index = 0;
     loop {
-        if started.elapsed() > Duration::from_secs(120) {
+        if started.elapsed() > Duration::from_secs(if manual.is_some() { 35 } else { 120 }) {
             let library = app.current().sketch.material_library();
             return Err(format!("Native offscreen view did not become ready: material draft={}, pending={}, error={:?}", library.dirty(), library.pending(), library.error()).into());
         }
@@ -731,7 +828,24 @@ fn render(
                 || fitted_at
                     .is_some_and(|time: Instant| time.elapsed() >= Duration::from_millis(500)))
         {
-            if let Some(pos) = release.take() {
+            if let Some(recipe) = manual {
+                match driver.advance(recipe, &mut app, &output, &mut events) {
+                    Ok(true) => {
+                        stable += 1;
+                        if stable >= 4
+                            && let Err(error) = driver.verify(recipe, &app, &output, capture.output)
+                        {
+                            output.textures_delta.clear();
+                            return Err(error);
+                        }
+                    }
+                    Ok(false) => stable = 0,
+                    Err(error) => {
+                        output.textures_delta.clear();
+                        return Err(error);
+                    }
+                }
+            } else if let Some(pos) = release.take() {
                 events = pointer(pos, false);
             } else if matches!(review, Review::MoveFace) && !tool_opened {
                 // Let any opened popover or inspector settle before clicking its next field.
@@ -950,11 +1064,12 @@ fn render(
         std::thread::sleep(Duration::from_millis(5));
     }
     let current_scene = app.current().scene.visible().map(|scene| scene.stamp());
-    if native_model && current_scene != initial_scene {
+    if manual.is_none() && native_model && current_scene != initial_scene {
         return Err("Category navigation regenerated the native scene".into());
     }
-    if project_file::ContentHash::document(app.current().session.document())? != source_hash
-        || app.current().session.revision() != 0
+    if manual.is_none()
+        && (project_file::ContentHash::document(app.current().session.document())? != source_hash
+            || app.current().session.revision() != 0)
     {
         return Err("Offscreen navigation mutated the source".into());
     }
@@ -998,6 +1113,7 @@ fn render(
     drop(mapped);
     buffer.unmap();
     let mut encoder = png::Encoder::new(std::fs::File::create(output)?, pixels[0], pixels[1]);
+    encoder.set_compression(png::Compression::Fast);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header()?;
@@ -1025,9 +1141,10 @@ fn main() -> Result<(), Error> {
         Some(arg) if arg == "--model" => 9,
         Some(arg) if arg == "--website-apartment" => 10,
         Some(arg) if arg == "--move-face" => 11,
+        Some(arg) if arg == "--manual" => 12,
         _ => {
             return Err(
-                "Expected optional --move-face, --website-apartment, --model, --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
+                "Expected optional --manual, --move-face, --website-apartment, --model, --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
                     .into(),
             );
         }
@@ -1036,8 +1153,14 @@ fn main() -> Result<(), Error> {
         return Err("Unexpected argument".into());
     }
     std::fs::create_dir_all(&output)?;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = wait(instance.request_adapter(&Default::default()))?;
+    let (device, queue) = wait(adapter.request_device(&Default::default()))?;
+    if review_mode == 12 {
+        return manual::run(&device, &queue, &source, &output);
+    }
     let project = if review_mode == 11 {
-        move_project()?
+        block_project("Move a face", false)?
     } else {
         project_file::read(
             &mut std::fs::File::open(&source)?,
@@ -1046,9 +1169,6 @@ fn main() -> Result<(), Error> {
         )?
         .project
     };
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = wait(instance.request_adapter(&Default::default()))?;
-    let (device, queue) = wait(adapter.request_device(&Default::default()))?;
     let mut images = vec![];
     let reviews: Vec<_> = if review_mode == 1 {
         std::iter::once(Review::Architecture(None))

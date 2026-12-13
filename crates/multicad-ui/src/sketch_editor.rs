@@ -1573,6 +1573,14 @@ impl SketchEditor {
     pub fn model_error(&self) -> Option<&str> {
         self.model.error()
     }
+    /// Visible, uncommitted modeling result for framing and review.
+    pub fn model_preview_scene(
+        &self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+    ) -> Option<std::sync::Arc<crate::viewport::Scene>> {
+        self.model.display_scene(session, resources)
+    }
     pub fn model_can_apply(
         &self,
         session: &Session,
