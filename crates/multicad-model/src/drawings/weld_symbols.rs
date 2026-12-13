@@ -112,9 +112,23 @@ fn inside_view(view: &DrawingView, point: [f64; 3], [u, v]: [f64; 2]) -> bool {
     match view.kind {
         ViewKind::Projection => true,
         ViewKind::Detail {
-            center_mm: [x, y],
-            radius_mm,
-        } => (u - x).powi(2) + (v - y).powi(2) <= (radius_mm + TOLERANCE_MM).powi(2),
+            radius_mm, window, ..
+        } => {
+            let [x, y] = view.detail_center();
+            let shown = if let Some(h) = window.and_then(|w| w.half_height_mm) {
+                (u - x).abs() <= radius_mm + TOLERANCE_MM && (v - y).abs() <= h + TOLERANCE_MM
+            } else {
+                (u - x).powi(2) + (v - y).powi(2) <= (radius_mm + TOLERANCE_MM).powi(2)
+            };
+            let n = view.frame.normal();
+            let depth = (0..3)
+                .map(|i| n[i] * (point[i] - view.frame.origin_mm[i]))
+                .sum();
+            shown
+                && view
+                    .detail_crop()
+                    .is_none_or(|crop| crop.contains([u, v, depth], TOLERANCE_MM))
+        }
         ViewKind::Section {
             offset_mm,
             range,

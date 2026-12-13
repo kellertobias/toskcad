@@ -115,7 +115,7 @@ impl DrawingEditor {
             && self.sheet_measure.is_none()
             && self.placement.is_none()
             && self.view_placement.is_none()
-            && self.section_pick.is_none()
+            && self.view_pick.is_none()
             && !self.schedules.chooser
             && !self.schedules.placing()
     }
@@ -219,7 +219,7 @@ impl DrawingEditor {
         self.preview_input = None;
         self.selected_view = None;
         self.selected_annotation = None;
-        self.section_pick = None;
+        self.view_pick = None;
         self.last_paper = None;
         self.error = None;
         self.schedules = Default::default();

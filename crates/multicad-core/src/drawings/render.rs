@@ -330,6 +330,7 @@ pub fn render_page(
         dashed: false,
     });
     title_block(&mut out, &layout);
+    out.polylines.extend(super::detail_guides(page));
     if !page.reference_image_views.is_empty() {
         use crate::model::imports::raster;
         for entity in raster::images(document) {

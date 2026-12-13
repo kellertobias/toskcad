@@ -52,6 +52,14 @@ pub fn prepare(
                 // A copy is free-standing; only the original follows its guide.
                 view.guide = None;
             }
+            for view in &mut copy.views {
+                if let super::ViewKind::Detail {
+                    window: Some(w), ..
+                } = &mut view.kind
+                {
+                    w.parent = w.parent.map(|id| ids[&id]);
+                }
+            }
             for link in &mut copy.projections {
                 link.view = ids[&link.view];
                 link.base = ids[&link.base];

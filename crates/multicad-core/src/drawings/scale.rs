@@ -47,6 +47,18 @@ pub fn view_paper_bounds(
     view: &DrawingView,
     evaluation: Option<&DrawingEvaluation>,
 ) -> Option<[f64; 4]> {
+    if matches!(
+        view.kind,
+        ViewKind::Detail {
+            window: Some(_),
+            ..
+        }
+    ) && let Some(size) = view.detail_size()
+    {
+        let [x, y] = view.position_mm;
+        let [w, h] = size.map(|v| v * scale_factor(view.scale));
+        return Some([x - w, y - h, x + w, y + h]);
+    }
     let Some(ViewEvaluation::Ready { vectors, .. }) = evaluation?.views.get(&view.id) else {
         return None;
     };
@@ -269,13 +281,10 @@ pub fn fit_view(
     mut max: [f64; 2],
     mode: FitMode,
 ) -> Result<FitPlacement, String> {
-    if let ViewKind::Detail {
-        center_mm,
-        radius_mm,
-    } = view.kind
-    {
-        min = [center_mm[0] - radius_mm, center_mm[1] - radius_mm];
-        max = [center_mm[0] + radius_mm, center_mm[1] + radius_mm];
+    if let Some([w, h]) = view.detail_size() {
+        let [x, y] = view.detail_center();
+        min = [x - w, y - h];
+        max = [x + w, y + h];
     }
     if min.iter().chain(&max).any(|v| !v.is_finite()) {
         return Err("Resolve this view before fitting it".into());

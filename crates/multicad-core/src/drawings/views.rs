@@ -8,6 +8,41 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+pub const DETAIL_WINDOW_CAPABILITY: &str = "drawings.detail_windows.1";
+
+/// Source-plane crop retained when the detail camera changes. Detached windows
+/// keep their original plane when the parent view is removed.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DetailWindow {
+    pub parent: Option<EntityId>,
+    pub frame: ReferenceFrame,
+    /// None selects a disk. For a rectangle radius_mm is the half width.
+    pub half_height_mm: Option<f64>,
+    pub connectors: bool,
+    /// Where to center the new camera along the source viewing ray.
+    pub depth_mm: f64,
+}
+impl DetailWindow {
+    pub fn from_view(view: &DrawingView) -> Self {
+        Self {
+            parent: Some(view.id),
+            frame: view.frame,
+            half_height_mm: None,
+            connectors: false,
+            depth_mm: 0.,
+        }
+    }
+    pub fn anchor(self, [x, y]: [f64; 2]) -> [f64; 3] {
+        let n = self.frame.normal();
+        std::array::from_fn(|i| {
+            self.frame.origin_mm[i]
+                + self.frame.u[i] * x
+                + self.frame.v[i] * y
+                + n[i] * self.depth_mm
+        })
+    }
+}
 pub const VIEW_CAPABILITY: &str = "drawings.views.1";
 /// Finite-depth or section-only ranges and lateral section windows.
 pub const SECTION_CAPABILITY: &str = "drawings.sections.1";
@@ -52,6 +87,8 @@ pub enum ViewKind {
     Detail {
         center_mm: [f64; 2],
         radius_mm: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<DetailWindow>,
     },
 }
 /// The viewing interval behind a section plane, measured against the view
@@ -166,8 +203,21 @@ impl DrawingView {
                 ))
             }
             ViewKind::Detail {
+                window: Some(w), ..
+            } if w.frame.validate().is_err()
+                || w.parent.is_some_and(|id| id.is_nil() || id == self.id)
+                || !w.depth_mm.is_finite()
+                || w.depth_mm.abs() > 1e7
+                || w.half_height_mm.is_some_and(|h| !(1e-5..=1e7).contains(&h)) =>
+            {
+                Err(invalid(
+                    "Invalid detail source plane, depth or rectangle height",
+                ))
+            }
+            ViewKind::Detail {
                 center_mm,
                 radius_mm,
+                ..
             } if center_mm.iter().any(|v| !v.is_finite() || v.abs() > 1e7)
                 || !radius_mm.is_finite()
                 || !(1e-5..=1e7).contains(&radius_mm) =>
@@ -179,12 +229,34 @@ impl DrawingView {
             _ => Ok(()),
         }
     }
-    /// The inverse of `paper_point`: view model coordinates under a paper point.
-    pub fn model_point(&self, paper_mm: [f64; 2]) -> [f64; 2] {
-        let center = match self.kind {
+    /// The detail anchor in output coordinates. Only the source view owns the
+    /// crop coordinates, even when looking from the side.
+    pub fn detail_center(&self) -> [f64; 2] {
+        match self.kind {
+            ViewKind::Detail {
+                center_mm,
+                window: Some(w),
+                ..
+            } => super::view_coordinates(self, w.anchor(center_mm)),
             ViewKind::Detail { center_mm, .. } => center_mm,
             _ => [0.; 2],
+        }
+    }
+    pub fn detail_size(&self) -> Option<[f64; 2]> {
+        let ViewKind::Detail {
+            radius_mm, window, ..
+        } = self.kind
+        else {
+            return None;
         };
+        Some([
+            radius_mm,
+            window.and_then(|w| w.half_height_mm).unwrap_or(radius_mm),
+        ])
+    }
+    /// The inverse of `paper_point`: view model coordinates under a paper point.
+    pub fn model_point(&self, paper_mm: [f64; 2]) -> [f64; 2] {
+        let center = self.detail_center();
         let scale = self.scale.numerator as f64 / self.scale.denominator as f64;
         [
             center[0] + (paper_mm[0] - self.position_mm[0]) / scale,
@@ -192,10 +264,7 @@ impl DrawingView {
         ]
     }
     pub fn paper_point(&self, point_mm: [f64; 2]) -> [f64; 2] {
-        let center = match self.kind {
-            ViewKind::Detail { center_mm, .. } => center_mm,
-            _ => [0.; 2],
-        };
+        let center = self.detail_center();
         let scale = self.scale.numerator as f64 / self.scale.denominator as f64;
         [
             self.position_mm[0] + (point_mm[0] - center[0]) * scale,

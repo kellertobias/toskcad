@@ -218,7 +218,7 @@ impl DrawingEditor {
         if self.view_placement.is_some() {
             return Err("Place or cancel the current view first".into());
         }
-        if self.placing() || self.section_pick.is_some() {
+        if self.placing() || self.view_pick.is_some() {
             return Err("Finish or cancel the current sheet placement first".into());
         }
         let (sources, target) = self.view_sources(session)?;
@@ -512,7 +512,7 @@ impl DrawingEditor {
             });
         }
         let page = self.draft.as_ref()?;
-        if self.placing() || self.section_pick.is_some() {
+        if self.placing() || self.view_pick.is_some() {
             return None;
         }
         Some(if page.views.is_empty() {

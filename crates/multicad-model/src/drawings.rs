@@ -666,9 +666,10 @@ impl Model {
             },
             detail: match view.kind {
                 ViewKind::Detail {
-                    center_mm,
-                    radius_mm,
-                } => Some((center_mm, radius_mm)),
+                    radius_mm, window, ..
+                } if window.is_none_or(|w| w.half_height_mm.is_none()) => {
+                    Some((view.detail_center(), radius_mm))
+                }
                 _ => None,
             },
             hidden_lines: view.hidden_lines,
@@ -680,6 +681,14 @@ impl Model {
         // more precision than the native contract supports fails explicitly.
         let output = if inputs.is_empty() {
             Ok(vec![])
+        } else if let ViewKind::Detail {
+            window: Some(w), ..
+        } = view.kind
+            && (w.half_height_mm.is_some()
+                || w.frame.u != view.frame.u
+                || w.frame.v != view.frame.v)
+        {
+            multicad_kernel::project_detail_window(&inputs, options, view)
         } else if view.kind == ViewKind::Projection && !wall_cuts.is_empty() {
             crate::walls::project_plan(&inputs, options, view.frame.origin_mm[2], &wall_cuts)
         } else {

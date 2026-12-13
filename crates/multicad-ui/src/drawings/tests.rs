@@ -757,13 +757,17 @@ fn view_tools_require_an_explicit_native_provider_and_reject_source_changes_afte
     let detail = &editor.draft.as_ref().unwrap().views[1];
     assert_eq!(detail.source, parent.source);
     assert_eq!(detail.frame, parent.frame);
-    assert_eq!(detail.scale, parent.scale);
+    assert_eq!(
+        drawings::scale_factor(detail.scale),
+        2. * drawings::scale_factor(parent.scale)
+    );
     assert_ne!(detail.position_mm, parent.position_mm);
     assert_eq!(
         detail.kind,
         drawings::ViewKind::Detail {
             center_mm: [300., 200.],
-            radius_mm: 25. / drawings::scale_factor(parent.scale),
+            radius_mm: 20. / drawings::scale_factor(parent.scale),
+            window: Some(drawings::DetailWindow::from_view(&parent)),
         }
     );
     assert_eq!(editor.selected_view, Some(detail.id));
@@ -1016,11 +1020,11 @@ fn picking_two_points_in_a_plan_adds_a_finite_section_through_that_line() {
     };
     let parent = editor.draft.as_ref().unwrap().views[0].clone();
     // A click outside picking mode is ignored.
-    editor.pick_section_point([1., 1.]).unwrap();
+    editor.pick_view_point([1., 1.]).unwrap();
     assert_eq!(editor.draft.as_ref().unwrap().views.len(), 1);
-    editor.begin_section_pick(plan).unwrap();
+    editor.begin_view_pick(plan).unwrap();
     editor
-        .pick_section_point(parent.paper_point([0., 5.]))
+        .pick_view_point(parent.paper_point([0., 5.]))
         .unwrap();
     assert_eq!(
         editor.draft.as_ref().unwrap().views.len(),
@@ -1030,7 +1034,7 @@ fn picking_two_points_in_a_plan_adds_a_finite_section_through_that_line() {
     let inspector = painted_text(|ui| editor.inspector(ui, &mut session));
     assert!(inspector.contains("Cancel section line"), "{inspector}");
     editor
-        .pick_section_point(parent.paper_point([40., 5.]))
+        .pick_view_point(parent.paper_point([40., 5.]))
         .unwrap();
     let page = editor.draft.as_ref().unwrap();
     assert_eq!(page.views.len(), 2);
@@ -1056,7 +1060,7 @@ fn picking_two_points_in_a_plan_adds_a_finite_section_through_that_line() {
         .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
         .unwrap();
     // Sections cannot themselves be pick parents.
-    assert!(editor.begin_section_pick(section_id(&editor)).is_err());
+    assert!(editor.begin_view_pick(section_id(&editor)).is_err());
 }
 fn section_id(editor: &DrawingEditor) -> EntityId {
     editor.draft.as_ref().unwrap().views[1].id
@@ -1701,4 +1705,70 @@ fn reference_image_preview_follows_the_checked_view_and_scale() {
         }
         output.drop_without_applying_deltas();
     }
+}
+
+#[test]
+fn picking_a_detail_window_uses_source_scale_even_after_changing_the_detail_camera() {
+    let (mut editor, mut session, source) = view_editor(false);
+    editor
+        .invoke(&mut session, DrawingTool::Projection, Channel::Ui)
+        .unwrap();
+    let parent = &mut editor.draft.as_mut().unwrap().views[0];
+    parent.source = drawings::ViewSource::Model {
+        entities: vec![source],
+    };
+    parent.scale = drawings::Scale {
+        numerator: 1,
+        denominator: 2,
+    };
+    let parent = parent.clone();
+    editor
+        .invoke(&mut session, DrawingTool::Detail, Channel::Ui)
+        .unwrap();
+    let detail = &mut editor.draft.as_mut().unwrap().views[1];
+    let id = detail.id;
+    detail.frame.v = [0., 0., 1.];
+    for rectangle in [false, true] {
+        let detail = &mut editor.draft.as_mut().unwrap().views[1];
+        let drawings::ViewKind::Detail {
+            window: Some(w), ..
+        } = &mut detail.kind
+        else {
+            panic!()
+        };
+        w.half_height_mm = rectangle.then_some(1.);
+        editor.begin_view_pick(id).unwrap();
+        editor
+            .pick_view_point(parent.paper_point([2., 4.]))
+            .unwrap();
+        editor
+            .pick_view_point(parent.paper_point([8., 12.]))
+            .unwrap();
+        let views = &editor.draft.as_ref().unwrap().views;
+        assert_eq!(views[0], parent);
+        assert_eq!(views[1].frame.v, [0., 0., 1.]);
+        let drawings::ViewKind::Detail {
+            center_mm,
+            radius_mm,
+            window: Some(w),
+        } = views[1].kind
+        else {
+            panic!()
+        };
+        if rectangle {
+            assert_eq!(center_mm, [5., 8.]);
+            assert_eq!((radius_mm, w.half_height_mm), (3., Some(4.)));
+        } else {
+            assert_eq!(center_mm, [2., 4.]);
+            assert_eq!(radius_mm, 10.);
+        }
+        assert_eq!(views[1].detail_center(), [center_mm[0], 0.]);
+    }
+    let before = editor.draft.clone();
+    editor.begin_view_pick(id).unwrap();
+    editor.pick_view_point([30., 40.]).unwrap();
+    editor.select_view(parent.id);
+    assert!(editor.view_pick.is_none());
+    editor.pick_view_point([50., 60.]).unwrap();
+    assert_eq!(editor.draft, before);
 }

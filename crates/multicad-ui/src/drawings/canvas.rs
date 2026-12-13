@@ -447,7 +447,11 @@ pub(super) fn show(
                         );
                     }
                 }
-                let mut bounds = egui::Rect::NOTHING;
+                let mut bounds = if view.detail_size().is_some() {
+                    drawings::view_paper_bounds(view, evaluation).map_or(egui::Rect::NOTHING, rect)
+                } else {
+                    egui::Rect::NOTHING
+                };
                 for vector in vectors {
                     let points: Vec<_> = vector.preview_mm.iter().map(|p| to_screen(*p)).collect();
                     for point in &points {
@@ -565,6 +569,22 @@ pub(super) fn show(
             paint_paper_text(&view_painter, paper.min, scale, text, egui::Color32::BLACK);
         }
     }
+    for guide in drawings::detail_guides(page) {
+        let points = guide
+            .points
+            .into_iter()
+            .map(|[x, y]| paper.min + egui::vec2(x as f32, y as f32) * scale)
+            .collect();
+        let stroke = egui::Stroke::new(
+            (guide.width_mm as f32 * scale).max(0.8),
+            egui::Color32::DARK_GRAY,
+        );
+        view_painter.add(if guide.closed {
+            egui::Shape::closed_line(points, stroke)
+        } else {
+            egui::Shape::line(points, stroke)
+        });
+    }
     section_guides(&view_painter, page, evaluation, paper.min, scale);
     if let Some(evaluation) = evaluation {
         for view in &page.views {
@@ -657,11 +677,23 @@ pub(super) fn show(
         drag: dragged,
     };
     if let Some(first) = picking {
+        let detail = page
+            .views
+            .iter()
+            .find(|v| Some(v.id) == selected)
+            .and_then(|v| match v.kind {
+                drawings::ViewKind::Detail {
+                    window: Some(w), ..
+                } => Some(w.half_height_mm.is_some()),
+                _ => None,
+            });
         let response = ui
             .interact(paper, ui.id().with("section-pick"), egui::Sense::click())
-            .on_hover_text(crate::localization::text(
-                "Click the start, then the end of the section line",
-            ));
+            .on_hover_text(crate::localization::text(match detail {
+                Some(true) => "Click opposite corners in the source view.",
+                Some(false) => "Click the center and then the rim in the source view.",
+                None => "Click the start, then the end of the section line",
+            }));
         let to_paper = |p: egui::Pos2| {
             let mm = (p - paper.min) / scale;
             [mm.x as f64, mm.y as f64]
@@ -669,6 +701,19 @@ pub(super) fn show(
         let color = egui::Color32::from_rgb(30, 110, 180);
         if let (Some(first), Some(pointer)) = (first, response.hover_pos()) {
             let start = paper.min + egui::vec2(first[0] as f32, first[1] as f32) * scale;
+            let stroke = egui::Stroke::new(1.4, color);
+            if let Some(rect) = detail {
+                if rect {
+                    view_painter.rect_stroke(
+                        egui::Rect::from_two_pos(start, pointer),
+                        0,
+                        stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                } else {
+                    view_painter.circle_stroke(start, start.distance(pointer), stroke);
+                }
+            }
             view_painter.extend(egui::Shape::dashed_line(
                 &[start, pointer],
                 egui::Stroke::new(1.4, color),

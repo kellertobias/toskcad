@@ -225,8 +225,8 @@ pub struct DrawingEditor {
     preview_input: Option<(EntityId, u64, Option<EntityId>, Option<Page>)>,
     selected_view: Option<EntityId>,
     view_inspector_tab: inspector::ViewInspectorTab,
-    /// Picking a section line in this parent view; the first paper point.
-    section_pick: Option<(EntityId, Option<[f64; 2]>)>,
+    /// Two-click section or detail selection, keyed by the edited view.
+    view_pick: Option<(EntityId, Option<[f64; 2]>)>,
     selected_annotation: Option<EntityId>,
     title_edit: Option<title_edit::TitleEdit>,
     sheet_measure: Option<measure::SheetMeasure>,
@@ -343,7 +343,7 @@ impl DrawingEditor {
                     && self.has_backend_factory()
                     && self.view_placement.is_none()
                     && !self.placing()
-                    && self.section_pick.is_none()
+                    && self.view_pick.is_none()
             }
             // Without a drawing, New drawing is the one way to start.
             DrawingTool::AddPage => self.book.is_some() && self.navigation_ready(),
@@ -574,7 +574,7 @@ impl DrawingEditor {
             self.preview_input = None;
             self.selected_view = None;
             self.selected_annotation = None;
-            self.section_pick = None;
+            self.view_pick = None;
             self.last_paper = None;
             self.schedules = Default::default();
         }
@@ -590,6 +590,9 @@ impl DrawingEditor {
         )
     }
     fn select_view(&mut self, view: EntityId) {
+        if self.view_pick.is_some_and(|(target, _)| target != view) {
+            self.cancel_view_pick();
+        }
         if self.selected_view.is_none() {
             self.view_inspector_tab = Default::default();
         }
@@ -604,7 +607,7 @@ impl DrawingEditor {
             && !self.placing()
             && !self.view_placement_active()
             && !self.schedules.placing()
-            && self.section_pick.is_none()
+            && self.view_pick.is_none()
     }
 
     pub(crate) fn clear_view_selection(&mut self) -> bool {
@@ -709,7 +712,7 @@ impl DrawingEditor {
         let edit_title_fields = self.title_edit.is_none()
             && !measuring
             && self.view_drag.is_none()
-            && self.section_pick.is_none()
+            && self.view_pick.is_none()
             && !self.placing()
             && !self.view_placement_active()
             && !self.schedules.chooser
@@ -739,7 +742,7 @@ impl DrawingEditor {
                     book.pages.len(),
                     evaluation.as_deref(),
                     self.selected_view,
-                    self.section_pick.map(|(_, first)| first),
+                    self.view_pick.map(|(_, first)| first),
                     self.selected_annotation,
                     edit_title_fields,
                     hint.as_ref().map(|(rect, _)| *rect),
@@ -780,7 +783,7 @@ impl DrawingEditor {
         });
         if measuring
             || self.placing()
-            || self.section_pick.is_some()
+            || self.view_pick.is_some()
             || self.view_placement.is_some()
             || self.title_edit.is_some()
             || event.title_field.is_some()
@@ -833,10 +836,10 @@ impl DrawingEditor {
             self.clear_view_selection();
         }
         if let Some(point) = event.pick_mm
-            && let Err(error) = self.pick_section_point(point)
+            && let Err(error) = self.pick_view_point(point)
         {
             self.error = Some(error);
-            self.section_pick = None;
+            self.view_pick = None;
         }
         if let Some(field) = event.title_field {
             self.open_title_edit(session, field);

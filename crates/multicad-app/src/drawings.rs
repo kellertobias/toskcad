@@ -1443,6 +1443,7 @@ mod tests {
             id: detail_id,
             name: "Rim detail".into(),
             kind: drawings::ViewKind::Detail {
+                window: None,
                 center_mm: [4., 2.],
                 radius_mm: 2.5,
             },
@@ -1558,6 +1559,7 @@ mod tests {
             id: detail,
             name: "Bore detail".into(),
             kind: drawings::ViewKind::Detail {
+                window: None,
                 center_mm: detail_center,
                 radius_mm: 1.,
             },

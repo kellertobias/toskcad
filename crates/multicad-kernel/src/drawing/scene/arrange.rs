@@ -23,7 +23,7 @@ pub(in crate::drawing) struct Limit {
     pub inward: Option<P3>,
     /// Center and radius of a circular paper limit. A chord can pass through
     /// such a convex region between two outside ends.
-    pub disc: Option<(P2, f64)>,
+    pub disc: Option<(P2, f64, Option<DetailCrop>)>,
 }
 
 fn paper(p: P3) -> P2 {
@@ -109,10 +109,11 @@ pub(in crate::drawing) fn clip(
     for limit in limits {
         let mut next = Vec::new();
         for (mut ts, mut pts) in runs {
-            if let Some((center, radius)) = limit.disc {
+            if let Some((center, radius, crop)) = limit.disc {
+                let coordinates = |p| crop.map_or_else(|| paper(p), |c| c.local(p));
                 let mut i = 0;
                 while i + 1 < ts.len() {
-                    let [a, b] = [paper(pts[i]), paper(pts[i + 1])];
+                    let [a, b] = [coordinates(pts[i]), coordinates(pts[i + 1])];
                     let direction = sub(b, a);
                     let length = dot(direction, direction);
                     let station = dot(sub(center, a), direction) / length;

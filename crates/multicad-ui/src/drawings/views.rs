@@ -499,7 +499,7 @@ impl DrawingEditor {
         if !self.has_backend_factory() {
             return Err("Native drawing provider is unavailable");
         }
-        if self.view_placement.is_some() || self.section_pick.is_some() || self.placing() {
+        if self.view_placement.is_some() || self.view_pick.is_some() || self.placing() {
             return Err("Finish or cancel the current sheet placement first");
         }
         page.views
@@ -542,7 +542,17 @@ impl DrawingEditor {
         } else {
             0.25
         };
-        let radius_mm = (25. / drawings::scale_factor(source.scale)).clamp(0.001, 1e7);
+        let radius_mm = (20. / drawings::scale_factor(source.scale)).clamp(0.001, 1e7);
+        let mut scale = source.scale;
+        if scale.denominator.is_multiple_of(2) {
+            scale.denominator /= 2;
+        } else if let Some(n) = scale.numerator.checked_mul(2) {
+            scale.numerator = n;
+        }
+        if let Some(mut filter) = page.part_filter(source.id).cloned() {
+            filter.view = id;
+            page.part_filters.push(filter);
+        }
         if let Some(&pose) = page.view_poses.get(&source.id) {
             page.view_poses.insert(id, pose);
         }
@@ -556,7 +566,9 @@ impl DrawingEditor {
             kind: ViewKind::Detail {
                 center_mm,
                 radius_mm,
+                window: Some(drawings::DetailWindow::from_view(&source)),
             },
+            scale,
             position_mm: [width * side, height * 0.4],
             guide: None,
             ..source
@@ -565,32 +577,40 @@ impl DrawingEditor {
         self.error = None;
         Ok(())
     }
-    /// Start picking a section line in `parent`, a projection on this page.
-    pub(super) fn begin_section_pick(&mut self, parent: EntityId) -> Result<(), String> {
+    /// Pick a section line on a projection or a crop on a linked detail.
+    pub(super) fn begin_view_pick(&mut self, parent: EntityId) -> Result<(), String> {
         let page = self.draft.as_ref().ok_or("Add a page first")?;
         match page.views.iter().find(|v| v.id == parent).map(|v| v.kind) {
-            Some(ViewKind::Projection) => {
-                self.section_pick = Some((parent, None));
+            Some(
+                ViewKind::Projection
+                | ViewKind::Detail {
+                    window:
+                        Some(drawings::DetailWindow {
+                            parent: Some(_), ..
+                        }),
+                    ..
+                },
+            ) => {
+                self.view_pick = Some((parent, None));
                 Ok(())
             }
             Some(_) => Err("Pick section lines in a projection view".into()),
             None => Err("The parent view is missing".into()),
         }
     }
-    pub(super) fn cancel_section_pick(&mut self) {
-        self.section_pick = None;
+    pub(super) fn cancel_view_pick(&mut self) {
+        self.view_pick = None;
     }
-    /// Record a picked paper point. The second point adds a section view whose
-    /// cut runs through the picked line, limited to that segment.
-    pub(super) fn pick_section_point(&mut self, paper_mm: [f64; 2]) -> Result<(), String> {
-        let Some((parent_id, first)) = self.section_pick else {
+    /// The second paper point completes a detail window or a section line.
+    pub(super) fn pick_view_point(&mut self, paper_mm: [f64; 2]) -> Result<(), String> {
+        let Some((parent_id, first)) = self.view_pick else {
             return Ok(());
         };
         let Some(first) = first else {
-            self.section_pick = Some((parent_id, Some(paper_mm)));
+            self.view_pick = Some((parent_id, Some(paper_mm)));
             return Ok(());
         };
-        self.section_pick = None;
+        self.view_pick = None;
         let page = self.draft.as_mut().ok_or("Add a page first")?;
         let parent = page
             .views
@@ -598,6 +618,46 @@ impl DrawingEditor {
             .find(|v| v.id == parent_id)
             .ok_or("The parent view is missing")?
             .clone();
+        if let ViewKind::Detail {
+            window: Some(w), ..
+        } = parent.kind
+        {
+            let base = page
+                .views
+                .iter()
+                .find(|v| Some(v.id) == w.parent)
+                .ok_or("The source view is missing")?;
+            let a = base.model_point(first);
+            let b = base.model_point(paper_mm);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let (center_mm, radius_mm, half_height_mm) = if w.half_height_mm.is_some() {
+                (
+                    [a[0].midpoint(b[0]), a[1].midpoint(b[1])],
+                    dx.abs() / 2.,
+                    Some(dy.abs() / 2.),
+                )
+            } else {
+                (a, dx.portable_hypot(dy), None)
+            };
+            let kind = ViewKind::Detail {
+                center_mm,
+                radius_mm,
+                window: Some(drawings::DetailWindow {
+                    half_height_mm,
+                    frame: base.frame,
+                    ..w
+                }),
+            };
+            let mut changed = parent;
+            changed.kind = kind;
+            changed.validate().map_err(|e| e.to_string())?;
+            page.views
+                .iter_mut()
+                .find(|v| v.id == parent_id)
+                .expect("selected detail")
+                .kind = kind;
+            return Ok(());
+        }
         let (frame, window) = drawings::section_from_line(
             &parent,
             parent.model_point(first),
@@ -661,6 +721,17 @@ impl DrawingEditor {
             .find(|v| v.id == id)
             .ok_or("View is missing")?;
         let fit = drawings::fit_view(view, &layout, min, max, self.fit_mode)?;
+        if matches!(
+            view.kind,
+            ViewKind::Detail {
+                window: Some(_),
+                ..
+            }
+        ) {
+            view.scale = fit.scale;
+            view.position_mm = fit.position_mm;
+            return Ok(());
+        }
         let center = fit.center_mm;
         for i in 0..3 {
             view.frame.origin_mm[i] += view.frame.u[i] * center[0] + view.frame.v[i] * center[1];
@@ -687,12 +758,16 @@ impl DrawingEditor {
             self.selected_view = None;
             return;
         };
-        let picking = self.section_pick.is_some_and(|(parent, _)| parent == id);
+        let picking = self.view_pick.is_some_and(|(parent, _)| parent == id);
         let mut show_welds = page.weld_symbol_views.contains(&id);
         let (fit, pick, remove, welds_changed) = ui
             .push_id((page_id, id), |ui| {
                 super::inspector::page_text(ui, "View name", &mut view.name, false);
                 view_orientation(ui, view);
+                let mut pick = None;
+                if matches!(view.kind, ViewKind::Detail { .. }) {
+                    pick = view_kind_controls(ui, view, picking);
+                }
                 if matches!(view.source, ViewSource::Model { .. }) {
                     view_pose(ui, session.document(), id, &mut page.view_poses);
                 }
@@ -720,7 +795,9 @@ impl DrawingEditor {
                 }
                 view_display(ui, view);
 
-                let pick = view_kind_controls(ui, view, picking);
+                if !matches!(view.kind, ViewKind::Detail { .. }) {
+                    pick = view_kind_controls(ui, view, picking);
+                }
                 controls::inspector_collapsing_open(
                     ui,
                     "view-sources",
@@ -752,6 +829,7 @@ impl DrawingEditor {
             self.error = Some(error.to_string());
         }
         if remove {
+            self.view_pick = None;
             drawings::remove_view(page, id);
             self.selected_view = page.views.first().map(|v| v.id);
         }
@@ -762,11 +840,11 @@ impl DrawingEditor {
         }
         match pick {
             Some(true) => {
-                if let Err(error) = self.begin_section_pick(id) {
+                if let Err(error) = self.begin_view_pick(id) {
                     self.error = Some(error);
                 }
             }
-            Some(false) => self.cancel_section_pick(),
+            Some(false) => self.cancel_view_pick(),
             None => {}
         }
 
@@ -1035,21 +1113,75 @@ fn view_kind_controls(ui: &mut egui::Ui, view: &mut DrawingView, picking: bool) 
         ViewKind::Detail {
             center_mm,
             radius_mm,
+            window,
         } => {
-            ui.label(crate::localization::text(
-                "Detail center X / Y and radius (model mm)",
-            ));
+            use crate::{localization::text, numeric_field::NumericField};
+            crate::controls::form_section(ui, "Source window", None);
+            let mut rect = window.is_some_and(|w| w.half_height_mm.is_some());
             ui.horizontal_wrapped(|ui| {
-                for v in center_mm {
-                    ui.add(egui::DragValue::new(v).speed(1.)).on_hover_text(
-                        crate::localization::text("Detail center in the projection plane"),
-                    );
-                }
-                ui.add(egui::DragValue::new(radius_mm).range(0.001..=1e7))
-                    .on_hover_text(crate::localization::text(
-                        "Circular detail radius before view scaling",
-                    ));
+                ui.selectable_value(&mut rect, false, text("Circle"));
+                ui.selectable_value(&mut rect, true, text("Rectangle"));
             });
+            if rect && window.is_none() {
+                *window = Some(drawings::DetailWindow {
+                    parent: None,
+                    frame: view.frame,
+                    half_height_mm: None,
+                    depth_mm: 0.,
+                    connectors: false,
+                });
+            }
+            if let Some(w) = window {
+                w.half_height_mm = rect.then(|| w.half_height_mm.unwrap_or(*radius_mm));
+                if w.parent.is_some() {
+                    let label = if picking {
+                        "Cancel window pick"
+                    } else {
+                        "Pick source window"
+                    };
+                    if super::inspector::action(ui, label, true).clicked() {
+                        pick = Some(!picking);
+                    }
+                    if picking {
+                        ui.small(text(if rect {
+                            "Click opposite corners in the source view."
+                        } else {
+                            "Click the center and then the rim in the source view."
+                        }));
+                    }
+                    ui.checkbox(&mut w.connectors, text("Dotted connectors"));
+                }
+            }
+            ui.columns(2, |cols| {
+                for (i, label) in ["Center X", "Center Y"].into_iter().enumerate() {
+                    NumericField::new(text(label), "mm")
+                        .id(cols[i].make_persistent_id(label))
+                        .value(&mut cols[i], &mut center_mm[i], -1e7..=1e7);
+                }
+            });
+            if let Some(h) = window.as_mut().and_then(|w| w.half_height_mm.as_mut()) {
+                ui.columns(2, |cols| {
+                    for (i, (label, half)) in [("Width", radius_mm), ("Height", h)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let mut full = *half * 2.;
+                        NumericField::new(text(label), "mm")
+                            .id(cols[i].make_persistent_id(label))
+                            .value(&mut cols[i], &mut full, 0.002..=2e7);
+                        *half = full / 2.;
+                    }
+                });
+            } else {
+                NumericField::new(text("Radius"), "mm").value(ui, radius_mm, 0.001..=1e7);
+            }
+            if let Some(w) = window
+                && (view.frame.u != w.frame.u || view.frame.v != w.frame.v)
+            {
+                NumericField::new(text("Focus depth"), "mm")
+                    .help("Center the detail camera along the source viewing axis")
+                    .value(ui, &mut w.depth_mm, -1e7..=1e7);
+            }
         }
     };
     pick

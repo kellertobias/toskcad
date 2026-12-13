@@ -285,6 +285,19 @@ impl DrawingBook {
                     ));
                 }
             }
+            for view in &page.views {
+                if let super::ViewKind::Detail {
+                    window: Some(w), ..
+                } = view.kind
+                    && let Some(id) = w.parent
+                    && !page
+                        .views
+                        .iter()
+                        .any(|v| v.id == id && v.kind == super::ViewKind::Projection)
+                {
+                    return Err(invalid("Detail source must be a projection on this page"));
+                }
+            }
             super::projections::validate_projections(page)?;
             super::part_filters::validate_part_filters(page)?;
             for (id, pose) in &page.view_poses {

@@ -120,6 +120,7 @@ fn draw(members: Vec<Box<dyn Member>>, hidden_lines: bool) -> Vec<ProjectedVecto
             ..Default::default()
         },
         GeometryPolicy::default(),
+        None,
     )
     .unwrap()
 }

@@ -142,4 +142,4 @@ mod worm;
 pub(in crate::drawing) use engine::{SceneMember, project};
 // `member` is the per-family registration point for scene members.
 #[allow(unused_imports)]
-pub(in crate::drawing) use families::{member, project_solids};
+pub(in crate::drawing) use families::{member, project_cropped, project_solids};

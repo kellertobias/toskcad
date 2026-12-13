@@ -157,6 +157,7 @@ fn fitting_uses_free_paper_beside_the_title_block_and_keeps_scale_on_request() {
     // A detail fits its circular region, not the whole projection.
     let mut detail = v.clone();
     detail.kind = ViewKind::Detail {
+        window: None,
         center_mm: [50., 0.],
         radius_mm: 5.,
     };

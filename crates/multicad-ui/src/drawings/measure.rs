@@ -88,7 +88,7 @@ impl DrawingEditor {
         }
         if self.placing()
             || self.view_placement_active()
-            || self.section_pick.is_some()
+            || self.view_pick.is_some()
             || self.schedules.chooser
             || self.schedules.placing()
         {

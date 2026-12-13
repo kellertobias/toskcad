@@ -34,6 +34,14 @@ pub(in crate::drawing) fn project_solids(
     solids: &[DrawingSolid<'_>],
     options: DrawingProjection,
 ) -> Option<Result<Vec<ProjectedVector>, GeometryError>> {
+    project_cropped(solids, options, None)
+}
+
+pub(in crate::drawing) fn project_cropped(
+    solids: &[DrawingSolid<'_>],
+    options: DrawingProjection,
+    crop: Option<(DetailCrop, P2)>,
+) -> Option<Result<Vec<ProjectedVector>, GeometryError>> {
     let view = View::new(options.frame);
     let mut policy = GeometryPolicy::default();
     let mut members = Vec::new();
@@ -52,7 +60,7 @@ pub(in crate::drawing) fn project_solids(
         members
             .into_iter()
             .collect::<Result<Vec<_>, _>>()
-            .and_then(|members| project(&members, options, policy)),
+            .and_then(|members| project(&members, options, policy, crop)),
     )
 }
 

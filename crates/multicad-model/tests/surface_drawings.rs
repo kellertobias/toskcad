@@ -139,6 +139,7 @@ fn surface_edges_project_and_clip_like_solids_without_hatch() {
         ids[4],
         vec![surface],
         ViewKind::Detail {
+            window: None,
             center_mm: [centre[0] + radius, 0.],
             radius_mm: 1.,
         },

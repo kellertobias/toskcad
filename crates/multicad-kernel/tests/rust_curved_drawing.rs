@@ -570,3 +570,115 @@ fn retained_section_shows_an_exact_blind_opening_where_the_cut_crosses_it() {
             .all(|v| matches!(v.curve, VectorCurve::Line { .. }))
     );
 }
+
+#[test]
+fn detail_window_uses_source_coordinates_and_excludes_an_occluder_after_reprojection() {
+    use multicad_core::{
+        drawings::{DetailWindow, DrawingView, Scale, ViewKind, ViewSource},
+        references::ReferenceFrame,
+    };
+    let int = |n| Rational::new(n, 1).unwrap();
+    let block = |x| {
+        Solid::rust_box(
+            EntityId::new().uuid_bits(),
+            [int(4), int(8), int(6)],
+            PlaneFrame {
+                origin: [x, 10., 0.],
+                ..Default::default()
+            },
+            Default::default(),
+        )
+        .unwrap()
+    };
+    let rear = block(20.);
+    let front = block(50.);
+    let solids = [&rear, &front].map(|solid| DrawingSolid { solid, hatch: None });
+    let source = ReferenceFrame {
+        origin_mm: [0.; 3],
+        u: [1., 0., 0.],
+        v: [0., 1., 0.],
+    };
+    for half_height_mm in [None, Some(5.)] {
+        let view = DrawingView {
+            id: EntityId::new(),
+            name: "Side detail".into(),
+            source: ViewSource::Model {
+                entities: vec![EntityId::new()],
+            },
+            frame: ReferenceFrame {
+                origin_mm: [0.; 3],
+                u: [0., 1., 0.],
+                v: [0., 0., 1.],
+            },
+            kind: ViewKind::Detail {
+                center_mm: [22., 14.],
+                radius_mm: 6.,
+                window: Some(DetailWindow {
+                    parent: None,
+                    frame: source,
+                    half_height_mm,
+                    connectors: false,
+                    depth_mm: 3.,
+                }),
+            },
+            position_mm: [100., 100.],
+            scale: Scale {
+                numerator: 2,
+                denominator: 1,
+            },
+            hidden_lines: false,
+            tangent_edges: false,
+            paper_chord_tolerance_mm: 0.01,
+            guide: None,
+            equipment_categories: None,
+        };
+        let vectors =
+            multicad_kernel::project_detail_window(&solids, Default::default(), &view).unwrap();
+        assert_eq!(view.detail_center(), [14., 3.]);
+        assert!(!vectors.is_empty());
+        assert!(
+            vectors
+                .iter()
+                .all(|v| v.source_index == 0 && v.role == VectorRole::Visible)
+        );
+        for corner in [[10., 0.], [18., 0.], [10., 6.], [18., 6.]] {
+            assert!(
+                vectors
+                    .iter()
+                    .flat_map(|v| &v.preview_mm)
+                    .any(|p| (p[0] - corner[0]).abs() < 1e-6 && (p[1] - corner[1]).abs() < 1e-6)
+            );
+        }
+        if half_height_mm.is_none() {
+            // The cropped edge of a taller blocker lies inside its face.
+            // Only the middle of the rear edge disappears in the side view.
+            let blocker = Solid::rust_box(
+                EntityId::new().uuid_bits(),
+                [int(4), int(16), int(12)],
+                PlaneFrame {
+                    origin: [27., 6., -3.],
+                    ..Default::default()
+                },
+                Default::default(),
+            )
+            .unwrap();
+            let partial = [&rear, &blocker].map(|solid| DrawingSolid { solid, hatch: None });
+            let clipped =
+                multicad_kernel::project_detail_window(&partial, Default::default(), &view)
+                    .unwrap();
+            let ends = clipped
+                .iter()
+                .filter(|v| v.source_index == 0)
+                .flat_map(|v| &v.preview_mm)
+                .filter(|p| p[1].abs() < 1e-6)
+                .map(|p| p[0])
+                .collect::<Vec<_>>();
+            for expected in [10., 14. - 11f64.sqrt(), 14. + 11f64.sqrt(), 18.] {
+                assert!(
+                    ends.iter().any(|x| (x - expected).abs() < 0.001),
+                    "{ends:?}"
+                );
+            }
+        }
+    }
+}

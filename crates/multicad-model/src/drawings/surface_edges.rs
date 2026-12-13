@@ -64,9 +64,20 @@ impl Region {
                 }
             }
             ViewKind::Detail {
-                center_mm,
-                radius_mm,
-            } => disc = Some((center_mm, radius_mm)),
+                radius_mm, window, ..
+            } => {
+                let [x, y] = view.detail_center();
+                if let Some(h) = window.and_then(|w| w.half_height_mm) {
+                    limits.extend([
+                        ([1., 0., 0.], radius_mm - x),
+                        ([-1., 0., 0.], radius_mm + x),
+                        ([0., 1., 0.], h - y),
+                        ([0., -1., 0.], h + y),
+                    ]);
+                } else {
+                    disc = Some(([x, y], radius_mm));
+                }
+            }
         }
         Some(Self { limits, disc })
     }
@@ -127,6 +138,7 @@ pub(super) fn vectors(
     let Some(region) = Region::of(view) else {
         return Ok(vec![]);
     };
+    let crop = view.detail_crop();
     let u = unit(view.frame.u);
     let n = unit(cross(u, view.frame.v));
     let axes = [u, cross(n, u), n];
@@ -148,6 +160,16 @@ pub(super) fn vectors(
                 let (a, b) = (local(pair[0]), local(pair[1]));
                 let Some([s, t]) = region.clip(a, b) else {
                     continue;
+                };
+                let [s, t] = if let Some(crop) = crop {
+                    let Some(interval) =
+                        crop.interval(a, std::array::from_fn(|i| b[i] - a[i]), [s, t])
+                    else {
+                        continue;
+                    };
+                    interval
+                } else {
+                    [s, t]
                 };
                 let at = |k: f64| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
                 let (start, end) = (at(s), at(t));

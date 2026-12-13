@@ -155,6 +155,7 @@ fn reverse_view_occludes_the_far_chamfer_and_rejects_uncertified_projection() {
     );
 
     inside.kind = ViewKind::Detail {
+        window: None,
         center_mm: [0.; 2],
         radius_mm: 100.,
     };

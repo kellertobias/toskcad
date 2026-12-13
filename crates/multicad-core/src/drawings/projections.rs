@@ -86,6 +86,36 @@ pub(super) fn validate_projections(page: &Page) -> Result<(), DocumentError> {
 /// Put every projected view back on its base's scale and shared paper axis.
 /// Model points then land on the same paper column or row in both views.
 pub fn align_projections(page: &mut Page) {
+    // When the source camera turns, keep the same world focus on its new
+    // viewing ray. Moving the paper anchor does not change model coordinates.
+    for i in 0..page.views.len() {
+        let ViewKind::Detail {
+            window: Some(mut w),
+            center_mm,
+            radius_mm,
+        } = page.views[i].kind
+        else {
+            continue;
+        };
+        let Some(base) = page.views.iter().find(|v| Some(v.id) == w.parent) else {
+            continue;
+        };
+        if w.frame == base.frame {
+            continue;
+        }
+        let focus = w.anchor(center_mm);
+        let center_mm = super::view_coordinates(base, focus);
+        w.frame = base.frame;
+        w.depth_mm = dot(
+            std::array::from_fn(|j| focus[j] - w.frame.origin_mm[j]),
+            w.frame.normal(),
+        );
+        page.views[i].kind = ViewKind::Detail {
+            window: Some(w),
+            center_mm,
+            radius_mm,
+        };
+    }
     for link in page.projections.clone() {
         let Some(base) = page.views.iter().find(|v| v.id == link.base).cloned() else {
             continue;
@@ -179,6 +209,16 @@ pub fn move_view(
 /// it become free-standing views at their current positions.
 pub fn remove_view(page: &mut Page, id: EntityId) {
     page.views.retain(|v| v.id != id);
+    for view in &mut page.views {
+        if let ViewKind::Detail {
+            window: Some(w), ..
+        } = &mut view.kind
+            && w.parent == Some(id)
+        {
+            w.parent = None;
+            w.connectors = false;
+        }
+    }
     page.projections.retain(|l| l.view != id && l.base != id);
     page.part_filters.retain(|f| f.view != id);
     page.view_poses.remove(&id);

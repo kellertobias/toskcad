@@ -17,6 +17,7 @@ struct Scene<'a> {
     members: &'a [SceneMember],
     /// Retained depth range.
     depth: [f64; 2],
+    crop: Option<DetailCrop>,
     eps: f64,
     /// Shortest occluding material length that hides a point.
     cover: f64,
@@ -24,11 +25,20 @@ struct Scene<'a> {
 
 impl Scene<'_> {
     fn retained(&self, member: usize, paper: P2) -> Result<Vec<[f64; 2]>, GeometryError> {
+        let depth = if let Some(crop) = self.crop {
+            let Some(span) = crop.interval([paper[0], paper[1], 0.], [0., 0., 1.], self.depth)
+            else {
+                return Ok(vec![]);
+            };
+            span
+        } else {
+            self.depth
+        };
         Ok(self.members[member]
             .member
             .sight(paper)?
             .into_iter()
-            .map(|[a, b]| [a.max(self.depth[0]), b.min(self.depth[1])])
+            .map(|[a, b]| [a.max(depth[0]), b.min(depth[1])])
             .filter(|[a, b]| b > a)
             .collect())
     }
@@ -80,6 +90,7 @@ pub(in crate::drawing) fn project(
     members: &[SceneMember],
     options: DrawingProjection,
     policy: GeometryPolicy,
+    crop: Option<(DetailCrop, P2)>,
 ) -> Result<Vec<ProjectedVector>, GeometryError> {
     let tolerance = policy.linear_tolerance_mm;
     let mut lo = [f64::INFINITY; 3];
@@ -104,6 +115,7 @@ pub(in crate::drawing) fn project(
         .zip(options.section_depth_mm)
         .map(|(top, depth)| top - depth);
     let scene = Scene {
+        crop: crop.map(|v| v.0),
         members,
         depth: [
             far.unwrap_or(f64::NEG_INFINITY),
@@ -143,8 +155,38 @@ pub(in crate::drawing) fn project(
                 r - radius
             }),
             inward: None,
-            disc: Some((center, radius)),
+            disc: Some((center, radius, None)),
         });
+    }
+
+    if let Some((crop, center)) = crop {
+        let half = crop.half_size();
+        if crop.rectangular() {
+            // Clip to the original source prism and also to the frame on paper.
+            for axis in 0..2 {
+                for sign in [-1., 1.] {
+                    limits.push(Limit {
+                        value: Box::new(move |p| sign * crop.local(p)[axis] - half[axis]),
+                        inward: None,
+                        disc: None,
+                    });
+                    limits.push(Limit {
+                        value: Box::new(move |p| sign * (p[axis] - center[axis]) - half[axis]),
+                        inward: None,
+                        disc: None,
+                    });
+                }
+            }
+        } else {
+            limits.push(Limit {
+                value: Box::new(move |p| {
+                    let [x, y] = crop.local(p);
+                    x.portable_hypot(y) - half[0]
+                }),
+                inward: None,
+                disc: Some(([0.; 2], half[0], Some(crop))),
+            });
+        }
     }
 
     let flat = options.chord_tolerance_mm / 4.;
@@ -406,7 +448,18 @@ pub(in crate::drawing) fn project(
             let mut extra = Vec::new();
             for pair in stops.windows(2) {
                 for (other, limits) in bounds.iter().enumerate() {
-                    if other != strand.member
+                    // A source cut can end inside an occluding face without a
+                    // projected edge crossing. Probe the clipped sight spans
+                    // even when the blocker is well in front of this strand.
+                    if scene.crop.is_some()
+                        && other != strand.member
+                        && (0..2).all(|k| {
+                            pair[0].1[k].min(pair[1].1[k]) <= limits[1][k] + flat
+                                && pair[0].1[k].max(pair[1].1[k]) >= limits[0][k] - flat
+                        })
+                    {
+                        probe(&scene, strand, other, [pair[0].0, pair[1].0], &mut extra)?;
+                    } else if other != strand.member
                         && (0..3).all(|k| {
                             pair[0].1[k].min(pair[1].1[k]) <= limits[1][k] + eps
                                 && pair[0].1[k].max(pair[1].1[k]) >= limits[0][k] - eps
@@ -769,6 +822,13 @@ fn probe(
     // nearest one.
     let rank = |t: f64| -> Result<(usize, f64), GeometryError> {
         let p = strand.path.point(t);
+        if scene.crop.is_some() {
+            let covered = scene
+                .retained(member, paper(p))?
+                .into_iter()
+                .any(|[a, b]| b - a.max(p[2]) > scene.cover);
+            return Ok((usize::from(covered), f64::INFINITY));
+        }
         let mut count = 0;
         let mut gap = f64::INFINITY;
         for end in scene.members[member]

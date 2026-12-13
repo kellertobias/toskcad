@@ -424,6 +424,7 @@ fn a_picked_parent_line_defines_a_finite_section_and_paper_points_invert() {
     }
     assert!(section_from_line(&top, [1., 1.], [1., 1.]).is_none());
     top.kind = ViewKind::Detail {
+        window: None,
         center_mm: [3., 4.],
         radius_mm: 10.,
     };
@@ -1164,4 +1165,122 @@ fn reference_image_visibility_projection_and_pdf_survive_copy_and_reopen() {
         v.frame.v = [0., 0., 1.];
         v
     }
+}
+
+#[test]
+fn detail_window_guides_follow_only_the_moved_frame_and_survive_publication() {
+    let (mut session, book, source) = fixture();
+    let mut page = read(session.document(), book).unwrap().pages.remove(0);
+    let base = page.views[0].clone();
+    let mut detail = view(source);
+    let id = detail.id;
+    detail.position_mm = [180., 80.];
+    detail.scale = Scale {
+        numerator: 2,
+        denominator: 1,
+    };
+    let mut w = DetailWindow::from_view(&base);
+    w.connectors = true;
+    detail.kind = ViewKind::Detail {
+        center_mm: [0., 0.],
+        radius_mm: 10.,
+        window: Some(w),
+    };
+    page.views.push(detail);
+    let guides = detail_guides(&page);
+    assert_eq!(guides[0].points.len(), 128);
+    assert_eq!(guides[2].points[0], [105., 80.]);
+    assert_eq!(guides.last().unwrap().points[1], [160., 80.]);
+    move_view(&mut page, id, [20., 0.]).unwrap();
+    let moved = detail_guides(&page);
+    assert_eq!(guides[1], moved[1]);
+    assert_eq!(moved.last().unwrap().points[1], [180., 80.]);
+    assert_eq!(page.views[0], base);
+    w.connectors = false;
+    w.half_height_mm = Some(4.);
+    page.views[1].kind = ViewKind::Detail {
+        center_mm: [0., 0.],
+        radius_mm: 10.,
+        window: Some(w),
+    };
+    let rects = detail_guides(&page);
+    assert_eq!(rects.len(), 2);
+    assert_eq!(
+        rects[0].points,
+        vec![[180., 72.], [220., 72.], [220., 88.], [180., 88.]]
+    );
+    let page_id = page.id;
+    let prepared = prepare(&session, 0, actor(), book, PageAction::Replace(page)).unwrap();
+    session.commit(prepared).unwrap();
+    let doc = session.document();
+    let project = ProjectFile::new(doc.clone()).unwrap();
+    assert!(project.capabilities().contains(DETAIL_WINDOW_CAPABILITY));
+    let evaluation = DrawingEvaluation {
+        stamp: DrawingStamp {
+            document: doc.id(),
+            revision: 1,
+            source_hash: project_file::ContentHash::document(doc).unwrap(),
+        },
+        views: [base.id, id]
+            .map(|v| {
+                (
+                    v,
+                    ViewEvaluation::Ready {
+                        vectors: vec![],
+                        labels: vec![],
+                        warnings: vec![],
+                    },
+                )
+            })
+            .into(),
+        dimension_points: Default::default(),
+        dimension_edges: Default::default(),
+        annotations: Default::default(),
+        model_weld_symbols: Default::default(),
+    };
+    let sheet = render::render_page(doc, 1, book, page_id, &evaluation).unwrap();
+    assert!(rects.iter().all(|r| sheet.polylines.contains(r)));
+    assert!(
+        pdf::book_pdf(doc, 1, &[(book, page_id)], &evaluation)
+            .unwrap()
+            .starts_with(b"%PDF")
+    );
+    let copy = EntityId::new();
+    let prepared = prepare(
+        &session,
+        1,
+        actor(),
+        book,
+        PageAction::Duplicate {
+            page: page_id,
+            new_page: copy,
+        },
+    )
+    .unwrap();
+    session.commit(prepared).unwrap();
+    let mut second = read(session.document(), book).unwrap().pages.remove(1);
+    assert_eq!(detail_guides(&second), rects);
+    let parent = second.views[0].id;
+    let original = second.views[1].detail_center();
+    second.views[0].frame.v = [0., 0., 1.];
+    second.views[0].frame.origin_mm = [0., 12., 8.];
+    align_projections(&mut second);
+    let ViewKind::Detail {
+        window: Some(rebased),
+        center_mm,
+        ..
+    } = second.views[1].kind
+    else {
+        panic!()
+    };
+    assert_eq!(rebased.frame, second.views[0].frame);
+    assert_eq!(center_mm, [0., -8.]);
+    assert_eq!(second.views[1].detail_center(), original);
+    remove_view(&mut second, parent);
+    assert_eq!(detail_guides(&second).len(), 1);
+    DrawingBook {
+        pages: vec![second],
+    }
+    .validate()
+    .unwrap();
 }

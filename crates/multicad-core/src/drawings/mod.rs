@@ -1,6 +1,8 @@
 //! Authored drawing pages. Model views are separate linked content providers;
 //! creating paper never creates geometry or illustrative model projections.
 mod annotations;
+mod detail;
+pub use detail::{DetailCrop, detail_guides};
 pub mod dxf;
 mod guides;
 mod layout;

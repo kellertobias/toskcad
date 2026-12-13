@@ -1,7 +1,7 @@
 //! B-rep hidden-line and section operations. Native handles remain local to the
 //! caller's geometry worker; only owned immutable curve records leave it.
 use crate::{GeometryError, GeometryErrorKind, GeometryPolicy, PlaneFrame, Solid, ffi};
-use multicad_core::drawings::{VectorCurve, VectorRole};
+use multicad_core::drawings::{DetailCrop, DrawingView, VectorCurve, VectorRole};
 mod curved;
 mod imported;
 mod panel;
@@ -406,7 +406,7 @@ pub fn project_drawing(
     solids: &[DrawingSolid<'_>],
     options: DrawingProjection,
 ) -> Result<Vec<ProjectedVector>, GeometryError> {
-    let result = project_drawing_with_families(solids, options);
+    let result = project_drawing_with_families(solids, options, None);
     // A plane section that the family projectors refuse is cut through the
     // exact boundary the solids export, retained as written.
     match (&result, options.section_offset_mm) {
@@ -421,9 +421,36 @@ pub fn project_drawing(
     }
 }
 
+/// Clip model paths in the source camera before publishing them in the detail camera.
+pub fn project_detail_window(
+    solids: &[DrawingSolid<'_>],
+    mut options: DrawingProjection,
+    view: &DrawingView,
+) -> Result<Vec<ProjectedVector>, GeometryError> {
+    view.validate()
+        .map_err(|e| err(GeometryErrorKind::Input, e))?;
+    let crop = view
+        .detail_crop()
+        .ok_or_else(|| err(GeometryErrorKind::Input, "Missing source window"))?;
+    options.frame = PlaneFrame {
+        origin: view.frame.origin_mm,
+        u: view.frame.u,
+        v: view.frame.v,
+    };
+    options.detail = (!crop.rectangular()).then(|| (view.detail_center(), crop.half_size()[0]));
+    if options.section_offset_mm.is_some() {
+        return Err(err(
+            GeometryErrorKind::Input,
+            "A detail needs a projection source",
+        ));
+    }
+    project_drawing_with_families(solids, options, Some((crop, view.detail_center())))
+}
+
 fn project_drawing_with_families(
     solids: &[DrawingSolid<'_>],
     options: DrawingProjection,
+    crop: Option<(DetailCrop, [f64; 2])>,
 ) -> Result<Vec<ProjectedVector>, GeometryError> {
     let policy = GeometryPolicy::default();
     let frame = options.frame.checked(policy)?;
@@ -480,6 +507,14 @@ fn project_drawing_with_families(
                 "Invalid section hatch specification",
             ));
         }
+    }
+    if let Some(window) = crop {
+        return scene::project_cropped(solids, options, Some(window)).unwrap_or_else(|| {
+            Err(err(
+                GeometryErrorKind::Unsupported,
+                "This solid cannot yet be clipped in a separate detail camera",
+            ))
+        });
     }
     if solids.iter().any(|input| input.solid.uses_rust_geometry()) {
         // The family providers keep the views they qualify. Every other

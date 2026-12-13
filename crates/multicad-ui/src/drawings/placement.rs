@@ -299,7 +299,7 @@ impl DrawingEditor {
         let margin = page.settings.margin_mm;
         self.selected_view = None;
         self.selected_annotation = None;
-        self.section_pick = None;
+        self.view_pick = None;
         self.placement = Some(Placement::Note {
             position: [margin + 5., margin + 5.],
             text: String::new(),
@@ -311,7 +311,7 @@ impl DrawingEditor {
         self.draft.as_ref().ok_or("Add a page first")?;
         self.selected_view = None;
         self.selected_annotation = None;
-        self.section_pick = None;
+        self.view_pick = None;
         self.placement = Some(Placement::Draft {
             tool,
             points: vec![],
@@ -335,7 +335,7 @@ impl DrawingEditor {
     }
     pub(crate) fn cancel_canvas_tool(&mut self) -> bool {
         let measure = self.sheet_measure.take().is_some();
-        let section = self.section_pick.take().is_some();
+        let section = self.view_pick.take().is_some();
         let placement = self.placing();
         self.cancel_placement();
         let view = self.cancel_view_placement();
