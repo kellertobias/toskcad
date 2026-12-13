@@ -469,6 +469,45 @@ impl Installation {
     }
 }
 
+/// Geometry envelopes omit thread and point details. Use the existing
+/// supplier weight only while every reference dimension still matches.
+pub(super) fn library_mass_kg(
+    doc: &Document,
+    leaf: &AssemblyLeafReceipt,
+    params: &mut Option<EvaluatedParameters>,
+) -> Option<f64> {
+    #[derive(Deserialize)]
+    struct Table {
+        entries: Vec<Entry>,
+    }
+    #[derive(Deserialize)]
+    struct Entry {
+        id: String,
+        source_weight_g: f64,
+    }
+    static TABLE: std::sync::OnceLock<Table> = std::sync::OnceLock::new();
+    let source = model::read_mechanical_part(doc, leaf.producer).ok()?;
+    let reference = source.provenance.as_ref()?;
+    let id = reference.catalog_id.strip_prefix("toskcad.sourced.")?;
+    if source.output.body != leaf.component || reference.revision != "wood screw curation 1" {
+        return None;
+    }
+    let table = TABLE.get_or_init(|| {
+        serde_json::from_str(include_str!(
+            "../../../../library/wood-screws-curation.json"
+        ))
+        .expect("validated wood screw catalog")
+    });
+    let entry = table.entries.iter().find(|e| e.id == id)?;
+    if params.is_none() {
+        *params = crate::parameters::evaluate(doc).ok();
+    }
+    source
+        .matches_reference_dimensions(params.as_ref()?)
+        .ok()?
+        .then_some(entry.source_weight_g / 1000.)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

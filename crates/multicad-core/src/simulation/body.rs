@@ -84,6 +84,7 @@ impl BodyStudy {
             return Err("Enter a finite acceleration for each axis.".into());
         }
         let materials = Resolver::new(document).map_err(|e| e.to_string())?;
+        let mut parameters = None;
         let mut fixed_count = 0;
         let mut total_mass = 0.;
         let mut free_force = [0.; 3];
@@ -106,7 +107,13 @@ impl BodyStudy {
                     .filter(|v| v.is_finite() && *v > 0.)
                     .ok_or("No valid native solid volume for this part.")?;
                 let volume_m3 = volume_mm3 * 1e-9;
-                let density_kg_m3 = if let Some(mass) = input.mass_kg {
+                let mass_override = input.mass_kg.or_else(|| {
+                    if input.density_kg_m3.is_some() || material.is_some() {
+                        return None;
+                    }
+                    super::catalog::library_mass_kg(document, leaf, &mut parameters)
+                });
+                let density_kg_m3 = if let Some(mass) = mass_override {
                     mass / volume_m3
                 } else if let Some(density) = input.density_kg_m3 {
                     density
@@ -120,7 +127,7 @@ impl BodyStudy {
                         .filter(|d| d.is_finite() && *d > 0.)
                         .ok_or("Set a positive density in Project materials.")?
                 };
-                let mass_kg = input.mass_kg.unwrap_or(volume_m3 * density_kg_m3);
+                let mass_kg = mass_override.unwrap_or(volume_m3 * density_kg_m3);
                 let force_n: [f64; 3] =
                     std::array::from_fn(|i| self.acceleration_m_s2[i] * mass_kg + input.force_n[i]);
                 if !density_kg_m3.is_finite()
