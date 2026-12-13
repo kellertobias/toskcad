@@ -2935,6 +2935,20 @@ fn rust_model_worker_publishes_all_bundled_project_scenes() {
         assert!(scene.is_full_model(), "{name}");
         let physical = scene.assembly_evaluation().unwrap();
         assert_eq!(physical.leaves.len(), expected_leaves, "{name}");
+        let gravity = multicad_core::simulation::BodyStudy::default()
+            .solve(document, physical, |id| scene.native_volume_mm3(id))
+            .unwrap_or_else(|error| panic!("{name} gravity study: {error}"));
+        assert_eq!(gravity.loads.len(), expected_leaves, "{name}");
+        for part in &gravity.loads {
+            let load = part
+                .load
+                .as_ref()
+                .unwrap_or_else(|error| panic!("{name} part {}: {error}", part.part));
+            assert!(load.mass_kg > 0. && load.force_n[2] < 0., "{name}");
+        }
+        let weight = gravity.total_force_n.expect("complete body forces");
+        assert_eq!(weight[0..2], [0., 0.], "{name}");
+        assert!(weight[2] < 0., "{name}");
         if name == "toolcase.tcd" {
             assert_toolcase_visibility(document, &scene);
         }

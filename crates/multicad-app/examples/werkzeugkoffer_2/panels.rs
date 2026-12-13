@@ -86,7 +86,7 @@ fn plywood_stock(case: &mut CaseBuilder) -> Result<EntityId, Error> {
     let material = Entity::new(
         "Birch plywood",
         EntityData::Material {
-            density_kg_m3: None,
+            density_kg_m3: Some(680.),
             color_rgba: [216, 185, 138, 255],
             section_hatch: None,
         },

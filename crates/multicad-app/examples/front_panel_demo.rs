@@ -22,6 +22,9 @@
 //! `tests/front_panel.rs` opens the shipped file and rebuilds this project.
 #[path = "support/example_hierarchy.rs"]
 mod example_hierarchy;
+#[path = "support/example_materials.rs"]
+mod example_materials;
+use example_materials::{assign, hardware_steel, material, tag};
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Request, Session},
     constraint_sketch::{
@@ -302,43 +305,6 @@ impl Scenario {
     }
 }
 
-fn material(name: &str, density: f64, color: [u8; 4]) -> Entity {
-    Entity::new(
-        name,
-        EntityData::Material {
-            density_kg_m3: Some(density),
-            color_rgba: color,
-            section_hatch: None,
-        },
-    )
-}
-fn tag(session: &mut Session, parts: &[EntityId], tag: &str) -> Result<(), Error> {
-    let prepared = prepare_tags(
-        session,
-        session.revision(),
-        actor(),
-        parts,
-        &TagEdit::Add([tag.to_string()].into()),
-    )?;
-    session.commit(prepared)?;
-    Ok(())
-}
-fn assign(session: &mut Session, parts: &[EntityId], material: EntityId) -> Result<(), Error> {
-    let prepared = prepare_assignment(
-        session,
-        session.revision(),
-        actor(),
-        parts,
-        &Assignment {
-            material: Some(material),
-            stock: None,
-            appearance: None,
-            hatch: None,
-        },
-    )?;
-    session.commit(prepared)?;
-    Ok(())
-}
 fn primitive(session: &mut Session, request: &PrimitiveRequest) -> Result<BodyInput, Error> {
     let prepared = model::prepare_primitive(session, session.revision(), actor(), request)?;
     checked(session, prepared.prepared)?;
@@ -877,6 +843,7 @@ pub fn build() -> Result<Scenario, Error> {
     checked(&mut session, prepared.model.prepared)?;
     tag(&mut session, &[sheet.body], FABRICATED)?;
     let hardware_parts: Vec<_> = hardware.iter().map(|(.., p)| *p).collect();
+    hardware_steel(&mut session, &hardware_parts)?;
     tag(&mut session, &hardware_parts, PURCHASED)?;
 
     // Illustrative purchased components.

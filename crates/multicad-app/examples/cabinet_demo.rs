@@ -21,6 +21,9 @@
 //! sampled study of the first drawer’s full travel.
 #[path = "support/example_hierarchy.rs"]
 mod example_hierarchy;
+#[path = "support/example_materials.rs"]
+mod example_materials;
+use example_materials::{assign_new, hardware_steel, material, tag};
 use multicad_core::{
     assembly_inspection::{OccurrencePair, SavedMotionStudy},
     commands::{Actor, Channel, Prepared, Request, Session},
@@ -173,16 +176,6 @@ fn point(session: &Session, p: [&str; 3]) -> Result<[Dimension; 3], Error> {
         dim(session, p[2])?,
     ])
 }
-fn material(name: &str, density: f64, color: [u8; 4]) -> Entity {
-    Entity::new(
-        name,
-        EntityData::Material {
-            density_kg_m3: Some(density),
-            color_rgba: color,
-            section_hatch: None,
-        },
-    )
-}
 fn panel_stock(
     material: EntityId,
     name: &str,
@@ -202,17 +195,6 @@ fn panel_stock(
     })
     .entity(EntityId::new(), name)?)
 }
-fn tag(session: &mut Session, parts: &[EntityId], tag: &str) -> Result<(), Error> {
-    let prepared = prepare_tags(
-        session,
-        session.revision(),
-        actor(),
-        parts,
-        &TagEdit::Add([tag.to_string()].into()),
-    )?;
-    checked(session, prepared)
-}
-
 // ---------------------------------------------------------------------------
 // Hardware library
 // ---------------------------------------------------------------------------
@@ -334,7 +316,10 @@ pub fn build_library(runner_length_mm: f64, revision: &str) -> Result<Library, E
             [length(3.), length(40.), length(50.)],
         ),
     )?;
-    tag(&mut session, &[cabinet, drawer, cup, arm, plate], PURCHASED)?;
+    // Capture the material in each pinned definition before placing hardware.
+    let hardware = [cabinet, drawer, cup, arm, plate];
+    hardware_steel(&mut session, &hardware)?;
+    tag(&mut session, &hardware, PURCHASED)?;
     let cup_member = place(
         &mut session,
         cup,
@@ -901,6 +886,11 @@ pub fn build_cabinet(hardware: &Hardware) -> Result<Cabinet, Error> {
     )?;
     let dominos = joint.joint;
     checked(s, joint.model.prepared)?;
+    let tenons: Vec<_> = model::joint_tenons(s.document(), dominos)
+        .into_iter()
+        .map(|(_, _, part)| part)
+        .collect();
+    assign_new(s, &tenons, material("Beech", 720., [193, 150, 108, 255]))?;
     milestone(s, "Carcass and Dominos")?;
 
     // System 32 shelf-pin rows on both inner side faces.
@@ -1060,6 +1050,7 @@ pub fn build_cabinet(hardware: &Hardware) -> Result<Cabinet, Error> {
             },
         },
     )?;
+    hardware_steel(s, &[pin_part])?;
     tag(s, &[pin_part], PURCHASED)?;
     let mut pin_copies = vec![];
     let lifts = [
@@ -2218,7 +2209,7 @@ pub const LIBRARY_DESCRIPTION: &str = "Reusable cabinet hardware as pinned symbo
 /// The complete demo: library, cabinet, poses, motion study, drawings and file info,
 /// left in the Closed pose.
 pub fn build() -> Result<(Library, Cabinet), Error> {
-    let mut library = build_library(450., "1")?;
+    let mut library = build_library(450., "1.1")?;
     let mut cabinet = build_cabinet(&library.hardware)?;
     add_poses(&mut cabinet)?;
     let cabinet_side = cabinet.role(PanelRole::LeftSide);
