@@ -1855,6 +1855,8 @@ dependencies = [
  "num-traits 0.2.19",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2184,6 +2186,7 @@ version = "0.1.0-dev"
 dependencies = [
  "epaint_default_fonts",
  "flate2",
+ "image",
  "miniz_oxide 0.9.1",
  "multicad-precision",
  "quick-xml",

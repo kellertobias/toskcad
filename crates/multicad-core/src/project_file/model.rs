@@ -528,6 +528,8 @@ impl ProjectFile {
     pub fn validate(&self) -> Result<(), String> {
         self.document.validate().map_err(|e| e.to_string())?;
         let parameters = parameters::evaluate(&self.document).map_err(|e| e.to_string())?;
+        crate::model::imports::raster::validate_document(&self.document, true)
+            .map_err(|e| e.to_string())?;
         for mesh in crate::model::imports::mesh_references(&self.document) {
             crate::model::imports::read_mesh_reference(&self.document, mesh.id)
                 .and_then(|reference| {
@@ -760,6 +762,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::imports::RUST_STEP_SURFACE_SOURCE_CAPABILITY.into(),
         crate::model::imports::STEP_SURFACE_CAPABILITY.into(),
         crate::model::imports::STEP_SURFACE_PLACEMENT_CAPABILITY.into(),
+        crate::model::imports::raster::CAPABILITY.into(),
         crate::model::imports::MESH_REFERENCE_CAPABILITY.into(),
         crate::model::imports::STEP_BODY_CAPABILITY.into(),
         crate::model::imports::BOARD_CAPABILITY.into(),

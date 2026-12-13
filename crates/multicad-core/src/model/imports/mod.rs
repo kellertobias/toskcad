@@ -10,6 +10,7 @@ pub mod compact;
 pub mod kicad;
 pub mod mesh_file;
 mod mesh_reference;
+pub mod raster;
 mod surfaces;
 pub use mesh_reference::{
     MESH_REFERENCE_CAPABILITY, MESH_REFERENCE_KIND, MeshReference, MeshReferenceMove,
@@ -398,6 +399,7 @@ pub fn read_component(
     Ok(value)
 }
 pub(super) fn validate_document(document: &Document) -> Result<(), DocumentError> {
+    raster::validate_document(document, false)?;
     for entity in mesh_references(document) {
         read_mesh_reference(document, entity.id)?;
     }

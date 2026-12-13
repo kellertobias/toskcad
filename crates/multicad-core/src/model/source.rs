@@ -1572,6 +1572,9 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
         capabilities.insert(super::SLAB_HOLE_CAPABILITY.into());
     }
     capabilities.extend(super::machining_capabilities(document));
+    if super::imports::raster::images(document).next().is_some() {
+        capabilities.insert(super::imports::raster::CAPABILITY.into());
+    }
     if super::imports::mesh_references(document).next().is_some() {
         capabilities.insert(super::imports::MESH_REFERENCE_CAPABILITY.into());
     }

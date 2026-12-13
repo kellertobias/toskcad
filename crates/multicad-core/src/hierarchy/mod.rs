@@ -129,6 +129,7 @@ pub fn is_model_entry(data: &EntityData) -> bool {
             | EntityData::Instance { .. }
             | EntityData::Group {}
     ) || crate::model::spatial::is_sketch(data)
+        || crate::model::imports::raster::is_image(data)
         || is_joint_entry(data)
         || matches!(data, EntityData::Extension { definition, .. }
             if definition.type_id == crate::model::imports::MESH_REFERENCE_KIND)
