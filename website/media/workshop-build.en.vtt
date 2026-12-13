@@ -253,3 +253,32 @@ active view. The complete room is still
 
 00:04:39.514 --> 00:04:40.952
 editable in ToskCAD.
+
+00:04:41.658 --> 00:04:45.222
+Back in the gearbox, I choose
+Create group for my reference sketches.
+
+00:04:45.462 --> 00:04:47.075
+I’ll call it References.
+
+00:04:47.075 --> 00:04:49.577
+I can drag sketches here
+and hide them together.
+
+00:04:49.577 --> 00:04:51.720
+They still belong to the same component.
+
+00:04:51.960 --> 00:04:55.535
+For two gears I want to reuse as a pair,
+I choose Create Assembly.
+
+00:04:55.775 --> 00:04:58.838
+I name it Gear pair and click Apply.
+It starts empty.
+
+00:04:58.838 --> 00:05:01.920
+Once I add the gears, I can
+place the pair as a unit
+
+00:05:01.920 --> 00:05:04.703
+and add joints to control how they move.
