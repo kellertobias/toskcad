@@ -401,3 +401,131 @@ fn a_dense_relief_candidate_can_be_superseded_without_publishing() {
     assert_eq!(session.document(), &original);
     assert_eq!(session.revision(), 1);
 }
+
+#[test]
+fn signed_surface_extrude_keeps_one_exact_cylinder_across_edits_and_reopen() {
+    use multicad_core::{
+        constraint_sketch::source::Source,
+        references::{AnalyticGeometry, TopologyKey, TopologyKind},
+        sketch::Datum,
+        sketch_regions,
+    };
+    let (sketch, edits) = Source::create(Datum::Xy, "Patch").unwrap();
+    let doc = Document::new("Wrap").unwrap().edited(&edits).unwrap();
+    let mut source = Source::read(&doc, sketch).unwrap().0;
+    source.add_rectangle([4., 5.], [24., 17.]).unwrap();
+    let region = sketch_regions::extract(&source).regions[0].intent();
+    let mut s = Session::new(doc.edited(&source.replace(&doc, sketch).unwrap()).unwrap()).unwrap();
+    let cylinder = PrimitiveRequest::new(
+        "Drum",
+        PrimitiveParameters::Cylinder {
+            radius: length(15.),
+            height: length(30.),
+            frame: Default::default(),
+        },
+    );
+    let p = model::prepare_primitive(&s, s.revision(), actor(), &cylinder).unwrap();
+    s.commit(p.prepared).unwrap();
+    let start = native(&s);
+    let topology = &start.snapshot().shapes[&cylinder.feature].topology;
+    let capture = |ordinal| {
+        GeometryIntent::capture(
+            topology,
+            TopologyKey {
+                kind: TopologyKind::Face,
+                ordinal,
+            },
+        )
+        .unwrap()
+    };
+    let mut request = model::SurfaceExtrudeRequest {
+        feature: EntityId::new(),
+        input: BodyInput {
+            body: cylinder.body,
+            producer: cylinder.feature,
+        },
+        profile: model::ProfileSource { sketch, region },
+        face: capture(2),
+        angle: angle(37.),
+        axial_offset: length(2.),
+        depth: length(2.),
+    };
+    let check = |s: &Session, d: f64, area: f64| {
+        let m = Compiler::default()
+            .compile(s.document(), s.revision())
+            .unwrap();
+        let body = m.solid(cylinder.body).unwrap();
+        assert_eq!(body.solid_count().unwrap(), 1);
+        near(
+            body.volume_mm3().unwrap(),
+            PI * 225. * 30. + area * d * (1. + d / 30.),
+        );
+        let head = m.snapshot().bodies[&cylinder.body];
+        let arcs = m.snapshot().shapes[&head]
+            .topology
+            .elements
+            .iter()
+            .filter_map(|e| match e.geometry {
+                Some(AnalyticGeometry::CircularArc {
+                    radius_mm,
+                    sweep_rad,
+                    ..
+                }) if (radius_mm - 15. - d).abs() < 1e-8 => Some(sweep_rad.abs()),
+                _ => None,
+            });
+        near(arcs.sum(), 2. * area / 12. / 15.);
+        assert!(!body.coplanar_edge_indices().is_empty());
+    };
+    for d in [2., -3.] {
+        request.depth = length(d);
+        let prepared = model::prepare_surface_extrude(&s, s.revision(), actor(), &request).unwrap();
+        s.commit(prepared.prepared).unwrap();
+        check(&s, d, 240.);
+        let project = ProjectFile::new(s.document().clone()).unwrap();
+        assert!(
+            project
+                .capabilities()
+                .contains(model::SURFACE_EXTRUDE_CAPABILITY)
+        );
+        let mut bytes = Vec::new();
+        project_file::write(&project, &mut bytes, Default::default()).unwrap();
+        let reopened = project_file::read(
+            &mut bytes.as_slice(),
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap();
+        s = Session::new(reopened.project.document).unwrap();
+        assert_eq!(
+            model::read_surface_extrude(s.document(), request.feature).unwrap(),
+            request
+        );
+        check(&s, d, 240.);
+    }
+    for p in &mut source.sketch.points {
+        if p.position_mm[0] == 24. {
+            p.position_mm[0] = 22.;
+        }
+    }
+    let revised = s
+        .document()
+        .edited(&source.replace(s.document(), sketch).unwrap())
+        .unwrap();
+    s = Session::new(revised).unwrap();
+    check(&s, -3., 216.);
+    for (face, shift, d) in [(0, 0., 1.), (2, 0., -15.), (2, 11., 1.)] {
+        let mut invalid = request.clone();
+        invalid.face = capture(face);
+        invalid.axial_offset = length(shift);
+        invalid.depth = length(d);
+        let p = model::prepare_surface_extrude(&s, s.revision(), actor(), &invalid).unwrap();
+        assert!(
+            compiler()
+                .compile(p.prepared.document(), s.revision() + 1)
+                .is_err()
+        );
+    }
+    request.depth = length(0.);
+    assert!(model::prepare_surface_extrude(&s, s.revision(), actor(), &request).is_err());
+    check(&s, -3., 216.);
+}

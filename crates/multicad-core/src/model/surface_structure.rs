@@ -8,10 +8,9 @@ use super::{
     validate_profile_face,
 };
 use crate::{
-    commands::{Actor, CommandError, Request, Session},
+    commands::{Actor, CommandError, Session},
     constraint_sketch::Dimension,
-    document::{Definition, Document, DocumentError, Entity, EntityData, EntityId, Link, Mutation},
-    hierarchy,
+    document::{Definition, Document, DocumentError, EntityData, EntityId, Link},
     parameters::{EvaluatedParameters, Unit},
     references::GeometryIntent,
 };
@@ -374,45 +373,13 @@ pub fn prepare_surface_structure(
         return Err(error("Surface Structure needs a fresh feature identity"));
     }
     available(document, &request.input, true)?;
-    let mut entity = Entity::new(
-        "Surface Structure",
-        EntityData::Feature {
-            definition,
-            inputs,
-            suppressed: false,
-        },
-    );
-    entity.id = request.feature;
-    let mut part = document
-        .get(request.input.body)
-        .expect("validated Part")
-        .clone();
-    let EntityData::Part { features, .. } = &mut part.data else {
-        unreachable!("validated Part");
-    };
-    features.push(request.feature);
-    let mut edits = vec![Mutation::Insert(entity), Mutation::Replace(part)];
-    let index = hierarchy::Index::new(document).map_err(|failure| error(failure.to_string()))?;
-    if let Some(parent) = index
-        .parent(request.input.body)
-        .map_err(|failure| error(failure.to_string()))?
-    {
-        let mut hierarchy = document.hierarchy().clone();
-        hierarchy
-            .members
-            .entry(parent)
-            .or_default()
-            .push(request.feature);
-        edits.push(Mutation::SetHierarchy(hierarchy));
-    }
-    let prepared = session.prepare(Request {
+    super::common::append_in_place(
+        session,
         expected_revision,
         actor,
-        label: "Apply Surface Structure".into(),
-        edits,
-    })?;
-    Ok(ModelPrepared {
-        prepared,
-        outputs: vec![output],
-    })
+        "Surface Structure",
+        output,
+        definition,
+        inputs,
+    )
 }

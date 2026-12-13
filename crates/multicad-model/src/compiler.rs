@@ -1829,6 +1829,44 @@ impl Compiler {
                     member_paths.insert(id, member.path);
                     solid
                 }
+                (model::SURFACE_EXTRUDE_TYPE, 1) => {
+                    let source = model::read_surface_extrude(document, id)
+                        .map_err(|e| error(Some(id), e))?;
+                    let [angle, shift, depth] = source
+                        .resolve(context.parameters())
+                        .map_err(|e| error(Some(id), e))?;
+                    let producer = source
+                        .input
+                        .resolve_producer(document)
+                        .map_err(|e| error(Some(id), e))?;
+                    let topology = topologies.get(&producer).ok_or_else(|| {
+                        error(Some(id), "Rebuild the cylinder before the extrusion")
+                    })?;
+                    let multicad_core::references::Resolution::Resolved { key, .. } =
+                        multicad_core::references::resolve(&source.face, topology, revision)
+                    else {
+                        return Err(error(Some(id), "Repair the cylindrical target face"));
+                    };
+                    let stock = solids
+                        .get(&producer)
+                        .ok_or_else(|| error(Some(id), "Missing cylinder solid"))?;
+                    let (profile, _) = profiles.get(
+                        source.profile.sketch,
+                        &source.profile.region,
+                        id,
+                        &solids,
+                        &topologies,
+                        interrupt,
+                    )?;
+                    crate::extrude::surface_normal(
+                        stock,
+                        key.ordinal,
+                        profile,
+                        [angle, shift],
+                        depth,
+                        id,
+                    )?
+                }
                 (model::SURFACE_STRUCTURE_TYPE, 1) => crate::surface_structure::build(
                     crate::face_profile::FaceProfileInputs {
                         document,

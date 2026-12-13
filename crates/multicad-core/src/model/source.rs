@@ -758,6 +758,9 @@ pub(crate) fn validate(document: &Document) -> Result<(), DocumentError> {
                 super::ADVANCED_TYPE => {
                     super::read_advanced(document, entity.id)?;
                 }
+                super::SURFACE_EXTRUDE_TYPE => {
+                    super::read_surface_extrude(document, entity.id)?;
+                }
                 super::SURFACE_STRUCTURE_TYPE => {
                     super::read_surface_structure(document, entity.id)?;
                 }
@@ -895,6 +898,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
                     super::SCALE_TYPE,
                     super::EDGE_TREATMENT_TYPE,
                     super::HELICAL_TUBE_CUT_TYPE,
+                    super::SURFACE_EXTRUDE_TYPE,
                     super::ADVANCED_TYPE,
                     super::TRANSFER_TYPE,
                     super::ALIGN_TYPE,

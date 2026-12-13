@@ -683,6 +683,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::model::ADVANCED_CAPABILITY.into(),
         crate::model::spatial::CAPABILITY.into(),
         crate::model::SURFACE_STRUCTURE_CAPABILITY.into(),
+        crate::model::SURFACE_EXTRUDE_CAPABILITY.into(),
         crate::model::TRANSFER_CAPABILITY.into(),
         crate::model::TRANSFER_GROUP_CAPABILITY.into(),
         crate::model::WOOD_SCREW_PILOT_CAPABILITY.into(),

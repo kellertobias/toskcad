@@ -218,3 +218,56 @@ pub(super) fn number(
     }
     Ok(value)
 }
+
+/// Append one feature to an existing Part and its enclosing group atomically.
+/// The caller has already checked the current producer and the feature identity.
+pub(super) fn append_in_place(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    name: &str,
+    output: CreatedBody,
+    definition: Definition,
+    inputs: Vec<Link>,
+) -> Result<ModelPrepared, CommandError> {
+    let document = session.document();
+    let mut entity = Entity::new(
+        name,
+        EntityData::Feature {
+            definition,
+            inputs,
+            suppressed: false,
+        },
+    );
+    entity.id = output.feature;
+    let mut part = document.get(output.body).expect("validated Part").clone();
+    let EntityData::Part { features, .. } = &mut part.data else {
+        unreachable!("validated Part");
+    };
+    features.push(output.feature);
+    let mut edits = vec![Mutation::Insert(entity), Mutation::Replace(part)];
+    let index =
+        crate::hierarchy::Index::new(document).map_err(|failure| error(failure.to_string()))?;
+    if let Some(parent) = index
+        .parent(output.body)
+        .map_err(|failure| error(failure.to_string()))?
+    {
+        let mut hierarchy = document.hierarchy().clone();
+        hierarchy
+            .members
+            .entry(parent)
+            .or_default()
+            .push(output.feature);
+        edits.push(Mutation::SetHierarchy(hierarchy));
+    }
+    let prepared = session.prepare(Request {
+        expected_revision,
+        actor,
+        label: format!("Apply {name}"),
+        edits,
+    })?;
+    Ok(ModelPrepared {
+        prepared,
+        outputs: vec![output],
+    })
+}

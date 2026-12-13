@@ -419,3 +419,38 @@ impl Extrusion<'_> {
         }
     }
 }
+
+pub(crate) fn surface_normal(
+    stock: &Solid,
+    face: u32,
+    profile: CurvedProfile,
+    placement: [f64; 2],
+    depth: f64,
+    id: EntityId,
+) -> Result<Solid, ModelError> {
+    if !profile.holes.is_empty() {
+        return Err(error(
+            Some(id),
+            "Select one closed outline without interior holes",
+        ));
+    }
+    let mut ring = Vec::new();
+    for edge in &profile.outer {
+        let CurvedEdge2d::Line { a, b } = edge else {
+            return Err(error(
+                Some(id),
+                "Surface Normal currently needs horizontal and vertical sketch lines",
+            ));
+        };
+        if a[0] != b[0] && a[1] != b[1] {
+            return Err(error(
+                Some(id),
+                "Constrain each sketch edge horizontally or vertically before wrapping it",
+            ));
+        }
+        ring.push(*a);
+    }
+    stock
+        .rust_cylindrical_relief(face, &ring, placement, depth, id)
+        .map_err(|e| error(Some(id), e))
+}
