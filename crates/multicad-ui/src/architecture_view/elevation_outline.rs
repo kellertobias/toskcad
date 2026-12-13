@@ -1,5 +1,5 @@
 use super::{Level, Levels, elevation_label};
-use crate::{localization, theme};
+use crate::{camera::Camera, localization, theme};
 use eframe::egui::{self, Align, Align2, Color32, FontId, Rect, RichText, Stroke, pos2, vec2};
 use multicad_core::document::EntityId;
 
@@ -13,8 +13,87 @@ pub(super) fn level_color(selected: bool) -> Color32 {
     if selected { ACTIVE } else { NEUTRAL }
 }
 
+impl Level {
+    fn wall_height(&self, elevation: f64) -> f64 {
+        self.wall_top_mm
+            .map(|top| top - elevation)
+            .filter(|height| *height > 0.)
+            .or(self.height_mm)
+            .unwrap_or_default()
+    }
+}
+
 impl Levels {
-    /// Camera-independent elevation scale, shared by every viewport layout.
+    /// A side elevation can show Z directly. Keep each line at its projected
+    /// height even when the origin is outside the viewport or the camera rolls.
+    pub(crate) fn paint_side_levels(
+        &self,
+        painter: &egui::Painter,
+        camera: Camera,
+        rect: Rect,
+        active: Option<EntityId>,
+    ) -> bool {
+        let [right, up, eye] = camera.basis();
+        if camera.perspective || eye[2].abs() > 1e-5 {
+            return false;
+        }
+        let painter = painter.with_clip_rect(rect);
+        let vertical = vec2(right[2], -up[2]);
+        let along = vec2(-vertical.y, vertical.x);
+        let mut occupied = Vec::new();
+        for selected in [true, false] {
+            for row in &self.rows {
+                if row.id.is_none() || (row.id == active) != selected {
+                    continue;
+                }
+                let Ok(z) = row.elevation_mm else {
+                    continue;
+                };
+                let center =
+                    rect.center() + vertical * ((z as f32 - camera.target[2]) * camera.scale);
+                let half = if along.x.abs() > 0.5 {
+                    rect.width()
+                } else {
+                    rect.height()
+                } / 2.;
+                let mut ends = [center - along * half, center + along * half];
+                if !center.is_finite() || !rect.contains(center) {
+                    continue;
+                }
+                let color = level_color(selected);
+                let ink = color.gamma_multiply(if selected { 0.72 } else { 0.48 });
+                painter.extend(egui::Shape::dashed_line(
+                    &ends,
+                    Stroke::new(1.25, ink),
+                    8.,
+                    5.,
+                ));
+                if ends[0].x + ends[0].y > ends[1].x + ends[1].y {
+                    ends.swap(0, 1);
+                }
+                let text = format!("{} · {}", row.name, elevation_label(z));
+                let font = FontId::proportional(10.);
+                let galley = painter.layout_no_wrap(text, font, color);
+                let size = galley.size() + vec2(10., 4.);
+                let origin = ends[0]
+                    + if along.x.abs() > 0.5 {
+                        vec2(6., -size.y - 1.)
+                    } else {
+                        vec2(2., 6.)
+                    };
+                let label = Rect::from_min_size(origin, size);
+                if rect.contains_rect(label) && !occupied.iter().any(|r: &Rect| r.intersects(label))
+                {
+                    painter.rect_filled(label, 3., theme::PANEL.gamma_multiply(0.90));
+                    painter.galley(label.min + vec2(5., 2.), galley, color);
+                    occupied.push(label);
+                }
+            }
+        }
+        true
+    }
+
+    /// Camera-independent scale for a single three-dimensional view.
     pub(crate) fn show_elevation_outline(
         &self,
         ui: &egui::Ui,
@@ -43,7 +122,7 @@ impl Levels {
         });
         let width = (viewport.width() * 0.28).clamp(112., 132.);
         let height = (rows.len() as f32 * LABEL_PITCH)
-            .max(visible_height.min(if rows.len() == 1 { LABEL_PITCH } else { 320. }));
+            .max(visible_height.min(104. + 84. * rows.len() as f32));
         let scroll = height > visible_height;
         let id = ui.id().with(("architecture-elevation", self.stamp.0));
         egui::Area::new(id)
@@ -54,8 +133,9 @@ impl Levels {
             .sense(egui::Sense::hover())
             .show(ui.ctx(), |ui| {
                 ui.set_clip_rect(viewport);
-                egui::Frame::new()
-                    .fill(theme::PANEL)
+                let backdrop = ui.painter().add(egui::Shape::Noop);
+                let frame = egui::Frame::new()
+                    .fill(theme::PANEL.gamma_multiply(0.78))
                     .corner_radius(6)
                     .inner_margin(8)
                     .show(ui, |ui| {
@@ -78,6 +158,16 @@ impl Levels {
                             paint_outline(ui, &rows, height, active, false);
                         }
                     });
+                let clip = frame.response.rect.shrink(1.);
+                let painter = ui.painter_at(clip);
+                painter.set(
+                    backdrop,
+                    crate::viewport::elevation_backdrop(
+                        viewport,
+                        clip,
+                        ui.ctx().cumulative_pass_nr(),
+                    ),
+                );
             });
     }
 }
@@ -92,8 +182,14 @@ fn paint_outline(
     let (canvas, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
     let plot = canvas.shrink2(vec2(0., LABEL_PITCH * 0.5));
-    let high = rows[0].1;
-    let low = rows[rows.len() - 1].1;
+    let high = rows
+        .iter()
+        .map(|(row, z)| z + row.wall_height(*z))
+        .fold(f64::NEG_INFINITY, f64::max);
+    let low = rows
+        .iter()
+        .map(|(row, z)| z - row.slab_thickness_mm.unwrap_or_default())
+        .fold(f64::INFINITY, f64::min);
     let span = high - low;
     let ticks: Vec<_> = rows
         .iter()
@@ -133,6 +229,30 @@ fn paint_outline(
             }
             let color = level_color(selected);
             let tail = axis + TICK_WIDTH;
+            let scale = plot.height() / span.max(0.001) as f32;
+            let thickness = (row.slab_thickness_mm.unwrap_or_default() as f32 * scale).max(1.5);
+            painter.rect_filled(
+                Rect::from_min_size(pos2(axis - 2., tick), vec2(TICK_WIDTH + 4., thickness)),
+                0.,
+                color.gamma_multiply(0.82),
+            );
+            let height = row.wall_height(*elevation);
+            let wall_top = elevation + height;
+            let top = tick - height as f32 * scale;
+            painter.line_segment(
+                [pos2(axis, tick), pos2(axis, top)],
+                Stroke::new(1., color.gamma_multiply(0.7)),
+            );
+            if !rows.iter().any(|(upper, z)| {
+                z > elevation
+                    && wall_top >= z - upper.slab_thickness_mm.unwrap_or_default() - 0.001
+                    && wall_top <= z + 0.001
+            }) {
+                painter.line_segment(
+                    [pos2(axis - 2., top), pos2(tail + 2., top)],
+                    Stroke::new(1., color),
+                );
+            }
             painter.line_segment(
                 [pos2(axis, tick), pos2(tail, tick)],
                 Stroke::new(if selected { 2. } else { 1. }, color),
@@ -171,16 +291,17 @@ fn paint_outline(
                 FontId::proportional(11.),
                 color,
             );
+            let height = elevation_label(height);
+            text_painter.text(
+                pos2(start, label + LINE_HEIGHT),
+                Align2::LEFT_CENTER,
+                localization::localized_format!("Wall {height}", "Wand {height}"),
+                FontId::proportional(10.),
+                color,
+            );
             let mut detail = format!("{} · {value}", row.name);
             if let Some(thickness) = row.slab_thickness_mm {
                 let thickness = elevation_label(thickness);
-                text_painter.text(
-                    pos2(start, label + LINE_HEIGHT),
-                    Align2::LEFT_CENTER,
-                    localization::localized_format!("Slab {thickness}", "Platte {thickness}"),
-                    FontId::proportional(10.),
-                    color,
-                );
                 detail = localization::localized_format!(
                     "{detail} · Slab thickness {thickness}",
                     "{detail} · Plattendicke {thickness}"
@@ -200,7 +321,10 @@ fn paint_outline(
             );
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_label(accessible));
-            response.on_hover_text(detail);
+            response.on_hover_text(localization::localized_format!(
+                "{detail} · Wall height {height}",
+                "{detail} · Wandhöhe {height}"
+            ));
             if selected && follow_active {
                 ui.scroll_to_rect(row_rect, Some(Align::Center));
             }

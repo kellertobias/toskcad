@@ -6663,8 +6663,20 @@ impl SketchEditor {
                 .and_then(|scene| self.model.architecture_preview_levels(session, scene))
                 .or(self.architecture.levels.as_ref());
             if let Some(levels) = levels {
-                levels.paint_guides(&overlay, self.camera, rect, self.architecture.recall.level);
-                levels.show_elevation_outline(ui, outer, self.architecture.recall.level);
+                let level = self.architecture.recall.level;
+                let mut has_side = levels.paint_side_levels(&overlay, self.camera, rect, level);
+                for pane in &passive {
+                    has_side |= levels.paint_side_levels(
+                        &crate::viewport::overlay_painter(ui, pane.rect),
+                        pane.camera,
+                        pane.rect,
+                        level,
+                    );
+                }
+                if !has_side {
+                    levels.paint_guides(&overlay, self.camera, rect, level);
+                    levels.show_elevation_outline(ui, outer, level);
+                }
             }
         }
         let weld_selection = self

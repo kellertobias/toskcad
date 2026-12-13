@@ -837,3 +837,65 @@ fn cabinet_pairs_live_front_guides_with_a_clean_preview_and_restores_layout() {
         );
     }
 }
+
+#[test]
+fn elevation_lines_follow_the_level_only_in_front_and_side_views() {
+    let mut session = Session::new(Document::new("Datum").unwrap()).unwrap();
+    let (_, create) = model::prepare_level(
+        &session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        "Test story",
+        &model::LevelDefinition {
+            elevation: model::length(0.),
+            height: model::length(2800.),
+            slab_thickness: model::length(200.),
+        },
+    )
+    .unwrap();
+    session.commit(create).unwrap();
+    let mut h = Harness::new(session.document().clone());
+    h.click_label("Architecture");
+    choose_layout(&mut h, "Multi-view", 4);
+    let output = h.render(vec![]);
+    let views = h.app.current().sketch.viewport_panes_for_tests();
+    let dashed = |rect: egui::Rect, y: f32| {
+        output
+            .shapes
+            .iter()
+            .filter(|s| {
+                let egui::Shape::LineSegment {
+                    points: [a, b],
+                    stroke,
+                } = &s.shape
+                else {
+                    return false;
+                };
+                (stroke.width - 1.25).abs() < 0.01
+                    && stroke.color.a() < 255
+                    && (a.distance(*b) - 8.).abs() < 0.1
+                    && rect.contains(a.lerp(*b, 0.5))
+                    && (a.y - y).abs() < 0.1
+            })
+            .count()
+    };
+    for (camera, rect) in &views {
+        let elevation = camera.project([0.; 3], *rect)[1];
+        let count = dashed(*rect, elevation);
+        if !camera.perspective && camera.basis()[2][2].abs() < 0.001 {
+            assert!(
+                count > (rect.width() / 14.) as usize,
+                "expected full width dashes in {rect:?}, got {count}"
+            );
+        } else {
+            assert_eq!(count, 0);
+        }
+    }
+    assert!(
+        !output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text()=="Wall 2800 mm"))
+    );
+    output.drop_without_applying_deltas();
+}

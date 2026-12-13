@@ -45,6 +45,8 @@ pub struct Level {
     pub name: String,
     pub elevation_mm: Result<f64, String>,
     slab_thickness_mm: Option<f64>,
+    height_mm: Option<f64>,
+    wall_top_mm: Option<f64>,
     pub owner: Result<String, String>,
     pub members: Vec<Member>,
 }
@@ -81,6 +83,8 @@ impl Levels {
                     id: Some(entity.id),
                     name: entity.name.clone(),
                     slab_thickness_mm: resolved.as_ref().ok().map(|level| level.slab_mm),
+                    height_mm: resolved.as_ref().ok().map(|level| level.height_mm),
+                    wall_top_mm: None,
                     elevation_mm: resolved.map(|level| level.elevation_mm),
                     owner: owner(entity.id),
                     members: vec![],
@@ -108,6 +112,8 @@ impl Levels {
             name: "World / unassigned".into(),
             elevation_mm: Ok(0.),
             slab_thickness_mm: None,
+            height_mm: None,
+            wall_top_mm: None,
             owner: Ok(document.name().into()),
             members: vec![],
         });
@@ -117,6 +123,7 @@ impl Levels {
             diagnostics: vec![],
             membership: BTreeMap::new(),
         };
+        let mut slab_depths = BTreeMap::new();
         for entity in document.entities() {
             let source = match &entity.data {
                 EntityData::Feature { definition, .. }
@@ -185,6 +192,8 @@ impl Levels {
                         name: message.clone(),
                         elevation_mm: Err(message),
                         slab_thickness_mm: None,
+                        height_mm: None,
+                        wall_top_mm: None,
                         owner: Err("Restore the level or repair its dependent objects".into()),
                         members: vec![],
                     });
@@ -197,6 +206,28 @@ impl Levels {
                 let name = document
                     .get(body)
                     .map_or_else(|| entity.name.clone(), |body| body.name.clone());
+                if source == model::WALL_TYPE
+                    && row.id.is_some()
+                    && let Ok(parameters) = &parameters
+                    && let Ok(wall) = model::read_wall(document, entity.id)
+                    && let Ok(wall) = model::resolve_wall(document, parameters, &wall)
+                {
+                    let top = wall.base_z_mm + wall.height_mm;
+                    row.wall_top_mm =
+                        Some(row.wall_top_mm.map_or(top, |previous| previous.max(top)));
+                }
+                if source == model::SLAB_TYPE
+                    && kind == "Floor slab"
+                    && let Ok(parameters) = &parameters
+                    && let Ok(slab) = model::read_slab(document, entity.id)
+                    && let Ok(slab) = model::resolve_slab(document, parameters, &slab)
+                {
+                    // Show the deepest actual floor section when several rooms
+                    // share a level. Ignore above-floor pedestals.
+                    let depth = slab_depths.entry(level).or_insert(0.0_f64);
+                    *depth = depth.max(slab.top_mm - slab.bottom_mm);
+                    row.slab_thickness_mm = Some(*depth);
+                }
                 row.members.push(Member {
                     id: body,
                     name,

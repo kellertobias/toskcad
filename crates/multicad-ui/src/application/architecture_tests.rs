@@ -1609,14 +1609,21 @@ fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level(
                     .then_some(rect.rect.width())
             });
             let inside_plot = |label: &str| {
-                output.shapes.iter().find_map(|shape| {
-                    let egui::Shape::Text(text) = &shape.shape else {
-                        return None;
-                    };
-                    (text.galley.text() == label && viewport.contains(text.pos)).then_some(text.pos)
-                })
+                // All floors share a nominal wall height. Select the lowest label.
+                output
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| {
+                        let egui::Shape::Text(text) = &shape.shape else {
+                            return None;
+                        };
+                        (text.galley.text() == label && viewport.contains(text.pos))
+                            .then_some(text.pos)
+                    })
+                    .max_by(|a, b| a.y.total_cmp(&b.y))
             };
-            let basement = ["Basement", "-1000 mm", "Slab 180 mm"].map(inside_plot);
+            assert!(inside_plot("Slab 180 mm").is_none());
+            let basement = ["Basement", "-1000 mm", "Wall 2800 mm"].map(inside_plot);
             output.drop_without_applying_deltas();
             (ticks, labels, plot_width, basement)
         };
@@ -1633,9 +1640,9 @@ fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level(
         assert!(labels.contains(&"Level Mezzanine · 1000 mm · Slab thickness 212.5 mm".into()));
         assert!(labels.contains(&"Level Roof · 5000 mm · Slab thickness 250 mm".into()));
         assert!(width.is_some_and(|width| (112. ..=132.).contains(&width)));
-        let [name, elevation, thickness] = basement.map(Option::unwrap);
-        assert!(name.y < elevation.y && elevation.y < thickness.y);
-        assert!((name.x - elevation.x).abs() < 1. && (elevation.x - thickness.x).abs() < 1.);
+        let [name, elevation, wall] = basement.map(Option::unwrap);
+        assert!(name.y < elevation.y && elevation.y < wall.y);
+        assert!((name.x - elevation.x).abs() < 1. && (elevation.x - wall.x).abs() < 1.);
         assert_eq!(
             ticks.iter().map(|tick| tick.1).collect::<Vec<_>>(),
             [false, false, true]

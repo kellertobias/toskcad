@@ -1,4 +1,5 @@
 //! Cached instanced solid rendering in eframe's depth-enabled WGPU pass.
+mod elevation;
 use super::{Geometry, Scene, SectionPlane};
 use crate::{
     camera::{Camera, PERSPECTIVE_NEAR_MM, VIEW_DEPTH_MARGIN_MM},
@@ -9,6 +10,7 @@ use eframe::{
     egui_wgpu::{self, CallbackResources, CallbackTrait},
     wgpu::{self, util::DeviceExt},
 };
+pub(crate) use elevation::elevation_backdrop;
 use multicad_core::{
     document::EntityId, materials::StockPattern, references::TopologyKind, response_trace as trace,
 };
@@ -104,6 +106,7 @@ pub(crate) const ORIGIN_AXES: [([f64; 3], [u8; 3]); 3] = [
 ];
 
 struct Renderer {
+    format: wgpu::TextureFormat,
     pipelines: [wgpu::RenderPipeline; 3],
     stock_pipeline: wgpu::RenderPipeline,
     highlight_faces: [wgpu::RenderPipeline; 2],
@@ -320,6 +323,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::VERTEX,
         });
         Self {
+            format,
             pipelines,
             stock_pipeline,
             highlight_faces,
