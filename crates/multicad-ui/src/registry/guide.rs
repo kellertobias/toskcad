@@ -20,7 +20,7 @@ impl Tool {
             Command::Extension("list") => "list projects|sketches|parts|instances|features|entities|constraints|faces|edges|vertices [OWNER]".into(),
             Command::Extension("use-project") => "use-project NAME_OR_ID".into(),
             Command::Extension("open-sketch") => "open-sketch NAME_OR_ID".into(),
-            Command::Extension("pick") => "pick part|instance|sketch|curve|point|constraint NAME_OR_ID [, MORE] or face|edge|vertex OWNER ORDINAL or mixed point:1,point:2,curve:3".into(),
+            Command::Extension("pick") => "pick part|instance|sketch|curve|point|constraint NAME_OR_ID [, MORE] or face|edge|vertex OWNER ORDINAL[,ORDINAL] or mixed point:1,point:2,curve:3".into(),
             Command::Extension("edit-feature") => "edit-feature NAME_OR_ID".into(),
             Command::Extension("constrain") => "constrain TYPE [VALUE [UNIT]] | value NUMBER [UNIT] | remove".into(),
             Command::Extension("set") => "set FIELD = VALUE".into(),

@@ -36,6 +36,7 @@ mod assembly_host;
 #[cfg(test)]
 #[path = "sketch_assembly_host_tests.rs"]
 mod assembly_host_tests;
+mod command_picks;
 mod command_targets;
 mod cutout_outline;
 mod developed_sheet;

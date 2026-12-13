@@ -735,7 +735,9 @@ impl Scene {
     }
 }
 impl Interaction {
-    pub(crate) fn select_command_hit(&mut self, hit: Hit) {
+    pub(crate) fn select_command_hits(&mut self, hits: Vec<Hit>) {
+        let mut hits = hits.into_iter();
+        let Some(hit) = hits.next() else { return };
         self.clear();
         self.filter = match hit.key.kind {
             TopologyKind::Face => PickFilter::Faces,
@@ -744,6 +746,9 @@ impl Interaction {
         };
         self.last_stamp = Some(hit.stamp);
         self.selected = Some(hit);
+        for extra in hits {
+            self.toggle_face(extra);
+        }
     }
 }
 

@@ -914,6 +914,25 @@ impl ModelToolController {
         }
     }
 
+    pub(crate) fn command_thread_receiver(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: &Scene,
+        hit: &crate::viewport::Hit,
+    ) -> Result<(), String> {
+        self.verify_context(session, resources, scene)?;
+        let choices = super::body_choices::choices(session.document(), session.revision(), scene)?;
+        let Some(ModelForm::Thread(panel)) = &mut self.form else {
+            return Err("Open Thread first".into());
+        };
+        if !panel.pick_receiving_part(hit, choices) {
+            return Err("Select a compatible receiving surface".into());
+        }
+        self.invalidate();
+        Ok(())
+    }
+
     pub(crate) fn pick_thread_receiver(
         &mut self,
         ui: &egui::Ui,

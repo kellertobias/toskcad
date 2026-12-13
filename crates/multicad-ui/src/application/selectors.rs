@@ -82,12 +82,11 @@ impl Application {
             }
             [kind, tail @ ..] if topology(kind).is_some() && !tail.is_empty() => {
                 let owner = entity(doc, "owner", &tail.join(" "))?.id;
-                let scene = current_scene(p)?;
-                if !scene.displays_instance(owner) {
-                    return Err("Choose a visible part or instance".into());
-                }
+                current_scene(p)?;
+                let (scene, producer) =
+                    p.sketch.command_pick_context(&p.session, &p.scene, owner)?;
                 let snapshot = scene
-                    .topology_snapshot(owner)
+                    .topology_snapshot(producer)
                     .ok_or("No native topology available")?;
                 snapshot
                     .elements
@@ -177,7 +176,14 @@ impl Application {
         if sketch_only && self.mode != Mode::Sketch {
             return Err("Open a sketch first with open-sketch NAME".into());
         }
-        if self.current().pending_edits() {
+        let tool_pick = self.mode == Mode::Model
+            && action == "pick"
+            && !sketch_only
+            && self.current().sketch.model_interaction_active()
+            && args.first().is_some_and(|kind| {
+                topology(kind).is_some() || self.current().sketch.command_accepts_sources()
+            });
+        if self.current().pending_edits() && !tool_pick {
             return Err("Apply or discard pending edits before changing selection".into());
         }
         let p = self.current_mut();
@@ -218,14 +224,27 @@ impl Application {
                         .split_last()
                         .ok_or("Supply an owner and topology ordinal")?;
                     let owner = entity(doc, "owner", &name.join(" "))?.id;
-                    let ordinal = number
-                        .parse::<u32>()
-                        .map_err(|_| "Use the ordinal printed by list")?;
-                    let scene = current_scene(p)?;
-                    let hit = scene.command_hit(owner, topology(kind).unwrap(), ordinal)?;
-                    p.sketch.select_command_hit(hit);
+                    let ordinals = number
+                        .split(',')
+                        .map(|s| {
+                            s.parse::<u32>()
+                                .map_err(|_| "Use ordinals printed by list, separated by commas")
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if ordinals.iter().collect::<BTreeSet<_>>().len() != ordinals.len() {
+                        return Err("Select each element once".into());
+                    }
+                    current_scene(p)?;
+                    p.sketch.command_pick_topology(
+                        &p.session,
+                        &p.resources,
+                        &p.scene,
+                        owner,
+                        topology(kind).unwrap(),
+                        &ordinals,
+                    )?;
                     self.mode = Mode::Model;
-                    format!("Selected {kind} {ordinal} on {owner}")
+                    format!("Selected {kind} {number} on {owner}")
                 }
                 [
                     kind @ ("part" | "instance" | "feature" | "plane" | "group" | "sketch"
@@ -243,6 +262,10 @@ impl Application {
                         .filter(|_| p.scene.is_current(doc.id(), p.session.revision()))
                         .cloned();
                     p.sketch.pick_sources(&p.session, scene.as_deref(), &ids)?;
+                    if tool_pick {
+                        p.sketch
+                            .advance_command_selection(&p.session, &p.resources, &p.scene);
+                    }
                     self.mode = Mode::Model;
                     format!("Selected {} source item(s)", ids.len())
                 }

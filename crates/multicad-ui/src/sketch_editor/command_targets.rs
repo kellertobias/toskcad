@@ -15,12 +15,12 @@ impl SketchEditor {
         self.preview_model(session, resources, channel)
     }
 
-    pub(crate) fn select_command_hit(&mut self, hit: crate::viewport::Hit) {
+    pub(crate) fn select_command_hits(&mut self, hits: Vec<crate::viewport::Hit>) {
         self.cancel();
         self.selected = None;
         self.whole_sketch = None;
         self.editing = false;
-        self.solid.select_command_hit(hit);
+        self.solid.select_command_hits(hits);
         self.tree_selection = self.solid.selected_ids();
     }
 

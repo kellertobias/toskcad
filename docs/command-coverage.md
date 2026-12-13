@@ -184,7 +184,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [parameters](../website/manual.html#feature-parameters) | Project | — | Manual topic | |
 | path | Shared | Yes | `path X1 Y1 X2 Y2 ... [closed]` |  |
 | [pedestal](../website/manual.html#feature-pedestal) | Model | No | `pedestal (choose a level, enter rectangle dimensions or pick a closed sketch outline, then Preview and Apply)` | Requires native modeling, an existing level and no pending edits. |
-| pick | Shared | Yes | `pick part\|instance\|sketch\|curve\|point\|constraint NAME_OR_ID [, MORE] or face\|edge\|vertex OWNER ORDINAL or mixed point:1,point:2,curve:3` |  |
+| pick | Shared | Yes | `pick part\|instance\|sketch\|curve\|point\|constraint NAME_OR_ID [, MORE] or face\|edge\|vertex OWNER ORDINAL[,ORDINAL] or mixed point:1,point:2,curve:3` |  |
 | [place-component](../website/manual.html#feature-place-component) | Shared | No | `Place component` |  |
 | [place-from-file](../website/manual.html#feature-place-from-file) | Model | No | `place-from-file` |  |
 | [place-hardware](../website/manual.html#feature-place-hardware) | Model | No | `place-hardware` |  |

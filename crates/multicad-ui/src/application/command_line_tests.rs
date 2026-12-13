@@ -668,3 +668,84 @@ fn command_paper_drafting_examples_persist_real_annotations() {
         assert_eq!(page.annotations.len(), 1, "{tool}");
     }
 }
+
+fn native_box() -> (Harness, EntityId) {
+    let mut h = Harness::new(Document::new("Picking").unwrap());
+    run(&mut h, "box 0 0 0 80 50 20");
+    wait_for_preview(&mut h);
+    run(&mut h, "apply");
+    h.until("canonical box", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    let owner = h.app.current().scene.visible().unwrap().instances()[0].id;
+    (h, owner)
+}
+
+#[test]
+fn command_multiple_edge_picks_keep_the_active_treatment_and_commit_once() {
+    let (mut h, owner) = native_box();
+    let revision = h.revision();
+    run(&mut h, &format!("pick part {owner}"));
+    run(&mut h, "edge-treatment");
+    run(&mut h, &format!("list edges {owner}"));
+    let edges: Vec<_> = h
+        .app
+        .message
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(3))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(edges.len(), 12);
+    let command = format!("pick edge {owner} {},{}", edges[0], edges[1]);
+    run(&mut h, &command);
+    let model = h.app.current().sketch.model_for_tests();
+    assert_eq!(model.edge_treatment_pick_captures().unwrap().len(), 2);
+    for pick in [
+        format!("{},{}", edges[0], edges[0]),
+        format!("{},4294967295", edges[0]),
+    ] {
+        h.app.submit_line(format!("pick edge {owner} {pick}"));
+        assert!(h.app.command_log.back().unwrap().error);
+        assert_eq!(
+            h.app
+                .current()
+                .sketch
+                .model_for_tests()
+                .edge_treatment_pick_captures()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+    run(&mut h, &format!("pick edge {owner} {}", edges[0]));
+    run(&mut h, "preview");
+    wait_for_preview(&mut h);
+    run(&mut h, "apply");
+    assert_eq!(h.revision(), revision + 1);
+    run(&mut h, "undo");
+}
+
+#[test]
+fn command_selects_a_face_after_extrude_is_already_open() {
+    let (mut h, owner) = native_box();
+    let revision = h.revision();
+    run(&mut h, "extrude");
+    run(&mut h, &format!("list faces {owner}"));
+    let face = h
+        .app
+        .message
+        .lines()
+        .next()
+        .unwrap()
+        .split(" · ")
+        .next()
+        .unwrap()
+        .to_string();
+    run(&mut h, &face);
+    run(&mut h, "preview");
+    wait_for_preview(&mut h);
+    run(&mut h, "apply");
+    assert_eq!(h.revision(), revision + 1);
+}
