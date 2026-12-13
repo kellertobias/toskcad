@@ -270,7 +270,7 @@ fn visible(output: &egui::FullOutput) -> Vec<String> {
         .shapes
         .iter()
         .filter_map(|s| match &s.shape {
-            egui::Shape::Text(t) if s.clip_rect.contains(t.pos + t.galley.size() * 0.5) => {
+            egui::Shape::Text(t) if s.clip_rect.contains(t.visual_bounding_rect().center()) => {
                 Some(t.galley.text().to_owned())
             }
             _ => None,

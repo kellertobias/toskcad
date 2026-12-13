@@ -12,7 +12,7 @@ use multicad_core::{
     assembly_inspection::*,
     commands::{Prepared, Session},
     constraint_sketch::Dimension,
-    document::{Document, EntityId},
+    document::{Document, Entity, EntityId},
     model::{self, JointCoordinate, OccurrencePath},
     parameters::Unit,
     project_file::ProjectResources,
@@ -40,6 +40,7 @@ struct SampleView {
 pub(super) struct InspectionPanel {
     range: bool,
     saved_study: bool,
+    edit_name: Option<String>,
     catalog: Vec<(OccurrencePath, String)>,
     a: Option<OccurrencePath>,
     b: Option<OccurrencePath>,
@@ -66,6 +67,45 @@ pub(super) struct InspectionPanel {
     pub pending: bool,
 }
 impl InspectionPanel {
+    pub(super) fn editing_study(&self) -> bool {
+        self.edit_name.is_some()
+    }
+
+    pub(super) fn begin_edit(&mut self, name: &str) {
+        self.invalidate();
+        self.saved_study = false;
+        self.edit_name = Some(name.into());
+    }
+
+    pub(super) fn replacement(&self, session: &Session, id: EntityId) -> Result<Entity, String> {
+        let name = self
+            .edit_name
+            .as_deref()
+            .ok_or("Select a motion study")?
+            .trim();
+        let original = session.document().get(id).ok_or("Select a motion study")?;
+        let AssemblyInspectionQuery::Range(query) = self.query(session)? else {
+            return Err("Select a motion study".into());
+        };
+        // Check the actual joint's limits in either travel direction without
+        // ever committing a pose as part of editing the study.
+        query.prepare_position(session.document(), query.start)?;
+        query.prepare_position(session.document(), query.end)?;
+        let mut entity = SavedMotionStudy {
+            pairs: query.pairs,
+            joint: query.joint,
+            coordinate: query.coordinate,
+            start: self.start.clone(),
+            end: self.end.clone(),
+            step: self.step.clone(),
+            contact_tolerance_mm: query.contact_tolerance_mm,
+            required_clearance_mm: self.required_mm(session)?,
+        }
+        .entity(id, name)?;
+        entity.description.clone_from(&original.description);
+        Ok(entity)
+    }
+
     pub(super) fn seed_study(&mut self, study: SavedMotionStudy) {
         self.saved_study = true;
         self.a = study.pairs.first().map(|pair| pair.a.clone());
@@ -108,6 +148,7 @@ impl InspectionPanel {
         Self {
             range,
             saved_study: false,
+            edit_name: None,
             catalog,
             a: selection.occurrences.first().cloned(),
             b: selection.occurrences.get(1).cloned(),
@@ -712,36 +753,28 @@ impl InspectionPanel {
         document: &Document,
         scene: Option<&Arc<Scene>>,
     ) {
-        if self.saved_study {
-            if let Some(joint) = self.joint.and_then(|id| session.document().get(id)) {
-                ui.small(&joint.name);
-            }
-        } else {
+        if let Some(name) = &mut self.edit_name {
+            ui.strong(crate::localization::localized_format!(
+                "Edit study",
+                "Studie bearbeiten"
+            ));
+            let label = ui.label(crate::localization::localized_format!(
+                "Study name",
+                "Studienname"
+            ));
+            ui.add(
+                controls::inspector_text_edit(name).desired_width(controls::inspector_width(ui)),
+            )
+            .labelled_by(label.id);
+        }
+        if !self.saved_study {
             if !self.range {
                 ui.small("Exact native solid overlap and finite-BRep minimum clearance at the current assembled pose.");
             }
             self.show_inputs(ui, session);
         }
         if let Some(range) = self.range_query() {
-            let (start, end, unit) = (range.start, range.end, range.unit());
-            let mut value = self.position.unwrap_or(start);
-            let label = ui.label(crate::localization::localized_format!(
-                "Travel",
-                "Verfahrweg"
-            ));
-            let slider = ui
-                .scope(|ui| {
-                    ui.spacing_mut().slider_width = ui.available_width().max(28.);
-                    ui.add_enabled(
-                        start != end,
-                        egui::Slider::new(&mut value, start..=end)
-                            .smart_aim(false)
-                            .show_value(false),
-                    )
-                })
-                .inner
-                .labelled_by(label.id);
-            if slider.changed() || slider.drag_started() || slider.clicked() {
+            if let Some(value) = travel_control(ui, range, self.position) {
                 self.position = Some(value);
                 self.selected = match &self.report {
                     Some(AssemblyInspectionReport::Range(report)) => {
@@ -750,11 +783,6 @@ impl InspectionPanel {
                     _ => None,
                 };
             }
-            ui.horizontal(|ui| {
-                ui.small(sample_position(start, unit));
-                ui.strong(sample_position(value, unit));
-                ui.small(sample_position(end, unit));
-            });
             if !self.saved_study
                 && self.position.is_some()
                 && ui
@@ -927,6 +955,76 @@ impl InspectionPanel {
     }
 }
 
+/// Keep the same travel coordinate for drag, keyboard and text input.
+/// Angular studies use degrees in the Inspector and radians in the solver.
+fn travel_control(
+    ui: &mut egui::Ui,
+    query: &MotionRangeQuery,
+    position: Option<f64>,
+) -> Option<f64> {
+    use crate::{localization::localized_format, numeric_field::NumericField};
+    let unit = query.unit();
+    let angle = unit == SampleUnit::Radians;
+    let display = |v: f64| if angle { v.to_degrees() } else { v };
+    let (start, end) = (display(query.start), display(query.end));
+    let current = position.unwrap_or(query.start);
+    let mut value = display(current);
+    let label = ui
+        .horizontal(|ui| {
+            let label = ui.label(localized_format!("Travel", "Verfahrweg"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.strong(sample_position(current, unit));
+            });
+            label
+        })
+        .inner;
+    let slider = ui
+        .scope(|ui| {
+            ui.spacing_mut().slider_width = controls::inspector_width(ui).max(28.);
+            ui.add_enabled(
+                start != end,
+                egui::Slider::new(&mut value, start..=end)
+                    .smart_aim(false)
+                    .show_value(false),
+            )
+        })
+        .inner
+        .labelled_by(label.id);
+    ui.horizontal(|ui| {
+        ui.small(sample_position(query.start, unit));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.small(sample_position(query.end, unit));
+        });
+    });
+    let field = NumericField::new(
+        &localized_format!("Exact travel", "Exakter Verfahrweg"),
+        if angle { "deg" } else { "mm" },
+    )
+    .id(ui.make_persistent_id((
+        "study-travel",
+        query.joint,
+        coordinate_name(query.coordinate),
+    )))
+    .value(ui, &mut value, start..=end);
+    let updated = slider.changed()
+        || slider.drag_started()
+        || slider.clicked()
+        || field.input.changed() && value != display(current);
+    if !updated {
+        return None;
+    }
+    // Preserve exact range endpoints, including descending angles.
+    Some(if value == start {
+        query.start
+    } else if value == end {
+        query.end
+    } else if angle {
+        value.to_radians()
+    } else {
+        value
+    })
+}
+
 fn first_pair(report: &MotionRangeReport, position: Option<f64>) -> Option<usize> {
     report
         .samples
@@ -1086,7 +1184,7 @@ fn show_pairs(
 
 #[cfg(test)]
 #[path = "inspection_native_tests.rs"]
-mod native_tests;
+pub(super) mod native_tests;
 
 #[cfg(test)]
 #[path = "clearance_view_tests.rs"]

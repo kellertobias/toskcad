@@ -49,6 +49,10 @@ fn actor() -> Actor {
     Actor::local(Channel::Ui)
 }
 fn setup() -> (Session, Arc<Scene>, AssemblySelection) {
+    setup_joint(JointKind::Slider)
+}
+
+fn setup_joint(kind: JointKind) -> (Session, Arc<Scene>, AssemblySelection) {
     let mut session = Session::new(Document::new("Exact assembly query UI").unwrap()).unwrap();
     let part = PrimitiveRequest::new(
         "Rail",
@@ -76,7 +80,7 @@ fn setup() -> (Session, Arc<Scene>, AssemblySelection) {
     let joint = JointRequest::new(
         instance.instance,
         JointParameters {
-            kind: JointKind::Slider,
+            kind,
             target: JointAnchor::Frame {
                 frame: Box::new(PrimitiveFrame {
                     origin: [length(40.), length(20.), length(5.)],
@@ -133,6 +137,57 @@ fn setup() -> (Session, Arc<Scene>, AssemblySelection) {
         },
     )
 }
+pub(crate) fn study_project() -> (
+    Document,
+    EntityId,
+    [EntityId; 4],
+    AssemblyInspectionBackendFactory,
+) {
+    use multicad_core::{commands::Request, document::Mutation};
+    let (mut session, _, selection) = setup_joint(JointKind::Cylindrical);
+    let ids = std::array::from_fn(|_| EntityId::new());
+    let mut study = SavedMotionStudy {
+        pairs: vec![OccurrencePair {
+            a: selection.occurrences[0].clone(),
+            b: selection.occurrences[1].clone(),
+        }],
+        joint: selection.joint.unwrap(),
+        coordinate: JointCoordinate::Z,
+        start: length(0.),
+        end: length(12.),
+        step: length(6.),
+        contact_tolerance_mm: 1e-7,
+        required_clearance_mm: 0.,
+    };
+    let mut edits = Vec::new();
+    for (id, name) in ids
+        .into_iter()
+        .zip(["A travel", "B travel", "C travel", "D swing"])
+    {
+        if name == "D swing" {
+            study.coordinate = JointCoordinate::Rotation;
+            study.start = angle(90.);
+            study.end = angle(0.);
+            study.step = angle(-45.);
+        }
+        edits.push(Mutation::Insert(study.entity(id, name).unwrap()));
+    }
+    session
+        .apply(Request {
+            expected_revision: session.revision(),
+            actor: actor(),
+            label: "Save studies".into(),
+            edits,
+        })
+        .unwrap();
+    (
+        session.document().clone(),
+        selection.occurrences[1].root,
+        ids,
+        Arc::new(|| Box::new(WorkerBackend::new(false))),
+    )
+}
+
 fn wait(panel: &mut InspectionPanel, session: &Session) {
     let until = Instant::now() + Duration::from_secs(20);
     while panel.pending {

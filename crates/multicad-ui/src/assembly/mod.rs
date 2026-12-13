@@ -5,6 +5,8 @@ pub use clearance_view::ClearanceMarker;
 mod controller;
 mod forms;
 mod inspection;
+#[cfg(test)]
+pub(crate) use inspection::native_tests::study_project;
 pub use inspection::{AssemblyInspectionBackend, AssemblyInspectionBackendFactory};
 mod motion;
 mod proof;

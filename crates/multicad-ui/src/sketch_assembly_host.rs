@@ -40,14 +40,30 @@ impl SketchEditor {
             return false;
         }
         let mut tab = self.assembly.motion_tab;
+        let accent = crate::registry::Mode::Motion.color();
+        let width = crate::controls::inspector_width(ui);
+        ui.spacing_mut().item_spacing.y = 3.;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.;
+            let gap = 3.;
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.spacing_mut().button_padding.x = 2.;
+            let size = egui::vec2(((width - 2. * gap) / 3.).floor().max(1.), 28.);
             for (choice, label) in [
                 (MotionTab::Joints, localized_format!("Joints", "Gelenke")),
                 (MotionTab::Studies, localized_format!("Studies", "Studien")),
                 (MotionTab::Poses, localized_format!("Poses", "Posen")),
             ] {
-                ui.selectable_value(&mut tab, choice, label);
+                let active = tab == choice;
+                let mut button = egui::Button::new(egui::RichText::new(label).size(12.).strong())
+                    .selected(active)
+                    .corner_radius(4)
+                    .truncate();
+                if active {
+                    button = button.fill(accent).stroke(egui::Stroke::NONE);
+                }
+                if ui.add_sized(size, button).clicked() {
+                    tab = choice;
+                }
             }
         });
         if tab != self.assembly.motion_tab {
@@ -55,7 +71,7 @@ impl SketchEditor {
             self.assembly.motion_tab = tab;
             ui.ctx().request_repaint();
         }
-        ui.separator();
+        ui.add_space(2.);
         let scene = feed
             .visible()
             .filter(|_| feed.is_current(session.document().id(), session.revision()));
@@ -100,28 +116,75 @@ impl SketchEditor {
         entries.sort_by(|a, b| (a.name != "Closed", &a.name).cmp(&(b.name != "Closed", &b.name)));
         if entries.is_empty() {
             ui.small(empty);
+            return true;
         }
         let enabled = scene.is_some()
             && self.assembly.has_backend()
             && (!study || self.assembly.has_query_factory());
         let mut selected = None;
+        let mut edit = false;
+        let active = self.assembly.saved_view();
+        let compact = ui.clip_rect().height() < 340.;
+        let height = if compact { 24. } else { 28. };
+        let rows = if compact { 4. } else { 6. };
         ui.add_enabled_ui(enabled, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.;
-            for entry in entries {
-                ui.push_id(entry.id, |ui| {
-                    let row = ui
-                        .selectable_label(self.assembly.saved_view() == Some(entry.id), &entry.name)
-                        .on_hover_text(crate::localization::text(if study {
-                            "Evaluate the saved native samples without changing the assembly"
-                        } else {
-                            "Preview this saved pose"
-                        }));
-                    if row.clicked() {
-                        selected = Some(entry.id);
-                    }
+            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+            ui.spacing_mut().interact_size.y = height;
+            egui::Frame::new()
+                .fill(crate::theme::SURFACE)
+                .stroke(egui::Stroke::new(1., crate::theme::BORDER))
+                .corner_radius(4)
+                .inner_margin(2)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(("motion-list", study))
+                        .max_height(rows * height)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            for entry in entries {
+                                let current = active == Some(entry.id);
+                                let pen = study && current;
+                                ui.push_id(entry.id, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let width = (ui.available_width()
+                                            - if pen { 24. } else { 0. })
+                                        .max(1.);
+                                        let mut row =
+                                            egui::Button::selectable(current, &entry.name)
+                                                .right_text(())
+                                                .corner_radius(2)
+                                                .truncate();
+                                        if current {
+                                            row = row.fill(accent).stroke(egui::Stroke::NONE);
+                                        }
+                                        if ui
+                                            .add_sized([width, height], row)
+                                            .on_hover_text(&entry.name)
+                                            .clicked()
+                                            && !current
+                                        {
+                                            selected = Some(entry.id);
+                                        }
+                                        if pen {
+                                            edit = crate::icons::compact_button(
+                                                ui,
+                                                crate::icons::Icon::Sketch,
+                                                &localized_format!(
+                                                    "Edit study",
+                                                    "Studie bearbeiten"
+                                                ),
+                                            )
+                                            .clicked();
+                                        }
+                                    });
+                                });
+                            }
+                        });
                 });
-            }
         });
+        if edit && let Err(error) = self.assembly.edit_study(session, resources) {
+            self.message = error;
+        }
         if let (Some(id), Some(scene)) = (selected, scene) {
             if let Err(error) = self
                 .assembly
@@ -130,9 +193,6 @@ impl SketchEditor {
                 self.message = error;
             }
             ui.ctx().request_repaint();
-        }
-        if self.assembly.active() {
-            ui.separator();
         }
         !self.assembly.active()
     }

@@ -12,7 +12,7 @@ use crate::{
 };
 use multicad_core::{
     commands::{Actor, Channel, Prepared, Request, Session, SessionStamp},
-    document::{EntityData, EntityId},
+    document::{EntityData, EntityId, Mutation},
     model,
     project_file::{ContentHash, ProjectResources},
     references::{self, Resolution},
@@ -85,7 +85,8 @@ impl AssemblyController {
         self.form.is_some()
     }
     pub fn dirty(&self) -> bool {
-        self.saved_view.is_none() && self.form.as_ref().is_some_and(|f| f.tool.authoring())
+        self.editing_study()
+            || self.saved_view.is_none() && self.form.as_ref().is_some_and(|f| f.tool.authoring())
     }
     pub fn label(&self) -> &'static str {
         self.form.as_ref().map_or("Assembly", |f| f.tool.label())
@@ -108,11 +109,36 @@ impl AssemblyController {
             || self.motion_inspection.as_ref().is_some_and(|p| p.pending)
     }
     pub(crate) fn motion_preview(&self) -> bool {
-        self.saved_view.is_some() || self.motion_changes().is_some()
+        self.saved_view.is_some() && !self.editing_study() || self.motion_changes().is_some()
     }
 
     pub(crate) fn temporary_motion(&self) -> bool {
-        self.motion_changes().is_some() || (self.saved_view.is_some() && self.inspection.is_some())
+        self.motion_changes().is_some()
+            || (self.saved_view.is_some() && self.inspection.is_some() && !self.editing_study())
+    }
+
+    fn editing_study(&self) -> bool {
+        self.inspection
+            .as_ref()
+            .is_some_and(InspectionPanel::editing_study)
+    }
+
+    pub(crate) fn edit_study(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+    ) -> Result<(), String> {
+        self.current(session, resources)?;
+        let entity = self
+            .saved_view
+            .and_then(|id| session.document().get(id))
+            .ok_or("Select a motion study")?;
+        self.inspection
+            .as_mut()
+            .ok_or("Select a motion study")?
+            .begin_edit(&entity.name);
+        self.error = None;
+        Ok(())
     }
 
     /// Browsing the joint list does not start a tool or block document actions.
@@ -521,6 +547,9 @@ impl AssemblyController {
         }
     }
     pub fn can_apply(&self, session: &Session, resources: &ProjectResources) -> bool {
+        if self.editing_study() {
+            return !self.pending() && self.current(session, resources).is_ok();
+        }
         let restoring_pose = self
             .form
             .as_ref()
@@ -548,6 +577,27 @@ impl AssemblyController {
             return Err(
                 "Wait for a successful native preview of the current assembly inputs".into(),
             );
+        }
+        if self.editing_study() {
+            let id = self.saved_view.expect("selected study");
+            let replacement = self
+                .inspection
+                .as_ref()
+                .expect("study editor")
+                .replacement(session, id)?;
+            session
+                .apply(Request {
+                    expected_revision: session.revision(),
+                    actor: Actor::local(self.scope.as_ref().expect("active study").channel),
+                    label: "Edit motion study".into(),
+                    edits: vec![Mutation::Replace(replacement)],
+                })
+                .map_err(|error| error.to_string())?;
+            self.cancel();
+            return Ok(AssemblyOutcome::Applied {
+                selected: vec![id],
+                label: "Motion study",
+            });
         }
         let candidate = self.candidate.take().expect("checked candidate");
         if ContentHash::document(candidate.prepared.document())? != candidate.source {
@@ -925,7 +975,9 @@ impl AssemblyController {
             }
         }
         if let Some(p) = &mut self.inspection {
-            p.show(ui, session, self.base_scene.as_ref());
+            ui.push_id(self.saved_view, |ui| {
+                p.show(ui, session, self.base_scene.as_ref())
+            });
         }
         if let Some(error) = &self.error {
             let error = crate::localization::feedback(error);

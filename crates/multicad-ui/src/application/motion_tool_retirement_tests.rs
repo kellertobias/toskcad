@@ -99,6 +99,101 @@ fn motion_project() -> (Document, EntityId, EntityId, EntityId) {
 }
 
 #[test]
+fn compact_motion_inspector_selects_one_study_and_accepts_exact_mm_and_degrees() {
+    let (source, instance, ids, factory) = crate::assembly::study_project();
+    let mut h = Harness::with_size(source.clone(), egui::vec2(1024., 600.));
+    h.app.set_assembly_query_backends(factory);
+    h.click_label("Simulation");
+    h.click_label("Studies");
+    h.click_label("A travel");
+    let mut out = h.render(vec![]);
+    let nodes = out.platform_output.accesskit_update.take().unwrap().nodes;
+    out.drop_without_applying_deltas();
+    let bounds = |name| {
+        nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(name))
+            .unwrap()
+            .1
+            .bounds()
+            .unwrap()
+    };
+    let tabs = ["Joints", "Studies", "Poses"].map(bounds);
+    for tab in &tabs[1..] {
+        assert_eq!(tab.y0, tabs[0].y0);
+        assert!(((tab.x1 - tab.x0) - (tabs[0].x1 - tabs[0].x0)).abs() <= 1.);
+    }
+    for name in ["A travel", "B travel", "C travel", "D swing"] {
+        let row = bounds(name);
+        assert!(row.x1 - row.x0 > 0.8 * (tabs[2].x1 - tabs[0].x0));
+    }
+    h.type_into_field("Exact travel", "4.375");
+    h.until("typed linear travel between samples", |app| {
+        let p = app.current();
+        p.sketch
+            .assembly_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .and_then(|view| view.native_instance_bounds(instance))
+            .is_some_and(|bounds| bounds[0][2] == 9.375)
+    });
+    h.click_label("D swing");
+    assert_eq!(
+        h.app.current().sketch.assembly_for_tests().saved_view(),
+        Some(ids[3])
+    );
+    h.type_into_field("Exact travel", "32.25");
+    h.until("typed angular travel in a descending range", |app| {
+        let p = app.current();
+        p.sketch
+            .assembly_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .is_some_and(|view| {
+                let receipt = view.assembly_evaluation().unwrap();
+                let leaf = receipt
+                    .leaves
+                    .iter()
+                    .find(|leaf| leaf.path.root == instance)
+                    .unwrap();
+                let x = leaf.pose.vector([1., 0., 0.]);
+                (multicad_precision::PortableMath::portable_atan2(x[1], x[0]).to_degrees() - 32.25)
+                    .abs()
+                    < 1e-8
+            })
+    });
+    assert!(h.texts().iter().any(|label| label == "32.25°"));
+    h.click_label("Close");
+    assert_eq!(h.app.current().session.document(), &source);
+    assert_eq!(h.app.current().session.revision(), 0);
+}
+
+#[test]
+fn editing_a_selected_motion_study_cancels_or_commits_one_undoable_change() {
+    let (source, _, ids, factory) = crate::assembly::study_project();
+    let mut h = Harness::new(source.clone());
+    h.app.set_assembly_query_backends(factory);
+    h.click_label("Simulation");
+    h.click_label("Studies");
+    h.click_label("B travel");
+    h.click_label("Edit study");
+    h.type_into_field("Study name", "Discard this edit");
+    h.click_label("Cancel");
+    assert_eq!(h.app.current().session.document(), &source);
+    h.click_label("B travel");
+    h.click_label("Edit study");
+    h.type_into_field("Study name", "Short travel");
+    h.click_label("Apply");
+    let session = &mut h.app.current_mut().session;
+    assert_eq!(session.revision(), 1);
+    assert_eq!(session.document().get(ids[1]).unwrap().name, "Short travel");
+    assert_eq!(
+        read_saved_motion_study(session.document(), ids[1]).unwrap(),
+        read_saved_motion_study(&source, ids[1]).unwrap()
+    );
+    session.undo(1, Actor::local(Channel::Ui)).unwrap();
+    assert_eq!(session.document(), &source);
+}
+
+#[test]
 fn joint_motion_shortcut_shows_inline_sliders_and_close_restores_source() {
     use egui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
     let (source, mounted, _, _) = motion_project();
