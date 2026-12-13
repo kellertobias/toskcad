@@ -3420,7 +3420,9 @@ impl Solid {
             None => (Vec::new(), Vec::new()),
             Some(deflection) if self.uses_rust_geometry() => {
                 self.validate_display_deflection(deflection)?;
-                let edges = if let Some(body) = self.pipe_hardware_body() {
+                let edges = if let Some(body) = self.bored_thread_body() {
+                    body.display_edges(deflection)?
+                } else if let Some(body) = self.pipe_hardware_body() {
                     body.display_edges(deflection, self.policy)?
                 } else if let Some((body, frame)) = self.repaired_phillips_body() {
                     if body.has_degree11_source() {
@@ -3524,6 +3526,9 @@ impl Solid {
     }
     pub fn display_edges(&self, deflection_mm: f64) -> Result<Vec<DisplayEdge>, GeometryError> {
         self.validate_display_deflection(deflection_mm)?;
+        if let Some(body) = self.bored_thread_body() {
+            return body.display_edges(deflection_mm);
+        }
         if let Some(body) = self.pipe_hardware_body() {
             return body.display_edges(deflection_mm, self.policy);
         }

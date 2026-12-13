@@ -230,6 +230,26 @@ fn project_rust(
     {
         return vectors;
     }
+    if !options.hidden_lines
+        && options.section_offset_mm.is_none()
+        && solids.iter().any(|s| s.solid.bored_thread_body().is_some())
+    {
+        let mut changed = false;
+        let inputs = solids
+            .iter()
+            .map(|input| {
+                let stock = input.solid.axial_thread_stock(options.frame.normal());
+                changed |= stock.is_some();
+                DrawingSolid {
+                    solid: stock.unwrap_or(input.solid),
+                    hatch: input.hatch,
+                }
+            })
+            .collect::<Vec<_>>();
+        if changed {
+            return project_drawing(&inputs, options);
+        }
+    }
     // Bored rectangular prisms draw through the equivalent orthogonal
     // stock, which the curved, aperture and section providers qualify.
     let equivalents = solids

@@ -82,6 +82,28 @@ fn unit(v: Point) -> Point {
 }
 
 impl Solid {
+    /// Original mouths of a through bore with a fully buried thread band.
+    /// Both collars survive at the stock radius. Positions are in world space.
+    pub fn buried_thread_mouths(&self) -> Option<(EntityId, [Point; 2], f64)> {
+        let body = self.bored_thread_body()?;
+        let bore = body.bore();
+        Some((
+            body.feature,
+            bore.centers_mm.map(|p| body.world(p)),
+            bore.radius_mm,
+        ))
+    }
+
+    /// Looking down either collar, the wider buried void changes neither
+    /// the visible edges nor the aperture of the retained stock.
+    pub(crate) fn axial_thread_stock(&self, normal: Point) -> Option<&Self> {
+        let (_, [a, b], _) = self.buried_thread_mouths()?;
+        let axis = unit(std::array::from_fn(|i| b[i] - a[i]));
+        let residual = cross(normal, axis);
+        (dot(residual, residual) < 1e-24)
+            .then(|| &self.bored_thread_body().expect("checked above").stock)
+    }
+
     /// Cut an internal thread whose complete axial interval lies inside an
     /// existing coaxial through bore. The bore must lie inside the thread
     /// root, and the protected collar around the crest must be original
@@ -704,6 +726,53 @@ impl BoredThreadBody {
             .validate()
             .map_err(|cause| error(OPERATION, GeometryErrorKind::InvalidResult, cause))?;
         Ok(snapshot)
+    }
+
+    /// Match topology's stock, two step rims and offset thread-tool ordinals.
+    /// The helical rails need the original tool's sampling law.
+    pub(super) fn display_edges(&self, deflection: f64) -> Result<Vec<DisplayEdge>, GeometryError> {
+        let mut edges = self.stock.display_edges(deflection)?;
+        let base = edges.len() as u32;
+        let (_, _, _, interval) = self.axial();
+        let rims = TopologySnapshot {
+            owner: self.feature,
+            revision: 0,
+            elements: interval
+                .into_iter()
+                .enumerate()
+                .map(|(i, s)| TopologyElement {
+                    key: TopologyKey {
+                        kind: TopologyKind::Edge,
+                        ordinal: base + i as u32,
+                    },
+                    geometry: Some(self.circle(s)),
+                    origins: BTreeSet::new(),
+                    boundary: BTreeSet::new(),
+                    frames: vec![],
+                })
+                .collect::<Vec<_>>()
+                .into(),
+        };
+        edges.extend(crate::rust_display::edges(None, &rims, deflection)?);
+        edges.extend(
+            self.tool
+                .display_edges(deflection)?
+                .into_iter()
+                .map(|mut edge| {
+                    edge.index += base + 2;
+                    edge
+                }),
+        );
+        if edges.iter().map(|e| e.points_mm.len()).sum::<usize>()
+            > crate::rust_display::MAX_EDGE_POINTS
+        {
+            return Err(error(
+                OPERATION,
+                GeometryErrorKind::Limit,
+                "Threaded bore display exceeds its edge point budget",
+            ));
+        }
+        Ok(edges)
     }
 
     pub(super) fn mesh(
