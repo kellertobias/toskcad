@@ -219,7 +219,13 @@ pub fn prepare(
             ("Place reference image", Mutation::Insert(entity))
         }
     } else {
-        ("Remove reference image", Mutation::Remove(id))
+        return crate::hierarchy::prepare(
+            session,
+            expected_revision,
+            actor,
+            crate::hierarchy::Action::Delete { id },
+        )
+        .map(|edit| edit.prepared);
     };
     let prepared = session.prepare(Request {
         expected_revision,
@@ -294,10 +300,20 @@ mod tests {
             assert_eq!(stored, image);
             assert_eq!(stored.rgba().unwrap().len(), 8 * 4 * 4);
             assert_eq!(stored.placement.corners(stored.size)[0], [2., -16., 18.]);
+            let hide = crate::hierarchy::prepare(
+                &s,
+                s.revision(),
+                actor(),
+                crate::hierarchy::Action::SetVisible { id, visible: false },
+            )
+            .unwrap();
+            s.commit(hide.prepared).unwrap();
             s.commit(prepare(&s, s.revision(), actor(), id, None).unwrap())
                 .unwrap();
             assert!(images(s.document()).next().is_none());
+            assert!(!s.document().hierarchy().hidden.contains(&id));
             s.undo(s.revision(), actor()).unwrap();
+            assert!(s.document().hierarchy().hidden.contains(&id));
             assert_eq!(read(s.document().get(id).unwrap()).unwrap(), image);
         }
     }
