@@ -3605,6 +3605,9 @@ impl Solid {
     /// solid. Keep their ordinals and samples for topology and All Edges.
     pub fn coplanar_edge_indices(&self) -> BTreeSet<u32> {
         let tolerance = self.policy.linear_tolerance_mm;
+        if let Some((body, _)) = self.axial_stack_body() {
+            return body.smooth_edges();
+        }
         if let Some((body, _)) = self.planar_boolean_body() {
             body.coplanar_edge_indices(tolerance)
         } else if let Some((body, _)) = self.warped_union_body() {

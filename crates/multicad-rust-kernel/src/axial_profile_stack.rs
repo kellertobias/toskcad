@@ -4,6 +4,8 @@ use crate::normal_sweep::Edge as Edge2;
 use std::{f64::consts::PI, ops::Range};
 
 mod blind_counterbore;
+mod builder;
+mod cylindrical_relief;
 mod shell;
 pub use blind_counterbore::{BlindCounterboreSource, RectangularBlindCounterbore};
 #[cfg(test)]

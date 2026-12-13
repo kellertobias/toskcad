@@ -72,6 +72,63 @@ fn rectangular_operand(solid: &Solid, frame: PlaneFrame) -> Option<Operand> {
 }
 
 impl Solid {
+    /// Place the developed region on the selected, complete lateral face.
+    /// The new shell retains the input's cap and side provenance.
+    pub fn rust_cylindrical_relief(
+        &self,
+        face: u32,
+        ring: &[[f64; 2]],
+        placement: [f64; 2],
+        depth_mm: f64,
+        feature: EntityId,
+    ) -> Result<Self, GeometryError> {
+        let Some((_, _, radius, height)) = self.rust_cylinder_axis() else {
+            return Err(input(
+                "Select the side of an unmodified cylinder or a forward circular extrusion",
+            ));
+        };
+        if feature.is_nil() || face != 2 {
+            return Err(input(
+                "Pick the curved side of the cylinder, away from its end faces",
+            ));
+        }
+        let (_, frame) = self.axial_cylinder_frame().expect("checked cylinder axis");
+        let minimum = self.policy.minimum_feature_mm;
+        if depth_mm.abs() < minimum || radius + depth_mm < minimum {
+            return Err(input(
+                "Use a nonzero depth and leave material between the recess and the cylinder axis",
+            ));
+        }
+        let geometry=ProfileStack::cylindrical_relief(radius,height,ring,placement[0],placement[1],depth_mm,self.policy.linear_tolerance_mm,minimum).map_err(|e|match e{
+            axial_profile_stack::Error::Limit=>input("Simplify the outline to at most 128 edges and fewer distinct stations"),
+            axial_profile_stack::Error::Unsupported=>input("Use horizontal and vertical sketch lines, keep the outline between the ends and narrower than one circumference"),
+            _=>input("Use one simple closed profile with distinct corners and enough clearance from the cylinder ends"),
+        })?;
+        let source = self.rust_topology().expect("native cylinder")?;
+        let origins = geometry
+            .faces()
+            .iter()
+            .enumerate()
+            .map(|(index, patch)| {
+                let tag = patch.sources[0];
+                let mut origins = vec![Origin {
+                    source: feature,
+                    role: format!("surface-normal.{tag}.{index}"),
+                }];
+                if tag <= 2
+                    && let Some(original) = source
+                        .elements
+                        .iter()
+                        .find(|e| e.key.kind == TopologyKind::Face && e.key.ordinal == tag as u32)
+                {
+                    origins.extend(original.origins.iter().cloned());
+                }
+                origins
+            })
+            .collect();
+        AxialStackBody::place_with_origins(geometry, frame, feature, origins, self.policy)
+    }
+
     pub fn union_round_rectangular_stack(
         solids: &[&Self],
         feature: EntityId,
@@ -261,6 +318,23 @@ impl AxialStackBody {
         })
     }
 
+    /// Chart subdivisions on the very same cylinder have no visible crease.
+    pub(super) fn smooth_edges(&self) -> BTreeSet<u32> {
+        let mut supports = vec![None; self.geometry.edges().len()];
+        let mut seams = BTreeSet::new();
+        for face in self.geometry.faces() {
+            if !matches!(face.support, Support::Cylinder { .. }) {
+                continue;
+            }
+            for side in &face.boundary {
+                if supports[side.edge].replace(face.support) == Some(face.support) {
+                    seams.insert(side.edge as u32);
+                }
+            }
+        }
+        seams
+    }
+
     pub(super) fn volume_mm3(&self) -> f64 {
         self.geometry.volume_mm3()
     }
@@ -318,7 +392,11 @@ impl AxialStackBody {
         let edge = &self.geometry.edges()[face.boundary[0].edge];
         let origin = self.geometry.vertices()[edge.vertices[0]];
         let basis = normal.iter().position(|coordinate| *coordinate != 0.)?;
-        let u = std::array::from_fn(|i| f64::from(i == (basis + 1) % 3));
+        let u = if normal[0] != 0. && normal[1] != 0. {
+            [0., 0., 1.]
+        } else {
+            std::array::from_fn(|i| f64::from(i == (basis + 1) % 3))
+        };
         Some(ReferenceFrame {
             origin_mm: position(frame, origin),
             u: vector(frame, u),

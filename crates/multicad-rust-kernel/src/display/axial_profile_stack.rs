@@ -9,7 +9,9 @@ pub fn axial_profile_stack(
     options: Tessellation,
 ) -> Result<DisplayMesh, MeshError> {
     options.check()?;
-    let counts: Vec<_> = stack
+    // Match concentric rings across a shallow radial step. Independent
+    // chord counts can let the inner ring cross the outer polygon.
+    let mut counts: Vec<_> = stack
         .edges()
         .iter()
         .map(|edge| match edge.curve {
@@ -21,6 +23,18 @@ pub fn axial_profile_stack(
             } => options.arc_segments(radius_mm, sweep_rad),
         })
         .collect::<Result<_, _>>()?;
+    let mut maximum = std::collections::BTreeMap::<u64, usize>::new();
+    for (edge, &count) in stack.edges().iter().zip(&counts) {
+        if let Curve::Arc { sweep_rad, .. } = edge.curve {
+            let n = maximum.entry(sweep_rad.abs().to_bits()).or_default();
+            *n = (*n).max(count);
+        }
+    }
+    for (edge, count) in stack.edges().iter().zip(&mut counts) {
+        if let Curve::Arc { sweep_rad, .. } = edge.curve {
+            *count = maximum[&sweep_rad.abs().to_bits()];
+        }
+    }
     let triangles = stack
         .faces()
         .iter()
@@ -82,7 +96,9 @@ pub fn axial_profile_stack(
         let ordinal = ordinal as u32;
         match face.support {
             Support::Plane { normal } => {
-                let axis = normal.iter().position(|&v| v != 0.).expect("cardinal face");
+                let axis = (0..3)
+                    .max_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs()))
+                    .unwrap();
                 let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
                 let mut polygon = Vec::new();
                 for &edge in &face.boundary {
@@ -95,7 +111,7 @@ pub fn axial_profile_stack(
                     .map(|&vertex| {
                         Point2::new(
                             mesh.vertices[3 * vertex + u],
-                            normal[axis] * mesh.vertices[3 * vertex + v],
+                            normal[axis].signum() * mesh.vertices[3 * vertex + v],
                         )
                     })
                     .collect();
