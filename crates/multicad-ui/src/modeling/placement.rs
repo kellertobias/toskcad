@@ -322,6 +322,12 @@ impl PlacementPanel {
         };
         let element = source.elements.iter().find(|e| e.key == key)?;
         let point = match element.geometry? {
+            AnalyticGeometry::Plane { .. } => {
+                scene
+                    .producer_geometry(source.owner)?
+                    .face_outward(key.ordinal)?
+                    .1
+            }
             AnalyticGeometry::Point { position_mm } => position_mm,
             AnalyticGeometry::Line { a_mm, b_mm } => {
                 std::array::from_fn(|axis| (a_mm[axis] + b_mm[axis]) * 0.5)
@@ -336,7 +342,7 @@ impl PlacementPanel {
         match self.reshape_request()?.selection.kind {
             TopologyKind::Edge => Some("Move edge"),
             TopologyKind::Vertex => Some("Move vertex"),
-            TopologyKind::Face => None,
+            TopologyKind::Face => Some("Move face"),
         }
     }
     pub fn existing(document: &Document, id: EntityId) -> Result<Self, String> {
@@ -756,7 +762,7 @@ impl PlacementPanel {
                 changed |= field.show(
                     ui,
                     label,
-                    "Signed world offset applied to the selected edge or vertex",
+                    "Signed world offset applied to the selected face, edge or vertex",
                 );
             }
             return self.show_actions(ui, document, enabled, preview, changed);

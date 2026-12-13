@@ -1,6 +1,9 @@
 //! Full application replays for the shared model, linked reference views, and perspective.
 use super::{ui_harness::Harness, *};
-use crate::{camera::Camera, viewport::Scene};
+use crate::{
+    camera::Camera,
+    viewport::{PickFilter, Scene},
+};
 use multicad_core::model::{self, PrimitiveParameters, PrimitiveRequest};
 
 fn stock_parts() -> (Document, [EntityId; 2]) {
@@ -422,14 +425,14 @@ fn secondary_pane_picks_share_one_checked_edit_and_undo_history() {
     assert_scene_callbacks(&mut h);
 }
 
-fn begin_topology_move(h: &mut Harness, part: EntityId, vertices: bool) {
-    use crate::viewport::PickFilter;
-
-    let mode = if vertices {
-        "Vertices (points)"
-    } else {
-        "Edges"
+fn begin_topology_move(h: &mut Harness, part: EntityId, filter: PickFilter) {
+    let (point, tool) = match filter {
+        PickFilter::Faces => ([30., 10., 5.], "Move face"),
+        PickFilter::Edges => ([30., 20., 5.], "Move edge"),
+        PickFilter::Vertices => ([30., 20., 10.], "Move vertex"),
+        _ => unreachable!(),
     };
+    let mode = filter.selection_label();
     let selected = format!("Selection · {mode}");
     let labels = h.texts();
     if !labels.contains(&selected) {
@@ -452,28 +455,17 @@ fn begin_topology_move(h: &mut Harness, part: EntityId, vertices: bool) {
     h.frame(vec![]);
     let project = h.app.current();
     let rect = project.sketch.viewport_rect.unwrap();
-    let position = in_pane((camera, rect), [30., 20., if vertices { 10. } else { 5. }]);
+    let position = in_pane((camera, rect), point);
     let actual = project
         .scene
         .visible()
         .unwrap()
-        .pick_screen(
-            camera,
-            rect,
-            position,
-            if vertices {
-                PickFilter::Vertices
-            } else {
-                PickFilter::Edges
-            },
-            false,
-        )
-        .expect("the intended native corner or edge is visible");
+        .pick_screen(camera, rect, position, filter, false)
+        .expect("the intended native selection is visible");
     assert_eq!(actual.instance, part);
     assert!(actual.intent.is_some());
     h.click_at(position);
     h.click_label("Move / Copy");
-    let tool = if vertices { "Move vertex" } else { "Move edge" };
     let labels = h.texts();
     assert!(labels.iter().any(|label| label == tool), "{labels:?}");
 }
@@ -544,24 +536,33 @@ fn drag_reshape_x(h: &mut Harness, part: EntityId, delta: f32) {
     h.frame(vec![egui::Event::PointerMoved(to)]);
     h.frame(vec![button(to, false)]);
     h.frame(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
-    h.until("the edge preview at the released location", |app| {
+    h.until("the reshape preview at the released location", |app| {
         reshape_preview_x(app, part).is_some_and(|x| (x - (30. + f64::from(delta))).abs() < 0.05)
     });
 }
 
 #[test]
 fn typed_edge_move_drags_a_native_preview_cancels_and_refuses_collapse() {
+    check_topology_drag(PickFilter::Edges, "Edit Move edge");
+}
+
+#[test]
+fn typed_face_move_drags_a_native_preview_cancels_and_refuses_collapse() {
+    check_topology_drag(PickFilter::Faces, "Edit Move face");
+}
+
+fn check_topology_drag(filter: PickFilter, edit: &str) {
     let (document, parts) = stock_parts();
     let mut h = Harness::new(document.clone());
     let target = parts[0];
-    begin_topology_move(&mut h, target, false);
+    begin_topology_move(&mut h, target, filter);
     drag_reshape_x(&mut h, target, 8.);
     assert_eq!(h.app.current().session.document(), &document);
     h.key(egui::Key::Escape);
     assert!(!h.modeling());
     assert_eq!(h.app.current().session.document(), &document);
 
-    begin_topology_move(&mut h, target, false);
+    begin_topology_move(&mut h, target, filter);
     h.type_into_field("X", "-30");
     let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !h
@@ -583,7 +584,7 @@ fn typed_edge_move_drags_a_native_preview_cancels_and_refuses_collapse() {
     assert_eq!(project.session.document(), &document);
     h.click_label("Cancel");
 
-    begin_topology_move(&mut h, target, false);
+    begin_topology_move(&mut h, target, filter);
     drag_reshape_x(&mut h, target, 8.);
     h.click_label("Apply");
     wait_scene(&mut h, 1);
@@ -602,11 +603,11 @@ fn typed_edge_move_drags_a_native_preview_cancels_and_refuses_collapse() {
     wait_scene(&mut h, 3);
     assert_eq!(h.app.current().session.document(), &applied);
     h.click_label("Near stock");
-    h.click_label("Edit Move edge");
+    h.click_label(edit);
     reshape_x_handle(&mut h);
     h.type_into_field("X", "12");
     h.until(
-        "the reopened edit measures displacement from the original edge",
+        "the reopened edit measures displacement from the original selection",
         |app| reshape_preview_x(app, target) == Some(42.),
     );
     h.click_label("Cancel");
@@ -618,7 +619,7 @@ fn the_move_tool_accepts_a_typed_vertex_without_translating_the_part() {
     let (document, parts) = stock_parts();
     let mut h = Harness::new(document.clone());
     let part = parts[0];
-    begin_topology_move(&mut h, part, true);
+    begin_topology_move(&mut h, part, PickFilter::Vertices);
     h.type_into_field("X", "5.00024");
     h.until("the native vertex preview", |app| {
         reshape_preview_x(app, part).is_some_and(|x| (x - 35.00024).abs() < 1e-8)

@@ -369,16 +369,20 @@ impl SketchEditor {
                 .map(|entity| &entity.data),
             Some(EntityData::Part { .. })
         ) {
-            return Err("Select an edge or vertex on the Part definition; a linked Instance moves as a whole".into());
+            return Err("Select a planar face, edge or vertex on the Part definition; a linked Instance moves as a whole".into());
         }
         let hit = scene
             .refresh_hit(&hit)
-            .ok_or("Select a current native edge or vertex")?;
+            .ok_or("Select a current native face, edge or vertex")?;
         if !matches!(
             scene.analytic_hit(&hit),
-            Some(AnalyticGeometry::Line { .. } | AnalyticGeometry::Point { .. })
+            Some(
+                AnalyticGeometry::Plane { .. }
+                    | AnalyticGeometry::Line { .. }
+                    | AnalyticGeometry::Point { .. }
+            )
         ) {
-            return Err("Select a straight native edge or a vertex to reshape a box".into());
+            return Err("Select a planar face, straight edge or vertex to reshape the part".into());
         }
         let input = BodyInput {
             body: hit.instance,
@@ -424,7 +428,8 @@ impl SketchEditor {
                 use multicad_core::references::TopologyKind;
                 matches!(
                     (self.solid.filter, hit.key.kind),
-                    (PickFilter::Edges, TopologyKind::Edge)
+                    (PickFilter::Faces, TopologyKind::Face)
+                        | (PickFilter::Edges, TopologyKind::Edge)
                         | (PickFilter::Vertices, TopologyKind::Vertex)
                 )
             })

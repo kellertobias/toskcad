@@ -3422,7 +3422,7 @@ impl ModelToolController {
                 TopologyKind::Vertex => {
                     Some(crate::viewport::Selection::Vertex { instance, ordinal })
                 }
-                TopologyKind::Face => None,
+                TopologyKind::Face => Some(crate::viewport::Selection::Face { instance, ordinal }),
             };
         }
         let targets = self.placement_targets().or_else(|| self.scale_targets())?;
