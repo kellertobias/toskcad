@@ -77,7 +77,15 @@ def main():
     root = Path(__file__).resolve().parents[1]
     parser.add_argument("captures", nargs="?", type=Path, default=root / "tools/fixtures/website-screenshots")
     parser.add_argument("--output", type=Path, default=root / "website/assets")
+    parser.add_argument("--move-face", action="store_true", help="Build just the direct face example")
     args = parser.parse_args()
+    if args.move_face:
+        face = window(args.captures / "move-face-1360x860-2x.png")
+        args.output.mkdir(parents=True, exist_ok=True)
+        encode(face, args.output, "move-face-direct")
+        detail = face.crop((600, 510, 2080, 1446)).resize((800, 506), Image.Resampling.LANCZOS)
+        encode(detail, args.output, "move-face-direct-detail")
+        return
     names = ("workshop", "apartment", "drill-guide", "cylinder", "sketch-select")
     images = {name: window(args.captures / f"{name}.png") for name in names}
     args.output.mkdir(parents=True, exist_ok=True)

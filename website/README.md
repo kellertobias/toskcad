@@ -76,11 +76,13 @@ The landscape WB-102 presentation keeps the native isometric and its 22 weld cal
 
 The manual preserves each feature’s bookmark and makes the full text available without JavaScript. The enhanced view lets readers choose a category, filter its tool list, and open one tool at a time. It reuses reviewed ribbon artwork where available and uses workspace symbols for entries without dedicated artwork. Feature screenshots show the tool active or the relevant native settings and selection. Entries without verified captures use text instructions. Remaining tool-specific screenshots and native capture automation are tracked in [CAD-686](https://plans.tokenet.de/CAD/686).
 
-The command panels show current in-app tokens and arguments. ToskCAD 0.22.0 opens the Inspector for `box`. It rejects extra arguments to `box` and reports `model.box` as unknown. Follow [CAD-688](https://plans.tokenet.de/CAD/688) for argument-driven modeling tools and [CAD-687](https://plans.tokenet.de/CAD/687) for direct face movement.
+The command panels show current in-app tokens and arguments. ToskCAD 0.22.0 opens the Inspector for `box`. It rejects extra arguments to `box` and reports `model.box` as unknown. Follow [CAD-688](https://plans.tokenet.de/CAD/688) for argument-driven modeling tools.
 
 The workshop image enlarges the viewport. The apartment uses the native camera to frame the model, keeping the complete Levels sidebar, Elevation overlay and origin marker in view. The drill-guide sketch uses `rect 4 4 116 86` on a copy of the bundled project with the three working bushing circles visible.
 
 ### Screenshot composition
+
+The direct face example requires a build containing CAD-687. Publish that example with the corresponding release. To capture it without a desktop window, run `node tools/with-temporary-cargo-target.mjs cargo run --locked -p multicad-ui --example project_shell_review -- Move-face.tcd /tmp/toskcad-move --move-face`. This mode creates Box 1 in memory, selects its top face and enters 10 mm in the Z field. Run `python3 tools/website-screenshots.py /tmp/toskcad-move --move-face` to generate both WebPs. The manual’s Extrude example uses its separate Join preview.
 
 To update the Architecture image, run `node tools/with-temporary-cargo-target.mjs cargo run --locked -p multicad-ui --example project_shell_review -- examples/apartment.tcd /tmp/toskcad-apartment --website-apartment` on a machine with a GPU. Check the floor name and elevation at the origin and the slab thickness in the side overlay. Copy `/tmp/toskcad-apartment/apartment-1360x860-2x.png` to `tools/fixtures/website-screenshots/apartment.png` before rebuilding the WebP. This mode renders the real application offscreen and removes the pointer.
 

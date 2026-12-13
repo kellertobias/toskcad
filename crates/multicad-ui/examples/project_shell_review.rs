@@ -82,6 +82,7 @@ enum Review {
     Architecture(Option<Category>),
     ArchitecturePlan,
     WebsiteApartment,
+    MoveFace,
     CompoundCutout(bool),
     WoodBox(bool),
     FdmAid,
@@ -117,6 +118,7 @@ impl Review {
             }
             .into(),
             Self::Architecture(None) => "architecture-root".into(),
+            Self::MoveFace => "move-face".into(),
             Self::WebsiteApartment => "apartment".into(),
             Self::ArchitecturePlan => "architecture-plan".into(),
             Self::CompoundCutout(plan) => if plan {
@@ -147,12 +149,76 @@ fn control(output: &egui::FullOutput, label: &str) -> Result<egui::Pos2, Error> 
                 .flatten()
         })
         .max_by(|a, b| (a.y1 - a.y0).total_cmp(&(b.y1 - b.y0)))
-        .ok_or_else(|| format!("Missing painted control: {label}"))?;
+        .map(|node| {
+            egui::pos2(
+                (node.x0 + node.x1) as f32 / 2.,
+                (node.y0 + node.y1) as f32 / 2.,
+            )
+        });
+    node.or_else(|| {
+        output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() * 0.5),
+            _ => None,
+        })
+    })
+    .ok_or_else(|| format!("Missing painted control: {label}").into())
+}
+fn move_project() -> Result<project_file::ProjectFile, Error> {
+    use multicad_core::{
+        commands::{Actor, Channel, Session},
+        model::{self, PrimitiveParameters, PrimitiveRequest},
+    };
+    let mut session = Session::new(Document::new("Move a face")?)?;
+    let stock = PrimitiveRequest::new(
+        "Box 1",
+        PrimitiveParameters::Box {
+            size: [80., 50., 30.].map(model::length),
+            frame: Default::default(),
+        },
+    );
+    let candidate = model::prepare_primitive(&session, 0, Actor::local(Channel::Ui), &stock)?;
+    session.commit(candidate.prepared)?;
+    Ok(project_file::ProjectFile::new(session.document().clone())?)
+}
+
+fn field_position(output: &egui::FullOutput, label: &str) -> Result<egui::Pos2, Error> {
+    let caption = output
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos.y + t.galley.size().y),
+            _ => None,
+        })
+        .ok_or_else(|| format!("Missing field caption {label}"))?;
+    let field = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .ok_or("Missing accessible fields")?
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput)
+        .filter_map(|(_, n)| n.bounds())
+        .filter(|b| b.y0 as f32 >= caption - 1.)
+        .min_by(|a, b| a.y0.total_cmp(&b.y0))
+        .ok_or_else(|| format!("Missing input for {label}"))?;
     Ok(egui::pos2(
-        (node.x0 + node.x1) as f32 / 2.,
-        (node.y0 + node.y1) as f32 / 2.,
+        ((field.x0 + field.x1) * 0.5) as f32,
+        ((field.y0 + field.y1) * 0.5) as f32,
     ))
 }
+
+fn replace_text(value: &str) -> Vec<egui::Event> {
+    let select = |pressed| egui::Event::Key {
+        key: egui::Key::A,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    };
+    vec![select(true), select(false), egui::Event::Text(value.into())]
+}
+
 fn pointer(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
     vec![
         egui::Event::PointerMoved(pos),
@@ -194,6 +260,7 @@ fn render(
             | Review::Architecture(_)
             | Review::ArchitecturePlan
             | Review::WebsiteApartment
+            | Review::MoveFace
             | Review::CompoundCutout(_)
             | Review::WoodBox(_)
             | Review::FdmAid
@@ -225,6 +292,15 @@ fn render(
     }
     let source_hash = project_file::ContentHash::document(app.current().session.document())?;
     let mut routes: std::collections::VecDeque<_> = match review {
+        Review::MoveFace => [
+            "Selection · Auto",
+            "Faces (surfaces)",
+            "Top face",
+            "Move / Copy",
+            "Z offset",
+        ]
+        .into_iter()
+        .collect(),
         Review::Project | Review::Model => [].into_iter().collect(),
         Review::DrawingInspector { selected_view } => std::iter::once("A1 · Plate overview")
             .chain(selected_view.then_some("Top projection"))
@@ -634,7 +710,18 @@ fn render(
                 ) && app.current().scene.visible().is_some());
         if native_model && ready && !fitted {
             initial_scene = app.current().scene.visible().map(|scene| scene.stamp());
-            app.current_mut().sketch.request_fit();
+            if matches!(review, Review::MoveFace) {
+                app.current_mut().sketch.camera = multicad_ui::camera::Camera {
+                    target: [40., 25., 20.],
+                    yaw: 0.65,
+                    pitch: 0.55,
+                    scale: 5.5,
+                    perspective: false,
+                    ..Default::default()
+                };
+            } else {
+                app.current_mut().sketch.request_fit();
+            }
             fitted = true;
             fitted_at = Some(Instant::now());
         }
@@ -646,8 +733,21 @@ fn render(
         {
             if let Some(pos) = release.take() {
                 events = pointer(pos, false);
+            } else if matches!(review, Review::MoveFace) && !tool_opened {
+                // Let any opened popover or inspector settle before clicking its next field.
+                tool_opened = true;
             } else if let Some(label) = routes.pop_front() {
-                let position = if matches!(
+                tool_opened = false;
+                let position = if matches!(review, Review::MoveFace) && label == "Top face" {
+                    let sketch = &app.current().sketch;
+                    let [x, y, _] = sketch.camera.project(
+                        [40., 25., 30.],
+                        sketch.viewport_rect.ok_or("Missing viewport")?,
+                    );
+                    Ok(egui::pos2(x, y))
+                } else if matches!(review, Review::MoveFace) && label == "Z offset" {
+                    field_position(&output, "Z")
+                } else if matches!(
                     review,
                     Review::DrawingInspector {
                         selected_view: true
@@ -670,6 +770,12 @@ fn render(
                 };
                 events = pointer(pos, true);
                 release = Some(pos);
+            } else if matches!(review, Review::MoveFace) && !tool_preview_requested {
+                if app.current().sketch.model_label() != "Move face" {
+                    return Err("Face edit did not activate".into());
+                }
+                events = replace_text("10");
+                tool_preview_requested = true;
             } else if matches!(review, Review::Materials(2)) && !tool_preview_requested {
                 // New material is created after the left actions were painted.
                 // Wait for their enabled state before queuing a pointer press.
@@ -778,7 +884,10 @@ fn render(
                     }
                 } else if !matches!(
                     review,
-                    Review::CompoundCutout(_) | Review::WoodBox(_) | Review::FdmAid
+                    Review::CompoundCutout(_)
+                        | Review::WoodBox(_)
+                        | Review::FdmAid
+                        | Review::MoveFace
                 ) || app
                     .current()
                     .sketch
@@ -901,8 +1010,7 @@ fn main() -> Result<(), Error> {
     let source = PathBuf::from(
         args.next()
             .ok_or("Usage: project_shell_review PROJECT.tcd OUTPUT_DIRECTORY")?,
-    )
-    .canonicalize()?;
+    );
     let output = PathBuf::from(args.next().ok_or("Missing output directory")?);
     let review_mode = match args.next() {
         None => 0,
@@ -916,9 +1024,10 @@ fn main() -> Result<(), Error> {
         Some(arg) if arg == "--drawing-inspector" => 8,
         Some(arg) if arg == "--model" => 9,
         Some(arg) if arg == "--website-apartment" => 10,
+        Some(arg) if arg == "--move-face" => 11,
         _ => {
             return Err(
-                "Expected optional --website-apartment, --model, --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
+                "Expected optional --move-face, --website-apartment, --model, --architecture, --architecture-views, --compound-cutout, --wood-box, --fdm-aid, --materials, --drawings or --drawing-inspector"
                     .into(),
             );
         }
@@ -927,12 +1036,16 @@ fn main() -> Result<(), Error> {
         return Err("Unexpected argument".into());
     }
     std::fs::create_dir_all(&output)?;
-    let project = project_file::read(
-        &mut std::fs::File::open(&source)?,
-        Default::default(),
-        &project_file::supported_capabilities(),
-    )?
-    .project;
+    let project = if review_mode == 11 {
+        move_project()?
+    } else {
+        project_file::read(
+            &mut std::fs::File::open(&source)?,
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )?
+        .project
+    };
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = wait(instance.request_adapter(&Default::default()))?;
     let (device, queue) = wait(adapter.request_device(&Default::default()))?;
@@ -964,6 +1077,8 @@ fn main() -> Result<(), Error> {
                 selected_view: true,
             },
         ]
+    } else if review_mode == 11 {
+        vec![Review::MoveFace]
     } else if review_mode == 10 {
         vec![Review::WebsiteApartment]
     } else if review_mode == 9 {
@@ -977,7 +1092,7 @@ fn main() -> Result<(), Error> {
     } else {
         vec![Review::Project]
     };
-    let sizes: &[_] = if review_mode == 10 {
+    let sizes: &[_] = if matches!(review_mode, 10 | 11) {
         &[([1360, 860], 2.)]
     } else if review_mode == 8 {
         &[([1024, 600], 1.), ([1360, 860], 1.)]

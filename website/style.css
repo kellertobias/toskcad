@@ -363,6 +363,3 @@ footer p { margin:0; }
 @media (min-width:801px) {
   .workshop-hero .intro { grid-template-columns:minmax(0,.72fr) minmax(0,1.48fr); }
 }
-@media (min-width:1000px) {
-  .move-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
-}
