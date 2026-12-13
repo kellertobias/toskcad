@@ -22,7 +22,6 @@ for (const {id, fixture, steps, expected} of recipes) {
   for (const [label, type, value] of snapshot.controls) {
     if (type === 'action' || label === 'Unlabelled input' || (general.has(label) && id !== 'project-metadata')) continue;
     if (snapshot.mode === 'Drawings' && id !== 'page-setup' && sheet.has(label) && !(label==='Orientation' && id.startsWith('drawing-') && !['Portrait','Landscape'].includes(value))) continue;
-    if (['box', 'sphere', 'cylinder', 'panel'].includes(id) && ['Width','Depth','Height','Length'].includes(label)) continue;
     if (id !== 'export-set' && id.startsWith('export-')) continue;
     if ((label+value).match(/(\/Users\/|\/private\/|[A-Za-z]:\\|[0-9a-f]{8}-[0-9a-f]{4}-|\n)/i) || value.length > 95) continue;
     const kind = type === 'choice' ? 'choose' : 'set';
@@ -31,8 +30,28 @@ for (const {id, fixture, steps, expected} of recipes) {
     fields.push({name, format, value});
   }
   if (!fields.length) continue;
+  // The two Domino members are enumerated by generated entity ID. Keep
+  // their menu examples in name order without rearranging the other fields.
+  if (id === 'domino') {
+    const choices = fields.filter(f => f.format === 'choice').sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    let next = 0;
+    for (const [i, field] of fields.entries()) {
+      if (field.format === 'choice') fields[i] = choices[next++];
+    }
+  }
   const rows = fields.map(({name, format, value}) => {
+    // A selected occurrence can supply both the menu name and its value.
+    // Its short ID belongs to this run only. Show how to find the live menu.
+    const occurrence = format === 'choice' && value.match(/^(.+) · [0-9a-f]{6}$/i);
+    if (occurrence && name === 'choose ' + value) {
+      return '<li>Run <code>controls ' + escape(occurrence[1]) + '</code> and find the choice. '
+        + 'In <code>choose #ID = …</code>, use its current #ID and the full option name, including its suffix.</li>';
+    }
     const repeated = fields.filter(f => f.name === name).length > 1;
+    if (repeated && format === 'choice') {
+      return '<li>Run <code>controls ' + escape(name.slice('choose '.length)) + '</code>. '
+        + 'Use the #ID of the intended choice row in <code>choose #ID = …</code>.</li>';
+    }
     if (format==='choice' && name==='choose '+value) {
       return '<li>Selected <code>'+escape(value)+'</code> · <code>choose '+escape(value)+' = …</code></li>';
     }

@@ -78,3 +78,18 @@ test('each manual topic has a command example and safe field documentation', () 
     }
   }
 });
+
+test('command examples use current field names and look up occurrence IDs at runtime', () => {
+  const fields = id => articles.find(([,name]) => name === id)[0]
+    .match(/<details class="command-fields">.*?<\/details>/)?.[0] ?? '';
+  assert.match(fields('panel'), /set Length = 800</);
+  assert.match(fields('panel'), /set Width = 400</);
+  assert.doesNotMatch(fields('panel'), /Length \(u\)|Width \(v\)/);
+  for (const id of ['sphere', 'cylinder']) assert.match(fields(id), /set Radius = 20</);
+  assert.match(fields('parameter'), /set Search parameters =/);
+  assert.match(fields('library'), /set Search Library =/);
+  assert.match(fields('symbol'), /controls Box 1<.*choose #ID =/);
+  assert.match(fields('symbol'), /controls None<.*choose #ID =/);
+  assert.doesNotMatch(fields('symbol'), /choose (None|Box 1) =/);
+  for (const id of names) assert.doesNotMatch(fields(id), / · [a-f0-9]{6}\b/i, id);
+});

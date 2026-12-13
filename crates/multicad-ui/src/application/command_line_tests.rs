@@ -1153,3 +1153,42 @@ fn command_cutaway_creates_edits_and_reuses_a_named_section() {
     assert_eq!(pick(&mut h).unwrap().instance, part);
     assert_eq!(h.revision(), before + 2);
 }
+
+#[test]
+fn command_guide_panel_fields_change_the_native_preview() {
+    let mut h = Harness::new(Document::new("Command guide panel").unwrap());
+    for line in ["materials", "new-panel-stock", "apply", "model", "panel"] {
+        run(&mut h, line);
+    }
+    wait_for_preview(&mut h);
+    control(&mut h, "set Length = 610").unwrap();
+    control(&mut h, "set Width = 350").unwrap();
+    let bounds = wait_for_preview(&mut h);
+    for (axis, expected) in [610., 350., 18.].into_iter().enumerate() {
+        assert!(
+            (bounds[1][axis] - bounds[0][axis] - expected).abs() < 1e-6,
+            "{bounds:?}"
+        );
+    }
+}
+
+#[test]
+fn command_guide_symbol_uses_the_current_menu_id_and_full_caption() {
+    let (mut h, owner) = native_box();
+    run(&mut h, &format!("pick part {owner}"));
+    run(&mut h, "symbol");
+    let list = control(&mut h, "controls Box 1").unwrap();
+    let (id, caption) = list
+        .lines()
+        .find_map(|line| line.split_once(" · choice · Box 1 · "))
+        .unwrap();
+    let suffix = caption.split_whitespace().next().unwrap();
+    assert_eq!(suffix.len(), 6);
+    assert!(
+        control(&mut h, "choose None = None")
+            .unwrap_err()
+            .contains("Ambiguous")
+    );
+    let result = control(&mut h, &format!("choose {id} = Box 1 · {suffix}")).unwrap();
+    assert!(result.contains("Already selected"), "{result}");
+}

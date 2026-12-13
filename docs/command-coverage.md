@@ -17,7 +17,7 @@ To refresh the inventory, run `cargo run --locked -p multicad-ui --example proje
 | [add-to-library](../website/manual.html#feature-add-to-library) | Project | No | `add-to-library` |  | `add-to-library` | 0 |
 | [align](../website/manual.html#feature-align) | Model | No | `align · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select one current native Part or Instance. Anchors need exact named face frames, line/circle/plane axes, vertices or explicit datums. | `align` | 6 |
 | [appearance](../website/manual.html#feature-appearance) | Model | No | `appearance` |  | `appearance` | 1 |
-| [apply](../website/manual.html#feature-apply) | Project | No | `apply` |  | `apply` | 0 |
+| [apply](../website/manual.html#feature-apply) | Project | No | `apply` |  | `apply` | 1 |
 | [arc](../website/manual.html#feature-arc) | Sketch | Yes | `arc <cx> <cy> <sx> <sy> <ex> <ey> [cw] (mm)` | Open an editable sketch. | `arc 0 0 10 0 0 10` | 0 |
 | [architecture-back](../website/manual.html#feature-architecture-back) | Model | No | `architecture-back` |  | `architecture-back` | 0 |
 | [architecture-electrical](../website/manual.html#feature-architecture-electrical) | Model | No | `architecture-electrical` |  | `architecture-electrical` | 0 |
@@ -54,7 +54,7 @@ To refresh the inventory, run `cargo run --locked -p multicad-ui --example proje
 | [cylinder](../website/manual.html#feature-cylinder) | Model | Yes | `cylinder X Y Z RADIUS HEIGHT [xy\|xz\|yz] [ROTATION] [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. | `cylinder 10mm 0 0 1 2 yz in` | 7 |
 | [delete](../website/manual.html#feature-delete) | Sketch | No | `delete` |  | `delete` | 3 |
 | [dimension](../website/manual.html#feature-dimension) | Sketch | Yes | `dim [VALUE [UNIT]]` | Select a curve in the active sketch. | `dim 25 mm` | 1 |
-| [discard](../website/manual.html#feature-discard) | Project | No | `discard` |  | `discard` | 0 |
+| [discard](../website/manual.html#feature-discard) | Project | No | `discard` |  | `discard` | 1 |
 | [domino](../website/manual.html#feature-domino) | Model | No | `domino · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires two rectangular panels where one panel's edge lies flat on the other's face, and no pending edits. Modeled mortises and tenons, not toolpaths or a machine compatibility claim. | `domino` | 13 |
 | [door](../website/manual.html#feature-door) | Model | No | `door · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires an existing wall, native modeling and no pending edits. Places one opening of a reusable type at a segment offset; misfitting, top-reaching or overlapping openings are refused. Reopen an existing opening from the same tool to edit or remove it. | `door` | 7 |
 | [draft](../website/manual.html#feature-draft) | Model | No | `draft · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose one current Part definition. Linked Instances follow its editable source; face-based tools capture native geometry explicitly. Patterns create a compound Part. | `draft` | 7 |
@@ -145,7 +145,7 @@ To refresh the inventory, run `cargo run --locked -p multicad-ui --example proje
 | [joint](../website/manual.html#feature-joint) | Model | No | `joint · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires solid rectangular battens or compatible rectangular panel pairs, native modeling, and no pending edits. | `joint` | 2 |
 | [joint-motion](../website/manual.html#feature-joint-motion) | Simulation | No | `joint-motion · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `joint-motion` | 2 |
 | [level](../website/manual.html#feature-level) | Model | No | `level · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Editing a level rebuilds its hosted geometry. | `level` | 3 |
-| [library](../website/manual.html#feature-library) | Model | No | `library` |  | `library` | 1 |
+| [library](../website/manual.html#feature-library) | Model | No | `library` |  | `library` | 2 |
 | [line](../website/manual.html#feature-line) | Sketch | Yes | `line <x1> <y1> <x2> <y2> (mm)` | Open an editable sketch. | `line 0 0 80 0` | 0 |
 | list | Shared | Yes | `list projects\|snaps\|sketches\|parts\|instances\|features\|planes\|groups\|all\|entities\|constraints\|faces\|edges\|vertices [OWNER]` |  |  | 0 |
 | [loft](../website/manual.html#feature-loft) | Model | No | `loft · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose current closed sketch profiles and an explicitly ordered path or section list. Native Preview validates the resulting solid. | `loft` | 1 |
@@ -187,21 +187,21 @@ To refresh the inventory, run `cargo run --locked -p multicad-ui --example proje
 | [paneling](../website/manual.html#feature-paneling) | Model | No | `paneling · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Choose panel stock and enter the area to cover. Preview checks where panels meet before Apply. | `paneling` | 3 |
 | [paneling-existing](../website/manual.html#feature-paneling-existing) | Model | No | `paneling-existing · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Define or edit the stock layout of an existing panel. | `paneling-existing` | 1 |
 | paper | Shared | Yes | `paper X Y [NOTE TEXT] \| references \| ref N \| finish \| cancel` |  |  | 0 |
-| [parameter](../website/manual.html#feature-parameter) | Project | Yes | `param NAME UNIT VALUE_OR_EXPRESSION` |  | `param width mm 120` | 0 |
-| [parameters](../website/manual.html#feature-parameters) | Project | Yes | `param NAME UNIT VALUE_OR_EXPRESSION` |  | `param` | 0 |
+| [parameter](../website/manual.html#feature-parameter) | Project | Yes | `param NAME UNIT VALUE_OR_EXPRESSION` |  | `param width mm 120` | 1 |
+| [parameters](../website/manual.html#feature-parameters) | Project | Yes | `param NAME UNIT VALUE_OR_EXPRESSION` |  | `param` | 1 |
 | path | Shared | Yes | `path X1 Y1 X2 Y2 ... [closed]` |  |  | 0 |
 | [pedestal](../website/manual.html#feature-pedestal) | Model | No | `pedestal · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, an existing level and no pending edits. | `pedestal` | 6 |
 | pick | Shared | Yes | `pick part\|instance\|sketch\|curve\|point\|constraint NAME_OR_ID [, MORE] or face\|edge\|vertex OWNER ORDINAL[,ORDINAL] or face OWNER ORDINAL at U V or flange N [flip] or snap N or mixed point:1,point:2,curve:3` |  |  | 0 |
-| [place-component](../website/manual.html#feature-place-component) | Simulation | No | `place-component · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `place-component` | 1 |
+| [place-component](../website/manual.html#feature-place-component) | Simulation | No | `place-component · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `place-component` | 2 |
 | [place-from-file](../website/manual.html#feature-place-from-file) | Model | Yes | `place-from-file [ABSOLUTE_PATH]` |  | `place-from-file /tmp/Base.stl` | 0 |
-| [place-hardware](../website/manual.html#feature-place-hardware) | Model | No | `place-hardware` |  | `place-hardware` | 1 |
+| [place-hardware](../website/manual.html#feature-place-hardware) | Model | No | `place-hardware` |  | `place-hardware` | 2 |
 | [place-project](../website/manual.html#feature-place-project) | Model | Yes | `place-project [ABSOLUTE_PATH]` |  | `place-project /tmp/Bench.tcd` | 0 |
 | [placed-copy](../website/manual.html#feature-placed-copy) | Model | No | `placed-copy · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select 1–128 current native Parts or Instances and finish pending edits. Placement changes use one native-validated transaction. | `placed-copy` | 10 |
 | [plant](../website/manual.html#feature-plant) | Model | No | `plant · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Place a generic tree or shrub graphically, using one retained source for 3D context and authored plan footprints. | `plant` | 0 |
 | [pocket](../website/manual.html#feature-pocket) | Model | No | `pocket · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. | `pocket` | 10 |
 | [polyline](../website/manual.html#feature-polyline) | Sketch | Yes | `polyline <x1> <y1> <x2> <y2> ... [closed] (mm)` | Open an editable sketch. | `polyline 0 0 40 0 40 20 closed` | 0 |
 | press | Shared | Yes | `press LABEL_OR_#ID` |  |  | 0 |
-| [preview](../website/manual.html#feature-preview) | Project | No | `preview` |  | `preview` | 0 |
+| [preview](../website/manual.html#feature-preview) | Project | No | `preview` |  | `preview` | 1 |
 | [print-cancel](../website/manual.html#feature-print-cancel) | Export | No | `print-cancel` |  | `print-cancel` | 1 |
 | [print-plate](../website/manual.html#feature-print-plate) | Export | No | `print-plate` |  | `print-plate` | 4 |
 | [print-preview](../website/manual.html#feature-print-preview) | Export | No | `print-preview` |  | `print-preview` | 1 |
@@ -217,7 +217,7 @@ To refresh the inventory, run `cargo run --locked -p multicad-ui --example proje
 | [rectangle-center](../website/manual.html#feature-rectangle-center) | Sketch | Yes | `rect-center <cx> <cy> <corner-x> <corner-y> (mm)` | Open an editable sketch. | `rect-center 0 0 40 20` | 0 |
 | [rectangle-center-two](../website/manual.html#feature-rectangle-center-two) | Sketch | Yes | `rect-center2 <cx> <cy> <corner-x> <corner-y> <toward-x> <toward-y> (second corner at the same distance from the center, mm)` | Open an editable sketch. | `rect-center2 0 0 40 20 40 -20` | 0 |
 | [rectangle-three](../website/manual.html#feature-rectangle-three) | Sketch | Yes | `rect3 <x1> <y1> <x2> <y2> <hx> <hy> (first edge, then a point setting the height, mm)` | Open an editable sketch. | `rect3 0 0 60 0 60 20` | 0 |
-| [redo](../website/manual.html#feature-redo) | Project | No | `redo` |  | `redo` | 0 |
+| [redo](../website/manual.html#feature-redo) | Project | No | `redo` |  | `redo` | 1 |
 | [relationship](../website/manual.html#feature-relationship) | Simulation | No | `relationship · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` |  | `relationship` | 1 |
 | [render-view](../website/manual.html#feature-render-view) | Model | No | `render-view` |  | `render-view` | 1 |
 | [revolve](../website/manual.html#feature-revolve) | Model | No | `revolve · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Select current closed areas in a sketch and finish pending edits. Native modeling must be available. | `revolve` | 5 |
@@ -270,7 +270,7 @@ To refresh the inventory, run `cargo run --locked -p multicad-ui --example proje
 | [thread](../website/manual.html#feature-thread) | Model | No | `thread · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling and no pending edits. Receiving cuts need a complete matching cylinder/cone or sufficient internal wall; a new shaft does not require a sketch. | `thread` | 9 |
 | [transfer](../website/manual.html#feature-transfer) | Model | No | `transfer` |  | `transfer` | 6 |
 | [tube](../website/manual.html#feature-tube) | Model | No | `tube · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires native modeling, profile stock defined in Project → Materials and no pending edits. Members follow straight sketch lines or point pairs. | `tube` | 6 |
-| [undo](../website/manual.html#feature-undo) | Project | No | `undo` |  | `undo` | 0 |
+| [undo](../website/manual.html#feature-undo) | Project | No | `undo` |  | `undo` | 1 |
 | use-project | Shared | Yes | `use-project NAME_OR_ID` |  |  | 0 |
 | [vertical-cutout](../website/manual.html#feature-vertical-cutout) | Model | No | `vertical-cutout · controls [FIELD] · set FIELD = VALUE · choose MENU = OPTION · press LABEL` | Requires an existing wall or floor slab, native modeling and no pending edits. Choose what it cuts: the full wall height, through the wall or as a chase from one face, and/or the floor slabs under it on a range of levels (shafts, floor penetrations). Cutouts that would split the wall or cross a slab edge are refused. | `vertical-cutout` | 4 |
 | viewport-png | Shared | Yes | `viewport-png [ABSOLUTE_PATH]` |  |  | 0 |
