@@ -26,6 +26,25 @@ impl ModelToolController {
         Ok(())
     }
 
+    pub(crate) fn command_flange(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        n: usize,
+        flip: bool,
+    ) -> Result<(), String> {
+        self.current(session, resources, true)?;
+        if !self.sheet_edge_picking() {
+            return Err("Open a rectangular sheet flange first".into());
+        }
+        let Some(ModelForm::Sheet(panel)) = &mut self.form else {
+            return Err("Open Sheet first".into());
+        };
+        if panel.command_flange(session.document(), n, flip)? {
+            self.invalidate();
+        }
+        Ok(())
+    }
     /// Whether viewer clicks choose sheet edges: the Sheet part form is
     /// open on a rectangle base.
     pub fn sheet_edge_picking(&self) -> bool {

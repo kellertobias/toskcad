@@ -96,12 +96,26 @@ impl JointPanel {
         if !view.clicked {
             return false;
         }
-        let changed = self.pick(document, hit.part);
+        self.choose_panel(document, hit.part).is_ok()
+    }
+    pub(in crate::modeling) fn choose_panel(
+        &mut self,
+        document: &Document,
+        part: EntityId,
+    ) -> Result<(), String> {
+        let changed = self.pick(document, part);
         if changed {
             self.stamp.changed();
             self.error = None;
         }
-        changed
+        if changed {
+            Ok(())
+        } else {
+            Err(self
+                .pick_note
+                .clone()
+                .unwrap_or_else(|| "Choose a rectangular panel for this slot".into()))
+        }
     }
     /// The first operand without a panel.
     pub(super) fn first_open_slot(&self) -> Option<(usize, usize)> {

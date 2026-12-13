@@ -8,6 +8,26 @@ use multicad_core::{
 use std::sync::Arc;
 
 impl SketchEditor {
+    pub(crate) fn command_flange(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        n: usize,
+        flip: bool,
+    ) -> Result<(), String> {
+        self.model.command_flange(session, resources, n, flip)
+    }
+    pub(crate) fn command_machining(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: &Scene,
+        hit: &crate::viewport::Hit,
+        at: [f64; 2],
+    ) -> Result<(), String> {
+        self.model
+            .command_locate(session, resources, scene, hit, Some(at))
+    }
     pub(crate) fn command_snap(
         &mut self,
         session: &Session,
@@ -51,6 +71,33 @@ impl SketchEditor {
                 return Err("Choose a visible external source".into());
             }
             return Ok((scene, owner));
+        }
+        if let Some(pick) = self.model.screw_connection_picker() {
+            if owner != pick.receiver.body {
+                return Err("Choose a face on the active receiver".into());
+            }
+            let canonical = feed.visible().ok_or("Wait for the current model")?;
+            return Ok((
+                canonical.isolated_source(pick.receiver.producer)?,
+                pick.receiver.producer,
+            ));
+        }
+        if let Some(pick) = self.model.profile_connection_picker() {
+            let canonical = feed.visible().ok_or("Wait for the current model")?;
+            if ![pick.target.occurrence.root, pick.target.member.body].contains(&owner)
+                || !canonical.assembly_evaluation().is_some_and(|info| {
+                    info.leaves.iter().any(|leaf| {
+                        leaf.path == pick.target.occurrence
+                            && leaf.component == pick.target.member.body
+                    })
+                })
+            {
+                return Err("Choose the active profile member occurrence".into());
+            }
+            return Ok((
+                canonical.isolated_occurrence_source(&pick.target.occurrence)?,
+                pick.target.occurrence.root,
+            ));
         }
         if let Some(input) = self.model.edge_treatment_input() {
             if input.body != owner {
@@ -138,6 +185,32 @@ impl SketchEditor {
             .iter()
             .map(|&ordinal| source.command_hit(producer, kind, ordinal))
             .collect::<Result<Vec<_>, _>>()?;
+        if self.model.alignment_picking() || self.model.machining_pick_active() {
+            if hits.len() != 1 {
+                return Err("Choose one reference".into());
+            }
+            return self
+                .model
+                .command_locate(session, resources, canonical, &hits[0], None);
+        }
+        if self.model.screw_connection_picker().is_some()
+            || self.model.profile_connection_picker().is_some()
+            || self.model.panel_or_aid_picking()
+        {
+            if kind != TopologyKind::Face || hits.len() != 1 {
+                return Err("Choose one contact face".into());
+            }
+            if self.model.screw_connection_picker().is_some() {
+                return self.connection_hit(session, resources, canonical, &hits[0]);
+            }
+            if self.model.profile_connection_picker().is_some() {
+                return self
+                    .profile_connection_hit(session, resources, canonical, &source, &hits[0]);
+            }
+            return self
+                .model
+                .command_contact(session, resources, canonical, &hits[0]);
+        }
         if self.model.termination_picking() || self.model.surface_structure_picking() {
             if kind != TopologyKind::Face || hits.len() != 1 {
                 return Err("Choose one face".into());

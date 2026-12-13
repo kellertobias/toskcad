@@ -139,6 +139,40 @@ impl Application {
         args: &[&str],
         channel: Channel,
     ) -> Result<(), String> {
+        if self.mode == Mode::Model && action == "pick" {
+            if let ["flange", number, options @ ..] = args {
+                let n = number
+                    .parse::<usize>()
+                    .map_err(|_| "Use pick flange N [flip]")?;
+                if !matches!(options, [] | ["flip"]) {
+                    return Err("Use pick flange N [flip]".into());
+                }
+                let p = self.current_mut();
+                p.sketch
+                    .command_flange(&p.session, &p.resources, n, !options.is_empty())?;
+                self.message = format!("Sheet edge {n} · preview or discard");
+                return Ok(());
+            }
+            if let ["face", name @ .., ordinal, "at", u, v] = args {
+                let p = self.current_mut();
+                let owner = entity(p.session.document(), "owner", &name.join(" "))?.id;
+                current_scene(p)?;
+                let scene = p.scene.visible().unwrap().clone();
+                let hit = scene.command_hit(
+                    owner,
+                    TopologyKind::Face,
+                    ordinal.parse().map_err(|_| "Use a face ordinal")?,
+                )?;
+                let at = [
+                    u.parse().map_err(|_| "Use a numeric U")?,
+                    v.parse().map_err(|_| "Use a numeric V")?,
+                ];
+                p.sketch
+                    .command_machining(&p.session, &p.resources, &scene, &hit, at)?;
+                self.message = "Machining point selected · preview or discard".into();
+                return Ok(());
+            }
+        }
         if (action == "list" && args == ["snaps"])
             || (action == "pick" && args.first() == Some(&"snap"))
         {

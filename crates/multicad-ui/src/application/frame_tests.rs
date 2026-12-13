@@ -776,7 +776,7 @@ fn wood_joint_keeps_both_parts_named_for_valid_and_invalid_mixed_pairs() {
     assert_eq!(h.app.current().session.document(), &before);
 }
 
-fn wood_joint_panels<const N: usize>(
+pub(super) fn wood_joint_panels<const N: usize>(
     thickness: f64,
     panels: [(&str, model::PanelPlane, [f64; 3], f64, f64); N],
 ) -> (Session, [EntityId; N]) {

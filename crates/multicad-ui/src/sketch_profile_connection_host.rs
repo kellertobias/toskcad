@@ -83,6 +83,45 @@ fn station(
 }
 
 impl SketchEditor {
+    pub(super) fn profile_connection_hit(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        canonical: &Scene,
+        view: &Scene,
+        hit: &crate::viewport::Hit,
+    ) -> Result<(), String> {
+        let pick = &self
+            .model
+            .profile_connection_picker()
+            .ok_or("Choose a connector site")?;
+        let owner = pick.target.member.producer;
+        let snapshot = view
+            .topology_snapshot(pick.target.occurrence.root)
+            .ok_or("Missing profile topology")?;
+        let element = snapshot
+            .elements
+            .iter()
+            .find(|e| {
+                e.key == hit.key && matches!(e.geometry, Some(AnalyticGeometry::Plane { .. }))
+            })
+            .ok_or("Choose a named planar profile face")?;
+        station(&snapshot, owner, hit.point_mm).and_then(|(station_mm, length)| {
+            let anchor = if pick.end {
+                ProfileConnectorAnchor::End {
+                    end: end_face(element, owner).ok_or("The selected end face needs repair")?,
+                }
+            } else {
+                ProfileConnectorAnchor::Groove {
+                    side: groove_face(element, owner).ok_or("The selected groove needs repair")?,
+                    station: model::length(station_mm),
+                }
+            };
+            self.model
+                .set_profile_connection_capture(session, resources, canonical, pick, anchor, length)
+        })
+    }
+
     pub(super) fn profile_connection_pick_scene(
         &mut self,
         session: &Session,
@@ -201,33 +240,9 @@ impl SketchEditor {
             .into();
             return;
         };
-        let Some(element) = snapshot
-            .elements
-            .iter()
-            .find(|element| element.key == hit.key)
-        else {
-            return;
-        };
-        let result = station(&snapshot, owner, hit.point_mm).and_then(|(station_mm, length)| {
-            let anchor = if pick.end {
-                ProfileConnectorAnchor::End {
-                    end: end_face(element, owner).ok_or("The selected end face needs repair")?,
-                }
-            } else {
-                ProfileConnectorAnchor::Groove {
-                    side: groove_face(element, owner).ok_or("The selected groove needs repair")?,
-                    station: model::length(station_mm),
-                }
-            };
-            self.model.set_profile_connection_capture(
-                session,
-                resources,
-                &cache.canonical,
-                pick,
-                anchor,
-                length,
-            )
-        });
+        let canonical = cache.canonical.clone();
+        let view = cache.view.clone();
+        let result = self.profile_connection_hit(session, resources, &canonical, &view, &hit);
         self.message = match result {
             Ok(()) => {
                 "Profile attachment captured · Preview checks the connector and hardware".into()

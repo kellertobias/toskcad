@@ -65,125 +65,7 @@ impl AlignmentPanel {
             ) else {
                 return Ok(None);
             };
-            if side == Side::Source && hit.instance != self.moving {
-                return Err("Pick geometry on the explicit moving object".into());
-            }
-            if side == Side::Target && hit.instance == self.moving {
-                return Err("Choose a separate target object or explicit datum; self-referencing placement is not allowed".into());
-            }
-            let (target, snapshot) = if side == Side::Source {
-                let mut snapshot = scene
-                    .geometry_snapshot(self.producer)
-                    .ok_or("Moving component topology is unavailable")?;
-                let target = if self.moving == self.component {
-                    self.producer
-                } else {
-                    self.component
-                };
-                snapshot.owner = target;
-                (target, snapshot)
-            } else {
-                (
-                    hit.instance,
-                    scene
-                        .topology_snapshot(hit.instance)
-                        .ok_or("Target world topology is unavailable")?,
-                )
-            };
-            // Reopening a Part alignment displays its later head, but the
-            // authored source remains the frozen input. Map only a unique
-            // preserved provenance fragment, never an ordinal or nearby face.
-            let source_key = if side == Side::Source && hit.geometry != self.producer {
-                let displayed = scene
-                    .geometry_snapshot(hit.geometry)
-                    .ok_or("Displayed source topology is unavailable")?;
-                let selected = displayed
-                    .elements
-                    .iter()
-                    .find(|element| element.key == hit.key)
-                    .ok_or("Selected source topology is unavailable")?;
-                let mut matching = snapshot.elements.iter().filter(|element| {
-                    element.key.kind == hit.key.kind
-                        && !element.origins.is_empty()
-                        && element.origins.is_subset(&selected.origins)
-                        && element.boundary.is_subset(&selected.boundary)
-                });
-                let first=matching.next().ok_or("This displayed element has no preserved frozen-input provenance; inspect or repair the upstream source")?;
-                if matching.next().is_some() {
-                    return Err("This displayed element maps to multiple frozen-input fragments; explicitly repair or choose another source".into());
-                }
-                first.key
-            } else {
-                hit.key
-            };
-            let element = snapshot
-                .elements
-                .iter()
-                .find(|e| e.key == source_key)
-                .ok_or("Selected topology is no longer present")?;
-            match (self.mode,element.geometry) {
-                (AlignmentMode::Frame,Some(AnalyticGeometry::Plane{..}))=>{},
-                (AlignmentMode::Axis,Some(AnalyticGeometry::Line{..}|AnalyticGeometry::CircularArc{..}|AnalyticGeometry::Plane{..}))=>{},
-                (AlignmentMode::Position,Some(AnalyticGeometry::Point{..}))=>{},
-                _=>return Err("This topology has no supported exact alignment descriptor; choose another element or datum".into()),
-            }
-            let mut intent = GeometryIntent::capture(&snapshot, source_key)?;
-            if self.mode == AlignmentMode::Frame {
-                if element.frames.is_empty() {
-                    return Err("This planar face has no authored semantic frame. Use normal/axis alignment or a construction datum".into());
-                }
-                if element.frames.len() == 1 {
-                    intent.attachment = Some(Attachment {
-                        outward: false,
-                        anchor: element.frames[0].origin.clone(),
-                        offset_mm: [0.; 3],
-                        angle_rad: 0.,
-                    });
-                }
-            }
-            // Preserve the capture identity while hovering the same element.
-            if let Some(previous) = match side {
-                Side::Source => &self.source,
-                Side::Target => &self.target,
-            }
-            .as_ref()
-            .and_then(|a| a.input.as_ref())
-                && previous.source == target
-                && previous.intent.origins == intent.origins
-                && previous.intent.boundary == intent.boundary
-                && previous.intent.attachment == intent.attachment
-            {
-                intent.id = previous.intent.id;
-            }
-            let selection = match hit.key.kind {
-                TopologyKind::Face => Selection::Face {
-                    instance: hit.instance,
-                    ordinal: hit.key.ordinal,
-                },
-                TopologyKind::Edge => Selection::Edge {
-                    instance: hit.instance,
-                    ordinal: hit.key.ordinal,
-                },
-                TopologyKind::Vertex => Selection::Vertex {
-                    instance: hit.instance,
-                    ordinal: hit.key.ordinal,
-                },
-            };
-            Ok(Some((
-                AlignmentInput {
-                    source: target,
-                    intent,
-                },
-                format!(
-                    "{} · {:?} {}",
-                    document
-                        .get(hit.instance)
-                        .map_or("Geometry", |e| e.name.as_str()),
-                    hit.key.kind,
-                    hit.key.ordinal
-                ),
-                selection,
-            )))
+            self.alignment_hit(document, scene, side, &hit).map(Some)
         })();
         match result {
             Err(error) => {
@@ -201,50 +83,208 @@ impl AlignmentPanel {
                 if !view.clicked {
                     return false;
                 }
-                if self.mode == AlignmentMode::Frame && input.intent.attachment.is_none() {
-                    let scene = view.scene.expect("validated scene");
-                    let snapshot = if side == Side::Source {
-                        scene.geometry_snapshot(self.producer)
-                    } else {
-                        scene.topology_snapshot(input.source)
-                    };
-                    let Some(snapshot) = snapshot else {
-                        return false;
-                    };
-                    let anchors = snapshot
-                        .elements
-                        .iter()
-                        .filter(|e| {
-                            e.origins == input.intent.origins
-                                && input
-                                    .intent
-                                    .boundary
-                                    .as_ref()
-                                    .is_none_or(|b| b == &e.boundary)
-                        })
-                        .flat_map(|e| e.frames.iter().map(|f| f.origin.clone()))
-                        .collect();
-                    self.pending = Some(PendingFrame {
-                        side,
-                        input,
-                        anchors,
-                        label,
-                    });
-                    self.picking = None;
-                } else {
-                    let reference = input.intent.id;
-                    self.set_anchor(
-                        side,
-                        AnchorChoice {
-                            anchor: AlignmentAnchor::Geometry { reference },
-                            input: Some(input),
-                            label,
-                        },
-                    );
-                }
-                self.stamp.changed();
-                true
+                self.accept_alignment(view.scene.expect("validated scene"), side, input, label)
             }
         }
+    }
+
+    pub(in crate::modeling) fn command_alignment(
+        &mut self,
+        document: &Document,
+        scene: &Scene,
+        hit: &crate::viewport::Hit,
+    ) -> Result<(), String> {
+        let side = self.picking.ok_or("Choose a source or target first")?;
+        if !matches!(
+            (self.viewport_filter(), hit.key.kind),
+            (PickFilter::Faces, TopologyKind::Face)
+                | (PickFilter::Edges, TopologyKind::Edge)
+                | (PickFilter::Vertices, TopologyKind::Vertex)
+        ) {
+            return Err("Choose geometry matching the alignment mode".into());
+        }
+        let (input, label, selection) = self.alignment_hit(document, scene, side, hit)?;
+        self.highlight = Some(selection);
+        self.error = None;
+        self.accept_alignment(scene, side, input, label)
+            .then_some(())
+            .ok_or("Missing alignment frame".into())
+    }
+    fn alignment_hit(
+        &self,
+        document: &Document,
+        scene: &Scene,
+        side: Side,
+        hit: &crate::viewport::Hit,
+    ) -> Result<(AlignmentInput, String, Selection), String> {
+        if side == Side::Source && hit.instance != self.moving {
+            return Err("Pick geometry on the explicit moving object".into());
+        }
+        if side == Side::Target && hit.instance == self.moving {
+            return Err("Choose a separate target object or explicit datum; self-referencing placement is not allowed".into());
+        }
+        let (target, snapshot) = if side == Side::Source {
+            let mut snapshot = scene
+                .geometry_snapshot(self.producer)
+                .ok_or("Moving component topology is unavailable")?;
+            let target = if self.moving == self.component {
+                self.producer
+            } else {
+                self.component
+            };
+            snapshot.owner = target;
+            (target, snapshot)
+        } else {
+            (
+                hit.instance,
+                scene
+                    .topology_snapshot(hit.instance)
+                    .ok_or("Target world topology is unavailable")?,
+            )
+        };
+        // Reopening a Part alignment displays its later head, but the
+        // authored source remains the frozen input. Map only a unique
+        // preserved provenance fragment, never an ordinal or nearby face.
+        let source_key = if side == Side::Source && hit.geometry != self.producer {
+            let displayed = scene
+                .geometry_snapshot(hit.geometry)
+                .ok_or("Displayed source topology is unavailable")?;
+            let selected = displayed
+                .elements
+                .iter()
+                .find(|element| element.key == hit.key)
+                .ok_or("Selected source topology is unavailable")?;
+            let mut matching = snapshot.elements.iter().filter(|element| {
+                element.key.kind == hit.key.kind
+                    && !element.origins.is_empty()
+                    && element.origins.is_subset(&selected.origins)
+                    && element.boundary.is_subset(&selected.boundary)
+            });
+            let first=matching.next().ok_or("This displayed element has no preserved frozen-input provenance; inspect or repair the upstream source")?;
+            if matching.next().is_some() {
+                return Err("This displayed element maps to multiple frozen-input fragments; explicitly repair or choose another source".into());
+            }
+            first.key
+        } else {
+            hit.key
+        };
+        let element = snapshot
+            .elements
+            .iter()
+            .find(|e| e.key == source_key)
+            .ok_or("Selected topology is no longer present")?;
+        match (self.mode,element.geometry) {
+                (AlignmentMode::Frame,Some(AnalyticGeometry::Plane{..}))=>{},
+                (AlignmentMode::Axis,Some(AnalyticGeometry::Line{..}|AnalyticGeometry::CircularArc{..}|AnalyticGeometry::Plane{..}))=>{},
+                (AlignmentMode::Position,Some(AnalyticGeometry::Point{..}))=>{},
+                _=>return Err("This topology has no supported exact alignment descriptor; choose another element or datum".into()),
+            }
+        let mut intent = GeometryIntent::capture(&snapshot, source_key)?;
+        if self.mode == AlignmentMode::Frame {
+            if element.frames.is_empty() {
+                return Err("This planar face has no authored semantic frame. Use normal/axis alignment or a construction datum".into());
+            }
+            if element.frames.len() == 1 {
+                intent.attachment = Some(Attachment {
+                    outward: false,
+                    anchor: element.frames[0].origin.clone(),
+                    offset_mm: [0.; 3],
+                    angle_rad: 0.,
+                });
+            }
+        }
+        // Preserve the capture identity while hovering the same element.
+        if let Some(previous) = match side {
+            Side::Source => &self.source,
+            Side::Target => &self.target,
+        }
+        .as_ref()
+        .and_then(|a| a.input.as_ref())
+            && previous.source == target
+            && previous.intent.origins == intent.origins
+            && previous.intent.boundary == intent.boundary
+            && previous.intent.attachment == intent.attachment
+        {
+            intent.id = previous.intent.id;
+        }
+        let selection = match hit.key.kind {
+            TopologyKind::Face => Selection::Face {
+                instance: hit.instance,
+                ordinal: hit.key.ordinal,
+            },
+            TopologyKind::Edge => Selection::Edge {
+                instance: hit.instance,
+                ordinal: hit.key.ordinal,
+            },
+            TopologyKind::Vertex => Selection::Vertex {
+                instance: hit.instance,
+                ordinal: hit.key.ordinal,
+            },
+        };
+        Ok((
+            AlignmentInput {
+                source: target,
+                intent,
+            },
+            format!(
+                "{} · {:?} {}",
+                document
+                    .get(hit.instance)
+                    .map_or("Geometry", |e| e.name.as_str()),
+                hit.key.kind,
+                hit.key.ordinal
+            ),
+            selection,
+        ))
+    }
+    fn accept_alignment(
+        &mut self,
+        scene: &Scene,
+        side: Side,
+        input: AlignmentInput,
+        label: String,
+    ) -> bool {
+        if self.mode == AlignmentMode::Frame && input.intent.attachment.is_none() {
+            let snapshot = if side == Side::Source {
+                scene.geometry_snapshot(self.producer)
+            } else {
+                scene.topology_snapshot(input.source)
+            };
+            let Some(snapshot) = snapshot else {
+                return false;
+            };
+            let anchors = snapshot
+                .elements
+                .iter()
+                .filter(|e| {
+                    e.origins == input.intent.origins
+                        && input
+                            .intent
+                            .boundary
+                            .as_ref()
+                            .is_none_or(|b| b == &e.boundary)
+                })
+                .flat_map(|e| e.frames.iter().map(|f| f.origin.clone()))
+                .collect();
+            self.pending = Some(PendingFrame {
+                side,
+                input,
+                anchors,
+                label,
+            });
+            self.picking = None;
+        } else {
+            let reference = input.intent.id;
+            self.set_anchor(
+                side,
+                AnchorChoice {
+                    anchor: AlignmentAnchor::Geometry { reference },
+                    input: Some(input),
+                    label,
+                },
+            );
+        }
+        self.stamp.changed();
+        true
     }
 }

@@ -154,6 +154,32 @@ impl SheetPanel {
             .map(|(_, e)| Target::Edge(e))
     }
 
+    pub(in crate::modeling) fn command_flange(
+        &mut self,
+        document: &Document,
+        n: usize,
+        flip: bool,
+    ) -> Result<bool, String> {
+        let edge = n
+            .checked_sub(1)
+            .filter(|&i| i < 4)
+            .ok_or("Use pick flange 1 through 4")?;
+        if self.kept_flange_at(edge)
+            || !self
+                .review(document)
+                .and_then(|r| r.outline)
+                .is_some_and(|o| o.edges.iter().any(|e| e.index == edge && e.straight))
+        {
+            return Err("Choose an editable straight sheet edge".into());
+        }
+        if flip {
+            return self
+                .flip_direction(edge)
+                .then_some(true)
+                .ok_or("Enable this flange first".into());
+        }
+        Ok(self.pick_edge(edge))
+    }
     /// Choose an edge: select its row and turn its flange on. Returns
     /// whether the sheet definition changed.
     pub(super) fn pick_edge(&mut self, edge: usize) -> bool {

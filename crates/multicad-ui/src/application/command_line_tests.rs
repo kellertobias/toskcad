@@ -958,3 +958,56 @@ fn command_measure_selects_two_references_without_changing_model() {
     assert!(h.app.current().sketch.measurement.has_command_query());
     assert_eq!(h.revision(), before);
 }
+
+#[test]
+fn command_native_panel_pick_and_drilling_bounds() {
+    use multicad_core::model::PanelPlane;
+    let (source, [bottom, side]) = super::frame_tests::wood_joint_panels(
+        6.,
+        [
+            ("Bottom", PanelPlane::Xy, [2.; 3], 341., 231.),
+            ("Side", PanelPlane::Yz, [2.; 3], 231., 300.),
+        ],
+    );
+    let mut h = Harness::with_size(source.document().clone(), egui::vec2(1440., 1200.));
+    h.until("panels", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    let mut picks = vec![];
+    for id in [bottom, side] {
+        run(&mut h, &format!("list faces {id}"));
+        let face = h
+            .app
+            .message
+            .lines()
+            .find(|line| line.to_lowercase().contains("top"))
+            .unwrap_or_else(|| h.app.message.lines().next().unwrap());
+        picks.push(face.split(" · ").next().unwrap().to_string());
+    }
+    run(&mut h, "wood-joint");
+    control(&mut h, "press Fingers").unwrap();
+    for pick in &picks {
+        run(&mut h, pick);
+    }
+    run(&mut h, "preview");
+    wait_for_preview(&mut h);
+    run(&mut h, "discard");
+    run(&mut h, &format!("pick part {bottom}"));
+    run(&mut h, "drill");
+    h.app.submit_line(format!("{} at -1 20", picks[0]));
+    assert!(h.app.message_error);
+    run(&mut h, &format!("{} at 40 20", picks[0]));
+    h.app.submit_line("preview".into());
+    assert!(
+        h.app.message_error && h.app.message.contains("cut through"),
+        "{}",
+        h.app.message
+    );
+    control(&mut h, "set Depth = 4").unwrap();
+    run(&mut h, "preview");
+    wait_for_preview(&mut h);
+    run(&mut h, "apply");
+    assert_eq!(h.revision(), 1);
+}

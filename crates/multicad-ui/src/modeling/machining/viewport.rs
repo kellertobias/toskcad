@@ -346,6 +346,41 @@ impl MachiningPanel {
         changed
     }
 
+    pub(in crate::modeling) fn command_machining(
+        &mut self,
+        document: &Document,
+        parameters: &EvaluatedParameters,
+        scene: &Scene,
+        hit: &Hit,
+        at: Option<[f64; 2]>,
+    ) -> Result<(), String> {
+        let mut face = self
+            .native_face_from_hit(document, parameters, scene, hit)
+            .ok_or("Choose a supported flat face on the workpiece")?;
+        if let Some(at) = at {
+            if at
+                .iter()
+                .zip(face.frame.size)
+                .any(|(v, max)| !v.is_finite() || !(0.0..=max).contains(v))
+            {
+                return Err("Choose U and V within the workpiece face".into());
+            }
+            face.at = at;
+        }
+        let at = face.at;
+        if !self.click(document, parameters, face, at, |_, p| {
+            if p == at { 0. } else { f32::INFINITY }
+        }) {
+            return Err(self
+                .pick_note
+                .clone()
+                .unwrap_or_else(|| "This operation cannot use that point".into()));
+        }
+        self.stamp.changed();
+        self.error = None;
+        Ok(())
+    }
+
     fn native_face(
         &self,
         document: &Document,

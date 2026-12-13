@@ -1282,6 +1282,58 @@ impl ModelToolController {
     pub(crate) fn level_elevation_picking(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Architecture(panel)) if panel.picking_level_elevation())
     }
+    pub(crate) fn command_locate(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: &Scene,
+        hit: &crate::viewport::Hit,
+        at: Option<[f64; 2]>,
+    ) -> Result<(), String> {
+        self.verify_context(session, resources, scene)?;
+        match &mut self.form {
+            Some(ModelForm::Machining(panel)) if panel.picking() => {
+                panel.command_machining(session.document(), session.parameters(), scene, hit, at)?
+            }
+            Some(ModelForm::Alignment(panel)) if at.is_none() => {
+                panel.command_alignment(session.document(), scene, hit)?
+            }
+            _ => return Err("Choose a workpiece face for machining".into()),
+        }
+        self.invalidate();
+        Ok(())
+    }
+    pub(crate) fn machining_pick_active(&self) -> bool {
+        matches!(&self.form,Some(ModelForm::Machining(panel)) if panel.picking())
+    }
+    pub(crate) fn panel_or_aid_picking(&self) -> bool {
+        self.fdm_aid_picking()
+            || matches!(&self.form,Some(ModelForm::Joint(panel)) if panel.picking_panel())
+    }
+    pub(crate) fn command_contact(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: &Scene,
+        hit: &crate::viewport::Hit,
+    ) -> Result<(), String> {
+        self.verify_context(session, resources, scene)?;
+        match &mut self.form {
+            Some(ModelForm::Joint(panel)) if panel.picking_panel() => {
+                panel.choose_panel(session.document(), hit.instance)?
+            }
+            Some(ModelForm::FdmAid(panel)) if panel.picking() => {
+                let surface = scene
+                    .surface_at(hit)
+                    .ok_or("Choose a contact on a finished part")?;
+                panel.pick_surface(session.document(), hit.instance, surface)?;
+            }
+            _ => return Err("Choose a contact to pick first".into()),
+        }
+        self.invalidate();
+        Ok(())
+    }
+
     pub(crate) fn viewport_pick_label(&self, planar: bool) -> Option<&'static str> {
         use crate::viewport::PickFilter;
         use multicad_core::references::TopologyKind;

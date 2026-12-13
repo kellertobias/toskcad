@@ -19,6 +19,55 @@ pub(super) struct ConnectionPickView {
 }
 
 impl SketchEditor {
+    pub(super) fn connection_hit(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        canonical: &Scene,
+        hit: &crate::viewport::Hit,
+    ) -> Result<(), String> {
+        let pick = self
+            .model
+            .screw_connection_picker()
+            .ok_or("Choose a connection face to pick")?;
+        let snapshot = canonical
+            .geometry_snapshot(pick.receiver.producer)
+            .ok_or("Missing receiver topology")?;
+        if hit.instance != pick.receiver.producer
+            || !snapshot.elements.iter().any(|e| {
+                e.key == hit.key
+                    && matches!(e.geometry, Some(AnalyticGeometry::Plane { .. }))
+                    && !e.frames.is_empty()
+            })
+        {
+            return Err("Choose a named planar receiver face".into());
+        }
+        multicad_core::model::capture_profile_face(&snapshot, hit.key, None).and_then(|mut face| {
+            if let Some(attachment) = &mut face.intent.attachment
+                && let Some(frame) = snapshot
+                    .elements
+                    .iter()
+                    .find(|element| element.key == hit.key)
+                    .and_then(|element| {
+                        element
+                            .frames
+                            .iter()
+                            .find(|frame| frame.origin == attachment.anchor)
+                    })
+            {
+                let delta: [f64; 3] =
+                    std::array::from_fn(|i| hit.point_mm[i] - frame.frame.origin_mm[i]);
+                attachment.offset_mm = [
+                    delta.iter().zip(frame.frame.u).map(|(a, b)| a * b).sum(),
+                    delta.iter().zip(frame.frame.v).map(|(a, b)| a * b).sum(),
+                    0.,
+                ];
+            }
+            self.model
+                .set_connection_capture(session, resources, canonical, face)
+        })
+    }
+
     pub(crate) fn connection_needs_library(&self) -> bool {
         self.model.connection_needs_library()
     }
@@ -176,32 +225,7 @@ impl SketchEditor {
             self.message = "Choose a named planar face on this receiving predecessor".into();
             return;
         };
-        let result = multicad_core::model::capture_profile_face(&snapshot, hit.key, None).and_then(
-            |mut face| {
-                if let Some(attachment) = &mut face.intent.attachment
-                    && let Some(frame) = snapshot
-                        .elements
-                        .iter()
-                        .find(|element| element.key == hit.key)
-                        .and_then(|element| {
-                            element
-                                .frames
-                                .iter()
-                                .find(|frame| frame.origin == attachment.anchor)
-                        })
-                {
-                    let delta: [f64; 3] =
-                        std::array::from_fn(|i| hit.point_mm[i] - frame.frame.origin_mm[i]);
-                    attachment.offset_mm = [
-                        delta.iter().zip(frame.frame.u).map(|(a, b)| a * b).sum(),
-                        delta.iter().zip(frame.frame.v).map(|(a, b)| a * b).sum(),
-                        0.,
-                    ];
-                }
-                self.model
-                    .set_connection_capture(session, resources, &canonical, face)
-            },
-        );
+        let result = self.connection_hit(session, resources, &canonical, &hit);
         match result {
             Ok(()) => {
                 self.message = match capture_kind {
