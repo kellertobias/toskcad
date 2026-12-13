@@ -272,6 +272,7 @@ fn validate_deletion_target(
         | EntityData::Sketch { .. }
         | EntityData::Plane { .. }
         | EntityData::Feature { .. } => {}
+        data if crate::model::spatial::is_sketch(data) => {}
         _ => return Err("Delete is unavailable for this kind of model entry".into()),
     }
     Ok(())

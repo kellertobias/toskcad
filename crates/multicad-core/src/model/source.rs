@@ -695,6 +695,9 @@ pub(crate) fn validate(document: &Document) -> Result<(), DocumentError> {
     super::fixture_table::validate_document(document)?;
     super::sheet_metal::validate_document(document)?;
     for entity in document.entities() {
+        if super::spatial::is_sketch(&entity.data) {
+            super::spatial::read(document, entity.id)?;
+        }
         if let EntityData::Feature { definition, .. } = &entity.data {
             match definition.type_id.as_str() {
                 super::COMPOUND_CUTOUT_TYPE => {
@@ -926,6 +929,7 @@ pub fn required_capabilities(document: &Document) -> BTreeSet<String> {
             }
             EntityData::Extension { definition, .. }
                 if [
+                    super::spatial::KIND,
                     super::EXTRUDE_GROUP_TYPE,
                     super::INSTANCE_PLACEMENT_TYPE,
                     super::INSTANCE_ALIGNMENT_TYPE,

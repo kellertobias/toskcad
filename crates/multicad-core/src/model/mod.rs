@@ -42,6 +42,7 @@ mod screw_connections;
 mod screw_hardware_placement;
 mod sheet_metal;
 mod source;
+pub mod spatial;
 mod split;
 mod stairwell;
 mod surface_split;

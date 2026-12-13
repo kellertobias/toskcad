@@ -14,17 +14,17 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 type Point = [f64; 3];
-fn dot(a: Point, b: Point) -> f64 {
+pub(super) fn dot(a: Point, b: Point) -> f64 {
     a.into_iter().zip(b).map(|(a, b)| a * b).sum()
 }
-fn cross(a: Point, b: Point) -> Point {
+pub(super) fn cross(a: Point, b: Point) -> Point {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
     ]
 }
-fn bounded(point: Point) -> bool {
+pub(super) fn bounded(point: Point) -> bool {
     point.iter().all(|x| x.is_finite() && x.abs() <= 1e9)
 }
 

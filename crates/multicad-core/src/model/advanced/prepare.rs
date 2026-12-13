@@ -25,20 +25,21 @@ fn feature(request: &AdvancedRequest) -> Result<Entity, CommandError> {
 }
 fn selection_sources(session: &Session, request: &AdvancedRequest) -> Result<(), CommandError> {
     request.parameters.resolve(session.parameters())?;
-    for sketch in request
-        .profiles
-        .iter()
-        .map(|p| p.sketch)
-        .chain(request.path.iter().map(|p| p.sketch))
-    {
-        if !matches!(
-            session.document().get(sketch).map(|e| &e.data),
+    let planar = |id| {
+        matches!(
+            session.document().get(id).map(|e| &e.data),
             Some(EntityData::Sketch { .. })
-        ) {
-            return Err(error(
-                "Choose existing source sketches before creating an advanced shape",
-            ));
-        }
+        )
+    };
+    if request.profiles.iter().any(|p| !planar(p.sketch)) {
+        return Err(error(
+            "Choose existing source sketches before creating an advanced shape",
+        ));
+    }
+    if let Some(path) = &request.path
+        && !planar(path.sketch)
+    {
+        crate::model::spatial::read(session.document(), path.sketch)?.selected(&path.curves)?;
     }
     Ok(())
 }

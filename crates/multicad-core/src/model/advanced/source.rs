@@ -17,7 +17,7 @@ pub const ADVANCED_CAPABILITY: &str = "model.advanced.1";
 #[serde(deny_unknown_fields)]
 pub struct SketchPathSource {
     pub sketch: EntityId,
-    /// Ordered authored straight-curve identities; first-to-last direction is explicit.
+    /// Ordered authored curve identities; first-to-last direction is explicit.
     pub curves: Vec<EntityId>,
 }
 impl SketchPathSource {
@@ -30,6 +30,7 @@ pub struct AdvancedDefinition {
     pub output: BodyOutput,
     pub parameters: AdvancedParameters,
     pub profiles: Vec<ProfileSource>,
+    /// Sweep spine or optional Loft centerline in section order.
     pub path: Option<SketchPathSource>,
     /// Capture identities only; canonical input links own face intents.
     pub faces: Vec<EntityId>,
@@ -85,14 +86,13 @@ impl AdvancedDefinition {
             AdvancedParameters::Sweep(_) => {
                 if self.profiles.len() != 1 || self.path.is_none() || !self.faces.is_empty() {
                     return Err(invalid(
-                        "Sweep needs one closed profile and one ordered open polyline path",
+                        "Sweep needs one closed profile and one ordered open path",
                     ));
                 }
             }
             AdvancedParameters::Loft(p) => {
                 if !(2..=16).contains(&self.profiles.len())
                     || p.seams.len() != self.profiles.len()
-                    || self.path.is_some()
                     || !self.faces.is_empty()
                 {
                     return Err(invalid(
@@ -128,9 +128,7 @@ impl AdvancedDefinition {
                 || path.curves.iter().any(|id| id.is_nil())
                 || path.curves.iter().collect::<BTreeSet<_>>().len() != path.curves.len())
         {
-            return Err(invalid(
-                "Sweep path needs 1-64 distinct ordered straight curves",
-            ));
+            return Err(invalid("A path needs 1-64 distinct ordered curves"));
         }
         Ok(())
     }
@@ -216,6 +214,13 @@ pub fn read_advanced(
         if let Some(target) = document.get(link.target) {
             let valid = if link.role.starts_with("parameter/") {
                 matches!(target.data, EntityData::Parameter { .. })
+            } else if link.role == "path" && crate::model::spatial::is_sketch(&target.data) {
+                let path = source
+                    .path
+                    .as_ref()
+                    .ok_or_else(|| invalid("Missing path selection"))?;
+                crate::model::spatial::read(document, path.sketch)?.selected(&path.curves)?;
+                true
             } else if link.role.starts_with("profile/") || link.role == "path" {
                 matches!(target.data, EntityData::Sketch { .. })
             } else {
