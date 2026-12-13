@@ -30,6 +30,7 @@ pub struct Interaction {
     section_override: Option<Option<SectionPlane>>,
     reference_highlight: Option<Selection>,
     last_stamp: Option<SceneStamp>,
+    last_pick_scene: std::sync::Weak<Scene>,
     display_scene: Option<Arc<Scene>>,
     last_query: Option<(
         Pos2,
@@ -439,6 +440,12 @@ impl Interaction {
         pane_slot: usize,
     ) {
         let section = self.effective_section(self.derived_scene(&scene).is_some());
+        // Section scope and side can change without a document revision.
+        if !self.last_pick_scene.ptr_eq(&Arc::downgrade(&scene)) {
+            self.last_pick_scene = Arc::downgrade(&scene);
+            self.last_query = None;
+            self.hovered = None;
+        }
         if self.last_stamp != Some(scene.stamp()) {
             if self.last_stamp.is_some_and(|old| {
                 old.document == scene.stamp().document && old.revision == scene.stamp().revision

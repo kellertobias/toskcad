@@ -1083,3 +1083,34 @@ fn command_sets_panel_force_positions_and_load_without_using_the_diagram() {
     assert!((study.load_position - 0.35).abs() < 1e-6);
     assert_eq!(study.load_n, 150.);
 }
+
+#[test]
+fn section_menu_creates_a_plane_and_retains_a_selected_scope() {
+    let (mut h, part) = native_box();
+    h.ctx.all_styles_mut(|s| s.animation_time = 0.);
+    run(&mut h, &format!("pick part {part}"));
+    let revision = h.revision();
+    control(&mut h, "press Section view").unwrap();
+    h.click_label("Center in model");
+    h.click_label("Use selection");
+    h.click_label("New reference plane");
+    h.click_label("Save plane");
+    assert_eq!(h.revision(), revision + 1);
+    h.until("rebuild with datum", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    h.frame(vec![]);
+    let scene = crate::viewport::painted_scene(&h.ctx).unwrap();
+    let from_left = crate::viewport::Ray::new([-10., 20., 10.], [1., 0., 0.]).unwrap();
+    let from_right = crate::viewport::Ray::new([100., 20., 10.], [-1., 0., 0.]).unwrap();
+    assert!(scene.pick_face(from_left).is_none());
+    assert_eq!(scene.pick_face(from_right).unwrap().instance, part);
+    h.click_label("Reverse visible side");
+    h.frame(vec![]);
+    let other = crate::viewport::painted_scene(&h.ctx).unwrap();
+    assert!(other.pick_face(from_right).is_none());
+    assert_eq!(other.pick_face(from_left).unwrap().instance, part);
+    assert_eq!(h.revision(), revision + 1);
+}

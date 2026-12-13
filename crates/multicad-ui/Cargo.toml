@@ -16,6 +16,7 @@ autotests = false
 multicad-precision.workspace = true
 eframe.workspace = true
 multicad-core.workspace = true
+multicad-rust-kernel.workspace = true
 multicad-solver.workspace = true
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
 png = "=0.18.1"

@@ -361,6 +361,7 @@ impl Renderer {
             let element_meshes: BTreeMap<EntityId, &Arc<super::Geometry>> = scene
                 .display_elements()
                 .map(|element| (element.id, &element.geometry))
+                .chain(scene.cut_meshes().map(|mesh| (mesh.id(), mesh)))
                 .collect();
             let elements: Vec<super::Instance> = scene
                 .display_elements()
@@ -381,7 +382,13 @@ impl Renderer {
                     .or_else(|| element_meshes.get(id).copied())
             };
             let mut groups: BTreeMap<EntityId, Vec<_>> = BTreeMap::new();
-            for instance in scene.instances().iter().chain(&elements) {
+            for instance in scene.instances() {
+                groups
+                    .entry(scene.display_geometry(instance).id())
+                    .or_default()
+                    .push(instance);
+            }
+            for instance in &elements {
                 groups.entry(instance.geometry).or_default().push(instance);
             }
             // Retain unchanged meshes for parts already drawn, even when

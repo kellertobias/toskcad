@@ -142,7 +142,7 @@ impl Scene {
         let mut candidates = vec![];
         let project = |p: [f64; 3]| camera.project(p.map(|v| v as f32), rect);
         for instance in self.instances() {
-            let geometry = &self.geometries()[&instance.geometry];
+            let geometry = self.display_geometry(instance);
             if !geometry.near_ray(instance.transform.inverse_ray(ray), world_radius) {
                 continue;
             }
@@ -238,13 +238,11 @@ impl Scene {
             let distance = (0..3)
                 .map(|i| (candidate.point[i] - origin[i]) * direction[i])
                 .sum::<f64>();
-            if !include_hidden && let Some(surface) = self.pick_face_section(hit_ray, section) {
-                let error = self.geometries()[&surface.geometry].display_error_mm()
-                    + candidate.error_mm
-                    + 1e-5;
-                if distance > surface.distance_mm + error {
-                    continue;
-                }
+            // Nonselectable cut caps still hide edges and vertices behind them.
+            if !include_hidden
+                && self.occludes_before(hit_ray, section, distance - candidate.error_mm - 1e-5)
+            {
+                continue;
             }
             return self.make_hit(candidate.instance, candidate.key, candidate.point, distance);
         }

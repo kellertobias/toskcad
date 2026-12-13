@@ -1836,3 +1836,77 @@ fn gpu_uploads_only_drawn_geometry_and_reuses_buffers_through_visibility_and_res
     assert_eq!(renderer.meshes[&shared].vertices, shared_buffer);
     assert!(!renderer.meshes.contains_key(&history));
 }
+
+#[test]
+#[ignore = "Requires an available GPU; run explicitly on physical hardware"]
+fn gpu_selective_plan_retains_both_material_hatches_with_a_selected_wall() {
+    let (session, source, [walls, _, ceiling, _]) = crate::viewport::scene::cut::tests::room();
+    let section = source
+        .sectioned(
+            session.document(),
+            SectionPlane::new([0., 0., -1.], -1200.).unwrap(),
+            Some(&[walls, ceiling].into()),
+        )
+        .unwrap();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = wait(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = wait(adapter.request_device(&Default::default())).unwrap();
+    let mut renderer = Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let (color, depth, readback) = targets(&device);
+    for (name, target, scale) in [
+        ("plan.png", [2000., 1500., 1200.], 0.054),
+        ("detail.png", [2000., 0., 1200.], 0.8),
+    ] {
+        let camera = Camera {
+            roll: 0.,
+            target,
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            scale,
+            perspective: false,
+        };
+        renderer.prepare(
+            &device,
+            &queue,
+            &section,
+            View {
+                camera,
+                size: egui::vec2(256., 256.),
+                selection: Some(Selection::Part(walls)),
+                style: DisplayStyle::Filled,
+                section: None,
+                origin_axes: false,
+            },
+        );
+        let pixels = capture(
+            &device,
+            &queue,
+            &renderer,
+            &color,
+            &depth,
+            &readback,
+            DisplayStyle::Filled,
+        );
+        if let Some(dir) = std::env::var_os("MULTICAD_SECTION_CAPTURE") {
+            save_capture(&dir, name, &pixels);
+        }
+        if name == "plan.png" {
+            let oak = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|[r, g, b, _]| *r > 150 && *g > 110 && *b < 90)
+                .count();
+            assert!(oak > 500, "Missing bookcase ({oak} pixels)");
+        }
+        for (ink, other) in [(0, 2), (2, 0)] {
+            let count = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[ink] > p[other].saturating_mul(2) && p[ink] > 70)
+                .count();
+            assert!(count > 5, "Missing channel {ink} on {name}: {count}");
+        }
+    }
+}

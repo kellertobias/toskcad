@@ -2281,6 +2281,7 @@ dependencies = [
  "multicad-kernel",
  "multicad-model",
  "multicad-precision",
+ "multicad-rust-kernel",
  "multicad-solver",
  "naga",
  "png",

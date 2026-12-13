@@ -7,6 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, OnceLock},
 };
+pub(super) mod cut;
 mod fdm_review;
 pub use fdm_review::{AidReview, ExactContact, SurfacePoint};
 type Point = [f64; 3];
@@ -353,6 +354,9 @@ impl Geometry {
         self
     }
     pub fn stock_surface(&self, face: u32) -> Option<StockSurface> {
+        if face >= cut::CAP {
+            return None;
+        }
         match &self.stock_surfaces {
             StockSurfaces::None => None,
             StockSurfaces::Whole(surface) => Some(*surface),
@@ -693,6 +697,7 @@ pub struct Scene {
     fdm_reviews: Option<Arc<fdm_review::AidReviews>>,
     display_leaf_paths: BTreeMap<EntityId, multicad_core::model::OccurrencePath>,
     display_origin: Option<(SceneStamp, multicad_core::project_file::ContentHash)>,
+    cut_meshes: BTreeMap<EntityId, Arc<Geometry>>,
     import_preview_roots: Arc<BTreeSet<EntityId>>,
 }
 /// A display-only element drawn with a host instance (CAD-429): a door or
@@ -884,6 +889,7 @@ impl Scene {
             fdm_reviews: None,
             display_leaf_paths: BTreeMap::new(),
             display_origin: None,
+            cut_meshes: BTreeMap::new(),
             import_preview_roots: Arc::default(),
         })
     }
@@ -2075,7 +2081,7 @@ impl Scene {
             None => (0., f64::INFINITY),
         };
         self.instances.iter().any(|instance| {
-            let geometry = &self.geometries[&instance.geometry];
+            let geometry = self.display_geometry(instance);
             let limit = (distance - geometry.display_error_mm().max(0.08)).min(far);
             limit > minimum
                 && geometry
@@ -2115,7 +2121,7 @@ impl Scene {
             .iter()
             .filter(|instance| receiver.is_none_or(|id| id == instance.id))
         {
-            let geometry = &self.geometries[&instance.geometry];
+            let geometry = self.display_geometry(instance);
             if let Some((distance, face)) =
                 geometry.hit(instance.transform.inverse_ray(ray), minimum, limit)
             {
@@ -2124,6 +2130,10 @@ impl Scene {
             }
         }
         let (instance, distance, face) = best?;
+        // View-only caps occlude but cannot become modeling references.
+        if face >= cut::CAP {
+            return None;
+        }
         let key = TopologyKey {
             kind: TopologyKind::Face,
             ordinal: face,

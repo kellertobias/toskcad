@@ -49,6 +49,8 @@ fn solid_vertex(v: Vertex, stock: vec4<f32>) -> Fragment {
     if v.selection.y == 1u || v.selection.x == v.face {out.color = vec4(0.95,0.65,0.18,1.0);out.emphasis=1u;}
     if v.selection.z == v.face {out.color=vec4(0.2,0.6,0.95,1.0);out.emphasis=2u;}
     if v.selection.y == 2u {out.color = v.color; out.emphasis = 5u;}
+    // View-only cap and hatch colors remain readable on selected bodies.
+    if v.face >= 100000u && v.face < 0x10000000u {out.color=v.material; out.emphasis=0u;}
     if v.selection.w == 1u && v.selection.x != v.face {out.emphasis=3u;}
     return out;
 }

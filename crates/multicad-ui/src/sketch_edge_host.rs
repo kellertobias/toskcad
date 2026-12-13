@@ -81,7 +81,10 @@ impl SketchEditor {
         if !self.model.edge_treatment_picking() {
             return;
         }
-        let Ok(scene) = self.edge_source_scene(session, feed) else {
+        let Ok(scene) = self
+            .edge_source_scene(session, feed)
+            .and_then(|source| self.solid.section.pick_scene(source, session.document()))
+        else {
             return;
         };
         let Some(input) = self.model.edge_treatment_input().cloned() else {
@@ -280,15 +283,15 @@ impl EdgeView<'_> {
         selected: &BTreeSet<u32>,
         hover: Option<u32>,
     ) {
-        let Some(geometry) = scene.geometries().get(&input.producer) else {
-            return;
-        };
-        let transform = scene
+        let Some(instance) = scene
             .instances()
             .iter()
             .find(|instance| instance.id == input.producer)
-            .map(|instance| instance.transform)
-            .unwrap_or_default();
+        else {
+            return;
+        };
+        let geometry = scene.display_geometry(instance);
+        let transform = instance.transform;
         for edge in geometry
             .edges()
             .iter()

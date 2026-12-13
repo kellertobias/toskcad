@@ -331,4 +331,41 @@ mod tests {
             1
         );
     }
+
+    #[test]
+    fn section_membership_follows_groups_components_and_distinct_occurrences() {
+        let (doc, source, body, group, component, first) = fixture();
+        let other = source.instances()[1].id;
+        let plane = crate::viewport::SectionPlane::new([0., 1., 1.], 5.).unwrap();
+        for selected in [first, group, component] {
+            let view = source
+                .sectioned(&doc, plane, Some(&[selected].into()))
+                .unwrap();
+            assert_eq!(view.cut_meshes().count(), 1);
+            let one = &view.instances()[0];
+            let two = &view.instances()[1];
+            assert!(!Arc::ptr_eq(
+                view.display_geometry(one),
+                source.display_geometry(one)
+            ));
+            assert!(Arc::ptr_eq(
+                view.display_geometry(two),
+                source.display_geometry(two)
+            ));
+            assert!(
+                view.display_geometry(one)
+                    .vertices()
+                    .iter()
+                    .all(|[_, y, z]| (y + z) >= 5. * 2f64.sqrt() - 0.05)
+            );
+        }
+        for scope in [
+            BTreeSet::from([body]),
+            BTreeSet::from([group, other]),
+            BTreeSet::from([component, first, other]),
+        ] {
+            let view = source.sectioned(&doc, plane, Some(&scope)).unwrap();
+            assert_eq!(view.cut_meshes().count(), 2);
+        }
+    }
 }

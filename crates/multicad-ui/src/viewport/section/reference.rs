@@ -12,7 +12,7 @@ pub(super) struct Reference {
     pub(super) name: String,
     origin: [f64; 3],
     normal: [f64; 3],
-    editing: bool,
+    pub(super) editing: bool,
     revision: u64,
     pub frame: Option<Frame>,
     error: Option<String>,

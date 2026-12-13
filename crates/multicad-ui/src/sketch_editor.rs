@@ -5923,6 +5923,21 @@ impl SketchEditor {
             .cloned();
         let scene = scene.filter(|_| !developed_view);
         self.solid.section.resolve(session, self.evaluated.as_ref());
+        let cut = !self.architecture.planar()
+            && self.connection_section.is_none()
+            && self.model.screw_connection_picker().is_none()
+            && self.model.profile_connection_picker().is_none();
+        let scene = self.solid.section.apply(scene, session.document(), cut);
+        let source_picks = self.display_scene.as_ref().and_then(|source| {
+            if self.model.active() {
+                self.solid
+                    .section
+                    .pick_scene(source.clone(), session.document())
+                    .ok()
+            } else {
+                Some(source.clone())
+            }
+        });
         let split_available = (self.model_workspace || sketch_mode)
             && model_context.is_some()
             && !developed_view
@@ -6172,7 +6187,7 @@ impl SketchEditor {
             let selected = self.model.termination_viewport(
                 session,
                 crate::modeling::TerminationViewport {
-                    scene: self.display_scene.as_deref(),
+                    scene: source_picks.as_deref(),
                     report: self.evaluated.as_ref(),
                     camera: self.camera,
                     rect,
@@ -6193,7 +6208,7 @@ impl SketchEditor {
             if self.model.alignment_viewport(
                 session,
                 crate::modeling::TerminationViewport {
-                    scene: self.display_scene.as_deref(),
+                    scene: source_picks.as_deref(),
                     report: self.evaluated.as_ref(),
                     camera: self.camera,
                     rect,
@@ -6239,7 +6254,7 @@ impl SketchEditor {
             && self.model.opening_viewport(
                 session,
                 crate::modeling::TerminationViewport {
-                    scene: self.display_scene.as_deref(),
+                    scene: source_picks.as_deref(),
                     report: self.evaluated.as_ref(),
                     camera: self.camera,
                     rect,
@@ -6264,7 +6279,7 @@ impl SketchEditor {
             && self.model.machining_viewport(
                 session,
                 crate::modeling::TerminationViewport {
-                    scene: self.display_scene.as_deref(),
+                    scene: source_picks.as_deref(),
                     report: self.evaluated.as_ref(),
                     camera: self.camera,
                     rect,
@@ -6285,7 +6300,7 @@ impl SketchEditor {
             && self.model.joint_viewport(
                 session,
                 crate::modeling::TerminationViewport {
-                    scene: self.display_scene.as_deref(),
+                    scene: source_picks.as_deref(),
                     report: self.evaluated.as_ref(),
                     camera: self.camera,
                     rect,
@@ -6587,7 +6602,7 @@ impl SketchEditor {
             && let Some(message) = self.model.fdm_aid_viewport(
                 session,
                 crate::modeling::TerminationViewport {
-                    scene: self.display_scene.as_deref(),
+                    scene: source_picks.as_deref(),
                     report: self.evaluated.as_ref(),
                     camera: self.camera,
                     rect,
@@ -6606,7 +6621,7 @@ impl SketchEditor {
             && self.model.outline_viewport(
                 session,
                 crate::modeling::TerminationViewport {
-                    scene: self.display_scene.as_deref(),
+                    scene: source_picks.as_deref(),
                     report: self.evaluated.as_ref(),
                     camera: self.camera,
                     rect,
@@ -8215,7 +8230,7 @@ impl SketchEditor {
                             switch_architecture_view = ui.button(label).on_hover_text(help).clicked();
                         }
                         ui.add_enabled_ui(!self.architecture.planar(),|ui| {
-                            self.solid.section.model_control(ui,scene.as_ref().and_then(|s|s.world_bounds()),session,can_edit_plane);
+                            self.solid.section.model_control(ui,scene.as_ref().and_then(|s|s.world_bounds()),session,can_edit_plane,&self.tree_selection);
                         }).response.on_disabled_hover_text(crate::localization::text("2D plans use native wall plan cuts. Switch to 3D model for section planes."));
                         let transform = ui.add_enabled_ui((self.model.placement_active() || self.model.scaling_active() || (self.selected.is_some() && !self.model.active() && self.acquisition.is_none())) && !self.measurement.active() && (!solid_placement || !self.model.gesture_active()),|ui|{
                             if self.model.scaling_active() {
