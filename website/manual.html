@@ -240,6 +240,7 @@
 <h3 class="manual-subheading">Command line</h3><pre class="command-example"><span aria-hidden="true">&gt;</span><code>polyline 0 0 40 0 40 20 closed</code></pre><p class="command-note">Enter consecutive pairs of sketch coordinates in mm. Omit <code>closed</code> for an open path.</p>
 </article>
 <article class="manual-entry" id="feature-spline" data-aliases="spline, bspline"><h3><a href="#feature-spline">Spline</a></h3><p class="manual-location">Sketch / Common</p><p>Place successive points to define a smooth curve, then finish the curve.</p>
+<p>Select a spline or one of its control points and turn on <strong>Curvature comb</strong> in the Inspector. Longer ticks show tighter bends. Ticks switch sides at an inflection. Select a pole and use <strong>Preview position</strong> in Constraints to see how a change affects the curve. The comb scale only affects the display.</p>
 <h3 class="manual-subheading">Tool in use</h3><figure><a href="assets/manual/spline.webp?v=a4fed6e36ada"><img src="assets/manual/spline.webp?v=a4fed6e36ada" width="1360" height="860" loading="lazy" decoding="async" alt="Spline · Click control poles · 0 placed, at least 4 needed to finish"></a><figcaption>Spline · Click control poles · 0 placed, at least 4 needed to finish</figcaption></figure>
 <h3 class="manual-subheading">Command line</h3><pre class="command-example"><span aria-hidden="true">&gt;</span><code>spline 0 0 10 20 25 15 40 0</code></pre><p class="command-note">Enter at least four control poles in sketch mm. Append <code>closed</code> to close the curve.</p>
 </article>

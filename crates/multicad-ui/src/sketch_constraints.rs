@@ -845,7 +845,16 @@ impl ConstraintEditor {
             &multicad_core::sketch_point::PointPositionRequest { point, position_mm },
         )
         .map_err(|e| e.to_string())?;
-        self.accept_edit(session, id, edit, "Apply point position")
+        self.accept_edit(session, id, edit, "Apply point position")?;
+        // A spline comb follows its selected pole throughout the solved preview.
+        if self.semantic_preview().is_some_and(|s| {
+            s.canonical().sketch.curves.iter().any(
+                |c| matches!(&c.kind,model::CurveKind::BSpline{poles,..} if poles.contains(&point)),
+            )
+        }) {
+            self.select_geometry(point, None, false);
+        }
+        Ok(())
     }
     /// Adopt an already checked canonical operation without running the sketch
     /// solver again. A diagnostic-only draft remains repairable without Apply.
@@ -2134,6 +2143,16 @@ mod tests {
         assert_eq!(session.document(), &before);
         assert!(editor.dirty());
         assert_eq!(editor.apply_label, "Apply point position");
+        assert!(editor.selected(point));
+        let vectors = |geometry: &multicad_core::sketch::Geometry| {
+            let multicad_core::sketch::Geometry::BSpline { poles, basis, .. } = geometry else {
+                panic!()
+            };
+            basis.curvature_comb(poles).unwrap()
+        };
+        let original_vectors = vectors(&editor.current.as_ref().unwrap().geometry().unwrap()[0]);
+        let updated_vectors = vectors(&editor.semantic_preview_geometry().unwrap()[0]);
+        assert_ne!(original_vectors[20][1], updated_vectors[20][1]);
         let preview = editor.semantic_preview().unwrap();
         let point_position = preview
             .solved()

@@ -38,6 +38,7 @@ mod assembly_host;
 mod assembly_host_tests;
 mod command_picks;
 mod command_targets;
+mod curvature;
 mod cutout_outline;
 mod developed_sheet;
 #[path = "sketch_draw_modes.rs"]
@@ -283,6 +284,7 @@ pub struct SketchEditor {
     arc_clockwise: bool,
     polyline_start: Option<([f64; 2], EntityId)>,
     polyline_segments: usize,
+    comb: curvature::Comb,
     spline_poles: Vec<([f64; 2], Option<EntityId>)>,
     last_draw_line: Option<[(EntityId, [f64; 2]); 2]>,
     /// Creation-time X/Y and size fields beside the preview (CAD-384).
@@ -434,6 +436,7 @@ impl Default for SketchEditor {
             arc_clockwise: false,
             polyline_start: None,
             polyline_segments: 0,
+            comb: Default::default(),
             spline_poles: vec![],
             last_draw_line: None,
             inline: Default::default(),
@@ -5071,6 +5074,12 @@ impl SketchEditor {
                                 else { ContentHash::document(view).ok() }
                             }) {
                                 Ok((source, frame, _)) => {
+                                    if self.editing && source.geometry.iter().any(|g|matches!(g,Geometry::BSpline{..})) {
+                                        let highlight=self.element_highlight(session.document());
+                                        if self.semantic_geometry(view,id,session.revision()).is_some_and(|evaluated|evaluated.canonical().sketch.curves.iter().any(|curve|self.comb_selected(curve,&highlight))){
+                                            self.comb.inspector(ui);
+                                        }
+                                    }
                                     if self.element.is_some_and(|id|!source.geometry.iter().any(|geometry|geometry.id()==id)) {self.element=None;self.constraints.clear_geometry_selection();}
                                     ui.strong(&session.document().get(id).expect("read").name);
                                     // While editing, the left element list already counts them.
@@ -7372,6 +7381,32 @@ impl SketchEditor {
                     } else {
                         Color32::from_rgb(148, 163, 181)
                     };
+                    if self.comb.enabled
+                        && selected
+                        && self.editing
+                        && matches!(g, Geometry::BSpline { .. })
+                        && constrained.as_ref().is_some_and(|(source, _, _)| {
+                            source
+                                .sketch
+                                .curves
+                                .iter()
+                                .any(|c| c.id == g.id() && self.comb_selected(c, &shape_highlight))
+                        })
+                    {
+                        for [a, b] in self.comb.segments(g, frame) {
+                            for (camera, rect, painter) in
+                                std::iter::once((self.camera, rect, &painter))
+                                    .chain(passive.iter().map(|p| (p.camera, p.rect, &p.painter)))
+                            {
+                                if let Some(line) = camera.segment(a, b, rect) {
+                                    painter.line_segment(
+                                        line,
+                                        Stroke::new(1.25, Color32::from_rgb(240, 156, 255)),
+                                    );
+                                }
+                            }
+                        }
+                    }
                     for [a, b] in g.segments() {
                         let a = frame.point(a);
                         let b = frame.point(b);
