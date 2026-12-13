@@ -246,99 +246,78 @@ impl Levels {
             .elevation_mm
             .clone()
     }
-    /// Annotation guides at true world elevations, with labels kept inside the view.
+    /// Keep each level on the world Z axis, independent of model extents.
     pub(crate) fn paint_guides(
         &self,
         painter: &egui::Painter,
         camera: Camera,
         rect: egui::Rect,
-        bounds: Option<[[f64; 3]; 2]>,
         active: Option<EntityId>,
     ) {
-        let label_area = rect.shrink(8.);
-        if label_area.width() < 60. || label_area.height() < 24. {
+        let area = rect.shrink(6.);
+        if area.width() < 60. || area.height() < 26. {
             return;
         }
-        let right = camera.basis()[0];
-        let axis = usize::from(right[1].abs() > right[0].abs());
-        let cross = 1 - axis;
-        let span = f64::from(rect.width() / camera.scale) * 0.25;
-        let mut start = camera.target.map(f64::from);
-        let mut end = start;
-        if let Some([low, high]) = bounds {
-            let pad = ((high[axis] - low[axis]) * 0.08).max(span * 0.1);
-            start[cross] = (low[cross] + high[cross]) * 0.5;
-            start[axis] = low[axis] - pad;
-            end[cross] = start[cross];
-            end[axis] = high[axis] + pad;
-        } else {
-            start[axis] -= span;
-            end[axis] += span;
-        }
-
+        let painter = painter.with_clip_rect(rect);
         let mut used = Vec::<egui::Rect>::new();
-        let selected = self
-            .rows
-            .iter()
-            .find(|row| row.id.is_some() && row.id == active);
-        let others = self
-            .rows
-            .iter()
-            .filter(|row| row.id.is_some() && row.id != active);
-        for row in selected.into_iter().chain(others) {
+        // Reserve space for the active level first, including in top view
+        // where several elevations can project onto the same point.
+        let rows = self.rows.iter().filter(|row| row.id.is_some());
+        let mut markers = Vec::<egui::Pos2>::new();
+        for row in rows
+            .clone()
+            .filter(|row| row.id == active)
+            .chain(rows.filter(|row| row.id != active))
+        {
             let Ok(z) = row.elevation_mm else { continue };
-            start[2] = z;
-            end[2] = z;
-            let Some([mut a, mut b]) = camera.segment(start, end, rect) else {
-                continue;
-            };
-            if !a.is_finite() || !b.is_finite() || !rect.intersects(egui::Rect::from_two_pos(a, b))
+            let [x, y, depth] = camera.project([0., 0., z as f32], rect);
+            let anchor = egui::pos2(x, y);
+            if !rect.contains(anchor)
+                || !depth.is_finite()
+                || (camera.perspective && depth < crate::camera::PERSPECTIVE_NEAR_MM)
             {
                 continue;
             }
-            if a.x > b.x {
-                std::mem::swap(&mut a, &mut b);
-            }
-            let selected = row.id == active;
-            let color = if selected {
-                egui::Color32::from_rgb(112, 215, 242)
-            } else {
-                egui::Color32::from_rgb(186, 198, 211)
-            };
-            let text = if selected {
-                format!("{} · {} · Active", row.name, elevation_label(z))
-            } else {
-                format!("{} · {}", row.name, elevation_label(z))
-            };
-            let galley = painter.layout(
-                text,
-                egui::FontId::proportional(11.),
-                color,
-                label_area.width() - 10.,
-            );
-            let size = galley.size() + egui::vec2(10., 4.);
-            if size.x > label_area.width() || size.y > label_area.height() {
+            if markers.iter().any(|point| point.distance(anchor) < 5.) {
                 continue;
             }
-            let anchor = label_area.clamp(a);
-            let left = (anchor.x + 5.).min(label_area.right() - size.x);
-            let top =
-                (anchor.y - size.y * 0.5).clamp(label_area.top(), label_area.bottom() - size.y);
-            let label = [0., -1., 1., -2., 2.].into_iter().find_map(|offset| {
-                let min = egui::pos2(left, top + offset * (size.y + 3.));
-                let label = egui::Rect::from_min_size(min, size);
-                (label_area.contains_rect(label)
-                    && used.iter().all(|other| !other.intersects(label)))
-                .then_some(label)
+            markers.push(anchor);
+            let color = elevation_outline::level_color(row.id == active);
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                row.name.clone(),
+                egui::FontId::proportional(10.),
+                color,
+            );
+            job.wrap.max_width = (area.width() - 10.).min(124.);
+            job.wrap.max_rows = 1;
+            let name = painter.layout_job(job);
+            let value =
+                painter.layout_no_wrap(elevation_label(z), egui::FontId::proportional(9.), color);
+            let size = egui::vec2(
+                name.size().x.max(value.size().x) + 10.,
+                name.size().y + value.size().y + 4.,
+            );
+            // Prefer the outside of the model. Never move the anchor to
+            // accommodate the text or draw a line through the building.
+            let side = if x < rect.center().x { -1. } else { 1. };
+            let label = [0., -1., 1.].into_iter().find_map(|offset| {
+                [side, -side].into_iter().find_map(|direction| {
+                    let center = anchor
+                        + egui::vec2(direction * (size.x * 0.5 + 9.), offset * (size.y + 3.));
+                    let label = egui::Rect::from_center_size(center, size);
+                    (area.contains_rect(label) && used.iter().all(|other| !other.intersects(label)))
+                        .then_some(label)
+                })
             });
             if let Some(label) = label {
-                let stroke = egui::Stroke::new(if selected { 1.8 } else { 1. }, color);
-                painter.line_segment([a, b], stroke);
-                painter.line_segment([anchor, label.clamp(anchor)], stroke);
+                painter.line_segment([anchor, label.clamp(anchor)], egui::Stroke::new(1., color));
                 painter.rect_filled(label, 3., crate::theme::PANEL);
-                painter.galley(label.min + egui::vec2(5., 2.), galley, color);
+                let top = label.min + egui::vec2(5., 2.);
+                painter.galley(top + egui::vec2(0., name.size().y), value, color);
+                painter.galley(top, name, color);
                 used.push(label);
             }
+            painter.circle_filled(anchor, 2.5, color);
         }
     }
     /// Preserve source visibility while omitting other levels from both paint
@@ -831,34 +810,74 @@ pub(crate) mod tests {
         let (session, [_, upper], _, _) = building();
         let levels = Levels::new(session.document(), session.revision());
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 700.));
+        let ctx = egui::Context::default();
+        let paint = |camera| {
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                levels.paint_guides(ui.painter(), camera, rect, Some(upper));
+            });
+            output.textures_delta.clear();
+            output.shapes
+        };
         let camera = Camera {
             target: [500., 400., 1500.],
-            yaw: 0.,
-            pitch: 0.,
-            roll: 0.,
             scale: 0.1,
-            perspective: false,
+            ..Camera::default()
         };
-        let ctx = egui::Context::default();
-        let mut output = ctx.run_ui(Default::default(), |ui| {
-            levels.paint_guides(
-                ui.painter(),
-                camera,
-                rect,
-                Some([[0., 0., 0.], [1000., 800., 3000.]]),
-                Some(upper),
-            );
-        });
-        output.textures_delta.clear();
-        for (z, label, width) in [
-            (0., "Ground · 0 mm", 1.),
-            (3000., "Upper · 3000 mm · Active", 1.8),
+        for view in [
+            camera,
+            Camera {
+                perspective: true,
+                yaw: 1.2,
+                roll: 0.4,
+                scale: 0.13,
+                ..camera
+            },
         ] {
-            let y = camera.project([500., 400., z], rect)[1];
-            assert!(output.shapes.iter().any(|entry| matches!(&entry.shape, egui::Shape::Text(text) if text.galley.text() == label)));
-            assert!(output.shapes.iter().any(|entry| matches!(&entry.shape, egui::Shape::LineSegment { points, stroke }
-                if (points[1].x - points[0].x).abs() > 50. && (points[0].y - y).abs() < 0.01 && (stroke.width - width).abs() < 0.01)));
+            let shapes = paint(view);
+            let text = |label: &str| {
+                shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == label => Some(t),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing {label}"))
+            };
+            for (z, name, elevation, selected) in [
+                (0., "Ground", "0 mm", false),
+                (3000., "Upper", "3000 mm", true),
+            ] {
+                let [x, y, _] = view.project([0., 0., z], rect);
+                let color = elevation_outline::level_color(selected);
+                assert!(
+                    shapes
+                        .iter()
+                        .any(|s| matches!(&s.shape, egui::Shape::Circle(c)
+                    if c.center.distance(egui::pos2(x, y)) < 0.01 && c.fill == color))
+                );
+                let (title, value) = (text(name), text(elevation));
+                assert_eq!(title.fallback_color, color);
+                assert_eq!(value.fallback_color, color);
+                assert!(title.pos.y < value.pos.y && (title.pos.x - value.pos.x).abs() < 0.1);
+                assert!(title.galley.job.sections[0].format.font_id.size < 11.);
+                assert!(value.galley.job.sections[0].format.font_id.size < 11.);
+            }
+            assert_ne!(text("Ground").fallback_color, text("Upper").fallback_color);
+            assert!(shapes.iter().all(|s| match &s.shape {
+                egui::Shape::LineSegment { points, .. } => points[0].distance(points[1]) < 32.,
+                egui::Shape::Text(t) => !t.galley.text().contains("Active"),
+                _ => true,
+            }));
         }
+        let hidden = paint(Camera {
+            target: [100_000., 0., 0.],
+            ..camera
+        });
+        assert!(
+            !hidden
+                .iter()
+                .any(|s| matches!(s.shape, egui::Shape::Circle(_) | egui::Shape::Text(_)))
+        );
     }
     #[test]
     fn plan_filters_draw_and_pick_preserves_hidden_state_native_sources_and_geometry() {

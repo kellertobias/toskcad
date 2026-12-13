@@ -9,6 +9,10 @@ const TICK_WIDTH: f32 = 8.;
 const ACTIVE: Color32 = Color32::from_rgb(112, 215, 242);
 const NEUTRAL: Color32 = Color32::from_rgb(186, 198, 211);
 
+pub(super) fn level_color(selected: bool) -> Color32 {
+    if selected { ACTIVE } else { NEUTRAL }
+}
+
 impl Levels {
     /// Camera-independent elevation scale, shared by every viewport layout.
     pub(crate) fn show_elevation_outline(
@@ -127,7 +131,7 @@ fn paint_outline(
             if selected != selected_pass {
                 continue;
             }
-            let color = if selected { ACTIVE } else { NEUTRAL };
+            let color = level_color(selected);
             let tail = axis + TICK_WIDTH;
             painter.line_segment(
                 [pos2(axis, tick), pos2(tail, tick)],
@@ -182,15 +186,18 @@ fn paint_outline(
                     "{detail} · Plattendicke {thickness}"
                 );
             }
-            let detail = if selected {
+            let accessible_detail = if selected {
                 localization::localized_format!(
                     "{detail} · Active level",
                     "{detail} · Aktive Ebene"
                 )
             } else {
-                detail
+                detail.clone()
             };
-            let accessible = localization::localized_format!("Level {detail}", "Ebene {detail}");
+            let accessible = localization::localized_format!(
+                "Level {accessible_detail}",
+                "Ebene {accessible_detail}"
+            );
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_label(accessible));
             response.on_hover_text(detail);

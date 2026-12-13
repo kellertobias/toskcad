@@ -6585,13 +6585,7 @@ impl SketchEditor {
                 .and_then(|scene| self.model.architecture_preview_levels(session, scene))
                 .or(self.architecture.levels.as_ref());
             if let Some(levels) = levels {
-                levels.paint_guides(
-                    &overlay,
-                    self.camera,
-                    rect,
-                    scene.as_ref().and_then(|scene| scene.world_bounds()),
-                    self.architecture.recall.level,
-                );
+                levels.paint_guides(&overlay, self.camera, rect, self.architecture.recall.level);
                 levels.show_elevation_outline(ui, outer, self.architecture.recall.level);
             }
         }
