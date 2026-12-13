@@ -1655,6 +1655,55 @@ fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level(
             };
             assert!(inside_plot("Slab 180 mm").is_none());
             let basement = ["Basement", "-1000 mm", "Wall 2800 mm"].map(inside_plot);
+            if let Some((tick, _)) = ticks.first() {
+                let center = |label: &str| {
+                    output
+                        .shapes
+                        .iter()
+                        .filter_map(|s| match &s.shape {
+                            egui::Shape::Text(t)
+                                if t.galley.text() == label && viewport.contains(t.pos) =>
+                            {
+                                Some(t.visual_bounding_rect().center().y)
+                            }
+                            _ => None,
+                        })
+                        .min_by(f32::total_cmp)
+                };
+                let top = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::LineSegment { points: [a, b], .. }
+                            if a.y == b.y
+                                && (b.x - a.x - 12.).abs() < 0.1
+                                && (a.x - viewport.left() - 21.).abs() < 1. =>
+                        {
+                            Some(a.y)
+                        }
+                        _ => None,
+                    })
+                    .min_by(f32::total_cmp);
+                let slab = output.shapes.iter().find_map(|s| match &s.shape {
+                    egui::Shape::Rect(r)
+                        if (r.rect.top() - tick).abs() < 0.1
+                            && (r.rect.width() - 8.).abs() < 0.1 =>
+                    {
+                        Some(r.rect.center().y)
+                    }
+                    _ => None,
+                });
+                let name = center("Roof").expect("upper floor label");
+                let z = center("5000 mm").expect("upper floor elevation");
+                let wall = center("Wall 2800 mm").expect("upper wall height");
+                let slab = slab.expect("upper slab");
+                let top = top.expect("wall top");
+                assert!(
+                    ((name + z) * 0.5 - slab).abs() < 1.5,
+                    "floor {name} {z} around {slab}"
+                );
+                assert!((wall - top).abs() < 1.5, "wall {wall} at {top}");
+            }
             output.drop_without_applying_deltas();
             (ticks, labels, plot_width, basement)
         };
@@ -1672,7 +1721,7 @@ fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level(
         assert!(labels.contains(&"Level Roof · 5000 mm · Slab thickness 250 mm".into()));
         assert!(width.is_some_and(|width| (112. ..=132.).contains(&width)));
         let [name, elevation, wall] = basement.map(Option::unwrap);
-        assert!(name.y < elevation.y && elevation.y < wall.y);
+        assert!(wall.y < name.y && name.y < elevation.y);
         assert!((name.x - elevation.x).abs() < 1. && (elevation.x - wall.x).abs() < 1.);
         assert_eq!(
             ticks.iter().map(|tick| tick.1).collect::<Vec<_>>(),

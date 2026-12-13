@@ -202,10 +202,19 @@ fn paint_outline(
             }
         })
         .collect();
+    let painter = ui.painter_at(canvas);
+    let axis = canvas.left() + 3.;
+    let scale = plot.height() / span.max(0.001) as f32;
+    let depths: Vec<_> = rows
+        .iter()
+        .map(|(row, _)| (row.slab_thickness_mm.unwrap_or_default() as f32 * scale).max(1.5))
+        .collect();
     let mut previous = plot.top() - LABEL_PITCH;
     let mut labels: Vec<_> = ticks
         .iter()
-        .map(|&y| {
+        .zip(&depths)
+        .map(|(&tick, &depth)| {
+            let y = tick + depth * 0.5;
             previous = y.max(previous + LABEL_PITCH);
             previous
         })
@@ -216,13 +225,6 @@ fn paint_outline(
         next = *label;
     }
 
-    let painter = ui.painter_at(canvas);
-    let axis = canvas.left() + 3.;
-    let scale = plot.height() / span.max(0.001) as f32;
-    let depths: Vec<_> = rows
-        .iter()
-        .map(|(row, _)| (row.slab_thickness_mm.unwrap_or_default() as f32 * scale).max(1.5))
-        .collect();
     // The vertical datum stops at each slab face. Keep the section open at both ends.
     for (pair, depth) in ticks.windows(2).zip(&depths) {
         if pair[0] + depth < pair[1] {
@@ -268,9 +270,10 @@ fn paint_outline(
                 Stroke::new(if selected { 2. } else { 1. }, color),
             );
             let start = tail + 6.;
-            let name_y = label - LINE_HEIGHT;
+            let name_y = label - LINE_HEIGHT * 0.5;
+            let value_y = label + LINE_HEIGHT * 0.5;
             painter.line_segment(
-                [pos2(tail, tick), pos2(start - 3., name_y)],
+                [pos2(tail, slab.center().y), pos2(start - 3., label)],
                 Stroke::new(1., color),
             );
 
@@ -295,15 +298,30 @@ fn paint_outline(
             let text_painter = painter.with_clip_rect(row_rect);
             let value = elevation_label(*elevation);
             text_painter.text(
-                pos2(start, label),
+                pos2(start, value_y),
                 Align2::LEFT_CENTER,
                 &value,
                 FontId::proportional(11.),
                 color,
             );
             let height = elevation_label(height);
-            text_painter.text(
-                pos2(start, label + LINE_HEIGHT),
+            // Where a wall meets the next slab its height would overlap
+            // the next floor name. Keep the datum exact and lead to the
+            // nearest free line between the two floor labels.
+            let above = if index == 0 {
+                canvas.top() + 6.
+            } else {
+                labels[index - 1] + 21.
+            };
+            let wall_y = top.max(above).min(label - 21.);
+            if (wall_y - top).abs() > 0.5 {
+                painter.line_segment(
+                    [pos2(axis, top), pos2(start - 3., wall_y)],
+                    Stroke::new(1., color.gamma_multiply(0.7)),
+                );
+            }
+            painter.text(
+                pos2(start, wall_y),
                 Align2::LEFT_CENTER,
                 localization::localized_format!("Wall {height}", "Wand {height}"),
                 FontId::proportional(10.),
