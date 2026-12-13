@@ -320,6 +320,31 @@ fn tags_choose_parts_and_empty_packages_cannot_be_written() {
 }
 
 #[test]
+fn print_preview_cancelled_during_compilation_can_be_retried() {
+    let f = fixture();
+    let r = request(vec![f.post], AidPolicy::ExcludeRemovable, false);
+    // Let the export entry check pass. Interrupt once inside model evaluation
+    // so the caller must preserve the compiler's error without polling again.
+    let polls = std::cell::Cell::new(0);
+    let interrupt = || {
+        polls.set(polls.get() + 1);
+        polls.get() == 2
+    };
+    let cancelled = Exporter::default()
+        .print_preview(
+            f.s.document(),
+            f.s.revision(),
+            &r,
+            &actor(),
+            Some(&interrupt),
+        )
+        .unwrap_err();
+    assert_eq!(cancelled.kind, ErrorKind::Cancelled, "{cancelled}");
+    assert_eq!(polls.get(), 2);
+    assert!(preview(&f.s, &r).can_write());
+}
+
+#[test]
 fn stale_sources_changed_plans_and_failed_evaluations_write_nothing() {
     let mut f = fixture();
     let dir = tempfile::tempdir().unwrap();
@@ -351,6 +376,7 @@ fn stale_sources_changed_plans_and_failed_evaluations_write_nothing() {
     let failed = Exporter::default()
         .print_preview(f.s.document(), f.s.revision(), &r, &actor(), None)
         .unwrap_err();
+    assert_eq!(failed.kind, ErrorKind::Invalid);
     assert!(
         failed.message.to_lowercase().contains("support"),
         "{failed}"

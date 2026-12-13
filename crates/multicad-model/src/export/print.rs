@@ -687,7 +687,7 @@ impl GeometryExporter<'_> {
                     compiler.compile_with_backend(document, revision, self.backend, interrupt)
                 }
             }
-            .map_err(|e| failure(ErrorKind::Invalid, e.entity, e.message))?;
+            .map_err(super::evaluation_failure)?;
             lap(&mut timings.compile);
             if model.snapshot().stamp.source_hash != selection.stamp.source_hash {
                 return Err(failure(
@@ -1479,7 +1479,10 @@ impl PrintWorker {
                                     &actor,
                                     Some(interrupt),
                                 );
-                                if backend == GeometryBackend::Rust && preview.is_ok() {
+                                if backend == GeometryBackend::Rust
+                                    && preview.is_ok()
+                                    && !interrupt()
+                                {
                                     *pending.lock().unwrap_or_else(|e| e.into_inner()) =
                                         Some((document, revision));
                                 }
@@ -1564,6 +1567,20 @@ impl PrintWorker {
                         let mut slots = worker.slots.lock().unwrap_or_else(|e| e.into_inner());
                         slots.active = None;
                         if !slots.closed {
+                            // cancel() takes this same lock. Discard a preview if
+                            // cancellation won after the final geometry checkpoint.
+                            // A completed write must still report its real receipt.
+                            let result = if queued.cancel.load(Ordering::Acquire)
+                                && matches!(result, PrintResult::Preview(Ok(_)))
+                            {
+                                PrintResult::Preview(Err(failure(
+                                    ErrorKind::Cancelled,
+                                    None,
+                                    "Print preview cancelled",
+                                )))
+                            } else {
+                                result
+                            };
                             slots.replies.push_back(queued.info.reply(result));
                         }
                         slots.pending.is_empty() && !slots.closed

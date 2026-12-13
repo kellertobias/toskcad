@@ -51,6 +51,14 @@ struct Built {
 fn failure(kind: ErrorKind, id: Option<EntityId>, message: impl ToString) -> ExportError {
     ExportError::new(kind, id, message.to_string())
 }
+fn evaluation_failure(error: crate::ModelError) -> ExportError {
+    let kind = if crate::is_superseded(&error) {
+        ErrorKind::Cancelled
+    } else {
+        ErrorKind::Invalid
+    };
+    failure(kind, error.entity, error.message)
+}
 fn checkpoint(interrupt: Option<&dyn Fn() -> bool>) -> Result<(), ExportError> {
     if interrupt.is_some_and(|f| f()) {
         Err(failure(
@@ -672,14 +680,7 @@ impl GeometryExporter<'_> {
             }
             .compile_with_backend(document, revision, GeometryBackend::Rust, interrupt),
         };
-        evaluated.map_err(|e| {
-            let kind = if self.backend == GeometryBackend::Rust && crate::is_superseded(&e) {
-                ErrorKind::Cancelled
-            } else {
-                ErrorKind::Invalid
-            };
-            failure(kind, e.entity, e.message)
-        })
+        evaluated.map_err(evaluation_failure)
     }
     fn build(
         &self,
