@@ -444,7 +444,7 @@ impl DrawingEditor {
             return Err("Apply this view's edits before placing its dimension".into());
         }
         let repair = self.sheet_measure.as_ref().and_then(|m| m.repair);
-        let id = repair.unwrap_or_else(EntityId::new);
+        let id = repair.unwrap_or_default();
         let annotation = Annotation { id, kind };
         annotation
             .validate(&draft)
