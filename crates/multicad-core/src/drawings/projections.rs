@@ -183,4 +183,5 @@ pub fn remove_view(page: &mut Page, id: EntityId) {
     page.part_filters.retain(|f| f.view != id);
     page.view_poses.remove(&id);
     page.weld_symbol_views.remove(&id);
+    page.reference_image_views.remove(&id);
 }

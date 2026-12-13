@@ -1613,3 +1613,92 @@ fn canvas_hides_derived_weld_symbols_without_hiding_legacy_sheet_annotations() {
         "{off}"
     );
 }
+
+#[test]
+fn reference_image_preview_follows_the_checked_view_and_scale() {
+    use multicad_core::{commands::Actor, model::imports::raster};
+    let (mut editor, mut session, source) = view_editor(false);
+    let mut image = raster::Image::import(drawings::LOGO_PNG).unwrap();
+    image.placement.width_mm = 20.;
+    let insert = raster::prepare(
+        &session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        EntityId::new(),
+        Some(("Tracing", &image)),
+    )
+    .unwrap();
+    session.commit(insert).unwrap();
+    for x in [60., 160.] {
+        editor.add_view(drawings::ViewKind::Projection).unwrap();
+        let v = editor.draft.as_mut().unwrap().views.last_mut().unwrap();
+        v.source = drawings::ViewSource::Model {
+            entities: vec![source],
+        };
+        v.frame = image.placement.frame;
+        v.position_mm = [x, 80.];
+        v.scale = drawings::Scale {
+            numerator: 1,
+            denominator: 2,
+        };
+    }
+    let mut page = editor.draft.take().unwrap();
+    page.settings.title_block = false;
+    let ctx = egui::Context::default();
+    let mut camera = canvas::SheetView::default();
+    for (which, x) in [(Some(0), 60.), (Some(1), 160.), (None, 0.)] {
+        page.reference_image_views.clear();
+        if let Some(i) = which {
+            page.reference_image_views.insert(page.views[i].id);
+        }
+        let mut paper = None;
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1360., 860.),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                camera.sync_images(ui.ctx(), &session, &page);
+                paper = canvas::show(
+                    ui,
+                    &mut camera,
+                    &page,
+                    1,
+                    1,
+                    None,
+                    None,
+                    None,
+                    None,
+                    false,
+                    None,
+                    None,
+                    loading::PreviewState::Idle,
+                )
+                .paper;
+            },
+        );
+        let (paper, scale) = paper.unwrap();
+        let meshes: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Mesh(m)
+                    if m.texture_id != egui::TextureId::default() && m.vertices.len() == 4 =>
+                {
+                    Some(m)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(meshes.len(), usize::from(which.is_some()));
+        if let Some(mesh) = meshes.first() {
+            let v = &mesh.vertices;
+            assert!((v[0].pos.x - paper.min.x - (x - 5.) * scale).abs() < 0.01);
+            assert!((v[1].pos.x - v[0].pos.x - 10. * scale).abs() < 0.01);
+        }
+        output.drop_without_applying_deltas();
+    }
+}

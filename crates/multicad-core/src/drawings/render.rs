@@ -180,8 +180,32 @@ fn annotation_layer(kind: &AnnotationKind) -> Layer {
         AnnotationKind::Draft { .. } => Layer::Draft,
     }
 }
+pub const REFERENCE_IMAGE_CAPABILITY: &str = "drawings.reference_images.1";
+
+/// Model and paper coordinates are independent of zoom, resolution and DPI.
+pub fn project_reference(
+    view: &super::DrawingView,
+    corners: [[f64; 3]; 4],
+) -> Option<[[f64; 2]; 4]> {
+    let points = corners.map(|world| view.paper_point(super::view_coordinates(view, world)));
+    let [a, b, _, d] = points;
+    let area = (b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1]);
+    (area.abs() > 1e-10 && area.is_finite()).then_some(points)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaperImage {
+    pub view: EntityId,
+    pub corners_mm: [[f64; 2]; 4],
+    pub size: [u32; 2],
+    pub hash: crate::project_file::ContentHash,
+    pub opacity: f32,
+    pub rgba: std::sync::Arc<[u8]>,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct PageRender {
+    pub images: Vec<PaperImage>,
     pub id: EntityId,
     pub number: String,
     pub title: String,
@@ -306,6 +330,37 @@ pub fn render_page(
         dashed: false,
     });
     title_block(&mut out, &layout);
+    if !page.reference_image_views.is_empty() {
+        use crate::model::imports::raster;
+        for entity in raster::images(document) {
+            let image = raster::read(entity).map_err(|e| e.to_string())?;
+            let corners = image.placement.corners(image.size);
+            let mut decoded = None;
+            for (result, view) in &checked {
+                if !page.reference_image_views.contains(&view.id)
+                    || !matches!(result, ViewEvaluation::Ready { .. })
+                {
+                    continue;
+                }
+                let Some(corners_mm) = project_reference(view, corners) else {
+                    continue;
+                };
+                if decoded.is_none() {
+                    decoded = Some(std::sync::Arc::<[u8]>::from(
+                        image.rgba().map_err(|e| e.to_string())?,
+                    ));
+                }
+                out.images.push(PaperImage {
+                    view: view.id,
+                    corners_mm,
+                    size: image.size,
+                    hash: image.hash,
+                    opacity: image.placement.opacity,
+                    rgba: decoded.as_ref().unwrap().clone(),
+                });
+            }
+        }
+    }
     for (result, view) in &checked {
         let ViewEvaluation::Ready {
             vectors, labels, ..

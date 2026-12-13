@@ -64,6 +64,11 @@ pub fn prepare(
                 .into_iter()
                 .map(|(view, pose)| (ids[&view], pose))
                 .collect();
+            copy.reference_image_views = copy
+                .reference_image_views
+                .iter()
+                .map(|view| ids[view])
+                .collect();
             copy.weld_symbol_views = copy
                 .weld_symbol_views
                 .iter()

@@ -1044,3 +1044,124 @@ fn generated_weld_callouts_follow_the_view_and_pdf_visibility_keeps_legacy_symbo
     let (_, _, restored) = render(&session);
     assert!(String::from_utf8_lossy(&restored).contains("MODEL-W01"));
 }
+
+#[test]
+fn reference_image_visibility_projection_and_pdf_survive_copy_and_reopen() {
+    use multicad_core::model::imports::raster;
+    let (mut session, book, source) = fixture();
+    let mut image = raster::Image::import(LOGO_PNG).unwrap();
+    image.placement.frame = ReferenceFrame {
+        origin_mm: [10., 4., 5.],
+        u: [0., 1., 0.],
+        v: [-1., 0., 0.],
+    };
+    image.placement.width_mm = 24.;
+    image.placement.opacity = 0.5;
+    let put = raster::prepare(
+        &session,
+        0,
+        actor(),
+        EntityId::new(),
+        Some(("Tracing", &image)),
+    )
+    .unwrap();
+    session.commit(put).unwrap();
+    let mut page = read(session.document(), book).unwrap().pages.remove(0);
+    let id = page.id;
+    assert!(
+        !serde_json::to_string(&page)
+            .unwrap()
+            .contains("reference_image_views")
+    );
+    let first = page.views[0].id;
+    let mut other = view(source);
+    other.position_mm[0] = 200.;
+    page.views.push(other);
+    page.reference_image_views.insert(first);
+    session
+        .commit(prepare(&session, 1, actor(), book, PageAction::Replace(page)).unwrap())
+        .unwrap();
+    session
+        .commit(
+            prepare(
+                &session,
+                2,
+                actor(),
+                book,
+                PageAction::Duplicate {
+                    page: id,
+                    new_page: EntityId::new(),
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let project = ProjectFile::new(session.document().clone()).unwrap();
+    assert!(
+        project
+            .capabilities()
+            .contains(render::REFERENCE_IMAGE_CAPABILITY)
+    );
+    let mut bytes = vec![];
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let saved = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    let doc = &saved.document;
+    let mut pages = read(doc, book).unwrap().pages;
+    assert_eq!(pages[0].reference_image_views, [first].into());
+    let mut duplicate = pages.pop().unwrap();
+    let copy = duplicate.views[0].id;
+    assert_ne!(copy, first);
+    assert_eq!(duplicate.reference_image_views, [copy].into());
+    remove_view(&mut duplicate, copy);
+    assert!(duplicate.reference_image_views.is_empty());
+    let evaluation = DrawingEvaluation {
+        stamp: DrawingStamp {
+            document: doc.id(),
+            revision: 0,
+            source_hash: project_file::ContentHash::document(doc).unwrap(),
+        },
+        views: pages[0]
+            .views
+            .iter()
+            .map(|view| {
+                (
+                    view.id,
+                    ViewEvaluation::Ready {
+                        vectors: vec![],
+                        labels: vec![],
+                        warnings: vec![],
+                    },
+                )
+            })
+            .collect(),
+        dimension_points: Default::default(),
+        dimension_edges: Default::default(),
+        annotations: Default::default(),
+        model_weld_symbols: Default::default(),
+    };
+    let sheet = render::render_page(doc, 0, book, id, &evaluation).unwrap();
+    assert_eq!(sheet.images.len(), 1);
+    let placed = &sheet.images[0];
+    assert_eq!(placed.view, first);
+    let [a, b, c, _] = placed.corners_mm;
+    assert_eq!([a[1], b[1]], [84., 72.]);
+    assert!(((a[0] + c[0]) / 2. - 105.).abs() < 1e-8);
+    let pdf = pdf::book_pdf(doc, 0, &[(book, id)], &evaluation).unwrap();
+    let operators = String::from_utf8_lossy(&pdf);
+    assert_eq!(operators.matches("/Ref0 Do").count(), 1);
+    assert!(operators.contains("/SMask "));
+    assert!(!operators.contains("/Ref1 "));
+    let edge_on = reference_edge_on(&pages[0].views[0]);
+    assert!(render::project_reference(&edge_on, image.placement.corners(image.size)).is_none());
+    fn reference_edge_on(view: &DrawingView) -> DrawingView {
+        let mut v = view.clone();
+        v.frame.v = [0., 0., 1.];
+        v
+    }
+}

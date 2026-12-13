@@ -433,6 +433,12 @@ impl ProjectFile {
         }) {
             required.insert(crate::drawings::GEOMETRY_DIMENSION_CAPABILITY.into());
         }
+        if crate::drawings::books(&self.document).any(|id| {
+            crate::drawings::read(&self.document, id)
+                .is_ok_and(|b| b.pages.iter().any(|p| !p.reference_image_views.is_empty()))
+        }) {
+            required.insert(crate::drawings::render::REFERENCE_IMAGE_CAPABILITY.into());
+        }
         if crate::drawings::guides(&self.document).next().is_some() {
             required.insert(crate::drawings::GUIDE_CAPABILITY.into());
         }
@@ -610,6 +616,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::drawings::TITLE_LOGO_CAPABILITY.into(),
         crate::drawings::PANEL_GRAIN_CAPABILITY.into(),
         crate::drawings::MODEL_WELD_SYMBOL_CAPABILITY.into(),
+        crate::drawings::render::REFERENCE_IMAGE_CAPABILITY.into(),
         "core.plane.offset.1".into(),
         crate::hierarchy::CAPABILITY.into(),
         crate::constraint_sketch::source::V2_CAPABILITY.into(),

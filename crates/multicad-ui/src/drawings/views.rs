@@ -707,6 +707,17 @@ impl DrawingEditor {
                             "Show symbols and sequence numbers from model welds in this view",
                         ))
                         .changed();
+                let mut references = page.reference_image_views.contains(&id);
+                if ui
+                    .checkbox(&mut references, text("Show reference images"))
+                    .changed()
+                {
+                    if references {
+                        page.reference_image_views.insert(id);
+                    } else {
+                        page.reference_image_views.remove(&id);
+                    }
+                }
                 view_display(ui, view);
 
                 let pick = view_kind_controls(ui, view, picking);

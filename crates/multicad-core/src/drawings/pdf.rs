@@ -74,6 +74,22 @@ fn content(page: &PageRender, steps: f64) -> Vec<u8> {
         out.push(b'\n');
     };
     line("1 J 1 j".into());
+    for (i, image) in page.images.iter().enumerate() {
+        let [tl, tr, _, bl] = image.corners_mm;
+        let delta = |a: [f64; 2], b: [f64; 2]| {
+            format!(
+                "{} {}",
+                n((a[0] - b[0]) * PT_PER_MM),
+                n((b[1] - a[1]) * PT_PER_MM)
+            )
+        };
+        line(format!(
+            "q {} {} {} cm /Ref{i} Do Q",
+            delta(tr, tl),
+            delta(tl, bl),
+            p(bl)
+        ));
+    }
     for poly in &page.polylines {
         if poly.points.len() < 2 {
             continue;
@@ -177,6 +193,27 @@ pub fn render_template_pdf(pages: &[PageRender], title: &str) -> Vec<u8> {
     write_pdf(pages, title, TEMPLATE_STEPS)
 }
 
+fn image_objects(image: &super::render::PaperImage, mask: usize) -> [Vec<u8>; 2] {
+    let [w, h] = image.size;
+    let mut alpha = Vec::with_capacity(image.rgba.len() / 4);
+    let mut rgb = Vec::with_capacity(alpha.capacity() * 3);
+    for [r, g, b, a] in image.rgba.as_chunks::<4>().0 {
+        rgb.extend([*r, *g, *b]);
+        alpha.push((f32::from(*a) * image.opacity).round() as u8);
+    }
+    let stream = |space: &str, data: &[u8], extra: &str| {
+        let bytes = miniz_oxide::deflate::compress_to_vec_zlib(data, 4);
+        let mut object=format!("<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /{space} /BitsPerComponent 8 /Filter /FlateDecode {extra}/Length {} >>\nstream\n",bytes.len()).into_bytes();
+        object.extend(bytes);
+        object.extend(b"\nendstream");
+        object
+    };
+    [
+        stream("DeviceGray", &alpha, ""),
+        stream("DeviceRGB", &rgb, &format!("/SMask {mask} 0 R ")),
+    ]
+}
+
 fn write_pdf(pages: &[PageRender], title: &str, steps: f64) -> Vec<u8> {
     let mut objects: Vec<Vec<u8>> = vec![];
     // 1 catalog, 2 page tree, 3 font, 4 info, then a page and content per page.
@@ -201,12 +238,29 @@ fn write_pdf(pages: &[PageRender], title: &str, steps: f64) -> Vec<u8> {
     objects.push(info);
     // One shared logo image after the pages, when any page shows it.
     let logo = 5 + 2 * pages.len();
+    let has_logo = pages.iter().any(|p| !p.logos.is_empty());
+    let mut resources = Vec::new();
+    let mut shared = std::collections::BTreeMap::new();
     for (i, page) in pages.iter().enumerate() {
         let [w, h] = page.size_mm.map(|v| v * PT_PER_MM);
-        let xobject = if page.logos.is_empty() {
+        let mut names = String::new();
+        if !page.logos.is_empty() {
+            let _ = write!(names, " /Logo {logo} 0 R");
+        }
+        for (index, image) in page.images.iter().enumerate() {
+            let object = shared
+                .entry((image.hash, image.opacity.to_bits()))
+                .or_insert_with(|| {
+                    let mask = logo + usize::from(has_logo) + resources.len();
+                    resources.extend(image_objects(image, mask));
+                    mask + 1
+                });
+            let _ = write!(names, " /Ref{index} {object} 0 R");
+        }
+        let xobject = if names.is_empty() {
             String::new()
         } else {
-            format!(" /XObject << /Logo {logo} 0 R >>")
+            format!(" /XObject <<{names} >>")
         };
         objects.push(
             format!(
@@ -223,9 +277,10 @@ fn write_pdf(pages: &[PageRender], title: &str, steps: f64) -> Vec<u8> {
         object.extend(b"endstream");
         objects.push(object);
     }
-    if pages.iter().any(|p| !p.logos.is_empty()) {
+    if has_logo {
         objects.push(logo_image());
     }
+    objects.extend(resources);
     let mut out = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = vec![];
     for (i, object) in objects.iter().enumerate() {

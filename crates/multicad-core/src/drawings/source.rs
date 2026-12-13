@@ -157,6 +157,9 @@ pub struct Page {
     /// Views that display weld callouts derived from the current model.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub weld_symbol_views: BTreeSet<EntityId>,
+    /// Raster underlays are opt-in independently for each drawing view.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub reference_image_views: BTreeSet<EntityId>,
 }
 impl Page {
     pub fn new(number: impl Into<String>) -> Self {
@@ -172,6 +175,7 @@ impl Page {
             part_filters: vec![],
             view_poses: BTreeMap::new(),
             weld_symbol_views: BTreeSet::new(),
+            reference_image_views: BTreeSet::new(),
         }
     }
 
@@ -300,6 +304,15 @@ impl DrawingBook {
                 .any(|id| !page.views.iter().any(|view| view.id == *id))
             {
                 return Err(invalid("Weld symbols must belong to a view on their page"));
+            }
+            if page
+                .reference_image_views
+                .iter()
+                .any(|id| !page.views.iter().any(|v| v.id == *id))
+            {
+                return Err(invalid(
+                    "Reference images must belong to a view on their page",
+                ));
             }
             if page.annotations.len() > super::MAX_ANNOTATIONS {
                 return Err(invalid("Too many annotations on a drawing page"));

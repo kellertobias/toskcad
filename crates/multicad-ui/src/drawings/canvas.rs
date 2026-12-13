@@ -19,9 +19,83 @@ pub(super) struct SheetView {
     zoom: f32,
     pan: egui::Vec2,
     middle: Option<egui::Pos2>,
+    image_stamp: Option<multicad_core::commands::SessionStamp>,
+    images: Vec<Underlay>,
+}
+
+struct Underlay {
+    texture: egui::TextureHandle,
+    corners: [[f64; 3]; 4],
+    opacity: f32,
 }
 
 impl SheetView {
+    pub(super) fn sync_images(
+        &mut self,
+        ctx: &egui::Context,
+        session: &multicad_core::commands::Session,
+        page: &Page,
+    ) {
+        use multicad_core::model::imports::raster;
+        if page.reference_image_views.is_empty() {
+            self.images.clear();
+            self.image_stamp = None;
+            return;
+        }
+        let stamp = session.stamp();
+        if self.image_stamp.as_ref() == Some(&stamp) {
+            return;
+        }
+        self.images.clear();
+        for entity in raster::images(session.document()) {
+            let Ok(image) = raster::read(entity) else {
+                continue;
+            };
+            let Ok(pixels) = image.rgba() else { continue };
+            let data =
+                egui::ColorImage::from_rgba_unmultiplied(image.size.map(|v| v as usize), &pixels);
+            self.images.push(Underlay {
+                texture: ctx.load_texture(
+                    format!("drawing-reference-{}", image.hash),
+                    data,
+                    egui::TextureOptions::LINEAR,
+                ),
+                corners: image.placement.corners(image.size),
+                opacity: image.placement.opacity,
+            });
+        }
+        self.image_stamp = Some(stamp);
+    }
+
+    fn paint_images(&self, painter: &egui::Painter, paper: egui::Rect, scale: f32, page: &Page) {
+        let painter = painter.with_clip_rect(paper.intersect(painter.clip_rect()));
+        for image in &self.images {
+            for view in &page.views {
+                if !page.reference_image_views.contains(&view.id) {
+                    continue;
+                }
+                let Some(points) = render::project_reference(view, image.corners) else {
+                    continue;
+                };
+                let mut mesh = egui::Mesh::with_texture(image.texture.id());
+                let color = egui::Color32::from_white_alpha((image.opacity * 255.).round() as u8);
+                for ([x, y], [u, v]) in
+                    points
+                        .into_iter()
+                        .zip([[0., 0.], [1., 0.], [1., 1.], [0., 1.]])
+                {
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: paper.min + egui::vec2(x as f32, y as f32) * scale,
+                        uv: egui::pos2(u, v),
+                        color,
+                    });
+                }
+                mesh.indices.extend([0, 1, 2, 2, 3, 0]);
+                painter.add(egui::Shape::mesh(mesh));
+            }
+        }
+    }
+
     pub(super) fn fit(&mut self) {
         self.zoom = 1.;
         self.pan = egui::Vec2::ZERO;
@@ -282,6 +356,7 @@ pub(super) fn show(
     let page = following.as_ref().unwrap_or(page);
     let painter = ui.painter().with_clip_rect(available);
     painter.rect_filled(paper, 0, egui::Color32::from_gray(250));
+    camera.paint_images(&painter, paper, scale, page);
     painter.text(
         egui::pos2(paper.center().x, paper.top() - 12.),
         egui::Align2::CENTER_CENTER,

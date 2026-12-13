@@ -726,6 +726,7 @@ impl DrawingEditor {
                     Some(page)
                 });
                 let hint = self.next_step_hint().map(|hint| layout_hint(ui, hint));
+                self.sheet_view.sync_images(ui.ctx(), session, page);
                 event = canvas::show(
                     ui,
                     &mut self.sheet_view,

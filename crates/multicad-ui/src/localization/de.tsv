@@ -5779,3 +5779,31 @@ The selected cylinder is missing	Der gewählte Zylinder fehlt
 Pick the curved side of an unmodified cylinder	Den Mantel eines unveränderten Zylinders auswählen
 Surface Normal currently needs horizontal and vertical sketch lines	Die Extrusion entlang der Flächennormale erfordert waagerechte und senkrechte Skizzenlinien
 Constrain each sketch edge horizontally or vertically before wrapping it	Vor dem Umwickeln alle Skizzenkanten waagerecht oder senkrecht festlegen
+Reference image	Referenzbild
+PNG or JPEG image	PNG- oder JPEG-Bild
+Place a PNG or JPEG in the model and trace it in a sketch.	PNG- oder JPEG-Bild im Modell platzieren und in einer Skizze nachzeichnen.
+Align to plane	An Ebene ausrichten
+Click a flat face to place the centre.	Auf eine ebene Fläche klicken, um den Mittelpunkt zu setzen.
+Drag the centre to move, the blue corner to resize or the orange handle to rotate.	Mitte zum Verschieben, blaue Ecke zum Skalieren oder orangefarbenen Griff zum Drehen ziehen.
+Rotate by	Drehen um
+Display	Darstellung
+Behind model	Hinter dem Modell
+At model depth	In Modelltiefe
+In front of model	Vor dem Modell
+Opacity	Deckkraft
+Save reference image	Referenzbild speichern
+Remove reference image	Referenzbild entfernen
+Edit reference image	Referenzbild bearbeiten
+Reference image removed	Referenzbild entfernt
+Reference image saved	Referenzbild gespeichert
+Show reference images	Referenzbilder anzeigen
+Position the image and choose Apply	Bild platzieren und Übernehmen wählen
+The project changed. Choose the reference image again.	Das Projekt wurde geändert. Referenzbild erneut wählen.
+Choose a readable PNG or JPEG image	Ein lesbares PNG- oder JPEG-Bild wählen
+Choose an image of at most 8 MiB	Ein Bild mit höchstens 8 MiB wählen
+Resize the image to at most 4096 pixels per side and 8 megapixels	Bild auf höchstens 4096 Pixel pro Seite und 8 Megapixel verkleinern
+Choose a planar face first	Zuerst eine ebene Fläche wählen
+Choose a planar face	Eine ebene Fläche wählen
+Choose a reference image	Ein Referenzbild wählen
+Finish the current operation before placing an image	Vor dem Platzieren eines Bildes den aktuellen Vorgang beenden
+Rotate about	Drehachse
