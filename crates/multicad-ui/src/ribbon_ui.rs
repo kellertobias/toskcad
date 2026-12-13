@@ -19,7 +19,7 @@ pub(crate) fn workspace_tab_icon(mode: Mode, title: &str) -> Option<Icon> {
         (Mode::Model, "Relations") => Icon::Link,
         (Mode::Model, _) => Icon::Box,
         (Mode::Motion, "Motion") => Icon::Motion,
-        (Mode::Motion, crate::registry::FORCES_TAB) => Icon::ArrowDown,
+        (Mode::Motion, crate::registry::FORCES_TAB) => Icon::Forces,
         _ => return None,
     })
 }
@@ -1068,6 +1068,10 @@ mod tests {
             workspace_tab_icon(Mode::Model, "Mechanical"),
             Some(Icon::MechanicalScrew)
         ));
+        assert_eq!(
+            workspace_tab_icon(Mode::Motion, crate::registry::FORCES_TAB),
+            Some(Icon::Forces)
+        );
         let registry = Registry::default();
         let fastener = registry.tool("fastener").unwrap();
         assert!(matches!(

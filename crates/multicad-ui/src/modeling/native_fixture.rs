@@ -184,8 +184,8 @@ pub(crate) fn scene(
             return Ok(scene);
         }
         let scene = scene.with_plant_root_spaces(model.plant_root_spaces.clone())?;
-        let scene = scene.with_assembly_evaluation(Arc::new(
-            multicad_core::model::AssemblyEvaluationInfo {
+        let scene = scene.with_assembly_volumes(
+            Arc::new(multicad_core::model::AssemblyEvaluationInfo {
                 source_hash: model.stamp.source_hash,
                 leaves: model
                     .leaf_occurrences
@@ -197,8 +197,9 @@ pub(crate) fn scene(
                         pose: leaf.pose,
                     })
                     .collect(),
-            },
-        ))?;
+            }),
+            |producer| model.shapes.get(&producer).map(|shape| shape.volume_mm3),
+        )?;
         scene
             .with_transfer_evaluation(Arc::new(multicad_core::model::TransferEvaluationInfo {
                 source_hash: model.stamp.source_hash,

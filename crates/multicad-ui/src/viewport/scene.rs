@@ -683,6 +683,7 @@ pub struct Scene {
     architecture_plan: Option<Arc<Result<super::ArchitecturePlan, String>>>,
     transfer_evaluation: Option<Arc<multicad_core::model::TransferEvaluationInfo>>,
     native_bounds: Option<Arc<NativeBounds>>,
+    native_volumes: Arc<BTreeMap<EntityId, f64>>,
     modeled_fences: Arc<BTreeMap<EntityId, multicad_core::model::ModeledFenceEvaluation>>,
     envelope_boxes: Arc<BTreeMap<EntityId, [Point; 8]>>,
     plant_root_spaces: Arc<BTreeMap<EntityId, multicad_core::plants::PlantRootSpace>>,
@@ -875,6 +876,7 @@ impl Scene {
             architecture_plan: None,
             transfer_evaluation: None,
             native_bounds: None,
+            native_volumes: Arc::default(),
             modeled_fences: Arc::default(),
             envelope_boxes: Arc::new(BTreeMap::new()),
             plant_root_spaces: Arc::default(),
@@ -980,8 +982,28 @@ impl Scene {
                     .into(),
             );
         }
+        self.native_volumes = Arc::default();
         self.assembly_evaluation = Some(info);
         Ok(self)
+    }
+    /// Keep a single native volume per final producer alongside this exact
+    /// receipt. Mesh quality, visibility, cutaways and poses cannot change mass.
+    pub fn with_assembly_volumes(
+        self,
+        info: Arc<multicad_core::model::AssemblyEvaluationInfo>,
+        volume_mm3: impl Fn(EntityId) -> Option<f64>,
+    ) -> Result<Self, String> {
+        let mut scene = self.with_assembly_evaluation(info.clone())?;
+        scene.native_volumes = Arc::new(
+            info.leaves
+                .iter()
+                .filter_map(|leaf| volume_mm3(leaf.producer).map(|volume| (leaf.producer, volume)))
+                .collect(),
+        );
+        Ok(scene)
+    }
+    pub fn native_volume_mm3(&self, producer: EntityId) -> Option<f64> {
+        self.native_volumes.get(&producer).copied()
     }
     pub fn assembly_evaluation(
         &self,
@@ -1720,6 +1742,7 @@ impl Scene {
         view.architecture_plan = self.architecture_plan.clone();
         view.transfer_evaluation = self.transfer_evaluation.clone();
         view.native_bounds = self.native_bounds.clone();
+        view.native_volumes = self.native_volumes.clone();
         view.modeled_fences = self.modeled_fences.clone();
         view.weld_markers = self.weld_markers.clone();
         view.weld_schedule = self.weld_schedule.clone();

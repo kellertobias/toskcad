@@ -5359,3 +5359,38 @@ Project preview image	Projektvorschaubild
 Select a menu option	Menüeintrag auswählen
 Select by name or ID	Nach Name oder ID auswählen
 Set an input value	Eingabewert festlegen
+A fixed part is no longer present. Review the fixed parts.	Ein fixiertes Bauteil fehlt. Bitte die Fixierungen prüfen.
+Acceleration	Beschleunigung
+Acceleration X	Beschleunigung X
+Acceleration Y	Beschleunigung Y
+Acceleration Z	Beschleunigung Z
+Add a solid part to calculate loads.	Für die Lastberechnung einen Volumenkörper hinzufügen.
+Assign a material to this part.	Diesem Bauteil ein Material zuweisen.
+Body loads	Körperkräfte
+Check a part in the table to hold it fixed, for example a floor.	Zum Fixieren ein Bauteil in der Tabelle ankreuzen, zum Beispiel den Boden.
+Clear fixed parts	Alle Fixierungen lösen
+Combined balance only. Contact, stress and individual reactions are not calculated.	Nur die Gesamtkraft wird ausgeglichen. Kontakte, Spannungen und einzelne Auflagerkräfte werden nicht berechnet.
+Current model position	Aktuelle Modellposition
+Custom acceleration	Eigene Beschleunigung
+Earth gravity	Erdschwerkraft
+Enter a finite acceleration for each axis.	Für jede Achse einen endlichen Beschleunigungswert eingeben.
+Enter signed components along the world axes.	Werte mit Vorzeichen entlang der Weltachsen eingeben.
+Find a part	Bauteil suchen
+Fixed parts	Fixierte Bauteile
+Fixed · Part	Fixiert · Bauteil
+Force (X, Y, Z) in N	Kraft (X, Y, Z) in N
+Loads use each solid’s volume and material density. Fixed parts keep their own weight.	Die Lasten ergeben sich aus Volumen und Materialdichte. Fixierte Bauteile behalten ihr Eigengewicht.
+Mass (kg)	Masse (kg)
+Mass or force is outside the calculation range.	Masse oder Kraft liegt außerhalb des Berechnungsbereichs.
+Missing saved pose	Gespeicherte Pose fehlt
+No valid native solid volume for this part.	Für dieses Bauteil liegt kein gültiges Volumen vor.
+Rebuild the model before calculating loads.	Vor der Lastberechnung das Modell neu aufbauen.
+Required support force on free parts (X, Y, Z)	Erforderliche Stützkraft auf freie Bauteile (X, Y, Z)
+Run study	Studie berechnen
+Run the study to update the loads.	Zum Aktualisieren der Lasten die Studie berechnen.
+Saved pose	Gespeicherte Pose
+Set a positive density in Project materials.	Unter Projekt → Materialien eine positive Dichte festlegen.
+Show this view in a saved pose without moving the model	Diese Ansicht in einer gespeicherten Pose zeigen, ohne das Modell zu bewegen
+Total force (X, Y, Z)	Gesamtkraft (X, Y, Z)
+Total mass	Gesamtmasse
+Totals unavailable. Parts requiring attention	Keine Summe möglich. Zu prüfende Bauteile

@@ -1,9 +1,11 @@
-//! Static prototype for rectangular panels and freestanding bodies.
+//! Body loads, rectangular panel bending and floor stability.
+mod body;
 use crate::{
     commands::{Actor, Channel, Request, Session},
     document::{Definition, Entity, EntityData, EntityId, Link, Mutation},
     model::{PanelBox, PanelShape, panel_feature, read_panel, resolve_panel},
 };
+pub use body::{BodyLoad, BodyResult, BodyStudy, MassLoad};
 use serde::{Deserialize, Serialize};
 
 pub const FORCE_STUDY_TYPE: &str = "simulation.panel_force_study";

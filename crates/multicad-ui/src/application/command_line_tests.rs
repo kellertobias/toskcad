@@ -1058,6 +1058,7 @@ fn command_sets_panel_force_positions_and_load_without_using_the_diagram() {
     run(&mut h, "simulation");
     control(&mut h, "press Forces").unwrap();
     assert!(h.app.force_workspace_active());
+    control(&mut h, "choose Body loads = Panel bending").unwrap();
     control(&mut h, "choose Choose a horizontal panel = Shelf").unwrap();
     for field in [
         "Force position = 35",

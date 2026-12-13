@@ -64,6 +64,7 @@ pub enum Icon {
     Assembly,
     Joint,
     Motion,
+    Forces,
     Interference,
     Transfer,
     Cut,
@@ -851,6 +852,15 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
                 circle(x, 19., 1.4);
                 line([x, 10.], [x, 14.]);
                 path(&[[x - 1.5, 12.5], [x, 14.], [x + 1.5, 12.5]]);
+            }
+        }
+        Icon::Forces => {
+            // A concentrated load on a beam between two supports.
+            line([12., 2.], [12., 11.]);
+            path(&[[8., 7.], [12., 11.], [16., 7.]]);
+            path(&[[2., 13.], [8., 14.5], [16., 14.5], [22., 13.]]);
+            for x in [5., 19.] {
+                path(&[[x, 14.], [x - 3., 20.], [x + 3., 20.], [x, 14.]]);
             }
         }
         Icon::Motion => {

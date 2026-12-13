@@ -760,19 +760,22 @@ fn scene_with_display_cache(
             if !scene.is_full_model() {
                 return Ok(scene);
             }
-            scene.with_assembly_evaluation(Arc::new(multicad_core::model::AssemblyEvaluationInfo {
-                source_hash: model.stamp.source_hash,
-                leaves: model
-                    .leaf_occurrences
-                    .values()
-                    .map(|leaf| multicad_core::model::AssemblyLeafReceipt {
-                        path: leaf.path.clone(),
-                        component: leaf.component,
-                        producer: leaf.producer,
-                        pose: leaf.pose,
-                    })
-                    .collect(),
-            }))
+            scene.with_assembly_volumes(
+                Arc::new(multicad_core::model::AssemblyEvaluationInfo {
+                    source_hash: model.stamp.source_hash,
+                    leaves: model
+                        .leaf_occurrences
+                        .values()
+                        .map(|leaf| multicad_core::model::AssemblyLeafReceipt {
+                            path: leaf.path.clone(),
+                            component: leaf.component,
+                            producer: leaf.producer,
+                            pose: leaf.pose,
+                        })
+                        .collect(),
+                }),
+                |producer| model.shapes.get(&producer).map(|shape| shape.volume_mm3),
+            )
         })
         .and_then(|scene| {
             if !scene.is_full_model() {

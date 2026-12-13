@@ -1,4 +1,5 @@
-//! Native force studies use a panel section diagram and a floor plan preview.
+//! Native assembly loads and optional panel and floor studies.
+mod body;
 use crate::{controls, localization::text, numeric_field::NumericField, theme};
 use eframe::egui::{self, Align2, Color32, Rect, Stroke, Vec2};
 use multicad_core::{
@@ -15,6 +16,7 @@ use multicad_core::{
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Analysis {
     #[default]
+    Body,
     Panel,
     Stability,
 }
@@ -38,6 +40,7 @@ struct SavedStudy {
 #[derive(Default)]
 pub(super) struct Workspace {
     analysis: Analysis,
+    body: body::Workspace,
     marker: Marker,
     capacity_view: bool,
     panel: Option<PanelStudy>,
@@ -91,7 +94,6 @@ impl Workspace {
         scene: &crate::viewport::SceneFeed,
         can_edit: bool,
     ) {
-        let cabinet = cabinet_example(session);
         egui::Panel::right("force-study-inspector")
             .default_size(320.)
             .size_range(255. ..=420.)
@@ -100,11 +102,26 @@ impl Workspace {
                 controls::inspector_layout(ui);
                 controls::sidebar_heading(ui, text("Force study"), |_| {});
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    if let Some(example) = cabinet {
+                    let previous = self.analysis;
+                    let title = |analysis| text(match analysis {
+                        Analysis::Body => "Body loads",
+                        Analysis::Panel => "Panel bending",
+                        Analysis::Stability => "Tipping",
+                    });
+                    controls::inspector_combo(ui, "force-analysis")
+                        .selected_text(title(self.analysis))
+                        .show_ui(ui, |ui| {
+                            for choice in [Analysis::Body, Analysis::Panel, Analysis::Stability] {
+                                ui.selectable_value(&mut self.analysis, choice, title(choice));
+                            }
+                        });
+                    if self.analysis != previous {
+                        self.notice = None;
+                    }
+                    if self.analysis == Analysis::Stability && let Some(example) = cabinet_example(session) {
                         if controls::inspector_action(ui, text("Open cabinet tipping example"), can_edit)
                             .on_disabled_hover_text(text("Finish the current project edits first.")).clicked()
                         {
-                            self.analysis = Analysis::Stability;
                             self.floor = example.floor();
                             let applied = model::prepare_apply_pose(
                                 session, session.revision(), Actor::local(Channel::Ui), example.pose,
@@ -118,11 +135,8 @@ impl Workspace {
                         }
                         ui.separator();
                     }
-                    ui.horizontal_wrapped(|ui| {
-                        ui.selectable_value(&mut self.analysis, Analysis::Panel, text("Panel bending"));
-                        ui.selectable_value(&mut self.analysis, Analysis::Stability, text("Tipping"));
-                    });
                     match self.analysis {
+                        Analysis::Body => self.body.controls(ui, session, scene),
                         Analysis::Panel => self.panel_controls(ui, session, can_edit),
                         Analysis::Stability => self.floor.controls(ui),
                     }
@@ -136,26 +150,26 @@ impl Workspace {
                 });
             });
         egui::CentralPanel::default().show(ui, |ui| {
+            if self.analysis == Analysis::Body {
+                self.body.view(ui, session, scene);
+                return;
+            }
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.add_space(6.);
-                    match self.analysis {
-                        Analysis::Panel => self.panel_view(ui, session),
-                        Analysis::Stability if self.floor.cabinet_example => {
-                            let view_cabinet =
-                                |ui: &mut egui::Ui| cabinet_preview(ui, session, scene);
-                            if ui.available_width() >= 710. {
-                                ui.columns(2, |columns| {
-                                    self.floor.view(&mut columns[0]);
-                                    view_cabinet(&mut columns[1]);
-                                });
-                            } else {
-                                self.floor.view(ui);
-                                view_cabinet(ui);
-                            }
-                        }
-                        Analysis::Stability => self.floor.view(ui),
+                    if self.analysis == Analysis::Panel {
+                        self.panel_view(ui, session);
+                    } else if !self.floor.cabinet_example {
+                        self.floor.view(ui);
+                    } else if ui.available_width() >= 710. {
+                        ui.columns(2, |columns| {
+                            self.floor.view(&mut columns[0]);
+                            cabinet_preview(&mut columns[1], session, scene);
+                        });
+                    } else {
+                        self.floor.view(ui);
+                        cabinet_preview(ui, session, scene);
                     }
                 });
         });
@@ -943,6 +957,7 @@ mod tests {
         harness.click_label("Forces");
         assert!(harness.app.force_workspace_active());
         assert!(harness.texts().iter().any(|label| label == "Force study"));
+        harness.click_label("Body loads");
         harness.click_label("Tipping");
         assert!(
             harness
@@ -980,6 +995,8 @@ mod tests {
         let mut h = Harness::with_size(session.document().clone(), egui::vec2(1440., 1500.));
         h.click_label("Simulation");
         h.click_label("Forces");
+        h.click_label("Body loads");
+        h.click_label("Panel bending");
         h.app.current_mut().simulation.panel = Some(new_panel_study(&session, part));
         h.click_label("Use illustrative plywood properties");
         h.click_label("Save force study");
