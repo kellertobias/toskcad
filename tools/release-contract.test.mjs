@@ -148,7 +148,7 @@ test('native regression suites are read-only and stay runnable by hand',()=>{
   assert.match(profile,/debug-assertions = true/);
   assert.match(profile,/overflow-checks = true/);
   assert.match(owned,/^permissions:\n {2}contents: read$/m);
-  for(const os of ['ubuntu-24.04','macos-15','windows-2025'])assert(owned.includes(os));
+  assert.match(owned,/os: \[ubuntu-24\.04, ubuntu-24\.04-arm, macos-15, windows-2025\]/);
   assert(owned.includes('cargo test -p multicad-precision -p multicad-rust-kernel --profile ci --locked'));
   assert(owned.includes('cargo clippy -p multicad-precision -p multicad-rust-kernel --all-targets --profile ci --locked -- -D warnings'));
   for(const workflow of [owned,regression,release])assert.doesNotMatch(workflow,/foundation-deps|spikes\/native-foundation|native-deps|features.*occt|MULTICAD_OCCT/);
@@ -194,7 +194,16 @@ test('every platform compiles the workspace tests once and its archive runs all 
   assert.match(release,/ {6}MULTICAD_PACKAGE_TESTS: gated\n/);
   const job=name=>release.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z_]+:\n/)[0]??'';
   const archive=job('test_archive'),test=job('test'),pack=job('package');
-  for(const os of ['ubuntu-24.04','macos-15','windows-2025'])for(const [name,text] of [['test_archive',archive],['test',test],['package',pack]])assert(text.includes(`os: ${os}`),`${name} ${os}`);
+  for(const [target,os] of [
+    ['linux-x64','ubuntu-24.04'],
+    ['linux-arm64','ubuntu-24.04-arm'],
+    ['macos-arm64','macos-15'],
+    ['windows-x64','windows-2025'],
+  ]){
+    for(const text of [archive,pack])assert(text.includes(`- os: ${os}\n            target: ${target}\n`));
+    assert(test.includes(`- target: ${target}\n            os: ${os}\n`));
+  }
+  assert(test.includes('target: [linux-x64, linux-arm64, macos-arm64, windows-x64]'));
   assert(archive.includes('run: node tools/native-test-shard.mjs archive nextest'));
   // Tests start `multicad` through a compile-time path; extracted archives
   // put binaries in `target/`, so the archive job compiles exactly there.

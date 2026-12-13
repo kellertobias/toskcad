@@ -12,7 +12,7 @@ From any working directory, invoke the repository's `build` executable (Windows:
 ./build archive install # explicit macOS install/start into /Applications/MultiCAD.app
 ```
 
-ZIP output supports the current host: macOS 13+ ARM64, Linux x64 or Windows x64. Other operating systems build on their own GitHub runners; the wrapper does not dispatch remote workflows. On PowerShell use `./build.ps1` with the same arguments. Install is not performed by any other command and has not been authorized/tested in this session.
+ZIP output supports the current host on macOS 13+ ARM64, Linux x64 or ARM64, and Windows x64. Other targets build on their own GitHub runners. On PowerShell use `./build.ps1` with the same arguments.
 
 ## Prerequisites and bootstrap
 
@@ -71,4 +71,4 @@ With no arguments `multicad` opens the native host. `--self-test` checks a Rust 
 
 Supported geometry and exports remain subject to the [Rust kernel qualification contract](architecture/rust-kernel-qualification.md). The [foundation study](architecture/foundation/verification.md) and [kernel replacement baseline](architecture/kernel-replacement-baseline.md) retain historical evidence about the retired geometry provider. Their build commands are obsolete; their results do not establish current Rust parity or coverage.
 
-GitHub Actions builds three targets using the same package code. Read-only build/check jobs are separate from the gated tag-only publisher. Hosted execution, physical Windows/Linux behavior, signing, low-power performance and human acceptance remain separate evidence. GitHub is primary; see [RELEASING.md](RELEASING.md). Nothing is pushed automatically.
+GitHub Actions builds four targets using the same package code. Read-only build/check jobs are separate from the gated tag-only publisher. Hosted execution, physical Windows/Linux behavior, signing, low-power performance and human acceptance remain separate evidence. See [RELEASING.md](RELEASING.md) for the release workflow and Raspberry Pi requirements.

@@ -11,7 +11,7 @@ import {portableName,smokePortable} from './windows-portable.mjs';
 export {assembleRuntime} from './native-package.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-export const targets=Object.freeze(['linux-x64','macos-arm64','windows-x64']);
+export const targets=Object.freeze(['linux-x64','linux-arm64','macos-arm64','windows-x64']);
 export const outputDirectory=join(root,'artifacts/release');
 const kind='native-development-host';
 const windowsTarget='windows-x64';
