@@ -256,16 +256,29 @@ impl MotionRangeQuery {
         document: &Document,
         index: usize,
     ) -> Result<crate::model::AssemblyPrepared, String> {
+        let value = *self
+            .sample_values()?
+            .get(index)
+            .ok_or("Sample index is outside this range")?;
+        self.prepare_position(document, value)
+    }
+
+    /// Preview a joint coordinate in mm or radians, including between inspection
+    /// samples. This does not certify clearance at an unsampled position.
+    pub fn prepare_position(
+        &self,
+        document: &Document,
+        value: f64,
+    ) -> Result<crate::model::AssemblyPrepared, String> {
         use crate::{
             commands::{Actor, Channel, Session},
             model::{self, JointRequest},
         };
         self.validate()?;
         self.expected.check(document, self.expected.revision)?;
-        let value = *self
-            .sample_values()?
-            .get(index)
-            .ok_or("Sample index is outside this range")?;
+        if !(self.start.min(self.end)..=self.start.max(self.end)).contains(&value) {
+            return Err("Position is outside this motion range".into());
+        }
         let mut request =
             JointRequest::existing(document, self.joint).map_err(|e| e.to_string())?;
         if !request.parameters.kind.allows(self.coordinate) {

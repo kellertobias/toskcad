@@ -4795,8 +4795,8 @@ impl SketchEditor {
                             if self.transfer.pending(){ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));}
                             return;
                         }
-                        if self.motion_workspace {
-                            self.show_saved_motion(ui, session, resources, feed);
+                        if self.motion_workspace && self.show_saved_motion(ui, session, resources, feed) {
+                            return;
                         }
                         if self.assembly.active() {
                             self.assembly_anchor_controls(ui,session,resources,feed);

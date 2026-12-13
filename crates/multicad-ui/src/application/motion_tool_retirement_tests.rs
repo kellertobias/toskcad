@@ -99,6 +99,65 @@ fn motion_project() -> (Document, EntityId, EntityId, EntityId) {
 }
 
 #[test]
+fn joint_motion_shortcut_shows_inline_sliders_and_close_restores_source() {
+    use egui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
+    let (source, mounted, _, _) = motion_project();
+    let mut h = Harness::new(source.clone());
+    h.click_label("Simulation");
+    h.click_label("Poses");
+    h.app.submit_line("joint-motion".into());
+    assert!(!h.app.current().sketch.model_active());
+    let mut out = h.render(vec![]);
+    let nodes = out.platform_output.accesskit_update.take().unwrap().nodes;
+    let label = nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Label && node.value() == Some("Z travel"))
+        .unwrap()
+        .0;
+    let slider = nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Slider && node.labelled_by().contains(&label))
+        .unwrap()
+        .0;
+    out.drop_without_applying_deltas();
+    h.frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::SetValue,
+        target_node: slider,
+        target_tree: TreeId::ROOT,
+        data: Some(ActionData::NumericValue(38.125)),
+    })]);
+    h.until("the joint preview", |app| {
+        let p = app.current();
+        p.sketch
+            .assembly_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .and_then(|scene| scene.native_instance_bounds(mounted))
+            .is_some_and(|bounds| bounds[0][2] == 43.125)
+    });
+    assert!(!h.app.current().sketch.has_pending_edits());
+    assert!(!h.app.enabled(Command::Apply));
+    h.click_label("Close");
+    let p = h.app.current();
+    assert!(!p.sketch.model_active());
+    assert!(
+        p.sketch
+            .assembly_for_tests()
+            .display_scene(&p.session, &p.resources)
+            .is_none()
+    );
+    assert_eq!(
+        p.scene
+            .visible()
+            .unwrap()
+            .native_instance_bounds(mounted)
+            .unwrap()[0][2],
+        25.
+    );
+    assert_eq!(p.session.document(), &source);
+    assert_eq!(p.session.revision(), 0);
+}
+
+#[test]
 fn motion_keeps_authored_relationships_and_saved_poses_after_tool_removal() {
     let (source, mounted, joint, service_pose) = motion_project();
     let mut h = Harness::new(source.clone());
@@ -129,6 +188,11 @@ fn motion_keeps_authored_relationships_and_saved_poses_after_tool_removal() {
     let authored = [[40., 20., 25.], [50., 40., 55.]];
     let canonical = h.app.current().scene.visible().unwrap().clone();
     assert_eq!(canonical.native_instance_bounds(mounted), Some(authored));
+    assert!(h.texts().iter().any(|label| label == "Z travel"));
+    assert!(!h.texts().iter().any(|label| label == "Service position"));
+    h.click_label("Studies");
+    assert!(!h.texts().iter().any(|label| label == "Z travel"));
+    h.click_label("Poses");
     h.click_label("Service position");
     h.until("the saved motion preview", |app| {
         let project = app.current();
@@ -172,6 +236,7 @@ fn motion_keeps_authored_relationships_and_saved_poses_after_tool_removal() {
         joint_driver(project.session.document(), mounted).unwrap(),
         Some(joint)
     );
+    h.click_label("Joints");
     h.click_label("Edit relationship");
     assert!(h.app.current().sketch.assembly_for_tests().active());
     assert!(h.texts().iter().any(|label| label == "Slider"));

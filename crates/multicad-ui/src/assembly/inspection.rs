@@ -30,8 +30,9 @@ pub trait AssemblyInspectionBackend {
 pub type AssemblyInspectionBackendFactory =
     Arc<dyn Fn() -> Box<dyn AssemblyInspectionBackend> + Send + Sync>;
 struct SampleView {
-    index: usize,
+    value: f64,
     stamp: SceneStamp,
+    source: InspectionStamp,
     prepared: Prepared,
     scene: Option<Arc<Scene>>,
     pending: bool,
@@ -56,7 +57,7 @@ pub(super) struct InspectionPanel {
     report: Option<AssemblyInspectionReport>,
     /// Current-pose result shown in the viewport (index into the report).
     selected: Option<usize>,
-    selected_sample: Option<usize>,
+    position: Option<f64>,
     sample_view: Option<SampleView>,
     reset_sample_backend: bool,
     reveal: bool,
@@ -123,7 +124,7 @@ impl InspectionPanel {
             expected: None,
             report: None,
             selected: None,
-            selected_sample: None,
+            position: None,
             sample_view: None,
             reset_sample_backend: false,
             reveal: false,
@@ -158,7 +159,7 @@ impl InspectionPanel {
             }
             AssemblyInspectionReport::Range(report) => {
                 if !self.sample_view.as_ref().is_some_and(|view| {
-                    Some(view.index) == self.selected_sample
+                    Some(view.value) == self.position
                         && view.scene.is_some()
                         && view.stamp == scene.stamp()
                 }) {
@@ -169,12 +170,17 @@ impl InspectionPanel {
                 if let Err(error) = report.stamp.check(session.document(), session.revision()) {
                     return Some(Err(error));
                 }
-                report
+                let sample = report
                     .samples
-                    .get(self.selected_sample?)?
-                    .result
-                    .as_ref()
-                    .ok()?
+                    .iter()
+                    .find(|s| Some(s.value) == self.position)?;
+                let pair = sample.result.as_ref().ok()?;
+                if !clearance_view::scene_matches(&pair.stamp, scene) {
+                    return Some(Err(
+                        "Native display does not match the selected sampled pose".into(),
+                    ));
+                }
+                pair
             }
         };
         let required = match self.required_mm(session) {
@@ -197,21 +203,31 @@ impl InspectionPanel {
         }
         Ok(value)
     }
-    pub fn sample_pending(&self) -> bool {
-        self.sample_view
-            .as_ref()
-            .is_some_and(|view| view.pending && Some(view.index) == self.selected_sample)
+    fn range_query(&self) -> Option<&MotionRangeQuery> {
+        match (&self.report, &self.expected) {
+            (Some(AssemblyInspectionReport::Range(report)), _) => Some(&report.query),
+            (_, Some((_, AssemblyInspectionQuery::Range(query)))) => Some(query),
+            _ => None,
+        }
     }
+
+    pub fn sample_pending(&self) -> bool {
+        self.position.is_some_and(|value| {
+            self.sample_view
+                .as_ref()
+                .is_none_or(|view| view.pending || view.value != value)
+        })
+    }
+
     pub fn display_scene(&self, session: &Session) -> Option<Arc<Scene>> {
-        let AssemblyInspectionReport::Range(report) = self.report.as_ref()? else {
-            return None;
-        };
-        report
-            .stamp
+        self.range_query()?
+            .expected
             .check(session.document(), session.revision())
             .ok()?;
         let view = self.sample_view.as_ref()?;
-        if Some(view.index) != self.selected_sample {
+        // A saved study keeps its last evaluated frame while scrubbing. A
+        // witness, unlike a frame, must always match the exact target pose.
+        if self.position.is_none() || (!self.saved_study && Some(view.value) != self.position) {
             return None;
         }
         view.scene.clone()
@@ -226,7 +242,7 @@ impl InspectionPanel {
         let result = self.request_sample_scene(session, resources, backend, generation);
         if result.is_err() {
             // A failed submission is retried only after an explicit selection.
-            self.selected_sample = None;
+            self.position = None;
             self.selected = None;
             self.sample_view = None;
         }
@@ -242,31 +258,35 @@ impl InspectionPanel {
         if std::mem::take(&mut self.reset_sample_backend) {
             backend.cancel();
         }
-        if self.selected_sample.is_none() && self.sample_view.is_none() {
+        let Some(value) = self.position else {
+            if self.sample_view.take().is_some() {
+                backend.cancel();
+            }
             return Ok(());
-        }
+        };
+        // Coalesce drag updates instead of starving a native rebuild by
+        // cancelling it every frame. Only the latest target runs next.
         if self
             .sample_view
             .as_ref()
-            .is_some_and(|view| Some(view.index) == self.selected_sample)
+            .is_some_and(|view| view.value == value || self.saved_study && view.pending)
         {
             return Ok(());
         }
         backend.cancel();
-        self.sample_view = None;
-        let Some(index) = self.selected_sample else {
-            return Ok(());
-        };
-        let Some(AssemblyInspectionReport::Range(report)) = &self.report else {
-            return Err("No sampled inspection is available".into());
-        };
-        report.stamp.check(session.document(), session.revision())?;
-        let sample = report.samples.get(index).ok_or("Sample no longer exists")?;
-        let pair_report = sample.result.as_ref().map_err(|e| e.to_string())?;
-        let candidate = report.query.prepare_sample(session.document(), index)?;
+        let query = self.range_query().ok_or("No motion range is available")?;
+        query
+            .expected
+            .check(session.document(), session.revision())?;
+        let candidate = query.prepare_position(session.document(), value)?;
         let candidate_stamp =
             InspectionStamp::capture(candidate.prepared.document(), session.revision())?;
-        if Some(candidate_stamp) != sample.candidate_stamp || candidate_stamp != pair_report.stamp {
+        if let Some(AssemblyInspectionReport::Range(report)) = &self.report
+            && let Some(sample) = report.samples.iter().find(|sample| sample.value == value)
+            && let Ok(pair_report) = &sample.result
+            && (Some(candidate_stamp) != sample.candidate_stamp
+                || candidate_stamp != pair_report.stamp)
+        {
             return Err(
                 "Sample display source differs from the inspected pose; Preview again".into(),
             );
@@ -285,11 +305,13 @@ impl InspectionPanel {
             stamp,
             &Default::default(),
         )?;
+        let previous = self.sample_view.take().and_then(|view| view.scene);
         self.sample_view = Some(SampleView {
-            index,
+            value,
             stamp,
+            source: candidate_stamp,
             prepared: candidate.prepared,
-            scene: None,
+            scene: if self.saved_study { previous } else { None },
             pending: true,
         });
         self.error = None;
@@ -299,23 +321,19 @@ impl InspectionPanel {
         let Some(view) = &self.sample_view else {
             return;
         };
-        if !view.pending || view.stamp != reply.stamp || Some(view.index) != self.selected_sample {
+        if !view.pending
+            || view.stamp != reply.stamp
+            || (!self.saved_study && Some(view.value) != self.position)
+        {
             return;
         }
         let result = (|| {
-            let Some(AssemblyInspectionReport::Range(report)) = &self.report else {
-                return Err("Sample report was cleared".into());
-            };
-            report.stamp.check(session.document(), session.revision())?;
-            let pair = report
-                .samples
-                .get(view.index)
-                .ok_or("Sample no longer exists")?
-                .result
-                .as_ref()
-                .map_err(|e| e.to_string())?;
+            self.range_query()
+                .ok_or("Motion range was cleared")?
+                .expected
+                .check(session.document(), session.revision())?;
             let scene = reply.result?;
-            if scene.stamp() != view.stamp || !clearance_view::scene_matches(&pair.stamp, &scene) {
+            if scene.stamp() != view.stamp || !clearance_view::scene_matches(&view.source, &scene) {
                 return Err("Native display does not match the selected sampled pose".into());
             }
             super::proof::validate(view.prepared.document(), session.revision(), &scene)?;
@@ -327,9 +345,12 @@ impl InspectionPanel {
                 view.pending = false;
                 view.scene = Some(scene);
             }
+            Err(_) if Some(view.value) != self.position => {
+                self.sample_view = None;
+            }
             Err(error) => {
                 self.sample_view = None;
-                self.selected_sample = None;
+                self.position = None;
                 self.selected = None;
                 self.error = Some(error);
             }
@@ -348,7 +369,7 @@ impl InspectionPanel {
         self.expected = None;
         self.report = None;
         self.selected = None;
-        self.selected_sample = None;
+        self.position = None;
         self.sample_view = None;
         self.reset_sample_backend = true;
         self.fit_requested = false;
@@ -367,6 +388,11 @@ impl InspectionPanel {
             .as_mut()
             .ok_or("The native assembly inspection provider is unavailable")?
             .request(document, &query)?;
+        if self.saved_study
+            && let AssemblyInspectionQuery::Range(range) = &query
+        {
+            self.position = Some(range.start);
+        }
         self.expected = Some((request, query));
         self.pending = true;
         self.error = None;
@@ -470,13 +496,15 @@ impl InspectionPanel {
                         AssemblyInspectionReport::Current(r) => {
                             r.pairs.iter().position(|p| p.result.is_ok())
                         }
-                        AssemblyInspectionReport::Range(_) => None,
+                        AssemblyInspectionReport::Range(r) => first_pair(r, self.position),
                     };
                     self.report = Some(report);
                     self.error = None;
                 }
                 Err(error) => {
                     self.report = None;
+                    self.position = None;
+                    self.sample_view = None;
                     self.error = Some(error);
                 }
             }
@@ -684,35 +712,58 @@ impl InspectionPanel {
         document: &Document,
         scene: Option<&Arc<Scene>>,
     ) {
-        ui.small(if self.range{"Samples only · no continuous collision, dynamics or safety guarantee between poses."}else{"Exact native solid overlap and finite-BRep minimum clearance at the current assembled pose."});
         if self.saved_study {
-            let unit = if self.coordinate == JointCoordinate::Rotation {
-                Unit::Degree
-            } else {
-                Unit::Millimeter
-            };
-            let value =
-                |dimension: &Dimension| dimension.value_in(unit, Some(session.parameters()));
-            if let [Ok(start), Ok(end), Ok(step)] = [&self.start, &self.end, &self.step].map(value)
-            {
-                let suffix = if unit == Unit::Degree { "°" } else { " mm" };
-                ui.label(crate::localization::localized_format!(
-                    "{start}{suffix} to {end}{suffix} · step {step}{suffix}",
-                    "{start}{suffix} bis {end}{suffix} · Schrittweite {step}{suffix}"
-                ));
-            }
             if let Some(joint) = self.joint.and_then(|id| session.document().get(id)) {
                 ui.small(&joint.name);
             }
-            for pair in &self.pairs {
-                ui.small(format!(
-                    "{} / {}",
-                    path_name(session.document(), &pair.a),
-                    path_name(session.document(), &pair.b)
-                ));
-            }
         } else {
+            if !self.range {
+                ui.small("Exact native solid overlap and finite-BRep minimum clearance at the current assembled pose.");
+            }
             self.show_inputs(ui, session);
+        }
+        if let Some(range) = self.range_query() {
+            let (start, end, unit) = (range.start, range.end, range.unit());
+            let mut value = self.position.unwrap_or(start);
+            let label = ui.label(crate::localization::localized_format!(
+                "Travel",
+                "Verfahrweg"
+            ));
+            let slider = ui
+                .scope(|ui| {
+                    ui.spacing_mut().slider_width = ui.available_width().max(28.);
+                    ui.add_enabled(
+                        start != end,
+                        egui::Slider::new(&mut value, start..=end)
+                            .smart_aim(false)
+                            .show_value(false),
+                    )
+                })
+                .inner
+                .labelled_by(label.id);
+            if slider.changed() || slider.drag_started() || slider.clicked() {
+                self.position = Some(value);
+                self.selected = match &self.report {
+                    Some(AssemblyInspectionReport::Range(report)) => {
+                        first_pair(report, self.position)
+                    }
+                    _ => None,
+                };
+            }
+            ui.horizontal(|ui| {
+                ui.small(sample_position(start, unit));
+                ui.strong(sample_position(value, unit));
+                ui.small(sample_position(end, unit));
+            });
+            if !self.saved_study
+                && self.position.is_some()
+                && ui
+                    .button(crate::localization::text("Return to current pose"))
+                    .clicked()
+            {
+                self.position = None;
+                self.selected = None;
+            }
         }
         if self.backend.is_none() {
             ui.colored_label(
@@ -804,130 +855,91 @@ impl InspectionPanel {
                     }
                 }
                 AssemblyInspectionReport::Range(report) => {
-                    ui.label(crate::localization::localized_format!(
-                        "{} explicit samples · samples only",
-                        "{} Einzelproben · Gilt nur für die berechneten Proben",
-                        report.samples.len()
-                    ));
-                    ui.small(crate::localization::text("Select a sampled pose to display its actual native geometry. The saved assembly is unchanged."));
-                    if let Some(sample) = self
-                        .selected_sample
-                        .and_then(|index| report.samples.get(index))
-                    {
-                        let position = sample_position(sample.value, report.unit);
-                        ui.label(crate::localization::localized_format!(
-                            "Sample preview at {position}",
-                            "Beispielvorschau bei {position}"
-                        ));
-                    }
-                    if self.sample_pending() {
-                        ui.spinner();
-                        ui.label(crate::localization::text(
-                            "Generating selected sampled pose…",
-                        ));
-                    }
-                    if self.selected_sample.is_some()
-                        && ui
-                            .button(crate::localization::text("Return to current pose"))
-                            .clicked()
-                    {
-                        self.selected_sample = None;
-                        self.selected = None;
-                    }
-                    let mut next_sample = self.selected_sample;
-                    let mut next_pair = self.selected;
-                    if report.samples.len() > 1 {
-                        let label = ui.label(crate::localization::localized_format!(
-                            "Move through samples",
-                            "Proben durchlaufen"
-                        ));
-                        let mut sample_index = self.selected_sample.unwrap_or(0);
-                        let response = ui
-                            .add(
-                                egui::Slider::new(&mut sample_index, 0..=report.samples.len() - 1)
-                                    .show_value(false),
-                            )
-                            .labelled_by(label.id);
-                        if response.changed() || response.drag_started() {
-                            next_sample = Some(sample_index);
-                            next_pair = report.samples[sample_index].result.as_ref().ok().and_then(
-                                |result| result.pairs.iter().position(|pair| pair.result.is_ok()),
-                            );
+                    let mut unknown = 0;
+                    let mut conflicts = 0;
+                    for sample in &report.samples {
+                        match &sample.result {
+                            Err(_) => unknown += 1,
+                            Ok(r) => {
+                                unknown +=
+                                    usize::from(r.pairs.iter().any(|pair| pair.result.is_err()));
+                                conflicts += usize::from(r.pairs.iter().any(|pair| {
+                                    pair.result.as_ref().is_ok_and(|v| {
+                                        v.relation == PairRelation::Overlapping
+                                            || v.minimum_clearance_mm < required
+                                    })
+                                }));
+                            }
                         }
                     }
-                    for (i, sample) in report.samples.iter().enumerate() {
-                        controls::inspector_collapsing(
-                            ui,
-                            format!("range-result/{i}"),
-                            &sample_position(sample.value, report.unit),
-                            |ui| match &sample.result {
-                                Ok(report) => {
-                                    if ui
-                                        .selectable_label(
-                                            next_sample == Some(i),
-                                            "View sampled pose",
-                                        )
-                                        .clicked()
-                                    {
-                                        next_sample = Some(i);
-                                        next_pair =
-                                            report.pairs.iter().position(|p| p.result.is_ok());
-                                    }
-                                    let mut selected = if next_sample == Some(i) {
-                                        next_pair
-                                    } else {
-                                        None
-                                    };
-                                    show_pairs(
-                                        ui,
-                                        session.document(),
-                                        report,
-                                        Some(&mut selected),
-                                        required,
-                                    );
-                                    if selected.is_some()
-                                        && (next_sample != Some(i) || selected != next_pair)
-                                    {
-                                        next_sample = Some(i);
-                                        next_pair = selected;
-                                    }
-                                    if next_sample == Some(i) {
-                                        next_pair = selected;
-                                    }
+                    ui.small(crate::localization::localized_format!(
+                        "{} sampled positions · {conflicts} conflicts · {unknown} incomplete",
+                        "{} Prüfpositionen · {conflicts} Konflikte · {unknown} unvollständig",
+                        report.samples.len()
+                    ));
+                    ui.small(crate::localization::localized_format!(
+                        "Clearance is checked at sampled positions only.",
+                        "Der Abstand wird nur an den Prüfpositionen geprüft."
+                    ));
+                    if let Some(sample) = report
+                        .samples
+                        .iter()
+                        .find(|s| Some(s.value) == self.position)
+                    {
+                        match &sample.result {
+                            Ok(pair) => {
+                                show_pairs(
+                                    ui,
+                                    session.document(),
+                                    pair,
+                                    Some(&mut self.selected),
+                                    required,
+                                );
+                                if self.selected.is_some()
+                                    && self.display_scene(session).is_some()
+                                    && !self.sample_pending()
+                                {
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui
+                                            .button(crate::localization::text("Fit result"))
+                                            .clicked()
+                                        {
+                                            self.fit_requested = true;
+                                        }
+                                        ui.checkbox(
+                                            &mut self.reveal,
+                                            crate::localization::text("Reveal targets"),
+                                        );
+                                    });
                                 }
-                                Err(error) => {
-                                    ui.colored_label(
-                                        egui::Color32::LIGHT_RED,
-                                        crate::localization::localized_format!(
-                                            "Unknown: {error}",
-                                            "Unbekannt: {error}"
-                                        ),
-                                    );
-                                }
-                            },
-                        );
-                    }
-                    self.selected_sample = next_sample;
-                    self.selected = next_pair;
-                    if self.display_scene(session).is_some() {
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.button(crate::localization::text("Fit result")).clicked() {
-                                self.fit_requested = true;
                             }
-                            ui.checkbox(
-                                &mut self.reveal,
-                                crate::localization::text("Reveal targets"),
-                            );
-                        });
-                        ui.small(crate::localization::text(
-                            "Sample preview only · close this tool to restore the current pose",
-                        ));
+                            Err(error) => {
+                                ui.colored_label(
+                                    egui::Color32::LIGHT_RED,
+                                    crate::localization::feedback(error.to_string()),
+                                );
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+fn first_pair(report: &MotionRangeReport, position: Option<f64>) -> Option<usize> {
+    report
+        .samples
+        .iter()
+        .find(|s| Some(s.value) == position)?
+        .result
+        .as_ref()
+        .ok()?
+        .pairs
+        .iter()
+        .position(|p| p.result.is_ok())
+}
+
 fn sample_position(value: f64, unit: SampleUnit) -> String {
     if unit == SampleUnit::Radians {
         format!("{:.2}°", value.to_degrees())

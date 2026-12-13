@@ -324,34 +324,145 @@ fn clearance_requirement_distinguishes_small_gap_contact_and_overlap() {
     assert!(panel.query(&session).is_err());
 }
 
+use crate::viewport::{SceneBackend, SceneReply, SceneStamp};
+struct Capture(Option<(Document, SceneStamp)>);
+impl SceneBackend for Capture {
+    fn request(&mut self, document: &Document, stamp: SceneStamp) -> Result<(), String> {
+        self.0 = Some((document.clone(), stamp));
+        Ok(())
+    }
+    fn poll(&mut self) -> Option<SceneReply> {
+        None
+    }
+}
+fn evaluated(document: &Document, stamp: SceneStamp) -> Arc<Scene> {
+    let model = Compiler::default()
+        .compile(document, stamp.revision)
+        .unwrap();
+    let scene = Arc::try_unwrap(
+        native_fixture::scene(document, model.snapshot(), stamp.generation).unwrap(),
+    )
+    .ok()
+    .unwrap();
+    Arc::new(
+        scene
+            .with_assembly_evaluation(Arc::new(model.assembly_evaluation()))
+            .unwrap(),
+    )
+}
+
+#[test]
+fn saved_motion_slider_previews_a_native_pose_between_checks_without_a_clearance_claim() {
+    use egui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
+    let (session, baseline, selection) = setup();
+    let before = session.document().clone();
+    let factory: AssemblyInspectionBackendFactory =
+        Arc::new(|| Box::new(WorkerBackend::new(false)));
+    let mut panel = InspectionPanel::new(
+        true,
+        session.document(),
+        Some(&baseline),
+        &selection,
+        Some(&factory),
+    );
+    panel.seed_study(SavedMotionStudy {
+        pairs: panel.pairs.clone(),
+        joint: selection.joint.unwrap(),
+        coordinate: JointCoordinate::Z,
+        start: length(12.),
+        end: length(0.),
+        step: length(-6.),
+        contact_tolerance_mm: 1e-7,
+        required_clearance_mm: 0.,
+    });
+    panel.request(&session).unwrap();
+    assert_eq!(panel.position, Some(12.));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let frame = |p: &mut InspectionPanel, events| {
+        ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| p.show(ui, &session, Some(&baseline)),
+        )
+    };
+    let mut first = frame(&mut panel, vec![]);
+    let nodes = first.platform_output.accesskit_update.take().unwrap().nodes;
+    let slider = nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Slider)
+        .unwrap()
+        .0;
+    first.drop_without_applying_deltas();
+    let mut backend = Capture(None);
+    let mut generation = 10;
+    panel
+        .sync_sample(&session, &Default::default(), &mut backend, &mut generation)
+        .unwrap();
+    let (initial, stamp) = backend.0.take().unwrap();
+    wait(&mut panel, &session);
+    let moved = frame(
+        &mut panel,
+        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::SetValue,
+            target_node: slider,
+            target_tree: TreeId::ROOT,
+            data: Some(ActionData::NumericValue(4.375)),
+        })],
+    );
+    assert!(!moved.shapes.iter().any(
+        |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "View sampled pose")
+    ));
+    moved.drop_without_applying_deltas();
+    assert_eq!(panel.position, Some(4.375));
+    assert!(panel.selected.is_none());
+    panel
+        .sync_sample(&session, &Default::default(), &mut backend, &mut generation)
+        .unwrap();
+    assert!(
+        backend.0.is_none(),
+        "Coalesce drag updates while the previous frame renders"
+    );
+    panel.accept_scene(
+        &session,
+        SceneReply {
+            stamp,
+            result: Ok(evaluated(&initial, stamp)),
+        },
+    );
+    assert!(panel.sample_pending());
+    panel
+        .sync_sample(&session, &Default::default(), &mut backend, &mut generation)
+        .unwrap();
+    let (between, stamp) = backend.0.take().unwrap();
+    let view = evaluated(&between, stamp);
+    panel.accept_scene(
+        &session,
+        SceneReply {
+            stamp,
+            result: Ok(view.clone()),
+        },
+    );
+    assert!(!panel.sample_pending());
+    let displayed = panel.display_scene(&session).unwrap();
+    assert_eq!(
+        displayed
+            .native_instance_bounds(selection.occurrences[1].root)
+            .unwrap()[0][2],
+        9.375
+    );
+    assert!(panel.marker(&session, &view).is_none());
+    let range = panel.range_query().unwrap();
+    for invalid in [13., -1., f64::NAN] {
+        assert!(range.prepare_position(session.document(), invalid).is_err());
+    }
+    assert_eq!(session.document(), &before);
+}
+
 #[test]
 fn selected_sample_requires_its_real_native_scene_and_rejects_late_wrong_or_stale_replies() {
-    use crate::viewport::{SceneBackend, SceneReply, SceneStamp};
-    struct Capture(Option<(Document, SceneStamp)>);
-    impl SceneBackend for Capture {
-        fn request(&mut self, document: &Document, stamp: SceneStamp) -> Result<(), String> {
-            self.0 = Some((document.clone(), stamp));
-            Ok(())
-        }
-        fn poll(&mut self) -> Option<SceneReply> {
-            None
-        }
-    }
-    fn evaluated(document: &Document, stamp: SceneStamp) -> Arc<Scene> {
-        let model = Compiler::default()
-            .compile(document, stamp.revision)
-            .unwrap();
-        let scene = Arc::try_unwrap(
-            native_fixture::scene(document, model.snapshot(), stamp.generation).unwrap(),
-        )
-        .ok()
-        .unwrap();
-        Arc::new(
-            scene
-                .with_assembly_evaluation(Arc::new(model.assembly_evaluation()))
-                .unwrap(),
-        )
-    }
     let (mut session, baseline, selection) = setup();
     let original = session.document().clone();
     let revision = session.revision();
@@ -371,7 +482,7 @@ fn selected_sample_requires_its_real_native_scene_and_rejects_late_wrong_or_stal
     wait(&mut panel, &session);
     let mut backend = Capture(None);
     let mut generation = 20;
-    panel.selected_sample = Some(0);
+    panel.position = Some(0.);
     panel.selected = Some(0);
     panel
         .sync_sample(&session, &Default::default(), &mut backend, &mut generation)
@@ -390,7 +501,7 @@ fn selected_sample_requires_its_real_native_scene_and_rejects_late_wrong_or_stal
     let marker = panel.marker(&session, &first_scene).unwrap().unwrap();
     assert!(marker.label().contains("Below required"));
     assert!(panel.display_scene(&session).is_some());
-    panel.selected_sample = Some(1);
+    panel.position = Some(6.);
     assert!(
         panel.display_scene(&session).is_none(),
         "old pose must disappear immediately"
@@ -429,10 +540,10 @@ fn selected_sample_requires_its_real_native_scene_and_rejects_late_wrong_or_stal
     );
     assert!(panel.display_scene(&session).is_none());
     assert!(panel.error.as_deref().unwrap().contains("does not match"));
-    assert!(panel.selected_sample.is_none());
+    assert!(panel.position.is_none());
     assert!(panel.sample_view.is_none());
-    // The same sample button can explicitly retry a rejected native display.
-    panel.selected_sample = Some(1);
+    // Reselecting the position can explicitly retry a rejected native display.
+    panel.position = Some(6.);
     panel.selected = Some(0);
     panel
         .sync_sample(&session, &Default::default(), &mut backend, &mut generation)
@@ -447,7 +558,7 @@ fn selected_sample_requires_its_real_native_scene_and_rejects_late_wrong_or_stal
         },
     );
     assert!(panel.marker(&session, &valid_scene).unwrap().is_ok());
-    panel.selected_sample = Some(3); // Outside the joint's inclusive limits.
+    panel.position = Some(15.); // Outside the joint's inclusive limits.
     assert!(panel.display_scene(&session).is_none());
     assert!(
         panel
@@ -466,7 +577,7 @@ fn selected_sample_requires_its_real_native_scene_and_rejects_late_wrong_or_stal
         },
     );
     assert!(panel.display_scene(&session).is_none());
-    assert!(panel.selected_sample.is_none());
+    assert!(panel.position.is_none());
     session.undo(session.revision(), actor()).unwrap();
     assert!(panel.display_scene(&session).is_none());
 }
@@ -497,7 +608,7 @@ fn failed_sample_submission_requires_explicit_retry() {
     panel.step = length(6.);
     panel.request(&session).unwrap();
     wait(&mut panel, &session);
-    panel.selected_sample = Some(1);
+    panel.position = Some(6.);
     panel.selected = Some(0);
     let mut backend = Failing(0);
     let mut generation = 0;
@@ -515,6 +626,6 @@ fn failed_sample_submission_requires_explicit_retry() {
         backend.0, 1,
         "failed submissions must not spin/retry every frame"
     );
-    assert!(panel.selected_sample.is_none());
+    assert!(panel.position.is_none());
     assert!(panel.display_scene(&session).is_none());
 }

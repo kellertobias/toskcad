@@ -1,7 +1,7 @@
 use super::clearance_view::ClearanceMarker;
 use super::inspection::{AssemblyInspectionBackendFactory, InspectionPanel};
 use super::{
-    AnchorPick, AnchorSide, AssemblyOutcome, AssemblySelection, AssemblyTool,
+    AnchorPick, AnchorSide, AssemblyOutcome, AssemblySelection, AssemblyTool, MotionTab,
     forms::{Form, Operation, RelationshipInputs},
 };
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
     viewport::{Scene, SceneBackend, SceneStamp, VisibilityFilter},
 };
 use multicad_core::{
-    commands::{Actor, Channel, Prepared, Request, Session},
+    commands::{Actor, Channel, Prepared, Request, Session, SessionStamp},
     document::{EntityData, EntityId},
     model,
     project_file::{ContentHash, ProjectResources},
@@ -54,6 +54,9 @@ pub struct AssemblyController {
     motion_inspection: Option<InspectionPanel>,
     show_motion_inspection: bool,
     motion_preview_at: Option<f64>,
+    idle_joints: Option<(SessionStamp, Box<Form>)>,
+    last_joint_frame: Option<Arc<Scene>>,
+    pub(crate) motion_tab: MotionTab,
     saved_view: Option<EntityId>,
 }
 impl AssemblyController {
@@ -104,8 +107,41 @@ impl AssemblyController {
             || self.motion_preview_at.is_some()
             || self.motion_inspection.as_ref().is_some_and(|p| p.pending)
     }
-    pub(crate) fn has_moving_relationships(document: &multicad_core::document::Document) -> bool {
-        super::motion::MotionControls::available(document)
+    pub(crate) fn motion_preview(&self) -> bool {
+        self.saved_view.is_some() || self.motion_changes().is_some()
+    }
+
+    /// Browsing the joint list does not start a tool or block document actions.
+    /// Adopt the same controls for native evaluation only on the first edit.
+    pub(crate) fn show_idle_joints(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: Option<&Arc<Scene>>,
+    ) -> Result<(), String> {
+        if self
+            .idle_joints
+            .as_ref()
+            .is_none_or(|(stamp, _)| *stamp != session.stamp())
+        {
+            let form = Form::new(AssemblyTool::Motion, session.document(), Default::default())?;
+            self.idle_joints = Some((session.stamp(), Box::new(form)));
+        }
+        controls::inspector_layout(ui);
+        let enabled = scene.is_some() && self.has_backend();
+        let (_, form) = self.idle_joints.as_mut().expect("current joint controls");
+        if !enabled {
+            ui.add_enabled_ui(false, |ui| form.show(ui, session));
+        } else if form.show(ui, session) {
+            let (_, form) = self.idle_joints.take().expect("edited joint controls");
+            self.open(session, resources, scene, *form, Channel::Ui)?;
+            if self.can_preview(session, resources) {
+                self.preview(session, resources, Channel::Ui)?;
+            }
+            ui.ctx().request_repaint();
+        }
+        Ok(())
     }
 
     fn motion_changes(&self) -> Option<bool> {
@@ -125,6 +161,9 @@ impl AssemblyController {
     ) -> Result<(), String> {
         let form = Form::new(kind, session.document(), selection.clone())?;
         self.open(session, resources, scene, form, channel)?;
+        if kind == AssemblyTool::Motion {
+            self.motion_tab = MotionTab::Joints;
+        }
         if matches!(kind, AssemblyTool::Interference | AssemblyTool::MotionRange) {
             self.inspection = Some(InspectionPanel::new(
                 kind == AssemblyTool::MotionRange,
@@ -163,7 +202,7 @@ impl AssemblyController {
             model::read_named_pose(session.document(), id).map_err(|error| error.to_string())?;
             None
         };
-        if self.saved_view.is_some() {
+        if self.motion_preview() {
             self.cancel();
         }
         self.begin(
@@ -188,6 +227,11 @@ impl AssemblyController {
             form.operation = Operation::ApplyPose(id);
         }
         self.saved_view = Some(id);
+        self.motion_tab = if study {
+            MotionTab::Studies
+        } else {
+            MotionTab::Poses
+        };
         self.preview(session, resources, Channel::Ui)
     }
     fn open(
@@ -201,7 +245,7 @@ impl AssemblyController {
         if self.active() {
             return Err("Apply or cancel the active assembly tool first".into());
         }
-        if form.tool.authoring() && !self.has_backend() {
+        if (form.tool.authoring() || form.tool == AssemblyTool::Motion) && !self.has_backend() {
             return Err("The native assembly preview provider is unavailable".into());
         }
         let guard = session
@@ -271,6 +315,7 @@ impl AssemblyController {
         self.motion_inspection = None;
         self.show_motion_inspection = false;
         self.motion_preview_at = None;
+        self.last_joint_frame = None;
         self.saved_view = None;
     }
     pub fn preview(
@@ -537,6 +582,12 @@ impl AssemblyController {
         if self.candidate_ready(session, resources) {
             return self.candidate.as_ref().and_then(|c| c.scene.clone());
         }
+        if self.last_joint_frame.is_some()
+            && self.pending()
+            && self.current(session, resources).is_ok()
+        {
+            return self.last_joint_frame.clone();
+        }
         self.handoff
             .as_ref()
             .filter(|h| {
@@ -774,35 +825,13 @@ impl AssemblyController {
                 .is_some_and(|form| !form.editing && form.version == 0)
             && self.current(session, resources).is_ok();
         let motion = self.motion_changes().is_some();
-        if motion {
-            let label = if self.show_motion_inspection {
-                localized_format!("Back to joint sliders", "Zurück zu den Gelenkreglern")
-            } else {
-                crate::localization::text("Interference / Clearance").into()
-            };
-            if crate::controls::inspector_action(ui, label, self.has_query_factory()).clicked() {
-                self.show_motion_inspection = !self.show_motion_inspection;
-                if self.show_motion_inspection && self.motion_inspection.is_none() {
-                    self.motion_inspection = Some(InspectionPanel::new(
-                        false,
-                        session.document(),
-                        self.candidate
-                            .as_ref()
-                            .and_then(|candidate| candidate.scene.as_ref())
-                            .or(self.base_scene.as_ref()),
-                        &AssemblySelection::default(),
-                        self.query_factory.as_ref(),
-                    ));
-                }
-            }
-        }
         let Some(form) = &mut self.form else {
             return Ok(None);
         };
         crate::controls::inspector_layout(ui);
         if let Some(entity) = self.saved_view.and_then(|id| session.document().get(id)) {
             ui.heading(&entity.name);
-        } else {
+        } else if !motion {
             crate::controls::inspector_tool_label(ui, form.tool.label());
         }
         let changed = if empty_relationship {
@@ -830,6 +859,12 @@ impl AssemblyController {
             form.show(ui, session)
         };
         if changed {
+            if motion
+                && let Some(candidate) = &self.candidate
+                && candidate.scene.is_some()
+            {
+                self.last_joint_frame = candidate.scene.clone();
+            }
             self.candidate = None;
             self.error = None;
             if let Some(panel) = &mut self.motion_inspection {
@@ -841,10 +876,33 @@ impl AssemblyController {
                         .get_or_insert_with(|| ui.input(|input| input.time + 0.12));
                 } else {
                     self.motion_preview_at = None;
+                    self.last_joint_frame = None;
                 }
             }
         }
         self.preserve_placement(session)?;
+        if motion {
+            let label = if self.show_motion_inspection {
+                localized_format!("Back to joint sliders", "Zurück zu den Gelenkreglern")
+            } else {
+                crate::localization::text("Interference / Clearance").into()
+            };
+            if crate::controls::inspector_action(ui, label, self.has_query_factory()).clicked() {
+                self.show_motion_inspection = !self.show_motion_inspection;
+                if self.show_motion_inspection && self.motion_inspection.is_none() {
+                    self.motion_inspection = Some(InspectionPanel::new(
+                        false,
+                        session.document(),
+                        self.candidate
+                            .as_ref()
+                            .and_then(|candidate| candidate.scene.as_ref())
+                            .or(self.base_scene.as_ref()),
+                        &AssemblySelection::default(),
+                        self.query_factory.as_ref(),
+                    ));
+                }
+            }
+        }
         if self.show_motion_inspection {
             self.show_motion_check(ui, session, resources);
         }
@@ -888,8 +946,19 @@ impl AssemblyController {
             .and_then(|form| form.local_error(session.document(), true))
         {
             ui.colored_label(egui::Color32::LIGHT_RED, error);
-        } else if self.candidate_ready(session, resources) {
+        } else if !motion && self.candidate_ready(session, resources) {
             ui.label(crate::localization::text("Native preview ready"));
+        }
+        if motion || (self.saved_view.is_some() && self.inspection.is_some()) {
+            if inspector_actions::close_preview(
+                ui,
+                Owner::Assembly,
+                self.pending().then_some("Checking native assembly…"),
+            ) {
+                self.cancel();
+                return Ok(Some(AssemblyOutcome::Cancelled));
+            }
+            return Ok(None);
         }
         let authoring = self.dirty();
         let actions = inspector_actions::row_with_progress(
@@ -897,11 +966,7 @@ impl AssemblyController {
             Owner::Assembly,
             ((authoring && self.saved_view.is_none()) || self.inspection.is_some()).then(|| {
                 Button::new(
-                    if self.saved_view.is_some() {
-                        "Run study"
-                    } else {
-                        "Preview"
-                    },
+                    "Preview",
                     self.can_preview(session, resources),
                     "Check the current candidate using the native geometry engine",
                 )

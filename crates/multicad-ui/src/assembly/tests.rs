@@ -300,8 +300,17 @@ fn all_tool_forms_use_fixed_actions_at_narrow_short_inspector_without_source_edi
             for shape in &output.shapes {
                 texts(&shape.shape, shape.clip_rect, &mut labels);
             }
-            assert!(labels.iter().any(|s| s == "Apply"), "{tool:?} {labels:?}");
-            assert!(labels.iter().any(|s| s == "Cancel"), "{tool:?}");
+            if tool == AssemblyTool::Motion {
+                assert!(labels.iter().any(|s| s == "Close"), "{labels:?}");
+                assert!(
+                    !labels
+                        .iter()
+                        .any(|s| matches!(s.as_str(), "Apply" | "Cancel" | "Preview"))
+                );
+            } else {
+                assert!(labels.iter().any(|s| s == "Apply"), "{tool:?} {labels:?}");
+                assert!(labels.iter().any(|s| s == "Cancel"), "{tool:?}");
+            }
         }
         assert_eq!(ContentHash::document(session.document()).unwrap(), baseline);
         c.cancel();

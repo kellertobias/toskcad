@@ -29,14 +29,6 @@ fn is_movable(document: &Document, joint: EntityId, owner: EntityId, p: &JointPa
 }
 
 impl MotionControls {
-    pub fn available(document: &Document) -> bool {
-        document.entities().any(|entity| {
-            model::read_joint(document, entity.id).is_ok_and(|(source, _)| {
-                is_movable(document, entity.id, source.owner, &source.parameters)
-            })
-        })
-    }
-
     pub fn new(document: &Document, preferred_joint: Option<EntityId>) -> Self {
         let mut joints: Vec<_> = document
             .entities()
@@ -91,8 +83,8 @@ impl MotionControls {
             return false;
         }
         ui.small(localized_format!(
-            "Move the sliders to preview the assembled pose. Apply saves the joint positions.",
-            "Die Regler zeigen die Baugruppe in der gewählten Pose. Übernehmen speichert die Gelenkpositionen."
+            "Move one or more joints. Close restores the original positions.",
+            "Bewege ein oder mehrere Gelenke. Schließen stellt die Ausgangspositionen wieder her."
         ));
         let mut changed = false;
         let short_list = self.joints.len() <= 6;
@@ -225,6 +217,7 @@ impl MotionJoint {
                     ui.add_enabled(
                         min < max,
                         egui::Slider::new(&mut value, min..=max)
+                            .smart_aim(false)
                             .suffix(axis.suffix())
                             .max_decimals(3)
                             .clamping(if limited {

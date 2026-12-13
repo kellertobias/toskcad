@@ -13,6 +13,13 @@ mod widgets;
 use crate::icons::Icon;
 pub use controller::AssemblyController;
 use multicad_core::{document::EntityId, model};
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum MotionTab {
+    #[default]
+    Joints,
+    Studies,
+    Poses,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AssemblyTool {
     Place,
@@ -83,11 +90,7 @@ impl AssemblyTool {
     pub fn authoring(self) -> bool {
         matches!(
             self,
-            Self::Place
-                | Self::CreateAssembly
-                | Self::Relationship
-                | Self::Motion
-                | Self::NamedPose
+            Self::Place | Self::CreateAssembly | Self::Relationship | Self::NamedPose
         )
     }
 }

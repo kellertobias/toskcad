@@ -2839,14 +2839,16 @@ impl Application {
         if let Some(index) = selected_tab {
             if self.mode == Mode::Motion
                 && workspace.tabs[index].title == crate::registry::FORCES_TAB
-                && self.current().sketch.has_pending_edits()
             {
-                self.message = crate::localization::text(
-                    "Finish the current Motion edits before opening Forces.",
-                )
-                .into();
-                self.message_error = true;
-                return;
+                if self.current().sketch.has_pending_edits() {
+                    self.message = crate::localization::text(
+                        "Finish the current Motion edits before opening Forces.",
+                    )
+                    .into();
+                    self.message_error = true;
+                    return;
+                }
+                self.current_mut().sketch.close_saved_motion();
             }
             // Lay out the old band's tools until the next frame sizes the panel
             // for the newly selected workbench.
@@ -5786,6 +5788,12 @@ mod tests {
             let command = Command::Assembly(tool);
             assert!(app.enabled(command));
             app.invoke(command, &[], Channel::CommandLine).unwrap();
+            if tool == crate::assembly::AssemblyTool::Motion {
+                assert!(!app.current().sketch.model_active());
+                assert_eq!(app.mode, Mode::Motion);
+                assert_eq!(app.current().session.document(), &before);
+                continue;
+            }
             assert!(
                 app.current().sketch.model_active() || app.current().sketch.hierarchy_tool_active()
             );

@@ -128,7 +128,12 @@ fn preview(c: &mut AssemblyController, s: &Session) -> Arc<Scene> {
         assert!(Instant::now() < until, "native worker timed out");
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert!(c.can_apply(s, &Default::default()), "{:?}", c.error);
+    assert_eq!(
+        c.can_apply(s, &Default::default()),
+        c.motion_changes().is_none(),
+        "{:?}",
+        c.error
+    );
     c.display_scene(s, &Default::default()).unwrap()
 }
 fn joint(c: &mut AssemblyController) -> &mut JointRequest {
@@ -236,17 +241,6 @@ fn motion_sliders_pose_two_native_joints_and_inspect_the_staged_configuration() 
         ))
     });
     controller.set_query_factory(factory.clone());
-    controller
-        .begin(
-            AssemblyTool::Motion,
-            &session,
-            &resources,
-            Some(&original),
-            AssemblySelection::default(),
-            Channel::Ui,
-        )
-        .unwrap();
-
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let mut frame = |controller: &mut AssemblyController, time, events| {
@@ -262,16 +256,26 @@ fn motion_sliders_pose_two_native_joints_and_inspect_the_staged_configuration() 
                 ..Default::default()
             },
             |ui| {
-                assert!(
+                if controller.active() {
+                    assert!(
+                        controller
+                            .show(ui, &mut session, &resources)
+                            .unwrap()
+                            .is_none()
+                    );
+                } else {
                     controller
-                        .show(ui, &mut session, &resources)
-                        .unwrap()
-                        .is_none()
-                );
+                        .show_idle_joints(ui, &session, &resources, Some(&original))
+                        .unwrap();
+                }
             },
         )
     };
     let mut first = frame(&mut controller, 1., vec![]);
+    assert!(
+        !controller.active(),
+        "Browsing the joint list must leave other tools available"
+    );
     let nodes = first.platform_output.accesskit_update.take().unwrap().nodes;
     first.drop_without_applying_deltas();
     let move_slider = |label, number| {
@@ -368,9 +372,11 @@ fn motion_sliders_pose_two_native_joints_and_inspect_the_staged_configuration() 
     assert!(controller.clearance_marker(&session, &original).is_none());
     assert_eq!(session.document(), &before);
     let revision = session.revision();
-    controller.apply(&mut session, &resources).unwrap();
-    assert_eq!(session.revision(), revision + 1);
-    session.undo(session.revision(), actor()).unwrap();
+    assert!(!controller.dirty());
+    assert!(controller.apply(&mut session, &resources).is_err());
+    controller.cancel();
+    assert!(controller.display_scene(&session, &resources).is_none());
+    assert_eq!(session.revision(), revision);
     assert_eq!(session.document(), &before);
 }
 
@@ -469,9 +475,9 @@ fn native_controller_joint_motion_named_poses_saved_edit_and_atomic_undo_reopen(
         scene.native_instance_bounds(placed.instance).unwrap(),
         [[40., 20., 45.], [50., 40., 75.]]
     );
-    let middle_candidate = c.candidate.as_ref().unwrap().prepared.document().clone();
-    c.apply(&mut s, &Default::default()).unwrap();
-    assert_eq!(s.document(), &middle_candidate);
+    assert!(c.apply(&mut s, &Default::default()).is_err());
+    c.cancel();
+    assert!(c.display_scene(&s, &Default::default()).is_none());
     let before_pose = s.document().clone();
     let pose_revision = s.revision();
     let canonical = multicad_model::Compiler::default()

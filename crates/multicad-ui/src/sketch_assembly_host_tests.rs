@@ -156,6 +156,12 @@ fn assembly_host_tool_first_all_modes_cancel_without_source_or_history_edits() {
     let revision = h.session.revision();
     for tool in AssemblyTool::ALL {
         h.start(tool);
+        if tool == AssemblyTool::Motion {
+            assert!(!h.editor.model_active());
+            assert!(!h.editor.has_pending_edits());
+            assert_eq!(h.session.revision(), revision);
+            continue;
+        }
         assert!(h.editor.model_active());
         assert_eq!(h.editor.has_pending_edits(), tool.authoring());
         h.frame(vec![]).drop_without_applying_deltas();

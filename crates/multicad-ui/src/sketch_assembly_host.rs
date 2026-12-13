@@ -1,7 +1,7 @@
 //! Assembly tools use the same document, native scene and fixed Inspector lane.
 use super::*;
 use crate::{
-    assembly::{AnchorSide, AssemblyController, AssemblyOutcome, AssemblySelection, AssemblyTool},
+    assembly::{AnchorSide, AssemblyOutcome, AssemblySelection, AssemblyTool, MotionTab},
     viewport::{PickFilter, PickOptions, Scene, SceneFeed, Selection},
 };
 use std::sync::Arc;
@@ -34,111 +34,95 @@ impl SketchEditor {
         session: &Session,
         resources: &ProjectResources,
         feed: &SceneFeed,
-    ) {
-        if self.assembly.saved_view().is_none()
-            && (self.assembly.active() || self.has_pending_edits())
-        {
-            return;
+    ) -> bool {
+        use crate::localization::localized_format;
+        if !self.assembly.motion_preview() && (self.assembly.active() || self.has_pending_edits()) {
+            return false;
         }
-        let mut studies = Vec::new();
-        let mut poses = Vec::new();
-        for entity in session.document().entities() {
-            if let EntityData::Extension { definition, .. } = &entity.data {
-                match definition.type_id.as_str() {
-                    multicad_core::model::MOTION_STUDY_TYPE => studies.push(entity),
-                    multicad_core::model::NAMED_POSE_TYPE => poses.push(entity),
-                    _ => {}
-                }
+        let mut tab = self.assembly.motion_tab;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.;
+            for (choice, label) in [
+                (MotionTab::Joints, localized_format!("Joints", "Gelenke")),
+                (MotionTab::Studies, localized_format!("Studies", "Studien")),
+                (MotionTab::Poses, localized_format!("Poses", "Posen")),
+            ] {
+                ui.selectable_value(&mut tab, choice, label);
             }
+        });
+        if tab != self.assembly.motion_tab {
+            self.close_saved_motion();
+            self.assembly.motion_tab = tab;
+            ui.ctx().request_repaint();
         }
-        let moving = AssemblyController::has_moving_relationships(session.document());
-        if !moving && studies.is_empty() && poses.is_empty() {
-            return;
-        }
-        studies.sort_by(|a, b| a.name.cmp(&b.name));
-        poses.sort_by(|a, b| (a.name != "Closed", &a.name).cmp(&(b.name != "Closed", &b.name)));
+        ui.separator();
         let scene = feed
             .visible()
             .filter(|_| feed.is_current(session.document().id(), session.revision()));
-        let mut selected = None;
         if scene.is_none() {
             ui.small(crate::localization::text(
                 "Waiting for the current native model…",
             ));
         }
-        if moving {
-            ui.strong(crate::localization::localized_format!(
-                "Joint positions",
-                "Gelenkpositionen"
-            ));
-            if crate::controls::inspector_action(
-                ui,
-                crate::localization::localized_format!("Move joints", "Gelenke bewegen"),
-                scene.is_some() && self.assembly.has_backend(),
-            )
-            .on_hover_text(crate::localization::localized_format!(
-                "Preview how the current hinges and sliders move together",
-                "Zeigt in der Vorschau, wie sich die aktuellen Scharniere und Schieber gemeinsam bewegen"
-            ))
-            .clicked()
-            {
-                if self.assembly.saved_view().is_some() {
-                    self.assembly.cancel();
+        let (kind, study, empty) = match tab {
+            MotionTab::Joints => {
+                if self.assembly.active() {
+                    return false;
                 }
-                if let Err(error) = self.begin_assembly_tool(
-                    session,
-                    resources,
-                    feed,
-                    AssemblyTool::Motion,
-                    Channel::Ui,
-                ) {
+                if let Err(error) = self
+                    .assembly
+                    .show_idle_joints(ui, session, resources, scene)
+                {
                     self.message = error;
                 }
-                ui.ctx().request_repaint();
-                return;
-            }
-        }
-        if !studies.is_empty() {
-            ui.strong(crate::localization::text("Motion studies"));
-            for study in studies {
-                if ui
-                    .add_enabled(
-                        scene.is_some() && self.assembly.has_query_factory(),
-                        egui::Button::new(crate::localization::localized_format!(
-                            "Run {}",
-                            "{} ausführen",
-                            study.name
-                        ))
-                        .selected(self.assembly.saved_view() == Some(study.id)),
-                    )
-                    .on_hover_text(crate::localization::text(
-                        "Evaluate the saved native samples without changing the assembly",
-                    ))
-                    .clicked()
-                {
-                    selected = Some((study.id, true));
+                if !self.assembly.active() {
+                    self.assembly_edit_controls(ui, session, resources, feed);
                 }
+                return true;
             }
+            MotionTab::Studies => (
+                multicad_core::model::MOTION_STUDY_TYPE,
+                true,
+                localized_format!(
+                    "No saved motion studies.",
+                    "Keine gespeicherten Bewegungsstudien."
+                ),
+            ),
+            MotionTab::Poses => (
+                multicad_core::model::NAMED_POSE_TYPE,
+                false,
+                localized_format!("No saved poses.", "Keine gespeicherten Posen."),
+            ),
+        };
+        let mut entries: Vec<_> = session.document().entities()
+            .filter(|entity| matches!(&entity.data, EntityData::Extension {definition,..} if definition.type_id == kind))
+            .collect();
+        entries.sort_by(|a, b| (a.name != "Closed", &a.name).cmp(&(b.name != "Closed", &b.name)));
+        if entries.is_empty() {
+            ui.small(empty);
         }
-        if !poses.is_empty() {
-            ui.strong(crate::localization::text("Saved poses"));
-            for pose in poses {
-                if ui
-                    .add_enabled(
-                        scene.is_some() && self.assembly.has_backend(),
-                        egui::Button::selectable(
-                            self.assembly.saved_view() == Some(pose.id),
-                            &pose.name,
-                        ),
-                    )
-                    .on_hover_text(crate::localization::text("Preview this saved pose"))
-                    .clicked()
-                {
-                    selected = Some((pose.id, false));
-                }
+        let enabled = scene.is_some()
+            && self.assembly.has_backend()
+            && (!study || self.assembly.has_query_factory());
+        let mut selected = None;
+        ui.add_enabled_ui(enabled, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.;
+            for entry in entries {
+                ui.push_id(entry.id, |ui| {
+                    let row = ui
+                        .selectable_label(self.assembly.saved_view() == Some(entry.id), &entry.name)
+                        .on_hover_text(crate::localization::text(if study {
+                            "Evaluate the saved native samples without changing the assembly"
+                        } else {
+                            "Preview this saved pose"
+                        }));
+                    if row.clicked() {
+                        selected = Some(entry.id);
+                    }
+                });
             }
-        }
-        if let (Some((id, study)), Some(scene)) = (selected, scene) {
+        });
+        if let (Some(id), Some(scene)) = (selected, scene) {
             if let Err(error) = self
                 .assembly
                 .begin_saved_view(session, resources, scene, id, study)
@@ -147,11 +131,14 @@ impl SketchEditor {
             }
             ui.ctx().request_repaint();
         }
-        ui.separator();
+        if self.assembly.active() {
+            ui.separator();
+        }
+        !self.assembly.active()
     }
 
     pub(crate) fn close_saved_motion(&mut self) {
-        if self.assembly.saved_view().is_some() {
+        if self.assembly.motion_preview() {
             self.assembly.cancel();
         }
     }
@@ -346,6 +333,11 @@ impl SketchEditor {
             return Err(
                 "Apply or cancel the active tool before starting an assembly command".into(),
             );
+        }
+        if tool == AssemblyTool::Motion {
+            self.finish()?;
+            self.assembly.motion_tab = MotionTab::Joints;
+            return Ok(());
         }
         let document = session.document();
         let selected: std::collections::BTreeSet<_> = self

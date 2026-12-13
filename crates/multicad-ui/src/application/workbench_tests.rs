@@ -58,7 +58,12 @@ fn placement_keeps_mechanical_while_motion_tools_route_to_motion_without_edits()
             (Mode::Motion, 0)
         };
         assert_eq!((app.mode, app.tab), destination, "{id}");
-        app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+        if id == "joint-motion" {
+            assert!(!app.current().sketch.model_active());
+            assert!(!app.enabled(Command::Apply));
+        } else {
+            app.invoke(Command::Discard, &[], Channel::Ui).unwrap();
+        }
         assert_eq!(app.current().session.document(), &before, "{id}");
         assert_eq!(app.current().session.revision(), 0, "{id}");
         assert_eq!((app.mode, app.tab), destination, "{id}");

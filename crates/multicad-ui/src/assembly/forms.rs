@@ -236,7 +236,7 @@ impl Form {
         let document = session.document();
         self.fields.start();
         let mut changed = false;
-        let instances = choices(document, |d| matches!(d, EntityData::Instance { .. }));
+        let instances = || choices(document, |d| matches!(d, EntityData::Instance { .. }));
         match &mut self.operation {
             Operation::Place(request) => {
                 ui.small(crate::localization::text("Place another occurrence of a Part or reusable assembly. The component definition stays shared."));
@@ -291,7 +291,7 @@ impl Form {
                 ui.label(crate::localization::text("Assembly name"));
                 changed |= ui.text_edit_singleline(&mut request.name).changed();
                 ui.label(crate::localization::text("Members (local placements)"));
-                for (id, name) in &instances {
+                for (id, name) in &instances() {
                     let mut yes = request.members.contains(id);
                     if ui.checkbox(&mut yes, name).changed() {
                         changed = true;
@@ -325,6 +325,7 @@ impl Form {
                 );
             }
             Operation::Joint(request) => {
+                let instances = instances();
                 let mut owner = Some(request.owner).filter(|id| !id.is_nil());
                 if !self.editing
                     && widgets::choose(

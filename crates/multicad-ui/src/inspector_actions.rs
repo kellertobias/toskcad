@@ -305,6 +305,33 @@ pub(crate) fn row_with_progress(
     }
     clicks
 }
+/// Read-only previews have just one action, in the same fixed footer as edits.
+pub(crate) fn close_preview(ui: &mut egui::Ui, owner: Owner, pending: Option<&str>) -> bool {
+    let footer = ui.ctx().data(|data| data.get_temp::<Footer>(key()));
+    let mut fixed;
+    let ui = if let Some(footer) = footer {
+        if footer.owner != owner {
+            return false;
+        }
+        let rect = footer.rect.shrink2(Vec2::new(8., 6.));
+        fixed = egui::Ui::new(
+            ui.ctx().clone(),
+            footer.root_id.with(owner as u8),
+            footer.root.max_rect(rect),
+        );
+        fixed.set_opacity(footer.opacity);
+        fixed.set_clip_rect(footer.clip.intersect(rect));
+        &mut fixed
+    } else {
+        ui
+    };
+    let clicked =
+        crate::controls::inspector_action(ui, crate::localization::text("Close"), true).clicked();
+    if let Some(message) = pending {
+        pending_status(ui, message);
+    }
+    clicked
+}
 fn pending_status(ui: &mut egui::Ui, message: &str) {
     let previous_height = ui.spacing().interact_size.y;
     ui.spacing_mut().interact_size.y = 12.;
