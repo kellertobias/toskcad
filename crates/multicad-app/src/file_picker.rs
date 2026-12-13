@@ -24,6 +24,8 @@ impl FilePicker for NativePicker {
             return Err(text("A native file dialog is already open").into());
         }
         let mut dialog = self.parent.clone().set_title(text(match request.kind {
+            Kind::ImportPreferences => "Import settings",
+            Kind::ExportPreferences => "Export settings",
             Kind::OpenProject => "Open ToskCAD project",
             Kind::SaveProject => "Save ToskCAD project",
             Kind::ImportSource => "Import source snapshot",
@@ -41,6 +43,9 @@ impl FilePicker for NativePicker {
             Kind::ChooseFolder => "Choose export output folder",
         }));
         dialog = match request.kind {
+            Kind::ImportPreferences | Kind::ExportPreferences => {
+                dialog.add_filter(text("ToskCAD settings"), &["json"])
+            }
             Kind::ImportSource => dialog.add_filter(text("Source snapshot"), &["json"]),
             Kind::ImportArtwork => dialog.add_filter(text("DXF or SVG artwork"), &["dxf", "svg"]),
             Kind::ReferenceImage => dialog.add_filter(
@@ -78,6 +83,7 @@ impl FilePicker for NativePicker {
             request.kind,
             Kind::SaveProject
                 | Kind::SavePrintPackage
+                | Kind::ExportPreferences
                 | Kind::SaveCsv
                 | Kind::SaveViewportPng
                 | Kind::SaveExportArchive
@@ -99,6 +105,9 @@ impl FilePicker for NativePicker {
                     }
                     if request.kind == Kind::SavePrintPackage && path.extension().is_none() {
                         path.set_extension("3mf");
+                    }
+                    if request.kind == Kind::ExportPreferences && path.extension().is_none() {
+                        path.set_extension("json");
                     }
                     if request.kind == Kind::SaveCsv && path.extension().is_none() {
                         path.set_extension("csv");

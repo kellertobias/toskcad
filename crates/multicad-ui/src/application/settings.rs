@@ -250,13 +250,49 @@ impl Application {
         }
     }
 
+    pub(super) fn finish_preference_transfer(
+        &mut self,
+        result: Result<&'static str, String>,
+    ) -> Result<(), String> {
+        self.file_action = None;
+        self.file_document = None;
+        self.preference_transfer = Some(result.clone());
+        self.message = result?.into();
+        self.message_error = false;
+        Ok(())
+    }
+
     fn preference_body(
         &self,
         ui: &mut egui::Ui,
         draft: &mut Preferences,
         error: &mut Option<String>,
+        transfer: &mut Option<FileAction>,
     ) {
-        ui.label(text("Preferences are saved for this user."));
+        ui.horizontal_wrapped(|ui| {
+            let enabled =
+                self.file_action.is_none() && !self.file_busy() && self.file_picker.is_some();
+            for (label, action) in [
+                ("Export settings", FileAction::ExportPreferences),
+                ("Import settings", FileAction::ImportPreferences),
+            ] {
+                let button = ui.add_enabled(enabled, egui::Button::new(text(label)));
+                reveal_focus(ui, &button);
+                if button.clicked() {
+                    *transfer = Some(action);
+                }
+            }
+        });
+        if let Some(result) = &self.preference_transfer {
+            match result {
+                Ok(label) => {
+                    ui.label(text(label));
+                }
+                Err(problem) => {
+                    ui.colored_label(Color32::LIGHT_RED, crate::localization::feedback(problem));
+                }
+            }
+        }
         if let Some(problem) = &self.preference_error {
             ui.colored_label(
                 Color32::LIGHT_RED,
@@ -312,6 +348,7 @@ impl Application {
                 "New drawings and added pages use this default. To change the logo on an existing page, use Page setup.",
             ));
         });
+        ui.label(text("Preferences are saved for this user."));
     }
 
     pub(super) fn settings_window(&mut self, ctx: &egui::Context) {
@@ -319,6 +356,7 @@ impl Application {
             return;
         }
         let mut open = true;
+        let mut transfer = None;
         let mut draft = self.preferences.clone();
         let mut error = None;
         let max_height = (ctx.content_rect().height() - 24.).max(0.);
@@ -362,7 +400,7 @@ impl Application {
                 .id_salt("settings-content")
                 .max_height((content_height - footer_height).max(35.))
                 .auto_shrink([false, true])
-                .show(ui, |ui| self.preference_body(ui, &mut draft, &mut error));
+                .show(ui, |ui| self.preference_body(ui, &mut draft, &mut error, &mut transfer));
 
             ui.add_space(5.);
             ui.separator();
@@ -390,6 +428,14 @@ impl Application {
             ctx.request_repaint();
         }
         self.apply_preferences(draft);
+        if let Some(action) = transfer {
+            self.preference_transfer = None;
+            self.file_action = Some(action);
+            self.file_document = None;
+            self.file_path.clear();
+            self.picker_started = false;
+            ctx.request_repaint();
+        }
         self.settings_open = open;
     }
 }
@@ -583,6 +629,87 @@ mod tests {
         let app = app(&store);
         assert_eq!(app.preferences(), &Preferences::defaults(&app.registry));
         assert!(app.preference_error.is_some());
+    }
+    fn transfer(app: &mut Application, kind: crate::file_picker::Kind, path: Option<PathBuf>) {
+        use crate::file_picker::{FilePicker, Kind, Reply, Request};
+        struct Picker(Kind, Option<PathBuf>, Option<Reply>);
+        impl FilePicker for Picker {
+            fn start(&mut self, request: Request) -> Result<(), String> {
+                assert_eq!(request.kind, self.0);
+                if self.0 == Kind::ExportPreferences {
+                    assert_eq!(
+                        request.suggested_name.as_deref(),
+                        Some("ToskCAD-settings.json")
+                    );
+                }
+                self.2 = Some(Reply {
+                    id: request.id,
+                    result: Ok(self.1.take()),
+                });
+                Ok(())
+            }
+            fn poll(&mut self) -> Option<Reply> {
+                self.2.take()
+            }
+        }
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::theme::configure(&ctx);
+        app.set_file_picker(Box::new(Picker(kind, path, None)));
+        app.invoke(Command::Extension("settings"), &[], Channel::Ui)
+            .unwrap();
+        for _ in 0..3 {
+            frame(app, &ctx, vec![]);
+        }
+        let label = if kind == Kind::ExportPreferences {
+            "Export settings"
+        } else {
+            "Import settings"
+        };
+        let (at, disabled) = find(&frame(app, &ctx, vec![]), label);
+        assert!(!disabled);
+        click(app, &ctx, at);
+        assert!(app.file_action.is_some());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while app.file_action.is_some() {
+            assert!(std::time::Instant::now() < deadline, "{}", app.message);
+            frame(app, &ctx, vec![]);
+        }
+    }
+
+    #[test]
+    fn settings_buttons_transfer_live_preferences_and_restart_without_project_edits() {
+        use crate::file_picker::Kind;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("portable settings.json");
+        let mut first = app(&Memory::default());
+        let mut prefs = first.preferences().clone();
+        prefs.length_unit = LengthUnit::Inch;
+        prefs.scale_step_percent = 25;
+        prefs.title_logo = false;
+        prefs.hide_model_start_guide = true;
+        prefs.set_visible(Mode::Sketch, "Edit", false).unwrap();
+        first.apply_preferences(prefs.clone());
+        transfer(&mut first, Kind::ExportPreferences, Some(file.clone()));
+        assert_eq!(first.preference_transfer, Some(Ok("Settings exported")));
+        let profile = Memory::default();
+        let mut second = app(&profile);
+        let before = second.current().session.document().clone();
+        transfer(&mut second, Kind::ImportPreferences, Some(file.clone()));
+        assert_eq!(second.preference_transfer, Some(Ok("Settings imported")));
+        assert_eq!(second.preferences(), &prefs);
+        assert_eq!(crate::preferences::length_unit(), LengthUnit::Inch);
+        assert_eq!(second.current().session.document(), &before);
+        assert_eq!(second.current().session.revision(), 0);
+        drop(second);
+        let mut restarted = app(&profile);
+        assert_eq!(restarted.preferences(), &prefs);
+        std::fs::write(&file, b"invalid").unwrap();
+        transfer(&mut restarted, Kind::ImportPreferences, Some(file));
+        assert!(matches!(restarted.preference_transfer, Some(Err(_))));
+        transfer(&mut restarted, Kind::ImportPreferences, None);
+        assert_eq!(restarted.preferences(), &prefs);
+        assert_eq!(profile.0.lock().unwrap().as_ref(), Some(&prefs));
     }
     #[test]
     fn settings_command_opens_the_settings_window_from_any_mode() {

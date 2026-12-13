@@ -213,6 +213,8 @@ impl Project {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FileAction {
+    ImportPreferences,
+    ExportPreferences,
     Save,
     Open,
     Import,
@@ -323,6 +325,7 @@ pub struct Application {
     system_language: crate::localization::Language,
     preference_worker: Option<crate::preferences::PreferenceWorker>,
     preference_error: Option<String>,
+    preference_transfer: Option<Result<&'static str, String>>,
     settings_open: bool,
     settings_centering: bool,
     library_management_open: bool,
@@ -410,6 +413,7 @@ impl Application {
             system_language: crate::localization::Language::English,
             preference_worker: None,
             preference_error: None,
+            preference_transfer: None,
             settings_open: false,
             settings_centering: false,
             library_management_open: false,

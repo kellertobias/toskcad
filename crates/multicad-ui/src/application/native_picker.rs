@@ -51,6 +51,8 @@ impl Application {
         let request = PickerRequest {
             id: self.picker_generation,
             kind: match action {
+                FileAction::ImportPreferences => Kind::ImportPreferences,
+                FileAction::ExportPreferences => Kind::ExportPreferences,
                 FileAction::Open | FileAction::SymbolOpen | FileAction::PlaceProject(_) => {
                     Kind::OpenProject
                 }
@@ -85,6 +87,7 @@ impl Application {
                     .map(|p| p.to_path_buf())
             }),
             suggested_name: match action {
+                FileAction::ExportPreferences => Some("ToskCAD-settings.json".into()),
                 FileAction::SymbolSave(id) => Some(self.symbol_filename(id)?),
                 FileAction::Save => Some(suggested),
                 FileAction::PrintPackage => Some(self.print_package_name()?),
@@ -136,7 +139,7 @@ impl Application {
         let valid = self
             .file_action
             .is_some_and(|action| action == scope.action)
-            && (matches!(scope.action, FileAction::Open | FileAction::Import)
+            && (matches!(scope.action, FileAction::Open | FileAction::Import | FileAction::ImportPreferences | FileAction::ExportPreferences)
                 // Choosing a folder reads no source; it only must return to
                 // the project that asked.
                 || (scope.action == FileAction::ExportFolder
@@ -198,6 +201,8 @@ impl Application {
             return;
         }
         let title = match self.file_action {
+            Some(FileAction::ImportPreferences) => "Import settings",
+            Some(FileAction::ExportPreferences) => "Export settings",
             Some(FileAction::ReferenceImage) => "Reference image",
             Some(FileAction::PrintPackage) => "Print package file",
             Some(FileAction::PrintPlate(_)) => "Print plate file",

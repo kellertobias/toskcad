@@ -5965,3 +5965,9 @@ Signed distance	Abstand mit Vorzeichen
 Select one sketch line to offset	Eine Skizzenlinie für den Versatz auswählen
 From start to end, positive copies left and negative copies right. The original stays in place.	Vom Start zum Ende liegt die Kopie bei positivem Abstand links, bei negativem rechts. Das Original bleibt erhalten.
 Enter a finite, nonzero offset distance	Einen endlichen Abstand ungleich null eingeben
+Export settings	Einstellungen exportieren
+Import settings	Einstellungen importieren
+Settings imported	Einstellungen importiert
+Settings exported	Einstellungen exportiert
+ToskCAD settings	ToskCAD-Einstellungen
+Transferring settings…	Einstellungen werden übertragen…

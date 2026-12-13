@@ -242,7 +242,7 @@
   {"id":"import","mode":"Model","fixture":"block","steps":["click:File","click:Import…"],"expected":["Canonical JSON snapshot","SVG / DXF artwork"],"bounds":[[0.0,0.0,0.0],[80.0,50.0,30.0]]},
   {"id":"import-artwork","mode":"Model","fixture":"block","steps":["click:File","click:Import…","press:SVG / DXF artwork"],"expected":["SVG / DXF artwork"],"bounds":[[0.0,0.0,0.0],[80.0,50.0,30.0]]},
   {"id":"drawings","mode":"Drawings","fixture":"drawing","steps":["click:A1 · Plate overview"],"expected":["A1 · Plate overview","Sheet settings","Top projection — Scale 1:1"]},
-  {"id":"settings","mode":"Model","fixture":"block","steps":["invoke:settings"],"expected":["Settings"],"bounds":[[0.0,0.0,0.0],[80.0,50.0,30.0]]},
+  {"id":"settings","mode":"Model","fixture":"block","steps":["invoke:settings"],"expected":["Settings","Export settings","Import settings"],"bounds":[[0.0,0.0,0.0],[80.0,50.0,30.0]]},
   {"id":"import-step","mode":"Model","fixture":"block","steps":["import:step","wait:import"],"expected":["Import STEP","freecad-drilled-box.step"],"bounds":[[0.0,0.0,0.0],[80.0,50.0,30.0]]},
   {"id":"import-kicad","mode":"Model","fixture":"block","steps":["import:board","wait:import"],"expected":["Import KiCad board","control-panel.kicad_pcb"],"bounds":[[0.0,0.0,0.0],[80.0,50.0,30.0]]},
   {"id":"import-update","mode":"Model","fixture":"block","steps":["import:board","wait:import","click:Apply","import:update","wait:import"],"expected":["Update KiCad board","control-panel-revB.kicad_pcb"],"bounds":[[0.0,-100.0,-5.0],[160.0,50.0,30.0]]},

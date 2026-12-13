@@ -8,6 +8,8 @@ use multicad_core::project_file::RecoveryInfo;
 mod symbol_tests;
 
 pub(super) enum PendingFile {
+    ImportPreferences,
+    ExportPreferences,
     ViewportPng {
         path: PathBuf,
     },
@@ -254,6 +256,24 @@ impl Application {
     ) -> Result<(), String> {
         self.file_path = path.to_string_lossy().into_owned();
         match action {
+            FileAction::ImportPreferences | FileAction::ExportPreferences => {
+                let (request, pending) = if action == FileAction::ImportPreferences {
+                    (
+                        FileRequest::ImportPreferences(path),
+                        PendingFile::ImportPreferences,
+                    )
+                } else {
+                    (
+                        FileRequest::ExportPreferences(path, self.preferences.clone()),
+                        PendingFile::ExportPreferences,
+                    )
+                };
+                let id = self.storage.submit(request)?;
+                self.pending_files.insert(id, pending);
+                self.message = "Transferring settings…".into();
+                self.message_error = false;
+                Ok(())
+            }
             FileAction::Open => self.load_path(path),
             FileAction::Import => self.submit_picker_import(path),
             FileAction::Save => self.save_to(path),
@@ -333,6 +353,16 @@ impl Application {
     }
     fn accept_file_reply(&mut self, pending: PendingFile, reply: FileResult) -> Result<(), String> {
         match (pending, reply) {
+            (PendingFile::ImportPreferences, FileResult::ImportedPreferences(result)) => {
+                let outcome = result.map(|preferences| {
+                    self.apply_preferences(preferences);
+                    "Settings imported"
+                });
+                self.finish_preference_transfer(outcome)?;
+            }
+            (PendingFile::ExportPreferences, FileResult::ExportedPreferences(result)) => {
+                self.finish_preference_transfer(result.map(|()| "Settings exported"))?;
+            }
             (PendingFile::ViewportPng { path }, FileResult::ViewportPng(result)) => {
                 self.file_action = None;
                 self.file_document = None;

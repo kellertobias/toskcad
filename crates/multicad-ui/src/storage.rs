@@ -139,6 +139,8 @@ pub trait DocumentStorage: Send {
     }
 }
 pub enum FileRequest {
+    ImportPreferences(PathBuf),
+    ExportPreferences(PathBuf, crate::preferences::Preferences),
     PlaceProject {
         source: PathBuf,
         destination: Option<PathBuf>,
@@ -169,6 +171,8 @@ pub enum FileRequest {
     Restore(EntityId),
 }
 pub enum FileResult {
+    ImportedPreferences(Result<crate::preferences::Preferences, String>),
+    ExportedPreferences(Result<(), String>),
     ViewportPng(Result<(), String>),
     ProjectReference(Result<Box<multicad_core::symbols::SymbolPrepared>, String>),
     HeightMap(Result<multicad_core::model::SurfaceStructurePattern, String>),
@@ -217,6 +221,14 @@ impl FileWorker {
                             project,
                             mode,
                         } => FileResult::Saved(storage.save_project(&path, &project, mode)),
+                        FileRequest::ImportPreferences(path) => FileResult::ImportedPreferences(
+                            crate::preferences::portable::read_preferences(&path),
+                        ),
+                        FileRequest::ExportPreferences(path, prefs) => {
+                            FileResult::ExportedPreferences(
+                                crate::preferences::portable::export_preferences(&path, &prefs),
+                            )
+                        }
                         FileRequest::Open(path) => {
                             FileResult::Loaded(storage.open_project(&path).map(Box::new))
                         }

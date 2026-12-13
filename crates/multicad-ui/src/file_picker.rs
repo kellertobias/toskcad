@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    ImportPreferences,
+    ExportPreferences,
     OpenProject,
     SaveProject,
     ImportSource,
