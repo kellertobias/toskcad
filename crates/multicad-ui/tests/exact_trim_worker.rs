@@ -67,6 +67,7 @@ fn stamp(f: &Fixture) -> EvaluationStamp {
 }
 fn input(f: &Fixture, pick: [f64; 2], queries: RegionQueryFactory) -> worker::Input {
     worker::Input {
+        channel: multicad_core::commands::Channel::Ui,
         sketch: f.sketch,
         evaluation: stamp(f),
         report: None,
