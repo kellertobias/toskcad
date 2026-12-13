@@ -5341,3 +5341,21 @@ Side load height	Angriffshöhe der Seitenlast
 Signed distance to the nearest support edge	Vorzeichenbehafteter Abstand zur nächsten Aufstandskante
 Floor support	Bodenauflage
 Tipping warning · the resultant is on or beyond the floor support edge.	Kippwarnung · Die Resultierende liegt auf oder außerhalb der Aufstandskante.
+Activate a control	Bedienelement aktivieren
+Activate open project	Geöffnetes Projekt aktivieren
+Adjust the model camera	Modellkamera einstellen
+Command help	Befehlshilfe
+Edit named sketch	Benannte Skizze bearbeiten
+Enter model path coordinates	Pfadkoordinaten im Modell eingeben
+Export all	Alles exportieren
+Inspect current controls	Aktuelle Bedienelemente anzeigen
+List commands	Befehle auflisten
+List project and geometry IDs	Projekt- und Geometrie-IDs auflisten
+MCP history	MCP-Verlauf
+Place a drawing item	Zeichnungselement platzieren
+Position equipment or plant	Ausstattung oder Pflanze positionieren
+Preview a sketch constraint	Vorschau einer Skizzenbedingung
+Project preview image	Projektvorschaubild
+Select a menu option	Menüeintrag auswählen
+Select by name or ID	Nach Name oder ID auswählen
+Set an input value	Eingabewert festlegen
