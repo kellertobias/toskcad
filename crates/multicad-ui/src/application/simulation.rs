@@ -27,18 +27,63 @@ enum Marker {
     Right,
 }
 
+struct SavedStudy {
+    id: EntityId,
+    revision: u64,
+    // Keep the identity across an undone creation for Redo, but only a
+    // study present in the current document can be an update target.
+    original: Option<PanelStudy>,
+}
+
 #[derive(Default)]
 pub(super) struct Workspace {
     analysis: Analysis,
     marker: Marker,
     capacity_view: bool,
     panel: Option<PanelStudy>,
-    saved: Option<EntityId>,
+    saved: Option<SavedStudy>,
     notice: Option<(String, bool)>,
     floor: FloorStudy,
 }
 
 impl Workspace {
+    fn save_target(&self) -> Option<EntityId> {
+        self.saved
+            .as_ref()
+            .and_then(|saved| saved.original.as_ref().map(|_| saved.id))
+    }
+
+    pub(super) fn sync_study(&mut self, session: &Session) {
+        let Some(saved) = &mut self.saved else { return };
+        if saved.revision == session.revision() {
+            return;
+        }
+        saved.revision = session.revision();
+        let restored = session
+            .document()
+            .get(saved.id)
+            .and_then(simulation::panel_study);
+        if restored == saved.original {
+            return;
+        }
+        if restored.is_none() {
+            saved.original = None;
+        } else if self.panel == saved.original || self.panel == restored {
+            self.panel.clone_from(&restored);
+            saved.original = restored;
+            self.notice = None;
+            return;
+        } else {
+            // The project and the draft both changed. Saving the draft
+            // must not silently overwrite the restored project values.
+            self.saved = None;
+        }
+        self.notice = Some((
+            text("The saved study changed. Your inputs are now a new study.").into(),
+            false,
+        ));
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -117,6 +162,7 @@ impl Workspace {
     }
 
     fn panel_controls(&mut self, ui: &mut egui::Ui, session: &mut Session, can_edit: bool) {
+        self.sync_study(session);
         controls::form_section(ui, "Panel", None);
         let doc = session.document();
         let mut selected = self.panel.as_ref().map(|study| study.part);
@@ -139,7 +185,7 @@ impl Workspace {
             self.saved = None;
             self.notice = None;
         }
-        let mut saved = self.saved;
+        let mut saved = self.save_target();
         controls::inspector_combo(ui, "force-saved-studies")
             .selected_text(
                 saved
@@ -155,13 +201,17 @@ impl Workspace {
                     ui.selectable_value(&mut saved, Some(entity.id), &entity.name);
                 }
             });
-        if saved != self.saved {
-            self.saved = saved;
+        if saved != self.save_target() {
             self.notice = None;
             self.panel = saved
                 .and_then(|id| doc.get(id))
                 .and_then(simulation::panel_study)
                 .or_else(|| selected.map(|part| new_panel_study(session, part)));
+            self.saved = saved.map(|id| SavedStudy {
+                id,
+                revision: session.revision(),
+                original: self.panel.clone(),
+            });
         }
         let Some(study) = &mut self.panel else { return };
         controls::form_section(ui, "Supports and load", None);
@@ -291,15 +341,17 @@ impl Workspace {
             .min_size(egui::vec2(controls::inspector_width(ui), 30.))
             .fill(ui.visuals().selection.bg_fill);
         if ui.add_enabled(can_save, save).clicked() {
-            self.notice = Some(
-                match simulation::save_panel_study(session, study, self.saved) {
-                    Ok(id) => {
-                        self.saved = Some(id);
-                        (text("Force study saved in the project.").into(), false)
-                    }
-                    Err(error) => (error, true),
-                },
-            );
+            self.notice = Some(match simulation::save_panel_study(session, study, saved) {
+                Ok(id) => {
+                    self.saved = Some(SavedStudy {
+                        id,
+                        revision: session.revision(),
+                        original: Some(study.clone()),
+                    });
+                    (text("Force study saved in the project.").into(), false)
+                }
+                Err(error) => (error, true),
+            });
         }
     }
 
@@ -406,8 +458,12 @@ fn field(ui: &mut egui::Ui, label: &str, unit: &str, value: &mut f64, maximum: f
 
 fn percentage(ui: &mut egui::Ui, label: &str, fraction: &mut f64) {
     let mut percent = *fraction * 100.;
+    let before = percent;
     field(ui, label, "%", &mut percent, 100.);
-    *fraction = percent / 100.;
+    // A display-only round trip must not make an untouched draft dirty.
+    if percent != before {
+        *fraction = percent / 100.;
+    }
 }
 
 fn panel_results(ui: &mut egui::Ui, study: &PanelStudy, result: &PanelResult) {
@@ -875,6 +931,7 @@ fn cabinet_example(session: &Session) -> Option<CabinetExample> {
 mod tests {
     use super::*;
     use crate::application::ui_harness::Harness;
+    use crate::registry::Command;
     use multicad_core::project_file;
 
     #[test]
@@ -906,6 +963,78 @@ mod tests {
         )
         .unwrap();
         Session::new(loaded.project.document).unwrap()
+    }
+
+    #[test]
+    fn force_inspector_tracks_history_without_overwriting_unsaved_inputs() {
+        let session = cabinet();
+        let (part, section) = session
+            .document()
+            .entities()
+            .find_map(|entity| {
+                simulation::resolve_study_panel(&session, entity.id)
+                    .ok()
+                    .map(|(section, _)| (entity.id, section))
+            })
+            .unwrap();
+        let mut h = Harness::with_size(session.document().clone(), egui::vec2(1440., 1500.));
+        h.click_label("Simulation");
+        h.click_label("Forces");
+        h.app.current_mut().simulation.panel = Some(new_panel_study(&session, part));
+        h.click_label("Use illustrative plywood properties");
+        h.click_label("Save force study");
+        let first = h.app.current().simulation.save_target().unwrap();
+        let original = h.app.current().simulation.panel.clone().unwrap();
+        h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+        assert!(h.app.current().session.document().get(first).is_none());
+        assert_eq!(h.app.current().simulation.save_target(), None);
+        assert_eq!(h.app.current().simulation.panel.as_ref(), Some(&original));
+        h.click_label("Save force study");
+        let id = h.app.current().simulation.save_target().unwrap();
+        assert_ne!(id, first);
+        h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+        h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+        assert_eq!(h.app.current().simulation.save_target(), Some(id));
+
+        h.type_into_field("Point load", "450");
+        h.type_into_field("Support A position", "20");
+        h.click_label("Save force study");
+        let mut edited = original.clone();
+        edited.load_n = 450.;
+        edited.supports[0] = 0.2;
+        for (command, expected) in [(Command::Undo, &original), (Command::Redo, &edited)] {
+            h.app.invoke(command, &[], Channel::Ui).unwrap();
+            let result = expected.solve(section).unwrap();
+            let label = format!(
+                "Sampled peak deflection {:.3} mm · Panel mass {:.2} kg",
+                result.max_deflection_mm, result.mass_kg
+            );
+            assert!(h.texts().contains(&label));
+            let project = h.app.current();
+            assert_eq!(project.simulation.save_target(), Some(id));
+            assert_eq!(project.simulation.panel.as_ref(), Some(expected));
+            assert_eq!(
+                simulation::panel_study(project.session.document().get(id).unwrap()).as_ref(),
+                Some(expected)
+            );
+        }
+
+        h.type_into_field("Point load", "600");
+        h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+        assert_eq!(h.app.current().simulation.save_target(), None);
+        h.click_label("Save force study");
+        let project = h.app.current();
+        let draft_id = project.simulation.save_target().unwrap();
+        assert_ne!(draft_id, id);
+        assert_eq!(
+            simulation::panel_study(project.session.document().get(id).unwrap()),
+            Some(original)
+        );
+        edited.load_n = 600.;
+        assert_eq!(
+            simulation::panel_study(project.session.document().get(draft_id).unwrap()),
+            Some(edited)
+        );
     }
 
     #[test]

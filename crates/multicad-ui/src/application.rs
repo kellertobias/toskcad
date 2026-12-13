@@ -1344,6 +1344,7 @@ impl Application {
                 }
                 .map_err(|e| e.to_string())?;
                 p.editor.reload(&p.session);
+                p.simulation.sync_study(&p.session);
                 self.message = "Document history restored".into();
             }
             Command::New => {
