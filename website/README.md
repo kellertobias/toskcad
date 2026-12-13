@@ -82,7 +82,7 @@ The runner sends events to the production UI at 1360 × 860 logical pixels and r
 
 For a new entry, add a recipe at the same position as its article. Use `invoke:` with a registry ID, `click:` or `press:` with a painted label, and `field:` followed by `type:` for numeric edits. Include specific Inspector text. Add `@model:` and the tool name for a modeling form, `@selection` for selected bodies and `@preview` for an applicable result. Model bounds are in millimetres. Standalone tools check their preview bounds and equipment checks the newly placed occurrence. Other models check the underlying fixture. A failed recipe stops publication. The app can generate new internal IDs when it opens a fixture, so compare the validated state and framing when reviewing regenerated files. Run `node --test tools/website-manual.test.mjs` to check coverage, links, resolution and image identity without a GPU.
 
-The command panels show current in-app tokens and arguments. ToskCAD 0.22.0 opens the Inspector for `box`. It rejects extra arguments to `box` and reports `model.box` as unknown. Follow [CAD-688](https://plans.tokenet.de/CAD/688) for argument-driven modeling tools.
+The command panels show in-app tokens and arguments. Run `commands` to search the registry and `help box` to check a signature. Regenerate the [command inventory](../docs/command-coverage.md) after changing the registry.
 
 The workshop image enlarges the viewport. The apartment uses the native camera to frame the model, keeping the complete Levels sidebar, Elevation overlay and origin marker in view. The drill-guide sketch uses `rect 4 4 116 86` on a copy of the bundled project with the three working bushing circles visible.
 

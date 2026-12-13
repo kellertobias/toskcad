@@ -1895,12 +1895,29 @@ impl SketchEditor {
         kind: crate::modeling::ModelingTool,
         channel: Channel,
     ) -> Result<(), String> {
+        self.begin_primitive_with_args(session, resources, kind, channel, &[])
+    }
+    pub(crate) fn begin_primitive_with_args(
+        &mut self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+        kind: crate::modeling::ModelingTool,
+        channel: Channel,
+        args: &[&str],
+    ) -> Result<(), String> {
         if !self.primitive_ready() {
             return Err("Install native modeling and apply or cancel pending edits before creating a primitive".into());
         }
-        self.finish()?;
-        self.model
-            .begin_primitive(session, resources, kind, channel)?;
+        if args.is_empty() {
+            self.finish()?;
+            self.model
+                .begin_primitive(session, resources, kind, channel)?;
+        } else {
+            let parameters = kind.primitive_arguments(session, args)?;
+            self.finish()?;
+            self.model
+                .begin_primitive_draft(session, resources, kind, parameters, channel)?;
+        }
         self.frame_draft_envelope(session);
         self.message = crate::localization::localized_format!(
             "{} · type dimensions beside the draft, drag a corner to resize, or use the origin gizmo to move and rotate",

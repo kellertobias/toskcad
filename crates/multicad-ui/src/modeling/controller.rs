@@ -846,6 +846,16 @@ impl ModelToolController {
             },
             _ => return Err("Choose a primitive shape".into()),
         };
+        self.begin_primitive_draft(session, resources, kind, parameters, channel)
+    }
+    pub(crate) fn begin_primitive_draft(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        kind: ModelingTool,
+        parameters: PrimitiveParameters,
+        channel: Channel,
+    ) -> Result<(), String> {
         let name = GeneratedNames::new(session.document()).numbered(kind.label(), " feature");
         let request = PrimitiveRequest::new(name, parameters);
         self.begin_form(

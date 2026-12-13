@@ -54,6 +54,7 @@ mod paneling;
 mod placement;
 mod plant;
 mod primitive;
+mod primitive_command;
 mod profile_connection;
 mod revolve;
 mod route;
@@ -656,11 +657,9 @@ impl ModelingTool {
             Self::Extrude => {
                 "Usage: extrude (select closed sketch areas, open the controls, then Preview and Apply)"
             }
-            Self::Box => "Usage: box (drag the handles or enter dimensions, then Apply)",
-            Self::Cylinder => {
-                "Usage: cylinder (drag the handles or enter radius and height, then Apply)"
-            }
-            Self::Sphere => "Usage: sphere (drag the handles or enter a radius, then Apply)",
+            Self::Box => "Usage: box X Y Z WIDTH LENGTH HEIGHT [xy|xz|yz] [ROTATION] [UNIT]",
+            Self::Cylinder => "Usage: cylinder X Y Z RADIUS HEIGHT [xy|xz|yz] [ROTATION] [UNIT]",
+            Self::Sphere => "Usage: sphere X Y Z RADIUS [UNIT]",
             Self::Revolve => {
                 "Usage: revolve (select closed sketch areas, choose an axis in the Inspector, then Preview and Apply)"
             }

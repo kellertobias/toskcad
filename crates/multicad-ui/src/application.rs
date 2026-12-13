@@ -976,6 +976,12 @@ impl Application {
         }
         if let Command::Modeling(tool) = command
             && !args.is_empty()
+            && !matches!(
+                tool,
+                crate::modeling::ModelingTool::Box
+                    | crate::modeling::ModelingTool::Cylinder
+                    | crate::modeling::ModelingTool::Sphere
+            )
         {
             return Err(tool.usage().into());
         }
@@ -1002,6 +1008,7 @@ impl Application {
             && !matches!(
                 command,
                 Command::Parameter
+                    | Command::Modeling(_)
                     | Command::NewSketch
                     | Command::Draw(_)
                     | Command::Dimension
@@ -1740,12 +1747,13 @@ impl Application {
                         kind,
                     )?;
                 } else {
-                    project.sketch.activate_model_tool(
+                    project.sketch.activate_model_tool_with_args(
                         &project.session,
                         &project.resources,
                         &project.scene,
                         tool,
                         channel,
+                        args,
                     )?;
                 }
                 if tool != crate::modeling::ModelingTool::Extrude
@@ -1780,7 +1788,13 @@ impl Application {
                         | crate::modeling::ModelingTool::Cylinder
                         | crate::modeling::ModelingTool::Sphere
                 ) {
-                    format!("{label} · drag a viewport handle or enter dimensions")
+                    if args.is_empty() {
+                        format!("{label} · drag a viewport handle or enter dimensions")
+                    } else {
+                        format!(
+                            "{label} · preview started. Type apply to commit or discard to cancel."
+                        )
+                    }
                 } else if matches!(
                     tool,
                     crate::modeling::ModelingTool::Extrude | crate::modeling::ModelingTool::Revolve
@@ -1913,7 +1927,10 @@ impl Application {
             .map(|t| t.label.to_string())
             .unwrap_or_default();
         if let Err(error) = self.invoke(command, args, channel) {
-            if command == Command::Preview && self.current().sketch.primitive_form_active() {
+            if channel == Channel::Ui
+                && command == Command::Preview
+                && self.current().sketch.primitive_form_active()
+            {
                 // The dimension editor and Inspector own primitive preview feedback.
                 self.message.clear();
                 return;

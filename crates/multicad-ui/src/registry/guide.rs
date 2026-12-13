@@ -37,7 +37,10 @@ impl Tool {
             Command::Draw(tool) => {
                 !matches!(tool, DrawTool::Fillet | DrawTool::Chamfer | DrawTool::Text)
             }
-            Command::Parameter
+            Command::Modeling(
+                ModelingTool::Box | ModelingTool::Cylinder | ModelingTool::Sphere,
+            )
+            | Command::Parameter
             | Command::NewSketch
             | Command::Dimension
             | Command::Export(ExportTool::Run | ExportTool::ScheduleCsv)

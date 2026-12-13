@@ -409,6 +409,17 @@ impl SketchEditor {
         tool: ModelingTool,
         channel: Channel,
     ) -> Result<(), String> {
+        self.activate_model_tool_with_args(session, resources, feed, tool, channel, &[])
+    }
+    pub(crate) fn activate_model_tool_with_args(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        feed: &SceneFeed,
+        tool: ModelingTool,
+        channel: Channel,
+        args: &[&str],
+    ) -> Result<(), String> {
         if !self.modeling_available() {
             return Err("Apply or cancel the current edits before starting another tool".into());
         }
@@ -440,7 +451,7 @@ impl SketchEditor {
             tool,
             ModelingTool::Box | ModelingTool::Cylinder | ModelingTool::Sphere
         ) {
-            return self.begin_primitive(session, resources, tool, channel);
+            return self.begin_primitive_with_args(session, resources, tool, channel, args);
         }
         if tool == ModelingTool::Thread {
             return self.begin_thread(session, resources, feed, channel);

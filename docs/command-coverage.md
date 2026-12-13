@@ -27,7 +27,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [boolean-intersect](../website/manual.html#feature-boolean-intersect) | Model | No | `boolean-intersect` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. |
 | [boolean-join](../website/manual.html#feature-boolean-join) | Model | No | `boolean-join` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. |
 | [boolean-subtract](../website/manual.html#feature-boolean-subtract) | Model | No | `boolean-subtract` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. |
-| [box](../website/manual.html#feature-box) | Model | No | `box (drag the handles or enter dimensions, then Apply)` | Requires native modeling and no pending edits. A sketch is not required. |
+| [box](../website/manual.html#feature-box) | Model | Yes | `box X Y Z WIDTH LENGTH HEIGHT [xy\|xz\|yz] [ROTATION] [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. |
 | [cabinet](../website/manual.html#feature-cabinet) | Model | No | `cabinet (set outside width, floor-to-top height, depth and toe clearance, then add individual shelves and choose fixed joinery or System 32 support; Preview and Apply)` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. |
 | [camera-navigation](../website/manual.html#feature-camera-navigation) | Model | — | Manual topic | |
 | [circle](../website/manual.html#feature-circle) | Sketch | Yes | `circle <cx> <cy> <radius> (mm)` | Open an editable sketch. |
@@ -41,7 +41,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [cope](../website/manual.html#feature-cope) | Model | No | `cope (choose miter, butt or cope, the two members and a gap in the Inspector; Preview and Apply)` | Requires native modeling, two weldment members and no pending edits. Cuts are derived from both members; unsupported joints are refused with a reason. |
 | [create-assembly](../website/manual.html#feature-create-assembly) | Shared | No | `Create assembly` |  |
 | [cut-list](../website/manual.html#feature-cut-list) | Model | No | `cut-list` |  |
-| [cylinder](../website/manual.html#feature-cylinder) | Model | No | `cylinder (drag the handles or enter radius and height, then Apply)` | Requires native modeling and no pending edits. A sketch is not required. |
+| [cylinder](../website/manual.html#feature-cylinder) | Model | Yes | `cylinder X Y Z RADIUS HEIGHT [xy\|xz\|yz] [ROTATION] [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. |
 | [delete](../website/manual.html#feature-delete) | Sketch | No | `delete` |  |
 | [dimension](../website/manual.html#feature-dimension) | Sketch | Yes | `dim [VALUE [UNIT]]` | Select a curve in the active sketch. |
 | [discard](../website/manual.html#feature-discard) | Project | No | `discard` |  |
@@ -238,7 +238,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [sketch-text](../website/manual.html#feature-sketch-text) | Sketch | No | `text: set the string, font, size, anchor and alignment in the Inspector, then click the anchor position` | Open an editable sketch. |
 | [sketch-trim](../website/manual.html#feature-sketch-trim) | Sketch | No | `Usage: sketch-trim (opens Trim controls; enter values in the Inspector, then Preview)` | Open an editable sketch. |
 | [sketch-vertical](../website/manual.html#feature-sketch-vertical) | Sketch | — | Manual topic | |
-| [sphere](../website/manual.html#feature-sphere) | Model | No | `sphere (drag the handles or enter a radius, then Apply)` | Requires native modeling and no pending edits. A sketch is not required. |
+| [sphere](../website/manual.html#feature-sphere) | Model | Yes | `sphere X Y Z RADIUS [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. |
 | [spline](../website/manual.html#feature-spline) | Sketch | Yes | `spline <x1> <y1> ... <x4> <y4> ... [closed] (cubic control poles, mm)` | Open an editable sketch. |
 | [split](../website/manual.html#feature-split) | Model | No | `split (select Targets and a separate model or plane in Splitting tool; Enter changes field, then executes after validation)` | Choose one or more body targets and one separate plane or closed model. Finish pending edits first. Both resulting sides must be nonempty and connected. |
 | [stairs](../website/manual.html#feature-stairs) | Model | No | `stairs (choose a level, rise, run, width and risers; Preview and Apply)` | Requires native modeling, an existing level and no pending edits. |
