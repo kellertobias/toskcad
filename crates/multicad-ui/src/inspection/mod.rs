@@ -2,6 +2,7 @@
 //! metadata through the canonical shared transaction API.
 mod feed;
 mod paint;
+mod seam;
 use crate::{
     camera::Camera,
     egui,
@@ -26,6 +27,7 @@ enum Side {
 pub struct MeasurementInspector {
     feed: feed::Feed,
     active: bool,
+    seam_mode: bool,
     picking: Option<Side>,
     filter: PickFilter,
     refs: [Option<GeometryReference>; 2],
@@ -62,6 +64,7 @@ impl Default for MeasurementInspector {
         Self {
             feed: Default::default(),
             active: false,
+            seam_mode: false,
             picking: None,
             filter: PickFilter::Faces,
             refs: [None, None],
@@ -96,7 +99,7 @@ impl MeasurementInspector {
     }
     pub fn open(&mut self) {
         self.active = true;
-        if self.refs[0].is_none() {
+        if self.seam_mode || self.refs[0].is_none() {
             self.picking = Some(Side::A);
         } else if self.refs[1].is_none() {
             self.picking = Some(Side::B);
@@ -119,8 +122,18 @@ impl MeasurementInspector {
             self.selected_pin = None;
             self.pin_baseline = None;
         }
-        self.feed
-            .tick(s, self.query.as_ref().filter(|_| self.active), self.active);
+        let target = if !self.active {
+            InspectionTarget::Pins
+        } else if self.seam_mode {
+            self.refs[0].clone().map_or(InspectionTarget::Pins, |edge| {
+                InspectionTarget::Seam(Box::new(edge))
+            })
+        } else {
+            self.query.clone().map_or(InspectionTarget::Pins, |q| {
+                InspectionTarget::Distance(Box::new(q))
+            })
+        };
+        self.feed.tick(s, &target, self.active);
     }
     fn update_query(&mut self) {
         self.selection_cache = None;
@@ -197,6 +210,27 @@ impl MeasurementInspector {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, s: &mut Session, allow_pin: bool) {
         ui.strong(crate::localization::text("Measure"));
+        ui.horizontal_wrapped(|ui| {
+            for (seam, label) in [(false, "Distance"), (true, "Edge continuity")] {
+                if ui
+                    .selectable_label(self.seam_mode == seam, crate::localization::text(label))
+                    .clicked()
+                    && self.seam_mode != seam
+                {
+                    self.reset();
+                    self.seam_mode = seam;
+                    self.filter = if seam {
+                        PickFilter::Edges
+                    } else {
+                        PickFilter::Faces
+                    };
+                }
+            }
+        });
+        if self.seam_mode {
+            self.show_seam(ui, s);
+            return;
+        }
         ui.small(crate::localization::text(
             "Finite faces, exact edges and points · current model",
         ));
@@ -521,6 +555,9 @@ impl MeasurementInspector {
         let mut intent = hit
             .intent
             .ok_or("Selected geometry has no unique persistent provenance")?;
+        if self.seam_mode && intent.kind != TopologyKind::Edge {
+            return Err("Select a shared edge".into());
+        }
         if next_pair {
             self.reset();
         }
@@ -532,7 +569,9 @@ impl MeasurementInspector {
             source: hit.instance,
             intent,
         });
-        self.picking = if side == Side::A && self.refs[1].is_none() {
+        self.picking = if self.seam_mode {
+            Some(Side::A)
+        } else if side == Side::A && self.refs[1].is_none() {
             Some(Side::B)
         } else {
             None

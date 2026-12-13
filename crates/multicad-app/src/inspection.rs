@@ -18,16 +18,16 @@ impl Backend {
     }
 }
 impl multicad_ui::inspection::MeasurementBackend for Backend {
-    fn request(
+    fn request_target(
         &mut self,
         document: &Document,
         stamp: MeasurementStamp,
-        query: Option<&MeasurementQuery>,
+        target: &InspectionTarget,
     ) -> Result<u64, String> {
         self.worker
             .as_mut()
             .map_err(|e| e.clone())?
-            .request(document, stamp, query)
+            .request_target(document, stamp, target)
     }
     fn poll(&mut self) -> Option<MeasurementReply> {
         self.worker.as_mut().ok().and_then(MeasurementWorker::poll)

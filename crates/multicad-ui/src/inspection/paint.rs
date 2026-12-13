@@ -77,6 +77,7 @@ impl MeasurementInspector {
                 }
             }
         }
+        self.paint_seam(painter, rect, camera, session, section);
         let mut overlay = Overlay {
             painter,
             rect,

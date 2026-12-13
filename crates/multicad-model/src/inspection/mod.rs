@@ -103,6 +103,21 @@ pub(crate) fn resolved<'a>(
     })?;
     Ok((solid, key, geometry))
 }
+pub fn inspect_seam(model: &Model, edge: &GeometryReference) -> SeamEvaluation {
+    let result = (|| {
+        if model.snapshot().scope != EvaluationScope::Full {
+            return Err("Continuity requires a complete current model".into());
+        }
+        edge.validate()?;
+        let (solid, key, _) = resolved(model, edge).map_err(|e| e.message)?;
+        solid.inspect_seam(key)
+    })();
+    SeamEvaluation {
+        edge: edge.clone(),
+        result,
+    }
+}
+
 fn selector(key: TopologyKey) -> BRepSelection {
     match key.kind {
         TopologyKind::Face => BRepSelection::Face(key.ordinal),

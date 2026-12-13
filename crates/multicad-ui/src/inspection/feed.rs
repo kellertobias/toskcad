@@ -6,6 +6,20 @@ pub trait MeasurementBackend {
         document: &Document,
         stamp: MeasurementStamp,
         query: Option<&MeasurementQuery>,
+    ) -> Result<u64, String> {
+        self.request_target(
+            document,
+            stamp,
+            &query.cloned().map_or(InspectionTarget::Pins, |q| {
+                InspectionTarget::Distance(Box::new(q))
+            }),
+        )
+    }
+    fn request_target(
+        &mut self,
+        document: &Document,
+        stamp: MeasurementStamp,
+        target: &InspectionTarget,
     ) -> Result<u64, String>;
     fn poll(&mut self) -> Option<MeasurementReply>;
     fn cancel(&mut self) {}
@@ -17,8 +31,8 @@ pub(super) struct Feed {
     backend: Option<Box<dyn MeasurementBackend>>,
     pub stamp: Option<MeasurementStamp>,
     pub pins: Vec<PinnedMeasurement>,
-    expected: Option<(u64, MeasurementStamp, Option<MeasurementQuery>)>,
-    requested: Option<(MeasurementStamp, Option<MeasurementQuery>)>,
+    expected: Option<(u64, MeasurementStamp, InspectionTarget)>,
+    requested: Option<(MeasurementStamp, InspectionTarget)>,
     pub batch: Option<Arc<MeasurementBatch>>,
     pub error: Option<String>,
 }
@@ -40,7 +54,7 @@ impl Feed {
     pub fn pending(&self) -> bool {
         self.expected.is_some()
     }
-    pub fn tick(&mut self, session: &Session, query: Option<&MeasurementQuery>, active: bool) {
+    pub fn tick(&mut self, session: &Session, target: &InspectionTarget, active: bool) {
         let key = (session.document().id(), session.revision());
         if self.stamp.is_none_or(|s| (s.document, s.revision) != key) {
             self.batch = None;
@@ -68,7 +82,7 @@ impl Feed {
             }
         }
         let stamp = self.stamp.expect("captured source");
-        let needed = query.is_some()
+        let needed = !matches!(target, InspectionTarget::Pins)
             || self.pins.iter().any(|pin| pin.visible)
             || (active && !self.pins.is_empty());
         if !needed {
@@ -90,7 +104,7 @@ impl Feed {
             return;
         };
         while let Some(reply) = backend.poll() {
-            let Some((id, expected, query)) = self.expected.clone() else {
+            let Some((id, expected, expected_target)) = self.expected.clone() else {
                 continue;
             };
             if reply.request != id {
@@ -110,8 +124,18 @@ impl Feed {
                 if batch.stamp != stamp {
                     return Err("Measurement batch differs from its accepted source".into());
                 }
-                if batch.transient.as_ref().map(|m| &m.query) != query.as_ref() {
+                if batch.transient.as_ref().map(|m| &m.query) != expected_target.distance() {
                     return Err("Measurement reply belongs to different A/B references".into());
+                }
+                if batch.seam.as_ref().map(|m| &m.edge) != expected_target.seam() {
+                    return Err("Continuity result belongs to a different edge".into());
+                }
+                if let Some(SeamEvaluation {
+                    result: Ok(samples),
+                    ..
+                }) = &batch.seam
+                {
+                    continuity::validate_samples(samples)?;
                 }
                 let validate = |m: &MeasurementEvaluation| -> Result<(), String> {
                     if m.stamp != stamp {
@@ -158,12 +182,12 @@ impl Feed {
                 }
             }
         }
-        let request = (stamp, query.cloned());
+        let request = (stamp, target.clone());
         if self.requested.as_ref() != Some(&request) {
             discard_transient(&mut self.batch);
-            match backend.request(session.document(), stamp, query) {
+            match backend.request_target(session.document(), stamp, target) {
                 Ok(id) => {
-                    self.expected = Some((id, stamp, query.cloned()));
+                    self.expected = Some((id, stamp, target.clone()));
                     self.requested = Some(request);
                     self.error = None;
                 }
@@ -213,7 +237,9 @@ fn discard_transient(batch: &mut Option<Arc<MeasurementBatch>>) {
         if accepted.pinned.is_empty() {
             *batch = None;
         } else {
-            Arc::make_mut(accepted).transient = None;
+            let batch = Arc::make_mut(accepted);
+            batch.transient = None;
+            batch.seam = None;
         }
     }
 }

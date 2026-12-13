@@ -16,12 +16,13 @@ struct State {
 }
 struct NativeBackend(Arc<Mutex<State>>);
 impl MeasurementBackend for NativeBackend {
-    fn request(
+    fn request_target(
         &mut self,
         d: &Document,
         stamp: MeasurementStamp,
-        q: Option<&MeasurementQuery>,
+        target: &InspectionTarget,
     ) -> Result<u64, String> {
+        let q = target.distance();
         stamp.check(d, stamp.revision)?;
         let m = Compiler::default()
             .compile(d, stamp.revision)
@@ -41,6 +42,9 @@ impl MeasurementBackend for NativeBackend {
             result: Ok(MeasurementBatch {
                 stamp,
                 transient: q.map(|q| measure_model(&m, q)),
+                seam: target
+                    .seam()
+                    .map(|edge| multicad_model::inspection::inspect_seam(&m, edge)),
                 pinned: pins,
             }),
         });
@@ -918,4 +922,71 @@ fn opening_empty_inspection_does_not_compile_an_unused_second_native_model() {
     let scene = native_scene(&s);
     same_part_faces(&mut m, &s, &scene);
     assert_eq!(state.lock().unwrap().requests.len(), 1);
+}
+
+#[test]
+fn edge_continuity_is_a_single_read_only_pick_and_refuses_incomplete_or_stale_samples() {
+    let (mut s, _) = fixture();
+    let scene = native_scene(&s);
+    let (mut m, state) = inspector();
+    let before = s.document().clone();
+    let ctx = egui::Context::default();
+    click(&mut m, &mut s, &ctx, "Edge continuity");
+    assert_eq!(m.viewport_filter(), Some(PickFilter::Edges));
+    m.tick(&s);
+    pick(&mut m, &s, &scene, camera(true), [5., 0., 10.]);
+    m.tick(&s);
+    m.tick(&s);
+    let samples = m.seam_result(&s).expect("native result").as_ref().unwrap();
+    assert!(
+        samples
+            .iter()
+            .all(|s| s.grade() == continuity::Continuity::Position)
+    );
+    let out = frame(&mut m, &mut s, &ctx, vec![]);
+    assert!(out.shapes.iter().any(
+        |shape| matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text().contains("90.0000"))
+    ));
+    out.drop_without_applying_deltas();
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
+    let out = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(rect),
+            ..Default::default()
+        },
+        |ui| m.paint(ui.painter(), rect, camera(true), &s, Some(&scene), None),
+    );
+    assert_eq!(
+        out.shapes
+            .iter()
+            .filter(|shape| matches!(&shape.shape,egui::Shape::Circle(c) if c.radius==4.))
+            .count(),
+        continuity::STATIONS
+    );
+    out.drop_without_applying_deltas();
+    assert!(m.query.is_none() && m.refs[1].is_none());
+    assert!(m.pin(&mut s, true, Channel::Ui).is_err());
+    assert_eq!(s.document(), &before);
+    pick(&mut m, &s, &scene, camera(true), [5., 10., 10.]);
+    assert!(m.seam_result(&s).is_none());
+    m.tick(&s);
+    state
+        .lock()
+        .unwrap()
+        .replies
+        .front_mut()
+        .unwrap()
+        .result
+        .as_mut()
+        .unwrap()
+        .seam
+        .as_mut()
+        .unwrap()
+        .result
+        .as_mut()
+        .unwrap()
+        .truncate(1);
+    m.tick(&s);
+    assert!(m.seam_result(&s).is_none());
+    assert!(m.feed.error.as_ref().unwrap().contains("Insufficient"));
 }

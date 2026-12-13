@@ -173,6 +173,38 @@ fn rust_desktop_workers_measure_real_finite_vertices_and_assembly_clearance() {
     };
     let mut measure = inspection::Backend::with_geometry_backend(backend);
     let stamp = MeasurementStamp::capture(document, revision).unwrap();
+    let topology = model
+        .solid(b.body)
+        .unwrap()
+        .topology_snapshot(b.body, revision)
+        .unwrap();
+    let line = topology
+        .elements
+        .iter()
+        .find(|e| matches!(e.geometry, Some(AnalyticGeometry::Line { .. })))
+        .unwrap();
+    let edge = GeometryReference {
+        source: b.body,
+        intent: GeometryIntent::capture(&topology, line.key).unwrap(),
+    };
+    measure
+        .request_target(
+            document,
+            stamp,
+            &multicad_core::inspection::InspectionTarget::Seam(Box::new(edge)),
+        )
+        .unwrap();
+    let seam = reply(|| measure.poll()).result.unwrap().seam.unwrap();
+    let samples = seam.result.unwrap();
+    assert_eq!(
+        samples.len(),
+        multicad_core::inspection::continuity::STATIONS
+    );
+    assert!(
+        samples
+            .iter()
+            .all(|s| s.point_mm[0] >= 10. && (s.angle_deg - 90.).abs() < 1e-8)
+    );
     measure.request(document, stamp, Some(&query)).unwrap();
     let measured = reply(|| measure.poll())
         .result

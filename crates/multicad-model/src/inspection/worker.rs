@@ -11,7 +11,7 @@ struct Job {
     id: u64,
     document: Document,
     stamp: MeasurementStamp,
-    query: Option<MeasurementQuery>,
+    target: InspectionTarget,
 }
 #[derive(Default)]
 struct Slots {
@@ -115,8 +115,8 @@ impl MeasurementWorker {
                 }
                 let cached = cache.as_ref().expect("current owned model");
                 let transient = job
-                    .query
-                    .as_ref()
+                    .target
+                    .distance()
                     .map(|query| measure_model(&cached.model, query));
                 if interrupt() {
                     return Err("Measurement cancelled".into());
@@ -124,6 +124,10 @@ impl MeasurementWorker {
                 Ok(MeasurementBatch {
                     stamp: job.stamp,
                     transient,
+                    seam: job
+                        .target
+                        .seam()
+                        .map(|edge| super::inspect_seam(&cached.model, edge)),
                     pinned: cached.pins.clone(),
                 })
             })
@@ -181,8 +185,25 @@ impl MeasurementWorker {
         stamp: MeasurementStamp,
         query: Option<&MeasurementQuery>,
     ) -> Result<u64, String> {
-        if let Some(query) = query {
+        self.request_target(
+            document,
+            stamp,
+            &query.cloned().map_or(InspectionTarget::Pins, |q| {
+                InspectionTarget::Distance(Box::new(q))
+            }),
+        )
+    }
+    pub fn request_target(
+        &mut self,
+        document: &Document,
+        stamp: MeasurementStamp,
+        target: &InspectionTarget,
+    ) -> Result<u64, String> {
+        if let Some(query) = target.distance() {
             query.validate()?;
+        }
+        if let Some(edge) = target.seam() {
+            edge.validate()?;
         }
         if document.id() != stamp.document {
             return Err("Measurement request belongs to another document".into());
@@ -200,7 +221,7 @@ impl MeasurementWorker {
             id,
             document: document.clone(),
             stamp,
-            query: query.cloned(),
+            target: target.clone(),
         });
         slots.expected = Some((id, stamp));
         slots.reply = None;
@@ -270,6 +291,7 @@ mod tests {
         MeasurementBatch {
             stamp: job.stamp,
             transient: None,
+            seam: None,
             pinned: Default::default(),
         }
     }

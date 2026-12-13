@@ -1,4 +1,36 @@
-use super::MeasurementQuery;
+use super::{GeometryReference, MeasurementQuery, continuity::SeamSample};
+
+/// Only the distance tool accepts or pins a pair. Continuity always targets
+/// one native edge and is discarded when changing tools.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum InspectionTarget {
+    #[default]
+    Pins,
+    Distance(Box<MeasurementQuery>),
+    Seam(Box<GeometryReference>),
+}
+impl InspectionTarget {
+    pub fn distance(&self) -> Option<&MeasurementQuery> {
+        if let Self::Distance(pair) = self {
+            Some(pair)
+        } else {
+            None
+        }
+    }
+    pub fn seam(&self) -> Option<&GeometryReference> {
+        if let Self::Seam(edge) = self {
+            Some(edge)
+        } else {
+            None
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeamEvaluation {
+    pub edge: GeometryReference,
+    pub result: Result<Vec<SeamSample>, String>,
+}
+
 use crate::{
     document::{Document, EntityId},
     project_file::ContentHash,
@@ -178,6 +210,8 @@ pub fn analytic_metrics(
 pub struct MeasurementBatch {
     pub stamp: MeasurementStamp,
     pub transient: Option<MeasurementEvaluation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seam: Option<SeamEvaluation>,
     pub pinned: std::collections::BTreeMap<EntityId, MeasurementEvaluation>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

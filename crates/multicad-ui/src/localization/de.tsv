@@ -5743,3 +5743,15 @@ Select a planar face	Ebene Fläche auswählen
 Curvature comb	Krümmungskamm
 Comb scale	Kammskalierung
 Longer ticks mark tighter bends. Display only.	Längere Striche zeigen engere Biegungen. Nur zur Anzeige.
+Edge continuity	Kantenstetigkeit
+Gap exceeds tolerance	Spalt außerhalb der Toleranz
+G0 · Position only	G0 · Nur Position
+G1 · Tangent	G1 · Tangentenstetig
+G2 · Curvature	G2 · Krümmungsstetig
+Select an edge shared by two faces. Click another edge to compare.	Wähle eine gemeinsame Kante zweier Flächen. Klicke zum Vergleichen auf eine andere Kante.
+Worst sampled result · value / tolerance	Schlechtester Messpunkt · Wert / Toleranz
+Position gap	Positionsabweichung
+Tangent mismatch	Tangentenabweichung
+Cross-seam curvature difference	Krümmungsdifferenz quer zur Kante
+Stations along the edge · hover for values	Messpunkte entlang der Kante · Werte bei Mauszeigerkontakt
+Samples exclude the endpoints. Small defects between samples can be missed.	Die Endpunkte sind ausgenommen. Kleine Fehler zwischen den Messpunkten können unentdeckt bleiben.
