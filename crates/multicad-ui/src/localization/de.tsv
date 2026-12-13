@@ -5648,3 +5648,59 @@ Twisting or off-axis moment requires a screw group analysis.	Torsion oder ein sc
 Cannot determine the direction of screw withdrawal.	Die Ausziehrichtung der Schraube ist unklar.
 Linear sum of shear, weakest axial limit and bending. Equal sharing in one centered row.	Lineare Summe der Auslastungen für Scherung, schwächsten axialen Widerstand und Biegung. Gleichmäßige Verteilung auf eine mittige Reihe.
 Screening only. Replace example limits and verify contact and interaction for your joint.	Nur zur Vorprüfung. Beispielwerte ersetzen und Kontakt sowie Wechselwirkungen der Verbindung prüfen.
+Library screw	Bibliotheksschraube
+Placed screw	Platzierte Schraube
+Receiving part	Aufnehmendes Bauteil
+Fixture thickness	Anbauteildicke
+Choose substrate	Untergrund wählen
+Choose the verified substrate and grade.	Geprüften Untergrund und Festigkeitsklasse wählen.
+Choose a current placed part.	Aktuell platziertes Bauteil wählen.
+Choose a separate screw for this joint.	Separate Schraube für diese Verbindung wählen.
+Choose a screw	Schraube wählen
+Choose a receiving part.	Aufnehmendes Bauteil wählen.
+Choose one library screw.	Eine Bibliotheksschraube wählen.
+Place a DIN 571 wood screw from Library on a world axis first.	Zuerst eine DIN-571-Holzschraube aus der Bibliothek entlang einer Weltachse platzieren.
+Select a placed DIN 571 library screw aligned to a world axis.	Platzierte DIN-571-Schraube entlang einer Weltachse wählen.
+Concrete ≥ C20/25	Beton ≥ C20/25
+Solid brick ≥ Mz 12	Vollziegel ≥ Mz 12
+Solid sand-lime ≥ KS 12	Kalksandvollstein ≥ KS 12
+Aerated concrete ≥ AAC 2	Porenbeton ≥ AAC 2
+Aerated concrete ≥ AAC 4	Porenbeton ≥ AAC 4
+Gypsum plasterboard · 12.5 mm	Gipskarton · 12,5 mm
+Gypsum fibreboard · 12.5 mm	Gipsfaserplatte · 12,5 mm
+Timber · shear along grain	Holz · Scherung längs zur Faser
+Timber · shear across grain	Holz · Scherung quer zur Faser
+Cannot read the receiving material.	Material des Untergrunds nicht lesbar.
+Cannot read the wall construction.	Wandaufbau nicht lesbar.
+Assign a material to the receiving part.	Dem aufnehmenden Bauteil ein Material zuweisen.
+Layered walls need a separate check of the anchoring layer.	Bei mehrschichtigen Wänden die Verankerungsschicht separat prüfen.
+Check the fixture thickness and contact arm.	Anbauteildicke und Kontaktarm prüfen.
+No KOP timber table for this screw size.	Keine KOP-Holztabelle für diese Schraubengröße.
+KOP needs a side member 40% of the screw length and 60% penetration.	KOP benötigt 40 % Anbauteildicke und 60 % Eindringtiefe bezogen auf die Schraubenlänge.
+No DuoPower table for this wood screw diameter.	Keine DuoPower-Tabelle für diesen Holzschraubendurchmesser.
+Screw too short for the fixture and plug.	Schraube für Anbauteil und Dübel zu kurz.
+No recommended load for this plug and substrate.	Keine Lastempfehlung für diesen Dübel und Untergrund.
+Torsion requires a separate anchor analysis.	Torsion erfordert eine separate Dübelberechnung.
+Enter the contact arm for this opening moment.	Kontaktarm für dieses öffnende Moment eingeben.
+The screw or material changed. Confirm the installation again.	Schraube oder Material geändert. Montage erneut bestätigen.
+Check screw seating, fixture thickness and contact at the receiver.	Schraubensitz, Anbauteildicke und Kontakt zum Untergrund prüfen.
+The concrete edge distance is below the plug minimum.	Mindestrandabstand des Dübels im Beton unterschritten.
+This rating requires one 12.5 mm board.	Dieser Wert gilt für eine 12,5-mm-Platte.
+The receiving part is too thin for this installation.	Der Untergrund ist für diese Montage zu dünn.
+The receiver must be on the supported side of the joint.	Der Untergrund muss auf der abgestützten Seite der Verbindung liegen.
+If the load opens the joint	Bei öffnender Belastung
+Distance from the screw to the compression line for this load direction.	Abstand von der Schraube zur Drucklinie für diese Lastrichtung.
+Enter a positive contact arm.	Positiven Kontaktarm eingeben.
+Concrete edge distance	Randabstand in Beton
+Single plug, dry base ≤24 °C. Verify screw grip, thread, spacings, edges and drill depth.	Einzeldübel, trockener Untergrund ≤24 °C. Klemmlänge, Gewinde, Abstände, Ränder und Bohrtiefe prüfen.
+Manufacturer load table	Lasttabelle des Herstellers
+Yield moment	Fließmoment
+Characteristic only. Predrilled timber to timber, both ρk = 385 kg/m³, screw across grain. Verify spacing and grain direction.	Nur charakteristische Werte. Holz auf Holz, vorgebohrt, beide ρk = 385 kg/m³, Schraube quer zur Faser. Abstände und Faserrichtung prüfen.
+Confirm product, substrate and installation	Produkt, Untergrund und Montage bestätigen
+Verify the match before comparing loads.	Übereinstimmung vor dem Lastvergleich prüfen.
+Single fastener	Einzelbefestigung
+Resultant	Resultierende
+Plug recommendation exceeded	Dübelempfehlung überschritten
+Of recommended plug load	Der empfohlenen Dübellast
+Assumes direct contact. Check screw bending and fixture strength separately.	Direkter Kontakt angenommen. Schraubenbiegung und Anbauteilfestigkeit separat prüfen.
+Design factors required. Characteristic values are not working loads.	Bemessungsbeiwerte erforderlich. Charakteristische Werte sind keine Gebrauchslasten.

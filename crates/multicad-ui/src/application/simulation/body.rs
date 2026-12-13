@@ -633,6 +633,63 @@ mod tests {
     }
 
     #[test]
+    fn library_screw_checks_reuse_placed_hardware_and_clear_unconfirmed_results() {
+        use multicad_core::project_file;
+        let loaded = project_file::read(
+            &mut &include_bytes!("../../../../../examples/wall-plug.tcd")[..],
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap();
+        let mut h = Harness::with_size(loaded.project.document, egui::vec2(1440., 1100.));
+        h.click_label("Simulation");
+        h.click_label("Forces");
+        h.until("saved anchor", |app| {
+            app.current().simulation.body.result.is_some()
+        });
+        let shown = h.texts();
+        for label in [
+            "fischer DuoPower 8 × 40 · 1100 N",
+            "Of recommended plug load · 51.4%",
+            "Fixture thickness · 14.00 mm",
+        ] {
+            assert!(shown.iter().any(|s| s == label), "{shown:?}");
+        }
+        let confirm = "Confirm product, substrate and installation";
+        h.click_label(confirm);
+        assert!(h.app.current().simulation.body.connection.invalid);
+        assert!(
+            h.app
+                .current()
+                .simulation
+                .body
+                .hardware_colors()
+                .values()
+                .all(|c| *c == super::connections::color(None))
+        );
+        h.click_label(confirm);
+        h.click_label("Adjust forces");
+        h.type_into_field("Force Z", "-800");
+        h.click_label("Connections");
+        assert!(
+            h.texts()
+                .iter()
+                .any(|s| s == "Plug recommendation exceeded · 102.9%")
+        );
+        h.click_label("Concrete ≥ C20/25");
+        h.click_label("Solid brick ≥ Mz 12");
+        let labels = h.texts();
+        assert!(
+            labels
+                .iter()
+                .any(|s| s == "fischer DuoPower 8 × 40 · 620 N"),
+            "{labels:?}"
+        );
+        assert!(h.app.current().simulation.body.connection.invalid);
+        assert!(!labels.iter().any(|s| s.contains("102.9%")));
+    }
+
+    #[test]
     fn hardware_colors_distinguish_unknown_limit_and_overload() {
         use super::connections::color;
         assert_ne!(color(None), color(Some(0.)));

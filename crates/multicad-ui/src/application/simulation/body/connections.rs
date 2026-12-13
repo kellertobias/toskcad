@@ -1,6 +1,7 @@
 //! Shear and combined loads on an explicitly selected rigid interface. Loads come from
 //! the force study. Strengths and effective weld dimensions are user inputs.
 use super::*;
+mod library;
 mod row;
 use simulation::{ConnectionCheck, ConnectionDemand, ConnectionKind};
 
@@ -9,6 +10,7 @@ enum Method {
     #[default]
     None,
     Screws,
+    Library,
     Weld,
 }
 
@@ -22,6 +24,7 @@ pub(super) struct Editor {
     throat: String,
     rating: String,
     row: row::RowEditor,
+    picker: library::Picker,
     pub(super) invalid: bool,
 }
 
@@ -55,6 +58,10 @@ impl Editor {
         {
             self.axis = check.axis;
             match &check.kind {
+                ConnectionKind::Library { install } => {
+                    self.method = Method::Library;
+                    self.picker = library::Picker::load(check, *install, link != check.link);
+                }
                 ConnectionKind::Screws {
                     count,
                     shear_each_n,
@@ -86,6 +93,7 @@ impl Editor {
                 (Method::None, "No check"),
                 (Method::Screws, "Screws"),
                 (Method::Weld, "Weld joint"),
+                (Method::Library, "Library screw"),
             ] {
                 switched |= ui
                     .selectable_value(&mut self.method, method, text(label))
@@ -96,6 +104,9 @@ impl Editor {
             self.rating.clear();
         }
         let screws = self.method == Method::Screws;
+        if self.method == Method::Library {
+            return Ok(None);
+        }
         if self.method == Method::None {
             ui.label(text("Choose screws or a weld to check this link."));
             return Ok(None);
@@ -211,9 +222,22 @@ impl Workspace {
         if previous != Some(&chosen) {
             self.connection.load(chosen.clone(), &self.study);
         }
-        let editor = &mut self.connection;
         let key = chosen.each_ref().map(|p| (p.root, &p.members));
-        let input = ui.push_id(key, |ui| editor.fields(ui)).inner;
+        let input = ui
+            .push_id(key, |ui| {
+                let manual = self.connection.fields(ui)?;
+                if self.connection.method != Method::Library {
+                    return Ok(manual);
+                }
+                let mut picker = std::mem::take(&mut self.connection.picker);
+                let result = picker.show(ui, session, scene, &chosen, self);
+                self.connection.picker = picker;
+                let (axis, install) = result?;
+                self.connection.axis = axis;
+                Ok(Some(ConnectionKind::Library { install }))
+            })
+            .inner;
+        let editor = &mut self.connection;
         editor.invalid = input.is_err();
         let current = self
             .study
@@ -236,35 +260,42 @@ impl Workspace {
         let mut markers = current
             .map(|i| self.study.connections[i].markers.clone())
             .unwrap_or_default();
-        controls::inspector_combo(ui, "connection-parts")
-            .selected_text(format!("{} · {}", text("Color parts"), markers.len()))
-            .show_ui(ui, |ui| {
-                ui.weak(text("Select the screw or weld geometry for this check."));
-                let used: BTreeSet<_> = self
-                    .study
-                    .connections
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| Some(*i) != current)
-                    .flat_map(|(_, check)| &check.markers)
-                    .collect();
-                for (path, name) in &self.names {
-                    let mut marked = markers.contains(path);
-                    if ui
-                        .add_enabled(!used.contains(path), egui::Checkbox::new(&mut marked, name))
-                        .on_disabled_hover_text(text(
-                            "Assign each part to only one connection for coloring.",
-                        ))
-                        .changed()
-                    {
-                        if marked {
-                            markers.insert(path.clone());
-                        } else {
-                            markers.remove(path);
+        if matches!(kind, ConnectionKind::Library { .. }) {
+            markers = editor.picker.screw.iter().cloned().collect();
+        } else {
+            controls::inspector_combo(ui, "connection-parts")
+                .selected_text(format!("{} · {}", text("Color parts"), markers.len()))
+                .show_ui(ui, |ui| {
+                    ui.weak(text("Select the screw or weld geometry for this check."));
+                    let used: BTreeSet<_> = self
+                        .study
+                        .connections
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| Some(*i) != current)
+                        .flat_map(|(_, check)| &check.markers)
+                        .collect();
+                    for (path, name) in &self.names {
+                        let mut marked = markers.contains(path);
+                        if ui
+                            .add_enabled(
+                                !used.contains(path),
+                                egui::Checkbox::new(&mut marked, name),
+                            )
+                            .on_disabled_hover_text(text(
+                                "Assign each part to only one connection for coloring.",
+                            ))
+                            .changed()
+                        {
+                            if marked {
+                                markers.insert(path.clone());
+                            } else {
+                                markers.remove(path);
+                            }
                         }
                     }
-                }
-            });
+                });
+        }
         let check = ConnectionCheck {
             markers,
             link: chosen,
@@ -305,7 +336,12 @@ impl Workspace {
                     .get(i)
                     .filter(|_| !invalid && current)
                     .and_then(|d| d.as_ref().ok())
-                    .and_then(|d| d.screw.map(|s| s.combined).or(d.utilization));
+                    .and_then(|d| {
+                        d.catalog
+                            .and_then(|r| r.ratio)
+                            .or_else(|| d.screw.map(|s| s.combined))
+                            .or(d.utilization)
+                    });
                 let tint = color(ratio);
                 colors.extend(check.markers.iter().map(|p| (p, tint)));
             }
@@ -345,6 +381,9 @@ pub(super) fn legend(ui: &mut egui::Ui) {
 }
 
 fn results(ui: &mut egui::Ui, d: &ConnectionDemand) {
+    if let Some(comparison) = d.catalog {
+        return library::results(ui, d, comparison);
+    }
     if let Some(screw) = d.screw {
         controls::form_section(ui, text("Combined loads per screw"), None);
         let (caption, color) = if screw.combined > 1. {
