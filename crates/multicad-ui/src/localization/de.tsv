@@ -2011,6 +2011,9 @@ Model	Modell
 Model Tree	Modellbaum
 Model could not load	Modell konnte nicht geladen werden
 Model dimension	Modellmaß
+Hole callout	Bohrungsangabe
+Reattach callout	Angabe neu verknüpfen
+Pick a hole rim	Bohrungsrand auswählen
 Model evaluation cannot replace the native reference report source	Die Modellauswertung kann die Quelle des nativen Referenzberichts nicht ersetzen.
 Model export	Modellexport
 Model operation input body is unavailable	Der Eingabekörper der Modelloperation ist nicht verfügbar.

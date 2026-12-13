@@ -17,12 +17,14 @@ pub(super) struct Pick {
     pub reference: Option<GeometryReference>,
     pub geometry: AnalyticGeometry,
     pub center: bool,
+    pub hole: Option<drawings::HoleDetails>,
 }
 
 impl Pick {
     pub fn paper(geometry: AnalyticGeometry, center: bool) -> Self {
         Self {
             view: None,
+            hole: None,
             reference: None,
             geometry,
             center,
@@ -136,6 +138,7 @@ impl<'a> Measure<'a> {
         page: &Page,
         view: Option<&DrawingView>,
         pointer: [f64; 2],
+        callout: bool,
     ) -> Option<(AnnotationKind, AnnotationGraphic)> {
         let p = |world| paper_point(view, world);
         match self {
@@ -200,6 +203,21 @@ impl<'a> Measure<'a> {
                 let offset =
                     ((toward[0] * direction[0] + toward[1] * direction[1]) / length).max(2.);
                 if let Some(view) = view {
+                    if callout {
+                        let hole = circle.hole.as_ref()?;
+                        return Some((
+                            model(
+                                view,
+                                DimensionMeasure::HoleCallout {
+                                    edge: circle.reference.clone()?,
+                                    feature: hole.feature,
+                                    parameter_rad: parameter,
+                                },
+                                offset,
+                            ),
+                            hole.graphic(view, frame.origin_mm, rim, offset, false),
+                        ));
+                    }
                     let graphic = drawings::radial_dimension(
                         view,
                         frame.origin_mm,

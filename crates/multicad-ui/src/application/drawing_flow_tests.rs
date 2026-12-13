@@ -665,6 +665,7 @@ fn model_dimension_places_circle_diameter_radius_and_center_to_line() {
         click_paper(&mut h, rim);
         assert!(h.texts().iter().any(|label| label == "Diameter"));
         assert!(h.texts().iter().any(|label| label == "Radius"));
+        assert!(!h.texts().iter().any(|label| label == "Hole callout"));
         if mode == "Radius" {
             h.click_label(mode);
         }
@@ -1948,4 +1949,99 @@ fn command_paper_model_references_measure_true_distance_on_scaled_view() {
     issue(&mut h, "paper 130 127");
     assert_eq!(h.revision(), revision + 1);
     evaluated_model_dimension(&h, 60.);
+}
+
+#[test]
+fn hole_callout_uses_drilled_rim_in_scaled_view() {
+    use multicad_core::{
+        drawings,
+        model::{self, length},
+    };
+    let (mut session, [panel]) = super::frame_tests::wood_joint_panels(
+        18.,
+        [("Plate", model::PanelPlane::Xy, [0.; 3], 100., 75.)],
+    );
+    let op = model::prepare_machining(
+        &session,
+        session.revision(),
+        Actor::local(Channel::Ui),
+        "Bore",
+        &model::MachiningDefinition {
+            generated_by: None,
+            face: model::MachiningFace::Top,
+            targets: vec![panel],
+            suppressed: false,
+            kind: model::MachiningKind::Drill {
+                holes: vec![[50., 40.].map(length)],
+                diameter: length(20.),
+                depth: Some(length(12.)),
+            },
+        },
+    )
+    .unwrap();
+    session.commit(op.model.prepared).unwrap();
+    let mut h = Harness::with_size(session.document().clone(), egui::vec2(1360., 860.));
+    h.app.set_drawing_backends(std::sync::Arc::new(|| {
+        Box::new(NativeDrawingFixture::default())
+    }));
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Drawings");
+    h.click_label("New drawing");
+    let view = scaled_dimension_view(&mut h, [0., 1., 0.], vec![panel]);
+    let rim = view.paper_point(drawings::view_coordinates(&view, [60., 40., 18.]));
+    h.click_label("Model dimension");
+    let before = h.revision();
+    click_paper(&mut h, rim);
+    h.click_label("Hole callout");
+    assert!(h.texts().iter().any(|label| label == "Ø20 12 DEEP"));
+    assert_eq!(h.revision(), before);
+    click_paper(&mut h, [171., 69.]);
+    let annotation = evaluated_model_dimension(&h, 20.);
+    assert_eq!(h.revision(), before + 1);
+    assert!(
+        matches!(annotation.kind,drawings::AnnotationKind::Dimension{measure,..} if matches!(measure.as_ref(),drawings::DimensionMeasure::HoleCallout{..}))
+    );
+
+    // Invalidate only the feature identity. Even an identical rim must not
+    // silently discharge a detached callout.
+    let mut page = saved_drawing(&h);
+    let drawings::AnnotationKind::Dimension { measure, .. } = &mut page.annotations[0].kind else {
+        unreachable!()
+    };
+    let drawings::DimensionMeasure::HoleCallout { feature, .. } = measure.as_mut() else {
+        unreachable!()
+    };
+    *feature = EntityId::new();
+    let book = h.app.current().drawings.selected_page().unwrap().book;
+    let s = &mut h.app.current_mut().session;
+    s.commit(
+        drawings::prepare(
+            s,
+            s.revision(),
+            Actor::local(Channel::Ui),
+            book,
+            drawings::PageAction::Replace(page),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    h.frame(vec![]);
+    wait_for_dimension_view(&mut h);
+    h.click_label("Dimension 1");
+    h.click_label("Reattach callout");
+    h.frame(vec![]);
+    assert!(
+        h.texts().iter().any(|label| label == "Pick a hole rim"),
+        "{:?}",
+        h.texts()
+    );
+    click_paper(&mut h, rim);
+    assert!(
+        h.texts().iter().any(|label| label == "Ø20 12 DEEP"),
+        "{:?}",
+        h.texts()
+    );
+    click_paper(&mut h, [171., 69.]);
+    assert_eq!(evaluated_model_dimension(&h, 20.).id, annotation.id);
+    assert_eq!(saved_drawing(&h).annotations.len(), 1);
 }

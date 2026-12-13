@@ -23,6 +23,8 @@ pub(super) struct SheetMeasure {
     space: DimensionSpace,
     picks: Vec<Pick>,
     diameter: Option<bool>,
+    callout: bool,
+    repair: Option<EntityId>,
 }
 
 impl SheetMeasure {
@@ -34,7 +36,9 @@ impl SheetMeasure {
     }
 
     pub(super) fn hint(&self) -> &'static str {
-        text(if self.picks.is_empty() {
+        text(if self.callout && self.picks.is_empty() {
+            "Pick a hole rim"
+        } else if self.picks.is_empty() {
             match self.space {
                 DimensionSpace::Model => "Pick a model point, line or circle",
                 DimensionSpace::Paper => "Pick a paper point, line or circle",
@@ -56,6 +60,9 @@ impl SheetMeasure {
     }
 
     fn accepts(&self, candidate: &Pick) -> bool {
+        if self.callout {
+            return self.picks.is_empty() && candidate.hole.is_some() && !candidate.center;
+        }
         if self.picks.is_empty() {
             return true;
         }
@@ -95,8 +102,19 @@ impl DrawingEditor {
             space,
             picks: Vec::new(),
             diameter: None,
+            callout: false,
+            repair: None,
         });
         Ok(())
+    }
+
+    pub(super) fn repair_callout(&mut self, session: &Session, id: EntityId) {
+        if let Err(message) = self.begin_sheet_measure(session, DimensionSpace::Model) {
+            self.error = Some(message);
+        } else if let Some(measure) = &mut self.sheet_measure {
+            measure.callout = true;
+            measure.repair = Some(id);
+        }
     }
 
     pub(super) fn sheet_measure_inspector(&mut self, ui: &mut egui::Ui, session: &Session) {
@@ -109,15 +127,29 @@ impl DrawingEditor {
             return;
         }
         ui.label(measure.hint());
-        if let Some(Measure::Radial { diameter, .. }) = measure.measure() {
-            let mut selected = diameter;
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut selected, true, text("Diameter"));
-                ui.selectable_value(&mut selected, false, text("Radius"));
-            });
-            measure.diameter = Some(selected);
+        if let Some(Measure::Radial { diameter, circle }) = measure.measure() {
+            let hole = circle.hole.as_ref().map(|h| h.text.clone());
+            let mut selected = (!measure.callout).then_some(diameter);
+            if measure.repair.is_none() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut selected, Some(true), text("Diameter"));
+                    ui.selectable_value(&mut selected, Some(false), text("Radius"));
+                    if hole.is_some() {
+                        ui.selectable_value(&mut selected, None, text("Hole callout"));
+                    }
+                });
+            }
+            measure.diameter = selected;
+            measure.callout = selected.is_none();
+            if measure.callout
+                && let Some(label) = hole
+            {
+                ui.heading(label);
+            }
         }
-        if let Some((value, unit)) = measure.measure().and_then(Measure::value) {
+        if !measure.callout
+            && let Some((value, unit)) = measure.measure().and_then(Measure::value)
+        {
             ui.heading(match unit {
                 "°" => format!("{value:.3}°"),
                 _ => format!("{value:.3} mm"),
@@ -236,8 +268,8 @@ impl DrawingEditor {
                 return;
             }
             if let Some((kind, graphic)) = dimension
-                .placement(page, view, raw)
-                .filter(|(_, graphic)| inside(page, raw, graphic))
+                .placement(page, view, raw, measure.callout)
+                .filter(|(_, graphic)| inside(page, raw, graphic, measure.callout))
             {
                 canvas::paint_annotation_graphic(
                     &painter, paper.min, scale, &kind, &graphic, 0.18, color,
@@ -314,6 +346,7 @@ impl DrawingEditor {
                 add(Pick {
                     view: Some(view.id),
                     reference: Some(point.reference.clone()),
+                    hole: None,
                     geometry: AnalyticGeometry::Point {
                         position_mm: point.world_mm,
                     },
@@ -324,6 +357,7 @@ impl DrawingEditor {
                 let pick = Pick {
                     view: Some(view.id),
                     reference: Some(edge.reference.clone()),
+                    hole: edge.hole.clone(),
                     geometry: edge.geometry,
                     center: false,
                 };
@@ -373,8 +407,8 @@ impl DrawingEditor {
         if let Some(dimension) = measure.measure() {
             let view = page.views.iter().find(|v| Some(v.id) == measure.view());
             let (kind, _) = dimension
-                .placement(page, view, point)
-                .filter(|(_, graphic)| inside(page, point, graphic))
+                .placement(page, view, point, measure.callout)
+                .filter(|(_, graphic)| inside(page, point, graphic, measure.callout))
                 .ok_or("Place the dimension inside the printable sheet")?;
             self.commit_sheet_dimension(session, kind, channel)?;
             return Ok("Dimension placed · Undo removes it".into());
@@ -409,13 +443,24 @@ impl DrawingEditor {
         {
             return Err("Apply this view's edits before placing its dimension".into());
         }
-        let id = EntityId::new();
+        let repair = self.sheet_measure.as_ref().and_then(|m| m.repair);
+        let id = repair.unwrap_or_else(EntityId::new);
         let annotation = Annotation { id, kind };
         annotation
             .validate(&draft)
             .map_err(|error| error.to_string())?;
-        draft.annotations.push(annotation.clone());
-        saved.annotations.push(annotation);
+        for page in [&mut draft, &mut saved] {
+            if repair.is_some() {
+                let old = page
+                    .annotations
+                    .iter_mut()
+                    .find(|a| a.id == id)
+                    .ok_or("The original callout was removed")?;
+                *old = annotation.clone();
+            } else {
+                page.annotations.push(annotation.clone());
+            }
+        }
         let prepared = drawings::prepare(
             session,
             revision,
@@ -445,9 +490,17 @@ fn inside_printable(page: &Page, [x, y]: [f64; 2]) -> bool {
     (margin..=width - margin).contains(&x) && (margin..=height - margin).contains(&y)
 }
 
-fn inside(page: &Page, pointer: [f64; 2], graphic: &AnnotationGraphic) -> bool {
+fn inside(page: &Page, pointer: [f64; 2], graphic: &AnnotationGraphic, callout: bool) -> bool {
     inside_printable(page, pointer)
         && inside_printable(page, graphic.text_mm)
+        && (!callout
+            || inside_printable(
+                page,
+                [
+                    graphic.text_mm[0] + drawings::CHAR_MM * graphic.text.chars().count() as f64,
+                    graphic.text_mm[1] - 3.,
+                ],
+            ))
         && graphic
             .lines
             .iter()

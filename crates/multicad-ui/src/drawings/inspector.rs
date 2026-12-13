@@ -230,6 +230,16 @@ impl DrawingEditor {
             }
             return;
         }
+        // Keep repair reachable without scrolling past all the sheet settings.
+        let repair=self.preview_matches(session) && self.feed.result.as_ref().is_some_and(|result|{
+            self.draft.as_ref().is_some_and(|page|page.annotations.iter().any(|a|{
+                matches!(&a.kind,drawings::AnnotationKind::Dimension{measure,..} if matches!(measure.as_ref(),drawings::DimensionMeasure::HoleCallout{..}))
+                    && matches!(result.annotations.get(&a.id),Some(drawings::AnnotationEvaluation::Detached{..}))
+            }))
+        });
+        if repair {
+            self.annotations_inspector(ui, session);
+        }
         let Some(page) = &mut self.draft else {
             self.fixture_inspector(ui, session);
             return;
@@ -295,7 +305,9 @@ impl DrawingEditor {
         }
         self.schedule_inspector(ui, session);
         self.fixture_inspector(ui, session);
-        self.annotations_inspector(ui, session);
+        if !repair {
+            self.annotations_inspector(ui, session);
+        }
         self.pin_dimension_controls(ui, session);
         self.page_actions(ui, session);
     }

@@ -273,7 +273,11 @@ impl DrawingEditor {
                 precision,
                 reference,
             } => {
+                let callout = matches!(measure.as_ref(), DimensionMeasure::HoleCallout { .. });
                 ui.label(match measure.as_ref() {
+                    DimensionMeasure::HoleCallout { .. } => {
+                        crate::localization::text("Hole callout")
+                    }
                     DimensionMeasure::Linear { direction, .. } => match direction {
                         LinearDirection::Horizontal => "Horizontal model distance",
                         LinearDirection::Vertical => "Vertical model distance",
@@ -307,18 +311,20 @@ impl DrawingEditor {
                 ui.add(
                     egui::DragValue::new(offset_mm)
                         .speed(0.5)
-                        .range(-500.0..=500.)
+                        .range(if callout { 2. } else { -500.0 }..=500.)
                         .prefix("Offset ")
                         .suffix(" mm"),
                 )
                 .on_hover_text(crate::localization::text(
                     "Paper distance of the dimension line from the geometry",
                 ));
-                ui.add(
-                    egui::DragValue::new(precision)
-                        .range(0..=6)
-                        .prefix("Decimals "),
-                );
+                if !callout {
+                    ui.add(
+                        egui::DragValue::new(precision)
+                            .range(0..=6)
+                            .prefix("Decimals "),
+                    );
+                }
                 ui.checkbox(
                     reference,
                     crate::localization::text("Reference dimension (parentheses)"),
@@ -336,6 +342,12 @@ impl DrawingEditor {
                         ));
                     }
                     Some(AnnotationEvaluation::Detached { message }) => {
+                        if callout
+                            && super::inspector::action(ui, "Reattach callout", true).clicked()
+                        {
+                            self.repair_callout(session, id);
+                            return;
+                        }
                         ui.colored_label(
                             egui::Color32::LIGHT_RED,
                             crate::localization::localized_format!(

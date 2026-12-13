@@ -81,6 +81,7 @@ pub(super) fn model(
                 Pick {
                     view: Some(view.id),
                     reference: Some(point.reference.clone()),
+                    hole: None,
                     geometry: AnalyticGeometry::Point {
                         position_mm: point.world_mm,
                     },
@@ -93,6 +94,7 @@ pub(super) fn model(
             let target = |center| Pick {
                 view: Some(view.id),
                 reference: Some(edge.reference.clone()),
+                hole: edge.hole.clone(),
                 geometry: edge.geometry,
                 center,
             };
