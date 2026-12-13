@@ -4,7 +4,7 @@ import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import test from 'node:test';
-import {assembleRuntime,auditRuntime,bundledExamplePath,checkProjectContainer,collectNotices,isNoticeFile,mcpSmoke,MCP_SMOKE_EXAMPLE,peImports,runtimeExecutable,rustBuildArgs,stagePortableResources,stageSourceSupport,validateExamples,validateBundledLibrary,verifyWindowsIcon} from './native-package.mjs';
+import {assembleRuntime,auditRuntime,extractSourceCommit,bundledExamplePath,checkProjectContainer,collectNotices,isNoticeFile,mcpSmoke,MCP_SMOKE_EXAMPLE,peImports,runtimeExecutable,rustBuildArgs,stagePortableResources,stageSourceSupport,validateExamples,validateBundledLibrary,verifyWindowsIcon} from './native-package.mjs';
 import {windowsImageFixture} from './windows-image.fixture.mjs';
 import {readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -375,4 +375,20 @@ test('packaged MCP smoke opens a project, requires the Rust backend and a comple
 test('the packaged MCP smoke opens a listed bundled example',()=>{
   assert(validateExamples().examples.includes(MCP_SMOKE_EXAMPLE));
   assert.equal(bundledExamplePath('/r'),join('/r','examples',MCP_SMOKE_EXAMPLE));
+});
+
+test('source packaging extracts the requested commit and removes the tar on success and failure',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'multicad-source-'));
+  try{
+    const source=join(directory,'source');
+    const commit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+    extractSourceCommit(source,commit);
+    assert.deepEqual(readFileSync(join(source,'website/manual.html')),
+      execFileSync('git',['show',commit+':website/manual.html'],{maxBuffer:8*1024*1024}));
+    assert.deepEqual(readdirSync(directory),['source']);
+    assert.throws(()=>extractSourceCommit(source,'invalid:revision:for:test'));
+    assert.deepEqual(readdirSync(directory),['source']);
+  }finally{
+    rmSync(directory,{recursive:true,force:true});
+  }
 });

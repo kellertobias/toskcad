@@ -1,6 +1,6 @@
 // Native runtime layout, source/notice closure and packaged smoke checks.
 import {execFileSync,spawn} from 'node:child_process';
-import {copyFileSync,existsSync,lstatSync,mkdirSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs';
+import {copyFileSync,existsSync,lstatSync,mkdirSync,mkdtempSync,rmSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
@@ -253,10 +253,21 @@ export function stageSourceSupport(destination,commit,version){
   if(existsSync(native))throw new Error('Source tree contains obsolete native dependency assets');
   writeFileSync(join(destination,'SOURCE-REPRODUCTION.md'),`# ToskCAD ${version}\n\nSource commit: ${commit}\n\nThis tree contains the exact application source, Cargo.lock and vendored Cargo dependencies. The application uses the MultiCAD Rust geometry kernel. Install the pinned Rust toolchain and the platform SDK, then run:\n\n    MULTICAD_RELEASE_VERSION=${version} MULTICAD_BUILD_COMMIT=${commit} cargo build ${rustBuildArgs.join(' ')} --offline\n\nOn PowerShell set both environment variables before running Cargo. For the standalone executable, use the Windows x64 source archive and set \`$env:MULTICAD_PORTABLE_RESOURCES = (Resolve-Path .\\portable-resources).Path\` before building. The exact resources and notices embedded in the release are included in that directory.\n\nOn macOS, Apple Command Line Tools compile the AppKit/Foundation window adapter. Linux builds require the Wayland and XKB development libraries listed in docs/RELEASING.md. The offline source rebuild uses the pinned Rust toolchain and platform SDK.\n`);
 }
-export function createSourceTree(destination,commit,version){
+// The exact source tree includes the website and its native screenshots.
+// Keep the tar out of process memory and outside the tree being packaged.
+export function extractSourceCommit(destination,commit){
   mkdirSync(destination,{recursive:true});
-  const archive=execFileSync('git',['archive','--format=tar',commit],{cwd:root,maxBuffer:128*1024*1024});
-  execFileSync('tar',['-xf','-','-C',destination],{input:archive});
+  const scratch=mkdtempSync(join(dirname(destination),'.source-archive-'));
+  try{
+    const archive=resolve(scratch,'source.tar');
+    execFileSync('git',['archive','--format=tar','--output',archive,commit],{cwd:root,stdio:'pipe'});
+    execFileSync('tar',['-xf',archive,'-C',destination]);
+  }finally{
+    rmSync(scratch,{recursive:true,force:true});
+  }
+}
+export function createSourceTree(destination,commit,version){
+  extractSourceCommit(destination,commit);
   stageSourceSupport(destination,commit,version);
   const vendorConfig=run('cargo',['vendor','--offline','--locked','--versioned-dirs',join(destination,'vendor')],{cwd:destination,maxBuffer:16*1024*1024});
   const cargoDirectory=join(destination,'.cargo');mkdirSync(cargoDirectory,{recursive:true});
