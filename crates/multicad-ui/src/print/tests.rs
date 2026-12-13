@@ -517,3 +517,22 @@ fn compact_print_wraps_long_receipts_and_scrolls_to_source_settings() {
     assert!(w.current(&s));
     assert_eq!(s.document(), &source);
 }
+
+#[test]
+fn cancel_does_not_make_an_already_queued_preview_writable() {
+    let (s, mut w, state, _) = fixture();
+    w.request_preview(&s, Channel::Ui).unwrap();
+    reply_preview(&s, &state, 0, 1);
+    w.cancel();
+    w.poll(&s);
+    assert!(!w.pending() && !w.current(&s));
+    assert!(w.error().is_none() && w.begin_write(&s).is_err());
+    assert_eq!(
+        w.take_notice(),
+        Some(("Print preview cancelled".into(), false))
+    );
+    w.request_preview(&s, Channel::Ui).unwrap();
+    reply_preview(&s, &state, 1, 1);
+    w.poll(&s);
+    assert!(w.begin_write(&s).is_ok());
+}

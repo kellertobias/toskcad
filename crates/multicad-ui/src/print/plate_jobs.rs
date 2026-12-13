@@ -16,6 +16,7 @@ struct Source {
 }
 
 struct Job {
+    cancelled_preview: bool,
     id: EntityId,
     source: Source,
     actor: Actor,
@@ -76,9 +77,10 @@ impl PlateJobs {
 
     pub(crate) fn cancel(&mut self) {
         self.due = None;
-        if let Some(job) = &self.job
+        if let Some(job) = &mut self.job
             && let Some(backend) = &mut self.backend
         {
+            job.cancelled_preview = job.expected.is_none();
             backend.cancel(job.id);
         }
     }
@@ -145,6 +147,7 @@ impl PlateJobs {
             )
             .map_err(|error| error.to_string())?;
         self.job = Some(Job {
+            cancelled_preview: false,
             id,
             source: source.clone(),
             actor,
@@ -204,6 +207,7 @@ impl PlateJobs {
             )
             .map_err(|error| error.to_string())?;
         self.job = Some(Job {
+            cancelled_preview: false,
             id,
             source: self.source.clone().expect("ready plate source"),
             actor,
@@ -235,7 +239,19 @@ impl PlateJobs {
                 );
                 continue;
             }
+            // The user may return to this same plate before its old reply
+            // arrives. Never cache or display a cancelled preflight.
             match (reply.result, job.expected) {
+                (PrintResult::Preview(result), None)
+                    if match &result {
+                        Ok(_) => job.cancelled_preview,
+                        Err(error) => error.kind == ErrorKind::Cancelled,
+                    } =>
+                {
+                    if !self.scheduled() {
+                        self.notice = Some(("Print preview cancelled".into(), false));
+                    }
+                }
                 (PrintResult::Preview(Ok(preview)), None)
                     if preview.requested_by == job.actor
                         && preview.request
@@ -466,6 +482,28 @@ mod tests {
             jobs.poll(s);
         }
         requested
+    }
+
+    #[test]
+    fn returning_to_a_plate_does_not_restore_a_cancelled_preview() {
+        let (s, part) = session();
+        let state = Rc::new(RefCell::new(State::default()));
+        let mut jobs = PlateJobs::default();
+        jobs.set_backend(Some(Box::new(Backend(state.clone()))));
+        let id = EntityId::new();
+        let rack = plate(part, 4.);
+        jobs.update(&s, id, &rack, 0., true);
+        jobs.update(&s, id, &rack, 1., true);
+        answer(&s, &state);
+        jobs.update(&s, id, &plate(part, 40.), 2., true);
+        jobs.update(&s, id, &rack, 3., true);
+        jobs.poll(&s);
+        assert!(jobs.preview().is_none() && jobs.receipts.is_empty());
+        assert!(jobs.scheduled() && !jobs.can_write(&s, id, &rack));
+        jobs.update(&s, id, &rack, 4., true);
+        answer(&s, &state);
+        jobs.poll(&s);
+        assert!(jobs.can_write(&s, id, &rack));
     }
 
     #[test]

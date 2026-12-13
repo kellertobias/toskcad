@@ -71,6 +71,7 @@ impl Application {
             project
                 .plate_jobs
                 .update(&project.session, id, definition, time, allow_io);
+            let has_parts = !definition.placements.is_empty();
             let ready = !project.plate.dirty()
                 && project
                     .plate_jobs
@@ -116,6 +117,10 @@ impl Application {
                                     ui.label(
                                         crate::localization::text("Finish the current file operation to check the arrangement."),
                                     );
+                                }
+                            } else if has_parts && project.plate_jobs.preview().is_none() {
+                                if ui.button(crate::localization::text("Retry preflight")).clicked() {
+                                    project.plate_jobs.retry(time);
                                 }
                             } else if ready {
                                 ui.label(crate::localization::text("Ready to export"));

@@ -138,6 +138,7 @@ impl PrintTool {
     }
 }
 struct Pending {
+    cancelled_preview: bool,
     document: EntityId,
     revision: u64,
     actor: Actor,
@@ -333,6 +334,7 @@ impl PrintWorkspace {
         self.pending.insert(
             id,
             Pending {
+                cancelled_preview: false,
                 document: s.document().id(),
                 revision: s.revision(),
                 actor,
@@ -389,6 +391,7 @@ impl PrintWorkspace {
         self.pending.insert(
             id,
             Pending {
+                cancelled_preview: false,
                 document: s.document().id(),
                 revision: s.revision(),
                 actor,
@@ -405,7 +408,8 @@ impl PrintWorkspace {
     }
     pub fn cancel(&mut self) -> String {
         if let Some(b) = self.backend.as_mut() {
-            for id in self.pending.keys() {
+            for (id, p) in &mut self.pending {
+                p.cancelled_preview = p.path.is_none();
                 b.cancel(*id);
             }
         }
@@ -451,6 +455,13 @@ impl PrintWorkspace {
                         && s.revision() == p.revision
                         && p.request == self.request()
                     {
+                        // A finished preview can already be in the reply queue
+                        // when the user cancels it. Never authorize that result.
+                        if p.cancelled_preview {
+                            self.preview = None;
+                            self.notice = Some(("Print preview cancelled".into(), false));
+                            continue;
+                        }
                         self.notice = Some(match &preview.blocked {
                             Some(reason) => (format!("Print preview blocked · {reason}"), true),
                             None if !preview.can_write() => {
@@ -521,8 +532,9 @@ impl PrintWorkspace {
                 self.scheduled = Some(time + 0.25);
             }
             if let Some(b) = self.backend.as_mut() {
-                for (id, p) in &self.pending {
-                    if p.path.is_none() {
+                for (id, p) in &mut self.pending {
+                    if p.path.is_none() && !p.cancelled_preview {
+                        p.cancelled_preview = true;
                         b.cancel(*id);
                     }
                 }
