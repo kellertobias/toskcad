@@ -16,6 +16,11 @@ pub(super) enum PendingFile {
         session: multicad_core::commands::SessionStamp,
         resources: ProjectResources,
     },
+    Image {
+        local: EntityId,
+        session: multicad_core::commands::SessionStamp,
+        name: String,
+    },
     Mesh {
         local: EntityId,
         session: multicad_core::commands::SessionStamp,
@@ -255,6 +260,22 @@ impl Application {
             FileAction::SymbolOpen => self.load_symbol_library(path),
             FileAction::SymbolSave(id) => self.save_symbol_library(path, id),
             FileAction::Artwork => self.begin_artwork_import(path),
+            FileAction::ReferenceImage => {
+                self.file_action = None;
+                self.file_document = None;
+                let pending = PendingFile::Image {
+                    local: self.current().local_id,
+                    session: self.current().session.stamp(),
+                    name: path
+                        .file_stem()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Reference image")
+                        .to_owned(),
+                };
+                let id = self.storage.submit(FileRequest::ReadImage(path))?;
+                self.pending_files.insert(id, pending);
+                Ok(())
+            }
             FileAction::PlaceMesh => self.begin_mesh_import(path),
             FileAction::PlaceProject(channel) => self.begin_project_reference(path, channel),
             FileAction::Mechanical(kind, target) => {
@@ -332,6 +353,27 @@ impl Application {
                 },
                 FileResult::ProjectReference(result),
             ) => self.finish_project_reference(local, session, resources, result)?,
+            (
+                PendingFile::Image {
+                    local,
+                    session,
+                    name,
+                },
+                FileResult::Image(result),
+            ) => {
+                let project = self.current_mut();
+                if project.local_id != local
+                    || project.session.stamp() != session
+                    || project.pending_edits()
+                {
+                    return Err("The project changed. Choose the reference image again.".into());
+                }
+                project
+                    .sketch
+                    .begin_image(&project.session, None, name, result?)?;
+                self.mode = Mode::Model;
+                self.message = "Position the image and choose Apply".into();
+            }
             (PendingFile::Mesh { local, session }, FileResult::Mesh(result)) => {
                 self.finish_mesh_import(local, session, result)?;
             }

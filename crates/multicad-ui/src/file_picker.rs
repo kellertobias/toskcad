@@ -8,6 +8,7 @@ pub enum Kind {
     ImportSource,
     ImportArtwork,
     PlaceMesh,
+    ReferenceImage,
     ImportStep,
     ImportKicad,
     PreviewImage,

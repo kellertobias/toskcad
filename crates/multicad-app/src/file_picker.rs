@@ -28,6 +28,7 @@ impl FilePicker for NativePicker {
             Kind::SaveProject => "Save ToskCAD project",
             Kind::ImportSource => "Import source snapshot",
             Kind::ImportArtwork => "Import DXF or SVG artwork",
+            Kind::ReferenceImage => "Reference image",
             Kind::PlaceMesh => "Place from file",
             Kind::ImportStep => "Import or update a STEP file",
             Kind::ImportKicad => "Import or update a KiCad board",
@@ -42,6 +43,10 @@ impl FilePicker for NativePicker {
         dialog = match request.kind {
             Kind::ImportSource => dialog.add_filter(text("Source snapshot"), &["json"]),
             Kind::ImportArtwork => dialog.add_filter(text("DXF or SVG artwork"), &["dxf", "svg"]),
+            Kind::ReferenceImage => dialog.add_filter(
+                text("PNG or JPEG image"),
+                &["png", "jpg", "jpeg", "PNG", "JPG", "JPEG"],
+            ),
             Kind::PlaceMesh => dialog.add_filter(text("STL or 3MF mesh"), &["stl", "3mf"]),
             Kind::ImportStep => {
                 dialog.add_filter(text("STEP file"), &["step", "stp", "STEP", "STP"])

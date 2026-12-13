@@ -955,3 +955,71 @@ fn spatial_sketch_draws_with_xyz_and_a_vertex_snap_then_reopens_without_losing_i
         edited
     );
 }
+
+#[test]
+fn reference_image_on_native_face_can_be_scaled_and_moved_without_changing_the_camera() {
+    use multicad_core::model::imports::raster;
+    let (document, _) = stock_parts();
+    let mut h = Harness::new(document);
+    let mut image = raster::Image::import(multicad_core::drawings::LOGO_PNG).unwrap();
+    let size = image.size;
+    image.placement.width_mm = 16.;
+    let project = h.app.current_mut();
+    project
+        .sketch
+        .begin_image(&project.session, None, "Plan".into(), image)
+        .unwrap();
+    project.sketch.camera = Camera {
+        target: [15., 10., 10.],
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 6.,
+        perspective: false,
+        roll: 0.,
+    };
+    h.frame(vec![]);
+    h.click_label("Pick face");
+    let sketch = &h.app.current().sketch;
+    let pane = (sketch.camera, sketch.viewport_rect.unwrap());
+    let centre = in_pane(pane, [15., 10., 10.]);
+    h.click_at(centre);
+    h.frame(vec![]);
+    let placed = h.app.current().sketch.displayed_reference().unwrap();
+    assert_eq!(placed.depth, raster::Depth::Front);
+    assert!((placed.frame.origin_mm[2] - 10.).abs() < 1e-5);
+    let corner = in_pane(pane, placed.corners(size)[2].map(|v| v as f32));
+    drag_camera(
+        &mut h,
+        egui::PointerButton::Primary,
+        &[corner, centre + (corner - centre) * 1.5],
+    );
+    let resized = h.app.current().sketch.displayed_reference().unwrap();
+    assert!((resized.width_mm - 24.).abs() < 0.1, "{resized:?}");
+    drag_camera(
+        &mut h,
+        egui::PointerButton::Primary,
+        &[centre, centre + egui::vec2(24., 12.)],
+    );
+    let moved = h.app.current().sketch.displayed_reference().unwrap();
+    assert!((moved.frame.origin_mm[0] - 19.).abs() < 0.1);
+    assert!((moved.frame.origin_mm[1] - 8.).abs() < 0.1);
+    assert_eq!(h.app.current().sketch.camera, pane.0);
+    h.click_label("U");
+    h.click_label("Rotate");
+    h.click_label("Apply");
+    wait_scene(&mut h, 1);
+    let saved = raster::read(
+        raster::images(h.app.current().session.document())
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(saved.placement.frame.normal()[2].abs() < 1e-6);
+    h.app.current_mut().sketch.camera.yaw += 0.7;
+    h.app.current_mut().sketch.camera.pitch -= 0.5;
+    h.frame(vec![]);
+    assert_eq!(
+        h.app.current().sketch.displayed_reference(),
+        Some(saved.placement)
+    );
+}

@@ -153,6 +153,7 @@ pub enum FileRequest {
     Open(PathBuf),
     Import(PathBuf),
     ReadHeightMap(PathBuf),
+    ReadImage(PathBuf),
     ReadMesh(PathBuf),
     WriteViewportPng {
         path: PathBuf,
@@ -171,6 +172,7 @@ pub enum FileResult {
     ViewportPng(Result<(), String>),
     ProjectReference(Result<Box<multicad_core::symbols::SymbolPrepared>, String>),
     HeightMap(Result<multicad_core::model::SurfaceStructurePattern, String>),
+    Image(Result<multicad_core::model::imports::raster::Image, String>),
     Mesh(Result<multicad_core::model::imports::MeshReference, String>),
     Saved(Result<SavedProject, StorageError>),
     Loaded(Result<Box<LoadedProject>, StorageError>),
@@ -223,6 +225,14 @@ impl FileWorker {
                         }
                         FileRequest::WriteViewportPng { path, image } => FileResult::ViewportPng(
                             crate::preview_capture::write_png(&path, &image),
+                        ),
+                        FileRequest::ReadImage(path) => FileResult::Image(
+                            std::fs::File::open(path)
+                                .map_err(|e| e.to_string())
+                                .and_then(|file| {
+                                    multicad_core::model::imports::raster::Image::import(file)
+                                        .map_err(|e| e.to_string())
+                                }),
                         ),
                         FileRequest::ReadMesh(path) => FileResult::Mesh((|| {
                             use multicad_core::model::imports::{

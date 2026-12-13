@@ -280,6 +280,7 @@ fn gpu_closeup_retains_the_fillet_and_section_with_much_larger_geometry() {
                     selection: None,
                     section: cut,
                     style: DisplayStyle::Filled,
+                    references: Arc::default(),
                     origin_axes: false,
                 },
             );
@@ -380,6 +381,7 @@ fn gpu_keeps_four_prepared_views_independent_while_sharing_geometry() {
         selection: None,
         style: DisplayStyle::Filled,
         section,
+        references: Arc::default(),
         origin_axes,
     });
     let (color, depth, readback) = targets(&device);
@@ -705,6 +707,7 @@ fn render_native_gpu(material_palette: bool) {
                 selection: selection.clone(),
                 style,
                 section,
+                references: Arc::default(),
                 origin_axes: false,
             },
         );
@@ -1048,6 +1051,7 @@ fn gpu_preserves_osb_instance_tint_and_distinguishes_faces_from_cut_edges() {
                     selection: None,
                     style: DisplayStyle::Filled,
                     section: None,
+                    references: Arc::default(),
                     origin_axes: false,
                 },
             );
@@ -1240,6 +1244,7 @@ fn gpu_renders_a_panel_band_without_hiding_adjacent_osb_texture() {
         selection: None,
         style: DisplayStyle::Filled,
         section: None,
+        references: Arc::default(),
         origin_axes: false,
     };
     let mut render = |scene: &Arc<Scene>, selection| {
@@ -1443,6 +1448,7 @@ fn visible_edges_omit_a_flat_face_subdivision_and_keep_its_boundary() {
                 selection: None,
                 style,
                 section: None,
+                references: Arc::default(),
                 origin_axes: false,
             },
         );
@@ -1560,6 +1566,7 @@ fn distant_visible_edges_hide_the_rear_plate_in_both_projections() {
                         selection: None,
                         style,
                         section: None,
+                        references: Arc::default(),
                         origin_axes: false,
                     },
                 );
@@ -1671,6 +1678,7 @@ fn world_origin_axes_respect_solid_depth_in_both_projections() {
                     selection: None,
                     style,
                     section: None,
+                    references: Arc::default(),
                     origin_axes,
                 },
             );
@@ -1769,6 +1777,7 @@ fn gpu_uploads_only_drawn_geometry_and_reuses_buffers_through_visibility_and_res
         selection: None,
         style: DisplayStyle::Filled,
         section: None,
+        references: Arc::default(),
         origin_axes: false,
     };
     let (color, depth, readback) = targets(&device);
@@ -1907,6 +1916,7 @@ fn gpu_selective_plan_retains_both_material_hatches_with_a_selected_wall() {
                 selection: Some(Selection::Part(walls)),
                 style: DisplayStyle::Filled,
                 section: None,
+                references: Arc::default(),
                 origin_axes: false,
             },
         );
@@ -1939,6 +1949,112 @@ fn gpu_selective_plan_retains_both_material_hatches_with_a_selected_wall() {
                 .filter(|p| p[ink] > p[other].saturating_mul(2) && p[ink] > 70)
                 .count();
             assert!(count > 5, "Missing channel {ink} on {name}: {count}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "Requires an available GPU; run explicitly on physical hardware"]
+fn reference_image_depth_tests_partially_occluded_sheet_in_both_projections() {
+    use multicad_core::{
+        model::imports::raster, project_file::ContentHash, references::ReferenceFrame,
+    };
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter =
+        wait(instance.request_adapter(&Default::default())).expect("GPU adapter required");
+    let (device, queue) = wait(adapter.request_device(&Default::default())).unwrap();
+    let mut renderer = Renderer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let (color, depth, readback) = targets(&device);
+    let id = EntityId::new();
+    let solid = Solid::box_named([24., 24., 4.], id, Default::default()).unwrap();
+    let mesh = solid.mesh(MeshOptions::default()).unwrap();
+    let geometry = Arc::new(
+        Geometry::new(
+            id,
+            mesh.vertices.as_chunks::<3>().0.to_vec(),
+            mesh.indices,
+            mesh.face_indices,
+            solid.topology_snapshot(id, 0).unwrap().elements,
+        )
+        .unwrap(),
+    );
+    let scene = Arc::new(
+        Scene::new(
+            SceneStamp {
+                document: EntityId::new(),
+                revision: 0,
+                generation: 0,
+            },
+            vec![geometry],
+            [-1., 1.]
+                .map(|s| Instance {
+                    id: EntityId::new(),
+                    geometry: id,
+                    transform: Transform::from_placement(Placement {
+                        translation_mm: [s * 24. - 12., -12., s * 10.],
+                        ..Default::default()
+                    })
+                    .unwrap(),
+                    color: [200, 200, 200, 255],
+                })
+                .into(),
+        )
+        .unwrap(),
+    );
+    let style = DisplayStyle::Filled;
+    for perspective in [false, true] {
+        let camera = Camera {
+            roll: 0.,
+            target: [0.; 3],
+            yaw: Camera::PLAN_YAW,
+            pitch: std::f32::consts::FRAC_PI_2,
+            scale: 2.,
+            perspective,
+        };
+        for (mode, expected) in [
+            (Depth::Behind, [false, true, false]),
+            (Depth::Model, [true, true, false]),
+            (Depth::Front, [true, true, true]),
+        ] {
+            let rgba = [255, 0, 255, 255];
+            let image = ReferencePlane {
+                placement: raster::Placement {
+                    frame: ReferenceFrame {
+                        origin_mm: [0.; 3],
+                        u: [1., 0., 0.],
+                        v: [0., 1., 0.],
+                    },
+                    width_mm: 100.,
+                    depth: mode,
+                    opacity: 1.,
+                },
+                hash: ContentHash::of(&rgba),
+                size: [1, 1],
+                rgba: Arc::from(rgba),
+            };
+            renderer.prepare(
+                &device,
+                &queue,
+                &scene,
+                View {
+                    camera,
+                    size: egui::vec2(256., 256.),
+                    selection: None,
+                    style,
+                    section: None,
+                    origin_axes: false,
+                    references: Arc::from([image]),
+                },
+            );
+            let pixels = capture(&device, &queue, &renderer, &color, &depth, &readback, style);
+            assert_eq!(
+                [80, 128, 176].map(|x| {
+                    let i = (128 * 256 + x) * 4;
+                    pixels[i..i + 3] == [255, 0, 255]
+                }),
+                expected,
+                "{mode:?} perspective={perspective}"
+            );
         }
     }
 }

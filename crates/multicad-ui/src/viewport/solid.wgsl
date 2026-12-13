@@ -129,3 +129,18 @@ struct AxisFragment {
     }
     return vec4(color * light,1.0);
 }
+
+struct ReferenceVertex {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv_opacity: vec3<f32>,
+}
+@group(1) @binding(1) var reference_image: texture_2d<f32>;
+@group(1) @binding(2) var reference_sampler: sampler;
+
+@vertex fn reference_vs(@location(0) world: vec3<f32>, @location(1) uv_opacity: vec3<f32>) -> ReferenceVertex {
+    return ReferenceVertex(project(world, false), uv_opacity);
+}
+@fragment fn reference_fs(in: ReferenceVertex) -> @location(0) vec4<f32> {
+    let c = textureSample(reference_image, reference_sampler, in.uv_opacity.xy);
+    return vec4(c.rgb, c.a * in.uv_opacity.z);
+}

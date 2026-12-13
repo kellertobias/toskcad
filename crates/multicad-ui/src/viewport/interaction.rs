@@ -11,6 +11,7 @@ use multicad_core::{
 use std::{collections::BTreeSet, sync::Arc};
 #[derive(Clone, Default)]
 pub struct Interaction {
+    pub(crate) references: Arc<[super::ReferencePlane]>,
     selected: Option<Hit>,
     /// Command (macOS) / Control-click face set (CAD-152). Empty for a plain
     /// single selection; otherwise every face in click order, and `selected`
@@ -669,6 +670,7 @@ impl Interaction {
                 selection,
                 style,
                 section,
+                references: self.references.clone(),
                 origin_axes: self.origin_axes,
             },
             pane_slot,

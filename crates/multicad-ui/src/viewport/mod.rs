@@ -11,8 +11,8 @@ mod gpu;
 #[cfg(test)]
 pub(crate) use gpu::painted_scene;
 pub(crate) use gpu::{
-    ORIGIN_AXES, elevation_backdrop, install, native_origin_axes_available, paint_export_frame,
-    paint_frame_marker, record_export_view,
+    ORIGIN_AXES, ReferencePlane, elevation_backdrop, install, native_origin_axes_available,
+    paint_export_frame, paint_frame_marker, record_export_view,
 };
 mod picking;
 pub use gpu::{ReferenceSelection, Selection, install_renderer, paint_scene, paint_scene_section};

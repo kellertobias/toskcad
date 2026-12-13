@@ -57,6 +57,7 @@ impl Application {
                 FileAction::Save | FileAction::SymbolSave(_) => Kind::SaveProject,
                 FileAction::Import => Kind::ImportSource,
                 FileAction::Artwork => Kind::ImportArtwork,
+                FileAction::ReferenceImage => Kind::ReferenceImage,
                 FileAction::PlaceMesh => Kind::PlaceMesh,
                 FileAction::Mechanical(crate::mechanical_import::SourceKind::Step, _) => {
                     Kind::ImportStep
@@ -197,6 +198,7 @@ impl Application {
             return;
         }
         let title = match self.file_action {
+            Some(FileAction::ReferenceImage) => "Reference image",
             Some(FileAction::PrintPackage) => "Print package file",
             Some(FileAction::PrintPlate(_)) => "Print plate file",
             Some(FileAction::ExportFolder) => "Export output folder",

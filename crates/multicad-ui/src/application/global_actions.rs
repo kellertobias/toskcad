@@ -77,6 +77,12 @@ impl Application {
                         "Position an STL or 3MF mesh reference in the current model.",
                     ),
                     (
+                        "Reference image",
+                        Command::Extension("reference-image"),
+                        self.current().sketch.mesh_placement_ready(),
+                        "Place a PNG or JPEG in the model and trace it in a sketch.",
+                    ),
+                    (
                         "STEP (.step, .stp)",
                         Command::Extension(mechanical_imports::IMPORT_STEP),
                         self.mechanical_imports.is_some(),

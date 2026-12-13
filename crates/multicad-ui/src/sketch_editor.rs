@@ -257,9 +257,12 @@ pub(crate) struct RepeatTool {
     pub construction: bool,
     pub corner_size_mm: f64,
 }
+mod reference_image;
 mod spatial;
 pub struct SketchEditor {
     spatial: Option<spatial::Draft>,
+    reference_image: Option<reference_image::Draft>,
+    image_cache: reference_image::Cache,
     architecture: crate::architecture_view::Context,
     show_source_tree: bool,
     show_inspector: bool,
@@ -418,6 +421,8 @@ impl Default for SketchEditor {
         Self {
             architecture: Default::default(),
             spatial: None,
+            reference_image: None,
+            image_cache: Default::default(),
             show_source_tree: true,
             show_inspector: true,
             model_workspace: false,
@@ -1869,6 +1874,7 @@ impl SketchEditor {
         self.model.viewport_dimension_input_focused()
     }
     pub fn cancel_model(&mut self) {
+        self.reference_image = None;
         self.spatial = None;
         self.cancel_gizmo_reference_pick();
         self.model_coordinates.cancel_custom();
@@ -2740,7 +2746,7 @@ impl SketchEditor {
         Pos2::new(s[0], s[1])
     }
     pub fn has_pending_edits(&self) -> bool {
-        if self.spatial_active() || self.materials.pending() {
+        if self.image_active() || self.spatial_active() || self.materials.pending() {
             return true;
         }
         self.preview.is_some()
@@ -2760,6 +2766,7 @@ impl SketchEditor {
             || self.projection.is_some()
     }
     pub fn cancel(&mut self) {
+        self.reference_image = None;
         self.spatial = None;
         if self.measurement.active() {
             self.measurement.close();
@@ -3312,6 +3319,7 @@ impl SketchEditor {
                     .entities()
                     .filter(|entity| {
                         (matches!(entity.data, EntityData::Sketch { .. })
+                            || model::imports::raster::is_image(&entity.data)
                             || model::spatial::is_sketch(&entity.data))
                             && !private_plans.contains(&entity.id)
                             && crate::viewport::source_visible(document, &index, entity.id)
@@ -3759,6 +3767,9 @@ impl SketchEditor {
     /// Inspector of an active sketch edit operation (CAD-455): its own
     /// settings only, like a draw tool.
     fn active_inspector_title(&self, sketch_mode: bool) -> Option<&'static str> {
+        if self.image_active() {
+            return Some("Reference image");
+        }
         if self.spatial_active() {
             return Some("3D Sketch");
         }
@@ -4672,7 +4683,7 @@ impl SketchEditor {
                 }
                 use crate::inspector_actions::Owner;
                 let owner=if self.measurement.active(){None}
-                    else if self.spatial_active(){Some(Owner::Drawing)}
+                    else if self.image_active() || self.spatial_active(){Some(Owner::Drawing)}
                     else if self.symbols.active() && !self.symbols.library_active(){Some(Owner::Symbols)}
                     else if self.artwork.active() || self.mechanical.active(){Some(Owner::Import)}
                     else if self.transfer.active(){Some(Owner::Transfer)}
@@ -4689,6 +4700,7 @@ impl SketchEditor {
                     else if self.tool.is_some_and(|tool|tool.guide(0,0).finish_action || (tool == DrawTool::Text && self.text_tool.editing.is_some())){Some(Owner::Drawing)}else{None};
                 let accent=if sketch_mode{crate::registry::Mode::Sketch.color()}else{crate::registry::Mode::Model.color()};
                 crate::inspector_actions::scope_with_preview(ui,owner,accent,owner == Some(Owner::Model),|ui| {
+                        if self.image_active(){self.image_inspector(ui,session);return;}
                         if self.spatial_active(){self.spatial_inspector(ui,session);return;}
                         if self.measurement.active(){let allow=self.measure_pin_allowed && !self.has_pending_edits();self.measurement.show(ui,session,allow);if let Some((notice,_))=self.measurement.take_notice(){self.message=notice;}return;}
                         if self.symbols.active() && !self.symbols.library_active(){
@@ -4797,6 +4809,12 @@ impl SketchEditor {
                             self.handle_tree_events(session,scene.as_deref(),events);
                         }
                         if hierarchy_tool {return;}
+                        if self.tree_selection.len()==1 && let Some(&id)=self.tree_selection.first()
+                            && let Some(entity)=session.document().get(id).filter(|e|model::imports::raster::is_image(&e.data)){
+                            if inspector_action(ui,crate::localization::text("Edit reference image"),self.mesh_placement_ready()).clicked()
+                                && let Err(e)=model::imports::raster::read(entity).map_err(|e|e.to_string()).and_then(|image| self.begin_image(session,Some(id),entity.name.clone(),image)){self.message=e;}
+                            return;
+                        }
                         if self.tree_selection.len()==1 && let Some(&id)=self.tree_selection.first()
                             && session.document().get(id).is_some_and(|e|model::spatial::is_sketch(&e.data)) {
                             if inspector_action(ui,crate::localization::text("Edit 3D sketch"),!self.has_pending_edits()).clicked()
@@ -6356,7 +6374,8 @@ impl SketchEditor {
             developed_view && self.developed_sketch_part(session.document()).is_some();
         let reference_pick_open =
             self.gizmo_reference_pick.is_some() && self.model.placement_active();
-        let face_preselection = !self.spatial_active()
+        let face_preselection = !self.image_active()
+            && !self.spatial_active()
             && !reference_pick_open
             && (current
                 && !sketch_mode
@@ -6411,7 +6430,18 @@ impl SketchEditor {
         let reference_highlight = reference_pick_open
             .then(|| self.gizmo_reference_viewport(session, &response, rect))
             .flatten();
-        if let Some(scene) = &scene {
+        self.refresh_images(session, developed_view);
+        let empty_scene = (scene.is_none() && !self.solid.references.is_empty()).then(|| {
+            let stamp = crate::viewport::SceneStamp {
+                document: session.document().id(),
+                revision: session.revision(),
+                generation: 0,
+            };
+            std::sync::Arc::new(
+                crate::viewport::Scene::new(stamp, vec![], vec![]).expect("empty scene"),
+            )
+        });
+        if let Some(scene) = scene.as_ref().or(empty_scene.as_ref()) {
             let selectable = !reference_pick_open
                 && !self.measurement.active()
                 && !self.assembly.active()
@@ -7013,6 +7043,14 @@ impl SketchEditor {
             );
         }
         self.assembly_clearance_paint(&painter, rect, session, scene.as_ref());
+        if self.image_active() {
+            self.image_pointer(
+                &response,
+                &overlay,
+                session,
+                scene.as_deref().filter(|_| current),
+            );
+        }
         if self.spatial_active() && !self.measurement.active() {
             self.spatial_pointer(
                 &response,
@@ -7123,6 +7161,11 @@ impl SketchEditor {
             && let Some(bounds) = selected_bounds.or_else(|| scene.world_bounds())
         {
             points.extend(bounds_points(bounds));
+        }
+        if selected_bounds.is_none() && self.selected.is_none() {
+            for image in self.solid.references.iter() {
+                points.extend(image.corners().map(|p| p.map(|x| x as f32)));
+            }
         }
         self.paint_loft_profile_picks(ui, session, &overlay, rect, &passive, loft_hover);
         let affected = self.constraints.affected();

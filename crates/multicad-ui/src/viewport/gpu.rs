@@ -1,5 +1,6 @@
 //! Cached instanced solid rendering in eframe's depth-enabled WGPU pass.
 mod elevation;
+mod reference_image;
 use super::{Geometry, Scene, SectionPlane};
 use crate::{
     camera::{Camera, PERSPECTIVE_NEAR_MM, VIEW_DEPTH_MARGIN_MM},
@@ -11,9 +12,11 @@ use eframe::{
     wgpu::{self, util::DeviceExt},
 };
 pub(crate) use elevation::elevation_backdrop;
+use multicad_core::model::imports::raster::Depth;
 use multicad_core::{
     document::EntityId, materials::StockPattern, references::TopologyKind, response_trace as trace,
 };
+pub(crate) use reference_image::ReferencePlane;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -140,6 +143,7 @@ struct PreparedScene {
     draws: Vec<Draw>,
 }
 struct Pane {
+    references: Vec<reference_image::Quad>,
     uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     origin_axes: bool,
@@ -153,6 +157,7 @@ pub(crate) const ORIGIN_AXES: [([f64; 3], [u8; 3]); 3] = [
 ];
 
 struct Renderer {
+    images: reference_image::Images,
     contour_layout: wgpu::BindGroupLayout,
     no_contours: wgpu::BindGroup,
     format: wgpu::TextureFormat,
@@ -234,6 +239,7 @@ impl Renderer {
                 }],
             });
             Pane {
+                references: vec![],
                 uniform,
                 bind_group,
                 origin_axes: false,
@@ -386,6 +392,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::VERTEX,
         });
         Self {
+            images: reference_image::Images::new(device, format, &shader, &layout),
             format,
             pipelines,
             stock_pipeline,
@@ -409,6 +416,7 @@ impl Renderer {
         pass: u64,
     ) {
         let View {
+            references,
             camera,
             size,
             selection,
@@ -664,6 +672,7 @@ impl Renderer {
             })
         };
         let pane = &mut self.panes[slot];
+        pane.references = self.images.prepare(device, queue, pass, &references);
         pane.scene = Some(prepared);
         pane.pass = Some(pass);
         pane.origin_axes = origin_axes;
@@ -678,6 +687,10 @@ impl Renderer {
             nearest = nearest.min(depth);
             farthest = farthest.max(depth);
         };
+        let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        for corner in references.iter().flat_map(ReferencePlane::corners) {
+            include_depth(camera.project(corner.map(|x| x as f32), viewport)[2]);
+        }
         if let Some(bounds) = scene.world_bounds() {
             let [front, back] = camera.bounds_depths(bounds, size.y);
             include_depth(front as f32);
@@ -733,9 +746,11 @@ impl Renderer {
         queue.write_buffer(&pane.uniform, 0, &bytes);
     }
     fn finish_prepare(&mut self, pass: u64) {
+        self.images.retain(pass);
         // Release draw buffers of panes closed since the previous pass.
         for pane in &mut self.panes {
             if pane.pass != Some(pass) {
+                pane.references.clear();
                 pane.scene = None;
             }
         }
@@ -754,6 +769,7 @@ impl Renderer {
             .as_ref()
             .and_then(|s| s.contours.as_ref())
             .unwrap_or(&self.no_contours);
+        self.images.paint(pass, &pane.references, Depth::Behind);
         pass.set_bind_group(1, contours, &[]);
         let selection = pane
             .scene
@@ -806,7 +822,10 @@ impl Renderer {
                 }
             }
         }
+        self.images.paint(pass, &pane.references, Depth::Model);
+        self.images.paint(pass, &pane.references, Depth::Front);
         if pane.origin_axes {
+            pass.set_bind_group(1, contours, &[]);
             pass.set_pipeline(&self.axes_pipeline);
             pass.set_vertex_buffer(0, self.axes_vertices.slice(..));
             pass.draw(0..(ORIGIN_AXES.len() as u32 * 2), 0..1);
@@ -849,6 +868,7 @@ pub(crate) fn install(state: &egui_wgpu::RenderState, ctx: &egui::Context) {
 }
 #[derive(Clone)]
 pub(super) struct View {
+    pub(super) references: Arc<[ReferencePlane]>,
     pub(super) camera: Camera,
     pub(super) size: egui::Vec2,
     pub(super) selection: Option<Selection>,
@@ -937,6 +957,7 @@ pub fn paint_scene_section(
         rect,
         scene,
         View {
+            references: Arc::default(),
             camera,
             size: rect.size(),
             selection,

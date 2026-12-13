@@ -366,3 +366,90 @@ fn mesh_import_cancel_and_unreadable_or_unsupported_files_keep_history_and_stl_s
         [[0.; 3], [50.8, 25.4, 0.]],
     );
 }
+
+#[test]
+fn reference_image_picker_edit_and_trace_on_empty_model() {
+    use multicad_core::model::imports::raster;
+    let mut h = Harness::new(Document::new("Trace").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Floor plan.png");
+    {
+        let mut png = png::Encoder::new(std::fs::File::create(&path).unwrap(), 2, 1);
+        png.set_color(png::ColorType::Rgb);
+        png.write_header()
+            .unwrap()
+            .write_image_data(&[40, 50, 60, 200, 150, 100])
+            .unwrap();
+    }
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    h.app.set_file_picker(Box::new(Picker(requests.clone())));
+    h.app.invoke(Command::Import, &[], Channel::Ui).unwrap();
+    h.frame(vec![]);
+    h.frame(vec![]);
+    h.click_label("Reference image");
+    h.until("image file picker", |_| {
+        !requests.lock().unwrap().is_empty()
+    });
+    let request = requests.lock().unwrap().last().unwrap().clone();
+    assert_eq!(request.kind, file_picker::Kind::ReferenceImage);
+    h.app.accept_picker_reply(file_picker::Reply {
+        id: request.id,
+        result: Ok(Some(path)),
+    });
+    h.until("place the image", |app| app.current().sketch.image_active());
+    temp.close().unwrap();
+    h.click_label("XZ");
+    h.click_label("Rotate");
+    h.click_label("In front of model");
+    h.frame(vec![]);
+    let placed = h.app.current().sketch.displayed_reference().unwrap();
+    assert_eq!(placed.depth, raster::Depth::Front);
+    assert!((placed.frame.u[2] - 1.).abs() < 1e-8);
+    assert_eq!(h.revision(), 0);
+    h.click_label("Apply");
+    assert_eq!(h.revision(), 1);
+    h.click_label("Edit reference image");
+    h.click_label("XY");
+    h.click_label("At model depth");
+    let camera = &mut h.app.current_mut().sketch.camera;
+    camera.target = [0.; 3];
+    camera.yaw = 0.;
+    camera.pitch = std::f32::consts::FRAC_PI_2;
+    camera.roll = 0.;
+    h.frame(vec![]);
+    let point = |h: &mut Harness, p| {
+        let s = &h.app.current().sketch;
+        let [x, y, _] = s.camera.project(p, s.viewport_rect.unwrap());
+        h.click_at(egui::pos2(x, y));
+    };
+    point(&mut h, [15., 8., 0.]);
+    h.click_label("Apply");
+    assert_eq!(h.revision(), 2);
+    let saved = raster::read(
+        raster::images(h.app.current().session.document())
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!((saved.placement.frame.origin_mm[0] - 15.).abs() < 0.1);
+    assert_eq!(saved.placement.depth, raster::Depth::Model);
+    h.click_label("Sketch");
+    h.until("select plane", |app| app.current().sketch.picking);
+    point(&mut h, [10., 10., 0.]);
+    h.until("sketch on image plane", |app| app.current().sketch.editing);
+    let sketch = h.app.current().sketch.selected.unwrap();
+    h.until("ready to draw", |app| {
+        app.current().sketch.solved_for_tests(sketch).is_some()
+    });
+    h.click_label("Line");
+    let revision = h.revision();
+    point(&mut h, [5., 4., 0.]);
+    point(&mut h, [25., 4., 0.]);
+    h.until("line drawn over image", |app| {
+        app.current().session.revision() > revision
+    });
+    assert_eq!(
+        h.app.current().sketch.displayed_reference(),
+        Some(saved.placement)
+    );
+}

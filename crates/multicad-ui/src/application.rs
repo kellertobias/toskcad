@@ -209,6 +209,7 @@ enum FileAction {
     SymbolSave(EntityId),
     Artwork,
     PlaceMesh,
+    ReferenceImage,
     PlaceProject(Channel),
     PreviewImage,
     SurfaceHeightMap(crate::modeling::FormStamp),
@@ -754,6 +755,7 @@ impl Application {
                     | Command::Extension(
                         "materials"
                             | "place-from-file"
+                            | "reference-image"
                             | "place-project"
                             | "open-sketch"
                             | "pick"
@@ -1283,6 +1285,14 @@ impl Application {
                 self.mode = mode;
                 self.tab = 0;
             }
+            Command::Apply if self.current().sketch.image_active() => {
+                let p = self.current_mut();
+                p.sketch.apply_image(&mut p.session, false)?;
+                p.editor.reload(&p.session);
+            }
+            Command::Discard if self.current().sketch.image_active() => {
+                self.current_mut().sketch.cancel_model()
+            }
             Command::Apply if self.current().sketch.spatial_active() => {
                 let p = self.current_mut();
                 p.sketch.apply_spatial(&mut p.session)?;
@@ -1543,6 +1553,13 @@ impl Application {
                 self.message = "Choose a DXF or SVG file".into();
             }
             Command::Extension("place-from-file") => self.open_mesh_picker()?,
+            Command::Extension("reference-image") => {
+                self.file_action = Some(FileAction::ReferenceImage);
+                self.file_document = Some(self.current().local_id);
+                self.file_path.clear();
+                self.picker_started = false;
+                self.replacement = None;
+            }
             Command::Extension("place-project") => self.open_project_reference_picker(channel)?,
             Command::Open | Command::ImportSource => {
                 self.picker_started = false;
@@ -2249,7 +2266,12 @@ impl Application {
             {
                 false
             }
-            Command::Apply | Command::Discard if self.current().sketch.spatial_active() => true,
+            Command::Apply | Command::Discard
+                if self.current().sketch.image_active()
+                    || self.current().sketch.spatial_active() =>
+            {
+                true
+            }
             Command::Apply => self.current().editor.can_apply(&self.current().session),
             Command::Discard | Command::Preview => self.current().editor.dirty(),
             Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
@@ -2301,7 +2323,7 @@ impl Application {
                     && (self.current().sketch.editing || self.current().sketch.picking)
             }
             Command::ImportArtwork => !pending() && !self.file_busy(),
-            Command::Extension("place-from-file") => {
+            Command::Extension("place-from-file" | "reference-image") => {
                 !pending()
                     && !self.file_busy()
                     && self.file_action.is_none()
