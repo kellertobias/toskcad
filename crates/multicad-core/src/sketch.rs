@@ -472,76 +472,8 @@ pub fn prepare_new(
             key,
             anchor,
         } => {
-            if snapshot.revision != expected_revision {
-                return Err(command_error(
-                    ErrorCode::StaleRevision,
-                    "Face snapshot is not current",
-                ));
-            }
-            if !session.document().get(snapshot.owner).is_some_and(|e| {
-                matches!(
-                    e.data,
-                    EntityData::Feature {
-                        suppressed: false,
-                        ..
-                    }
-                )
-            }) {
-                return Err(command_error(
-                    ErrorCode::InvalidRequest,
-                    "Face sketches require a canonical unsuppressed Feature producer, not a Part or Instance",
-                ));
-            }
-            if key.kind != TopologyKind::Face {
-                return Err(command_error(
-                    ErrorCode::InvalidRequest,
-                    "Choose a planar face",
-                ));
-            }
-            let mut intent = GeometryIntent::capture(snapshot, key)
-                .map_err(|e| command_error(ErrorCode::InvalidRequest, e))?;
-            let candidate = snapshot
-                .elements
-                .iter()
-                .find(|e| e.key == key)
-                .expect("captured");
-            let anchored = if let Some(anchor) = anchor {
-                candidate.frames.iter().find(|f| f.origin == *anchor)
-            } else if candidate.frames.len() == 1 {
-                candidate.frames.first()
-            } else {
-                None
-            }
-            .ok_or_else(|| {
-                command_error(
-                    ErrorCode::InvalidRequest,
-                    "Choose an available, unambiguous planar source frame",
-                )
-            })?;
-            intent.attachment = Some(Attachment {
-                anchor: anchored.origin.clone(),
-                offset_mm: [0., 0., options.normal_offset_mm],
-                angle_rad: options.angle_rad,
-                outward: true,
-            });
-            let Resolution::Resolved {
-                frame: Some(resolved),
-                ..
-            } = crate::references::resolve(&intent, snapshot, expected_revision)
-            else {
-                return Err(command_error(
-                    ErrorCode::InvalidRequest,
-                    "Face attachment could not be resolved",
-                ));
-            };
-            let frame = Frame {
-                origin: resolved.origin_mm,
-                u: resolved.u,
-                v: resolved.v,
-                n: resolved.normal(),
-            };
-            let mut link = Link::new(snapshot.owner, "face");
-            link.geometry = Some(intent);
+            let (frame, link) =
+                face_frame(session, expected_revision, snapshot, key, anchor, options)?;
             let entity = Entity::new(
                 format!("{name} face plane"),
                 EntityData::Plane {
@@ -928,6 +860,134 @@ fn replace(
     }
     Ok(vec![Mutation::Replace(entity)])
 }
+fn face_frame(
+    session: &Session,
+    expected_revision: u64,
+    snapshot: &TopologySnapshot,
+    key: TopologyKey,
+    anchor: Option<&Origin>,
+    options: PlaneOptions,
+) -> Result<(Frame, Link), CommandError> {
+    if snapshot.revision != expected_revision {
+        return Err(command_error(
+            ErrorCode::StaleRevision,
+            "Face snapshot is not current",
+        ));
+    }
+    if !session.document().get(snapshot.owner).is_some_and(|e| {
+        matches!(
+            e.data,
+            EntityData::Feature {
+                suppressed: false,
+                ..
+            }
+        )
+    }) {
+        return Err(command_error(
+            ErrorCode::InvalidRequest,
+            "Face sketches require a canonical unsuppressed Feature producer, not a Part or Instance",
+        ));
+    }
+    if key.kind != TopologyKind::Face {
+        return Err(command_error(
+            ErrorCode::InvalidRequest,
+            "Choose a planar face",
+        ));
+    }
+    let mut intent = GeometryIntent::capture(snapshot, key)
+        .map_err(|e| command_error(ErrorCode::InvalidRequest, e))?;
+    let candidate = snapshot
+        .elements
+        .iter()
+        .find(|e| e.key == key)
+        .expect("captured");
+    let anchored = if let Some(anchor) = anchor {
+        candidate.frames.iter().find(|f| f.origin == *anchor)
+    } else if candidate.frames.len() == 1 {
+        candidate.frames.first()
+    } else {
+        None
+    }
+    .ok_or_else(|| {
+        command_error(
+            ErrorCode::InvalidRequest,
+            "Choose an available, unambiguous planar source frame",
+        )
+    })?;
+    intent.attachment = Some(Attachment {
+        anchor: anchored.origin.clone(),
+        offset_mm: [0., 0., options.normal_offset_mm],
+        angle_rad: options.angle_rad,
+        outward: true,
+    });
+    let Resolution::Resolved {
+        frame: Some(resolved),
+        ..
+    } = crate::references::resolve(&intent, snapshot, expected_revision)
+    else {
+        return Err(command_error(
+            ErrorCode::InvalidRequest,
+            "Face attachment could not be resolved",
+        ));
+    };
+    let frame = Frame {
+        origin: resolved.origin_mm,
+        u: resolved.u,
+        v: resolved.v,
+        n: resolved.normal(),
+    };
+    let mut link = Link::new(snapshot.owner, "face");
+    link.geometry = Some(intent);
+
+    Ok((frame, link))
+}
+
+/// Replace only the carrier of a planar sketch. The target is expressed in
+/// producer coordinates, never the pose of a displayed assembly occurrence.
+pub enum PlacementTarget<'a> {
+    Free(Frame),
+    Face {
+        snapshot: &'a TopologySnapshot,
+        key: TopologyKey,
+        anchor: &'a Origin,
+    },
+}
+
+pub fn prepare_placement(
+    session: &Session,
+    actor: Actor,
+    id: EntityId,
+    report: Option<&ReferenceReport>,
+    target: PlacementTarget<'_>,
+) -> Result<Prepared, CommandError> {
+    let (_, plane) = placement_source(session.document(), id, session.revision(), report)?;
+    let (frame, anchor) = match target {
+        PlacementTarget::Free(frame) => (frame, None),
+        PlacementTarget::Face {
+            snapshot,
+            key,
+            anchor,
+        } => {
+            let (frame, link) = face_frame(
+                session,
+                session.revision(),
+                snapshot,
+                key,
+                Some(anchor),
+                PlaneOptions::default(),
+            )?;
+            (frame, Some(link))
+        }
+    };
+    let edits = place(session.document(), id, plane, frame, anchor)?;
+    session.prepare(Request {
+        expected_revision: session.revision(),
+        actor,
+        label: "Move sketch".into(),
+        edits,
+    })
+}
+
 /// Detach the sketch onto an owned translated plane, preserving shared datums.
 pub fn translate(
     document: &Document,
@@ -946,6 +1006,16 @@ pub fn translate_with_report(
     if world_delta.iter().any(|v| !v.is_finite() || v.abs() > 1e9) {
         return Err(invalid("Translation must be finite and within ±1,000 km"));
     }
+    let (mut frame, plane) = placement_source(document, id, revision, report)?;
+    frame.origin = std::array::from_fn(|i| frame.origin[i] + world_delta[i]);
+    place(document, id, plane, frame, None)
+}
+fn placement_source(
+    document: &Document,
+    id: EntityId,
+    revision: u64,
+    report: Option<&ReferenceReport>,
+) -> Result<(Frame, EntityId), DocumentError> {
     let constrained=document.get(id).is_some_and(|e|matches!(&e.data,EntityData::Sketch{definition,..} if definition.type_id==crate::constraint_sketch::source::TYPE));
     let (frame, plane) = if constrained {
         let (_, frame, plane) = crate::constraint_sketch::source::Source::read_for_evaluation(
@@ -960,6 +1030,16 @@ pub fn translate_with_report(
         }?;
         (frame, plane)
     };
+    Ok((frame, plane))
+}
+fn place(
+    document: &Document,
+    id: EntityId,
+    plane: EntityId,
+    frame: Frame,
+    anchor: Option<Link>,
+) -> Result<Vec<Mutation>, DocumentError> {
+    validate_frame(frame)?;
     let mut moved = document
         .get(plane)
         .ok_or_else(|| invalid("Plane is missing"))?
@@ -982,15 +1062,13 @@ pub fn translate_with_report(
     // absolute plane must convert that descriptor to its evaluated world basis.
     if let EntityData::Sketch { definition, .. } = &mut owner.data {
         if definition.type_id == crate::constraint_sketch::source::TYPE {
-            let (mut source, _, _) = crate::constraint_sketch::source::Source::read_for_evaluation(
-                document, id, revision, report,
-            )?;
+            let mut source = crate::constraint_sketch::source::Source::from_definition(definition)?;
             source.u = frame.u;
             let version = definition.schema_version;
             *definition = source.definition()?;
             definition.schema_version = definition.schema_version.max(version);
         } else {
-            let (mut source, _, _) = Sketch::read(document, id)?;
+            let mut source = Sketch::source(definition)?;
             source.u = frame.u;
             *definition = source.definition()?;
         }
@@ -999,9 +1077,9 @@ pub fn translate_with_report(
         edits.push(Mutation::Replace(owner));
     }
     moved.data = EntityData::Plane {
-        origin_mm: std::array::from_fn(|i| frame.origin[i] + world_delta[i]),
+        origin_mm: frame.origin,
         normal: frame.n,
-        anchor: None,
+        anchor,
     };
     edits.push(if shared {
         Mutation::Insert(moved)

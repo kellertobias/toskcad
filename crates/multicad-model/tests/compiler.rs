@@ -67,6 +67,57 @@ fn one_shared_sketch_compiles_two_real_solids_without_mutating_canonical_source(
     );
 }
 #[test]
+fn rigid_sketch_placement_rebuilds_both_extrusions_and_reopens() {
+    let mut f = SharedProfiles::new(Default::default());
+    let before = f.session.document().clone();
+    let source = f.source();
+    let mut frame = sketch::Datum::Xz.frame();
+    frame.origin = [10., 20., 30.];
+    let prepared = sketch::prepare_placement(
+        &f.session,
+        actor(),
+        f.sketch,
+        None,
+        sketch::PlacementTarget::Free(frame),
+    )
+    .unwrap();
+    assert_eq!(f.session.document(), &before);
+    f.session.commit(prepared).unwrap();
+    assert_eq!(f.source().sketch, source.sketch);
+    let mut bytes = Vec::new();
+    project_file::write(
+        &ProjectFile::new(f.session.document().clone()).unwrap(),
+        &mut bytes,
+        Default::default(),
+    )
+    .unwrap();
+    let saved = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document;
+    let compiler = Compiler::default();
+    let model = compiler.compile(&saved, 0).unwrap();
+    let outer = shape(&model, f.outer().body);
+    point_near(outer.bounds.min, [10., 10., 30.]);
+    point_near(outer.bounds.max, [10. + WIDTH, 20., 30. + HEIGHT]);
+    near(shape(&model, f.inner().body).volume_mm3, INNER_AREA * 10.);
+    f.session.undo(f.session.revision(), actor()).unwrap();
+    assert_eq!(f.session.document(), &before);
+    f.session.redo(f.session.revision(), actor()).unwrap();
+    f.add_unexpected_hole();
+    let error = compiler
+        .compile(f.session.document(), f.session.revision())
+        .err()
+        .unwrap();
+    assert_eq!(error.entity, Some(f.outer().feature));
+    assert!(error.message.contains("Selected profile changed"));
+}
+
+#[test]
 fn sketch_edit_rebuilds_profiles_with_the_same_feature_and_body_ids() {
     let mut fixture = SharedProfiles::new(Default::default());
     let compiler = Compiler::default();
