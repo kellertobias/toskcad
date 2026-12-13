@@ -5435,6 +5435,9 @@ No path to a fixed support.	Keine Verbindung zu einem festen Auflager.
 Beam estimates along supported spans. Other parts use one value. No stress or failure analysis.	Balkennäherung entlang gestützter Spannweiten. Sonstige Teile haben einen Wert. Keine Spannungs- oder Versagensanalyse.
 Hover to read a value. Select a span to see its curve.	Zeiger über ein Teil bewegen, um den Wert zu lesen. Für die Kurve einen Balken auswählen.
 Peak on selection	Maximum der Auswahl
+Rigid loads	Starre Lasten
+Hide loads, keep their weight	Lasten ausblenden, Gewicht beibehalten
+This part loads the support. Its bending is not modeled.	Dieses Teil belastet den Träger. Seine Biegung wird nicht berechnet.
 Project assembly	Projektbaugruppe
 Reference modulus	Referenz-E-Modul
 Reset adjustable	Anpassung zurücksetzen

@@ -63,6 +63,7 @@ enum View {
 pub(super) struct Workspace {
     study: ForceStudy,
     initialized: bool,
+    hide_loads: bool,
     saved: Option<(EntityId, ForceStudy)>,
     title: String,
     notice: Option<String>,
@@ -268,6 +269,11 @@ impl Workspace {
         self.names
             .keys()
             .filter(|path| !self.hidden.contains(*path))
+            .filter(|path| {
+                self.view != View::Deformation
+                    || !self.hide_loads
+                    || !self.preview.payloads.contains_key(*path)
+            })
             .map(|path| {
                 let color = if self.view == View::Deformation {
                     self.preview.color(path)
@@ -521,6 +527,8 @@ mod tests {
         let mut books = 0;
         for row in &result.body.loads {
             if body.names[&row.path].starts_with("Volume ") {
+                assert_eq!(colors[&row.path], super::preview::PAYLOAD);
+                assert!(body.preview.probe(&row.path, [0.; 3]).is_none());
                 mass += row.load.as_ref().unwrap().mass_kg;
                 books += 1;
             }
@@ -548,7 +556,24 @@ mod tests {
                 .len(),
             3
         );
+        let before = body.preview.contours.clone();
+        h.click_label("Hide loads, keep their weight");
+        let body = &h.app.current().simulation.body;
+        assert_eq!(body.colors().len(), 7);
+        assert_eq!(body.preview.contours, before);
+        assert_eq!(
+            body.result
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .body
+                .loads
+                .len(),
+            40
+        );
         h.click_label("Balance");
+        assert_eq!(h.app.current().simulation.body.colors().len(), 40);
         let body = &h.app.current().simulation.body;
         assert!(body.view == super::View::Balance);
         let balance = body.preview.balance.as_ref().unwrap().as_ref().unwrap();

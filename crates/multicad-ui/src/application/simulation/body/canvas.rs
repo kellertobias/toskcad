@@ -123,9 +123,12 @@ impl Canvas {
         if let Some(preview) = preview
             && !response.dragged()
             && let Some(hit) = response.hover_pos().and_then(|pos| pick(self.camera, pos))
-            && let Some(mm) = preview.probe(&hit.path, hit.point_mm)
         {
-            response.on_hover_text_at_pointer(format!("{} mm", super::number(mm)));
+            if let Some(kg) = preview.payloads.get(&hit.path) {
+                response.on_hover_text_at_pointer(format!("{} kg", super::number(*kg)));
+            } else if let Some(mm) = preview.probe(&hit.path, hit.point_mm) {
+                response.on_hover_text_at_pointer(format!("{} mm", super::number(mm)));
+            }
         }
         viewport::paint_scene(&painter, rect, view, self.camera, None, *style);
         if let Some(overlay) = overlay {

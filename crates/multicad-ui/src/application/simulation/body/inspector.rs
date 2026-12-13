@@ -46,6 +46,7 @@ impl Workspace {
             .as_ref()
             .map(|(_, s)| s.clone())
             .unwrap_or_default();
+        self.hide_loads = false;
         self.reset_selection();
         self.custom = self.study.acceleration_m_s2 != ForceStudy::default().acceleration_m_s2;
         self.notice = None;
@@ -260,7 +261,9 @@ impl Workspace {
         }
         self.update(session, scene);
         if self.view == View::Deformation {
-            self.preview.legend(ui, self.single());
+            let selected = self.single().cloned();
+            self.preview
+                .legend(ui, selected.as_ref(), &mut self.hide_loads);
         } else if self.view == View::Balance {
             if let Some(report) = &self.preview.balance {
                 balance::inspector(ui, report, &mut self.study.support_edge);

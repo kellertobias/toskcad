@@ -7,11 +7,13 @@ pub(super) struct Preview {
     pub(super) balance: Option<Result<simulation::Balance, &'static str>>,
     pub(super) contours: BTreeMap<OccurrencePath, crate::viewport::ForceContour>,
     pub(super) values: BTreeMap<OccurrencePath, Result<deformation::Profile, String>>,
+    pub(super) payloads: BTreeMap<OccurrencePath, f64>,
     max: f64,
     fallback: usize,
     error: Option<String>,
 }
 
+pub(super) const PAYLOAD: [u8; 4] = [190, 188, 177, 255];
 const UNAVAILABLE: [u8; 4] = [116, 125, 137, 255];
 
 fn ramp(t: f64) -> [u8; 4] {
@@ -44,6 +46,7 @@ impl Preview {
         let leaves: BTreeMap<_, _> = info.leaves.iter().map(|leaf| (&leaf.path, leaf)).collect();
         let loads = &result.body.loads;
         let mut ids = BTreeMap::new();
+        let mut fallback = Vec::new();
         let parts: Vec<_> = loads
             .iter()
             .enumerate()
@@ -54,7 +57,7 @@ impl Preview {
                     .material
                     .and_then(|id| simulation::elastic_modulus_mpa(session, id));
                 if modulus.is_none() && !fixed {
-                    preview.fallback += 1;
+                    fallback.push(&row.path);
                 }
                 Part {
                     bounds_mm: scene
@@ -82,10 +85,21 @@ impl Preview {
             Ok(values) => {
                 for (row, value) in loads.iter().zip(values) {
                     if let Ok(span) = &value {
+                        // Rigid loads affect their support but have no bending field.
+                        if span.payload
+                            && let Ok(load) = &row.load
+                        {
+                            preview.payloads.insert(row.path.clone(), load.mass_kg);
+                            continue;
+                        }
                         preview.max = span.samples_mm.iter().copied().fold(preview.max, f64::max);
                     }
                     preview.values.insert(row.path.clone(), value);
                 }
+                preview.fallback = fallback
+                    .into_iter()
+                    .filter(|path| !preview.payloads.contains_key(*path))
+                    .count();
                 for (path, value) in &preview.values {
                     if let Ok(span) = value
                         && span.samples_mm.len() > 1
@@ -111,6 +125,9 @@ impl Preview {
         preview
     }
     pub(super) fn color(&self, path: &OccurrencePath) -> [u8; 4] {
+        if self.payloads.contains_key(path) {
+            return PAYLOAD;
+        }
         self.values
             .get(path)
             .and_then(|v| v.as_ref().ok())
@@ -177,7 +194,12 @@ impl Preview {
             number(span.max_mm)
         ));
     }
-    pub(super) fn legend(&self, ui: &mut egui::Ui, selected: Option<&OccurrencePath>) {
+    pub(super) fn legend(
+        &self,
+        ui: &mut egui::Ui,
+        selected: Option<&OccurrencePath>,
+        hide_loads: &mut bool,
+    ) {
         controls::form_section(ui, text("Estimated displacement"), None);
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, text(error));
@@ -203,7 +225,25 @@ impl Preview {
                 ui.label(format!("{} mm", number(self.max)));
             });
         });
-        if let Some(value) = selected.and_then(|path| self.values.get(path)) {
+        if !self.payloads.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                let (patch, _) = ui.allocate_exact_size(egui::vec2(12., 12.), egui::Sense::hover());
+                let [r, g, b, _] = PAYLOAD;
+                ui.painter()
+                    .rect_filled(patch, 2., egui::Color32::from_rgb(r, g, b));
+                ui.label(format!(
+                    "{} · {} kg",
+                    text("Rigid loads"),
+                    number(self.payloads.values().sum())
+                ));
+            });
+            ui.checkbox(hide_loads, text("Hide loads, keep their weight"));
+        }
+        if selected.is_some_and(|p| self.payloads.contains_key(p)) {
+            ui.label(text(
+                "This part loads the support. Its bending is not modeled.",
+            ));
+        } else if let Some(value) = selected.and_then(|path| self.values.get(path)) {
             match value {
                 Ok(span) if span.samples_mm.len() > 1 => self.plot(ui, span),
                 Ok(span) => {

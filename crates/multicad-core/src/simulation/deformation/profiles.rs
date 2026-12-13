@@ -8,6 +8,9 @@ const INTERVALS: usize = 32;
 /// axis. A single sample denotes a constant translation across the part.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile {
+    /// A rigid payload follows its support. Its translation is not a
+    /// displacement field for deformation of the payload itself.
+    pub payload: bool,
     pub axis: usize,
     pub min_mm: f64,
     pub max_mm: f64,
@@ -16,6 +19,7 @@ pub struct Profile {
 
 fn profile(part: &Part, axis: usize, samples_mm: Vec<f64>) -> Profile {
     Profile {
+        payload: false,
         axis,
         min_mm: part.bounds_mm[0][axis],
         max_mm: part.bounds_mm[1][axis],
@@ -223,7 +227,10 @@ impl Span {
             let left = (position as usize).min(INTERVALS - 1);
             let f = position - left as f64;
             let v = std::array::from_fn(|i| samples[left][i] * (1. - f) + samples[left + 1][i] * f);
-            profiles[member] = Ok(profile(&parts[member], axis, vec![magnitude(v)?]));
+            profiles[member] = Ok(Profile {
+                payload: true,
+                ..profile(&parts[member], axis, vec![magnitude(v)?])
+            });
         }
         Ok(())
     }
@@ -297,6 +304,7 @@ mod tests {
         ];
         let profiles = solve_profiles(&parts, &[(1, 2), (0, 1)], &[vec![4, 1, 5, 3]]).unwrap();
         let shelf = profiles[1].as_ref().unwrap();
+        assert!(!shelf.payload);
         assert_eq!((shelf.axis, shelf.min_mm, shelf.max_mm), (0, 0., L));
         let y = &shelf.samples_mm;
         assert_eq!(y.len(), 33);
@@ -314,6 +322,7 @@ mod tests {
         );
         assert!(y[16] > y[8] && y[8] > y[24]);
         for (index, sample) in [(3, 8), (4, 16), (5, 24)] {
+            assert!(profiles[index].as_ref().unwrap().payload);
             assert_eq!(profiles[index].as_ref().unwrap().samples_mm, [y[sample]]);
         }
         let unloaded = solve_profiles(&parts[..3], &[(1, 2), (0, 1)], &[]).unwrap();
