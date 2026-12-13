@@ -23,6 +23,8 @@ mod coaxial;
 mod coaxial_counterbore;
 mod compound_intersection;
 mod contained_void_cut;
+mod continuity;
+
 mod disk_union;
 pub use bore_treatment::ConicalSeatGeometry;
 pub(crate) mod circular_pocket_body;

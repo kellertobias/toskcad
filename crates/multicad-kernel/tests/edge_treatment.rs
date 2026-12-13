@@ -934,3 +934,51 @@ fn all_box_edge_fillet_is_the_exact_minkowski_rounded_box_and_round_trips_step()
             .is_err()
     );
 }
+
+#[test]
+fn continuity_distinguishes_sharp_round_and_g2_outside_corners() {
+    use multicad_core::inspection::continuity::Continuity;
+    use multicad_kernel::rust_kernel::Rational;
+    let owner = EntityId::new();
+    let stock = Solid::rust_box(
+        owner.uuid_bits(),
+        [30, 20, 10].map(|n| Rational::new(n, 1).unwrap()),
+        PlaneFrame::default(),
+        policy(),
+    )
+    .unwrap();
+    let key = vertical(&stock, owner, 0., 0.);
+    let sharp = stock.inspect_seam(key).unwrap();
+    assert!(sharp.iter().all(|s| s.grade() == Continuity::Position));
+    near(sharp[0].angle_deg, 90.);
+    for (treatment, grade, k) in [
+        (
+            EdgeTreatment::Fillet { radius_mm: 2. },
+            Continuity::Tangent,
+            0.5,
+        ),
+        (
+            EdgeTreatment::G2Fillet { setback_mm: 2. },
+            Continuity::Curvature,
+            0.,
+        ),
+    ] {
+        let id = EntityId::new();
+        let body = stock
+            .treat_edges_named(&[selected(key, id)], treatment, id, policy())
+            .unwrap();
+        let samples = body.inspect_seam(vertical(&body, id, 2., 0.)).unwrap();
+        for s in samples {
+            assert_eq!(s.grade(), grade, "{s:?}");
+            near(s.curvature_per_mm, k);
+        }
+    }
+    assert!(
+        stock
+            .inspect_seam(TopologyKey {
+                kind: TopologyKind::Edge,
+                ordinal: 9999
+            })
+            .is_err()
+    );
+}
