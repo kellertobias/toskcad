@@ -3634,6 +3634,18 @@ impl Solid {
         if let Some((body, frame)) = self.cosmetic_profiled_body_ref() {
             return body.sample_edge(frame, ordinal, options);
         }
+        if let Some((body, frame)) = self.smooth_loft_body() {
+            // Two cap rings precede the non-analytic corner rails in topology.
+            let corner = (ordinal as usize).checked_sub(2 * body.geometry.count())?;
+            return body.geometry.sample_rail(corner, options).map(|rail| {
+                rail.map(|points| {
+                    points
+                        .into_iter()
+                        .map(|p| crate::rust_prism_topology::position(frame, p))
+                        .collect()
+                })
+            });
+        }
         if let Some((body, frame)) = self.spline_cap_relief_body() {
             return body.sample_rim(frame, ordinal, options);
         }

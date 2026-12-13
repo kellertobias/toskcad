@@ -383,7 +383,7 @@ impl SmoothLoft {
         Ok(total)
     }
 
-    pub fn mesh(&self, options: Tessellation) -> Result<DisplayMesh, MeshError> {
+    fn subdivisions(&self, options: Tessellation) -> Result<Vec<usize>, MeshError> {
         options.check()?;
         let count = self.count();
         let mut rows = Vec::with_capacity(self.segments());
@@ -434,6 +434,33 @@ impl SmoothLoft {
         if 2 * count * (total + 1) > options.triangle_limit {
             return Err(MeshError::BudgetExceeded);
         }
+        Ok(rows)
+    }
+
+    /// Keep a displayed cubic rail on the very same stations as the surface.
+    pub fn sample_rail(
+        &self,
+        corner: usize,
+        options: Tessellation,
+    ) -> Option<Result<Vec<Point>, MeshError>> {
+        if corner >= self.count() {
+            return None;
+        }
+        Some(self.subdivisions(options).map(|rows| {
+            let mut rail = vec![self.point(corner, 0., 0, 0.)];
+            for (segment, steps) in rows.into_iter().enumerate() {
+                rail.extend(
+                    (1..=steps).map(|i| self.point(corner, 0., segment, i as f64 / steps as f64)),
+                );
+            }
+            rail
+        }))
+    }
+
+    pub fn mesh(&self, options: Tessellation) -> Result<DisplayMesh, MeshError> {
+        let count = self.count();
+        let rows = self.subdivisions(options)?;
+        let total: usize = rows.iter().sum();
         let mut mesh = DisplayMesh {
             vertices: Vec::with_capacity(3 * (count * (total + 1) + 2)),
             indices: Vec::with_capacity(6 * count * (total + 1)),
