@@ -239,6 +239,34 @@ impl Default for Registry {
     fn default() -> Self {
         let tools = vec![
             Tool {
+                id: "choose",
+                label: "Select a menu option",
+                icon: Icon::Keyboard,
+                action: Command::Extension("choose"),
+                aliases: &[],
+            },
+            Tool {
+                id: "set",
+                label: "Set an input value",
+                icon: Icon::Keyboard,
+                action: Command::Extension("set"),
+                aliases: &[],
+            },
+            Tool {
+                id: "press",
+                label: "Activate a control",
+                icon: Icon::Keyboard,
+                action: Command::Extension("press"),
+                aliases: &[],
+            },
+            Tool {
+                id: "controls",
+                label: "Inspect current controls",
+                icon: Icon::Keyboard,
+                action: Command::Extension("controls"),
+                aliases: &[],
+            },
+            Tool {
                 id: "list",
                 label: "List project and geometry IDs",
                 icon: Icon::Keyboard,

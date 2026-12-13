@@ -23,6 +23,10 @@ impl Tool {
             Command::Extension("pick") => "pick part|instance|sketch|curve|point|constraint NAME_OR_ID [, MORE] or face|edge|vertex OWNER ORDINAL or mixed point:1,point:2,curve:3".into(),
             Command::Extension("edit-feature") => "edit-feature NAME_OR_ID".into(),
             Command::Extension("constrain") => "constrain TYPE [VALUE [UNIT]] | value NUMBER [UNIT] | remove".into(),
+            Command::Extension("set") => "set FIELD = VALUE".into(),
+            Command::Extension("press") => "press LABEL_OR_#ID".into(),
+            Command::Extension("controls") => "controls [FILTER]".into(),
+            Command::Extension("choose") => "choose MENU = OPTION".into(),
             _ => self.id.into(),
         }
     }
@@ -54,8 +58,8 @@ impl Tool {
             | Command::Dimension
             | Command::Export(ExportTool::Run | ExportTool::ScheduleCsv)
             | Command::Extension(
-                "help" | "list" | "use-project" | "open-sketch" | "pick" | "edit-feature"
-                | "constrain" | "commands",
+                "help" | "list" | "choose" | "set" | "press" | "controls" | "use-project"
+                | "open-sketch" | "pick" | "edit-feature" | "constrain" | "commands",
             ) => true,
             _ => false,
         }

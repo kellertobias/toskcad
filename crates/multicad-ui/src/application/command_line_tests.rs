@@ -483,3 +483,94 @@ fn command_selections_cannot_interrupt_measurement() {
         assert!(h.app.current().sketch.measurement.active());
     }
 }
+
+fn control(h: &mut Harness, input: &str) -> Result<String, String> {
+    run(h, input);
+    h.until("local control command", |app| app.control_command.is_none());
+    let record = h
+        .app
+        .command_log
+        .iter()
+        .rev()
+        .find(|r| r.input == input)
+        .unwrap();
+    if record.error {
+        Err(record.result.clone())
+    } else {
+        Ok(record.result.clone())
+    }
+}
+
+#[test]
+fn command_sets_native_fields_and_rejects_missing_or_foreign_targets() {
+    let mut h = Harness::new(Document::new("Control").unwrap());
+    run(&mut h, "box");
+    wait_for_preview(&mut h);
+    let list = control(&mut h, "controls Width along U").unwrap();
+    assert!(list.contains("Width along U"), "{list}");
+    assert!(control(&mut h, "set Not an input = 90").is_err());
+    control(&mut h, "set Width along U = 135").unwrap();
+    let bounds = wait_for_preview(&mut h);
+    assert!((bounds[1][0] - 135.).abs() < 1e-6, "{bounds:?}");
+    assert!(
+        h.app
+            .invoke(Command::Extension("press"), &["Apply"], Channel::Mcp)
+            .is_err()
+    );
+    let revision = h.revision();
+    run(&mut h, "apply");
+    assert_eq!(h.revision(), revision + 1);
+}
+
+#[test]
+fn command_activates_a_named_control_without_pointer_input() {
+    let mut h = Harness::new(Document::new("Control").unwrap());
+    run(&mut h, "box");
+    wait_for_preview(&mut h);
+    let revision = h.revision();
+    control(&mut h, "press Cancel").unwrap();
+    h.frame(vec![]);
+    assert!(!h.app.current().sketch.model_active());
+    assert_eq!(h.revision(), revision);
+}
+
+#[test]
+fn command_changes_menu_values_and_aborts_on_workspace_change() {
+    let mut h = Harness::new(Document::new("Menus").unwrap());
+    run(&mut h, "box");
+    wait_for_preview(&mut h);
+    control(&mut h, "choose XY = YZ").unwrap();
+    let bounds = wait_for_preview(&mut h);
+    assert!(
+        (bounds[1][0] - 20.).abs() < 1e-6 && (bounds[1][1] - 100.).abs() < 1e-6,
+        "{bounds:?}"
+    );
+    run(&mut h, "discard");
+    run(&mut h, "controls");
+    h.app.mode = Mode::Parameters;
+    h.frame(vec![]);
+    let record = h.app.command_log.back().unwrap();
+    assert!(record.error && record.result.contains("Workspace changed"));
+}
+
+#[test]
+fn command_selects_export_formats_using_the_native_recipe_menu() {
+    let mut h = Harness::new(Document::new("Export").unwrap());
+    run(&mut h, "export-set");
+    for format in [
+        "OBJ",
+        "STL",
+        "3MF",
+        "GLB",
+        "Planar DXF",
+        "Drawing DXF",
+        "Multi-page PDF",
+        "Schedule CSV",
+        "STEP",
+    ] {
+        control(&mut h, &format!("choose Output format = {format}")).unwrap();
+        let value = control(&mut h, "controls Output format").unwrap();
+        assert!(value.contains(format), "{value}");
+    }
+    run(&mut h, "discard");
+}

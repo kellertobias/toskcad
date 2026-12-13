@@ -6,6 +6,7 @@ mod architecture;
 mod architecture_tests;
 mod closing;
 mod closing_backdrop;
+mod control_commands;
 #[cfg(test)]
 #[path = "application/curved_cutout_tests.rs"]
 mod curved_cutout_tests;
@@ -255,6 +256,7 @@ pub struct Application {
     command: String,
     command_log: VecDeque<CommandRecord>,
     command_history_open: bool,
+    control_command: Option<control_commands::Pending>,
     message_error: bool,
     file_action: Option<FileAction>,
     file_path: String,
@@ -342,6 +344,7 @@ impl Application {
             command: String::new(),
             command_log: VecDeque::new(),
             command_history_open: false,
+            control_command: None,
             message_error: false,
             file_action: None,
             file_path: String::new(),
@@ -836,6 +839,9 @@ impl Application {
             };
             self.command_history_open = true;
             return Ok(());
+        }
+        if let Command::Extension(id @ ("controls" | "press" | "set" | "choose")) = command {
+            return self.queue_control(id, args, channel);
         }
         if self.shared_geometry_blocks(command) {
             return Err(
@@ -3565,6 +3571,7 @@ impl Application {
         #[cfg(target_os = "macos")]
         crate::window_resize::show(ui);
         let ctx = ui.ctx().clone();
+        self.run_control_command(&ctx);
         if self.run_external_jobs() {
             ctx.request_repaint();
         }

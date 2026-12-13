@@ -30,6 +30,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [box](../website/manual.html#feature-box) | Model | Yes | `box X Y Z WIDTH LENGTH HEIGHT [xy\|xz\|yz] [ROTATION] [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. |
 | [cabinet](../website/manual.html#feature-cabinet) | Model | No | `cabinet (set outside width, floor-to-top height, depth and toe clearance, then add individual shelves and choose fixed joinery or System 32 support; Preview and Apply)` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. |
 | [camera-navigation](../website/manual.html#feature-camera-navigation) | Model | — | Manual topic | |
+| choose | Shared | Yes | `choose MENU = OPTION` |  |
 | [circle](../website/manual.html#feature-circle) | Sketch | Yes | `circle <cx> <cy> <radius> (mm)` | Open an editable sketch. |
 | [circle-three](../website/manual.html#feature-circle-three) | Sketch | Yes | `circle3 <x1> <y1> <x2> <y2> <x3> <y3> (three points on the circle, mm)` | Open an editable sketch. |
 | [circle-two-radius](../website/manual.html#feature-circle-two-radius) | Sketch | Yes | `circle2 <x1> <y1> <x2> <y2> <radius> [right] (two points on the circle; center left of 1→2 unless 'right', mm)` | Open an editable sketch. |
@@ -39,6 +40,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | constrain | Shared | Yes | `constrain TYPE [VALUE [UNIT]] \| value NUMBER [UNIT] \| remove` | Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard. |
 | [constraints](../website/manual.html#feature-constraints) | Sketch | — | Manual topic | |
 | [construction](../website/manual.html#feature-construction) | Sketch | No | `construction` |  |
+| controls | Shared | Yes | `controls [FILTER]` |  |
 | [cope](../website/manual.html#feature-cope) | Model | No | `cope (choose miter, butt or cope, the two members and a gap in the Inspector; Preview and Apply)` | Requires native modeling, two weldment members and no pending edits. Cuts are derived from both members; unsupported joints are refused with a reason. |
 | [create-assembly](../website/manual.html#feature-create-assembly) | Shared | No | `Create assembly` |  |
 | [cut-list](../website/manual.html#feature-cut-list) | Model | No | `cut-list` |  |
@@ -188,6 +190,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [plant](../website/manual.html#feature-plant) | Model | No | `plant (choose tree or shrub, click the garden plane, configure height/spread, Preview and Apply)` | Requires native modeling and no pending edits. Place a generic tree or shrub graphically, using one retained source for 3D context and authored plan footprints. |
 | [pocket](../website/manual.html#feature-pocket) | Model | No | `pocket` | Requires rectangular panels and no pending edits. Cuts are modeled geometry, not CNC toolpaths. |
 | [polyline](../website/manual.html#feature-polyline) | Sketch | Yes | `polyline <x1> <y1> <x2> <y2> ... [closed] (mm)` | Open an editable sketch. |
+| press | Shared | Yes | `press LABEL_OR_#ID` |  |
 | [preview](../website/manual.html#feature-preview) | Project | No | `preview` |  |
 | [print-cancel](../website/manual.html#feature-print-cancel) | Project | No | `print-cancel` |  |
 | [print-plate](../website/manual.html#feature-print-plate) | Project | No | `print-plate` |  |
@@ -212,6 +215,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [scale](../website/manual.html#feature-scale) | Model | No | `scale (select Parts or Instances, set positive factors and a pivot, then drag or Preview and Apply)` | Select current native Parts or Instances and finish pending edits. Positive scale factors change exact geometry; an Instance selection affects only that occurrence. |
 | [screw-connection](../website/manual.html#feature-screw-connection) | Model | No | `screw-connection (choose mode, hardware stack and real receiving faces; Preview and Apply once)` | Requires current native receiving geometry and complete source-specific hardware/installation inputs; no guessed usable thread or wood point. |
 | [service-envelope](../website/manual.html#feature-service-envelope) | Model | No | `service-envelope (choose a Part or Instance and set its clearances)` | Requires an existing Part or Instance, native modeling and no pending edits. |
+| set | Shared | Yes | `set FIELD = VALUE` |  |
 | [settings](../website/manual.html#feature-settings) | Shared | No | `settings` |  |
 | [sheet](../website/manual.html#feature-sheet) | Model | No | `sheet (choose sheet stock, enter dimensions or start with a selected closed sketch area, then Preview and Apply. For a rectangular base, use Add flange afterward.)` | Create a flat sheet from dimensions or a selected closed sketch area. Requires native modeling, sheet stock from Project → Materials and no pending edits. |
 | [sheet-flange](../website/manual.html#feature-sheet-flange) | Model | No | `sheet-flange` |  |
