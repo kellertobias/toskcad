@@ -157,7 +157,7 @@ impl Application {
             return;
         }
         let result = match reply.result {
-            Ok(Some(path)) => self.dispatch_file_path(scope.action, path),
+            Ok(Some(path)) => self.dispatch_file_path(scope.action, path, Channel::Ui),
             Ok(None) => {
                 self.file_action = None;
                 self.file_document = None;

@@ -260,7 +260,10 @@ impl Application {
                 ui.ctx().request_repaint();
             }
             if export {
-                self.begin_export_archive_dialog();
+                if let Err(message) = self.begin_export_archive_dialog() {
+                    self.message = message;
+                    self.message_error = true;
+                }
                 ui.ctx().request_repaint();
             }
         }
@@ -284,17 +287,16 @@ impl Application {
         }
     }
 
-    fn begin_export_archive_dialog(&mut self) {
+    pub(super) fn begin_export_archive_dialog(&mut self) -> Result<(), String> {
         if let Some(message) = self.export_archive_blocker() {
-            self.message = message.into();
-            self.message_error = true;
-            return;
+            return Err(message.into());
         }
         self.file_action = Some(FileAction::ExportArchive);
         self.file_document = Some(self.current().local_id);
         self.file_path.clear();
         self.picker_started = false;
         self.replacement = None;
+        Ok(())
     }
 
     pub(super) fn write_export_archive(&mut self, mut path: PathBuf) -> Result<(), String> {

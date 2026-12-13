@@ -11,6 +11,8 @@ impl Command {
                 | Self::ImportSource
                 | Self::ImportArtwork
                 | Self::ExportViewportPng
+                | Self::Print(crate::print::PrintTool::Write)
+                | Self::Extension("export-all" | "project-image")
                 | Self::Extension(
                     "place-from-file"
                         | "place-project"

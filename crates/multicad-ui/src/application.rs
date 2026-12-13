@@ -1532,6 +1532,15 @@ impl Application {
             }
             Command::RecoverySnapshot => self.snapshot_now(self.active)?,
             Command::Extension("duplicate") => self.duplicate_model_selection(channel)?,
+            Command::Extension(
+                "add-to-library" | "mcp-history" | "export-all" | "project-image",
+            ) if channel == Channel::Mcp => {
+                return Err("Use the local application for this command".into());
+            }
+            Command::Extension("add-to-library") => self.add_to_library()?,
+            Command::Extension("mcp-history") => self.history_open = true,
+            Command::Extension("export-all") => self.begin_export_archive_dialog()?,
+            Command::Extension("project-image") => self.choose_preview_image()?,
             Command::Extension("materials") => {
                 let p = self.current_mut();
                 if p.editor.dirty() {

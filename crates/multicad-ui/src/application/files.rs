@@ -233,7 +233,7 @@ impl Application {
             .file_action
             .ok_or("This action requires a file dialog")?;
         self.picker_started = true;
-        let result = self.dispatch_file_path(action, path);
+        let result = self.dispatch_file_path(action, path, Channel::CommandLine);
         if result.is_err() {
             self.file_action = None;
             self.file_document = None;
@@ -245,6 +245,7 @@ impl Application {
         &mut self,
         action: FileAction,
         path: PathBuf,
+        channel: Channel,
     ) -> Result<(), String> {
         self.file_path = path.to_string_lossy().into_owned();
         match action {
@@ -261,7 +262,7 @@ impl Application {
             }
             FileAction::PreviewImage => self.read_preview_image(path),
             FileAction::SurfaceHeightMap(stamp) => self.read_surface_height_map(path, stamp),
-            FileAction::PrintPackage => self.submit_print_package(path),
+            FileAction::PrintPackage => self.submit_print_package(path, channel),
             FileAction::PrintPlate(id) => self.submit_print_plate(id, path),
             FileAction::ScheduleCsv => self.write_schedule_csv(path),
             FileAction::ViewportPng => self.write_viewport_png(path),
@@ -275,7 +276,7 @@ impl Application {
             return;
         };
         let path = PathBuf::from(&self.file_path);
-        let result = self.dispatch_file_path(action, path);
+        let result = self.dispatch_file_path(action, path, Channel::Ui);
         if let Err(error) = result {
             self.message = error;
             self.message_error = true;

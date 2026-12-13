@@ -65,12 +65,16 @@ impl Application {
     }
     /// The native dialog returned a path for the current document; the
     /// picker guard already confirmed the source did not change meanwhile.
-    pub(super) fn submit_print_package(&mut self, path: PathBuf) -> Result<(), String> {
+    pub(super) fn submit_print_package(
+        &mut self,
+        path: PathBuf,
+        channel: Channel,
+    ) -> Result<(), String> {
         if self.file_document != Some(self.current().local_id) {
             return Err("Return to the project that opened this print dialog".into());
         }
         let p = self.current_mut();
-        let message = p.print.write(&p.session, &path, Channel::Ui)?;
+        let message = p.print.write(&p.session, &path, channel)?;
         self.file_action = None;
         self.file_document = None;
         self.message = message;
@@ -411,6 +415,21 @@ mod tests {
             assert!(h.app.enabled(Command::Print(PrintTool::Write)));
             assert_eq!(h.app.current().session.document(), &document);
         }
+    }
+    #[test]
+    fn command_print_package_requires_preview_and_bypasses_the_picker() {
+        let (mut app, requests, jobs) = app();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Bench  plate.3mf");
+        let line = format!("print-write {}", path.display());
+        app.submit_line(line.clone());
+        assert!(app.message_error && jobs.lock().unwrap().writes.is_empty());
+        app.submit_line("print-preview".into());
+        answer_preview(&mut app, &jobs, None);
+        app.submit_line(line);
+        assert!(!app.message_error, "{}", app.message);
+        assert!(requests.lock().unwrap().is_empty());
+        assert_eq!(jobs.lock().unwrap().writes[0].1, path);
     }
     #[test]
     fn print_commands_open_the_print_tab_and_write_through_the_native_save_dialog() {

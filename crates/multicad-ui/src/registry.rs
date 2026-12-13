@@ -239,6 +239,34 @@ impl Default for Registry {
     fn default() -> Self {
         let tools = vec![
             Tool {
+                id: "mcp-history",
+                label: "MCP history",
+                icon: Icon::Keyboard,
+                action: Command::Extension("mcp-history"),
+                aliases: &[],
+            },
+            Tool {
+                id: "add-to-library",
+                label: "Add to Library",
+                icon: Icon::Keyboard,
+                action: Command::Extension("add-to-library"),
+                aliases: &[],
+            },
+            Tool {
+                id: "export-all",
+                label: "Export all",
+                icon: Icon::Keyboard,
+                action: Command::Extension("export-all"),
+                aliases: &[],
+            },
+            Tool {
+                id: "project-image",
+                label: "Project preview image",
+                icon: Icon::Keyboard,
+                action: Command::Extension("project-image"),
+                aliases: &[],
+            },
+            Tool {
                 id: "camera",
                 label: "Adjust the model camera",
                 icon: Icon::Keyboard,
