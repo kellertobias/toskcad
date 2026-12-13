@@ -360,6 +360,7 @@ impl ModelToolController {
             || super::EdgeTreatmentCommand::editable(document, feature)
             || super::ScaleCommand::editable(document, feature)
             || super::PlacementCommand::editable(document, feature)
+            || model::read_surface_extrude(document, feature).is_ok()
             || multicad_core::model::read_surface_structure(document, feature).is_ok()
             || multicad_core::model::read_alignment(document, feature).is_ok()
             || multicad_core::model::read_instance_alignment(document, feature).is_ok()
@@ -417,6 +418,17 @@ impl ModelToolController {
             return Err(
                 "Choose a supported, unsuppressed applied feature or owned placement driver".into(),
             );
+        }
+        if let Ok(request) = model::read_surface_extrude(document, feature) {
+            let panel = ExtrudePanel::existing_surface(request)?;
+            self.begin_form(
+                session,
+                resources,
+                channel,
+                ModelForm::Extrude(Box::new(panel)),
+            )?;
+            self.scope.as_mut().expect("opened scope").execution = Execution::Edit { feature };
+            return Ok(());
         }
         if let Ok(request) = model::read_surface_structure(document, feature) {
             let panel = super::surface_structure::SurfaceStructurePanel::existing(request)?;
@@ -2809,6 +2821,7 @@ impl ModelToolController {
                     | ModelRequest::CompoundCutout(_)
                     | ModelRequest::ProfileConnection(_)
                     | ModelRequest::SurfaceStructure(_)
+                    | ModelRequest::SurfaceExtrude(_)
                     | ModelRequest::SheetProfileJoin { .. }
                     | ModelRequest::SheetProfileCut { .. } => {
                         SceneProof::edited(prepared.outputs.clone(), &[], vec![])
@@ -3011,6 +3024,7 @@ impl ModelToolController {
                     | ModelRequest::EdgeTreatment(_)
                     | ModelRequest::Advanced(_)
                     | ModelRequest::SurfaceStructure(_)
+                    | ModelRequest::SurfaceExtrude(_)
                     | ModelRequest::Alignment(_)
                     | ModelRequest::GearPair(_)
                     | ModelRequest::ScrewConnection(_)
@@ -3866,7 +3880,13 @@ impl ModelToolController {
             ui.small(notice);
             ui.separator();
         }
-        if let Some(operations) = &mut self.operations {
+        let surface = if let Some(ModelForm::Extrude(panel)) = &mut self.form {
+            panel.allow_surface = self.operations.is_some();
+            panel.surface_active()
+        } else {
+            false
+        };
+        if !surface && let Some(operations) = &mut self.operations {
             if operations.show(ui) {
                 self.operation_changed();
             }

@@ -1,3 +1,4 @@
+mod surface;
 use super::{
     FormStamp, PreviewState,
     dimension::DimensionField,
@@ -55,6 +56,10 @@ pub enum ExtrudeEvent {
         stamp: FormStamp,
         request: Box<ExtrudeRequest>,
     },
+    SurfacePreview {
+        stamp: FormStamp,
+        request: Box<multicad_core::model::SurfaceExtrudeRequest>,
+    },
     Apply(FormStamp),
     Cancel,
 }
@@ -88,6 +93,7 @@ struct Draft {
     backward: EndCondition,
     total: DimensionField,
     picker: EndPicker,
+    surface: surface::Surface,
 }
 impl Draft {
     fn new(request: ExtrudeRequest) -> Result<Self, String> {
@@ -126,6 +132,7 @@ impl Draft {
             forward: EndCondition::new(&forward, &request.faces)?,
             backward: EndCondition::new(&backward, &request.faces)?,
             picker: EndPicker::default(),
+            surface: surface::Surface::new(None)?,
             total: DimensionField::from_dimension(&total, "mm")?,
             request,
         })
@@ -236,6 +243,7 @@ pub struct ExtrudePanel {
     draft: Option<Draft>,
     error: Option<String>,
     picking_available: bool,
+    pub(super) allow_surface: bool,
     sheet_operation: Option<SheetExtrusion>,
     /// Why a tool-first form has no profile yet (CAD-400). Preview and Apply
     /// refuse with this explanation until a valid profile set is picked.
@@ -296,6 +304,11 @@ impl ExtrudePanel {
         if operation.is_some()
             && let Some(draft) = &mut self.draft
         {
+            draft.surface.active = false;
+        }
+        if operation.is_some()
+            && let Some(draft) = &mut self.draft
+        {
             draft.picker.cancel();
         }
     }
@@ -346,7 +359,8 @@ impl ExtrudePanel {
     /// controls and show no arrow.
     pub(crate) fn gizmo_distance(&self, document: &Document) -> Option<Result<f64, String>> {
         let draft = self.draft.as_ref()?;
-        if draft.extent != ExtentChoice::OneSided
+        if draft.surface.active
+            || draft.extent != ExtentChoice::OneSided
             || draft.forward.kind != super::termination::EndKind::Distance
         {
             return None;
@@ -457,13 +471,11 @@ impl ExtrudePanel {
             hit,
             &forbidden,
             None,
+            draft.surface.active,
         )?
         .ok_or("Choose a planar face")?;
         draft.picker.cancel();
-        match side {
-            EndSide::Forward => draft.forward.accept(choice),
-            EndSide::Backward => draft.backward.accept(choice),
-        }
+        draft.accept_target(side, choice);
         draft.stamp.changed();
         self.error = None;
         Ok(())
@@ -494,10 +506,7 @@ impl ExtrudePanel {
                 .map(|o| o.feature)
                 .collect::<Vec<_>>(),
         ) {
-            match side {
-                EndSide::Forward => draft.forward.accept(choice),
-                EndSide::Backward => draft.backward.accept(choice),
-            }
+            draft.accept_target(side, choice);
             draft.stamp.changed();
             self.error = None;
             return true;
@@ -510,6 +519,9 @@ impl ExtrudePanel {
         capabilities: ExtrudeCapabilities,
     ) -> Result<ExtrudeRequest, String> {
         let draft = self.draft.as_ref().ok_or("Start Extrude first")?;
+        if draft.surface.active {
+            return Err("Use the Surface Normal request for this extrusion".into());
+        }
         if draft.request.outputs.is_empty()
             && let Some(missing) = &self.missing
         {
@@ -542,6 +554,28 @@ impl ExtrudePanel {
         ui.small(crate::localization::text("Preview checks native solids. Apply changes the document only after that preview succeeds."));
         ui.separator();
         let mut changed = false;
+        if self.allow_surface && self.sheet_operation.is_none() {
+            let before = draft.surface.active;
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(
+                    &mut draft.surface.active,
+                    false,
+                    crate::localization::text("Straight"),
+                );
+                ui.selectable_value(
+                    &mut draft.surface.active,
+                    true,
+                    crate::localization::text("Surface Normal"),
+                );
+            });
+            if before != draft.surface.active {
+                changed = true;
+                draft.picker.cancel();
+            }
+        }
+        if draft.surface.active {
+            return self.show_surface(ui, document, preview, changed);
+        }
         if let Some(operation) = self.sheet_operation {
             let (title, help) = match operation {
                 SheetExtrusion::Cut => (

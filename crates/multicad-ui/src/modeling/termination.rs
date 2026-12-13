@@ -258,11 +258,13 @@ pub(super) enum PickChoice {
         instance: EntityId,
         key: TopologyKey,
         stamp: SceneStamp,
+        placement: Option<[f64; 2]>,
     },
 }
 #[derive(Default)]
 pub(super) struct EndPicker {
     pub active: Option<(EndSide, EndKind)>,
+    pub cylindrical: bool,
     hovered: Option<PickChoice>,
     message: Option<String>,
 }
@@ -327,6 +329,7 @@ impl EndPicker {
                         pointer,
                         forbidden,
                         self.hovered.as_ref(),
+                        self.cylindrical,
                     )
                 })
                 .transpose()
@@ -408,7 +411,11 @@ impl EndPicker {
                     if kind == EndKind::Plane {
                         "Select a visible construction-plane glyph or use its explicit list"
                     } else {
-                        "Select a named planar face on the current model"
+                        if self.cylindrical {
+                            "Pick the curved side of the cylinder"
+                        } else {
+                            "Select a named planar face on the current model"
+                        }
                     }
                     .into(),
                 );
@@ -424,6 +431,7 @@ fn pick_face(
     pointer: egui::Pos2,
     forbidden: &[EntityId],
     cached: Option<&PickChoice>,
+    cylindrical: bool,
 ) -> Result<Option<PickChoice>, String> {
     let scene = view.scene.ok_or("Wait for the current canonical model")?;
     let Some(ray) = view.camera.ray(pointer, view.rect) else {
@@ -432,7 +440,15 @@ fn pick_face(
     let Some(hit) = scene.pick_face_section(ray, view.section) else {
         return Ok(None);
     };
-    face_choice(document, revision, scene, &hit, forbidden, cached)
+    face_choice(
+        document,
+        revision,
+        scene,
+        &hit,
+        forbidden,
+        cached,
+        cylindrical,
+    )
 }
 pub(super) fn face_choice(
     document: &Document,
@@ -441,6 +457,7 @@ pub(super) fn face_choice(
     hit: &crate::viewport::Hit,
     forbidden: &[EntityId],
     cached: Option<&PickChoice>,
+    cylindrical: bool,
 ) -> Result<Option<PickChoice>, String> {
     if hit.stamp != scene.stamp()
         || !matches!(
@@ -471,7 +488,9 @@ pub(super) fn face_choice(
         instance,
         key,
         stamp,
+        placement: None,
     }) = cached
+        && !cylindrical
         && *stamp == scene.stamp()
         && *instance == hit.instance
         && *key == hit.key
@@ -490,7 +509,43 @@ pub(super) fn face_choice(
         .iter()
         .find(|e| e.key == hit.key)
         .ok_or("Selected face is missing")?;
-    if element.frames.is_empty() {
+    let placement = if cylindrical {
+        use multicad_core::{references::AnalyticGeometry::CircularArc, sketch::dot};
+        use multicad_precision::PortableMath as _;
+        let mut rims = snapshot.elements.iter().filter_map(|e| match e.geometry {
+            Some(CircularArc {
+                frame,
+                radius_mm,
+                sweep_rad,
+                ..
+            }) if e.key.kind == TopologyKind::Edge
+                && (sweep_rad.abs() - std::f64::consts::TAU).abs() < 1e-8
+                && element.origins.is_subset(&e.origins) =>
+            {
+                Some((frame, radius_mm))
+            }
+            _ => None,
+        });
+        let (Some((base, r)), Some((end, r2)), None) = (rims.next(), rims.next(), rims.next())
+        else {
+            return Err("Pick the curved side of an unmodified cylinder".into());
+        };
+        if !element.frames.is_empty() || hit.key.kind != TopologyKind::Face || r != r2 {
+            return Err("Pick the curved side of the cylinder".into());
+        }
+        let delta = std::array::from_fn(|i| hit.point_mm[i] - base.origin_mm[i]);
+        let span = std::array::from_fn(|i| end.origin_mm[i] - base.origin_mm[i]);
+        let normal = base.normal();
+        Some([
+            dot(delta, base.v)
+                .portable_atan2(dot(delta, base.u))
+                .to_degrees(),
+            dot(delta, normal) - dot(span, normal) / 2.,
+        ])
+    } else {
+        None
+    };
+    if !cylindrical && element.frames.is_empty() {
         return Err("Choose a named planar face; curved or unframed surfaces cannot be picked as an end target".into());
     }
     for frame in &element.frames {
@@ -507,6 +562,7 @@ pub(super) fn face_choice(
         instance: hit.instance,
         key: hit.key,
         stamp: scene.stamp(),
+        placement,
     }))
 }
 fn paint_plane(

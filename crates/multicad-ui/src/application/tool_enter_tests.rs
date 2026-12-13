@@ -225,3 +225,117 @@ fn enter_applies_extrude_and_an_invalid_focused_value_shows_its_error_instead() 
     });
     assert!(!h.modeling());
 }
+
+#[test]
+fn extrude_surface_normal_picks_the_side_previews_and_edits_on_the_same_part() {
+    let (doc, sketch) = rectangle_sketch();
+    let mut session = Session::new(doc).unwrap();
+    let cylinder = PrimitiveRequest::new(
+        "Roll",
+        PrimitiveParameters::Cylinder {
+            radius: model::length(25.),
+            height: model::length(60.),
+            frame: Default::default(),
+        },
+    );
+    session
+        .commit(
+            model::prepare_primitive(&session, 0, Actor::local(Channel::Ui), &cylinder)
+                .unwrap()
+                .prepared,
+        )
+        .unwrap();
+    let mut h = Harness::with_size(session.document().clone(), egui::vec2(1440., 960.));
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.app.current_mut().sketch.camera = crate::camera::Camera {
+        target: [0., 0., 30.],
+        scale: 5.,
+        pitch: 0.,
+        ..Default::default()
+    };
+    h.frame(vec![]);
+    h.app
+        .current_mut()
+        .sketch
+        .set_tree_selection_for_tests(BTreeSet::from([sketch]));
+    h.app
+        .invoke(Command::Modeling(ModelingTool::Extrude), &[], Channel::Ui)
+        .unwrap();
+    h.frame(vec![]);
+    assert!(h.texts().iter().any(|label| label == "Distance"));
+    h.click_label("Surface Normal");
+    h.click_label("Pick cylinder side");
+    h.frame(vec![]);
+    assert!(
+        h.app
+            .current()
+            .sketch
+            .model_for_tests()
+            .termination_picking(),
+        "{:?}",
+        h.texts()
+    );
+    let viewport = h.app.current().sketch.viewport_rect.unwrap();
+    let [x, y, _] = h
+        .app
+        .current()
+        .sketch
+        .camera
+        .project([0., 0., 30.], viewport);
+    h.click_at(egui::pos2(x, y));
+    h.frame(vec![]);
+    assert!(
+        !h.app
+            .current()
+            .sketch
+            .model_for_tests()
+            .termination_picking(),
+        "{:?}",
+        h.texts()
+    );
+    h.type_into_field("Axial offset", "3");
+    h.type_into_field("Around cylinder", "32");
+    let ready = |app: &Application| {
+        let p = app.current();
+        p.sketch.model_can_apply(&p.session, &p.resources)
+    };
+    h.until("a raised surface preview", ready);
+    assert_eq!(h.revision(), 0);
+    h.type_into_field_and_enter("Signed depth", "2");
+    h.until("joined cylinder", |app| {
+        app.current().session.revision() == 1
+    });
+    let doc = h.app.current().session.document();
+    let request = doc
+        .entities()
+        .find_map(|e| model::read_surface_extrude(doc, e.id).ok())
+        .unwrap();
+    assert_eq!(request.input.body, cylinder.body);
+    let [angle, shift, depth] = request
+        .resolve(h.app.current().session.parameters())
+        .unwrap();
+    assert!((angle.to_degrees() - 32.).abs() < 1e-7);
+    assert_eq!([shift, depth], [3., 2.]);
+    h.until("rebuilt cylinder", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    let p = h.app.current_mut();
+    p.sketch
+        .begin_feature_edit(
+            &p.session,
+            &p.resources,
+            &p.scene,
+            request.feature,
+            Channel::Ui,
+        )
+        .unwrap();
+    h.until("reopened emboss", ready);
+    h.type_into_field_and_enter("Signed depth", "-2");
+    h.until("deboss", |app| app.current().session.revision() == 2);
+    let session = &h.app.current().session;
+    let revised = model::read_surface_extrude(session.document(), request.feature).unwrap();
+    assert_eq!(revised.resolve(session.parameters()).unwrap()[2], -2.);
+    assert_eq!(revised.face, request.face);
+}

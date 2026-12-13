@@ -53,6 +53,7 @@ pub enum ModelRequest {
     GearPair(Box<GearPairCommand>),
     ScrewConnection(Box<ScrewConnectionCommand>),
     ProfileConnection(Box<model::ProfileConnectionRequest>),
+    SurfaceExtrude(Box<model::SurfaceExtrudeRequest>),
     SurfaceStructure(Box<model::SurfaceStructureRequest>),
     Revolve(Box<RevolveRequest>),
     Booleans(Vec<BooleanRequest>),
@@ -114,6 +115,12 @@ impl ModelRequest {
             }
             Self::Fence(_) | Self::ModeledFence(_) => {
                 return Err("Reopen the complete fence run to edit generated members".into());
+            }
+            Self::SurfaceExtrude(request) => {
+                if request.feature != feature {
+                    return Err("Surface Normal feature identity changed".into());
+                }
+                model::prepare_surface_extrude(session, session.revision(), actor, request)
             }
             Self::SurfaceStructure(request) => {
                 if request.feature != feature {
@@ -421,6 +428,9 @@ impl ModelRequest {
             Self::Gear(request) => model::prepare_gear(session, session.revision(), actor, request),
             Self::GearPair(command) => return command.prepare(session, actor),
             Self::ScrewConnection(command) => return command.prepare(session, actor),
+            Self::SurfaceExtrude(request) => {
+                model::prepare_surface_extrude(session, session.revision(), actor, request)
+            }
             Self::SurfaceStructure(request) => {
                 model::prepare_surface_structure(session, session.revision(), actor, request)
             }
@@ -741,6 +751,9 @@ impl ModelForm {
             Self::Scale(panel) => panel
                 .request(document, capabilities.new_body)
                 .map(|command| ModelRequest::Scale(Box::new(command))),
+            Self::Extrude(panel) if panel.surface_active() => panel
+                .surface_request(document)
+                .map(|r| ModelRequest::SurfaceExtrude(Box::new(r))),
             Self::Extrude(panel) => panel
                 .request(document, capabilities)
                 .map(|request| ModelRequest::Extrude(Box::new(request))),
@@ -812,6 +825,10 @@ impl ModelForm {
                 .show(ui, document, capabilities, preview)
                 .map(|event| match event {
                     ExtrudeEvent::Changed(_) => ModelEvent::Changed,
+                    ExtrudeEvent::SurfacePreview { stamp, request } => ModelEvent::Preview {
+                        stamp,
+                        request: ModelRequest::SurfaceExtrude(request),
+                    },
                     ExtrudeEvent::Preview { stamp, request } => ModelEvent::Preview {
                         stamp,
                         request: ModelRequest::Extrude(request),

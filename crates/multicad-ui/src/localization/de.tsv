@@ -5758,3 +5758,24 @@ Tangent mismatch	Tangentenabweichung
 Cross-seam curvature difference	Krümmungsdifferenz quer zur Kante
 Stations along the edge · hover for values	Messpunkte entlang der Kante · Werte bei Mauszeigerkontakt
 Samples exclude the endpoints. Small defects between samples can be missed.	Die Endpunkte sind ausgenommen. Kleine Fehler zwischen den Messpunkten können unentdeckt bleiben.
+Surface Normal	Flächennormale
+Surface Normal extrusion	Extrusion entlang der Flächennormale
+Use one closed sketch with horizontal and vertical lines. Pick the center on the cylinder.	Eine geschlossene Kontur mit waagerechten und senkrechten Linien verwenden. Den Mittelpunkt auf dem Zylinder auswählen.
+Pick cylinder side	Zylindermantel auswählen
+Pick the curved side of the cylinder	Den Zylindermantel auswählen
+Pick a point on the curved side to center the profile	Punkt auf dem Zylindermantel als Profilmitte auswählen
+Around cylinder	Winkel am Umfang
+Angle of the profile center about the cylinder axis	Winkel der Profilmitte um die Zylinderachse
+Axial offset	Axialer Versatz
+Distance from the middle along the cylinder axis	Abstand von der Mitte entlang der Zylinderachse
+Signed depth	Tiefe mit Vorzeichen
+Positive raises the surface. Negative cuts into it.	Positive Werte tragen Material auf. Negative Werte tragen Material ab.
+Emboss	Erhaben
+Deboss	Vertieft
+Enter a nonzero depth	Eine Tiefe ungleich null eingeben
+Select one closed sketch region	Einen geschlossenen Skizzenbereich auswählen
+Use a sketch outline without interior holes	Eine Skizzenkontur ohne Innenlöcher verwenden
+The selected cylinder is missing	Der gewählte Zylinder fehlt
+Pick the curved side of an unmodified cylinder	Den Mantel eines unveränderten Zylinders auswählen
+Surface Normal currently needs horizontal and vertical sketch lines	Die Extrusion entlang der Flächennormale erfordert waagerechte und senkrechte Skizzenlinien
+Constrain each sketch edge horizontally or vertically before wrapping it	Vor dem Umwickeln alle Skizzenkanten waagerecht oder senkrecht festlegen

@@ -85,6 +85,7 @@ impl ModelToolController {
     /// Extrude (new feature or feature edit) or Revolve owns a viewport gizmo.
     pub fn operation_gizmo_active(&self) -> bool {
         self.operation.guide.is_some()
+            && !matches!(&self.form,Some(ModelForm::Extrude(panel)) if panel.surface_active())
             && self
                 .operations
                 .as_ref()
