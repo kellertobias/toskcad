@@ -32,6 +32,25 @@ fn slider(
 }
 
 impl Workspace {
+    pub(super) fn open_study(
+        &mut self,
+        saved: Option<(&multicad_core::document::Entity, ForceStudy)>,
+    ) {
+        self.title = saved
+            .as_ref()
+            .map(|(e, _)| e.name.clone())
+            .unwrap_or_default();
+        self.saved = saved.map(|(e, s)| (e.id, s));
+        self.study = self
+            .saved
+            .as_ref()
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default();
+        self.reset_selection();
+        self.custom = self.study.acceleration_m_s2 != ForceStudy::default().acceleration_m_s2;
+        self.notice = None;
+    }
+
     fn choose_study(&mut self, ui: &mut egui::Ui, doc: &Document) {
         let saved = self.saved.as_ref().map(|(id, _)| *id);
         let mut next = saved;
@@ -48,20 +67,10 @@ impl Workspace {
                 }
             });
         if next != saved {
-            self.saved = next
-                .and_then(|id| doc.get(id))
-                .and_then(|e| simulation::force_study(e).map(|s| (e.id, s)));
-            self.study = self
-                .saved
-                .as_ref()
-                .map(|(_, s)| s.clone())
-                .unwrap_or_default();
-            self.title = next
-                .and_then(|id| doc.get(id))
-                .map_or(String::new(), |e| e.name.clone());
-            self.reset_selection();
-            self.custom = self.study.acceleration_m_s2 != ForceStudy::default().acceleration_m_s2;
-            self.notice = None;
+            self.open_study(
+                next.and_then(|id| doc.get(id))
+                    .and_then(|e| simulation::force_study(e).map(|study| (e, study))),
+            );
         }
         let mut id = self.study.scope;
         ui.label(text("Assembly or group"));
@@ -240,9 +249,9 @@ impl Workspace {
             ui.strong(text("Select a second part to create a rigid connection."));
         }
         self.choose_study(ui, session.document());
-        if self.view != View::Deformation {
+        if matches!(self.view, View::Adjust | View::Table) {
             self.adjustments(ui);
-        } else {
+        } else if self.view == View::Deformation {
             NumericField::new(text("Reference modulus"), "MPa")
                 .help(text(
                     "Used only when the project material has no elastic modulus.",
@@ -252,6 +261,15 @@ impl Workspace {
         self.update(session, scene);
         if self.view == View::Deformation {
             self.preview.legend(ui, self.single());
+        } else if self.view == View::Balance {
+            if let Some(report) = &self.preview.balance {
+                balance::inspector(ui, report, &mut self.study.support_edge);
+            } else if self.malformed.iter().any(Option::is_some) {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    text("Enter valid acceleration values."),
+                );
+            }
         }
         match &self.result {
             Some(Ok(r)) => {

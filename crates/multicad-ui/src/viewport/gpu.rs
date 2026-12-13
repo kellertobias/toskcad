@@ -87,7 +87,54 @@ struct Draw {
     instances: wgpu::Buffer,
     count: u32,
 }
+// Span samples belong to the occurrence, not the shared display mesh.
+// 16,384 leaves × 128 samples fit within a 1024 × 2048 texture.
+fn contour_group(
+    device: &wgpu::Device,
+    queue: Option<&wgpu::Queue>,
+    layout: &wgpu::BindGroupLayout,
+    mut pixels: Vec<u8>,
+) -> wgpu::BindGroup {
+    let count = pixels.len() as u32 / 4;
+    let width = count.clamp(1, 1024);
+    let height = count.div_ceil(width).max(1);
+    let descriptor = wgpu::TextureDescriptor {
+        label: Some("Displacement samples"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    };
+    let texture = if let Some(queue) = queue {
+        pixels.resize((width * height * 4) as usize, 0);
+        device.create_texture_with_data(
+            queue,
+            &descriptor,
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &pixels,
+        )
+    } else {
+        device.create_texture(&descriptor)
+    };
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("CAD displacement contours"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())),
+        }],
+    })
+}
+
 struct PreparedScene {
+    contours: Option<wgpu::BindGroup>,
     scene: Arc<Scene>,
     selection: Option<Selection>,
     draws: Vec<Draw>,
@@ -106,6 +153,8 @@ pub(crate) const ORIGIN_AXES: [([f64; 3], [u8; 3]); 3] = [
 ];
 
 struct Renderer {
+    contour_layout: wgpu::BindGroupLayout,
+    no_contours: wgpu::BindGroup,
     format: wgpu::TextureFormat,
     pipelines: [wgpu::RenderPipeline; 3],
     stock_pipeline: wgpu::RenderPipeline,
@@ -192,9 +241,23 @@ impl Renderer {
                 scene: None,
             }
         });
+        let contour_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("CAD contour layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let no_contours = contour_group(device, None, &contour_layout, Vec::new());
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("CAD solids layout"),
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(&layout), Some(&contour_layout)],
             immediate_size: 0,
         });
         let pipeline = |topology, entry, compare, write, bias, stock| {
@@ -330,6 +393,8 @@ impl Renderer {
             highlight_edges,
             axes_pipeline,
             axes_vertices,
+            contour_layout,
+            no_contours,
             panes,
             meshes: BTreeMap::new(),
         }
@@ -484,6 +549,7 @@ impl Renderer {
                     }),
                 );
             }
+            let mut samples = Vec::new();
             let mut draws = Vec::with_capacity(groups.len());
             for (id, instances) in groups {
                 let mesh = self.meshes[&id].clone();
@@ -493,6 +559,20 @@ impl Renderer {
                     records += 1;
                     for row in instance.transform.rows() {
                         floats(&mut bytes, row);
+                    }
+                    if let Some(span) = scene.contours.get(&instance.id) {
+                        // False color overrides material and selection. Reuse those
+                        // instance slots so ordinary draws need no extra vertex data.
+                        floats(
+                            &mut bytes,
+                            [span.start as f32, span.end as f32, span.axis as f32, 1.],
+                        );
+                        words(
+                            &mut bytes,
+                            [(samples.len() / 4) as u32, 4, span.colors.len() as u32, 0],
+                        );
+                        samples.extend_from_slice(span.colors.as_flattened());
+                        continue;
                     }
                     floats(&mut bytes, instance.color.map(|v| v as f32 / 255.));
                     let (face, part) = match &selection {
@@ -571,6 +651,8 @@ impl Renderer {
                 });
             }
             Arc::new(PreparedScene {
+                contours: (!samples.is_empty())
+                    .then(|| contour_group(device, Some(queue), &self.contour_layout, samples)),
                 scene: scene.clone(),
                 selection,
                 draws,
@@ -662,6 +744,12 @@ impl Renderer {
     fn paint(&self, pass: &mut wgpu::RenderPass<'_>, style: DisplayStyle, slot: usize) {
         let pane = &self.panes[slot];
         pass.set_bind_group(0, &pane.bind_group, &[]);
+        let contours = pane
+            .scene
+            .as_ref()
+            .and_then(|s| s.contours.as_ref())
+            .unwrap_or(&self.no_contours);
+        pass.set_bind_group(1, contours, &[]);
         let selection = pane
             .scene
             .as_ref()

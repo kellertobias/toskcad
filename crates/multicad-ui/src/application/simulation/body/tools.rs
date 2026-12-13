@@ -119,6 +119,7 @@ impl Workspace {
         ui.separator();
         for (view, name) in [
             (View::Adjust, "Adjust forces"),
+            (View::Balance, "Balance"),
             (View::Deformation, "Deformation"),
             (View::Table, "Load table"),
         ] {

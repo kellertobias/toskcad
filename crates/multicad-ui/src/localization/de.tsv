@@ -5432,7 +5432,9 @@ Mass	Masse
 Missing load data.	Lastdaten fehlen.
 New force study	Neue Kraftstudie
 No path to a fixed support.	Keine Verbindung zu einem festen Auflager.
-Part centers · rectangular beam estimate. No contact, stress or failure analysis.	Bauteilmitten · Näherung für Rechteckbalken. Keine Kontakt-, Spannungs- oder Versagensanalyse.
+Beam estimates along supported spans. Other parts use one value. No stress or failure analysis.	Balkennäherung entlang gestützter Spannweiten. Sonstige Teile haben einen Wert. Keine Spannungs- oder Versagensanalyse.
+Hover to read a value. Select a span to see its curve.	Zeiger über ein Teil bewegen, um den Wert zu lesen. Für die Kurve einen Balken auswählen.
+Peak on selection	Maximum der Auswahl
 Project assembly	Projektbaugruppe
 Reference modulus	Referenz-E-Modul
 Reset adjustable	Anpassung zurücksetzen
@@ -5550,3 +5552,20 @@ Yellow ring: payload · colored dot: floor resultant. Click the plan to move the
 Select a part in the current study.	Ein Bauteil der aktuellen Studie auswählen.
 Select a specific part in the viewport or expand the assembly.	Ein bestimmtes Bauteil in der Ansicht auswählen oder die Baugruppe aufklappen.
 Show a part in the Model tree to see it here.	Ein Bauteil im Modellbaum einblenden, um es hier zu sehen.
+Balance	Gleichgewicht
+Center of mass	Schwerpunkt
+World X, Y, Z · mm	Weltkoordinaten X, Y, Z · mm
+Estimated from part bounds and mass, including hidden parts.	Aus Bauteilgrenzen und Massen geschätzt, einschließlich ausgeblendeter Bauteile.
+Fix a base part to calculate the tipping moment.	Ein Basisteil fixieren, um das Kippmoment zu berechnen.
+Support edge	Kippkante
+Auto	Automatisch
+Tipping moment	Kippmoment
+Outward	Nach außen
+Restoring	Rückstellend
+At balance	Im Gleichgewicht
+Another edge has an outward moment.	An einer anderen Kante wirkt ein Moment nach außen.
+No downward load. Floor contact is not assured.	Keine Last nach unten. Bodenkontakt ist nicht gesichert.
+All parts act as one body. Loads act at part centers. The rectangle covers the lowest fixed parts. No anchors or sliding are modeled.	Alle Bauteile wirken als ein Körper. Lasten greifen in der Bauteilmitte an. Das Rechteck umfasst die tiefsten fixierten Bauteile. Verankerungen und Gleiten werden nicht berücksichtigt.
+Complete the mass and load data for every part.	Massen und Lasten für alle Bauteile vervollständigen.
+Native part bounds are missing or invalid.	Native Bauteilgrenzen fehlen oder sind ungültig.
+Balance is outside the calculation range.	Das Gleichgewicht liegt außerhalb des Berechnungsbereichs.

@@ -684,6 +684,16 @@ pub enum SceneScope {
     /// Source-neutral presentation, never a model preview or geometry proof.
     Presentation,
 }
+/// Equally spaced colors along a world axis for one physical occurrence.
+/// Mesh sharing and selection stay independent of the display field.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ForceContour {
+    pub axis: usize,
+    pub start: f64,
+    pub end: f64,
+    pub colors: Vec<[u8; 4]>,
+}
+
 #[derive(Clone)]
 pub struct Scene {
     scope: SceneScope,
@@ -717,6 +727,7 @@ pub struct Scene {
     cut_meshes: BTreeMap<EntityId, Arc<Geometry>>,
     import_preview_roots: Arc<BTreeSet<EntityId>>,
     pub(super) false_color: bool,
+    pub(super) contours: BTreeMap<EntityId, ForceContour>,
 }
 /// A display-only element drawn with a host instance (CAD-429): a door or
 /// window inside its wall opening. It shares the host's visibility, is
@@ -904,6 +915,7 @@ impl Scene {
             cut_meshes: BTreeMap::new(),
             import_preview_roots: Arc::default(),
             false_color: false,
+            contours: BTreeMap::new(),
         })
     }
     /// Attach immutable results from this exact source evaluation. Structural
@@ -1523,6 +1535,7 @@ impl Scene {
     pub(crate) fn force_presentation(
         &self,
         colors: &BTreeMap<multicad_core::model::OccurrencePath, [u8; 4]>,
+        contours: &BTreeMap<multicad_core::model::OccurrencePath, ForceContour>,
     ) -> Result<Arc<Self>, String> {
         let receipt = self
             .assembly_evaluation()
@@ -1554,6 +1567,19 @@ impl Scene {
         view.display_leaf_paths = paths;
         view.display_origin = Some((self.stamp, receipt.source_hash));
         view.false_color = true;
+        for (id, path) in &view.display_leaf_paths {
+            if let Some(span) = contours.get(path) {
+                if span.axis > 2
+                    || !(2..=128).contains(&span.colors.len())
+                    || !span.start.is_finite()
+                    || !span.end.is_finite()
+                    || span.end as f32 <= span.start as f32
+                {
+                    return Err("Invalid displacement contour span".into());
+                }
+                view.contours.insert(*id, span.clone());
+            }
+        }
         Ok(Arc::new(view))
     }
 

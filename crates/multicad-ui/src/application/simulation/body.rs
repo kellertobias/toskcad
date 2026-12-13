@@ -38,6 +38,7 @@ fn vector(values: [f64; 3]) -> String {
     values.map(number).join("   ")
 }
 
+mod balance;
 mod canvas;
 mod inspector;
 mod preview;
@@ -53,6 +54,7 @@ use std::collections::{BTreeMap, BTreeSet};
 enum View {
     #[default]
     Adjust,
+    Balance,
     Deformation,
     Table,
 }
@@ -60,6 +62,7 @@ enum View {
 #[derive(Default)]
 pub(super) struct Workspace {
     study: ForceStudy,
+    initialized: bool,
     saved: Option<(EntityId, ForceStudy)>,
     title: String,
     notice: Option<String>,
@@ -119,6 +122,23 @@ impl Workspace {
         can_edit: bool,
     ) {
         let scene = current(session, feed);
+        if scene.is_some() && !self.initialized {
+            self.initialized = true;
+            let mut saved = session
+                .document()
+                .entities()
+                .filter_map(|e| simulation::force_study(e).map(|study| (e, study)));
+            // A single saved setup has an unambiguous entry point. Leave
+            // multi-study projects on the chooser and respect New study.
+            if let Some((entity, study)) = saved.next()
+                && saved.next().is_none()
+            {
+                self.open_study(Some((entity, study)));
+                if !self.study.fixed.is_empty() && !self.study.rigid_links.is_empty() {
+                    self.view = View::Deformation;
+                }
+            }
+        }
         if self.stamp != scene.map(Scene::stamp) {
             self.last = None;
             self.result = None;
@@ -294,7 +314,24 @@ impl Workspace {
                 ui.label(text("Show a part in the Model tree to see it here."));
                 return;
             }
-            match self.canvas.show(ui, scene, &colors) {
+            let overlay = self
+                .preview
+                .balance
+                .as_ref()
+                .and_then(|b| b.as_ref().ok())
+                .filter(|_| self.view != View::Deformation)
+                .map(|report| balance::Overlay {
+                    report,
+                    edge: self.study.support_edge,
+                    detailed: self.view == View::Balance,
+                });
+            match self.canvas.show(
+                ui,
+                scene,
+                &colors,
+                overlay,
+                (self.view == View::Deformation).then_some(&self.preview),
+            ) {
                 Ok(Some(choice)) => {
                     self.select(choice, tools::multiple(ui));
                     self.reveal = true;
@@ -457,6 +494,70 @@ mod tests {
     };
 
     #[test]
+    fn loaded_bookcase_opens_with_distinct_shelf_displacements_and_balance() {
+        use multicad_core::project_file;
+        let mut bytes = &include_bytes!("../../../../../examples/heavy-books.tcd")[..];
+        let loaded = project_file::read(
+            &mut bytes,
+            Default::default(),
+            &project_file::supported_capabilities(),
+        )
+        .unwrap();
+        let mut h = Harness::with_size(loaded.project.document, egui::vec2(1440., 1000.));
+        h.click_label("Simulation");
+        h.click_label("Forces");
+        h.until("saved gravity study", |app| {
+            app.current().simulation.body.result.is_some()
+        });
+        let body = &h.app.current().simulation.body;
+        assert_eq!(body.title, "Heavy books");
+        assert!(body.view == super::View::Deformation);
+        let result = body.result.as_ref().unwrap().as_ref().unwrap();
+        assert!(result.unsupported.is_empty());
+        assert_eq!(result.groups.len(), 3);
+        let colors = body.colors();
+        assert_eq!(colors.len(), 40);
+        let mut mass = 0.;
+        let mut books = 0;
+        for row in &result.body.loads {
+            if body.names[&row.path].starts_with("Volume ") {
+                mass += row.load.as_ref().unwrap().mass_kg;
+                books += 1;
+            }
+        }
+        assert_eq!(books, 33);
+        assert!(mass > 140. && mass < 150., "book mass {mass}");
+        let shelf_colors = ["Shelf 1", "Shelf 2", "Shelf 3"].map(|shelf| {
+            let path = body
+                .names
+                .iter()
+                .find(|(_, name)| name.as_str() == shelf)
+                .unwrap()
+                .0;
+            let span = &body.preview.contours[path];
+            assert_eq!(span.axis, 0);
+            let at = |x| body.preview.probe(path, [x, 0., 0.]).unwrap();
+            assert!(at(500.) > at(24.) && at(500.) > at(976.));
+            assert_ne!(span.colors[0], colors[path]);
+            colors[path]
+        });
+        assert_eq!(
+            shelf_colors
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            3
+        );
+        h.click_label("Balance");
+        let body = &h.app.current().simulation.body;
+        assert!(body.view == super::View::Balance);
+        let balance = body.preview.balance.as_ref().unwrap().as_ref().unwrap();
+        assert!(balance.footprint.is_some());
+        assert!((balance.center_mm[1] - 160.).abs() < 1e-6);
+        assert!(balance.center_mm[2] > 300. && balance.center_mm[2] < 550.);
+    }
+
+    #[test]
     fn forces_open_native_body_loads_and_allow_a_fixed_floor_and_side_acceleration() {
         let (mut session, [floor, _]) = wood_joint_panels(
             20.,
@@ -549,6 +650,33 @@ mod tests {
         h.click_label("Mass");
         h.type_into_field("Mass", "12.5");
         h.type_into_field("Force Z", "-150");
+        h.click_label("Balance");
+        h.click_label("+X");
+        let body = &h.app.current().simulation.body;
+        assert_eq!(
+            body.study.support_edge,
+            Some(multicad_core::simulation::SupportEdge::MaxX)
+        );
+        let balance = body.preview.balance.as_ref().unwrap().as_ref().unwrap();
+        assert!(balance.footprint.is_some());
+        // The extra vertical force contributes to the moment, not the center.
+        assert!((balance.center_mm[2] - (10. + 12.5 * 145.) / 13.5).abs() < 1e-5);
+        let output = h.render(vec![]);
+        for caption in ["Center of mass", "Tipping moment · +X"] {
+            assert!(
+                output.shapes.iter().any(
+                    |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == caption)
+                )
+            );
+        }
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Circle(c)
+            if c.radius == 8. && c.stroke.color == egui::Color32::from_rgb(255,229,76)))
+        );
+        output.drop_without_applying_deltas();
         h.click_label("Deformation");
         let body = &h.app.current().simulation.body;
         let side = body.single().unwrap();

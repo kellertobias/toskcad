@@ -14,6 +14,7 @@ use std::{collections::BTreeMap, sync::Arc};
 pub(super) struct Canvas {
     scene: Option<Arc<Scene>>,
     colors: BTreeMap<OccurrencePath, [u8; 4]>,
+    contours: BTreeMap<OccurrencePath, viewport::ForceContour>,
     camera: Camera,
     style: Option<DisplayStyle>,
     grid: bool,
@@ -27,14 +28,19 @@ impl Canvas {
         ui: &mut egui::Ui,
         scene: &Scene,
         colors: &BTreeMap<OccurrencePath, [u8; 4]>,
+        overlay: Option<super::balance::Overlay<'_>>,
+        preview: Option<&super::preview::Preview>,
     ) -> Result<Option<Option<OccurrencePath>>, String> {
         let changed = self
             .scene
             .as_ref()
             .is_none_or(|view| !view.display_origin_matches(scene));
         let initial = changed || self.colors.is_empty();
-        if changed || &self.colors != colors {
-            self.scene = Some(scene.force_presentation(colors)?);
+        let empty = BTreeMap::new();
+        let contours = preview.map_or(&empty, |p| &p.contours);
+        if changed || &self.colors != colors || &self.contours != contours {
+            self.scene = Some(scene.force_presentation(colors, contours)?);
+            self.contours.clone_from(contours);
             self.colors.clone_from(colors);
         }
         let view = self.scene.clone().expect("prepared force view");
@@ -114,7 +120,17 @@ impl Canvas {
                 .and_then(|p| pick(self.camera, p))
                 .map(|hit| hit.path)
         });
+        if let Some(preview) = preview
+            && !response.dragged()
+            && let Some(hit) = response.hover_pos().and_then(|pos| pick(self.camera, pos))
+            && let Some(mm) = preview.probe(&hit.path, hit.point_mm)
+        {
+            response.on_hover_text_at_pointer(format!("{} mm", super::number(mm)));
+        }
         viewport::paint_scene(&painter, rect, view, self.camera, None, *style);
+        if let Some(overlay) = overlay {
+            overlay.paint(&painter, self.camera, rect);
+        }
         Ok(selection)
     }
 }
@@ -186,7 +202,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    if let Some(click) = canvas.show(ui, &source, &colors).unwrap() {
+                    if let Some(click) = canvas.show(ui, &source, &colors, None, None).unwrap() {
                         selected = Some(click);
                     }
                 },
@@ -214,13 +230,15 @@ mod tests {
         assert_eq!(click(screen.center()), Some(Some(occurrence.path.clone())));
         assert_eq!(click(egui::pos2(40., 40.)), Some(None));
         assert!(Arc::ptr_eq(&view, &viewport::painted_scene(&ctx).unwrap()));
-        let hidden = source.force_presentation(&BTreeMap::new()).unwrap();
+        let hidden = source
+            .force_presentation(&BTreeMap::new(), &BTreeMap::new())
+            .unwrap();
         assert!(hidden.instances().is_empty());
         let mut stale = occurrence.path.clone();
         stale.members.push(placement.driver);
         assert!(
             source
-                .force_presentation(&BTreeMap::from([(stale, color)]))
+                .force_presentation(&BTreeMap::from([(stale, color)]), &BTreeMap::new())
                 .is_err()
         );
         assert!(source.is_full_model());

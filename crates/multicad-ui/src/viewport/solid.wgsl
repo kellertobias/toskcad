@@ -3,6 +3,11 @@ struct Camera {
     viewport: vec4<f32>, clip: vec4<f32>, section: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
+@group(1) @binding(0) var contours: texture_2d<f32>;
+fn contour_color(index: u32) -> vec4<f32> {
+    let width = textureDimensions(contours).x;
+    return textureLoad(contours, vec2<i32>(i32(index % width), i32(index / width)), 0);
+}
 struct Vertex {
     @location(0) position: vec3<f32>, @location(1) face: u32,
     @location(2) row0: vec4<f32>, @location(3) row1: vec4<f32>, @location(4) row2: vec4<f32>,
@@ -53,6 +58,14 @@ fn solid_vertex(v: Vertex, stock: vec4<f32>) -> Fragment {
     if v.face >= 100000u && v.face < 0x10000000u {out.color=v.material; out.emphasis=0u;}
     if v.selection.w == 1u && v.selection.x != v.face {out.emphasis=3u;}
     if v.selection.y == 3u {out.color = v.color; out.emphasis = 6u;}
+    if v.selection.y == 4u {
+        // Interpolate the span coordinate across faces, including large flat
+        // panels triangulated with vertices only at the four corners.
+        let t = (world[u32(v.color.z)] - v.color.x) / (v.color.y - v.color.x);
+        out.emphasis = 7u;
+        out.stock_mm = vec3(t, f32(v.selection.z - 1u), 0.0);
+        out.stock_code = v.selection.x;
+    }
     return out;
 }
 @vertex fn vertex(v: Vertex) -> Fragment {
@@ -93,6 +106,12 @@ struct AxisFragment {
     if dot(camera.section.xyz, v.world) < camera.section.w { discard; }
     if v.emphasis==3u { discard; }
     if v.emphasis==6u {return v.color;}
+    if v.emphasis==7u {
+        let x = clamp(v.stock_mm.x, 0.0, 1.0) * round(v.stock_mm.y);
+        let a = contour_color(v.stock_code + u32(floor(x)));
+        let b = contour_color(v.stock_code + u32(ceil(x)));
+        return mix(a, b, fract(x));
+    }
     var light = 0.28 + 0.72 * abs(dot(normal,normalize(vec3(0.4,0.6,1.0))));
     var color = v.color.rgb;
     if v.emphasis == 0u && (v.stock_code & 7u) != 0u {

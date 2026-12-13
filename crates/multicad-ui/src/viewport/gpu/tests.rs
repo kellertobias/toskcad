@@ -439,6 +439,29 @@ fn gpu_keeps_four_prepared_views_independent_while_sharing_geometry() {
     assert_ne!(render(&renderer, 3), isolated[3]);
     assert_eq!(render(&renderer, 0), isolated[0]);
 
+    // A flat shelf face only has corner vertices. Its midspan must still
+    // show the computed peak, without tinting another pane's shared mesh.
+    let mut shelf = scene.as_ref().clone();
+    shelf.false_color = true;
+    shelf.contours.insert(
+        id,
+        crate::viewport::ForceContour {
+            axis: 0,
+            start: 0.,
+            end: 110.,
+            colors: vec![[0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 255, 255]],
+        },
+    );
+    renderer.prepare_pane(&device, &queue, &Arc::new(shelf), views[1].clone(), 1, 1);
+    let span = render(&renderer, 1);
+    let pixel = |x: usize| &span[(128 * 256 + x) * 4..(128 * 256 + x) * 4 + 3];
+    assert!(pixel(128)[0] > 245 && pixel(128)[2] < 10);
+    for x in [44, 212] {
+        assert!(pixel(x)[2] > 230 && pixel(x)[0] < 25);
+    }
+    assert!(pixel(84)[0].abs_diff(pixel(84)[2]) < 8);
+    assert_eq!(render(&renderer, 0), isolated[0]);
+
     renderer.prepare_pane(&device, &queue, &scene, views[0].clone(), 0, 2);
     renderer.finish_prepare(2);
     assert!(renderer.panes[1..].iter().all(|pane| pane.scene.is_none()));

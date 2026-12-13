@@ -4,7 +4,9 @@ use multicad_core::simulation::deformation::{self, Part};
 
 #[derive(Default)]
 pub(super) struct Preview {
-    values: BTreeMap<OccurrencePath, Result<f64, String>>,
+    pub(super) balance: Option<Result<simulation::Balance, &'static str>>,
+    pub(super) contours: BTreeMap<OccurrencePath, crate::viewport::ForceContour>,
+    pub(super) values: BTreeMap<OccurrencePath, Result<deformation::Profile, String>>,
     max: f64,
     fallback: usize,
     error: Option<String>,
@@ -64,6 +66,7 @@ impl Preview {
                 }
             })
             .collect();
+        preview.balance = Some(result.balance(|path| Some(parts[ids[path]].bounds_mm)));
         // ForceStudy::solve has validated the paths against this same receipt.
         let links: Vec<_> = study
             .rigid_links
@@ -75,13 +78,32 @@ impl Preview {
             .iter()
             .map(|paths| paths.iter().map(|path| ids[path]).collect())
             .collect();
-        match deformation::solve(&parts, &links, &groups) {
+        match deformation::solve_profiles(&parts, &links, &groups) {
             Ok(values) => {
                 for (row, value) in loads.iter().zip(values) {
-                    if let Ok(mm) = value {
-                        preview.max = preview.max.max(mm);
+                    if let Ok(span) = &value {
+                        preview.max = span.samples_mm.iter().copied().fold(preview.max, f64::max);
                     }
                     preview.values.insert(row.path.clone(), value);
+                }
+                for (path, value) in &preview.values {
+                    if let Ok(span) = value
+                        && span.samples_mm.len() > 1
+                    {
+                        preview.contours.insert(
+                            path.clone(),
+                            crate::viewport::ForceContour {
+                                axis: span.axis,
+                                start: span.min_mm,
+                                end: span.max_mm,
+                                colors: span
+                                    .samples_mm
+                                    .iter()
+                                    .map(|&mm| preview.tint(mm))
+                                    .collect(),
+                            },
+                        );
+                    }
                 }
             }
             Err(error) => preview.error = Some(error),
@@ -93,8 +115,67 @@ impl Preview {
             .get(path)
             .and_then(|v| v.as_ref().ok())
             .map_or(UNAVAILABLE, |v| {
-                ramp(if self.max > 0. { *v / self.max } else { 0. })
+                self.tint(v.samples_mm[v.samples_mm.len() / 2])
             })
+    }
+
+    fn tint(&self, mm: f64) -> [u8; 4] {
+        ramp(if self.max > 0. { mm / self.max } else { 0. })
+    }
+
+    pub(super) fn probe(&self, path: &OccurrencePath, point: [f64; 3]) -> Option<f64> {
+        let span = self.values.get(path)?.as_ref().ok()?;
+        let n = span.samples_mm.len() - 1;
+        if n == 0 {
+            return Some(span.samples_mm[0]);
+        }
+        let at = ((point[span.axis] - span.min_mm) / (span.max_mm - span.min_mm)).clamp(0., 1.)
+            * n as f64;
+        let a = span.samples_mm[at.floor() as usize];
+        let b = span.samples_mm[at.ceil() as usize];
+        Some(a + (b - a) * at.fract())
+    }
+
+    fn plot(&self, ui: &mut egui::Ui, span: &deformation::Profile) {
+        let peak = span.samples_mm.iter().copied().fold(0., f64::max);
+        ui.strong(format!(
+            "{}  {} mm",
+            text("Peak on selection"),
+            number(peak)
+        ));
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 64.), egui::Sense::hover());
+        let points = span
+            .samples_mm
+            .iter()
+            .enumerate()
+            .map(|(i, &mm)| {
+                let x = i as f32 / (span.samples_mm.len() - 1) as f32;
+                let y = if peak > 0. { (mm / peak) as f32 } else { 0. };
+                egui::pos2(
+                    rect.left() + rect.width() * x,
+                    rect.top() + 4. + (rect.height() - 8.) * y,
+                )
+            })
+            .collect::<Vec<_>>();
+        let painter = ui.painter_at(rect);
+        painter.line_segment(
+            [points[0], *points.last().unwrap()],
+            egui::Stroke::new(1., ui.visuals().weak_text_color()),
+        );
+        for (pair, mm) in points.windows(2).zip(&span.samples_mm) {
+            let [r, g, b, _] = self.tint(*mm);
+            painter.line_segment(
+                [pair[0], pair[1]],
+                egui::Stroke::new(2., egui::Color32::from_rgb(r, g, b)),
+            );
+        }
+        let axis = ["X", "Y", "Z"][span.axis];
+        ui.small(format!(
+            "{axis}  {} … {} mm",
+            number(span.min_mm),
+            number(span.max_mm)
+        ));
     }
     pub(super) fn legend(&self, ui: &mut egui::Ui, selected: Option<&OccurrencePath>) {
         controls::form_section(ui, text("Estimated displacement"), None);
@@ -124,9 +205,22 @@ impl Preview {
         });
         if let Some(value) = selected.and_then(|path| self.values.get(path)) {
             match value {
-                Ok(mm) => ui.strong(format!("{}  {} mm", text("Selected"), number(*mm))),
-                Err(e) => ui.colored_label(ui.visuals().warn_fg_color, text(e)),
+                Ok(span) if span.samples_mm.len() > 1 => self.plot(ui, span),
+                Ok(span) => {
+                    ui.strong(format!(
+                        "{}  {} mm",
+                        text("Selected"),
+                        number(span.samples_mm[0])
+                    ));
+                }
+                Err(e) => {
+                    ui.colored_label(ui.visuals().warn_fg_color, text(e));
+                }
             };
+        } else if !self.contours.is_empty() {
+            ui.label(text(
+                "Hover to read a value. Select a span to see its curve.",
+            ));
         }
         let missing = self.values.values().filter(|v| v.is_err()).count();
         if missing > 0 {
@@ -140,7 +234,7 @@ impl Preview {
             ));
         }
         ui.weak(text(
-            "Part centers · rectangular beam estimate. No contact, stress or failure analysis.",
+            "Beam estimates along supported spans. Other parts use one value. No stress or failure analysis.",
         ));
     }
 }
