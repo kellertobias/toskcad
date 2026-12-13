@@ -275,6 +275,7 @@ impl Workspace {
 
     fn colors(&self) -> BTreeMap<OccurrencePath, [u8; 4]> {
         let report = self.result.as_ref().and_then(|r| r.as_ref().ok());
+        let hardware = self.hardware_colors();
         self.names
             .keys()
             .filter(|path| !self.hidden.contains(*path))
@@ -286,6 +287,8 @@ impl Workspace {
             .map(|path| {
                 let color = if self.view == View::Deformation {
                     self.preview.color(path)
+                } else if let Some(&tint) = hardware.get(path) {
+                    tint
                 } else if self.selected.contains(path) {
                     [255, 175, 53, 255]
                 } else if report.is_some_and(|r| r.fixed.contains(path)) {
@@ -305,7 +308,7 @@ impl Workspace {
                     {
                         [75, 156, 182, 255]
                     } else {
-                        [220, 204, 154, 255]
+                        [157, 167, 182, 255]
                     }
                 } else if self
                     .study
@@ -630,6 +633,16 @@ mod tests {
     }
 
     #[test]
+    fn hardware_colors_distinguish_unknown_limit_and_overload() {
+        use super::connections::color;
+        assert_ne!(color(None), color(Some(0.)));
+        assert_ne!(color(Some(0.)), color(Some(0.8)));
+        assert_ne!(color(Some(0.8)), color(Some(1.)));
+        assert_ne!(color(Some(1.)), color(Some(1.001)));
+        assert_eq!(color(Some(1.001)), [255, 54, 65, 255]);
+    }
+
+    #[test]
     fn screw_and_weld_checks_follow_load_changes_and_disconnects() {
         use multicad_core::project_file;
         for (mut bytes, input, rating, shear) in [
@@ -659,6 +672,21 @@ mod tests {
                 app.current().simulation.body.result.is_some()
             });
             assert!(h.app.current().simulation.body.view == super::View::Connections);
+            let check_color = |body: &super::Workspace, ratio| {
+                let markers = &body.study.connections[0].markers;
+                assert_eq!(markers.len(), if input == "-2400" { 2 } else { 1 });
+                let colors = body.colors();
+                for marker in markers {
+                    assert_eq!(colors[marker], super::connections::color(ratio));
+                }
+                assert!(
+                    body.study.connections[0]
+                        .link
+                        .iter()
+                        .all(|p| colors[p] != super::connections::color(ratio))
+                );
+            };
+            check_color(&h.app.current().simulation.body, Some(0.8));
             let labels = h.texts();
             assert!(labels.iter().any(|label| label == shear), "{labels:?}");
             assert!(
@@ -668,7 +696,9 @@ mod tests {
             );
             h.click_label("Adjust forces");
             h.type_into_field("Force Z", input);
+            check_color(&h.app.current().simulation.body, Some(1.6));
             h.click_label("Connections");
+            check_color(&h.app.current().simulation.body, Some(1.6));
             assert!(
                 h.texts()
                     .iter()
@@ -676,6 +706,7 @@ mod tests {
             );
             h.type_into_field(rating, "0");
             assert!(h.app.current().simulation.body.connection.invalid);
+            check_color(&h.app.current().simulation.body, None);
             assert!(
                 !h.texts()
                     .iter()
@@ -692,6 +723,7 @@ mod tests {
                 .position(|p| p == &link)
                 .unwrap();
             body.disconnect(index);
+            assert!(body.hardware_colors().is_empty());
             assert!(body.study.connections.is_empty());
             assert!(body.connection.link.is_none());
         }

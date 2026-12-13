@@ -101,6 +101,9 @@ impl Workspace {
                 self.study
                     .connections
                     .retain(|c| c.link.iter().all(|p| paths.contains(p)));
+                for check in &mut self.study.connections {
+                    check.markers.retain(|p| paths.contains(p));
+                }
                 self.study.one_part.retain(|id| {
                     self.scopes.iter().any(|s| {
                         s.id.unwrap_or(doc.id()) == *id && s.paths.iter().all(|p| paths.contains(p))
@@ -283,7 +286,7 @@ impl Workspace {
             self.preview
                 .legend(ui, selected.as_ref(), &mut self.hide_loads);
         } else if self.view == View::Connections {
-            self.connection_controls(ui, scene);
+            self.connection_controls(ui, session, scene);
         } else if self.view == View::Balance {
             if let Some(report) = &self.preview.balance {
                 balance::inspector(ui, report, &mut self.study.support_edge);
@@ -293,6 +296,11 @@ impl Workspace {
                     text("Enter valid acceleration values."),
                 );
             }
+        }
+        if matches!(self.view, View::Connections | View::Adjust)
+            && self.study.connections.iter().any(|c| !c.markers.is_empty())
+        {
+            connections::legend(ui);
         }
         match &self.result {
             Some(Ok(r)) => {

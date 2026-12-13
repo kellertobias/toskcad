@@ -251,6 +251,7 @@ impl ForceStudy {
             .iter()
             .chain(self.inputs.keys())
             .chain(self.rigid_links.iter().flatten())
+            .chain(self.connections.iter().flat_map(|check| &check.markers))
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -270,6 +271,12 @@ impl ForceStudy {
             || self.inputs.len() > MAX_ASSEMBLY_LEAVES
             || self.rigid_links.len() > MAX_ASSEMBLY_LEAVES
             || self.connections.len() > MAX_ASSEMBLY_LEAVES
+            || self
+                .connections
+                .iter()
+                .map(|check| check.markers.len())
+                .sum::<usize>()
+                > MAX_ASSEMBLY_LEAVES
             || self.one_part.len() > MAX_ASSEMBLY_LEAVES
             || self.marked().any(|p| {
                 p.root.is_nil() || p.members.len() > 32 || p.members.iter().any(EntityId::is_nil)
@@ -303,8 +310,12 @@ impl ForceStudy {
             }
         }
         let mut checked = BTreeSet::new();
+        let mut markers = BTreeSet::new();
         for connection in &self.connections {
             connection.validate()?;
+            if connection.markers.iter().any(|path| !markers.insert(path)) {
+                return Err("Assign each part to only one connection for coloring.".into());
+            }
             let [a, b] = &connection.link;
             let key = (a.min(b), a.max(b));
             if !seen.contains(&key) {
@@ -326,7 +337,9 @@ impl ForceStudy {
         let path = |i: usize| &info.leaves[i].path;
         let selected: BTreeMap<_, _> = indices.iter().map(|&i| (path(i), i)).collect();
         if self.marked().any(|p| !selected.contains_key(p)) {
-            return Err("A force input, support or link is outside the study scope.".into());
+            return Err(
+                "A force input, support, link or marker is outside the study scope.".into(),
+            );
         }
 
         let mut edges = vec![Vec::new(); info.leaves.len()];

@@ -4,7 +4,7 @@ use super::{ForceResult, ForceStudy, forces::connected, positive};
 use crate::model::OccurrencePath;
 use multicad_precision::PortableMath as _;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -13,6 +13,10 @@ pub struct ConnectionCheck {
     /// World axis normal to the interface (X = 0, Y = 1, Z = 2).
     pub axis: usize,
     pub kind: ConnectionKind,
+    /// Occurrences colored by this check's utilization. Display only:
+    /// assigning a marker never creates a rigid link or changes the load.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub markers: BTreeSet<OccurrencePath>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

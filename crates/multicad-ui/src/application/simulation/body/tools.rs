@@ -33,7 +33,17 @@ impl Workspace {
             } else {
                 self.selected = BTreeSet::from([path]);
             }
-            if let Some(i) = self.link() {
+            if self.view == View::Connections
+                && let Some(part) = self.single()
+                && let Some(check) = self
+                    .study
+                    .connections
+                    .iter()
+                    .find(|c| c.markers.contains(part))
+                && self.connection.link.as_ref() != Some(&check.link)
+            {
+                self.connection.load(check.link.clone(), &self.study);
+            } else if let Some(i) = self.link() {
                 self.connection
                     .load(self.study.rigid_links[i].clone(), &self.study);
             }

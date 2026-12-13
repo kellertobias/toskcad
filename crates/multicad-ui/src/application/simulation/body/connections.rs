@@ -153,7 +153,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn connection_controls(&mut self, ui: &mut egui::Ui, scene: &Scene) {
+    pub(super) fn connection_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        session: &Session,
+        scene: &Scene,
+    ) {
         let links = &self.study.rigid_links;
         let Some(first) = links.first() else {
             ui.label(text(
@@ -207,7 +212,40 @@ impl Workspace {
             }
             Ok(Some(kind)) => kind,
         };
+        let mut markers = current
+            .map(|i| self.study.connections[i].markers.clone())
+            .unwrap_or_default();
+        controls::inspector_combo(ui, "connection-parts")
+            .selected_text(format!("{} · {}", text("Color parts"), markers.len()))
+            .show_ui(ui, |ui| {
+                ui.weak(text("Select the screw or weld geometry for this check."));
+                let used: BTreeSet<_> = self
+                    .study
+                    .connections
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| Some(*i) != current)
+                    .flat_map(|(_, check)| &check.markers)
+                    .collect();
+                for (path, name) in &self.names {
+                    let mut marked = markers.contains(path);
+                    if ui
+                        .add_enabled(!used.contains(path), egui::Checkbox::new(&mut marked, name))
+                        .on_disabled_hover_text(text(
+                            "Assign each part to only one connection for coloring.",
+                        ))
+                        .changed()
+                    {
+                        if marked {
+                            markers.insert(path.clone());
+                        } else {
+                            markers.remove(path);
+                        }
+                    }
+                }
+            });
         let check = ConnectionCheck {
+            markers,
             link: chosen,
             axis: editor.axis,
             kind,
@@ -219,21 +257,70 @@ impl Workspace {
             self.study.connections.push(check);
             self.study.connections.len() - 1
         };
-        if let Some(Ok(report)) = &self.result
-            && let Some(info) = scene.assembly_evaluation()
-        {
-            let bounds: BTreeMap<_, _> = info.leaves.iter().map(|l| (&l.path, l)).collect();
-            let check = &self.study.connections[index];
-            match report.connection_demand(&self.study, check, |p| {
-                scene.native_leaf_bounds(bounds.get(p)?)
-            }) {
-                Ok(demand) => results(ui, &demand),
-                Err(message) => {
-                    ui.colored_label(ui.visuals().warn_fg_color, text(&message));
-                }
+        self.update(session, scene);
+        match self.preview.connections.get(index) {
+            Some(Ok(demand)) => results(ui, demand),
+            Some(Err(message)) => {
+                ui.colored_label(ui.visuals().warn_fg_color, text(message));
             }
+            None => (),
         }
     }
+
+    pub(super) fn hardware_colors(&self) -> BTreeMap<&OccurrencePath, [u8; 4]> {
+        let mut colors = BTreeMap::new();
+        let current = self.last.as_ref() == Some(&self.study);
+        if matches!(self.view, View::Connections | View::Adjust) {
+            for (i, check) in self.study.connections.iter().enumerate() {
+                let invalid = self.connection.invalid
+                    && self
+                        .connection
+                        .link
+                        .as_ref()
+                        .is_some_and(|link| matches_link(link, &check.link));
+                let ratio = self
+                    .preview
+                    .connections
+                    .get(i)
+                    .filter(|_| !invalid && current)
+                    .and_then(|d| d.as_ref().ok())
+                    .and_then(|d| d.utilization);
+                let tint = color(ratio);
+                colors.extend(check.markers.iter().map(|p| (p, tint)));
+            }
+        }
+        colors
+    }
+}
+
+pub(super) fn color(ratio: Option<f64>) -> [u8; 4] {
+    match ratio {
+        Some(u) if u > 1. => [255, 54, 65, 255],
+        Some(u) => scale::ramp(simulation::DisplacementPalette::Viridis, 0.53 + 0.47 * u),
+        None => [126, 131, 144, 255],
+    }
+}
+
+pub(super) fn legend(ui: &mut egui::Ui) {
+    ui.label(text("Direct shear utilization"));
+    ui.horizontal_wrapped(|ui| {
+        for (ratio, label) in [
+            (Some(0.), "0%"),
+            (Some(1.), "100%"),
+            (Some(1.01), ">100%"),
+            (None, text("No ratio")),
+        ] {
+            let [r, g, b, _] = color(ratio);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::Vec2::splat(11.), egui::Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, 2., egui::Color32::from_rgb(r, g, b));
+                ui.small(label);
+            });
+        }
+    });
 }
 
 fn results(ui: &mut egui::Ui, d: &ConnectionDemand) {

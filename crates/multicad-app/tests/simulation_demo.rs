@@ -120,6 +120,20 @@ fn saved_screw_and_weld_studies_react_to_an_adjusted_payload() {
             .compile(doc, session.revision())
             .unwrap();
         let info = model.assembly_evaluation();
+        let mut targets = study.connections[0]
+            .markers
+            .iter()
+            .map(|path| {
+                let leaf = model.leaf_snapshot(path).unwrap();
+                doc.get(leaf.component).unwrap().name.as_str()
+            })
+            .collect::<Vec<_>>();
+        targets.sort_unstable();
+        if file == "screw-shear.tcd" {
+            assert_eq!(targets, ["Left screw head", "Right screw head"]);
+        } else {
+            assert_eq!(targets, ["Weld seam"]);
+        }
         let calculate = |study: &ForceStudy| {
             let result = study
                 .solve(doc, &info, |id| model.solid(id)?.volume_mm3().ok())

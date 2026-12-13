@@ -5,6 +5,7 @@ use simulation::DisplacementScale;
 
 #[derive(Default)]
 pub(super) struct Preview {
+    pub(super) connections: Vec<Result<simulation::ConnectionDemand, String>>,
     pub(super) balance: Option<Result<simulation::Balance, &'static str>>,
     pub(super) contours: BTreeMap<OccurrencePath, crate::viewport::ForceContour>,
     pub(super) values: BTreeMap<OccurrencePath, Result<deformation::Profile, String>>,
@@ -53,6 +54,13 @@ impl Preview {
                     force_n: row.load.as_ref().ok().map(|load| load.force_n),
                     fixed,
                 }
+            })
+            .collect();
+        preview.connections = study
+            .connections
+            .iter()
+            .map(|check| {
+                result.connection_demand(study, check, |path| Some(parts[ids[path]].bounds_mm))
             })
             .collect();
         preview.balance = Some(result.balance(|path| Some(parts[ids[path]].bounds_mm)));

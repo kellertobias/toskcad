@@ -5394,7 +5394,12 @@ Show this view in a saved pose without moving the model	Diese Ansicht in einer g
 Total force (X, Y, Z)	Gesamtkraft (X, Y, Z)
 Total mass	Gesamtmasse
 Totals unavailable. Parts requiring attention	Keine Summe möglich. Zu prüfende Bauteile
-A force input, support or link is outside the study scope.	Eine Kraft, ein Auflager oder eine Verbindung liegt außerhalb des Studienbereichs.
+A force input, support, link or marker is outside the study scope.	Eine Kraft, ein Auflager, eine Verbindung oder eine Markierung liegt außerhalb des Studienbereichs.
+Assign each part to only one connection for coloring.	Jedes Bauteil kann nur für eine Verbindung eingefärbt werden.
+Color parts	Bauteile einfärben
+Select the screw or weld geometry for this check.	Schrauben oder Schweißnähte für diese Prüfung auswählen.
+Direct shear utilization	Auslastung durch direkte Scherung
+No ratio	Ohne Vergleichswert
 A one-part assembly is no longer available.	Eine als ein Bauteil behandelte Baugruppe ist nicht mehr verfügbar.
 A rigid connection needs two different parts.	Eine starre Verbindung erfordert zwei unterschiedliche Bauteile.
 Adjust forces	Kräfte anpassen

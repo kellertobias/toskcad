@@ -608,9 +608,13 @@ fn connection_demo(output: &Path, weld: bool) -> Result<(), Error> {
     let interface = [path(support)?, path(carrier)?];
     // No parallel load paths through the schematic screw heads or weld bead.
     let mut rigid_links = vec![interface.clone()];
-    for id in markers.into_iter().chain([payload]) {
-        rigid_links.push([path(carrier)?, path(id)?]);
+    let mut targets = std::collections::BTreeSet::new();
+    for id in markers {
+        let marker = path(id)?;
+        rigid_links.push([path(carrier)?, marker.clone()]);
+        targets.insert(marker);
     }
+    rigid_links.push([path(carrier)?, path(payload)?]);
     let study = ForceStudy {
         scope: Some(scope),
         acceleration_m_s2: [0.; 3],
@@ -619,6 +623,7 @@ fn connection_demo(output: &Path, weld: bool) -> Result<(), Error> {
         rigid_links,
         connections: vec![ConnectionCheck {
             link: interface,
+            markers: targets,
             axis: 1,
             kind,
         }],

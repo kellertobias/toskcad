@@ -206,6 +206,7 @@ fn saved_study_tracks_links_rejects_stale_geometry_and_round_trips() {
             .is_none()
     );
     changed.connections.push(ConnectionCheck {
+        markers: [changed.rigid_links[0][1].clone()].into(),
         link: changed.rigid_links[0].clone(),
         axis: 2,
         kind: ConnectionKind::Screws {
@@ -396,6 +397,7 @@ fn connection_cut_sums_grouped_loads_and_reports_only_direct_shear_ratios() {
     let (doc, receipt, assembly, _) = pair();
     let path = |i: usize| receipt.leaves[i].path.clone();
     let mut check = ConnectionCheck {
+        markers: BTreeSet::new(),
         link: [path(2), path(1)], // Reversed from the stored rigid link.
         axis: 0,
         kind: ConnectionKind::Screws {
@@ -493,6 +495,7 @@ fn connection_cut_rejects_cycles_second_supports_missing_mass_and_floating_loads
     let (doc, receipt, assembly, _) = pair();
     let path = |i: usize| receipt.leaves[i].path.clone();
     let check = ConnectionCheck {
+        markers: BTreeSet::new(),
         link: [path(0), path(1)],
         axis: 1,
         kind: ConnectionKind::Weld {
@@ -553,6 +556,7 @@ fn connection_checks_require_unique_real_links_and_valid_dimensions() {
         receipt.leaves[1].path.clone(),
     ];
     let mut check = ConnectionCheck {
+        markers: BTreeSet::new(),
         link: link.clone(),
         axis: 0,
         kind: ConnectionKind::Screws {
@@ -607,4 +611,56 @@ fn connection_checks_require_unique_real_links_and_valid_dimensions() {
         study.connections[0].kind = kind;
         assert!(study.validate().is_err());
     }
+}
+
+#[test]
+fn connection_markers_are_scoped_exclusive_and_never_redirect_loads() {
+    let (doc, receipt, _, front) = pair();
+    let path = |i: usize| receipt.leaves[i].path.clone();
+    let mut check = ConnectionCheck {
+        link: [path(0), path(1)],
+        axis: 0,
+        kind: ConnectionKind::Screws {
+            count: 2,
+            shear_each_n: Some(60.),
+        },
+        markers: BTreeSet::new(),
+    };
+    let legacy = serde_json::to_value(&check).unwrap();
+    assert!(legacy.get("markers").is_none());
+    assert_eq!(
+        serde_json::from_value::<ConnectionCheck>(legacy).unwrap(),
+        check
+    );
+    let mut study = ForceStudy {
+        fixed: [path(0)].into(),
+        rigid_links: vec![check.link.clone()],
+        connections: vec![check.clone()],
+        ..Default::default()
+    };
+    let run = |s: &ForceStudy| s.solve(&doc, &receipt, |_| Some(2_000_000.));
+    let before = run(&study).unwrap();
+    let bounds = |_: &OccurrencePath| Some([[0.; 3], [100.; 3]]);
+    let demand = before.connection_demand(&study, &check, bounds).unwrap();
+    let original_links = links(&study, doc.id());
+    // A disconnected occurrence can display a ratio, but its own load
+    // must not be added to the checked branch.
+    check.markers.insert(path(2));
+    study.connections[0] = check.clone();
+    let after = run(&study).unwrap();
+    assert_eq!(before.unsupported, after.unsupported);
+    assert_eq!(
+        demand,
+        after.connection_demand(&study, &check, bounds).unwrap()
+    );
+    assert_ne!(original_links, links(&study, doc.id()));
+    study.scope = Some(front);
+    assert!(run(&study).unwrap_err().contains("outside"));
+    study.scope = None;
+    check.link = [path(0), path(3)];
+    study.rigid_links.push(check.link.clone());
+    study.connections.push(check);
+    assert!(run(&study).unwrap_err().contains("only one connection"));
+    study.connections[1].markers = [path(3)].into();
+    run(&study).unwrap();
 }
