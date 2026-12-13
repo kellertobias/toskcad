@@ -7,6 +7,106 @@ use crate::modeling::{cabinet::PanelPointPick, placement::points};
 use std::collections::BTreeSet;
 
 impl ModelToolController {
+    fn panel_candidates(
+        &self,
+        session: &Session,
+        scene: Option<&Scene>,
+    ) -> Result<super::placement_interaction::SnapCandidates, String> {
+        let Some(ModelForm::Cabinet(form)) = &self.form else {
+            return Err("Open a panel first".into());
+        };
+        let pick = form.point_pick().ok_or("Use press Choose Points first")?;
+        Ok(match pick {
+            PanelPointPick::Source => (form.source_points(session), None),
+            PanelPointPick::Target { source } => {
+                let scene =
+                    scene.ok_or("Wait for the current model before choosing a target point")?;
+                // A reopened panel never targets its own canonical geometry.
+                let own = points::moving_instances(
+                    session.document(),
+                    scene,
+                    &BTreeSet::from([form.body()]),
+                );
+                let mut candidates = points::snap_points(scene, |id| !own.contains(&id), |p| p);
+                candidates.push(points::SnapPoint {
+                    owner: None,
+                    canonical: [0.; 3],
+                    shown: [0.; 3],
+                    label: "World origin",
+                });
+                let source = form
+                    .source_point(session, source)
+                    .map(|point| (point.shown, point.label));
+                (candidates, source)
+            }
+        })
+    }
+    pub(crate) fn command_snap(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: &Scene,
+        ordinal: Option<usize>,
+        channel: Channel,
+    ) -> Result<String, String> {
+        use points::PointPick;
+        self.verify_context(session, resources, scene)?;
+        let (points, _) = if self.panel_point_picking() {
+            self.panel_candidates(session, Some(scene))?
+        } else {
+            self.placement_candidates(session, scene)?
+        };
+        let Some(ordinal) = ordinal else {
+            if points.is_empty() {
+                return Err("No snap points available".into());
+            }
+            return Ok(points
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    format!(
+                        "pick snap {} · {} · {:?} · {}",
+                        i + 1,
+                        p.label,
+                        p.shown,
+                        p.owner.map(|id| id.to_string()).unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"));
+        };
+        let point = ordinal
+            .checked_sub(1)
+            .and_then(|i| points.get(i))
+            .ok_or("Use list snaps and choose a current point")?;
+        match &mut self.form {
+            Some(ModelForm::Cabinet(form)) if form.point_pick() == Some(PanelPointPick::Source) => {
+                form.pick_source(session, point.canonical)?;
+                return Ok("Source selected · list snaps for targets".into());
+            }
+            Some(ModelForm::Placement(panel)) if panel.point_pick() == Some(PointPick::Source) => {
+                panel.pick_source(point.canonical, point.label);
+                return Ok("Source selected · list snaps for targets".into());
+            }
+            Some(ModelForm::Cabinet(form)) => {
+                form.pick_target(session, point.canonical, point.label)?
+            }
+            Some(ModelForm::Placement(panel)) => panel.pick_target(
+                session.document(),
+                session.parameters(),
+                point.canonical,
+                point.label,
+            )?,
+            _ => return Err("Use press Choose Points first".into()),
+        }
+        self.invalidate();
+        self.preview(session, resources, channel)?;
+        Ok(format!(
+            "Target {} · Apply when ready or discard",
+            point.label
+        ))
+    }
+
     /// The panel form is waiting for a point-to-point source or target click.
     pub fn panel_point_picking(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Cabinet(form)) if form.point_pick().is_some())
@@ -32,35 +132,10 @@ impl ModelToolController {
                 && scene.stamp().document == session.document().id()
                 && scene.stamp().revision == session.revision()
         });
-        let (candidates, source) = match pick {
-            PanelPointPick::Source => (form.source_points(session), None),
-            PanelPointPick::Target { source } => {
-                let Some(scene) = scene else {
-                    return if view.clicked {
-                        Err("Wait for the current model before choosing a target point".into())
-                    } else {
-                        Ok(None)
-                    };
-                };
-                // A reopened panel never targets its own canonical geometry.
-                let own = points::moving_instances(
-                    session.document(),
-                    scene,
-                    &BTreeSet::from([form.body()]),
-                );
-                let mut candidates = points::snap_points(scene, |id| !own.contains(&id), |p| p);
-                candidates.push(points::SnapPoint {
-                    owner: None,
-                    canonical: [0.; 3],
-                    shown: [0.; 3],
-                    label: "World origin",
-                });
-                let source = form
-                    .source_point(session, source)
-                    .map(|point| (point.shown, point.label));
-                (candidates, source)
-            }
-        };
+        if scene.is_none() && !view.clicked && matches!(pick, PanelPointPick::Target { .. }) {
+            return Ok(None);
+        }
+        let (candidates, source) = self.panel_candidates(session, scene)?;
         let hovered = view
             .pointer
             .and_then(|pointer| points::nearest(view.camera, view.rect, pointer, &candidates))

@@ -9,7 +9,42 @@ pub struct PlacementViewportResult {
     pub input_owned: bool,
 }
 
+pub(super) type SnapCandidates = (Vec<points::SnapPoint>, Option<([f64; 3], &'static str)>);
+
 impl ModelToolController {
+    pub(super) fn placement_candidates(
+        &self,
+        session: &Session,
+        scene: &Scene,
+    ) -> Result<SnapCandidates, String> {
+        let Some(ModelForm::Placement(panel)) = &self.form else {
+            return Err("Start Move or Copy first".into());
+        };
+        let pick = panel.point_pick().ok_or("Use press Choose Points first")?;
+        let evaluated = session.parameters();
+        let pose = panel
+            .parameters(session.document())?
+            .resolve(evaluated)
+            .map_err(|error| error.to_string())?;
+        let moving = points::moving_instances(session.document(), scene, panel.selected());
+        Ok(match pick {
+            PointPick::Source => (
+                points::snap_points(scene, |id| moving.contains(&id), |p| pose.point(p)),
+                None,
+            ),
+            PointPick::Target { source, label } => {
+                let mut candidates = points::snap_points(scene, |id| !moving.contains(&id), |p| p);
+                candidates.push(points::SnapPoint {
+                    owner: None,
+                    canonical: [0.; 3],
+                    shown: [0.; 3],
+                    label: "World origin",
+                });
+                (candidates, Some((pose.point(source), label)))
+            }
+        })
+    }
+
     pub(crate) fn mesh_placement_active(&self) -> bool {
         matches!(&self.form, Some(ModelForm::Placement(panel)) if panel.mesh_placement())
     }
@@ -71,27 +106,7 @@ impl ModelToolController {
             };
         };
         let evaluated = session.parameters();
-        let pose = panel
-            .parameters(session.document())?
-            .resolve(evaluated)
-            .map_err(|error| error.to_string())?;
-        let moving = points::moving_instances(session.document(), scene, panel.selected());
-        let (candidates, source) = match pick {
-            PointPick::Source => (
-                points::snap_points(scene, |id| moving.contains(&id), |p| pose.point(p)),
-                None,
-            ),
-            PointPick::Target { source, label } => {
-                let mut candidates = points::snap_points(scene, |id| !moving.contains(&id), |p| p);
-                candidates.push(points::SnapPoint {
-                    owner: None,
-                    canonical: [0.; 3],
-                    shown: [0.; 3],
-                    label: "World origin",
-                });
-                (candidates, Some((pose.point(source), label)))
-            }
-        };
+        let (candidates, source) = self.placement_candidates(session, scene)?;
         let hovered = view
             .pointer
             .and_then(|pointer| points::nearest(view.camera, view.rect, pointer, &candidates))

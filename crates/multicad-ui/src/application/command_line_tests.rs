@@ -873,3 +873,21 @@ fn command_metadata_fields_have_distinct_names() {
         "{rows}"
     );
 }
+
+#[test]
+fn command_move_by_vertex_to_world_origin_uses_current_snap_candidates() {
+    let (mut h, id) = native_box();
+    run(&mut h, &format!("pick part {id}"));
+    run(&mut h, "move");
+    control(&mut h, "press Choose Points").unwrap();
+    run(&mut h, "list snaps");
+    assert!(h.app.message.contains("pick snap 2"), "{}", h.app.message);
+    h.app.submit_line("pick snap 99999".into());
+    assert!(h.app.message_error);
+    run(&mut h, "pick snap 2");
+    run(&mut h, "list snaps");
+    assert!(h.app.message.contains("World origin"), "{}", h.app.message);
+    run(&mut h, "pick snap 1");
+    wait_for_preview(&mut h);
+    run(&mut h, "apply");
+}

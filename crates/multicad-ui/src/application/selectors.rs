@@ -139,6 +139,26 @@ impl Application {
         args: &[&str],
         channel: Channel,
     ) -> Result<(), String> {
+        if (action == "list" && args == ["snaps"])
+            || (action == "pick" && args.first() == Some(&"snap"))
+        {
+            if self.mode != Mode::Model {
+                return Err("Use snap placement in Model".into());
+            }
+            let ordinal = match args {
+                ["snaps"] => None,
+                ["snap", n] => Some(n.parse().map_err(|_| "Use pick snap N")?),
+                _ => return Err("Use pick snap N".into()),
+            };
+            let p = self.current_mut();
+            current_scene(p)?;
+            let scene = p.scene.visible().unwrap().clone();
+            self.message =
+                p.sketch
+                    .command_snap(&p.session, &p.resources, &scene, ordinal, channel)?;
+            self.command_history_open = ordinal.is_none();
+            return Ok(());
+        }
         if action == "list" {
             self.message = self.list_targets(args)?;
             self.command_history_open = true;

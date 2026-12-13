@@ -8,6 +8,17 @@ use multicad_core::{
 use std::sync::Arc;
 
 impl SketchEditor {
+    pub(crate) fn command_snap(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: &Scene,
+        ordinal: Option<usize>,
+        channel: Channel,
+    ) -> Result<String, String> {
+        self.model
+            .command_snap(session, resources, scene, ordinal, channel)
+    }
     pub(crate) fn advance_command_selection(
         &mut self,
         session: &Session,
