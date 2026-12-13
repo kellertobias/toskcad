@@ -336,6 +336,28 @@ fn shipped_cabinet_opens_with_its_structure_hardware_and_drawings() {
 }
 
 #[test]
+fn every_cabinet_study_drives_its_own_occurrence() {
+    let session = Session::new(open(demo::CABINET_FILE)).unwrap();
+    let doc = session.document();
+    for (name, owner, max) in [
+        ("Drawer 1 travel", "Drawer 1", 450.),
+        ("Drawer 2 travel", "Drawer 2", 450.),
+        ("Left door swing", "Left door", 110_f64.to_radians()),
+        ("Right door swing", "Right door", 110_f64.to_radians()),
+    ] {
+        let q = read_saved_motion_study(doc, named(doc, name))
+            .unwrap()
+            .query(&session)
+            .unwrap();
+        let id = instance(doc, owner);
+        assert_eq!(model::joint_driver(doc, id).unwrap(), Some(q.joint));
+        assert_eq!(q.pairs[0].a.root, id);
+        near(q.end, max);
+        q.prepare_position(doc, max * 0.47).unwrap();
+    }
+}
+
+#[test]
 fn shipped_drawer_motion_study_runs_the_existing_slider_at_its_saved_samples() {
     let mut session = Session::new(open(demo::CABINET_FILE)).unwrap();
     let study_id = named(session.document(), demo::DRAWER_STUDY);

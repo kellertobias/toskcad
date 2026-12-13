@@ -1473,13 +1473,14 @@ pub const POSE_ALL: &str = "Doors and drawers open";
 pub const DRAWER_STUDY: &str = "Drawer 1 travel";
 pub const MOTION_DRAWING_NOTE: &str = "Saved poses and the Drawer 1 travel study are in Motion.";
 
-/// Save a sampled clearance study against the actual drawer slider and
-/// two physical panel occurrences. The end stays linked to drawer travel.
-pub fn add_drawer_motion_study(
+/// Each study drives one real joint and checks a pair of physical panels.
+/// The upper limit follows the same parameter as the joint.
+pub fn add_motion_study(
     session: &mut Session,
-    slider: EntityId,
-    drawer_side: EntityId,
-    cabinet_side: EntityId,
+    name: &str,
+    joint: EntityId,
+    moving: EntityId,
+    fixed: EntityId,
 ) -> Result<EntityId, Error> {
     let occurrences = model::transfer_occurrence_catalog(session.document())?;
     let leaf_path = |part| {
@@ -1492,26 +1493,45 @@ pub fn add_drawer_motion_study(
         }
         Ok(first.path.clone())
     };
+    let (coordinate, start, end, step) = match model::read_joint(session.document(), joint)?
+        .0
+        .parameters
+        .kind
+    {
+        model::JointKind::Slider => (
+            JointCoordinate::Z,
+            length(0.),
+            dim(session, "=$drawer_travel")?,
+            length(150.),
+        ),
+        model::JointKind::Revolute => (
+            JointCoordinate::Rotation,
+            angle(0.),
+            dim_in(session.document(), "=$door_max_angle", "deg")?,
+            angle(30.),
+        ),
+        _ => return Err("Expected a drawer slider or a door hinge".into()),
+    };
     let study = SavedMotionStudy {
         pairs: vec![OccurrencePair {
-            a: leaf_path(drawer_side)?,
-            b: leaf_path(cabinet_side)?,
+            a: leaf_path(moving)?,
+            b: leaf_path(fixed)?,
         }],
-        joint: slider,
-        coordinate: JointCoordinate::Z,
-        start: length(0.),
-        end: dim(session, "=$drawer_travel")?,
-        step: length(150.),
+        joint,
+        coordinate,
+        start,
+        end,
+        step,
         contact_tolerance_mm: 1e-6,
         required_clearance_mm: 1.,
     };
     study.query(session)?;
     let id = EntityId::new();
-    let entity = study.entity(id, DRAWER_STUDY)?;
+    let entity = study.entity(id, name)?;
     let prepared = session.prepare(Request {
         expected_revision: session.revision(),
         actor: actor(),
-        label: "Add the first drawer’s motion study".into(),
+        label: format!("Add {name} motion study"),
         edits: vec![Mutation::Insert(entity)],
     })?;
     checked(session, prepared)?;
@@ -2203,7 +2223,7 @@ fn set_info(
     Ok(())
 }
 
-pub const CABINET_DESCRIPTION: &str = "Editable 2000 × 800 × 500 mm birch plywood cabinet. Bottom to top: a door compartment behind a left-hand and a right-hand full-overlay door on concealed 35 mm hinges, with one adjustable shelf; two drawers on side-mount full-extension runners with finger-jointed boxes; open adjustable shelving on System 32 shelf-pin rows. The carcass is joined with Domino 8 × 22 × 40 loose tenons. Runners, hinges and plates are pinned symbols from the Cabinet hardware library. Parameters: cabinet_width, cabinet_depth, cabinet_height, door_zone, drawer_zone, door_max_angle, drawer_travel. Poses: Closed, Doors open 90°, Drawers open, Doors and drawers open. Motion includes the Drawer 1 travel study from closed to full extension. Drawings C-101 to C-106 hold the assembly, cutaway sections, joint and drilling details and the parts, hardware, cut-list and machining schedules.";
+pub const CABINET_DESCRIPTION: &str = "Editable 2000 × 800 × 500 mm birch plywood cabinet. Bottom to top: a door compartment behind a left-hand and a right-hand full-overlay door on concealed 35 mm hinges, with one adjustable shelf; two drawers on side-mount full-extension runners with finger-jointed boxes; open adjustable shelving on System 32 shelf-pin rows. The carcass is joined with Domino 8 × 22 × 40 loose tenons. Runners, hinges and plates are pinned symbols from the Cabinet hardware library. Parameters: cabinet_width, cabinet_depth, cabinet_height, door_zone, drawer_zone, door_max_angle, drawer_travel. Poses: Closed, Doors open 90°, Drawers open, Doors and drawers open. Motion includes a travel study for each drawer and a swing study for each door. Drawings C-101 to C-106 hold the assembly, cutaway sections, joint and drilling details and the parts, hardware, cut-list and machining schedules.";
 pub const LIBRARY_DESCRIPTION: &str = "Reusable cabinet hardware as pinned symbols: a 450 mm side-mount full-extension drawer runner (cabinet and drawer members, runner_length exposed), a concealed 35 mm cup hinge (110°, full overlay) and its cruciform mounting plate. Generic example dimensions, not a product compatibility claim. Matching drilling patterns are defined in the cabinet demo.";
 
 /// The complete demo: library, cabinet, poses, motion study, drawings and file info,
@@ -2213,12 +2233,31 @@ pub fn build() -> Result<(Library, Cabinet), Error> {
     let mut cabinet = build_cabinet(&library.hardware)?;
     add_poses(&mut cabinet)?;
     let cabinet_side = cabinet.role(PanelRole::LeftSide);
-    add_drawer_motion_study(
-        &mut cabinet.session,
-        cabinet.drawers[0].slider,
-        cabinet.drawers[0].left,
-        cabinet_side,
-    )?;
+    for (drawer, name) in cabinet
+        .drawers
+        .iter()
+        .zip([DRAWER_STUDY, "Drawer 2 travel"])
+    {
+        add_motion_study(
+            &mut cabinet.session,
+            name,
+            drawer.slider,
+            drawer.left,
+            cabinet_side,
+        )?;
+    }
+    for (door, (name, side)) in cabinet.doors.iter().zip([
+        ("Left door swing", cabinet_side),
+        ("Right door swing", cabinet.role(PanelRole::RightSide)),
+    ]) {
+        add_motion_study(
+            &mut cabinet.session,
+            name,
+            door.hinge_joint,
+            door.panel,
+            side,
+        )?;
+    }
     add_drawings(&mut cabinet)?;
     // Preview with doors and drawers open, then save in the Closed pose.
     apply_pose(&mut cabinet, POSE_ALL)?;
