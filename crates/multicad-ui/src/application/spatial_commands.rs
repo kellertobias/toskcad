@@ -1,5 +1,6 @@
 //! Coordinate input in model or paper millimetres. No screen coordinates.
 use super::*;
+use multicad_precision::PortableMath as _;
 
 fn number(value: &str) -> Result<f64, String> {
     value
@@ -20,7 +21,9 @@ pub(super) fn path(args: &[&str]) -> Result<(Vec<[f64; 2]>, bool), String> {
         return Err("Use path X1 Y1 X2 Y2 ... [closed] in millimetres".into());
     }
     let points = values
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|p| Ok([number(p[0])?, number(p[1])?]))
         .collect::<Result<Vec<_>, String>>()?;
     Ok((points, closed))
@@ -54,7 +57,7 @@ impl Application {
                         if factor <= 0. {
                             return Err("Zoom needs a positive factor".into());
                         }
-                        camera.zoom(factor.ln() * 500.);
+                        camera.zoom(factor.portable_ln() * 500.);
                     }
                     [name] => {
                         let axis = match *name {
