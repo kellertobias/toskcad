@@ -1,4 +1,5 @@
 //! Declarative workspace/ribbon catalog shared by buttons and command entry.
+mod guide;
 use crate::{
     icons::Icon, modeling::ModelingTool, sketch_editor::DrawTool, sketch_operations::OperationTool,
 };
@@ -237,6 +238,20 @@ fn visible_command(command: Command) -> Command {
 impl Default for Registry {
     fn default() -> Self {
         let tools = vec![
+            Tool {
+                id: "commands",
+                label: "List commands",
+                icon: Icon::Keyboard,
+                action: Command::Extension("commands"),
+                aliases: &[],
+            },
+            Tool {
+                id: "help",
+                label: "Command help",
+                icon: Icon::Keyboard,
+                action: Command::Extension("help"),
+                aliases: &[],
+            },
             Tool {
                 id: "measure",
                 label: "Measure",

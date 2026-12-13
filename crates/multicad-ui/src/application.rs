@@ -804,6 +804,30 @@ impl Application {
         args: &[&str],
         channel: Channel,
     ) -> Result<(), String> {
+        if let Command::Extension(id @ ("help" | "commands")) = command {
+            let query = args.join(" ");
+            self.message = if id == "help" && !query.is_empty() {
+                let tool = self
+                    .registry
+                    .resolve(&query)
+                    .ok_or_else(|| format!("Unknown command '{query}'. Try commands {query}"))?;
+                format!("{}  {}", tool.syntax(), tool.selection_help())
+                    .trim()
+                    .to_owned()
+            } else {
+                let matches = self.registry.search(&query);
+                if matches.is_empty() {
+                    return Err(format!("No commands match '{query}'"));
+                }
+                matches
+                    .into_iter()
+                    .map(|t| format!("{} · {}", t.id, t.display_label()))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            self.command_history_open = true;
+            return Ok(());
+        }
         if self.shared_geometry_blocks(command) {
             return Err(
                 "Review shared geometry for linked copies before saving the original project"

@@ -143,3 +143,26 @@ fn command_line_replays_the_simulation_tab_without_starting_joint_motion() {
     assert_eq!(h.app.mode, Mode::Motion);
     assert!(!h.app.command_log.back().unwrap().error);
 }
+
+#[test]
+fn command_discovery_is_read_only_and_reports_unknown_names() {
+    let mut h = Harness::new(Document::new("Commands").unwrap());
+    let revision = h.revision();
+    for (line, expected) in [
+        ("commands box", "box · "),
+        ("help box", "box"),
+        ("help rectangle", "rect <x1>"),
+    ] {
+        h.app.submit_line(line.into());
+        let record = h.app.command_log.back().unwrap();
+        assert!(
+            !record.error && record.result.to_lowercase().contains(expected),
+            "{line} => {}",
+            record.result
+        );
+        assert!(h.app.command_history_open);
+    }
+    h.app.submit_line("help never-a-command".into());
+    assert!(h.app.command_log.back().unwrap().error);
+    assert_eq!(h.revision(), revision);
+}
