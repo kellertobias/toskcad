@@ -10,23 +10,66 @@
 // The large field defaults to 10x20 plates (600 features) for the release
 // profile and 4x5 for the slower ci and dev profiles.
 //
-// Output: artifacts/benchmarks/<label>/report.json (git-ignored). This is a
-// headless measurement; GUI frame times and idle CPU are not covered.
+// Output: artifacts/benchmarks/<label>/report.json (git-ignored). The
+// run directory must be new, including after an interrupted run. Choose a
+// different label to repeat a measurement. The headless run excludes GUI frame times and idle CPU.
 import {execFileSync,spawnSync} from 'node:child_process';
-import {existsSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,lstatSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import os from 'node:os';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const scenarios=['makerspace','cabinetry_table','tool_case','control_desk','large_plate_field'];
+// Keep the same single path component on POSIX and Windows. A trailing
+// dot can alias a different directory on Windows, as can reserved devices.
+function validLabel(value) {
+  return typeof value === 'string' && /^[\w.-]*[\w-]$/.test(value)
+    && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value);
+}
+
+function reserveRun(label) {
+  let parent = realpathSync(root);
+  for (const component of ['artifacts', 'benchmarks']) {
+    const path = join(parent, component);
+    try {
+      mkdirSync(path);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    const stat = lstatSync(path);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(path) !== path) {
+      throw new Error('Expected a local benchmark directory at ' + path);
+    }
+    parent = path;
+  }
+  const output = resolve(parent, label);
+  if (dirname(output) !== parent || output === parent) throw new Error('Invalid run directory');
+  // Exclusive creation also rejects symlinks, dangling links and concurrent reruns.
+  try {
+    mkdirSync(output);
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error('Benchmark output already exists. Choose a new --label to preserve ' + output);
+  }
+  const reserved = lstatSync(output);
+  return () => {
+    // A build may take minutes. Refuse a moved or redirected run before
+    // starting a native worker that writes or replaces scenario exports.
+    const current = lstatSync(output);
+    if (!current.isDirectory() || current.ino !== reserved.ino || current.dev !== reserved.dev
+        || realpathSync(output) !== output) throw new Error('Benchmark directory changed during the run');
+    return output;
+  };
+}
+
 const options={profile:'release',repeat:3,label:new Date().toISOString().slice(0,10),large:null};
 const argv=process.argv.slice(2);
 for(let i=0;i<argv.length;i+=2){
   const [flag,value]=[argv[i],argv[i+1]];
   if(flag==='--profile'&&['release','ci','dev'].includes(value))options.profile=value;
   else if(flag==='--repeat'&&Number(value)>=1)options.repeat=Number(value);
-  else if(flag==='--label'&&/^[\w.-]+$/.test(value??''))options.label=value;
+  else if(flag==='--label'&&validLabel(value))options.label=value;
   else if(flag==='--large'&&/^[1-9]\d*x[1-9]\d*$/.test(value??''))options.large=value;
   else{console.error('Usage: release-budgets.mjs [--profile release|ci|dev] [--repeat N] [--label NAME] [--large ROWSxCOLUMNS]');process.exit(2);}
 }
@@ -64,13 +107,13 @@ function timed(args){
   return rss;
 }
 
+const runDirectory=reserveRun(options.label);
 const cargoProfile={release:['--release'],ci:['--profile','ci'],dev:[]}[options.profile];
 execFileSync('cargo',['build','-p','multicad-app','--example','release_budgets','--locked','--offline',...cargoProfile],{cwd:root,stdio:'inherit'});
 const metadata=JSON.parse(execFileSync('cargo',['metadata','--no-deps','--format-version','1','--locked','--offline'],{cwd:root,encoding:'utf8'}));
 const binary=join(metadata.target_directory,{release:'release',ci:'ci',dev:'debug'}[options.profile],'examples',process.platform==='win32'?'release_budgets.exe':'release_budgets');
-const output=join(root,'artifacts/benchmarks',options.label);
-rmSync(output,{recursive:true,force:true});mkdirSync(output,{recursive:true});
 
+const output=runDirectory();
 const report={
   generated_at:new Date().toISOString(),
   profile:options.profile,
@@ -84,13 +127,13 @@ const report={
   scenarios:{},
 };
 console.error(`Generating scenario projects in ${output}`);
-const generateRss=timed([binary,'generate',output]);
+const generateRss=timed([binary,'generate',runDirectory()]);
 report.generate={peak_rss_bytes:generateRss,...JSON.parse(readFileSync(join(output,'generate.json'),'utf8'))};
 for(const scenario of scenarios){
   report.scenarios[scenario]=[];
   for(let run=0;run<options.repeat;run++){
     console.error(`Measuring ${scenario} (${run+1}/${options.repeat})`);
-    const rss=timed([binary,'measure',scenario,output]);
+    const rss=timed([binary,'measure',scenario,runDirectory()]);
     report.scenarios[scenario].push({peak_rss_bytes:rss,...JSON.parse(readFileSync(join(output,scenario,'measure.json'),'utf8'))});
   }
 }
