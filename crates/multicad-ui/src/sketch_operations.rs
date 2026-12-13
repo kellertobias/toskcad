@@ -20,16 +20,18 @@ pub enum OperationTool {
     Move,
     Rotate,
     Mirror,
+    Offset,
     LinearPattern,
     CircularPattern,
     Trim,
     Extend,
 }
 impl OperationTool {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Move,
         Self::Rotate,
         Self::Mirror,
+        Self::Offset,
         Self::LinearPattern,
         Self::CircularPattern,
         Self::Trim,
@@ -40,6 +42,7 @@ impl OperationTool {
             Self::Move => "sketch-move",
             Self::Rotate => "sketch-rotate",
             Self::Mirror => "sketch-mirror",
+            Self::Offset => "sketch-offset",
             Self::LinearPattern => "sketch-linear-pattern",
             Self::CircularPattern => "sketch-circular-pattern",
             Self::Trim => "sketch-trim",
@@ -51,6 +54,7 @@ impl OperationTool {
             Self::Move => "Move",
             Self::Rotate => "Rotate",
             Self::Mirror => "Mirror",
+            Self::Offset => "Offset",
             Self::LinearPattern => "Linear pattern",
             Self::CircularPattern => "Circular pattern",
             Self::Trim => "Trim",
@@ -62,6 +66,7 @@ impl OperationTool {
             Self::Move => Icon::Transform,
             Self::Rotate => Icon::Rotate,
             Self::Mirror => Icon::Mirror,
+            Self::Offset => Icon::Offset,
             Self::LinearPattern => Icon::LinearPattern,
             Self::CircularPattern => Icon::CircularPattern,
             Self::Trim => Icon::Trim,
@@ -73,6 +78,7 @@ impl OperationTool {
             Self::Move => &["smove", "move-sketch"],
             Self::Rotate => &["rotate", "srotate"],
             Self::Mirror => &["mirror", "smirror"],
+            Self::Offset => &["offset", "expand"],
             Self::LinearPattern => &["linear-pattern", "array"],
             Self::CircularPattern => &["circular-pattern", "polar-array"],
             Self::Trim => &["trim"],
@@ -87,6 +93,7 @@ impl OperationTool {
             Self::LinearPattern => "DX DY COUNT [connected]",
             Self::CircularPattern => "CX CY STEP_DEG COUNT [connected]",
             Self::Trim => "X Y",
+            Self::Offset => "SIGNED_DISTANCE_MM",
             Self::Extend => "start|end [MAX_LENGTH_MM]",
         };
         format!("Usage: {} {fields}", self.id())
@@ -98,6 +105,7 @@ impl OperationTool {
 #[derive(Clone, Debug, PartialEq)]
 pub enum OperationRequest {
     Transform(TransformRequest),
+    Offset { line: EntityId, distance_mm: f64 },
     Pattern(PatternRequest),
     Trim(TrimRequest, TrimPolicy),
 }
@@ -120,6 +128,7 @@ enum MirrorAxis {
 pub struct Panel {
     tool: Option<OperationTool>,
     delta_mm: [f64; 2],
+    distance_mm: f64,
     center_mm: [f64; 2],
     angle_deg: f64,
     mirror_axis: MirrorAxis,
@@ -142,6 +151,7 @@ impl Default for Panel {
         Self {
             tool: None,
             delta_mm: [10., 0.],
+            distance_mm: 5.,
             center_mm: [0.; 2],
             angle_deg: 45.,
             mirror_axis: MirrorAxis::Vertical,
@@ -178,7 +188,8 @@ impl Panel {
                 .ok_or_else(|| tool.usage())
         };
         let count = |value: &str| value.parse::<usize>().map_err(|_| tool.usage());
-        let args = if !tool.curve_operation() && args.last() == Some(&"connected") {
+        let args = if tool != Offset && !tool.curve_operation() && args.last() == Some(&"connected")
+        {
             panel.expand_connected = true;
             &args[..args.len() - 1]
         } else {
@@ -195,6 +206,7 @@ impl Panel {
         }
         match (tool, args) {
             (Move, [x, y]) => panel.delta_mm = [number(x)?, number(y)?],
+            (Offset, [d]) => panel.distance_mm = number(d)?,
             (Rotate, [x, y, a]) => {
                 panel.center_mm = [number(x)?, number(y)?];
                 panel.angle_deg = number(a)?;
@@ -433,6 +445,26 @@ impl Panel {
         if tool.curve_operation() {
             return self.curve_request(source, tool);
         }
+        if tool == OperationTool::Offset {
+            let [line] = selected else {
+                return Err("Select one sketch line to offset".into());
+            };
+            if !source
+                .sketch
+                .curves
+                .iter()
+                .any(|c| c.id == *line && matches!(c.kind, CurveKind::Line { .. }))
+            {
+                return Err("Select one sketch line to offset".into());
+            }
+            if self.distance_mm == 0. || !self.distance_mm.is_finite() {
+                return Err("Enter a finite, nonzero offset distance".into());
+            }
+            return Ok(OperationRequest::Offset {
+                line: *line,
+                distance_mm: self.distance_mm,
+            });
+        }
         let selection: BTreeSet<_> = selected.iter().copied().collect();
         if selection.is_empty() {
             return Err("Select sketch points or curves before previewing this operation".into());
@@ -609,6 +641,10 @@ impl Panel {
             if tool.curve_operation() {
                 self.seed_target_selection(source, selected);
                 self.curve_controls(ui, source, tool);
+            } else if tool == OperationTool::Offset {
+                ui.label(crate::localization::text("Select one sketch line to offset"));
+                number_input(ui, "Signed distance", &mut self.distance_mm, "mm");
+                ui.small(crate::localization::text("From start to end, positive copies left and negative copies right. The original stays in place."));
             } else {
                 ui.label(crate::localization::localized_format!("{} selected sketch entities", "{} ausgewählte Skizzenelemente", selected.len()));
                 self.transform_controls(ui, tool);
@@ -724,7 +760,7 @@ impl Panel {
                     number_input(ui, "Axis angle", &mut self.angle_deg, "°");
                 }
             }
-            OperationTool::Trim | OperationTool::Extend => {}
+            OperationTool::Offset | OperationTool::Trim | OperationTool::Extend => {}
         }
     }
     fn curve_controls(&mut self, ui: &mut egui::Ui, source: &Source, tool: OperationTool) {
@@ -974,6 +1010,23 @@ fn number_input(ui: &mut egui::Ui, label: &str, value: &mut f64, unit: &str) {
 mod tests {
     use super::*;
     use multicad_core::constraint_sketch::{Curve, Sketch, SplineBasis};
+    #[test]
+    fn offset_requires_one_line_and_a_signed_nonzero_distance() {
+        let (source, line, other) = source();
+        let parse = |args: &[&str]| Panel::from_command(OperationTool::Offset, args, &[line]);
+        assert!(parse(&["3", "connected"]).is_err());
+        let panel = parse(&["-3"]).unwrap();
+        assert!(panel.request(&source, &[]).is_err());
+        assert!(panel.request(&source, &[line, other]).is_err());
+        assert!(parse(&["0"]).unwrap().request(&source, &[line]).is_err());
+        assert_eq!(
+            panel.request(&source, &[line]).unwrap(),
+            OperationRequest::Offset {
+                line,
+                distance_mm: -3.
+            }
+        );
+    }
     fn source() -> (Source, EntityId, EntityId) {
         let mut source = Source {
             u: [1., 0., 0.],

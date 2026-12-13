@@ -16,6 +16,7 @@ pub enum Icon {
     Scale,
     Rotate,
     Mirror,
+    Offset,
     LinearPattern,
     CircularPattern,
     Trim,
@@ -809,6 +810,13 @@ pub(crate) fn paint_sized(ui: &egui::Ui, icon: Icon, center: Pos2, color: Color3
             }
             path(&[[3., 18.], [3., 6.], [8., 18.], [3., 18.]]);
             path(&[[21., 18.], [21., 6.], [16., 18.], [21., 18.]]);
+        }
+        Icon::Offset => {
+            line([3., 5.], [21., 5.]);
+            line([3., 19.], [21., 19.]);
+            line([12., 5.], [12., 19.]);
+            path(&[[9., 9.], [12., 5.], [15., 9.]]);
+            path(&[[9., 15.], [12., 19.], [15., 15.]]);
         }
         Icon::LinearPattern => {
             for x in [2., 10., 18.] {

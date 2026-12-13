@@ -53,6 +53,7 @@
   {"id":"sketch-move","mode":"Sketch","fixture":"empty","steps":["invoke:sketch-move"],"expected":["Displacement","1 selected sketch entities"]},
   {"id":"sketch-rotate","mode":"Sketch","fixture":"empty","steps":["invoke:sketch-rotate"],"expected":["Rotate · select geometry and preview the edit in Inspector","1 selected sketch entities"]},
   {"id":"sketch-mirror","mode":"Sketch","fixture":"empty","steps":["invoke:sketch-mirror"],"expected":["Point on mirror axis","1 selected sketch entities"]},
+  {"id":"sketch-offset","mode":"Sketch","fixture":"empty","steps":["invoke:sketch-offset"],"expected":["Signed distance","Select one sketch line to offset"]},
   {"id":"sketch-linear-pattern","mode":"Sketch","fixture":"empty","steps":["invoke:sketch-linear-pattern"],"expected":["Step per instance","1 selected sketch entities"]},
   {"id":"sketch-circular-pattern","mode":"Sketch","fixture":"empty","steps":["invoke:sketch-circular-pattern"],"expected":["Angle per instance","1 selected sketch entities"]},
   {"id":"sketch-trim","mode":"Sketch","fixture":"empty","steps":["invoke:sketch-trim"],"expected":["Click a curve to remove the red span between its crossings, or drag across curves to erase them. A curve that nothing crosses is removed completely."]},

@@ -759,6 +759,8 @@ fn command_transforms_and_patterns_use_selected_curves_and_preview() {
         "smove 2 3",
         "srotate 0 0 45",
         "smirror 0 0 vertical",
+        "offset -3",
+        "expand 3",
         "array 20 0 3",
         "polar-array 0 0 90 4",
     ] {

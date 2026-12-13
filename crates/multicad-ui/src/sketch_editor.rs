@@ -3894,6 +3894,16 @@ impl SketchEditor {
         let actor = Actor::local(channel);
         use crate::sketch_operations::OperationRequest;
         let edit = match request {
+            OperationRequest::Offset { line, distance_mm } => multicad_solver::prepare_offset(
+                session,
+                session.revision(),
+                actor,
+                id,
+                self.evaluated.as_ref(),
+                line,
+                distance_mm,
+            )
+            .map_err(|e| e.to_string())?,
             OperationRequest::Transform(request) => multicad_solver::prepare_transform(
                 session,
                 session.revision(),

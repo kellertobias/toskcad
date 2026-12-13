@@ -227,7 +227,12 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
             (Mode::Sketch, "Edit") => &[
                 (
                     "Transform",
-                    &["sketch-move", "sketch-rotate", "sketch-mirror"],
+                    &[
+                        "sketch-move",
+                        "sketch-rotate",
+                        "sketch-mirror",
+                        "sketch-offset",
+                    ],
                 ),
                 (
                     "Patterns",
@@ -1131,7 +1136,7 @@ mod tests {
         assert_eq!(
             shown,
             vec![
-                ("Transform", vec!["Move", "Rotate", "Mirror"]),
+                ("Transform", vec!["Move", "Rotate", "Mirror", "Offset"]),
                 ("Patterns", vec!["Linear pattern", "Circular pattern"]),
                 ("Trim and extend", vec!["Trim", "Extend"]),
             ]
