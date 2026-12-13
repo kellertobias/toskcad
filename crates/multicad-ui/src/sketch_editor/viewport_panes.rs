@@ -15,7 +15,15 @@ const REFERENCES: [(usize, AxisView); 3] = [
 ];
 const LABELS: [&str; 4] = ["Top", "Perspective", "Front", "Side"];
 
-fn pane_rect(outer: Rect, slot: usize) -> Rect {
+fn pane_rect(outer: Rect, slot: usize, cabinet: bool) -> Rect {
+    if cabinet {
+        let half = (outer.width() - GAP) / 2.;
+        return if slot == FRONT {
+            outer.with_max_x(outer.left() + half)
+        } else {
+            outer.with_min_x(outer.right() - half)
+        };
+    }
     let size = (outer.size() - Vec2::splat(GAP)) * 0.5;
     Rect::from_min_size(
         outer.min + vec2((slot % 2) as f32, (slot / 2) as f32) * (size + Vec2::splat(GAP)),
@@ -52,8 +60,16 @@ struct Pane {
     rect: Option<Rect>,
 }
 
+struct CabinetLayout {
+    previous: ViewportPanes,
+    camera: Camera,
+    rotation: f32,
+    fitted: Vec<[f32; 3]>,
+}
+
 #[derive(Default)]
 pub(super) struct ViewportPanes {
+    cabinet: Option<Box<CabinetLayout>>,
     multi_view: bool,
     panes: [Pane; 4],
     reference_fit: InitialFit,
@@ -95,6 +111,51 @@ pub(super) struct Canvas {
 }
 
 impl ViewportPanes {
+    /// Cabinet views are temporary, including when the user started in the
+    /// four-pane layout. Never overwrite the user's cameras or layout choice.
+    pub fn cabinet_layout(
+        &mut self,
+        camera: &mut Camera,
+        open: bool,
+        rotation: Option<f64>,
+    ) -> bool {
+        let changed = open != self.cabinet.is_some();
+        if open {
+            if self.cabinet.is_none() {
+                let previous = std::mem::take(self);
+                self.cabinet = Some(Box::new(CabinetLayout {
+                    previous,
+                    camera: *camera,
+                    rotation: 0.,
+                    fitted: Vec::new(),
+                }));
+            }
+            if let (Some(layout), Some(angle)) = (&mut self.cabinet, rotation) {
+                layout.rotation = angle as f32;
+            }
+        } else if let Some(layout) = self.cabinet.take() {
+            *camera = layout.camera;
+            *self = layout.previous;
+        }
+        changed
+    }
+
+    pub fn fit_cabinet(
+        &mut self,
+        camera: &mut Camera,
+        document: EntityId,
+        points: &[[f32; 3]],
+        rect: Rect,
+    ) {
+        if let Some(layout) = &mut self.cabinet
+            && !points.is_empty()
+            && layout.fitted != points
+        {
+            layout.fitted = points.to_vec();
+            self.fit_preview(camera, document, points, rect);
+        }
+    }
+
     pub fn layout_settings(&mut self, ui: &mut egui::Ui) {
         ui.strong(text("Viewport layout"));
         ui.horizontal(|ui| {
@@ -122,6 +183,11 @@ impl ViewportPanes {
             view.scale = camera.scale;
             view.perspective = false;
             view.orient(axis);
+            if slot == FRONT
+                && let Some(layout) = &self.cabinet
+            {
+                view.yaw = Camera::PLAN_YAW - layout.rotation;
+            }
         }
     }
 
@@ -162,12 +228,27 @@ impl ViewportPanes {
         let reference_rect = front.rect.unwrap_or(rect);
         let mut reference = front.camera;
         reference.fit(points, reference_rect);
+        // A front elevation has no foreshortening. Fit its projected outline
+        // so depth and the diagonal of a tall cabinet do not shrink the drawing.
+        if self.cabinet.is_some() {
+            let mut projected = egui::Rect::NOTHING;
+            for &point in points {
+                let [x, y, _] = reference.project(point, reference_rect);
+                projected.extend_with(egui::pos2(x, y));
+            }
+            let zoom = (reference_rect.width() / projected.width().max(1.))
+                .min(reference_rect.height() / projected.height().max(1.));
+            reference.scale = (reference.scale * zoom * 0.80).clamp(0.02, 100.);
+        }
         self.link_references(reference);
         self.reference_fit
             .settle_at(document, reference, reference_rect);
         let perspective = &mut self.panes[PERSPECTIVE];
         let perspective_rect = perspective.rect.unwrap_or(rect);
         perspective.camera.fit(points, perspective_rect);
+        if self.cabinet.is_some() {
+            perspective.camera.scale = (perspective.camera.scale * 1.18).min(100.);
+        }
         self.perspective_fit
             .settle_at(document, perspective.camera, perspective_rect);
         *camera = self.panes[self.input].camera;
@@ -210,12 +291,13 @@ impl ViewportPanes {
         document: EntityId,
         bounds: Option<[[f64; 3]; 2]>,
     ) -> Canvas {
-        let requested = available && self.multi_view;
+        let cabinet = self.cabinet.is_some();
+        let requested = available && (self.multi_view || cabinet);
         // Keep dedicated plan and pattern canvases full width, including
         // when a modeling split is restored after leaving one.
         if !requested || ui.available_width() < 160. || ui.available_height() < 140. {
             let changed_pane = self.showing_split;
-            if self.showing_split && available && !self.multi_view {
+            if self.showing_split && available && !self.multi_view && !cabinet {
                 self.suspend(camera);
                 let mut enlarged = self.panes[self.active].camera;
                 if let Some(rect) = self.panes[self.active].rect {
@@ -248,23 +330,32 @@ impl ViewportPanes {
         self.showing_split = true;
 
         let (outer, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
-        let responses: [Response; 4] = std::array::from_fn(|slot| {
-            let pane = pane_rect(outer, slot);
+        let slots: &[usize] = if cabinet {
+            &[FRONT, PERSPECTIVE]
+        } else {
+            &[TOP, PERSPECTIVE, FRONT, SIDE]
+        };
+        let mut responses = Vec::with_capacity(slots.len());
+        for &slot in slots {
+            let pane = pane_rect(outer, slot, cabinet);
             let body = Rect::from_min_max(pane.min + vec2(0., HEADER), pane.max);
             self.panes[slot].rect = Some(body);
-            ui.interact(
-                body,
-                ui.id().with(("viewport-pane", slot)),
-                Sense::click_and_drag(),
-            )
-        });
+            responses.push((
+                slot,
+                ui.interact(
+                    body,
+                    ui.id().with(("viewport-pane", slot)),
+                    Sense::click_and_drag(),
+                ),
+            ));
+        }
         if !self.initialized {
-            let scale = (camera.scale * responses[FRONT].rect.size().min_elem()
+            let scale = (camera.scale * responses[0].1.rect.size().min_elem()
                 / outer.size().min_elem())
             .clamp(0.02, 100.);
             self.link_references(Camera { scale, ..*camera });
             self.panes[PERSPECTIVE].camera = Camera {
-                yaw: Camera::PLAN_YAW,
+                yaw: Camera::PLAN_YAW + self.cabinet.as_ref().map_or(0., |c| 0.55 - c.rotation),
                 pitch: 0.30,
                 scale,
                 target: camera.target,
@@ -290,7 +381,10 @@ impl ViewportPanes {
             perspective.camera = fitted;
         }
 
-        let hovered = responses.iter().position(Response::contains_pointer);
+        let hovered = responses
+            .iter()
+            .find(|(_, r)| r.contains_pointer())
+            .map(|(slot, _)| *slot);
         let can_twist = self.drag_owner.or(hovered) == Some(PERSPECTIVE)
             && ui.ctx().os() == egui::os::OperatingSystem::Mac;
         let (pressed, down, navigated) = ui.input(|input| {
@@ -312,8 +406,9 @@ impl ViewportPanes {
             self.active = slot;
         }
         let mut header_hover = None;
-        for (slot, label) in LABELS.into_iter().enumerate() {
-            let rect = pane_rect(outer, slot);
+        for &slot in slots {
+            let label = LABELS[slot];
+            let rect = pane_rect(outer, slot, cabinet);
             let response = ui.interact(
                 rect.with_max_y(rect.min.y + HEADER),
                 ui.id().with(("viewport-pane-header", slot)),
@@ -342,8 +437,9 @@ impl ViewportPanes {
             self.drag_owner = None;
         }
 
-        for (slot, label) in LABELS.into_iter().enumerate() {
-            let rect = pane_rect(outer, slot);
+        for &slot in slots {
+            let label = LABELS[slot];
+            let rect = pane_rect(outer, slot, cabinet);
             let active = slot == self.active;
             let header = rect.with_max_y(rect.min.y + HEADER);
             ui.painter().rect_filled(
@@ -378,10 +474,13 @@ impl ViewportPanes {
             );
         }
         *camera = self.panes[self.input].camera;
-        let passive = responses
+        let index = responses
             .iter()
-            .enumerate()
-            .filter(|(slot, _)| *slot != self.input)
+            .position(|(slot, _)| *slot == self.input)
+            .expect("input belongs to a visible pane");
+        let (_, response) = responses.remove(index);
+        let passive = responses
+            .into_iter()
             .map(|(slot, response)| PaneView {
                 slot,
                 rect: response.rect,
@@ -390,7 +489,7 @@ impl ViewportPanes {
             })
             .collect();
         Canvas {
-            response: responses[self.input].clone(),
+            response,
             slot: self.input,
             passive,
             outer,

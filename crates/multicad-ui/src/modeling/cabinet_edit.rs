@@ -120,6 +120,7 @@ pub struct GuideDimension {
 /// World-space envelope wireframe, overall dimensions and shelf outlines.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CabinetGuide {
+    pub rotation_rad: f64,
     pub edges: Vec<[[f64; 3]; 2]>,
     pub dimensions: Vec<GuideDimension>,
     pub shelves: Vec<GuideShelf>,
@@ -288,6 +289,7 @@ pub fn carcass_guide(
         })
         .collect();
     Ok(CabinetGuide {
+        rotation_rad: r.rotation_rad,
         edges,
         dimensions,
         shelves,
@@ -321,6 +323,7 @@ impl CabinetGuide {
                 painter.line_segment(points, stroke);
             }
         };
+        let mut callouts = Vec::new();
         let mut labels = 0;
         let mut occupied = vec![];
         let mut label = |at: [f64; 3], text: &str, color| {
@@ -348,7 +351,7 @@ impl CabinetGuide {
             line(d.a, add(d.a, mul(d.offset, 1.15)), measure);
             line(d.b, add(d.b, mul(d.offset, 1.15)), measure);
             line(a, b, measure);
-            label(mul(add(a, b), 0.5), &d.label, measure.color);
+            callouts.push((mul(add(a, b), 0.5), &d.label, measure.color));
         }
         for guide in &self.shelves {
             let corners = &guide.corners;
@@ -360,11 +363,15 @@ impl CabinetGuide {
             for i in 0..4 {
                 line(corners[i], corners[(i + 1) % 4], stroke);
             }
-            label(
+            callouts.push((
                 mul(add(corners[0], corners[2]), 0.5),
                 &guide.label,
                 stroke.color,
-            );
+            ));
+        }
+        // Paint text after the line work, so dimension lines cannot cross labels.
+        for (at, text, color) in callouts {
+            label(at, text, color);
         }
         for (at, text) in &self.notes {
             label(*at, text, measure.color);

@@ -1948,6 +1948,10 @@ impl ModelToolController {
             }
         }
     }
+    pub(crate) fn cabinet_active(&self) -> bool {
+        matches!(&self.form, Some(ModelForm::Cabinet(form)) if form.panel_body().is_none())
+    }
+
     /// Envelope dimensions of the open Panel / carcass form, for the viewport.
     pub fn cabinet_guide(
         &mut self,
@@ -3604,6 +3608,7 @@ impl ModelToolController {
         self.invalidate();
         self.observed_preview_form = Some(stamp);
         let delay = match self.form {
+            Some(ModelForm::Cabinet(_)) if self.cabinet_active() => 0.075,
             Some(
                 ModelForm::Primitive(_)
                 | ModelForm::Placement(_)

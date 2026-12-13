@@ -772,3 +772,68 @@ fn a_staged_frame_member_is_visible_from_other_panes_before_apply() {
     assert_eq!(h.revision(), 0);
     assert_eq!(h.app.current().session.document(), &document);
 }
+
+#[test]
+fn cabinet_pairs_live_front_guides_with_a_clean_preview_and_restores_layout() {
+    for multi in [false, true] {
+        let mut h = Harness::new(Document::new("Live cabinet").unwrap());
+        for command in ["materials", "new-panel-stock", "apply", "model"] {
+            h.app.submit_line(command.into());
+            h.frame(vec![]);
+        }
+        let before = h.app.current().session.document().clone();
+        if multi {
+            choose_layout(&mut h, "Multi-view", 4);
+        }
+        h.app.submit_line("cabinet".into());
+        for width in [600., 850.] {
+            if width > 600. {
+                h.type_into_field("Width", "850");
+            }
+            h.until("live cabinet geometry", |app| {
+                let p = app.current();
+                p.sketch
+                    .model_preview_scene(&p.session, &p.resources)
+                    .and_then(|scene| scene.world_bounds())
+                    .is_some_and(|[lo, hi]| (hi[0] - lo[0] - width).abs() < 0.001)
+            });
+            let views = h.app.current().sketch.viewport_panes_for_tests();
+            assert_eq!(views.len(), 2);
+            let (_, front) = views[orthographic_index(&views, 1)];
+            let (_, perspective) = views.iter().find(|(camera, _)| camera.perspective).unwrap();
+            assert!(front.right() < perspective.left());
+            assert_eq!(front.height(), perspective.height());
+            assert_scene_callbacks(&mut h);
+            let output = h.render(vec![]);
+            let dimensions: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t)
+                        if (front.contains(t.pos) || perspective.contains(t.pos))
+                            && t.galley.text() == format!("Width {width} mm") =>
+                    {
+                        Some(t.pos)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(dimensions.len(), 1);
+            assert!(front.contains(dimensions[0]));
+            output.drop_without_applying_deltas();
+            assert_eq!(h.app.current().session.document(), &before);
+        }
+        h.app
+            .submit_line(if multi { "apply" } else { "discard" }.into());
+        h.frame(vec![]);
+        h.frame(vec![]);
+        assert_eq!(
+            h.app.current().sketch.viewport_panes_for_tests().len(),
+            if multi { 4 } else { 1 }
+        );
+        assert_eq!(
+            model::carcasses(h.app.current().session.document()).count(),
+            usize::from(multi)
+        );
+    }
+}

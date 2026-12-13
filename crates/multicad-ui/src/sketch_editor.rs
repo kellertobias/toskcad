@@ -5959,6 +5959,13 @@ impl SketchEditor {
         } else {
             self.initial_model_bounds(scene.as_deref())
         };
+        let cabinet = self.model.cabinet_active() && !developed_view && !self.architecture.planar();
+        let cabinet_guide = self.model.cabinet_guide(session);
+        let layout_changed = self.viewport_panes.cabinet_layout(
+            &mut self.camera,
+            cabinet,
+            cabinet_guide.as_ref().map(|g| g.rotation_rad),
+        );
         let viewport_panes::Canvas {
             response,
             slot,
@@ -5968,15 +5975,24 @@ impl SketchEditor {
         } = self.viewport_panes.allocate(
             ui,
             &mut self.camera,
-            split_available,
+            split_available || cabinet,
             session.document().id(),
             fit_bounds,
         );
         let rect = response.rect;
-        if changed_pane {
+        if changed_pane || layout_changed {
             self.inline.last_pointer = None;
         }
         self.viewport_rect = Some(rect);
+        if cabinet && let Some(guide) = &cabinet_guide {
+            self.viewport_panes.fit_cabinet(
+                &mut self.camera,
+                session.document().id(),
+                &guide.fit_points(),
+                rect,
+            );
+            self.fit_requested = false;
+        }
         if import_preview
             && rect.is_finite()
             && rect.size().min_elem() >= 64.
@@ -6268,7 +6284,6 @@ impl SketchEditor {
         {
             self.message = "Wall location picked · check the fit in the Inspector".into();
         }
-        let cabinet_guide = self.model.cabinet_guide(session);
         let machining_sketch_snap = if self.model.machining_coordinates_active() {
             self.visible_solved_sketch_snap(session, rect, response.hover_pos())
         } else {
@@ -6684,7 +6699,9 @@ impl SketchEditor {
                         .paint(painter, weld_selection);
                 }
             }
-            if let Some(guide) = &cabinet_guide {
+            if let Some(guide) = &cabinet_guide
+                && (!cabinet || !camera.perspective)
+            {
                 guide.paint(painter, camera, rect);
             }
         }
@@ -8208,7 +8225,7 @@ impl SketchEditor {
                     camera_controls,
                     selection_navigation,
                     |ui| {
-                        if split_available {
+                        if split_available && !cabinet {
                             self.viewport_panes.layout_settings(ui);
                             ui.separator();
                         }
