@@ -776,14 +776,10 @@ fn wood_joint_keeps_both_parts_named_for_valid_and_invalid_mixed_pairs() {
     assert_eq!(h.app.current().session.document(), &before);
 }
 
-#[test]
-fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
-    use egui::accesskit::{Action, Role, Toggled};
-    use multicad_core::{
-        model::PanelJointKind,
-        project_file::{self, ProjectFile},
-    };
-
+fn wood_joint_panels<const N: usize>(
+    thickness: f64,
+    panels: [(&str, model::PanelPlane, [f64; 3], f64, f64); N],
+) -> (Session, [EntityId; N]) {
     let actor = || Actor::local(Channel::Ui);
     let mut source = Session::new(Document::new("Illustrated wood joints").unwrap()).unwrap();
     let birch = Entity::new(
@@ -798,23 +794,19 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
         material: birch.id,
         paneling: None,
         specification: StockKind::Panel {
-            thickness_mm: 18.,
+            thickness_mm: thickness,
             length_mm: 2500.,
             width_mm: 1250.,
             grain: multicad_core::materials::Grain::None,
         },
     })
-    .entity(EntityId::new(), "Birch plywood 18 mm")
+    .entity(EntityId::new(), "Birch plywood")
     .unwrap();
     let stock = ply.id;
     let prepared = prepare_library(&source, source.revision(), actor(), &[birch, ply]).unwrap();
     source.commit(prepared).unwrap();
 
-    let panels = [
-        ("Side", model::PanelPlane::Yz, 400., 300.),
-        ("Bottom", model::PanelPlane::Xy, 600., 400.),
-    ]
-    .map(|(name, plane, length, width)| {
+    let panels = panels.map(|(name, plane, origin, length, width)| {
         let request = model::PanelRequest::new(
             name,
             model::PanelDefinition {
@@ -824,7 +816,7 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
                 source: model::PanelSource::Rectangle {
                     stock,
                     plane,
-                    origin: [0.; 3].map(model::length),
+                    origin: origin.map(model::length),
                     length: model::length(length),
                     width: model::length(width),
                 },
@@ -838,6 +830,174 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
         request.body
     });
 
+    (source, panels)
+}
+
+fn reopen_joint_document(document: &Document) -> Document {
+    use multicad_core::project_file::{self, ProjectFile};
+    let file = ProjectFile::new(document.clone()).unwrap();
+    let mut bytes = vec![];
+    project_file::write(&file, &mut bytes, Default::default()).unwrap();
+    project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project
+    .document
+}
+
+fn wood_joint_preview(h: &mut Harness) -> std::sync::Arc<crate::viewport::Scene> {
+    h.until("the native Wood Joint preview", |app| {
+        let p = app.current();
+        p.sketch.model_can_apply(&p.session, &p.resources)
+    });
+    let p = h.app.current();
+    p.sketch
+        .model_for_tests()
+        .display_scene(&p.session, &p.resources)
+        .unwrap()
+}
+
+#[test]
+fn wood_joint_applies_both_finger_pairs_on_one_bottom_in_one_revision() {
+    use model::{PanelJointKind, PanelJointPair, PanelPlane};
+    let (source, [bottom, left, right]) = wood_joint_panels(
+        6.,
+        [
+            ("Bottom", PanelPlane::Xy, [2.; 3], 341., 231.),
+            ("Left", PanelPlane::Yz, [2.; 3], 231., 300.),
+            ("Right", PanelPlane::Yz, [337., 2., 2.], 231., 300.),
+        ],
+    );
+    let before = source.document();
+    let mut h = Harness::with_size(before.clone(), egui::vec2(1440., 1300.));
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.);
+    h.click_label("Wood");
+    h.click_label("Joint");
+    h.click_label("Fingers");
+    h.type_into_field("Fingers", "9");
+
+    // Look straight down to pick the middle of Bottom and each side's top edge.
+    h.app.current_mut().sketch.camera = Camera {
+        yaw: Camera::PLAN_YAW,
+        pitch: std::f32::consts::FRAC_PI_2,
+        scale: 1.5,
+        target: [172., 117., 0.],
+        ..Camera::default()
+    };
+    settle_view(&mut h);
+    let pick = |h: &mut Harness, x, z| {
+        let sketch = &h.app.current().sketch;
+        let [x, y, _] = sketch
+            .camera
+            .project([x, 117., z], sketch.viewport_rect.unwrap());
+        h.click_at(egui::pos2(x, y));
+    };
+    pick(&mut h, 172., 8.);
+    pick(&mut h, 5., 302.);
+    h.click_label("Add pair");
+    pick(&mut h, 172., 8.);
+    pick(&mut h, 340., 302.);
+    let targets = vec![bottom, left, bottom, right];
+    assert_eq!(
+        h.app.current().sketch.model_for_tests().form_targets(),
+        Some(targets.clone())
+    );
+
+    let preview = wood_joint_preview(&mut h);
+    h.app
+        .current()
+        .sketch
+        .model_for_tests()
+        .assert_chained_preview_for_tests(bottom);
+    assert_eq!(h.app.current().session.document(), before);
+    let revision = h.revision();
+    h.click_label("Apply");
+    settle_view(&mut h);
+    assert_eq!(h.revision(), revision + 1);
+    let saved = h.app.current().session.document().clone();
+    assert_eq!(model::panel_joints(&saved).count(), 1);
+    let joint = model::panel_joints(&saved).next().unwrap();
+    let definition = model::read_panel_joint(&saved, joint.id).unwrap();
+    assert_eq!(
+        definition.kind,
+        PanelJointKind::Finger {
+            count: 9,
+            fit: model::length(0.2)
+        }
+    );
+    assert_eq!(
+        definition.pairs,
+        [
+            PanelJointPair { a: bottom, b: left },
+            PanelJointPair {
+                a: bottom,
+                b: right
+            }
+        ]
+    );
+    assert_eq!(model::panel_joint_cuts(&saved).count(), 4);
+    let EntityData::Part { features, .. } = &saved.get(bottom).unwrap().data else {
+        unreachable!()
+    };
+    let [panel, first, last] = features.as_slice() else {
+        panic!("expected panel and both cuts")
+    };
+    for (feature, input, pair) in [(*first, *panel, 0), (*last, *first, 1)] {
+        let cut = model::read_panel_joint_cut(&saved, feature).unwrap();
+        assert_eq!(
+            (cut.joint, cut.pair, cut.input.producer),
+            (joint.id, pair, input)
+        );
+    }
+    let displayed = |scene: &crate::viewport::Scene| {
+        assert!(
+            scene
+                .reference_instances()
+                .iter()
+                .any(|i| i.id == bottom && i.geometry == *last)
+        );
+    };
+    displayed(&preview);
+    displayed(h.app.current().scene.visible().unwrap());
+    h.app.invoke(Command::Undo, &[], Channel::Ui).unwrap();
+    assert_eq!(h.app.current().session.document(), before);
+    h.app.invoke(Command::Redo, &[], Channel::Ui).unwrap();
+    settle_view(&mut h);
+    assert_eq!(h.app.current().session.document(), &saved);
+    displayed(h.app.current().scene.visible().unwrap());
+    let mut reopened = Harness::new(reopen_joint_document(h.app.current().session.document()));
+    assert_eq!(reopened.app.current().session.document(), &saved);
+    displayed(reopened.app.current().scene.visible().unwrap());
+    reopened.click_label("Wood");
+    reopened.right_click_label(&joint.name);
+    reopened.click_label("Edit Joint");
+    assert_eq!(
+        reopened
+            .app
+            .current()
+            .sketch
+            .model_for_tests()
+            .form_targets(),
+        Some(targets)
+    );
+}
+
+#[test]
+fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
+    use egui::accesskit::{Action, Role, Toggled};
+    use multicad_core::model::PanelJointKind;
+
+    let actor = || Actor::local(Channel::Ui);
+    let (source, panels) = wood_joint_panels(
+        18.,
+        [
+            ("Side", model::PanelPlane::Yz, [0.; 3], 400., 300.),
+            ("Bottom", model::PanelPlane::Xy, [0.; 3], 600., 400.),
+        ],
+    );
     let size = egui::vec2(1360., 860.);
     let inspector_width = 250.;
     let open = |document| {
@@ -924,18 +1084,6 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
         }
         tiles
     };
-    let current_preview = |h: &mut Harness| {
-        h.until("the native Wood Joint preview", |app| {
-            let p = app.current();
-            p.sketch.model_can_apply(&p.session, &p.resources)
-        });
-        let p = h.app.current();
-        p.sketch
-            .model_for_tests()
-            .display_scene(&p.session, &p.resources)
-            .unwrap()
-    };
-
     let before = source.document().clone();
     let mut h = open(before.clone());
     h.app
@@ -947,7 +1095,7 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
     assert!(!h.texts().iter().any(|text| text == "Fit"));
     h.click_at(tiles[2].0.center());
     let tiles = inspect(&mut h, 2, false);
-    let mitre_preview = current_preview(&mut h);
+    let mitre_preview = wood_joint_preview(&mut h);
 
     let focus_choice = |h: &mut Harness, target_node| {
         h.frame(vec![egui::Event::AccessKitActionRequest(
@@ -964,7 +1112,7 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
     inspect(&mut h, 3, false);
     assert!(h.texts().iter().any(|text| text == "Fit"));
     // The fingerprinted native preview follows the changed intent.
-    let finger_preview = current_preview(&mut h);
+    let finger_preview = wood_joint_preview(&mut h);
     assert!(!std::sync::Arc::ptr_eq(&mitre_preview, &finger_preview));
     assert_eq!(h.app.current().session.document(), &before);
     h.click_label("Apply");
@@ -1012,17 +1160,7 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
     });
     let moves = model::prepare_transforms(&moved, moved.revision(), actor(), &operations).unwrap();
     moved.commit(moves.prepared).unwrap();
-    let file = ProjectFile::new(moved.document().clone()).unwrap();
-    let mut bytes = vec![];
-    project_file::write(&file, &mut bytes, Default::default()).unwrap();
-    let reopened_document = project_file::read(
-        &mut bytes.as_slice(),
-        Default::default(),
-        &project_file::supported_capabilities(),
-    )
-    .unwrap()
-    .project
-    .document;
+    let reopened_document = reopen_joint_document(moved.document());
     let mut reopened = open(reopened_document.clone());
     reopened.right_click_label(&joint_name);
     reopened.click_label("Edit Joint");
@@ -1056,7 +1194,7 @@ fn wood_joint_schematics_select_preview_and_reopen_a_saved_finger_joint() {
     reopened.click_label("Edit Joint");
     let tiles = inspect(&mut reopened, 3, true);
     reopened.click_at(tiles[2].0.center());
-    let preview = current_preview(&mut reopened);
+    let preview = wood_joint_preview(&mut reopened);
     reopened.click_label("Apply");
     reopened.until("the tree edit and its dependent native model", |app| {
         let p = app.current();

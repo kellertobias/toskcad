@@ -2669,7 +2669,10 @@ impl ModelToolController {
                             .collect();
                         SceneProof::edited(prepared.outputs.clone(), &[], removed)
                     }
-                    ModelRequest::CompoundCutout(_)
+                    // Even a new Joint edits existing parts. Multiple pairs can
+                    // append a chain of cuts to the same part in one preview.
+                    ModelRequest::Joint(_)
+                    | ModelRequest::CompoundCutout(_)
                     | ModelRequest::ProfileConnection(_)
                     | ModelRequest::SurfaceStructure(_)
                     | ModelRequest::SheetProfileJoin { .. }
@@ -2677,9 +2680,6 @@ impl ModelToolController {
                         SceneProof::edited(prepared.outputs.clone(), &[], vec![])
                     }
                     ModelRequest::Weldment(command) if command.edits_members() => {
-                        SceneProof::edited(prepared.outputs.clone(), &[], vec![])
-                    }
-                    ModelRequest::Joint(command) if command.existing.is_some() => {
                         SceneProof::edited(prepared.outputs.clone(), &[], vec![])
                     }
                     ModelRequest::ScrewConnection(command) => SceneProof::ScrewConnection {
@@ -2883,14 +2883,14 @@ impl ModelToolController {
                     | ModelRequest::MechanicalPart(_)
                     | ModelRequest::ProfileConnection(_)
                     | ModelRequest::CompoundCutout(_)
+                    | ModelRequest::Joint(_)
                     | ModelRequest::WoodBox(_)
                     | ModelRequest::SheetFasteners(_)
                     | ModelRequest::ModeledFence(_)
                     | ModelRequest::SheetProfileCut { .. }
                     | ModelRequest::SheetProfileJoin { .. }
             ) || !matches!(execution, Execution::Create)
-                || matches!(request, ModelRequest::Weldment(command) if command.edits_members())
-                || matches!(request, ModelRequest::Joint(command) if command.existing.is_some()),
+                || matches!(request, ModelRequest::Weldment(command) if command.edits_members()),
             aid: match request {
                 ModelRequest::FdmAid(command) => Some(command.request.feature),
                 _ => None,

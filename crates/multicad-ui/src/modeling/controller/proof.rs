@@ -464,3 +464,53 @@ fn same_pose(actual: crate::viewport::Transform, pose: multicad_core::model::Rig
                     .all(|(a, b)| (a - b).abs() <= 1e-9)
             })
 }
+
+#[cfg(test)]
+impl ModelToolController {
+    /// Corrupt a real candidate in isolation, keeping its evaluation metadata.
+    pub(crate) fn assert_chained_preview_for_tests(&self, body: EntityId) {
+        let candidate = self.candidate.as_ref().unwrap();
+        let scene = candidate.evaluated_scene.as_ref().unwrap();
+        let document = candidate.prepared.document();
+        let validate = |scene: &Scene| {
+            candidate
+                .proof
+                .validate(document, scene, &candidate.outputs)
+        };
+        validate(scene.as_ref()).unwrap();
+
+        let cuts: Vec<_> = candidate
+            .outputs
+            .iter()
+            .filter(|output| output.body == body)
+            .map(|output| output.feature)
+            .collect();
+        let [first, last] = cuts.as_slice() else {
+            panic!("expected two chained cuts")
+        };
+        let mut instances = scene.reference_instances().to_vec();
+        let mut geometries = scene.geometries().clone();
+        let changed = |geometries: &BTreeMap<_, _>, instances| {
+            Scene::new(
+                scene.stamp(),
+                geometries.values().cloned().collect(),
+                instances,
+            )
+            .unwrap()
+            .with_model_evaluation(scene.model_evaluation().unwrap().clone())
+            .unwrap()
+        };
+        let displayed = instances
+            .iter()
+            .position(|instance| instance.id == body)
+            .unwrap();
+        assert_eq!(instances[displayed].geometry, *last);
+        validate(&changed(&geometries, instances.clone())).unwrap();
+
+        instances[displayed].geometry = *first;
+        assert!(validate(&changed(&geometries, instances.clone())).is_err());
+        instances[displayed].geometry = *last;
+        geometries.remove(first).unwrap();
+        assert!(validate(&changed(&geometries, instances)).is_err());
+    }
+}
