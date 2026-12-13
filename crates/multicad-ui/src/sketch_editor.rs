@@ -2915,6 +2915,15 @@ impl SketchEditor {
         if self.has_pending_edits() {
             return Err("Apply or discard pending edits before creating a sketch".into());
         }
+        self.create_with_options(session, datum, sketch::PlaneOptions::default(), channel)
+    }
+    pub(crate) fn create_with_options(
+        &mut self,
+        session: &mut Session,
+        datum: Datum,
+        options: sketch::PlaneOptions,
+        channel: Channel,
+    ) -> Result<(), String> {
         let frame = datum.frame();
         self.create_on_plane(
             session,
@@ -2922,7 +2931,7 @@ impl SketchEditor {
                 choice: PlaneChoice::Datum(datum),
                 local_frame: frame,
                 world_frame: frame,
-                options: Default::default(),
+                options,
             },
             channel,
         )

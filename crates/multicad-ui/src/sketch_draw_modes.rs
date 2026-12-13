@@ -498,6 +498,15 @@ impl SketchEditor {
         corner: EntityId,
         treatment: multicad_core::sketch_corner::CornerTreatment,
     ) -> Result<(), String> {
+        self.treat_corner_from(session, corner, treatment, Channel::Ui)
+    }
+    pub(super) fn treat_corner_from(
+        &mut self,
+        session: &mut Session,
+        corner: EntityId,
+        treatment: multicad_core::sketch_corner::CornerTreatment,
+        channel: Channel,
+    ) -> Result<(), String> {
         if !self.editing || self.has_pending_edits() {
             return Err("Open a sketch and apply or discard pending edits first".into());
         }
@@ -515,7 +524,7 @@ impl SketchEditor {
         let edit = multicad_solver::prepare_edit_with_report(
             session,
             session.revision(),
-            Actor::local(Channel::Ui),
+            Actor::local(channel),
             id,
             draft.source,
             self.evaluated.as_ref(),

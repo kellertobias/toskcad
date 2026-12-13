@@ -1,5 +1,5 @@
 //! Shared by command help and the developer coverage report.
-use super::{Command, DrawTool, ModelingTool, Tool};
+use super::{Command, ModelingTool, Tool};
 use crate::exchange::ExportTool;
 
 impl Command {
@@ -32,7 +32,7 @@ impl Tool {
             Command::SketchOperation(tool) => tool.usage(),
             Command::Assembly(tool) => tool.usage().into(),
             Command::Parameter => "param NAME UNIT VALUE_OR_EXPRESSION".into(),
-            Command::NewSketch => "new-sketch [xy|xz|yz]".into(),
+            Command::NewSketch => "new-sketch [xy|xz|yz [OFFSET_MM [ROTATION_DEG]]]".into(),
             Command::Dimension => "dim [VALUE [UNIT]]".into(),
             Command::Export(ExportTool::Run) => format!("{} [ABSOLUTE_DIRECTORY]", self.id),
             Command::Export(ExportTool::ScheduleCsv) => format!("{} [ABSOLUTE_CSV_PATH]", self.id),
@@ -72,9 +72,7 @@ impl Tool {
     pub fn accepts_values(&self) -> bool {
         match self.action {
             action if action.file_destination() => true,
-            Command::Draw(tool) => {
-                !matches!(tool, DrawTool::Fillet | DrawTool::Chamfer | DrawTool::Text)
-            }
+            Command::Draw(_) => true,
             Command::Modeling(
                 ModelingTool::Box | ModelingTool::Cylinder | ModelingTool::Sphere,
             )

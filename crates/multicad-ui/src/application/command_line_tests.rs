@@ -809,3 +809,54 @@ fn command_trim_extend_preserve_boundary_order() {
         );
     }
 }
+
+#[test]
+fn command_corner_and_text_edits_commit_with_actor_and_undo() {
+    for tool in ["sketch-fillet", "sketch-chamfer"] {
+        let mut h = sketch();
+        run(&mut h, "rect 0 0 40 20");
+        wait_for_command_sketch(&mut h);
+        let before = h.revision();
+        run(&mut h, "pick point 2");
+        h.app.submit_line(format!("{tool} 300"));
+        assert!(h.app.message_error);
+        assert_eq!(h.revision(), before);
+        run(&mut h, &format!("{tool} 3"));
+        assert_eq!(h.revision(), before + 1);
+        assert_eq!(
+            h.app
+                .current()
+                .session
+                .activity()
+                .last()
+                .unwrap()
+                .actor
+                .channel,
+            Channel::CommandLine
+        );
+        run(&mut h, "undo");
+    }
+    let mut h = Harness::new(Document::new("Label").unwrap());
+    run(&mut h, "new-sketch xz 8 30");
+    for line in [
+        "text 12 20 5 Machine base",
+        "text edit 1 10 5 4 font=hack angle=90 anchor=top-left align=left Rev A",
+        "text remove 1",
+    ] {
+        wait_for_command_sketch(&mut h);
+        let before = h.revision();
+        run(&mut h, line);
+        assert_eq!(h.revision(), before + 1);
+        assert_eq!(
+            h.app
+                .current()
+                .session
+                .activity()
+                .last()
+                .unwrap()
+                .actor
+                .channel,
+            Channel::CommandLine
+        );
+    }
+}

@@ -119,14 +119,10 @@ impl DrawTool {
             Self::CircleThree => {
                 "circle3 <x1> <y1> <x2> <y2> <x3> <y3> (three points on the circle, mm)"
             }
-            Self::Fillet => {
-                "sketch-fillet: set the radius in the Inspector, then click a corner shared by two lines or arcs"
-            }
-            Self::Chamfer => {
-                "sketch-chamfer: set the setback in the Inspector, then click a corner shared by two lines or arcs"
-            }
+            Self::Fillet => "sketch-fillet RADIUS_MM (pick one corner point first)",
+            Self::Chamfer => "sketch-chamfer SETBACK_MM (pick one corner point first)",
             Self::Text => {
-                "text: set the string, font, size, anchor and alignment in the Inspector, then click the anchor position"
+                "text [edit ID] X Y HEIGHT [font=hack|cantarell] [angle=DEG] [anchor=POSITION] [align=left|center|right] [--] WORDS | text remove ID"
             }
         }
     }

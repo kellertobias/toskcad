@@ -1622,13 +1622,31 @@ impl Application {
                     }
                     p.sketch.begin_model_sketch(&mut p.session, channel)?;
                 } else {
-                    if args.len() != 1 {
-                        return Err("Usage: start [xy|xz|yz]".into());
+                    if args.len() > 3 || (args.len() != 1 && channel != Channel::CommandLine) {
+                        return Err("Usage: new-sketch xy|xz|yz [OFFSET_MM [ROTATION_DEG]]".into());
                     }
                     let datum = multicad_core::sketch::Datum::parse(args[0])
                         .ok_or("Choose xy, xz or yz")?;
                     let p = self.current_mut();
-                    p.sketch.create(&mut p.session, datum, channel)?;
+                    if args.len() == 1 {
+                        p.sketch.create(&mut p.session, datum, channel)?;
+                    } else {
+                        let number = |n| {
+                            args.get(n)
+                                .copied()
+                                .unwrap_or("0")
+                                .parse::<f64>()
+                                .ok()
+                                .filter(|v| v.is_finite())
+                                .ok_or("Use finite plane offset and rotation")
+                        };
+                        let options = multicad_core::sketch::PlaneOptions {
+                            normal_offset_mm: number(1)?,
+                            angle_rad: number(2)?.to_radians(),
+                        };
+                        p.sketch
+                            .create_with_options(&mut p.session, datum, options, channel)?;
+                    }
                     p.sheet_pattern.close();
                 }
                 self.mode = Mode::Sketch;
@@ -1653,6 +1671,12 @@ impl Application {
                 }
                 if args.is_empty() {
                     self.current_mut().sketch.set_tool(tool)?;
+                } else if channel == Channel::CommandLine
+                    && (tool.corner() || tool == crate::sketch_editor::DrawTool::Text)
+                {
+                    let p = self.current_mut();
+                    p.sketch
+                        .command_detail(&mut p.session, tool, args, channel)?;
                 } else {
                     let request = tool.parse(args, self.current().sketch.construction())?;
                     let p = self.current_mut();

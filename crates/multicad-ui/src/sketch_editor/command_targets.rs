@@ -3,6 +3,116 @@ use multicad_core::constraint_sketch::CurveKind;
 use std::collections::BTreeSet;
 
 impl SketchEditor {
+    pub(crate) fn command_detail(
+        &mut self,
+        session: &mut Session,
+        tool: DrawTool,
+        args: &[&str],
+        channel: Channel,
+    ) -> Result<(), String> {
+        use multicad_core::constraint_sketch::text::{
+            TextAlignment, TextAnchor, TextFont, TextStyle,
+        };
+        let (_, source) = self.command_source(session)?;
+        let number = |value: &str| {
+            value
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| tool.usage().to_owned())
+        };
+        if tool.corner() {
+            let [size] = args else {
+                return Err(tool.usage().into());
+            };
+            let [id] = self.constraints.selection() else {
+                return Err("Use pick point N to choose one sketch corner".into());
+            };
+            if !source.sketch.points.iter().any(|point| point.id == *id) {
+                return Err("Select a point shared by two curves".into());
+            }
+            let treatment = draw_modes::corner_treatment(tool, number(size)?);
+            self.treat_corner_from(session, *id, treatment, channel)?;
+            self.constraints.clear_geometry_selection();
+            return Ok(());
+        }
+        let find = |key: &str| {
+            source
+                .sketch
+                .texts
+                .iter()
+                .enumerate()
+                .find(|(i, t)| t.id.to_string() == key || (i + 1).to_string() == key)
+                .map(|(_, t)| t.id)
+                .ok_or("Unknown text. Use list entities")
+        };
+        if let ["remove", key] = args {
+            self.apply_text_with_channel(
+                session,
+                TextOperation::Remove { text: find(key)? },
+                channel,
+            )?;
+            return Ok(());
+        }
+        let (target, args) = match args {
+            ["edit", key, rest @ ..] => (Some(find(key)?), rest),
+            _ => (None, args),
+        };
+        let [x, y, height, rest @ ..] = args else {
+            return Err(tool.usage().into());
+        };
+        let mut rest = rest;
+        let mut style = TextStyle::new("", number(height)?, [number(x)?, number(y)?]);
+        style.anchor = TextAnchor::Center;
+        style.alignment = TextAlignment::Center;
+        while let [flag, tail @ ..] = rest {
+            if *flag == "--" {
+                rest = tail;
+                break;
+            }
+            let Some((key, value)) = flag.split_once('=') else {
+                break;
+            };
+            match key {
+                "angle" => style.rotation_deg = number(value)?,
+                "font" => {
+                    style.font = match value {
+                        "hack" => TextFont::HackRegular,
+                        "cantarell" => TextFont::CantarellRegular,
+                        _ => return Err("Choose font=hack or font=cantarell".into()),
+                    }
+                }
+                "anchor" => {
+                    style.anchor = TextAnchor::ALL
+                        .iter()
+                        .copied()
+                        .find(|a| a.label().replace(' ', "-").eq_ignore_ascii_case(value))
+                        .ok_or("Use an anchor such as top-left or center")?
+                }
+                "align" => {
+                    style.alignment = match value {
+                        "left" => TextAlignment::Left,
+                        "right" => TextAlignment::Right,
+                        "center" => TextAlignment::Center,
+                        _ => return Err("Choose align=left, center or right".into()),
+                    }
+                }
+                _ => break,
+            }
+            rest = tail;
+        }
+        if rest.is_empty() {
+            return Err(tool.usage().into());
+        }
+        style.text = rest.join(" ").replace("\\n", "\n");
+        let operation = match target {
+            Some(text) => TextOperation::Edit { text, style },
+            None => TextOperation::Add { style },
+        };
+        self.apply_text_with_channel(session, operation, channel)?;
+        Ok(())
+    }
+
     pub(crate) fn command_operation(
         &mut self,
         session: &Session,
@@ -99,6 +209,16 @@ impl SketchEditor {
     ) -> Result<String, String> {
         let (_, source) = self.command_source(session)?;
         let mut rows = Vec::new();
+        if kind == "entities" {
+            rows.extend(
+                source
+                    .sketch
+                    .texts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| format!("text {} · {} · {}", i + 1, t.id, t.style.text)),
+            );
+        }
         if matches!(kind, "entities" | "points") {
             rows.extend(
                 source
