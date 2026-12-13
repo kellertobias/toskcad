@@ -258,7 +258,9 @@ impl Application {
             FileAction::PlaceMesh => self.begin_mesh_import(path),
             FileAction::PlaceProject(channel) => self.begin_project_reference(path, channel),
             FileAction::Mechanical(kind, target) => {
-                self.begin_mechanical_import(kind, target, path)
+                self.begin_mechanical_import(kind, target, path)?;
+                self.current_mut().sketch.mechanical_import().source_channel = Some(channel);
+                Ok(())
             }
             FileAction::PreviewImage => self.read_preview_image(path),
             FileAction::SurfaceHeightMap(stamp) => self.read_surface_height_map(path, stamp),

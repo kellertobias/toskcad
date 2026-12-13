@@ -97,7 +97,45 @@ impl SketchEditor {
             .mechanical
             .preview_scene(session)
             .map(|(scene, _)| scene.clone());
-        match self.mechanical.show(ui, session) {
+        let outcome = self.mechanical.show(ui, session);
+        if matches!(outcome, Some(Outcome::Applied { .. })) {
+            ui.ctx().request_repaint();
+        }
+        self.finish_mechanical(checked, outcome);
+    }
+    pub(crate) fn command_mechanical(
+        &mut self,
+        session: &mut Session,
+        command: crate::registry::Command,
+    ) -> Result<String, String> {
+        use crate::registry::Command;
+        let checked = self
+            .mechanical
+            .preview_scene(session)
+            .map(|(scene, _)| scene.clone());
+        let outcome = match command {
+            Command::Apply => self.mechanical.apply(session)?,
+            Command::Discard => {
+                self.mechanical.cancel();
+                Outcome::Cancelled
+            }
+            Command::Preview if self.mechanical.can_apply(session) => {
+                return Ok("Import preview ready · Apply or discard".into());
+            }
+            Command::Preview => {
+                return Err(self
+                    .mechanical
+                    .error()
+                    .unwrap_or("Wait for a valid import preview")
+                    .to_owned());
+            }
+            _ => return Err("Use preview, apply or discard".into()),
+        };
+        self.finish_mechanical(checked, Some(outcome));
+        Ok(self.message.clone())
+    }
+    fn finish_mechanical(&mut self, checked: Option<Arc<Scene>>, outcome: Option<Outcome>) {
+        match outcome {
             Some(Outcome::Applied { label, summary }) => {
                 self.message = crate::localization::localized_format!(
                     "{label} · {summary} · Undo restores the previous document",
@@ -108,7 +146,6 @@ impl SketchEditor {
                 {
                     self.mechanical_preview.committed = Some(view.context);
                 }
-                ui.ctx().request_repaint();
             }
             Some(Outcome::Cancelled) => {
                 self.mechanical_preview = Default::default();

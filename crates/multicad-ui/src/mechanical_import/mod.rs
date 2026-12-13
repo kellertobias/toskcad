@@ -301,6 +301,7 @@ enum State {
 
 #[derive(Default)]
 pub struct MechanicalImport {
+    pub(crate) source_channel: Option<Channel>,
     state: State,
     error: Option<String>,
     backend: Option<MechanicalImportBackendRef>,
@@ -412,6 +413,7 @@ impl MechanicalImport {
         target: Target,
     ) -> Result<(), String> {
         self.cancel();
+        self.source_channel = None;
         let name = file_name(&path)?;
         if !kind.accepts(&name) {
             return Err(match kind {
@@ -535,7 +537,12 @@ impl MechanicalImport {
         if !current {
             ready.check.stop();
             let cancel = Arc::new(AtomicBool::new(false));
-            match ready.start_check(backend, session, Arc::clone(&cancel)) {
+            match ready.start_check(
+                backend,
+                session,
+                Arc::clone(&cancel),
+                self.source_channel.unwrap_or(Channel::Ui),
+            ) {
                 Ok(rx) => ready.check = Check::Running { key, rx, cancel },
                 Err(error) => {
                     ready.check = Check::Done {
@@ -713,6 +720,7 @@ impl Ready {
         backend: MechanicalImportBackendRef,
         session: &Session,
         cancel: Arc<AtomicBool>,
+        channel: Channel,
     ) -> Result<Job<Checked>, String> {
         let snapshot = session.preparation_snapshot();
         let file = Arc::clone(&self.file);
@@ -725,7 +733,7 @@ impl Ready {
         spawn("multicad-import-check", move || {
             let session = snapshot.session();
             let revision = session.revision();
-            let actor = Actor::local(Channel::Ui);
+            let actor = Actor::local(channel);
             let e = |e: multicad_core::commands::CommandError| e.to_string();
             let (report, model, surfaces) = match (&*file, kicad, target) {
                 (ReadFile::Step(file), _, Target::New) => {

@@ -999,6 +999,23 @@ impl Application {
         {
             return self.select_command(id, args, channel);
         }
+        if channel == Channel::CommandLine
+            && args.is_empty()
+            && project.sketch.mechanical_import_active()
+            && matches!(
+                command,
+                Command::Preview | Command::Apply | Command::Discard
+            )
+        {
+            let message = project
+                .sketch
+                .command_mechanical(&mut project.session, command)?;
+            if command == Command::Apply {
+                project.editor.reload(&project.session);
+            }
+            self.message = message;
+            return Ok(());
+        }
         if args.is_empty()
             && channel == Channel::CommandLine
             && let Some(message) = project

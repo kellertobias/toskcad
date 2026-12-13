@@ -338,6 +338,38 @@ mod tests {
     }
 
     #[test]
+    fn command_step_import_checks_native_geometry_before_apply_or_discard() {
+        let dir = Scratch::new();
+        let path = dir.0.join("Bracket  1.step");
+        boxes(&path, &[([10., 20., 30.], [0.; 3])]);
+        let (mut h, requests) = model_window(Document::new("STEP command").unwrap());
+        for action in ["discard", "apply"] {
+            h.app.submit_line(format!("import-step {}", path.display()));
+            assert!(!h.app.message_error, "{}", h.app.message);
+            pending_geometry(&mut h);
+            h.app.submit_line("preview".into());
+            assert!(!h.app.message_error, "{}", h.app.message);
+            assert_eq!(h.revision(), 0);
+            h.app.submit_line(action.into());
+            assert!(!h.app.message_error, "{}", h.app.message);
+            assert!(!h.app.current().sketch.mechanical_import_active());
+            h.frame(vec![]);
+        }
+        assert_eq!(h.revision(), 1);
+        assert!(requests.lock().unwrap().is_empty());
+        assert_eq!(
+            h.app
+                .current()
+                .session
+                .activity()
+                .last()
+                .unwrap()
+                .actor
+                .channel,
+            Channel::CommandLine
+        );
+    }
+    #[test]
     fn step_import_through_the_native_dialog_previews_then_applies_once() {
         let dir = Scratch::new();
         let path = dir.0.join("bracket.step");
