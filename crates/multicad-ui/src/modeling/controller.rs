@@ -864,7 +864,9 @@ impl ModelToolController {
             channel,
             ModelForm::Primitive(Box::new(PrimitivePanel::new(request)?)),
         )?;
-        if let Some(ModelForm::Primitive(panel)) = &mut self.form {
+        if channel != Channel::CommandLine
+            && let Some(ModelForm::Primitive(panel)) = &mut self.form
+        {
             panel.open_dimension_inputs();
         }
         // The form remains open if the preview provider reports an error.
@@ -1583,7 +1585,10 @@ impl ModelToolController {
             }
         };
         self.begin_form(session, resources, channel, form)?;
-        if show_dimensions && let Some(ModelForm::Cabinet(form)) = &mut self.form {
+        if channel != Channel::CommandLine
+            && show_dimensions
+            && let Some(ModelForm::Cabinet(form)) = &mut self.form
+        {
             form.open_dimension_inputs();
         }
         Ok(())

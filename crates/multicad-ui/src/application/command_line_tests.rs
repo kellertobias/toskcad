@@ -204,7 +204,8 @@ fn command_box_rotates_in_its_plane_applies_once_and_undo_restores_the_document(
         assert!((actual - expected).abs() < 1e-6, "{bounds:?}");
     }
     assert_eq!(h.revision(), revision);
-    run(&mut h, "apply");
+    h.frame(vec![egui::Event::Text("apply".into())]);
+    h.key(egui::Key::Enter);
     assert_eq!(h.revision(), revision + 1);
     assert_eq!(
         h.app
@@ -890,4 +891,49 @@ fn command_move_by_vertex_to_world_origin_uses_current_snap_candidates() {
     run(&mut h, "pick snap 1");
     wait_for_preview(&mut h);
     run(&mut h, "apply");
+}
+
+#[test]
+fn command_in_library_is_keyboard_accessible_without_enabling_background_edits() {
+    let mut h = Harness::new(Document::new("Keyboard").unwrap());
+    type_in_command(&mut h, "library");
+    h.key(egui::Key::Enter);
+    h.frame(vec![]);
+    let before = h.revision();
+    for line in [
+        "box 0 0 0 1 2 3",
+        "set Search Library = M3",
+        "controls Search Library",
+    ] {
+        h.frame(vec![egui::Event::Key {
+            key: egui::Key::Backtick,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::CTRL,
+        }]);
+        h.frame(vec![egui::Event::Key {
+            key: egui::Key::Backtick,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::CTRL,
+        }]);
+        assert!(h.app.dialog_command.is_some());
+        h.frame(vec![egui::Event::Text(line.into())]);
+        h.key(egui::Key::Enter);
+        h.until("dialog command", |app| app.control_command.is_none());
+        assert_eq!(h.revision(), before);
+        if line.starts_with("controls") {
+            assert!(
+                h.app.message.contains("Search Library · M3"),
+                "{}",
+                h.app.message
+            );
+        } else if line.starts_with("set") {
+            assert!(!h.app.message_error, "{}", h.app.message);
+        } else {
+            assert!(h.app.message_error, "{}", h.app.message);
+        }
+    }
 }

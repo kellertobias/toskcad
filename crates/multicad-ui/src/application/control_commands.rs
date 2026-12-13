@@ -23,8 +23,10 @@ fn controls(nodes: &[(NodeId, Node)]) -> Vec<Control> {
             if node.is_disabled() || node.is_hidden() || node.is_read_only() {
                 return None;
             }
-            let kind = if matches!(node.role(), Role::TextInput | Role::MultilineTextInput)
-                && node.supports_action(Action::Focus)
+            let kind = if matches!(
+                node.role(),
+                Role::TextInput | Role::MultilineTextInput | Role::SearchInput
+            ) && node.supports_action(Action::Focus)
             {
                 "text"
             } else if node.supports_action(Action::SetValue) && node.numeric_value().is_some() {
@@ -124,6 +126,7 @@ enum Step {
 }
 
 pub(super) struct Pending {
+    dialog: Option<egui::LayerId>,
     project: EntityId,
     revision: u64,
     mode: Mode,
@@ -143,6 +146,9 @@ impl Pending {
         app: &mut Application,
         ctx: &egui::Context,
     ) -> Result<Option<String>, String> {
+        if self.dialog != ctx.memory(|m| m.top_modal_layer()) {
+            return Err("Dialog changed. Run controls again.".into());
+        }
         if self.project != app.current().local_id
             || self.revision != app.current().session.revision()
             || self.mode != app.mode
@@ -191,7 +197,7 @@ impl Pending {
                     if lines.is_empty() {
                         return Err("No enabled controls match this filter".into());
                     }
-                    app.command_history_open = true;
+                    app.command_history_open = self.dialog.is_none();
                     return Ok(Some(lines.join("\n")));
                 }
                 let opening_menu = self.operation == "choose" && self.previous.is_none();
@@ -353,6 +359,85 @@ impl Pending {
 }
 
 impl Application {
+    /// Only control commands belong to an application dialog. Keep the
+    /// background disabled and never target an OS dialog or a confirmation.
+    pub(super) fn dialog_command_line(&mut self, ctx: &egui::Context, open: bool) {
+        let Some(layer) = ctx.memory(|m| m.top_modal_layer()) else {
+            self.dialog_command = None;
+            return;
+        };
+        let project = self.current();
+        if self.close_confirm
+            || self.close_project_confirm.is_some()
+            || self.parameter_leave.is_some()
+            || self.startup_update.modal_visible()
+            || self.file_action.is_some()
+            || self.replacement.is_some()
+            || project.sketch.model_deletion_pending()
+            || !(project.sketch.symbol_library_active()
+                || self.import_open
+                || project.equipment_catalog.is_some()
+                || project.planting_catalog
+                || project.exchange.panel_cut_list_open()
+                || self.render_preview.is_some()
+                || self.library_management_open
+                || project.exchange.drawing_pdf_open())
+        {
+            self.dialog_command = None;
+            return;
+        }
+        if open {
+            self.dialog_command = Some((layer, String::new()));
+        }
+        let Some((owner, line)) = &mut self.dialog_command else {
+            return;
+        };
+        if *owner != layer {
+            self.dialog_command = None;
+            return;
+        }
+        let mut area = ctx.content_rect().shrink(6.);
+        area.min.y = (area.max.y - 94.).max(area.min.y);
+        let mut ui = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::new("dialog-command"),
+            egui::UiBuilder::new().layer_id(layer).max_rect(area),
+        );
+        let submit = egui::Frame::new()
+            .fill(Color32::BLACK)
+            .inner_margin(5.)
+            .show(&mut ui, |ui| {
+                let input = ui.add(
+                    egui::TextEdit::singleline(line)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("controls, set, choose, press"),
+                );
+                if open {
+                    input.request_focus();
+                }
+                egui::ScrollArea::vertical().max_height(45.).show(ui, |ui| {
+                    ui.small(&self.message);
+                });
+                input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            })
+            .inner;
+        if submit {
+            let input = std::mem::take(line);
+            if matches!(
+                self.registry.parse_line(&input),
+                Ok((
+                    Command::Extension("controls" | "set" | "choose" | "press"),
+                    _
+                ))
+            ) {
+                self.submit_line(input);
+            } else {
+                self.message = "This dialog accepts controls, set, choose and press only".into();
+                self.message_error = true;
+            }
+        }
+    }
+
     /// Enumerate exactly what the local controls command can address in this
     /// frame. The offscreen manual runner uses this to verify its field guide.
     pub fn command_fields(output: &egui::FullOutput) -> Vec<(String, &'static str, String)> {
@@ -385,6 +470,7 @@ impl Application {
             return Err(format!("Type help {operation} for syntax"));
         }
         self.control_command = Some(Pending {
+            dialog: self.dialog_command.as_ref().map(|(layer, _)| *layer),
             project: self.current().local_id,
             revision: self.current().session.revision(),
             mode: self.mode,

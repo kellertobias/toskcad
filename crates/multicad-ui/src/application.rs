@@ -286,6 +286,7 @@ pub struct Application {
     shortcut_help: bool,
     focus_search: bool,
     focus_command: bool,
+    dialog_command: Option<(egui::LayerId, String)>,
     text_input_was_focused: bool,
     model_clipboard: Option<model_clipboard::ModelClipboard>,
     scene_backends: Option<crate::viewport::BackendFactory>,
@@ -374,6 +375,7 @@ impl Application {
             shortcut_help: false,
             focus_search: false,
             focus_command: false,
+            dialog_command: None,
             text_input_was_focused: false,
             model_clipboard: None,
             scene_backends: None,
@@ -3844,6 +3846,16 @@ impl Application {
         }
         self.close_applied_shared_geometry();
         self.settle_preview_status();
+        let command_chord =
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Backtick));
+        if command_chord
+            && ui.is_enabled()
+            && ctx.memory(|m| m.top_modal_layer().is_none())
+            && !self.close_confirm
+            && !self.current().sketch.model_deletion_pending()
+        {
+            self.focus_command = true;
+        }
         self.handle_shortcuts(&ctx);
         egui::Panel::top("header")
             .frame(
@@ -4105,6 +4117,7 @@ impl Application {
         self.show_close_project_dialog(&ctx);
         self.show_close_dialog(&ctx);
         self.show_startup_update(&ctx);
+        self.dialog_command_line(&ctx, command_chord);
         self.drive_viewport_png(&ctx);
         self.remember_current_view();
         self.text_input_was_focused = ctx.text_edit_focused();
