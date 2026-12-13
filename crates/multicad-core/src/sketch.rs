@@ -184,6 +184,75 @@ fn plane_basis(normal: [f64; 3]) -> Result<[f64; 3], DocumentError> {
     let length = dot(raw, raw).sqrt();
     Ok(raw.map(|v| v / length))
 }
+/// A reusable, independent world plane. Attached planes retain their original
+/// source and must be adjusted through that source.
+pub fn prepare_reference_plane(
+    session: &Session,
+    expected_revision: u64,
+    actor: Actor,
+    existing: Option<EntityId>,
+    name: &str,
+    origin_mm: [f64; 3],
+    direction: [f64; 3],
+) -> Result<(EntityId, Prepared), CommandError> {
+    let bad = |message| command_error(ErrorCode::InvalidRequest, message);
+    let length = dot(direction, direction).sqrt();
+    if !length.is_finite()
+        || length < 1e-12
+        || origin_mm.iter().any(|v| !v.is_finite() || v.abs() > 1e7)
+    {
+        return Err(bad("Enter a finite plane origin and a nonzero normal"));
+    }
+    let normal = direction.map(|v| v / length);
+    let data = EntityData::Plane {
+        origin_mm,
+        normal,
+        anchor: None,
+    };
+    let (id, edit) = if let Some(id) = existing {
+        let mut entity = session
+            .document()
+            .get(id)
+            .ok_or_else(|| bad("Plane is missing"))?
+            .clone();
+        let EntityData::Plane {
+            anchor: None,
+            normal: original,
+            ..
+        } = entity.data
+        else {
+            return Err(bad("Choose an independent plane or save a new plane"));
+        };
+        if dot(original, normal) < 1. - 1e-12
+            && session.document().entities().any(
+                |entity| matches!(entity.data, EntityData::Sketch { plane, .. } if plane == id),
+            )
+        {
+            return Err(bad(
+                "This plane supports a sketch. Save a new plane to change the normal.",
+            ));
+        }
+        entity.name = name.trim().into();
+        entity.data = data;
+        (id, Mutation::Replace(entity))
+    } else {
+        let entity = Entity::new(name.trim(), data);
+        (entity.id, Mutation::Insert(entity))
+    };
+    let prepared = session.prepare_scoped(Request {
+        expected_revision,
+        actor,
+        label: if existing.is_some() {
+            "Edit reference plane"
+        } else {
+            "New reference plane"
+        }
+        .into(),
+        edits: vec![edit],
+    })?;
+    Ok((id, prepared))
+}
+
 /// Inspect current plane geometry without using saved datum coordinates in place
 /// of missing attachment evaluation. A Plane has no intrinsic in-plane roll.
 pub fn inspect_plane(

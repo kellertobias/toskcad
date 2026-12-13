@@ -816,3 +816,51 @@ fn explicit_face_repair_reorients_attached_sketch_and_associated_offset_without_
         expected_child,
     );
 }
+
+#[test]
+fn independent_reference_plane_can_tilt_move_reopen_and_support_a_sketch() {
+    let mut s = session();
+    let prepare = |s: &Session, id, n| {
+        sketch::prepare_reference_plane(s, s.revision(), actor(), id, "Plan", [4., 5., 1200.], n)
+    };
+    assert!(prepare(&s, None, [0.; 3]).is_err());
+    let (id, p) = prepare(&s, None, [0., 0., -2.]).unwrap();
+    assert!(s.document().get(id).is_none());
+    s.commit(p).unwrap();
+    let (same, p) = prepare(&s, Some(id), [0., 3., 4.]).unwrap();
+    assert_eq!(id, same);
+    s.commit(p).unwrap();
+    let read = |s: &Session| sketch::inspect_plane(s.document(), id, s.revision(), None).unwrap();
+    assert_eq!(read(&s).n, [0., 0.6, 0.8]);
+    s.undo(s.revision(), actor()).unwrap();
+    assert_eq!(read(&s).n, [0., 0., -1.]);
+    s.redo(s.revision(), actor()).unwrap();
+    let serialized = serde_json::to_vec(s.document()).unwrap();
+    let mut s = Session::new(serde_json::from_slice(&serialized).unwrap()).unwrap();
+    let frame = read(&s);
+    assert_eq!(frame.origin, [4., 5., 1200.]);
+    let new = sketch::prepare_new(
+        &s,
+        s.revision(),
+        actor(),
+        "On plan",
+        CreationPlane::Existing { id, report: None },
+        PlaneOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(new.plane, id);
+    s.commit(new.prepared).unwrap();
+    assert!(prepare(&s, Some(id), [0., 0., 1.]).is_err());
+    let (_, p) = sketch::prepare_reference_plane(
+        &s,
+        s.revision(),
+        actor(),
+        Some(id),
+        "Moved",
+        [1.; 3],
+        frame.n,
+    )
+    .unwrap();
+    s.commit(p).unwrap();
+    assert_eq!(read(&s).origin, [1.; 3]);
+}
