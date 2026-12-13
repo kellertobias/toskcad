@@ -6,7 +6,7 @@ impl Workspace {
         let mut paths = self.selected.iter();
         Some([paths.next()?.clone(), paths.next()?.clone()])
     }
-    fn link(&self) -> Option<usize> {
+    pub(super) fn link(&self) -> Option<usize> {
         let [a, b] = self.pair()?;
         self.study
             .rigid_links
@@ -32,6 +32,10 @@ impl Workspace {
                 }
             } else {
                 self.selected = BTreeSet::from([path]);
+            }
+            if let Some(i) = self.link() {
+                self.connection
+                    .load(self.study.rigid_links[i].clone(), &self.study);
             }
         } else {
             self.selected.clear();
@@ -89,7 +93,7 @@ impl Workspace {
         .clicked()
         {
             if let Some(i) = link {
-                self.study.rigid_links.remove(i);
+                self.disconnect(i);
             } else if let Some(pair) = self.pair() {
                 self.study.rigid_links.push(pair);
             } else {
@@ -120,6 +124,7 @@ impl Workspace {
         for (view, name) in [
             (View::Adjust, "Adjust forces"),
             (View::Balance, "Balance"),
+            (View::Connections, "Connections"),
             (View::Deformation, "Deformation"),
             (View::Table, "Load table"),
         ] {

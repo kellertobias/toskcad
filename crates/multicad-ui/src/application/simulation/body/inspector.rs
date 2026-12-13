@@ -98,6 +98,9 @@ impl Workspace {
                 self.study
                     .rigid_links
                     .retain(|[a, b]| paths.contains(a) && paths.contains(b));
+                self.study
+                    .connections
+                    .retain(|c| c.link.iter().all(|p| paths.contains(p)));
                 self.study.one_part.retain(|id| {
                     self.scopes.iter().any(|s| {
                         s.id.unwrap_or(doc.id()) == *id && s.paths.iter().all(|p| paths.contains(p))
@@ -225,7 +228,12 @@ impl Workspace {
                     .into_iter()
                     .zip(&mut input.force_n)
                 {
-                    slider(ui, axis, "N", value, -1000. ..=1000.);
+                    let limit = if self.study.connections.is_empty() {
+                        1000.
+                    } else {
+                        10000.
+                    };
+                    slider(ui, axis, "N", value, -limit..=limit);
                 }
             });
         }
@@ -274,6 +282,8 @@ impl Workspace {
             let selected = self.single().cloned();
             self.preview
                 .legend(ui, selected.as_ref(), &mut self.hide_loads);
+        } else if self.view == View::Connections {
+            self.connection_controls(ui, scene);
         } else if self.view == View::Balance {
             if let Some(report) = &self.preview.balance {
                 balance::inspector(ui, report, &mut self.study.support_edge);
@@ -317,34 +327,38 @@ impl Workspace {
             None => {}
         }
         ui.separator();
-        if !self.study.fixed.is_empty()
-            && controls::inspector_action(ui, text("Clear fixed parts"), true).clicked()
-        {
-            self.study.fixed.clear();
-        }
-        let mut remove = None;
-        for (i, [a, b]) in self.study.rigid_links.iter().enumerate() {
-            ui.horizontal(|ui| {
-                if ui
-                    .small_button("×")
-                    .on_hover_text(text("Disconnect"))
-                    .clicked()
-                {
-                    remove = Some(i);
-                }
-                let name = |p| self.names.get(p).map_or("—", String::as_str);
-                ui.label(format!("{} ↔ {}", name(a), name(b)));
-            });
-        }
-        if let Some(i) = remove {
-            self.study.rigid_links.remove(i);
+        if self.view != View::Connections {
+            if !self.study.fixed.is_empty()
+                && controls::inspector_action(ui, text("Clear fixed parts"), true).clicked()
+            {
+                self.study.fixed.clear();
+            }
+            let mut remove = None;
+            for (i, [a, b]) in self.study.rigid_links.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    if ui
+                        .small_button("×")
+                        .on_hover_text(text("Disconnect"))
+                        .clicked()
+                    {
+                        remove = Some(i);
+                    }
+                    let name = |p| self.names.get(p).map_or("—", String::as_str);
+                    ui.label(format!("{} ↔ {}", name(a), name(b)));
+                });
+            }
+            if let Some(i) = remove {
+                self.disconnect(i);
+            }
         }
         ui.add(
             controls::inspector_text_edit(&mut self.title)
                 .hint_text(text("Study name"))
                 .desired_width(ui.available_width()),
         );
-        let valid = self.result.as_ref().is_some_and(Result::is_ok) && self.scale_editor.valid();
+        let valid = self.result.as_ref().is_some_and(Result::is_ok)
+            && self.scale_editor.valid()
+            && !self.connection.invalid;
         if controls::inspector_action(
             ui,
             text(if self.saved.is_some() {

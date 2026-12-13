@@ -40,6 +40,7 @@ fn vector(values: [f64; 3]) -> String {
 
 mod balance;
 mod canvas;
+mod connections;
 mod inspector;
 mod preview;
 mod scale;
@@ -56,6 +57,7 @@ enum View {
     #[default]
     Adjust,
     Balance,
+    Connections,
     Deformation,
     Table,
 }
@@ -66,6 +68,7 @@ pub(super) struct Workspace {
     initialized: bool,
     hide_loads: bool,
     scale_editor: scale::Editor,
+    connection: connections::Editor,
     saved: Option<(EntityId, ForceStudy)>,
     title: String,
     notice: Option<String>,
@@ -110,6 +113,7 @@ impl Workspace {
 
     fn reset_selection(&mut self) {
         self.scale_editor = Default::default();
+        self.connection = Default::default();
         self.select(None, false);
         self.canvas = Default::default();
         self.filter.clear();
@@ -138,7 +142,9 @@ impl Workspace {
                 && saved.next().is_none()
             {
                 self.open_study(Some((entity, study)));
-                if !self.study.fixed.is_empty() && !self.study.rigid_links.is_empty() {
+                if !self.study.connections.is_empty() {
+                    self.view = View::Connections;
+                } else if !self.study.fixed.is_empty() && !self.study.rigid_links.is_empty() {
                     self.view = View::Deformation;
                 }
             }
@@ -285,7 +291,22 @@ impl Workspace {
                 } else if report.is_some_and(|r| r.fixed.contains(path)) {
                     [70, 152, 239, 255]
                 } else if self.study.inputs.contains_key(path) {
-                    [83, 208, 156, 255]
+                    if self.view == View::Connections {
+                        [241, 153, 51, 255]
+                    } else {
+                        [83, 208, 156, 255]
+                    }
+                } else if self.view == View::Connections {
+                    if self
+                        .connection
+                        .link
+                        .as_ref()
+                        .is_some_and(|pair| pair.contains(path))
+                    {
+                        [75, 156, 182, 255]
+                    } else {
+                        [220, 204, 154, 255]
+                    }
                 } else if self
                     .study
                     .rigid_links
@@ -328,7 +349,7 @@ impl Workspace {
                 .balance
                 .as_ref()
                 .and_then(|b| b.as_ref().ok())
-                .filter(|_| self.view != View::Deformation)
+                .filter(|_| matches!(self.view, View::Balance | View::Adjust))
                 .map(|report| balance::Overlay {
                     report,
                     edge: self.study.support_edge,
@@ -606,6 +627,74 @@ mod tests {
         assert!(balance.footprint.is_some());
         assert!((balance.center_mm[1] - 160.).abs() < 1e-6);
         assert!(balance.center_mm[2] > 300. && balance.center_mm[2] < 550.);
+    }
+
+    #[test]
+    fn screw_and_weld_checks_follow_load_changes_and_disconnects() {
+        use multicad_core::project_file;
+        for (mut bytes, input, rating, shear) in [
+            (
+                &include_bytes!("../../../../../examples/screw-shear.tcd")[..],
+                "-2400",
+                "Shear limit per screw",
+                "600.000 N",
+            ),
+            (
+                &include_bytes!("../../../../../examples/weld-load.tcd")[..],
+                "-9600",
+                "Weld shear limit",
+                "16.000 MPa",
+            ),
+        ] {
+            let loaded = project_file::read(
+                &mut bytes,
+                Default::default(),
+                &project_file::supported_capabilities(),
+            )
+            .unwrap();
+            let mut h = Harness::with_size(loaded.project.document, egui::vec2(1440., 1000.));
+            h.click_label("Simulation");
+            h.click_label("Forces");
+            h.until("connection loads", |app| {
+                app.current().simulation.body.result.is_some()
+            });
+            assert!(h.app.current().simulation.body.view == super::View::Connections);
+            let labels = h.texts();
+            assert!(labels.iter().any(|label| label == shear), "{labels:?}");
+            assert!(
+                labels
+                    .iter()
+                    .any(|label| label == "Of entered shear limit · 80.0%")
+            );
+            h.click_label("Adjust forces");
+            h.type_into_field("Force Z", input);
+            h.click_label("Connections");
+            assert!(
+                h.texts()
+                    .iter()
+                    .any(|label| label == "Shear limit exceeded · 160.0%")
+            );
+            h.type_into_field(rating, "0");
+            assert!(h.app.current().simulation.body.connection.invalid);
+            assert!(
+                !h.texts()
+                    .iter()
+                    .any(|label| label.starts_with("Shear limit exceeded"))
+            );
+            h.type_into_field(rating, "100");
+            let body = &mut h.app.current_mut().simulation.body;
+            assert!(!body.connection.invalid);
+            let link = body.study.connections[0].link.clone();
+            let index = body
+                .study
+                .rigid_links
+                .iter()
+                .position(|p| p == &link)
+                .unwrap();
+            body.disconnect(index);
+            assert!(body.study.connections.is_empty());
+            assert!(body.connection.link.is_none());
+        }
     }
 
     #[test]

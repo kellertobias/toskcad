@@ -5580,3 +5580,39 @@ Grayscale	Graustufen
 Blue to red	Blau bis Rot
 Calculated peak	Berechnetes Maximum
 Use a nonnegative minimum and a larger maximum.	Minimum ab null und ein größeres Maximum eingeben.
+Connection loads	Verbindungslasten
+Select a part, choose Connect rigidly, then select the second part.	Bauteil auswählen, „Starr verbinden“ wählen und das zweite Bauteil auswählen.
+No check	Keine Prüfung
+Screws	Schrauben
+Choose screws or a weld to check this link.	Schrauben oder Schweißnaht für die Prüfung wählen.
+Joint normal	Flächennormale
+Screw count	Schraubenanzahl
+Effective length	Wirksame Länge
+Throat	Nahtdicke
+Shear limit per screw	Schergrenze je Schraube
+Weld shear limit	Schubgrenze der Schweißnaht
+Optional	Optional
+Enter a positive shear limit or clear the field.	Positive Schergrenze eingeben oder Feld leeren.
+Enter a positive whole number of screws.	Positive ganzzahlige Schraubenanzahl eingeben.
+Enter a positive effective length and throat.	Positive wirksame Länge und Nahtdicke eingeben.
+Direct shear	Direkte Scherung
+Total shear	Gesamte Scherkraft
+Per screw	Je Schraube
+Per weld length	Je Nahtlänge
+Average throat shear	Mittlere Schubspannung
+Shear limit exceeded	Schergrenze überschritten
+Of entered shear limit	Auslastung der Schergrenze
+No shear limit entered.	Keine Schergrenze eingegeben.
+Normal force	Normalkraft
+Moment at joint	Moment an der Verbindung
+Equal direct shear only. The comparison excludes moment, axial force, bearing and pullout.	Nur gleichmäßig verteilte direkte Scherung. Moment, Axialkraft, Lochleibung und Ausziehen sind nicht berücksichtigt.
+Example limits are illustrative. Use verified values for your connection.	Grenzwerte in Beispielen dienen der Veranschaulichung. Für eigene Verbindungen geprüfte Werte verwenden.
+Additional loading needs a separate check.	Weitere Belastungen gesondert prüfen.
+Choose a rigid link for the connection check.	Eine starre Verbindung für die Prüfung wählen.
+Use one connection check per rigid link.	Je starrer Verbindung nur eine Prüfung verwenden.
+Choose X, Y or Z as the connection normal.	X, Y oder Z als Normale der Verbindung wählen.
+Enter a positive screw count and optional positive shear capacity.	Positive Schraubenanzahl und optional positive Schertragfähigkeit eingeben.
+Enter positive weld length, throat and optional shear strength.	Positive Nahtlänge, Nahtdicke und optional Scherfestigkeit eingeben.
+Recalculate the study before checking connections.	Studie vor der Verbindungsprüfung neu berechnen.
+This connection has more than one load path.	Diese Verbindung hat mehrere Lastpfade.
+Connection demand is outside the calculation range.	Die Verbindungslast liegt außerhalb des Berechnungsbereichs.
