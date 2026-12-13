@@ -431,6 +431,44 @@ impl ExtrudePanel {
             .as_ref()
             .and_then(|draft| draft.picker.highlight())
     }
+    pub(super) fn command_end_face(
+        &mut self,
+        session: &multicad_core::commands::Session,
+        scene: &crate::viewport::Scene,
+        hit: &crate::viewport::Hit,
+    ) -> Result<(), String> {
+        let draft = self.draft.as_mut().ok_or("Open Extrude first")?;
+        let Some((side, EndKind::Face)) = draft.picker.active else {
+            return Err("Choose a face end condition first".into());
+        };
+        if !self.picking_available {
+            return Err("Face picking unavailable".into());
+        }
+        let forbidden = draft
+            .request
+            .outputs
+            .iter()
+            .map(|o| o.feature)
+            .collect::<Vec<_>>();
+        let choice = super::termination::face_choice(
+            session.document(),
+            session.revision(),
+            scene,
+            hit,
+            &forbidden,
+            None,
+        )?
+        .ok_or("Choose a planar face")?;
+        draft.picker.cancel();
+        match side {
+            EndSide::Forward => draft.forward.accept(choice),
+            EndSide::Backward => draft.backward.accept(choice),
+        }
+        draft.stamp.changed();
+        self.error = None;
+        Ok(())
+    }
+
     pub fn termination_viewport(
         &mut self,
         document: &Document,

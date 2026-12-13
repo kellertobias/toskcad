@@ -203,7 +203,11 @@ impl Application {
             && args.first().is_some_and(|kind| {
                 topology(kind).is_some() || self.current().sketch.command_accepts_sources()
             });
-        if self.current().pending_edits() && !tool_pick {
+        let reference_pick = action == "pick"
+            && args.first().is_some_and(|kind| topology(kind).is_some())
+            && (self.current().sketch.measurement.active()
+                || self.current().sketch.external_active());
+        if self.current().pending_edits() && !tool_pick && !reference_pick {
             return Err("Apply or discard pending edits before changing selection".into());
         }
         let p = self.current_mut();
@@ -263,7 +267,9 @@ impl Application {
                         topology(kind).unwrap(),
                         &ordinals,
                     )?;
-                    self.mode = Mode::Model;
+                    if !reference_pick {
+                        self.mode = Mode::Model;
+                    }
                     format!("Selected {kind} {number} on {owner}")
                 }
                 [

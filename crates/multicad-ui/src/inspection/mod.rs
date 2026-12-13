@@ -441,7 +441,7 @@ impl MeasurementInspector {
         let Some(side) = self.picking.or(next_pair.then_some(Side::A)) else {
             return;
         };
-        let result = (|| -> Result<Option<GeometryReference>, String> {
+        let result = (|| -> Result<Option<Hit>, String> {
             let scene = scene.ok_or("Wait for the current model")?;
             let stamp = self.feed.stamp.ok_or("Wait for current source")?;
             if !scene.is_full_model()
@@ -494,40 +494,55 @@ impl MeasurementInspector {
             else {
                 return Ok(None);
             };
-            let mut intent = hit
-                .intent
-                .clone()
-                .ok_or("Selected geometry has no unique persistent provenance")?;
-            let index = if side == Side::A { 0 } else { 1 };
-            intent.id = if next_pair {
-                EntityId::new()
-            } else {
-                self.refs[index]
-                    .as_ref()
-                    .map_or_else(EntityId::new, |r| r.intent.id)
-            };
-            Ok(Some(GeometryReference {
-                source: hit.instance,
-                intent,
-            }))
+            Ok(Some(hit.clone()))
         })();
         match result {
-            Ok(Some(reference)) => {
-                if next_pair {
-                    self.reset();
+            Ok(Some(hit)) => {
+                if let Err(error) = self.accept_hit(hit, side, next_pair) {
+                    self.error = Some(error);
                 }
-                let index = if side == Side::A { 0 } else { 1 };
-                self.refs[index] = Some(reference);
-                self.picking = if side == Side::A && self.refs[1].is_none() {
-                    Some(Side::B)
-                } else {
-                    None
-                };
-                self.update_query();
             }
             Err(e) => self.error = Some(e),
             _ => {}
         }
+    }
+    pub(crate) fn command_hit(&mut self, hit: Hit) -> Result<(), String> {
+        if !self.active {
+            return Err("Start Measure first".into());
+        }
+        let next_pair = self.picking.is_none() && self.query.is_some();
+        let side = self
+            .picking
+            .or(next_pair.then_some(Side::A))
+            .ok_or("Choose measurement A or B")?;
+        self.accept_hit(hit, side, next_pair)
+    }
+    fn accept_hit(&mut self, hit: Hit, side: Side, next_pair: bool) -> Result<(), String> {
+        let mut intent = hit
+            .intent
+            .ok_or("Selected geometry has no unique persistent provenance")?;
+        if next_pair {
+            self.reset();
+        }
+        let index = if side == Side::A { 0 } else { 1 };
+        intent.id = self.refs[index]
+            .as_ref()
+            .map_or_else(EntityId::new, |r| r.intent.id);
+        self.refs[index] = Some(GeometryReference {
+            source: hit.instance,
+            intent,
+        });
+        self.picking = if side == Side::A && self.refs[1].is_none() {
+            Some(Side::B)
+        } else {
+            None
+        };
+        self.update_query();
+        Ok(())
+    }
+    #[cfg(test)]
+    pub(crate) fn has_command_query(&self) -> bool {
+        self.query.is_some()
     }
 }
 fn values(ui: &mut egui::Ui, v: &MeasurementValues) {

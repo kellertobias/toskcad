@@ -33,6 +33,25 @@ impl SketchEditor {
         feed: &SceneFeed,
         owner: EntityId,
     ) -> Result<(Arc<Scene>, EntityId), String> {
+        if self.measurement.active() {
+            return Ok((
+                feed.visible().ok_or("Wait for a current model")?.clone(),
+                owner,
+            ));
+        }
+        if self.external.active() {
+            if !self.external.ready_for(session) {
+                return Err("Wait for the current sketch reference source".into());
+            }
+            let scene = self
+                .external
+                .scene()
+                .ok_or("Wait for the sketch reference scene")?;
+            if !scene.displays_instance(owner) {
+                return Err("Choose a visible external source".into());
+            }
+            return Ok((scene, owner));
+        }
         if let Some(input) = self.model.edge_treatment_input() {
             if input.body != owner {
                 return Err("Use the Part currently being treated".into());
@@ -69,6 +88,16 @@ impl SketchEditor {
     ) -> Result<(), String> {
         let (source, producer) = self.command_pick_context(session, feed, owner)?;
         let canonical = feed.visible().ok_or("Wait for a current scene")?;
+        if self.measurement.active() || self.external.active() {
+            let [ordinal] = ordinals else {
+                return Err("Choose one reference at a time".into());
+            };
+            let hit = source.command_hit(producer, kind, *ordinal)?;
+            if self.measurement.active() {
+                return self.measurement.command_hit(hit);
+            }
+            return self.external.select(session, hit);
+        }
         if self.model.edge_treatment_active() || self.model.advanced_picking() {
             let edge = self.model.edge_treatment_active();
             let expected = if edge {
@@ -109,6 +138,19 @@ impl SketchEditor {
             .iter()
             .map(|&ordinal| source.command_hit(producer, kind, ordinal))
             .collect::<Result<Vec<_>, _>>()?;
+        if self.model.termination_picking() || self.model.surface_structure_picking() {
+            if kind != TopologyKind::Face || hits.len() != 1 {
+                return Err("Choose one face".into());
+            }
+            if self.model.termination_picking() {
+                return self
+                    .model
+                    .command_end_face(session, resources, canonical, &hits[0]);
+            }
+            return self
+                .model
+                .pick_surface_structure_face(session, resources, canonical, &hits[0], false);
+        }
         if self.model.thread_receiver_picking() {
             if kind != TopologyKind::Face || hits.len() != 1 {
                 return Err("Select one receiving face".into());

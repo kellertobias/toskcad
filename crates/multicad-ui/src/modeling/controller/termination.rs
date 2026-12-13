@@ -16,6 +16,22 @@ impl ModelToolController {
             .and_then(ModelForm::extrusion)
             .and_then(ExtrudePanel::termination_highlight)
     }
+    pub(crate) fn command_end_face(
+        &mut self,
+        session: &Session,
+        resources: &ProjectResources,
+        scene: &Scene,
+        hit: &crate::viewport::Hit,
+    ) -> Result<(), String> {
+        self.verify_context(session, resources, scene)?;
+        self.form
+            .as_mut()
+            .and_then(ModelForm::extrusion_mut)
+            .ok_or("Open Extrude first")?
+            .command_end_face(session, scene, hit)?;
+        self.invalidate();
+        Ok(())
+    }
     pub fn termination_viewport(
         &mut self,
         session: &Session,

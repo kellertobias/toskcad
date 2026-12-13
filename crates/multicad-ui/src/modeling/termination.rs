@@ -432,6 +432,16 @@ fn pick_face(
     let Some(hit) = scene.pick_face_section(ray, view.section) else {
         return Ok(None);
     };
+    face_choice(document, revision, scene, &hit, forbidden, cached)
+}
+pub(super) fn face_choice(
+    document: &Document,
+    revision: u64,
+    scene: &Scene,
+    hit: &crate::viewport::Hit,
+    forbidden: &[EntityId],
+    cached: Option<&PickChoice>,
+) -> Result<Option<PickChoice>, String> {
     if hit.stamp != scene.stamp()
         || !matches!(
             document.get(hit.geometry).map(|e| &e.data),

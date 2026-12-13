@@ -937,3 +937,24 @@ fn command_in_library_is_keyboard_accessible_without_enabling_background_edits()
         }
     }
 }
+
+#[test]
+fn command_measure_selects_two_references_without_changing_model() {
+    let (mut h, id) = native_box();
+    let before = h.revision();
+    run(&mut h, "measure");
+    run(&mut h, &format!("list faces {id}"));
+    let picks = h
+        .app
+        .message
+        .lines()
+        .take(2)
+        .map(|row| row.split(" · ").next().unwrap().to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(picks.len(), 2);
+    for pick in picks {
+        run(&mut h, &pick);
+    }
+    assert!(h.app.current().sketch.measurement.has_command_query());
+    assert_eq!(h.revision(), before);
+}

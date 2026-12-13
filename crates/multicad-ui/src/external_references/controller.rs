@@ -354,7 +354,7 @@ impl Controller {
         }
         false
     }
-    pub(super) fn select(&mut self, session: &Session, hit: Hit) -> Result<(), String> {
+    pub(crate) fn select(&mut self, session: &Session, hit: Hit) -> Result<(), String> {
         if let Some(active) = &mut self.active {
             active.selected = None;
             active.request = None;

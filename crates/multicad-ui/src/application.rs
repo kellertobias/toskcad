@@ -968,6 +968,13 @@ impl Application {
             }
             return self.spatial_command(id, args, channel);
         }
+        if command == Command::Extension("pick")
+            && channel == Channel::CommandLine
+            && self.current().sketch.measurement.active()
+            && matches!(args.first(), Some(&("face" | "edge" | "vertex")))
+        {
+            return self.select_command("pick", args, channel);
+        }
         if self.measurement_blocks(command) {
             return Err(
                 "Close Measure before editing geometry; inspection leaves pending tools unchanged"
