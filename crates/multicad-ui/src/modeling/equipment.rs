@@ -533,6 +533,81 @@ impl EquipmentPanel {
         changed
     }
 
+    pub(super) fn command_position(
+        &mut self,
+        session: &Session,
+        point: [f64; 2],
+        wall: bool,
+    ) -> Result<(), String> {
+        if !self.placing {
+            return Err("Choose an equipment preset or start moving the equipment first".into());
+        }
+        let mut host = self.host(session.document())?;
+        match &mut host {
+            HostPlacement::Floor { xy, .. } | HostPlacement::Ceiling { xy, .. } if !wall => {
+                *xy = point.map(length)
+            }
+            HostPlacement::Wall {
+                segment,
+                along,
+                point_count,
+                ..
+            } if wall
+                && point[0].fract() == 0.
+                && point[0] >= 1.
+                && point[0] <= *point_count as f64
+                && point[1] >= 0. =>
+            {
+                *segment = point[0] as usize - 1;
+                *along = length(point[1]);
+            }
+            HostPlacement::Wall { .. } => {
+                return Err(
+                    "Use at wall SEGMENT OFFSET_MM with segment numbers starting at one".into(),
+                );
+            }
+            _ => return Err("Use at X Y in floor coordinates".into()),
+        }
+        let attachment = equipment::Attachment {
+            owner: EntityId::new(),
+            floor: self.floor.ok_or("Choose a floor first")?,
+            placement: host,
+        };
+        attachment
+            .resolve(session.document(), session.parameters())
+            .map_err(|e| e.to_string())?;
+        self.accept_position(attachment.placement, session.parameters());
+        Ok(())
+    }
+    fn accept_position(
+        &mut self,
+        host: HostPlacement,
+        parameters: &multicad_core::parameters::EvaluatedParameters,
+    ) {
+        match host {
+            HostPlacement::Floor { xy, .. } | HostPlacement::Ceiling { xy, .. } => {
+                self.xy = xy.map(|d| {
+                    d.value_in(
+                        multicad_core::parameters::Unit::Millimeter,
+                        Some(parameters),
+                    )
+                    .expect("literal")
+                })
+            }
+            HostPlacement::Wall { segment, along, .. } => {
+                self.segment = segment;
+                self.along = along
+                    .value_in(
+                        multicad_core::parameters::Unit::Millimeter,
+                        Some(parameters),
+                    )
+                    .expect("literal");
+            }
+        }
+        self.placed = true;
+        self.placing = false;
+        self.error = None;
+    }
     pub fn viewport(&mut self, document: &Document, view: TerminationViewport<'_>) -> bool {
         let Ok(parameters) = multicad_core::parameters::evaluate(document) else {
             return false;
@@ -637,29 +712,7 @@ impl EquipmentPanel {
             stroke,
         );
         if self.placing && view.clicked && hit.is_some() {
-            match host {
-                HostPlacement::Floor { xy, .. } | HostPlacement::Ceiling { xy, .. } => {
-                    self.xy = xy.map(|d| {
-                        d.value_in(
-                            multicad_core::parameters::Unit::Millimeter,
-                            Some(&parameters),
-                        )
-                        .expect("literal")
-                    })
-                }
-                HostPlacement::Wall { segment, along, .. } => {
-                    self.segment = segment;
-                    self.along = along
-                        .value_in(
-                            multicad_core::parameters::Unit::Millimeter,
-                            Some(&parameters),
-                        )
-                        .expect("literal");
-                }
-            }
-            self.placed = true;
-            self.placing = false;
-            self.error = None;
+            self.accept_position(host, &parameters);
             return true;
         }
         false

@@ -53,6 +53,7 @@ impl Tool {
             Command::Extension("camera") => "camera front|back|left|right|top|bottom|home|fit|orbit YAW PITCH|pan DX DY|zoom FACTOR".into(),
             Command::Extension("paper") => "paper X Y [NOTE TEXT] | references | ref N | finish | cancel".into(),
             Command::Extension("path") => "path X1 Y1 X2 Y2 ... [closed]".into(),
+            Command::Extension("at") => "at X Y | wall SEGMENT OFFSET_MM".into(),
             _ => self.id.into(),
         }
     }
@@ -84,7 +85,7 @@ impl Tool {
             | Command::Dimension
             | Command::Export(ExportTool::Run | ExportTool::ScheduleCsv)
             | Command::Extension(
-                "help" | "list" | "camera" | "paper" | "path" | "choose" | "set" | "press"
+                "help" | "list" | "at" | "camera" | "paper" | "path" | "choose" | "set" | "press"
                 | "controls" | "use-project" | "open-sketch" | "pick" | "edit-feature"
                 | "constrain" | "commands",
             ) => true,

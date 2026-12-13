@@ -239,6 +239,13 @@ impl Default for Registry {
     fn default() -> Self {
         let tools = vec![
             Tool {
+                id: "at",
+                label: "Position equipment or plant",
+                icon: Icon::Keyboard,
+                action: Command::Extension("at"),
+                aliases: &[],
+            },
+            Tool {
                 id: "mcp-history",
                 label: "MCP history",
                 icon: Icon::Keyboard,

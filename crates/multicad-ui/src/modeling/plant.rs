@@ -340,6 +340,16 @@ impl PlantPanel {
         });
         changed
     }
+    pub(super) fn position_at(&mut self, p: [f64; 2]) -> Result<(), String> {
+        if !self.placing {
+            return Err("Start plant placement first".into());
+        }
+        self.position[0] = p[0];
+        self.position[1] = p[1];
+        self.placed = true;
+        self.placing = false;
+        Ok(())
+    }
     pub fn viewport(&mut self, view: TerminationViewport<'_>) -> bool {
         let frame = multicad_core::sketch::Frame {
             origin: [0., 0., self.position[2]],
@@ -377,11 +387,7 @@ impl PlantPanel {
             && view.clicked
             && let Some(p) = hit
         {
-            self.position[0] = p[0];
-            self.position[1] = p[1];
-            self.placed = true;
-            self.placing = false;
-            return true;
+            return self.position_at(p).is_ok();
         }
         false
     }

@@ -962,7 +962,7 @@ impl Application {
         if let Command::Extension(id @ ("list" | "use-project")) = command {
             return self.select_command(id, args, channel);
         }
-        if let Command::Extension(id @ ("camera" | "paper" | "path")) = command {
+        if let Command::Extension(id @ ("camera" | "paper" | "path" | "at")) = command {
             if id != "camera" && self.current().sketch.measurement.active() {
                 return Err("Close Measure before editing geometry".into());
             }

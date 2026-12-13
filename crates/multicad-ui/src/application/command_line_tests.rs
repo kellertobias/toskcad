@@ -1011,3 +1011,35 @@ fn command_native_panel_pick_and_drilling_bounds() {
     run(&mut h, "apply");
     assert_eq!(h.revision(), 1);
 }
+
+#[test]
+fn command_places_equipment_on_floor_without_a_viewport_click() {
+    use multicad_core::model::{self, LevelDefinition, length};
+    let mut session = Session::new(Document::new("Laundry").unwrap()).unwrap();
+    let (_, level) = model::prepare_level(
+        &session,
+        0,
+        Actor::local(Channel::Ui),
+        "Floor",
+        &LevelDefinition {
+            elevation: length(100.),
+            height: length(2800.),
+            slab_thickness: length(200.),
+        },
+    )
+    .unwrap();
+    session.commit(level).unwrap();
+    let mut h = Harness::new(session.document().clone());
+    h.until("level", |app| {
+        let p = app.current();
+        p.scene
+            .is_current(p.session.document().id(), p.session.revision())
+    });
+    run(&mut h, "equipment-washing-machine");
+    h.app.submit_line("at wall 1 400".into());
+    assert!(h.app.message_error);
+    run(&mut h, "at 1000 2000");
+    wait_for_preview(&mut h);
+    run(&mut h, "apply");
+    assert_eq!(h.revision(), 1);
+}

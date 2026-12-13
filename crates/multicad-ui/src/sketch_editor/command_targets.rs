@@ -132,6 +132,18 @@ impl SketchEditor {
         self.prepare_operation_from(session, request, channel)
     }
 
+    pub(crate) fn command_position(
+        &mut self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+        point: [f64; 2],
+        wall: bool,
+        channel: Channel,
+    ) -> Result<(), String> {
+        self.model.command_position(session, point, wall)?;
+        self.preview_model(session, resources, channel)
+    }
+
     pub(crate) fn command_path(
         &mut self,
         session: &Session,

@@ -1479,6 +1479,19 @@ impl ModelToolController {
         }
         Some(changed)
     }
+    pub(crate) fn command_position(
+        &mut self,
+        session: &Session,
+        point: [f64; 2],
+        wall: bool,
+    ) -> Result<(), String> {
+        let Some(ModelForm::Architecture(panel)) = &mut self.form else {
+            return Err("Start an equipment or plant preset first".into());
+        };
+        panel.command_position(session, point, wall)?;
+        self.invalidate();
+        Ok(())
+    }
     pub(crate) fn command_path(
         &mut self,
         session: &Session,

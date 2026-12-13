@@ -645,6 +645,25 @@ impl ArchitecturePanel {
         }
         Some(changed)
     }
+    pub(super) fn command_position(
+        &mut self,
+        session: &Session,
+        point: [f64; 2],
+        wall: bool,
+    ) -> Result<(), String> {
+        if self.kind == ArchitectureKind::Equipment {
+            self.equipment.command_position(session, point, wall)?;
+        } else if let Some(plant) = &mut self.plant
+            && !wall
+        {
+            plant.position_at(point)?;
+        } else {
+            return Err("Start an equipment or plant preset first".into());
+        }
+        self.stamp.changed();
+        self.error = None;
+        Ok(())
+    }
     pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
         if !(self.kind == ArchitectureKind::Slab
             || (self.kind == ArchitectureKind::Pedestal && self.pedestal.draws_outline()))

@@ -139,6 +139,16 @@ impl Application {
                     .placement_prompt()
                     .unwrap_or_else(|| "Drawing placement updated".into());
             }
+            "at" if mode == Mode::Model => {
+                let (wall, point) = match args {
+                    [x, y] => (false, [number(x)?, number(y)?]),
+                    ["wall", segment, offset] => (true, [number(segment)?, number(offset)?]),
+                    _ => return Err("Use at X Y or at wall SEGMENT OFFSET_MM".into()),
+                };
+                p.sketch
+                    .command_position(&p.session, &p.resources, point, wall, channel)?;
+                self.message = "Position staged · Apply when ready or discard".into();
+            }
             "path" if mode == Mode::Model => {
                 let (points, closed) = path(args)?;
                 p.sketch
