@@ -240,3 +240,51 @@ fn picking_a_face_on_a_tilted_placed_occurrence_authors_that_face_frame() {
     undo(&mut session);
     assert_eq!(session.document(), &panel.document);
 }
+
+#[test]
+fn move_attached_requires_detach_and_clicking_another_face_only_previews() {
+    let panel = Panel::new();
+    let mut session = Session::new(panel.document.clone()).unwrap();
+    let mut editor = panel.editor(0, [0., 0., 1.]);
+    editor.begin();
+    let point = panel.screen(&editor, [30., 20., 18.]);
+    click(&mut editor, &mut session, panel.scene(0), true, point);
+    let id = editor.selected.unwrap();
+    let attached = session.document().clone();
+    editor.display_scene = Some(panel.scene(1));
+    editor.refresh_contexts(session.document(), 1);
+    editor.toggle_transform();
+    assert!(editor.move_attached(&attached));
+    editor.delta = [10., 20., 30.];
+    assert!(editor.prepare_move(&session).is_err());
+    editor.placement.detach = true;
+    editor.placement.angles = [90., 0., 0.];
+    editor.prepare_move(&session).unwrap();
+    let moved = editor.placement.world.unwrap();
+    assert!((moved.n[1] + 1.).abs() < 1e-8);
+    assert_eq!(session.document(), &attached);
+    editor.apply_move(&mut session).unwrap();
+    let free = session.document().clone();
+    assert!(!editor.move_attached(&free));
+    let detached = Source::read(&free, id).unwrap().1;
+    for (a, b) in detached.origin.into_iter().zip(moved.origin) {
+        assert!((a - b).abs() < 1e-8);
+    }
+    let normal = panel.pose.vector([0., -1., 0.]);
+    let mut editor = panel.editor(2, normal);
+    editor.open(&free, id).unwrap();
+    editor.toggle_transform();
+    editor.placement.picking = true;
+    let point = panel.screen(&editor, [50., 0., 9.]);
+    click(&mut editor, &mut session, panel.scene(2), true, point);
+    assert!(editor.preview.is_some(), "{}", editor.message);
+    assert_eq!(session.document(), &free);
+    assert!(sketch::dot(editor.placement.world.unwrap().n, normal) > 0.999);
+    editor.apply_move(&mut session).unwrap();
+    assert!(editor.move_attached(session.document()));
+    assert_eq!(sketches(session.document()), 1);
+    undo(&mut session);
+    assert_eq!(session.document(), &free);
+    undo(&mut session);
+    assert_eq!(session.document(), &attached);
+}

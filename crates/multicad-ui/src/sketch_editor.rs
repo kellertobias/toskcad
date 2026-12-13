@@ -72,6 +72,7 @@ mod numeric_field_tests;
 mod open_sketch_tests;
 #[cfg(test)]
 mod overlap_profile_extrude_tests;
+mod placement;
 #[path = "sketch_profile_connection_host.rs"]
 mod profile_connection_host;
 #[cfg(test)]
@@ -187,6 +188,7 @@ struct MoveDrag {
     start: Pos2,
     screen: Vec2,
     length: f64,
+    initial: f64,
 }
 struct ModelCanvas<'a> {
     resources: &'a multicad_core::project_file::ProjectResources,
@@ -324,6 +326,7 @@ pub struct SketchEditor {
     gizmo_reference_pick: Option<gizmo_coordinates_host::ReferencePick>,
     custom_angle_deg: f64,
     delta: [f64; 3],
+    placement: placement::Draft,
     preview: Option<Prepared>,
     drag: Option<MoveDrag>,
     message: String,
@@ -462,6 +465,7 @@ impl Default for SketchEditor {
             gizmo_reference_pick: None,
             custom_angle_deg: 0.,
             delta: [0.; 3],
+            placement: Default::default(),
             preview: None,
             drag: None,
             message: "Choose Sketch, or open a sketch from the document.".into(),
@@ -2795,6 +2799,7 @@ impl SketchEditor {
         self.cancel_projection();
     }
     fn cancel_move(&mut self) {
+        self.placement = Default::default();
         self.preview = None;
         self.delta = [0.; 3];
         self.drag = None;
@@ -3836,63 +3841,6 @@ impl SketchEditor {
             ui.colored_label(Color32::LIGHT_RED, &failure.message);
         }
     }
-    /// Inspector of Move sketch: only the move offsets and Apply/Cancel.
-    fn move_inspector(&mut self, ui: &mut egui::Ui, session: &mut Session) {
-        crate::controls::inspector_tool_label(ui, "Move sketch");
-        if matches!(self.coordinates, Coordinates::Custom(_))
-            && crate::numeric_field::NumericField::new(
-                crate::localization::text("Custom axis angle"),
-                "deg",
-            )
-            .id(ui.make_persistent_id("sketch-move-axis-angle"))
-            .value(ui, &mut self.custom_angle_deg, -360.0..=360.0)
-            .input
-            .changed()
-        {
-            self.cancel_move();
-        }
-        ui.label(crate::localization::localized_format!(
-            "{} coordinates · mm",
-            "{} Koordinaten · mm",
-            self.coordinates.label()
-        ));
-        let mut changed = false;
-        for (i, label) in ["X / U", "Y / V", "Z / N"].into_iter().enumerate() {
-            changed |= crate::numeric_field::NumericField::new(label, "mm")
-                .id(ui.make_persistent_id(("sketch-move-delta", i)))
-                .value(ui, &mut self.delta[i], f64::NEG_INFINITY..=f64::INFINITY)
-                .input
-                .changed();
-        }
-        if changed && let Err(e) = self.prepare_move(session) {
-            self.preview = None;
-            self.message = e;
-        }
-        use crate::inspector_actions::{self, Button, Owner};
-        let clicked = inspector_actions::row(
-            ui,
-            Owner::Move,
-            None,
-            Button::new(
-                crate::localization::text("Apply move"),
-                self.preview.is_some(),
-                "Commit the prepared sketch move in one Undo step",
-            ),
-            Button::new(
-                crate::localization::text("Cancel move"),
-                true,
-                "Discard the uncommitted move",
-            ),
-        );
-        if clicked.apply
-            && let Err(e) = self.apply_move(session)
-        {
-            self.message = e;
-        }
-        if clicked.cancel {
-            self.cancel_move();
-        }
-    }
     fn prepare_operation(
         &mut self,
         session: &Session,
@@ -4355,56 +4303,6 @@ impl SketchEditor {
                 Ok(frame)
             }
         }
-    }
-    fn prepare_move(&mut self, session: &Session) -> Result<(), String> {
-        if self.repair.has_pending() || self.constraints.dirty() {
-            return Err("Apply or discard pending edits before transforming".into());
-        }
-        let id = self.selected.ok_or("Select a sketch to move")?;
-        if self.waiting_for_sketch_pose(id) {
-            return Err(
-                "Wait for the selected sketch occurrence placement before transforming".into(),
-            );
-        }
-        let world_delta = self
-            .basis(session.document(), session.revision())?
-            .vector(self.delta);
-        let delta = self.sketch_pose(id).map_or(world_delta, |pose| {
-            std::array::from_fn(|axis| {
-                let mut basis = [0.; 3];
-                basis[axis] = 1.;
-                sketch::dot(pose.vector(basis), world_delta)
-            })
-        });
-        let edits = sketch::translate_with_report(
-            session.document(),
-            id,
-            session.revision(),
-            self.evaluated.as_ref(),
-            delta,
-        )
-        .map_err(|e| e.to_string())?;
-        self.preview = Some(
-            session
-                .prepare(Request {
-                    expected_revision: session.revision(),
-                    actor: Actor::local(Channel::Ui),
-                    label: "Move sketch".into(),
-                    edits,
-                })
-                .map_err(|e| e.to_string())?,
-        );
-        Ok(())
-    }
-    fn apply_move(&mut self, session: &mut Session) -> Result<(), String> {
-        if self.repair.has_pending() || self.constraints.dirty() {
-            return Err("Apply or discard pending edits before transforming".into());
-        }
-        let preview = self.preview.take().ok_or("Preview a move first")?;
-        session.commit(preview).map_err(|e| e.to_string())?;
-        self.delta = [0.; 3];
-        self.message = "Moved sketch in one transaction".into();
-        Ok(())
     }
     pub fn show(
         &mut self,
@@ -6565,6 +6463,8 @@ impl SketchEditor {
             // the pointer, even though the solid itself is not selectable.
             if self.picking && sketch_mode && !self.measurement.active() {
                 solid.highlight_reference(self.plane_picker.hovered_face());
+            } else if self.moving && self.placement.picking {
+                solid.highlight_reference(self.placement.picker.hovered_face());
             }
             if reference_pick_open {
                 solid.highlight_reference(reference_highlight);
@@ -7161,11 +7061,31 @@ impl SketchEditor {
                 }
             }
         }
+        if self.moving && self.placement.picking {
+            let context = PlaneContext {
+                document: session.document(),
+                revision: session.revision(),
+                scene: scene.as_deref().filter(|_| current),
+                report: self.evaluated.as_ref(),
+                occurrence: self.occurrence,
+                section: self.modeling_section(),
+            };
+            self.placement
+                .picker
+                .update_hover(response.hover_pos(), self.camera, rect, context);
+            self.placement
+                .picker
+                .paint_preview(&painter, self.camera, rect, context);
+            if response.clicked() {
+                let picked = self.placement.picker.click_hovered(context);
+                self.pick_move_face(session, picked);
+            }
+        }
+        // Placement changes only the frame. Read solved geometry and occurrence
+        // stamps from the committed source, including for a new face attachment.
         let doc = self
-            .preview
-            .as_ref()
-            .map(|p| p.document())
-            .or_else(|| self.constraints.preview_document())
+            .constraints
+            .preview_document()
             .unwrap_or(session.document());
         let mut points = cabinet_guide
             .as_ref()
@@ -7286,6 +7206,11 @@ impl SketchEditor {
             if let Ok((source, frame, _)) =
                 self.read_sketch_with_hash(doc, e.id, session.revision(), source_hash)
             {
+                let frame = if self.selected == Some(e.id) && self.preview.is_some() {
+                    self.placement.world.unwrap_or(frame)
+                } else {
+                    frame
+                };
                 if let Some(pointer) = double_click
                     && double_clicked_sketch.is_none()
                     && let Some(current) = self.sketch_evaluation.current(e.id)
@@ -8161,7 +8086,12 @@ impl SketchEditor {
             ui.ctx().request_repaint();
         }
         self.paint_snap_aids(&painter, session, rect);
-        if !self.measurement.active() && self.moving && self.selected.is_some() {
+        if !self.measurement.active()
+            && self.moving
+            && self.selected.is_some()
+            && !self.placement.picking
+            && (self.placement.detach || !self.move_attached(session.document()))
+        {
             self.gizmo(ui, session, rect);
         }
         if (sketch_mode || scene.is_none()) && !import_failed {
@@ -8336,7 +8266,9 @@ impl SketchEditor {
                             if self.model.scaling_active() {
                                 icons::compact_button(ui, Icon::Transform, &coordinate_label)
                             } else {
-                                let tooltip = if reshape {
+                                let tooltip = if self.selected.is_some() && !self.model.active() {
+                                    crate::localization::text("Move sketch")
+                                } else if reshape {
                                     crate::localization::text("Drag a world axis to preview the reshaped part.")
                                 } else {
                                     &coordinate_label
@@ -8579,7 +8511,14 @@ impl SketchEditor {
             let p = camera.project(p.map(|v| v as f32), rect);
             Pos2::new(p[0], p[1])
         };
-        let start = project(frame.origin);
+        let pivot = self.placement.world.unwrap_or(frame).origin;
+        let start = project(pivot);
+        ui.painter()
+            .circle(start, 5., Color32::BLACK, Stroke::new(1.5, Color32::WHITE));
+        if self.placement.rotate {
+            self.rotation_handles(ui, session, basis, start, pivot, rect);
+            return;
+        }
         let length = (62. / camera.scale) as f64;
         for (axis, color) in [
             Color32::LIGHT_RED,
@@ -8592,7 +8531,7 @@ impl SketchEditor {
             let mut along = [0.; 3];
             along[axis] = length;
             let vector = basis.vector(along);
-            let end = project(std::array::from_fn(|i| frame.origin[i] + vector[i]));
+            let end = project(std::array::from_fn(|i| pivot[i] + vector[i]));
             let screen = end - start;
             if screen.length() < 8. {
                 continue;
@@ -8618,19 +8557,21 @@ impl SketchEditor {
             {
                 self.drag = Some(MoveDrag {
                     axis,
-                    start: pointer - r.drag_delta(),
+                    start: ui
+                        .input(|i| i.pointer.press_origin())
+                        .unwrap_or(pointer - r.drag_delta()),
                     screen,
                     length,
+                    initial: self.delta[axis],
                 });
             }
             if r.dragged()
                 && let (Some(drag), Some(pointer)) = (&self.drag, r.interact_pointer_pos())
                 && drag.axis == axis
             {
-                self.delta = [0.; 3];
-                self.delta[axis] = ((pointer - drag.start).dot(drag.screen)
-                    / drag.screen.length_sq()) as f64
-                    * drag.length;
+                self.delta[axis] = drag.initial
+                    + ((pointer - drag.start).dot(drag.screen) / drag.screen.length_sq()) as f64
+                        * drag.length;
                 if self.snap {
                     self.delta[axis] = (self.delta[axis] / self.spacing).round() * self.spacing;
                 }
@@ -8640,11 +8581,6 @@ impl SketchEditor {
                 }
             }
             if r.drag_stopped() && self.drag.as_ref().is_some_and(|d| d.axis == axis) {
-                if self.preview.is_some()
-                    && let Err(e) = self.apply_move(session)
-                {
-                    self.message = e;
-                }
                 self.drag = None;
             }
         }
@@ -11402,7 +11338,7 @@ mod tests {
         assert_eq!(s.revision(), 2);
     }
     #[test]
-    fn dragging_gizmo_commits_one_source_move() {
+    fn dragging_gizmo_previews_until_apply_then_commits_one_source_move() {
         let ctx = egui::Context::default();
         let mut session = session();
         let mut editor = SketchEditor::default();
@@ -11439,6 +11375,9 @@ mod tests {
             pressed: false,
             modifiers: egui::Modifiers::NONE,
         }]);
+        assert_eq!(session.revision(), 1);
+        assert!(editor.preview.is_some());
+        editor.apply_move(&mut session).unwrap();
         assert_eq!(session.revision(), 2);
         let origin = Sketch::read(session.document(), id).unwrap().1.origin;
         assert_eq!(origin, [10., 0., 0.]);

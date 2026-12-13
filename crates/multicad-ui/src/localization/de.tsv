@@ -5731,3 +5731,12 @@ Edit points	Punkte bearbeiten
 Save the 3D sketch	3D-Skizze speichern
 Discard the 3D sketch draft	Entwurf der 3D-Skizze verwerfen
 Draw a path across planes for Sweep or a Loft centerline.	Einen räumlichen Pfad für Sweep oder als Mittellinie für einen Loft zeichnen.
+Click a planar face to align the sketch origin and axes.	Klicke auf eine ebene Fläche, um Ursprung und Achsen der Skizze auszurichten.
+Face selected · preview only	Fläche gewählt · nur Vorschau
+Back to free placement	Zurück zur freien Platzierung
+Detach from face	Von Fläche lösen
+Drag the handles or enter values. Rotation uses the sketch origin.	Ziehe die Griffe oder gib Werte ein. Drehpunkt ist der Skizzenursprung.
+Attach to face	An Fläche anheften
+Pivot	Drehpunkt
+Preview · Apply move or Cancel move	Vorschau · Verschieben anwenden oder abbrechen
+Select a planar face	Ebene Fläche auswählen

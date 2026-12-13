@@ -90,7 +90,7 @@ fn label(choice: &PlaneChoice, document: &Document) -> String {
         ),
     }
 }
-fn geometry_attached(document: &Document, plane: EntityId) -> bool {
+pub(crate) fn geometry_attached(document: &Document, plane: EntityId) -> bool {
     let mut current = plane;
     let mut visited = std::collections::BTreeSet::new();
     while visited.insert(current) {
