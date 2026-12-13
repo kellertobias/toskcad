@@ -260,3 +260,77 @@ pub fn prepare_pattern(
         upgraded_source: upgraded(session, sketch),
     })
 }
+
+/// Copy just one solved segment, even when its endpoints belong to a profile.
+/// A positive distance is to the left when looking from start to end.
+pub fn prepare_offset(
+    session: &Session,
+    revision: u64,
+    actor: Actor,
+    sketch: EntityId,
+    report: Option<&ReferenceReport>,
+    line: EntityId,
+    distance_mm: f64,
+) -> Result<SketchEdit, OperationError> {
+    use multicad_core::constraint_sketch::ShapeKind;
+    use multicad_precision::PortableMath as _;
+    let evaluated = current(session, revision, sketch, report)?;
+    let solved = evaluated.solved().expect("checked current solve");
+    let invalid = |message: &str| {
+        EditError::Input(InputError {
+            source: Some(line),
+            message: message.into(),
+        })
+    };
+    let curve = solved
+        .curves
+        .iter()
+        .find(|c| c.id == line)
+        .ok_or_else(|| invalid("Select one sketch line to offset"))?;
+    let CurveKind::Line { start, end } = curve.kind else {
+        return Err(invalid("Select one sketch line to offset").into());
+    };
+    let position = |id| {
+        solved
+            .points
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.position_mm)
+            .ok_or_else(|| invalid("Missing line endpoint"))
+    };
+    let a = position(start)?;
+    let b = position(end)?;
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let length = dx.portable_hypot(dy);
+    if !length.is_finite() || length == 0. {
+        return Err(invalid("Choose a line with distinct endpoints").into());
+    }
+    let shift = |[x, y]: [f64; 2]| [x - dy / length * distance_mm, y + dx / length * distance_mm];
+    let (p, q) = (shift(a), shift(b));
+    if p == a || q == b || p == q || !p.into_iter().chain(q).all(f64::is_finite) {
+        return Err(invalid("Enter a finite, nonzero offset distance").into());
+    }
+    let mut source = evaluated.canonical().clone();
+    let start = source.add_point(p);
+    let end = source.add_point(q);
+    let copy = source.add_line(start, end);
+    source
+        .sketch
+        .curves
+        .last_mut()
+        .expect("added line")
+        .construction = curve.construction;
+    source.sketch.record_shape(ShapeKind::Line, vec![copy]);
+    Ok(prepare_with(
+        session,
+        revision,
+        actor,
+        CanonicalInput {
+            sketch,
+            source,
+            report,
+            seed: evaluated.solved(),
+            label: "Offset sketch line",
+        },
+    )?)
+}

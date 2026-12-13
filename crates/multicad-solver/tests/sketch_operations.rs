@@ -644,3 +644,82 @@ fn literal_upgrade_explicit_shared_expansion_and_wire_requests_use_the_same_chec
     let edit = solver::prepare_pattern(&session, 0, actor(), id, None, &request).unwrap();
     assert!(edit.upgraded_source);
 }
+
+#[test]
+fn signed_offset_uses_solved_length_and_preserves_the_original_on_both_sides() {
+    let mut f = fixture();
+    set_parameter(&mut f.session, f.width, "120");
+    let before = f.session.document().clone();
+    let original = source(&f.session, f.id).sketch;
+    for distance in [3., -3.] {
+        let edit = solver::prepare_offset(
+            &f.session,
+            f.session.revision(),
+            actor(),
+            f.id,
+            None,
+            f.line,
+            distance,
+        )
+        .unwrap();
+        assert_eq!(f.session.document(), &before);
+        f.session.commit(edit.preview.unwrap()).unwrap();
+        let result = source(&f.session, f.id).sketch;
+        let n = original.points.len();
+        assert_eq!(result.points.len(), n + 2);
+        assert_eq!(result.curves.len(), original.curves.len() + 1);
+        assert_eq!(result.shapes.len(), original.shapes.len() + 1);
+        assert_eq!(result.points[..n], original.points);
+        assert_eq!(result.curves[..original.curves.len()], original.curves);
+        assert_eq!(result.constraints, original.constraints);
+        for (point, x) in result.points[n..].iter().zip([0., 120.]) {
+            near(point.position_mm[0], x);
+            near(point.position_mm[1], distance);
+        }
+        f.session.undo(f.session.revision(), actor()).unwrap();
+        assert_eq!(f.session.document(), &before);
+    }
+}
+
+#[test]
+fn offset_rejects_bad_distances_and_non_lines() {
+    let f = fixture();
+    for (id, distance) in [
+        (f.line, 0.),
+        (f.line, f64::NAN),
+        (f.line, f64::INFINITY),
+        (f.circle, 1.),
+        (EntityId::new(), 1.),
+    ] {
+        assert!(solver::prepare_offset(&f.session, 0, actor(), f.id, None, id, distance).is_err());
+    }
+    assert_eq!(f.session.revision(), 0);
+}
+
+#[test]
+fn offset_of_a_connected_diagonal_creates_only_one_parallel_construction_line() {
+    let mut f = fixture();
+    let mut draft = source(&f.session, f.id);
+    let start = draft.sketch.points[0].id;
+    let end = draft.add_point([3., 4.]);
+    let diagonal = draft.add_line(start, end);
+    draft.sketch.curves.last_mut().unwrap().construction = true;
+    f.session
+        .apply(Request {
+            expected_revision: 0,
+            actor: actor(),
+            label: "Add diagonal".into(),
+            edits: draft.replace(f.session.document(), f.id).unwrap(),
+        })
+        .unwrap();
+    let edit = solver::prepare_offset(&f.session, 1, actor(), f.id, None, diagonal, 5.).unwrap();
+    let result = &edit.semantic.as_ref().unwrap().canonical().sketch;
+    assert_eq!(result.curves.len(), draft.sketch.curves.len() + 1);
+    assert!(result.curves.last().unwrap().construction);
+    let points = &result.points[draft.sketch.points.len()..];
+    assert_eq!(points.len(), 2);
+    for (p, [x, y]) in points.iter().zip([[-4., 3.], [-1., 7.]]) {
+        near(p.position_mm[0], x);
+        near(p.position_mm[1], y);
+    }
+}
