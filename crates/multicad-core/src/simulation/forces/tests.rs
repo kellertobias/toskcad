@@ -1,5 +1,5 @@
 use super::*;
-use crate::simulation::ConnectionKind;
+use crate::simulation::{ConnectionKind, ScrewRow};
 use crate::{
     model::AssemblyLeafReceipt,
     project_file::{self, ContentHash, ProjectFile},
@@ -210,6 +210,7 @@ fn saved_study_tracks_links_rejects_stale_geometry_and_round_trips() {
         link: changed.rigid_links[0].clone(),
         axis: 2,
         kind: ConnectionKind::Screws {
+            row: Some(rated_row()),
             count: 4,
             shear_each_n: Some(200.),
         },
@@ -401,6 +402,7 @@ fn connection_cut_sums_grouped_loads_and_reports_only_direct_shear_ratios() {
         link: [path(2), path(1)], // Reversed from the stored rigid link.
         axis: 0,
         kind: ConnectionKind::Screws {
+            row: None,
             count: 5,
             shear_each_n: Some(4.),
         },
@@ -447,6 +449,7 @@ fn connection_cut_sums_grouped_loads_and_reports_only_direct_shear_ratios() {
     };
     let screws = result.connection_demand(&study, &check, bounds).unwrap();
     // Forces (-12,15,-10) and (0,0,-10) N act at +0.1 and +0.3 m.
+    assert!(screws.screw.is_none());
     assert_eq!(screws.shear_n, 25.);
     assert_eq!(screws.normal_n, 12.);
     assert!((screws.moment_nm - 18.25_f64.sqrt()).abs() < 1e-10);
@@ -473,6 +476,7 @@ fn connection_cut_sums_grouped_loads_and_reports_only_direct_shear_ratios() {
 
     check.axis = 2;
     check.kind = ConnectionKind::Screws {
+        row: None,
         count: 2,
         shear_each_n: None,
     };
@@ -560,6 +564,7 @@ fn connection_checks_require_unique_real_links_and_valid_dimensions() {
         link: link.clone(),
         axis: 0,
         kind: ConnectionKind::Screws {
+            row: None,
             count: 2,
             shear_each_n: None,
         },
@@ -580,10 +585,12 @@ fn connection_checks_require_unique_real_links_and_valid_dimensions() {
     study.connections[0].axis = 0;
     for kind in [
         ConnectionKind::Screws {
+            row: None,
             count: 0,
             shear_each_n: None,
         },
         ConnectionKind::Screws {
+            row: None,
             count: 1,
             shear_each_n: Some(-1.),
         },
@@ -621,6 +628,7 @@ fn connection_markers_are_scoped_exclusive_and_never_redirect_loads() {
         link: [path(0), path(1)],
         axis: 0,
         kind: ConnectionKind::Screws {
+            row: None,
             count: 2,
             shear_each_n: Some(60.),
         },
@@ -628,6 +636,7 @@ fn connection_markers_are_scoped_exclusive_and_never_redirect_loads() {
     };
     let legacy = serde_json::to_value(&check).unwrap();
     assert!(legacy.get("markers").is_none());
+    assert!(legacy["kind"].get("row").is_none());
     assert_eq!(
         serde_json::from_value::<ConnectionCheck>(legacy).unwrap(),
         check
@@ -663,4 +672,173 @@ fn connection_markers_are_scoped_exclusive_and_never_redirect_loads() {
     assert!(run(&study).unwrap_err().contains("only one connection"));
     study.connections[1].markers = [path(3)].into();
     run(&study).unwrap();
+}
+
+fn rated_row() -> ScrewRow {
+    ScrewRow {
+        axis: 1,
+        lever_mm: 50.,
+        eccentricity_mm: 5.,
+        pullout_n: 350.,
+        tensile_n: 1000.,
+        head_n: 700.,
+        bending_nm: 2.5,
+    }
+}
+
+#[test]
+fn screw_row_uses_signed_separation_and_separate_opening_and_bending_arms() {
+    let (doc, receipt, _, front) = pair();
+    let support = &receipt.leaves[0].path;
+    let payload = &receipt.leaves[1].path;
+    let base = [[950., -50., 100.], [1000., 50., 300.]];
+    let right = [[1000., -50., 100.], [1100., 50., 300.]];
+    let left = [[850., -50., 100.], [950., 50., 300.]];
+    let run = |free, force_n, reversed: bool| {
+        let link = [support.clone(), payload.clone()];
+        let mut check = ConnectionCheck {
+            link: link.clone(),
+            axis: 0,
+            markers: BTreeSet::new(),
+            kind: ConnectionKind::Screws {
+                count: 2,
+                shear_each_n: Some(250.),
+                row: Some(rated_row()),
+            },
+        };
+        if reversed {
+            check.link.reverse();
+        }
+        let study = ForceStudy {
+            scope: Some(front),
+            fixed: [support.clone()].into(),
+            rigid_links: vec![link],
+            connections: vec![check.clone()],
+            acceleration_m_s2: [0.; 3],
+            inputs: [(
+                payload.clone(),
+                ForceInput {
+                    force_n,
+                    ..Default::default()
+                },
+            )]
+            .into(),
+            ..Default::default()
+        };
+        study
+            .solve(&doc, &receipt, |_| Some(2_000_000.))
+            .unwrap()
+            .connection_demand(&study, &check, |path| {
+                Some(if path == support { base } else { free })
+            })
+    };
+
+    // The free center lies 50 mm beyond the joint. 200 N creates 10 N·m
+    // of opening, balanced by 200 N of tension at a 50 mm contact arm.
+    let load = [80., 0., -200.];
+    let demand = run(right, load, false).unwrap();
+    assert_eq!(demand, run(right, load, true).unwrap());
+    assert_eq!(demand, run(left, [-80., 0., -200.], false).unwrap());
+    assert_eq!(demand.moment_nm, 10.);
+    assert_eq!(demand.normal_n, 80.);
+    assert_eq!(demand.per_screw_n, Some(100.));
+    let screw = demand.screw.unwrap();
+    assert_eq!(screw.tension_n, 140.);
+    // The local screw bending arm is only 5 mm.
+    assert_eq!(screw.bending_nm, 0.5);
+    assert_eq!(screw.combined, 1.);
+    let compression = run(right, [-80., 0., -200.], true).unwrap();
+    assert_eq!(compression.normal_n, 80.);
+    assert_eq!(compression.screw.unwrap().tension_n, 100.);
+    assert_eq!(
+        run(left, [80., 0., 0.], false)
+            .unwrap()
+            .screw
+            .unwrap()
+            .tension_n,
+        0.
+    );
+
+    // Shift the payload sideways relative to the interface to introduce
+    // torsion about X. A lateral force instead produces bending about Z.
+    let offset = [[1000., -50., 100.], [1100., 90., 300.]];
+    for (bounds, force) in [(offset, [0., 0., -200.]), (right, [0., 200., 0.])] {
+        assert!(run(bounds, force, false).unwrap_err().contains("off-axis"));
+    }
+    assert!(run(base, load, false).unwrap_err().contains("direction"));
+}
+
+#[test]
+fn screw_row_rejects_bad_axes_arms_and_incomplete_installed_limits() {
+    let (_, receipt, _, _) = pair();
+    let check = ConnectionCheck {
+        link: [
+            receipt.leaves[0].path.clone(),
+            receipt.leaves[1].path.clone(),
+        ],
+        axis: 0,
+        markers: BTreeSet::new(),
+        kind: ConnectionKind::Screws {
+            count: 2,
+            shear_each_n: Some(250.),
+            row: Some(rated_row()),
+        },
+    };
+    let mut study = ForceStudy {
+        rigid_links: vec![check.link.clone()],
+        connections: vec![check],
+        ..Default::default()
+    };
+    let mut validate = |row, shear_each_n| {
+        study.connections[0].kind = ConnectionKind::Screws {
+            count: 2,
+            shear_each_n,
+            row: Some(row),
+        };
+        study.validate()
+    };
+    let row = rated_row();
+    validate(
+        ScrewRow {
+            eccentricity_mm: 0.,
+            ..row
+        },
+        Some(250.),
+    )
+    .unwrap();
+    assert!(validate(row, None).is_err());
+    for invalid in [
+        ScrewRow { axis: 0, ..row },
+        ScrewRow { axis: 3, ..row },
+        ScrewRow {
+            lever_mm: 0.,
+            ..row
+        },
+        ScrewRow {
+            eccentricity_mm: -1.,
+            ..row
+        },
+        ScrewRow {
+            eccentricity_mm: f64::NAN,
+            ..row
+        },
+        ScrewRow {
+            pullout_n: 0.,
+            ..row
+        },
+        ScrewRow {
+            tensile_n: -1.,
+            ..row
+        },
+        ScrewRow {
+            head_n: f64::INFINITY,
+            ..row
+        },
+        ScrewRow {
+            bending_nm: 0.,
+            ..row
+        },
+    ] {
+        assert!(validate(invalid, Some(250.)).is_err(), "{invalid:?}");
+    }
 }

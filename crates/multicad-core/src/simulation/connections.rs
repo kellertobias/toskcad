@@ -1,4 +1,4 @@
-//! Static direct-shear demand at a rigid link. A unique cut determines the
+//! Static connection demand at a rigid link. A unique cut determines the
 //! resultant but not its detailed distribution over the connection.
 use super::{ForceResult, ForceStudy, forces::connected, positive};
 use crate::model::OccurrencePath;
@@ -25,6 +25,8 @@ pub enum ConnectionKind {
     Screws {
         count: u32,
         shear_each_n: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        row: Option<ScrewRow>,
     },
     Weld {
         /// Effective length and throat, not leg size.
@@ -34,11 +36,114 @@ pub enum ConnectionKind {
     },
 }
 
+/// Single rigid, equally loaded screw row centered at the interface.
+/// Capacities are per installed screw on a consistent design basis.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScrewRow {
+    /// World direction of the row and its parallel compression line.
+    pub axis: usize,
+    /// Effective distance to compressive contact on the loaded side.
+    pub lever_mm: f64,
+    /// Effective local shear-to-bending arm, not the payload offset.
+    pub eccentricity_mm: f64,
+    pub pullout_n: f64,
+    pub tensile_n: f64,
+    pub head_n: f64,
+    pub bending_nm: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrewDemand {
+    pub tension_n: f64,
+    pub bending_nm: f64,
+    pub pullout: f64,
+    pub tensile: f64,
+    pub head: f64,
+    pub bending: f64,
+    /// Linear screening index, not a product-specific failure envelope.
+    pub combined: f64,
+}
+
+impl ScrewRow {
+    fn validate(self, normal: usize) -> Result<(), String> {
+        if self.axis > 2 || self.axis == normal {
+            return Err("Choose a screw row perpendicular to the screw axis.".into());
+        }
+        if ![
+            self.lever_mm,
+            self.pullout_n,
+            self.tensile_n,
+            self.head_n,
+            self.bending_nm,
+        ]
+        .into_iter()
+        .all(positive)
+            || !self.eccentricity_mm.is_finite()
+            || self.eccentricity_mm < 0.
+        {
+            return Err(
+                "Enter positive screw limits and contact arm. The bending arm may be zero.".into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn evaluate(
+        self,
+        count: u32,
+        shear: f64,
+        shear_ratio: f64,
+        separation: f64,
+        moment: [f64; 3],
+    ) -> Result<ScrewDemand, String> {
+        // Only the component parallel to this row can be balanced by
+        // equal tension and a single parallel line of compression.
+        let opening = moment[self.axis].abs();
+        if moment
+            .iter()
+            .enumerate()
+            .any(|(i, m)| i != self.axis && m.abs() > 1e-10 * opening.max(1.))
+        {
+            return Err("Twisting or off-axis moment requires a screw group analysis.".into());
+        }
+        // Equilibrium about the compression line (NASA RP-1228, fastener
+        // groups). Ignore any beneficial clamping from compressive loads.
+        let tension_n = (separation.max(0.) + opening * 1000. / self.lever_mm) / f64::from(count);
+        let bending_nm = shear * self.eccentricity_mm / 1000.;
+        let pullout = tension_n / self.pullout_n;
+        let tensile = tension_n / self.tensile_n;
+        let head = tension_n / self.head_n;
+        let bending = bending_nm / self.bending_nm;
+        // The same axial force crosses three interfaces. Take the weakest
+        // one once. This explicit linear rule is a preliminary screen.
+        let combined = shear_ratio + pullout.max(tensile).max(head) + bending;
+        if ![
+            tension_n, bending_nm, pullout, tensile, head, bending, combined,
+        ]
+        .into_iter()
+        .all(f64::is_finite)
+        {
+            return Err(RANGE.into());
+        }
+        Ok(ScrewDemand {
+            tension_n,
+            bending_nm,
+            pullout,
+            tensile,
+            head,
+            bending,
+            combined,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConnectionDemand {
     pub shear_n: f64,
     pub normal_n: f64,
     pub moment_nm: f64,
+    pub screw: Option<ScrewDemand>,
     pub per_screw_n: Option<f64>,
     pub line_n_mm: Option<f64>,
     pub stress_mpa: Option<f64>,
@@ -60,7 +165,14 @@ impl ConnectionCheck {
             ConnectionKind::Screws {
                 count,
                 shear_each_n,
+                row,
             } => {
+                if let Some(row) = row {
+                    row.validate(self.axis)?;
+                    if shear_each_n.is_none() {
+                        return Err("Enter a shear limit for the combined screw check.".into());
+                    }
+                }
                 if count == 0 || !shear_each_n.is_none_or(positive) {
                     return Err(
                         "Enter a positive screw count and optional positive shear capacity.".into(),
@@ -86,12 +198,20 @@ impl ConnectionCheck {
         Ok(())
     }
 
-    fn demand(&self, force: [f64; 3], moment_nm: f64) -> Result<ConnectionDemand, String> {
+    fn demand(
+        &self,
+        force: [f64; 3],
+        moment: [f64; 3],
+        outward: f64,
+    ) -> Result<ConnectionDemand, String> {
+        let [x, y, z] = moment;
+        let moment_nm = x.portable_hypot(y).portable_hypot(z);
         let shear_n = force[(self.axis + 1) % 3].portable_hypot(force[(self.axis + 2) % 3]);
         let mut demand = ConnectionDemand {
             normal_n: force[self.axis].abs(),
             shear_n,
             moment_nm,
+            screw: None,
             per_screw_n: None,
             line_n_mm: None,
             stress_mpa: None,
@@ -101,11 +221,24 @@ impl ConnectionCheck {
             ConnectionKind::Screws {
                 count,
                 shear_each_n,
+                row,
             } => {
                 // Equal direct share, NASA RP-1228, Loads on a Fastener Group.
                 let each = shear_n / f64::from(count);
                 demand.per_screw_n = Some(each);
                 demand.utilization = shear_each_n.map(|capacity| each / capacity);
+                if let Some(row) = row {
+                    if demand.normal_n > 0. && outward == 0. {
+                        return Err("Cannot determine the direction of screw withdrawal.".into());
+                    }
+                    demand.screw = Some(row.evaluate(
+                        count,
+                        each,
+                        demand.utilization.ok_or(RANGE)?,
+                        force[self.axis] * outward.signum(),
+                        moment,
+                    )?);
+                }
             }
             ConnectionKind::Weld {
                 length_mm,
@@ -216,6 +349,17 @@ impl ForceResult {
         let joint = [0, 1, 2].map(|i| a[i].max(c[i]).midpoint(b[i].min(d[i])));
         let mut force = [0.; 3];
         let mut moment = [0.; 3];
+        // Support-to-free direction is independent of link endpoint order.
+        let axis = check.axis;
+        let delta = c[axis].midpoint(d[axis]) - a[axis].midpoint(b[axis]);
+        let outward = if free
+            .iter()
+            .any(|&i| self.body.loads[i].path == check.link[1])
+        {
+            delta
+        } else {
+            -delta
+        };
         for i in free {
             let row = &self.body.loads[i];
             let f = row.load.as_ref().map_err(|_| "Missing load data.")?.force_n;
@@ -228,7 +372,49 @@ impl ForceResult {
                 moment[k] += r[u] * f[v] - r[v] * f[u];
             }
         }
-        let [x, y, z] = moment;
-        check.demand(force, x.portable_hypot(y).portable_hypot(z))
+        check.demand(force, moment, outward)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screen_counts_only_the_weakest_axial_mode_and_rejects_overflow() {
+        let row = ScrewRow {
+            axis: 0,
+            lever_mm: 60.,
+            eccentricity_mm: 2.,
+            pullout_n: 4000.,
+            head_n: 4000.,
+            tensile_n: 4000.,
+            bending_nm: 6.,
+        };
+        for limit in [
+            ScrewRow {
+                pullout_n: 1000.,
+                ..row
+            },
+            ScrewRow {
+                head_n: 1000.,
+                ..row
+            },
+            ScrewRow {
+                tensile_n: 1000.,
+                ..row
+            },
+        ] {
+            let at = |r| {
+                limit
+                    .evaluate(2, 600., r, 0., [48., 0., 0.])
+                    .unwrap()
+                    .combined
+            };
+            assert!(at(0.399) < 1.);
+            assert_eq!(at(0.4), 1.);
+            assert!(at(0.401) > 1.);
+        }
+        assert!(row.evaluate(1, f64::MAX, 1., 0., [0.; 3]).is_err());
     }
 }

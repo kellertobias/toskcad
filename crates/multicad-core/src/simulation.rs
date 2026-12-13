@@ -11,7 +11,7 @@ use crate::{
 };
 pub use balance::{Balance, Footprint, SupportEdge};
 pub use body::{BodyLoad, BodyResult, BodyStudy, MassLoad};
-pub use connections::{ConnectionCheck, ConnectionDemand, ConnectionKind};
+pub use connections::{ConnectionCheck, ConnectionDemand, ConnectionKind, ScrewDemand, ScrewRow};
 pub use forces::{
     DisplacementPalette, DisplacementScale, ForceInput, ForceResult, ForceScope, ForceStudy,
     force_scopes, force_study, save_force_study,
