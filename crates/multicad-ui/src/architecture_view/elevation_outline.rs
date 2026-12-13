@@ -126,6 +126,7 @@ impl Levels {
         let scroll = height > visible_height;
         let id = ui.id().with(("architecture-elevation", self.stamp.0));
         egui::Area::new(id)
+            .fade_in(false)
             .order(egui::Order::Foreground)
             .fixed_pos(viewport.left_top() + vec2(12., 44.))
             .constrain(false)
@@ -217,37 +218,46 @@ fn paint_outline(
 
     let painter = ui.painter_at(canvas);
     let axis = canvas.left() + 3.;
-    painter.line_segment(
-        [pos2(axis, ticks[0]), pos2(axis, ticks[ticks.len() - 1])],
-        Stroke::new(1., theme::BORDER),
-    );
+    let scale = plot.height() / span.max(0.001) as f32;
+    let depths: Vec<_> = rows
+        .iter()
+        .map(|(row, _)| (row.slab_thickness_mm.unwrap_or_default() as f32 * scale).max(1.5))
+        .collect();
+    // The vertical datum stops at each slab face. Keep the section open at both ends.
+    for (pair, depth) in ticks.windows(2).zip(&depths) {
+        if pair[0] + depth < pair[1] {
+            painter.line_segment(
+                [pos2(axis, pair[0] + depth), pos2(axis, pair[1])],
+                Stroke::new(1., theme::BORDER),
+            );
+        }
+    }
     for selected_pass in [false, true] {
-        for ((row, elevation), (&tick, &label)) in rows.iter().zip(ticks.iter().zip(&labels)) {
+        for (index, ((row, elevation), (&tick, &label))) in
+            rows.iter().zip(ticks.iter().zip(&labels)).enumerate()
+        {
             let selected = active == row.id;
             if selected != selected_pass {
                 continue;
             }
             let color = level_color(selected);
             let tail = axis + TICK_WIDTH;
-            let scale = plot.height() / span.max(0.001) as f32;
-            let thickness = (row.slab_thickness_mm.unwrap_or_default() as f32 * scale).max(1.5);
-            painter.rect_filled(
-                Rect::from_min_size(pos2(axis - 2., tick), vec2(TICK_WIDTH + 4., thickness)),
-                0.,
-                color.gamma_multiply(0.82),
+            let slab = Rect::from_min_size(pos2(axis, tick), vec2(TICK_WIDTH, depths[index]));
+            painter.rect_filled(slab, 0., color.gamma_multiply(0.2));
+            painter.line_segment(
+                [slab.left_bottom(), slab.right_bottom()],
+                Stroke::new(1., color),
             );
             let height = row.wall_height(*elevation);
-            let wall_top = elevation + height;
-            let top = tick - height as f32 * scale;
+            let mut top = tick - height as f32 * scale;
+            if index > 0 {
+                top = top.max(ticks[index - 1] + depths[index - 1]).min(tick);
+            }
             painter.line_segment(
                 [pos2(axis, tick), pos2(axis, top)],
                 Stroke::new(1., color.gamma_multiply(0.7)),
             );
-            if !rows.iter().any(|(upper, z)| {
-                z > elevation
-                    && wall_top >= z - upper.slab_thickness_mm.unwrap_or_default() - 0.001
-                    && wall_top <= z + 0.001
-            }) {
+            if index == 0 || top > ticks[index - 1] + depths[index - 1] + 0.01 {
                 painter.line_segment(
                     [pos2(axis - 2., top), pos2(tail + 2., top)],
                     Stroke::new(1., color),

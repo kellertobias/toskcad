@@ -1585,7 +1585,38 @@ fn architecture_elevation_outline_uses_real_spacing_and_tracks_the_active_level(
                     .then_some((a.y, stroke.width == 2.))
                 })
                 .collect();
+            // The new lower face has the same width as the elevation tick.
+            ticks.retain(|(y,_)| !output.shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::Rect(r) if (r.rect.width()-8.).abs()<0.1 && (r.rect.bottom()-y).abs()<0.1
+            )));
             ticks.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for &(y, _) in &ticks {
+                let slab = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Rect(r)
+                            if (r.rect.top() - y).abs() < 0.1
+                                && (r.rect.width() - 8.).abs() < 0.1 =>
+                        {
+                            Some(r)
+                        }
+                        _ => None,
+                    })
+                    .expect("slab band below the level");
+                assert_eq!(slab.fill.a(), 51);
+                assert!(slab.stroke.is_empty());
+                let band = slab.rect;
+                assert!(output.shapes.iter().any(|s| matches!(&s.shape,
+                    egui::Shape::LineSegment {points, ..}
+                    if points == &[band.left_bottom(), band.right_bottom()]
+                )));
+                assert!(!output.shapes.iter().any(|s| matches!(&s.shape,
+                    egui::Shape::LineSegment {points: [a, b], ..}
+                    if a.x == b.x && (a.x == band.left() || a.x == band.right())
+                       && a.y.min(b.y) < band.center().y && a.y.max(b.y) > band.center().y
+                )));
+            }
             let labels: Vec<_> = output
                 .platform_output
                 .accesskit_update
