@@ -16,7 +16,7 @@ fn unique<T>(mut matches: impl Iterator<Item = T>, name: &str) -> Result<T, Stri
     Ok(found)
 }
 
-fn entity<'a>(doc: &'a Document, kind: &str, name: &str) -> Result<&'a Entity, String> {
+pub(super) fn entity<'a>(doc: &'a Document, kind: &str, name: &str) -> Result<&'a Entity, String> {
     let candidates = doc.entities().filter(|e| match kind {
         "owner" => matches!(
             e.data,

@@ -1114,3 +1114,42 @@ fn section_menu_creates_a_plane_and_retains_a_selected_scope() {
     assert_eq!(other.pick_face(from_left).unwrap().instance, part);
     assert_eq!(h.revision(), revision + 1);
 }
+
+#[test]
+fn command_cutaway_creates_edits_and_reuses_a_named_section() {
+    let (mut h, part) = native_box();
+    let before = h.revision();
+    h.app.submit_line("cutaway new 0 0 10 0 0 0 Invalid".into());
+    assert!(h.app.command_log.back().unwrap().error);
+    assert_eq!(h.revision(), before);
+    for command in [
+        "cutaway new 0 0 10 0 0 -1 Plan height",
+        "cutaway edit 0 0 12 0 0 -1 Plan height",
+    ] {
+        run(&mut h, command);
+        h.until("plane", |app| {
+            let p = app.current();
+            p.scene
+                .is_current(p.session.document().id(), p.session.revision())
+        });
+    }
+    run(&mut h, "cutaway off");
+    let ray = crate::viewport::Ray::new([20., 20., 80.], [0., 0., -1.]).unwrap();
+    let pick = |h: &mut Harness| {
+        h.frame(vec![]);
+        crate::viewport::painted_scene(&h.ctx)
+            .unwrap()
+            .pick_face(ray)
+    };
+    assert_eq!(pick(&mut h).unwrap().instance, part);
+    run(&mut h, "cutaway use Plan height");
+    run(&mut h, &format!("cutaway only {part}"));
+    assert!(pick(&mut h).is_none());
+    h.app.submit_line("cutaway only Missing".into());
+    assert!(h.app.command_log.back().unwrap().error);
+    assert!(pick(&mut h).is_none());
+    run(&mut h, "cutaway all");
+    run(&mut h, "cutaway reverse");
+    assert_eq!(pick(&mut h).unwrap().instance, part);
+    assert_eq!(h.revision(), before + 2);
+}

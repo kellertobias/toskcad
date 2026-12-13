@@ -8,6 +8,18 @@ use multicad_core::project_file::ProjectResources;
 use std::collections::BTreeSet;
 
 impl SketchEditor {
+    pub(crate) fn use_section_plane(
+        &mut self,
+        session: &Session,
+        id: EntityId,
+    ) -> Result<(), String> {
+        self.solid
+            .section
+            .use_plane(session, id, self.evaluated.as_ref())
+    }
+    pub(crate) fn section_view(&mut self) -> &mut crate::viewport::SectionView {
+        &mut self.solid.section
+    }
     pub(super) fn modeling_section(&self) -> Option<crate::viewport::SectionPlane> {
         if !self.measurement.active() {
             if self.model.screw_connection_picker().is_some()

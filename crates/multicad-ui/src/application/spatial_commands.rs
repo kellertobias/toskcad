@@ -39,6 +39,75 @@ impl Application {
         let mode = self.mode;
         let p = self.current_mut();
         match operation {
+            "cutaway" if mode == Mode::Model => {
+                use super::selectors::entity;
+                use multicad_core::commands::Actor;
+                if p.pending_edits() {
+                    return Err(
+                        "Apply or discard the current edits before changing the section".into(),
+                    );
+                }
+                if !p.sketch.viewport_png_available() {
+                    return Err("Switch to the 3D model before sectioning".into());
+                }
+                let doc = p.session.document();
+                match args {
+                    [action @ ("new" | "edit"), x, y, z, nx, ny, nz, words @ ..]
+                        if !words.is_empty() =>
+                    {
+                        let name = words.join(" ");
+                        let existing = (*action == "edit")
+                            .then(|| entity(doc, "plane", &name))
+                            .transpose()?;
+                        let (id, prepared) = multicad_core::sketch::prepare_reference_plane(
+                            &p.session,
+                            p.session.revision(),
+                            Actor::local(channel),
+                            existing.map(|e| e.id),
+                            existing.map_or(name.as_str(), |e| &e.name),
+                            [number(x)?, number(y)?, number(z)?],
+                            [number(nx)?, number(ny)?, number(nz)?],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        p.session.commit(prepared).map_err(|e| e.to_string())?;
+                        p.sketch.use_section_plane(&p.session, id)?;
+                    }
+                    ["use", words @ ..] if !words.is_empty() => {
+                        let id = entity(doc, "plane", &words.join(" "))?.id;
+                        p.sketch.use_section_plane(&p.session, id)?;
+                    }
+                    ["only", words @ ..] if !words.is_empty() => {
+                        let ids = words
+                            .join(" ")
+                            .split(',')
+                            .map(|word| {
+                                let e = entity(doc, "entity", word.trim())?;
+                                if !matches!(
+                                    e.data,
+                                    EntityData::Part { .. }
+                                        | EntityData::Instance { .. }
+                                        | EntityData::Assembly { .. }
+                                        | EntityData::Group {}
+                                        | EntityData::Feature { .. }
+                                ) {
+                                    return Err(format!("{} is not a cut target", e.name));
+                                }
+                                Ok(e.id)
+                            })
+                            .collect::<Result<std::collections::BTreeSet<_>, String>>()?;
+                        p.sketch.section_view().set_scope(Some(ids));
+                    }
+                    ["all"] => p.sketch.section_view().set_scope(None),
+                    ["reverse"] => p.sketch.section_view().reverse(),
+                    ["off"] => p.sketch.section_view().disable(),
+                    _ => {
+                        return Err(
+                            "Use help cutaway for reference plane and selection syntax".into()
+                        );
+                    }
+                }
+                self.message = format!("Section · {}", args.join(" "));
+            }
             "camera" if matches!(mode, Mode::Model | Mode::Sketch | Mode::Motion) => {
                 use crate::navigation::AxisView;
                 let camera = &mut p.sketch.camera;

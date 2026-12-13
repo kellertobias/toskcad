@@ -175,6 +175,36 @@ impl Reference {
     }
 }
 impl SectionView {
+    pub(crate) fn use_plane(
+        &mut self,
+        session: &Session,
+        id: EntityId,
+        report: Option<&ReferenceReport>,
+    ) -> Result<(), String> {
+        let mut r = Reference::new(session.revision(), [0.; 3], 2);
+        r.id = Some(id);
+        r.editing = false;
+        r.resolve(session, report);
+        if let Some(error) = r.error {
+            return Err(error);
+        }
+        self.reference = Some(r);
+        self.enabled = true;
+        self.flipped = false;
+        Ok(())
+    }
+    pub(crate) fn set_scope(&mut self, scope: Option<BTreeSet<EntityId>>) {
+        self.scope = scope;
+        self.enabled = true;
+    }
+    pub(crate) fn reverse(&mut self) {
+        self.flipped = !self.flipped;
+        self.enabled = true;
+    }
+    pub(crate) fn disable(&mut self) {
+        self.enabled = false;
+    }
+
     pub(crate) fn resolve(&mut self, session: &Session, report: Option<&ReferenceReport>) {
         if let Some(reference) = &mut self.reference {
             reference.resolve(session, report);

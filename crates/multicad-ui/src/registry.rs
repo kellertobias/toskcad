@@ -239,6 +239,13 @@ impl Default for Registry {
     fn default() -> Self {
         let tools = vec![
             Tool {
+                id: "cutaway",
+                label: "Section view",
+                icon: Icon::Keyboard,
+                action: Command::Extension("cutaway"),
+                aliases: &[],
+            },
+            Tool {
                 id: "at",
                 label: "Position equipment or plant",
                 icon: Icon::Keyboard,

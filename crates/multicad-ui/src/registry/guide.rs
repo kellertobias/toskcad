@@ -40,7 +40,7 @@ impl Tool {
             Command::Export(ExportTool::ScheduleCsv) => format!("{} [ABSOLUTE_CSV_PATH]", self.id),
             Command::Extension("help") => "help COMMAND".into(),
             Command::Extension("commands") => "commands [FILTER]".into(),
-            Command::Extension("list") => "list projects|snaps|sketches|parts|instances|features|entities|constraints|faces|edges|vertices [OWNER]".into(),
+            Command::Extension("list") => "list projects|snaps|sketches|parts|instances|features|planes|groups|all|entities|constraints|faces|edges|vertices [OWNER]".into(),
             Command::Extension("use-project") => "use-project NAME_OR_ID".into(),
             Command::Extension("open-sketch") => "open-sketch NAME_OR_ID".into(),
             Command::Extension("pick") => "pick part|instance|sketch|curve|point|constraint NAME_OR_ID [, MORE] or face|edge|vertex OWNER ORDINAL[,ORDINAL] or face OWNER ORDINAL at U V or flange N [flip] or snap N or mixed point:1,point:2,curve:3".into(),
@@ -54,6 +54,7 @@ impl Tool {
             Command::Extension("paper") => "paper X Y [NOTE TEXT] | references | ref N | finish | cancel".into(),
             Command::Extension("path") => "path X1 Y1 X2 Y2 ... [closed]".into(),
             Command::Extension("at") => "at X Y | wall SEGMENT OFFSET_MM".into(),
+            Command::Extension("cutaway") => "cutaway new|edit X Y Z NX NY NZ NAME | use NAME | only NAME[,NAME] | all | reverse | off".into(),
             _ => self.id.into(),
         }
     }
@@ -73,6 +74,9 @@ impl Tool {
             Command::Extension("constrain") => {
                 "Pick points or curves in order. Fix, coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, symmetry, distance, length, radius, diameter or angle. Use mm or deg by default. Preview, apply or discard."
             }
+            Command::Extension("cutaway") => {
+                "Model in 3D. New and edit save a plane immediately. Use list planes and list all. Only takes comma-separated part, group, instance or assembly names or IDs. Reverse and off affect the display only."
+            }
             Command::Dimension => "Select a curve in the active sketch.",
             _ => "",
         }
@@ -91,8 +95,8 @@ impl Tool {
             | Command::Dimension
             | Command::Export(ExportTool::Run | ExportTool::ScheduleCsv)
             | Command::Extension(
-                "help" | "list" | "at" | "camera" | "paper" | "path" | "choose" | "set" | "press"
-                | "controls" | "use-project" | "open-sketch" | "pick" | "edit-feature"
+                "help" | "list" | "cutaway" | "at" | "camera" | "paper" | "path" | "choose" | "set"
+                | "press" | "controls" | "use-project" | "open-sketch" | "pick" | "edit-feature"
                 | "constrain" | "commands",
             ) => true,
             _ => false,

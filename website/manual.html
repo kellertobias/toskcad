@@ -1166,7 +1166,14 @@
 <article class="manual-entry" id="feature-command-line" data-aliases="console cli terminal backtick command field autocomplete"><h3><a href="#feature-command-line">Command line</a></h3>
 <p class="manual-location">Command field below the workspace</p>
 <p>Click <strong>Command…</strong> below the viewport or press the backtick key (<kbd>&#96;</kbd>). Type a command and press <kbd>Enter</kbd>. Expand the history beside the field to see the input, result or error.</p>
-<p>Most modeling commands open the same Inspector as their ribbon tool. For example, type <code>box</code> in Model and <a href="#feature-box">enter the dimensions in the Inspector</a>. Some sketch commands accept coordinates directly. In an open sketch, try <code>rect -35 -20 35 20</code>. Use spaces between arguments and a decimal point in numbers.</p>
+<p>Use spaces between arguments and a decimal point in numbers. Try <code>box 0 0 0 80 50 20</code> in Model, then <code>preview</code> and <code>apply</code>. For an editable form, type <code>box</code>, then <code>controls</code> and <code>set Width along U = 135</code>. In an open sketch, try <code>rect -35 -20 35 20</code>.</p>
+<h3 class="manual-subheading">Cut a plan through a room</h3>
+<p>In Model, switch to 3D. Select the walls and ceiling in the model tree. Open <strong>Section view</strong> in the viewport toolbar, choose <strong>Use selection</strong> and create a <strong>New reference plane</strong>. Choose XY, enter 1200 for the origin’s Z value and save the plane. Reverse the visible side to keep the space below the plane. The floor and furniture stay whole. The cut surfaces show the materials’ section hatches.</p>
+<p>The same operation works from the command field. Enter each line separately. Substitute names from <code>list all</code> for Walls and Ceiling. The first three numbers locate the origin in millimetres. The next three give the normal, pointing toward the side to keep.</p>
+<pre><code>cutaway new 0 0 1200 0 0 -1 Plan height
+cutaway only Walls,Ceiling
+camera top</code></pre>
+<p>Use <code>cutaway reverse</code> to swap sides, <code>cutaway all</code> to cut everything or <code>cutaway off</code> to restore the complete view. The plane stays in the project. Find it with <code>list planes</code> and reuse it with <code>cutaway use Plan height</code>. To tilt the plane, try <code>cutaway edit 0 0 1200 0 1 -2 Plan height</code>. Creating or editing a plane saves one undoable change immediately. The cut itself affects only the view.</p>
 <p>For terminal automation, the native executable also accepts a JSON request file. For example, save <code>{"tool":"document_info","arguments":{}}</code> as <code>request.json</code> and run:</p>
 <pre><code>multicad --command request.json --project FILE.tcd --read-only</code></pre>
 <p>Run the executable by its full path if it is outside your shell’s path. The response is JSON. To persist a supported write request, use <code>--save</code> in place of <code>--read-only</code>.</p>
