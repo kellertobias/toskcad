@@ -6,18 +6,24 @@ use multicad_core::{
 };
 use multicad_model::export::{ExportWorker, Exporter};
 use multicad_model::export::{StepVerificationMethod, verify_rust_step_shape_receipt};
-fn reply(worker: &ExportWorker, id: EntityId) -> ExportReply {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+use std::time::{Duration, Instant};
+
+fn reply(worker: &ExportWorker, id: EntityId, stage: &str) -> ExportReply {
+    // Coverage instruments the exact periodic geometry and STEP readback loops.
+    // Keep the ordinary worker budget unchanged and bound each request separately.
+    let timeout = Duration::from_secs(if cfg!(coverage) { 600 } else { 120 });
+    let start = Instant::now();
     loop {
         if let Some(result) = worker.poll() {
-            assert_eq!(result.id, id);
+            assert_eq!(result.id, id, "{stage} returned a different export job");
+            eprintln!("{stage} took {:.2?}", start.elapsed());
             return result;
         }
         assert!(
-            std::time::Instant::now() < deadline,
-            "Periodic export worker timed out"
+            start.elapsed() < timeout,
+            "{stage} timed out after {timeout:?} waiting for export job {id:?}"
         );
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -193,7 +199,9 @@ fn actual_nominal_phillips_file_receipts_survive_transform_and_project_reopen() 
         let id = worker
             .preview(session.document(), session.revision(), set, actor())
             .unwrap();
-        let ExportResult::Preview(preview) = reply(&worker, id).result else {
+        let case = format!("Phillips kind={kind} left={left}");
+        let ExportResult::Preview(preview) = reply(&worker, id, &format!("{case} preview")).result
+        else {
             panic!("Expected export preview")
         };
         let preview = preview.unwrap();
@@ -208,7 +216,8 @@ fn actual_nominal_phillips_file_receipts_survive_transform_and_project_reopen() 
                 actor(),
             )
             .unwrap();
-        let ExportResult::Run(result) = reply(&worker, id).result else {
+        let ExportResult::Run(result) = reply(&worker, id, &format!("{case} STEP run")).result
+        else {
             panic!("Expected export run")
         };
         let result = result.unwrap();
@@ -434,7 +443,7 @@ fn actual_mixed_periodic_and_ordinary_export_keeps_explicit_member_mass_provenan
     let id = worker
         .preview(imported.document(), imported.revision(), set, actor())
         .unwrap();
-    let ExportResult::Preview(preview) = reply(&worker, id).result else {
+    let ExportResult::Preview(preview) = reply(&worker, id, "Mixed periodic preview").result else {
         panic!("Expected mixed export preview")
     };
     let preview = preview.unwrap();
@@ -449,7 +458,7 @@ fn actual_mixed_periodic_and_ordinary_export_keeps_explicit_member_mass_provenan
             actor(),
         )
         .unwrap();
-    let ExportResult::Run(result) = reply(&worker, id).result else {
+    let ExportResult::Run(result) = reply(&worker, id, "Mixed periodic STEP run").result else {
         panic!("Expected mixed export run")
     };
     let result = result.unwrap();
