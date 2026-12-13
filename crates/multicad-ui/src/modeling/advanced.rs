@@ -146,7 +146,7 @@ impl AdvancedPanel {
             _ => None,
         };
         let inputs = if loft.is_some() {
-            inputs::Inputs::default()
+            inputs::Inputs::new(vec![], request.path.clone())
         } else {
             inputs::Inputs::new(request.profiles.clone(), request.path.clone())
         };
@@ -263,9 +263,7 @@ impl AdvancedPanel {
                 if request.profiles.len() != 1
                     || request.path.as_ref().is_none_or(|p| p.curves.is_empty()) =>
             {
-                return Err(
-                    "Choose one closed section and an ordered open straight-line path".into(),
-                );
+                return Err("Choose one closed section and an ordered open path".into());
             }
             _ => {}
         }
@@ -307,6 +305,7 @@ impl AdvancedPanel {
         changed |= self.fields.show(ui);
         if let Some(loft) = &mut self.loft {
             changed |= loft.show(ui, document, self.inputs.choices());
+            changed |= self.inputs.spatial_choice(ui, document, true);
         } else if self.kind == AdvancedKind::Sweep {
             changed |= self.inputs.show(ui, document);
         }

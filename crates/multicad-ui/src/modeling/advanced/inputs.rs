@@ -31,6 +31,19 @@ pub(super) fn profile_label(
     )
 }
 pub(super) fn curve_label(document: &Document, sketch: EntityId, id: EntityId) -> String {
+    if let Ok(path) = model::spatial::read(document, sketch)
+        && let Some(i) = path.segments.iter().position(|curve| curve.id == id)
+    {
+        return format!(
+            "{} {}",
+            crate::localization::text(if path.segments[i].through.is_some() {
+                "Arc"
+            } else {
+                "Line"
+            }),
+            i + 1
+        );
+    }
     let source = document.get(sketch).and_then(|e| {
         if let multicad_core::document::EntityData::Sketch { definition, .. } = &e.data {
             multicad_core::constraint_sketch::source::Source::from_definition(definition).ok()
@@ -119,13 +132,96 @@ impl Inputs {
         }
         changed | self.show_path(ui, document)
     }
+    pub(super) fn spatial_choice(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        loft: bool,
+    ) -> bool {
+        use crate::localization::text;
+        let paths = document
+            .entities()
+            .filter(|e| model::spatial::is_sketch(&e.data))
+            .filter_map(|e| {
+                let sketch = model::spatial::read(document, e.id).ok()?;
+                (!sketch.segments.is_empty()).then_some((e, sketch))
+            })
+            .collect::<Vec<_>>();
+        if paths.is_empty() && (!loft || self.path.is_none()) {
+            return false;
+        }
+        let current = self.path.as_ref().and_then(|p| {
+            paths.iter().find(|(e, _)| e.id == p.sketch).map(|(e, _)| {
+                if let [curve] = &p.curves[..] {
+                    format!("{} · {}", e.name, curve_label(document, e.id, *curve))
+                } else {
+                    format!("{} · {}", e.name, p.curves.len())
+                }
+            })
+        });
+        ui.strong(text(if loft {
+            "Loft centerline"
+        } else {
+            "3D sketch path"
+        }));
+        let before = self.path.clone();
+        controls::inspector_combo(ui, "spatial-path")
+            .selected_text(current.unwrap_or_else(|| {
+                text(if loft {
+                    "No centerline"
+                } else {
+                    "Choose 3D sketch"
+                })
+                .into()
+            }))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut self.path,
+                    None,
+                    text(if loft { "No centerline" } else { "Clear path" }),
+                );
+                for (e, sketch) in &paths {
+                    ui.selectable_value(
+                        &mut self.path,
+                        Some(sketch.path(e.id)),
+                        format!("{} · {}", e.name, sketch.segments.len()),
+                    );
+                    if sketch.segments.len() > 1 {
+                        ui.indent(e.id, |ui| {
+                            for curve in &sketch.segments {
+                                ui.selectable_value(
+                                    &mut self.path,
+                                    Some(SketchPathSource {
+                                        sketch: e.id,
+                                        curves: vec![curve.id],
+                                    }),
+                                    curve_label(document, e.id, curve.id),
+                                );
+                            }
+                        });
+                    }
+                }
+            });
+        if loft && self.path.is_some() {
+            ui.small(text("Connect two parallel polygons at their vertex centers. Curved guides need tangent bends and matching end profiles."));
+        }
+        before != self.path
+    }
     fn show_path(&mut self, ui: &mut egui::Ui, document: &Document) -> bool {
         ui.separator();
+        let spatial_change = self.spatial_choice(ui, document, false);
+        if self.path.as_ref().is_some_and(|p| {
+            document
+                .get(p.sketch)
+                .is_some_and(|e| model::spatial::is_sketch(&e.data))
+        }) {
+            return spatial_change;
+        }
         ui.strong(crate::localization::text("Ordered path segments"));
         ui.small(crate::localization::text(
             "Use an open chain of straight lines from one sketch in their authored direction.",
         ));
-        let mut changed = self.show_path_chains(ui, document);
+        let mut changed = spatial_change | self.show_path_chains(ui, document);
         let mut add = None;
         controls::inspector_combo(ui, "advanced-path-choice")
             .selected_text(crate::localization::text("Add path segment"))

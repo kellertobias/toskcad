@@ -263,7 +263,8 @@ impl SketchEditor {
         self.primitive_ready()
     }
     pub fn model_interaction_active(&self) -> bool {
-        self.model.active()
+        self.spatial_active()
+            || self.model.active()
             || self.assembly.active() && !self.assembly.motion_preview()
             || self.transfer.active()
             || self.symbols.dirty()

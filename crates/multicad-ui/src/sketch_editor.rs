@@ -254,7 +254,9 @@ pub(crate) struct RepeatTool {
     pub construction: bool,
     pub corner_size_mm: f64,
 }
+mod spatial;
 pub struct SketchEditor {
+    spatial: Option<spatial::Draft>,
     architecture: crate::architecture_view::Context,
     show_source_tree: bool,
     show_inspector: bool,
@@ -410,6 +412,7 @@ impl Default for SketchEditor {
     fn default() -> Self {
         Self {
             architecture: Default::default(),
+            spatial: None,
             show_source_tree: true,
             show_inspector: true,
             model_workspace: false,
@@ -1859,6 +1862,7 @@ impl SketchEditor {
         self.model.viewport_dimension_input_focused()
     }
     pub fn cancel_model(&mut self) {
+        self.spatial = None;
         self.cancel_gizmo_reference_pick();
         self.model_coordinates.cancel_custom();
         self.acquisition = None;
@@ -2729,7 +2733,7 @@ impl SketchEditor {
         Pos2::new(s[0], s[1])
     }
     pub fn has_pending_edits(&self) -> bool {
-        if self.materials.pending() {
+        if self.spatial_active() || self.materials.pending() {
             return true;
         }
         self.preview.is_some()
@@ -2749,6 +2753,7 @@ impl SketchEditor {
             || self.projection.is_some()
     }
     pub fn cancel(&mut self) {
+        self.spatial = None;
         if self.measurement.active() {
             self.measurement.close();
             return;
@@ -3222,10 +3227,19 @@ impl SketchEditor {
                 self.solid.clear();
             }
         }
-        if let Some(id) = events.open_sketch
-            && let Err(error) = self.open_at(session.document(), id, session.revision())
-        {
-            self.message = error;
+        if let Some(id) = events.open_sketch {
+            let result = if session
+                .document()
+                .get(id)
+                .is_some_and(|e| model::spatial::is_sketch(&e.data))
+            {
+                self.begin_spatial(session, Some(id), Channel::Ui)
+            } else {
+                self.open_at(session.document(), id, session.revision())
+            };
+            if let Err(error) = result {
+                self.message = error;
+            }
         }
         if let Some(message) = events.message {
             self.message = message;
@@ -3289,7 +3303,8 @@ impl SketchEditor {
                 document
                     .entities()
                     .filter(|entity| {
-                        matches!(entity.data, EntityData::Sketch { .. })
+                        (matches!(entity.data, EntityData::Sketch { .. })
+                            || model::spatial::is_sketch(&entity.data))
                             && !private_plans.contains(&entity.id)
                             && crate::viewport::source_visible(document, &index, entity.id)
                                 .unwrap_or(false)
@@ -3736,6 +3751,9 @@ impl SketchEditor {
     /// Inspector of an active sketch edit operation (CAD-455): its own
     /// settings only, like a draw tool.
     fn active_inspector_title(&self, sketch_mode: bool) -> Option<&'static str> {
+        if self.spatial_active() {
+            return Some("3D Sketch");
+        }
         if self.measurement.active() {
             return None;
         }
@@ -4753,6 +4771,7 @@ impl SketchEditor {
                 }
                 use crate::inspector_actions::Owner;
                 let owner=if self.measurement.active(){None}
+                    else if self.spatial_active(){Some(Owner::Drawing)}
                     else if self.symbols.active() && !self.symbols.library_active(){Some(Owner::Symbols)}
                     else if self.artwork.active() || self.mechanical.active(){Some(Owner::Import)}
                     else if self.transfer.active(){Some(Owner::Transfer)}
@@ -4769,6 +4788,7 @@ impl SketchEditor {
                     else if self.tool.is_some_and(|tool|tool.guide(0,0).finish_action || (tool == DrawTool::Text && self.text_tool.editing.is_some())){Some(Owner::Drawing)}else{None};
                 let accent=if sketch_mode{crate::registry::Mode::Sketch.color()}else{crate::registry::Mode::Model.color()};
                 crate::inspector_actions::scope_with_preview(ui,owner,accent,owner == Some(Owner::Model),|ui| {
+                        if self.spatial_active(){self.spatial_inspector(ui,session);return;}
                         if self.measurement.active(){let allow=self.measure_pin_allowed && !self.has_pending_edits();self.measurement.show(ui,session,allow);if let Some((notice,_))=self.measurement.take_notice(){self.message=notice;}return;}
                         if self.symbols.active() && !self.symbols.library_active(){
                             if let Some(outcome)=self.symbols.show(ui,session,resources,true){self.accept_symbol_outcome(outcome);}
@@ -4876,6 +4896,12 @@ impl SketchEditor {
                             self.handle_tree_events(session,scene.as_deref(),events);
                         }
                         if hierarchy_tool {return;}
+                        if self.tree_selection.len()==1 && let Some(&id)=self.tree_selection.first()
+                            && session.document().get(id).is_some_and(|e|model::spatial::is_sketch(&e.data)) {
+                            if inspector_action(ui,crate::localization::text("Edit 3D sketch"),!self.has_pending_edits()).clicked()
+                                && let Err(e)=self.begin_spatial(session,Some(id),Channel::Ui){self.message=e;}
+                            return;
+                        }
                         if has_model_sources
                             && self.tree_selection.is_empty()
                             && self.selected.is_none()
@@ -6423,7 +6449,8 @@ impl SketchEditor {
             developed_view && self.developed_sketch_part(session.document()).is_some();
         let reference_pick_open =
             self.gizmo_reference_pick.is_some() && self.model.placement_active();
-        let face_preselection = !reference_pick_open
+        let face_preselection = !self.spatial_active()
+            && !reference_pick_open
             && (current
                 && !sketch_mode
                 && !developed_view
@@ -7077,6 +7104,15 @@ impl SketchEditor {
             );
         }
         self.assembly_clearance_paint(&painter, rect, session, scene.as_ref());
+        if self.spatial_active() && !self.measurement.active() {
+            self.spatial_pointer(
+                &response,
+                session,
+                scene.as_deref().filter(|_| current),
+                rect,
+                &overlay,
+            );
+        }
         if !developed_view
             && !self.measurement.active()
             && scene.is_none()
@@ -7197,6 +7233,17 @@ impl SketchEditor {
         let route_pointer = sketch_route.as_ref().and(response.hover_pos());
         let mut route_hit: Option<(f32, EntityId, EntityId)> = None;
         let mut closed_outline_interior_hit: Option<(f32, EntityId, Vec<EntityId>)> = None;
+        let draw_spatial = |sketch: &model::spatial::Sketch, selected| {
+            spatial::paint(&overlay, self.camera, rect, sketch, selected);
+            for pane in &passive {
+                spatial::paint(&pane.painter, pane.camera, pane.rect, sketch, selected);
+            }
+        };
+        if let Some(draft) = &self.spatial
+            && let Some(sketch) = &draft.sketch
+        {
+            draw_spatial(sketch, true);
+        }
         let mut double_clicked_sketch = None;
         for e in doc.entities().filter(|e| {
             !self.measurement.active()
@@ -7205,6 +7252,7 @@ impl SketchEditor {
                 && (sketch_mode
                     || self.tree.show_sources()
                     || self.selected == Some(e.id)
+                    || self.tree_selection.contains(&e.id) && model::spatial::is_sketch(&e.data)
                     || !self.solid_source_sketches.contains(&e.id)
                     || self.loft_reveals_sketch(e.id)
                     || closed_outline_picking
@@ -7217,6 +7265,24 @@ impl SketchEditor {
                     developed_sheet::chart(doc, e.id).is_none()
                 }
         }) {
+            if model::spatial::is_sketch(&e.data) {
+                if self.spatial.as_ref().is_none_or(|d| d.id != e.id)
+                    && let Ok(sketch) = model::spatial::read(doc, e.id)
+                {
+                    draw_spatial(&sketch, self.tree_selection.contains(&e.id));
+                    points.extend(
+                        std::iter::once(sketch.start)
+                            .chain(
+                                sketch
+                                    .segments
+                                    .iter()
+                                    .flat_map(|s| s.through.into_iter().chain([s.end])),
+                            )
+                            .map(|p| p.map(|v| v as f32)),
+                    );
+                }
+                continue;
+            }
             if let Ok((source, frame, _)) =
                 self.read_sketch_with_hash(doc, e.id, session.revision(), source_hash)
             {

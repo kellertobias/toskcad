@@ -736,6 +736,7 @@ impl Application {
                     | Command::Discard
                     | Command::Preview
                     | Command::NewSketch
+                    | Command::Extension("sketch-3d")
                     | Command::Engraving
                     | Command::ImportArtwork
                     | Command::Draw(_)
@@ -776,6 +777,7 @@ impl Application {
                 command,
                 Command::Parameter
                     | Command::NewSketch
+                    | Command::Extension("sketch-3d")
                     | Command::Engraving
                     | Command::ImportArtwork
                     | Command::Draw(_)
@@ -1281,6 +1283,11 @@ impl Application {
                 self.mode = mode;
                 self.tab = 0;
             }
+            Command::Apply if self.current().sketch.spatial_active() => {
+                let p = self.current_mut();
+                p.sketch.apply_spatial(&mut p.session)?;
+                p.editor.reload(&p.session);
+            }
             Command::Apply => {
                 if self.current().sketch.material_library().dirty() {
                     let p = self.current_mut();
@@ -1640,6 +1647,16 @@ impl Application {
                     .sketch
                     .material_library_mut()
                     .create_definition(&project.session, id)?;
+            }
+            Command::Extension("sketch-3d") => {
+                if self.current().pending_edits() || self.file_busy() {
+                    return Err("Apply or discard pending edits before opening 3D Sketch".into());
+                }
+                let p = self.current_mut();
+                p.sketch.begin_spatial(&p.session, None, channel)?;
+                self.mode = Mode::Model;
+                self.tab = 0;
+                self.message = "3D Sketch · click a start point or enter XYZ".into();
             }
             Command::Extension(id) => {
                 return Err(format!("The '{id}' module is not installed yet"));
@@ -2232,6 +2249,7 @@ impl Application {
             {
                 false
             }
+            Command::Apply | Command::Discard if self.current().sketch.spatial_active() => true,
             Command::Apply => self.current().editor.can_apply(&self.current().session),
             Command::Discard | Command::Preview => self.current().editor.dirty(),
             Command::SheetFlange | Command::SheetFasteners | Command::SheetView => {
@@ -2273,7 +2291,9 @@ impl Application {
             Command::ExportViewportPng => self.viewport_png_available(),
             Command::RecoverySnapshot => !pending() && !self.file_busy(),
             Command::Open | Command::ImportSource | Command::RecoverProjects => !self.file_busy(),
-            Command::NewSketch => !pending() && !self.current().sketch.editing && !self.file_busy(),
+            Command::NewSketch | Command::Extension("sketch-3d") => {
+                !pending() && !self.current().sketch.editing && !self.file_busy()
+            }
             Command::Import => !pending() && !self.file_busy() && self.file_action.is_none(),
             Command::Engraving => !pending() && !self.current().sketch.editing,
             Command::AbortSketch => {

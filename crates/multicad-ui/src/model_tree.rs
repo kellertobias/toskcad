@@ -130,6 +130,7 @@ fn kind(data: &EntityData) -> Option<NodeKind> {
         EntityData::Group {} => Some(NodeKind::Group),
         EntityData::Part { .. } => Some(NodeKind::Body),
         EntityData::Sketch { .. } => Some(NodeKind::Sketch),
+        data if multicad_core::model::spatial::is_sketch(data) => Some(NodeKind::Sketch),
         EntityData::Instance { .. } => Some(NodeKind::Instance),
         EntityData::Plane { .. } => Some(NodeKind::Plane),
         EntityData::Feature { definition, .. }

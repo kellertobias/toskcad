@@ -519,6 +519,13 @@ impl Default for Registry {
                 aliases: &["window"],
             },
             Tool {
+                id: "sketch-3d",
+                label: "3D Sketch",
+                icon: Icon::Sketch,
+                action: Command::Extension("sketch-3d"),
+                aliases: &["3d-sketch"],
+            },
+            Tool {
                 id: "new-sketch",
                 label: "Add Sketch",
                 icon: Icon::Sketch,
@@ -921,7 +928,7 @@ impl Default for Registry {
                             })
                             .map(ModelingTool::id)
                             .chain(BOOLEAN_OPERATIONS.map(|(id, ..)| id))
-                            .chain(["duplicate", "symbol"])
+                            .chain(["duplicate", "symbol", "sketch-3d"])
                             .collect(),
                         requires_active_sketch: false,
                     },

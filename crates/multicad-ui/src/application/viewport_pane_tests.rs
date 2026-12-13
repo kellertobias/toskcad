@@ -899,3 +899,59 @@ fn elevation_lines_follow_the_level_only_in_front_and_side_views() {
     );
     output.drop_without_applying_deltas();
 }
+
+#[test]
+fn spatial_sketch_draws_with_xyz_and_a_vertex_snap_then_reopens_without_losing_ids() {
+    use model::spatial;
+    let (document, _) = stock_parts();
+    let mut h = Harness::new(document);
+    let views = choose_layout(&mut h, "Multi-view", 4);
+    let top = orthographic_index(&views, 2);
+    h.click_label("3D Sketch");
+    assert!(h.app.current().sketch.spatial_active());
+    h.type_into_field("X", "12");
+    h.type_into_field("Y", "8");
+    h.type_into_field("Z", "4");
+    h.click_label("Set start point");
+    h.click_at(in_pane(views[top], [30., 20., 10.]) + egui::vec2(1., 1.));
+    h.click_label("XZ");
+    h.click_label("Arc");
+    for (x, z, button) in [
+        ("36", "12", "Set point on arc"),
+        ("40", "20", "Set arc end"),
+    ] {
+        h.type_into_field("X", x);
+        h.type_into_field("Z", z);
+        h.click_label(button);
+    }
+    assert_eq!(h.revision(), 0);
+    h.click_label("Apply");
+    assert_eq!(h.revision(), 1);
+    let doc = h.app.current().session.document();
+    let e = doc
+        .entities()
+        .find(|e| spatial::is_sketch(&e.data))
+        .unwrap();
+    let id = e.id;
+    let sketch = spatial::read(doc, id).unwrap();
+    assert_eq!(sketch.start, [12., 8., 4.]);
+    assert_eq!(sketch.segments[0].end, [30., 20., 10.]);
+    assert_eq!(sketch.segments[1].through, Some([36., 20., 12.]));
+    assert_eq!(sketch.end(), [40., 20., 20.]);
+    h.click_label("Edit 3D sketch");
+    h.click_label("Start  12.00, 8.00, 4.00");
+    h.type_into_field("X", "11");
+    h.click_label("Update point");
+    h.click_label("Apply");
+    let edited = spatial::read(h.app.current().session.document(), id).unwrap();
+    assert_eq!(edited.start, [11., 8., 4.]);
+    assert_eq!(edited.path(id), sketch.path(id));
+    h.click_label("Edit 3D sketch");
+    h.click_label("Remove last segment");
+    h.click_label("Cancel");
+    assert_eq!(h.revision(), 2);
+    assert_eq!(
+        spatial::read(h.app.current().session.document(), id).unwrap(),
+        edited
+    );
+}

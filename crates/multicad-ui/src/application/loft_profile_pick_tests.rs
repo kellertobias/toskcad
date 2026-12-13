@@ -353,3 +353,60 @@ fn loft_profile_pick_reopens_saved_seams_and_inserts_and_reorders_an_intermediat
         authored_seam(saved, &definition.profiles[1])
     );
 }
+
+#[test]
+fn spatial_centerline_can_be_selected_directly_in_loft_and_sweep() {
+    use model::spatial;
+    let (document, [start, _, _, end, _]) = fixture();
+    let mut session = Session::new(document).unwrap();
+    let id = EntityId::new();
+    let guide = spatial::Sketch {
+        start: [0.; 3],
+        segments: [[0., 0., 12.], [2., 0., 24.], [2., 2., 36.], [0., 0., 48.]]
+            .map(|end| spatial::Segment::new(None, end))
+            .to_vec(),
+    };
+    let prep = spatial::prepare(
+        &session,
+        0,
+        Actor::local(Channel::Ui),
+        id,
+        "Guide".into(),
+        &guide,
+    )
+    .unwrap();
+    session.commit(prep).unwrap();
+    for kind in [AdvancedKind::Loft, AdvancedKind::Sweep] {
+        let mut h = Harness::with_size(session.document().clone(), egui::vec2(1480., 1100.));
+        h.app
+            .invoke(
+                Command::Modeling(ModelingTool::Advanced(kind)),
+                &[],
+                Channel::Ui,
+            )
+            .unwrap();
+        orient(&mut h);
+        if kind == AdvancedKind::Loft {
+            pick(&mut h, "Select start", START, std::slice::from_ref(&start));
+            pick(&mut h, "Select end", END, &[start.clone(), end.clone()]);
+            h.click_label("No centerline");
+        } else {
+            h.click_label("Section profile");
+            h.click_label("Base outline · profile 1 (4 boundary curves)");
+            h.click_label("Choose 3D sketch");
+        }
+        h.click_label("Guide · 4");
+        preview(&mut h);
+        h.click_label("Apply");
+        h.until("applied guided feature", |a| {
+            a.current().session.revision() == 1
+        });
+        let doc = h.app.current().session.document();
+        let data = doc
+            .entities()
+            .find_map(|e| model::read_advanced(doc, e.id).ok())
+            .unwrap()
+            .0;
+        assert_eq!(data.path, Some(guide.path(id)));
+    }
+}

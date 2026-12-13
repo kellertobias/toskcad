@@ -214,7 +214,7 @@ impl ParameterFields {
                 ui.small(crate::localization::text("This operation hollows the native Part with selected opening faces. It is not a mesh offset or slicer wall setting."));
             }
             Self::Sweep => {
-                ui.small(crate::localization::text("One closed section follows an explicitly ordered open straight-line path. Arc/spline paths and section holes are unsupported in this version."));
+                ui.small(crate::localization::text("Start the path perpendicular to a closed section without holes. Use a 3D sketch for tangent arcs."));
             }
             Self::Loft { ruled } => {
                 changed |= ui

@@ -265,6 +265,7 @@ pub fn groups(mode: Mode, tab: &RibbonTab) -> Vec<Group> {
                 },
                 Entry::Tool("extrude"),
                 Entry::Tool("revolve"),
+                Entry::Tool("sketch-3d"),
                 Entry::Tool("sweep"),
                 Entry::Tool("loft"),
             ],
@@ -356,6 +357,7 @@ fn implemented(command: Command) -> bool {
     matches!(
         id,
         "duplicate"
+            | "sketch-3d"
             | "library"
             | "place-hardware"
             | "place-from-file"

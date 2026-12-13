@@ -5707,3 +5707,27 @@ Plug recommendation exceeded	Dübelempfehlung überschritten
 Of recommended plug load	Der empfohlenen Dübellast
 Assumes direct contact. Check screw bending and fixture strength separately.	Direkter Kontakt angenommen. Schraubenbiegung und Anbauteilfestigkeit separat prüfen.
 Design factors required. Characteristic values are not working loads.	Bemessungsbeiwerte erforderlich. Charakteristische Werte sind keine Gebrauchslasten.
+3D Sketch	3D-Skizze
+Edit 3D sketch	3D-Skizze bearbeiten
+3D sketch saved	3D-Skizze gespeichert
+Loft centerline	Loft-Mittellinie
+No centerline	Keine Mittellinie
+3D sketch path	3D-Skizzenpfad
+Choose 3D sketch	3D-Skizze wählen
+Clear path	Pfad entfernen
+Connect two parallel polygons at their vertex centers. Curved guides need tangent bends and matching end profiles.	Die Eckpunktschwerpunkte zweier paralleler Vielecke verbinden. Für Bögen sind tangentiale Übergänge und passende Endprofile erforderlich.
+Start the path perpendicular to a closed section without holes. Use a 3D sketch for tangent arcs.	Den Pfad senkrecht zu einem geschlossenen Profil ohne Löcher beginnen. Für tangentiale Bögen eine 3D-Skizze verwenden.
+Choose one closed section and an ordered open path	Ein geschlossenes Profil und einen geordneten offenen Pfad wählen.
+Temporary plane	Temporäre Ebene
+Click in the view or enter XYZ in mm. The plane follows the last endpoint. Hold Shift to skip snaps.	In die Ansicht klicken oder XYZ in mm eingeben. Die Ebene folgt dem letzten Endpunkt. Mit Umschalt den Fang deaktivieren.
+Set start point	Startpunkt setzen
+Set point on arc	Punkt auf dem Bogen setzen
+Set arc end	Bogenende setzen
+Update point	Punkt aktualisieren
+Add line	Linie hinzufügen
+Cancel point	Punkt verwerfen
+Remove last segment	Letztes Segment entfernen
+Edit points	Punkte bearbeiten
+Save the 3D sketch	3D-Skizze speichern
+Discard the 3D sketch draft	Entwurf der 3D-Skizze verwerfen
+Draw a path across planes for Sweep or a Loft centerline.	Einen räumlichen Pfad für Sweep oder als Mittellinie für einen Loft zeichnen.
