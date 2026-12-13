@@ -3,7 +3,7 @@ import test from 'node:test';
 import { downloadsFor, publishedReleases } from '../website/releases.mjs';
 const base = 'https://github.com/kellertobias/TOSKCAD';
 function fixture(tag = 'v1.2.3') {
-  const names = ['macos-arm64', 'windows-x64', 'linux-x64'].flatMap(target => {
+  const names = ['macos-arm64', 'windows-x64', 'linux-x64', 'linux-arm64'].flatMap(target => {
     const stem = `multicad-${tag.slice(1)}-${target}`;
     return [`${stem}.zip`, `${stem}.zip.sha256`, `${stem}-sources.zip`];
   });
@@ -12,7 +12,8 @@ function fixture(tag = 'v1.2.3') {
 }
 test('release page selects exact runtime, source and checksum assets for every platform', () => {
   const downloads = downloadsFor(fixture());
-  assert.equal(downloads.length, 3);
+  assert.equal(downloads.length, 4);
+  assert.equal(downloads.find(entry => entry.target === 'linux-arm64').name, 'Linux ARM64');
   for (const entry of downloads) {
     assert(entry.binary.name.endsWith(`${entry.target}.zip`));
     assert(entry.checksum.name.endsWith(`${entry.target}.zip.sha256`));
@@ -48,6 +49,7 @@ test('incomplete, empty or foreign download assets cannot become download links'
   assert.equal(downloads[0].binary, null);
   assert.equal(downloads[1].binary, null);
   assert.equal(downloads[2].binary, null);
+  assert.equal(downloads[3].binary.name, 'multicad-1.2.3-linux-arm64.zip');
   assert.deepEqual(downloadsFor({ tag_name: '../bad' }), []);
 });
 test('only published releases from this repository are shown, newest first', () => {

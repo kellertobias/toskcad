@@ -165,6 +165,7 @@ pub(super) fn startup(build: BuildInfo) -> Option<(Controller, Restart)> {
     let package = match (installation.target(), installation.format()) {
         ("macos-arm64", PackageFormat::Archive) => transport::Package::MacosArm64,
         ("linux-x64", PackageFormat::Archive) => transport::Package::LinuxX64,
+        ("linux-arm64", PackageFormat::Archive) => transport::Package::LinuxArm64,
         ("windows-x64", PackageFormat::Archive) => transport::Package::WindowsX64Zip,
         ("windows-x64", PackageFormat::Standalone) => transport::Package::WindowsX64Exe,
         _ => return None,

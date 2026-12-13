@@ -4,7 +4,7 @@ use zip::write::SimpleFileOptions;
 
 const COMMIT: &str = "26ddbd15d3d6ef491e7050ffd7f3bf865b5507eb";
 
-fn linux_runtime() -> (tempfile::TempDir, Installation) {
+fn linux_runtime(layout: Layout) -> (tempfile::TempDir, Installation) {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path().join("current");
     let resource = root.join("resources");
@@ -25,16 +25,10 @@ fn linux_runtime() -> (tempfile::TempDir, Installation) {
     fs::write(resource.join("third-party.json"), "[]").unwrap();
     fs::write(
         root.join("BUILD-IDENTITY.json"),
-        serde_json::to_vec(&identity("1.0.0", "linux-x64")).unwrap(),
+        serde_json::to_vec(&identity("1.0.0", layout.target())).unwrap(),
     )
     .unwrap();
-    (
-        scratch,
-        Installation {
-            layout: Layout::LinuxArchive,
-            root,
-        },
-    )
+    (scratch, Installation { layout, root })
 }
 
 fn identity(version: &str, target: &str) -> serde_json::Value {
@@ -50,10 +44,32 @@ fn identity(version: &str, target: &str) -> serde_json::Value {
 
 #[test]
 fn staged_candidate_preserves_current_release_until_replacement() {
-    let (scratch, installation) = linux_runtime();
+    for layout in [Layout::LinuxArchive, Layout::LinuxArm64Archive] {
+        check_staged_candidate(layout);
+    }
+}
+
+fn check_staged_candidate(layout: Layout) {
+    let (scratch, installation) = linux_runtime(layout);
+    validate_installation(layout, &installation.root, "1.0.0", Some(COMMIT)).unwrap();
+    let other_linux_layout = if layout == Layout::LinuxArchive {
+        Layout::LinuxArm64Archive
+    } else {
+        Layout::LinuxArchive
+    };
+    assert!(
+        validate_installation(
+            other_linux_layout,
+            &installation.root,
+            "1.0.0",
+            Some(COMMIT)
+        )
+        .unwrap_err()
+        .contains("package identity")
+    );
     let release = scratch.path().join("download");
     let mut zip = zip::ZipWriter::new(File::create(&release).unwrap());
-    let marker = serde_json::to_vec(&identity("2.0.0", "linux-x64")).unwrap();
+    let marker = serde_json::to_vec(&identity("2.0.0", layout.target())).unwrap();
     for (name, value) in [
         ("BUILD-IDENTITY.json", marker.as_slice()),
         ("multicad", b"new executable"),
@@ -61,7 +77,7 @@ fn staged_candidate_preserves_current_release_until_replacement() {
         ("resources/examples/examples.json", b"{}"),
     ] {
         zip.start_file(
-            format!("multicad-2.0.0-linux-x64/{name}"),
+            format!("multicad-2.0.0-{}/{name}", layout.target()),
             SimpleFileOptions::default().unix_permissions(0o755),
         )
         .unwrap();
@@ -122,7 +138,7 @@ fn staged_candidate_preserves_current_release_until_replacement() {
 
 #[test]
 fn unowned_user_projects_and_subfolders_stay_where_the_user_put_them() {
-    let (_scratch, installation) = linux_runtime();
+    let (_scratch, installation) = linux_runtime(Layout::LinuxArchive);
     installation.check_can_replace().unwrap();
     let project = installation.root.join("my-project.tcd");
     fs::write(&project, "my unsaved work copied here").unwrap();
@@ -192,7 +208,7 @@ fn launch_failure_restores_old_install_and_old_generation_changes_abort() {
 
 #[test]
 fn another_update_holds_the_same_installation_lock_until_exit() {
-    let (_scratch, installation) = linux_runtime();
+    let (_scratch, installation) = linux_runtime(Layout::LinuxArchive);
     let first = install_lock(&installation.root).unwrap().unwrap();
     assert!(install_lock(&installation.root).unwrap().is_none());
     drop(first);

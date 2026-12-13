@@ -49,14 +49,19 @@ function fixture({omitPortableSource}={}){
   }finally{rmSync(stage,{recursive:true,force:true});}
 }
 
-test('aggregate verification requires all three exact version/commit/target identities and is repeatable',()=>{
+test('aggregate verification requires all four exact version/commit/target identities and is repeatable',()=>{
   const dir=fixture();try{
-    const manifest=verifyPackageSet(dir,version,commit);assert.equal(manifest.assets.length,3);assert.equal(manifest.geometryBackend,'rust');
+    const manifest=verifyPackageSet(dir,version,commit);assert.equal(manifest.assets.length,4);assert.equal(manifest.geometryBackend,'rust');
+    const arm64=manifest.assets.find(asset=>asset.target==='linux-arm64');
+    assert.equal(arm64.archive,archiveName(version,'linux-arm64'));
+    assert.equal(arm64.sources.archive,sourceName(version,'linux-arm64'));
     const windows=manifest.assets.find(asset=>asset.target==='windows-x64');
     assert.deepEqual(windows.portable,{executable:portableName(version),sha256:digest(join(dir,portableName(version)))});
     assert.equal(windows.sources.archive,sourceName(version,'windows-x64'));
     writeFileSync(join(dir,'release-manifest.json'),JSON.stringify(manifest));
     assert.deepEqual(verifyPackageSet(dir,version,commit),manifest);
+    rmSync(join(dir,arm64.archive));
+    assert.throws(()=>verifyPackageSet(dir,version,commit),/Missing required linux-arm64 archive/);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
 

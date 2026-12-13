@@ -26,6 +26,7 @@ const CLEANUP_ENV: &str = "MULTICAD_UPDATE_CLEANUP";
 enum Layout {
     MacBundle,
     LinuxArchive,
+    LinuxArm64Archive,
     WindowsArchive,
     WindowsExecutable,
 }
@@ -35,6 +36,7 @@ impl Layout {
         match self {
             Self::MacBundle => "macos-arm64",
             Self::LinuxArchive => "linux-x64",
+            Self::LinuxArm64Archive => "linux-arm64",
             Self::WindowsArchive | Self::WindowsExecutable => "windows-x64",
         }
     }
@@ -42,10 +44,17 @@ impl Layout {
     fn executable(self, root: &Path) -> PathBuf {
         match self {
             Self::MacBundle => root.join("Contents/MacOS/multicad"),
-            Self::LinuxArchive => root.join("multicad"),
+            Self::LinuxArchive | Self::LinuxArm64Archive => root.join("multicad"),
             Self::WindowsArchive => root.join("multicad.exe"),
             Self::WindowsExecutable => root.to_owned(),
         }
+    }
+
+    fn is_managed_directory(self) -> bool {
+        matches!(
+            self,
+            Self::LinuxArchive | Self::LinuxArm64Archive | Self::WindowsArchive
+        )
     }
 }
 
@@ -73,6 +82,7 @@ impl Installation {
                 (Layout::MacBundle, root)
             }
             ("linux", "x86_64") => (Layout::LinuxArchive, directory),
+            ("linux", "aarch64") => (Layout::LinuxArm64Archive, directory),
             ("windows", "x86_64")
                 if Layout::WindowsArchive.executable(directory) == executable
                     && validate_installation(
@@ -117,7 +127,7 @@ impl Installation {
     }
 
     pub(super) fn check_can_replace(&self) -> Result<(), String> {
-        if matches!(self.layout, Layout::LinuxArchive | Layout::WindowsArchive) {
+        if self.layout.is_managed_directory() {
             archive::check_owned_tree(&self.root, self.layout)?;
         }
         Ok(())
@@ -309,7 +319,7 @@ fn finish(plan: &Plan, stage: &Path, helper: &Path) -> Result<(), String> {
             &backup,
             |previous| {
                 check_hash(&plan.layout.executable(previous), &plan.original_sha256)?;
-                if matches!(plan.layout, Layout::LinuxArchive | Layout::WindowsArchive) {
+                if plan.layout.is_managed_directory() {
                     archive::check_owned_tree(previous, plan.layout)?;
                 }
                 Ok(())
@@ -568,7 +578,7 @@ fn validate_installation(
             }
         }
         Layout::WindowsExecutable => check_pe(&layout.executable(root))?,
-        Layout::LinuxArchive | Layout::WindowsArchive => {
+        Layout::LinuxArchive | Layout::LinuxArm64Archive | Layout::WindowsArchive => {
             if !has_catalogs(&root.join("resources")) {
                 return Err(invalid.into());
             }

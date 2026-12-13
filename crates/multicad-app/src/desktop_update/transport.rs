@@ -24,6 +24,7 @@ const ASSET_REDIRECTS: usize = 3;
 pub enum Package {
     MacosArm64,
     LinuxX64,
+    LinuxArm64,
     WindowsX64Zip,
     WindowsX64Exe,
 }
@@ -33,6 +34,7 @@ impl Package {
         match self {
             Self::MacosArm64 => "macos-arm64",
             Self::LinuxX64 => "linux-x64",
+            Self::LinuxArm64 => "linux-arm64",
             Self::WindowsX64Zip | Self::WindowsX64Exe => "windows-x64",
         }
     }

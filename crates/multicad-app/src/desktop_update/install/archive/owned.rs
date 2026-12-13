@@ -23,7 +23,7 @@ pub(in super::super) fn check_owned_tree(root: &Path, layout: Layout) -> Result<
     .into_iter()
     .map(PathBuf::from)
     .collect();
-    if layout == Layout::LinuxArchive {
+    if matches!(layout, Layout::LinuxArchive | Layout::LinuxArm64Archive) {
         owned.extend(
             [
                 "multicad",

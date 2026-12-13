@@ -24,6 +24,7 @@ fn release() -> Value {
         Package::LinuxX64,
         Package::WindowsX64Zip,
         Package::WindowsX64Exe,
+        Package::LinuxArm64,
     ] {
         let filename = package.filename(&Version::new(1, 10, 0));
         let mut payload = asset(&filename, PACKAGE.len() as u64);
@@ -52,6 +53,7 @@ fn pick(release: Value, version: &str, package: Package) -> Result<Option<Offer>
 fn chooses_only_the_exact_normal_release_for_each_installed_format() {
     for (package, suffix) in [
         (Package::LinuxX64, "linux-x64.zip"),
+        (Package::LinuxArm64, "linux-arm64.zip"),
         (Package::WindowsX64Zip, "windows-x64.zip"),
         (Package::WindowsX64Exe, "windows-x64.exe"),
         (Package::MacosArm64, "macos-arm64.zip"),
@@ -90,7 +92,10 @@ fn chooses_only_the_exact_normal_release_for_each_installed_format() {
 #[test]
 fn incomplete_or_invalid_windows_standalone_assets_do_not_fall_back_to_zip() {
     let mut data = release();
-    data["assets"].as_array_mut().unwrap().pop().unwrap();
+    data["assets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|asset| asset["name"] != "multicad-1.10.0-windows-x64.exe.sha256");
     assert!(
         pick(data, "1.0.0", Package::WindowsX64Exe)
             .unwrap()

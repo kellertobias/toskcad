@@ -2,7 +2,8 @@ const repository = 'https://github.com/kellertobias/TOSKCAD';
 export const platforms = [
   { target: 'macos-arm64', name: 'macOS', detail: 'Apple silicon · macOS 13 or newer' },
   { target: 'windows-x64', name: 'Windows', detail: '64-bit Intel / AMD' },
-  { target: 'linux-x64', name: 'Linux', detail: '64-bit Intel / AMD · Ubuntu 24.04 or newer' },
+  { target: 'linux-x64', name: 'Linux x64', detail: '64-bit Intel / AMD · Ubuntu 24.04 or newer' },
+  { target: 'linux-arm64', name: 'Linux ARM64', detail: 'AArch64 · Ubuntu 24.04 or 64-bit Raspberry Pi OS (Trixie)' },
 ];
 const versionPattern = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
