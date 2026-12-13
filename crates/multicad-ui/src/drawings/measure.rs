@@ -242,7 +242,9 @@ impl DrawingEditor {
                 canvas::paint_annotation_graphic(
                     &painter, paper.min, scale, &kind, &graphic, 0.18, color,
                 );
-                if clicked && let Err(error) = self.commit_sheet_dimension(session, kind) {
+                if clicked
+                    && let Err(error) = self.commit_sheet_dimension(session, kind, Channel::Ui)
+                {
                     self.error = Some(error);
                 }
             } else if clicked {
@@ -261,10 +263,138 @@ impl DrawingEditor {
         }
     }
 
+    pub(crate) fn measuring(&self) -> bool {
+        self.sheet_measure.is_some()
+    }
+
+    // Use the same evaluated references as the canvas, without screen rounding
+    // or ambiguity when two projected points lie on top of one another.
+    pub(crate) fn dimension_references(
+        &mut self,
+        session: &Session,
+        ordinal: Option<usize>,
+    ) -> Result<String, String> {
+        let page = self.draft.as_ref().ok_or("Select a page")?;
+        let measure = self
+            .sheet_measure
+            .as_ref()
+            .ok_or("Start drawing-dimension first")?;
+        if measure.page != page.id
+            || measure.revision != session.revision()
+            || measure.space != DimensionSpace::Model
+            || !self.preview_matches(session)
+        {
+            return Err("Wait for a current model dimension preview".into());
+        }
+        let result = self
+            .feed
+            .result
+            .as_deref()
+            .ok_or("Wait for the drawing preview")?;
+        let mut rows = Vec::new();
+        let mut index = 0;
+        let mut target = None;
+        for (i, view) in page.views.iter().enumerate() {
+            let mut add = |pick: Pick| {
+                index += 1;
+                if let Some(n) = ordinal {
+                    if n == index {
+                        target = Some(pick);
+                    }
+                } else {
+                    rows.push(format!(
+                        "{index} · view {} · {}{:?}",
+                        i + 1,
+                        if pick.center { "center of " } else { "" },
+                        pick.geometry
+                    ));
+                }
+            };
+            for point in result.dimension_points.get(&view.id).into_iter().flatten() {
+                add(Pick {
+                    view: Some(view.id),
+                    reference: Some(point.reference.clone()),
+                    geometry: AnalyticGeometry::Point {
+                        position_mm: point.world_mm,
+                    },
+                    center: false,
+                });
+            }
+            for edge in result.dimension_edges.get(&view.id).into_iter().flatten() {
+                let pick = Pick {
+                    view: Some(view.id),
+                    reference: Some(edge.reference.clone()),
+                    geometry: edge.geometry,
+                    center: false,
+                };
+                if matches!(pick.geometry, AnalyticGeometry::CircularArc { .. }) {
+                    add(Pick {
+                        center: true,
+                        ..pick.clone()
+                    });
+                }
+                if edge.visible_paths_mm.iter().any(|path| path.len() >= 2) {
+                    add(pick);
+                }
+            }
+        }
+        if ordinal.is_none() {
+            if rows.is_empty() {
+                return Err("No dimension references in the current views".into());
+            }
+            return Ok(rows.join("\n"));
+        }
+        let pick = target
+            .filter(|p| measure.accepts(p))
+            .ok_or("Choose a compatible reference from paper references")?;
+        let measure = self.sheet_measure.as_mut().unwrap();
+        measure.picks.push(pick.fresh());
+        Ok(measure.hint().into())
+    }
+
+    pub(crate) fn dimension_coordinate(
+        &mut self,
+        session: &mut Session,
+        point: [f64; 2],
+        channel: Channel,
+    ) -> Result<String, String> {
+        let page = self.draft.as_ref().ok_or("Select a page")?;
+        let current = self.preview_matches(session);
+        let measure = self
+            .sheet_measure
+            .as_mut()
+            .ok_or("Start a dimension first")?;
+        if measure.page != page.id
+            || measure.revision != session.revision()
+            || (measure.space == DimensionSpace::Model && !current)
+        {
+            return Err("Wait for the current drawing page".into());
+        }
+        if let Some(dimension) = measure.measure() {
+            let view = page.views.iter().find(|v| Some(v.id) == measure.view());
+            let (kind, _) = dimension
+                .placement(page, view, point)
+                .filter(|(_, graphic)| inside(page, point, graphic))
+                .ok_or("Place the dimension inside the printable sheet")?;
+            self.commit_sheet_dimension(session, kind, channel)?;
+            return Ok("Dimension placed · Undo removes it".into());
+        }
+        if measure.space == DimensionSpace::Model {
+            return Err("Pick a model reference with paper ref N first".into());
+        }
+        let pick = picking::paper_point_at(page, point, None);
+        if !inside_printable(page, point) || !measure.accepts(&pick) {
+            return Err("Choose a distinct point on the printable sheet".into());
+        }
+        measure.picks.push(pick);
+        Ok(measure.hint().into())
+    }
+
     fn commit_sheet_dimension(
         &mut self,
         session: &mut Session,
         kind: AnnotationKind,
+        channel: Channel,
     ) -> Result<(), String> {
         let book = self.book.ok_or("Create a drawing first")?;
         let revision = self.revision.ok_or("Reload this page")?;
@@ -289,7 +419,7 @@ impl DrawingEditor {
         let prepared = drawings::prepare(
             session,
             revision,
-            Actor::local(Channel::Ui),
+            Actor::local(channel),
             book,
             PageAction::Replace(saved.clone()),
         )

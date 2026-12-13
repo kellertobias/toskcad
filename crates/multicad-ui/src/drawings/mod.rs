@@ -427,7 +427,7 @@ impl DrawingEditor {
             }
             return self.add_view(kind);
         }
-        if channel == Channel::Ui {
+        if matches!(channel, Channel::Ui | Channel::CommandLine) {
             match tool {
                 DrawingTool::Dimension => {
                     return self.begin_sheet_measure(session, measure::DimensionSpace::Model);

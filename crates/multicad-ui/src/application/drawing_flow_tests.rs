@@ -1919,3 +1919,33 @@ fn sheet_widget(
     }
     panic!("{name} never became reachable in the sheet inspector")
 }
+
+#[test]
+fn command_paper_model_references_measure_true_distance_on_scaled_view() {
+    let (mut h, part) = native_drawing_sheet();
+    scaled_dimension_view(&mut h, [0., 0., 1.], vec![part]);
+    let revision = h.revision();
+    let issue = |h: &mut Harness, line: &str| {
+        h.app.submit_line(line.into());
+        assert!(!h.app.message_error, "{line} {}", h.app.message);
+    };
+    issue(&mut h, "drawing-dimension");
+    issue(&mut h, "paper references");
+    let list = h.app.message.clone();
+    let point = |pos: &str| {
+        list.lines()
+            .find(|line| line.contains("Point") && line.contains(pos))
+            .unwrap_or_else(|| panic!("{list}"))
+            .split_whitespace()
+            .next()
+            .unwrap()
+    };
+    h.app.submit_line("paper ref 0".into());
+    assert!(h.app.message_error);
+    for pos in ["[0.0, 0.0, 0.0]", "[60.0, 0.0, 0.0]"] {
+        issue(&mut h, &format!("paper ref {}", point(pos)));
+    }
+    issue(&mut h, "paper 130 127");
+    assert_eq!(h.revision(), revision + 1);
+    evaluated_model_dimension(&h, 60.);
+}

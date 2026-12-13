@@ -49,7 +49,7 @@ impl Tool {
             Command::Extension("controls") => "controls [FILTER]".into(),
             Command::Extension("choose") => "choose MENU = OPTION".into(),
             Command::Extension("camera") => "camera front|back|left|right|top|bottom|home|fit|orbit YAW PITCH|pan DX DY|zoom FACTOR".into(),
-            Command::Extension("paper") => "paper X Y [NOTE TEXT] | finish | cancel".into(),
+            Command::Extension("paper") => "paper X Y [NOTE TEXT] | references | ref N | finish | cancel".into(),
             Command::Extension("path") => "path X1 Y1 X2 Y2 ... [closed]".into(),
             _ => self.id.into(),
         }

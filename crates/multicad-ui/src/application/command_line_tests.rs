@@ -661,7 +661,9 @@ fn command_paper_drafting_examples_persist_real_annotations() {
         for point in steps.split(';') {
             run(&mut h, &format!("paper {point}"));
         }
-        run(&mut h, "apply");
+        if tool != "draft-dimension" {
+            run(&mut h, "apply");
+        }
         let doc = h.app.current().session.document();
         let book = multicad_core::drawings::books(doc).next().unwrap();
         let page = &multicad_core::drawings::read(doc, book).unwrap().pages[0];

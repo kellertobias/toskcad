@@ -87,13 +87,30 @@ impl Application {
             }
             "paper" if mode == Mode::Drawings => {
                 match args {
+                    ["references"] => {
+                        self.message = p.drawings.dimension_references(&p.session, None)?;
+                        self.command_history_open = true;
+                        return Ok(());
+                    }
+                    ["ref", number] => {
+                        self.message = p.drawings.dimension_references(
+                            &p.session,
+                            Some(number.parse().map_err(|_| "Use paper ref N")?),
+                        )?;
+                        return Ok(());
+                    }
                     ["finish"] => p.drawings.finish_placement()?,
                     ["cancel"] => {
-                        p.drawings.cancel_view_placement();
-                        p.drawings.cancel_placement();
+                        p.drawings.cancel_canvas_tool();
                     }
                     [x, y, rest @ ..] => {
                         let point = [number(x)?, number(y)?];
+                        if p.drawings.measuring() && rest.is_empty() {
+                            self.message =
+                                p.drawings
+                                    .dimension_coordinate(&mut p.session, point, channel)?;
+                            return Ok(());
+                        }
                         if p.drawings.view_placement_active() {
                             if !rest.is_empty() {
                                 return Err("Model views need only paper X Y".into());
