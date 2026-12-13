@@ -142,6 +142,22 @@ fn the_sidebar_is_a_tree_of_drawings_sheets_and_views() {
     let views: Vec<_> = ["Front view", "Top view", "Right view", "Iso view"]
         .map(|name| tree_row(&output, name))
         .into();
+    // Measure the actual painted text, not just the clickable row bounds.
+    let text_left = |name| {
+        output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.pos.x < 340. && t.galley.text() == name => Some(t.pos.x),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing tree text {name}"))
+    };
+    let left = text_left("Drawing 1");
+    assert!((text_left("1 · Untitled sheet") - left - 12.).abs() < 1.);
+    for label in ["Front view", "Top view", "Right view", "Iso view"] {
+        assert!((text_left(label) - left - 24.).abs() < 1.);
+    }
     for label in ["Block 1", "Block 2", "Export as PDF"] {
         assert!(nodes(&output, label).is_empty());
     }
@@ -164,6 +180,118 @@ fn the_sidebar_is_a_tree_of_drawings_sheets_and_views() {
             .iter()
             .all(|v| v.rect.left() > sheet.rect.left() + 10.)
     );
+}
+
+#[test]
+fn drawing_saved_pose_menu_changes_only_the_selected_view_after_preview_and_apply() {
+    use super::{move_tests::settle, tests::view_editor};
+    use multicad_core::model::*;
+    let (mut editor, mut session, part) = view_editor(false);
+    let actor = || Actor::local(Channel::Ui);
+    let member = ComponentPlacementRequest::new(part, Default::default());
+    session
+        .commit(
+            prepare_place_component(&session, session.revision(), actor(), &member)
+                .unwrap()
+                .prepared,
+        )
+        .unwrap();
+    let joint = JointRequest::new(
+        member.instance,
+        JointParameters {
+            kind: JointKind::Slider,
+            ..Default::default()
+        },
+        vec![],
+    );
+    session
+        .commit(
+            prepare_joint(&session, session.revision(), actor(), &joint)
+                .unwrap()
+                .prepared,
+        )
+        .unwrap();
+    let pose = NamedPoseRequest::new(
+        "Service position",
+        vec![JointPoseValue {
+            joint: joint.driver,
+            values: JointValues {
+                translation: [0., 0., 30.].map(length),
+                ..Default::default()
+            },
+        }],
+    );
+    session
+        .commit(
+            prepare_named_pose(&session, session.revision(), actor(), &pose)
+                .unwrap()
+                .prepared,
+        )
+        .unwrap();
+    editor.sync(&session).unwrap();
+    for x in [45., 175.] {
+        editor.add_view(drawings::ViewKind::Projection).unwrap();
+        let view = editor.draft.as_mut().unwrap().views.last_mut().unwrap();
+        view.source = drawings::ViewSource::Model {
+            entities: vec![member.instance],
+        };
+        view.position_mm = [x, 65.];
+    }
+    let ctx = context();
+    ctx.all_styles_mut(|style| style.animation_time = 0.);
+    settle(&ctx, &mut editor, &mut session);
+    editor
+        .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+        .unwrap();
+    let page = saved(&session, &editor);
+    let id = page.views[1].id;
+    editor.selected_view = Some(id);
+    settle(&ctx, &mut editor, &mut session);
+    let original = session.document().clone();
+    let click = |editor: &mut DrawingEditor, session: &mut Session, label: &str| {
+        let out = run(&ctx, editor, session, vec![]);
+        let position = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("Missing menu text {label}"));
+        out.drop_without_applying_deltas();
+        click_at(&ctx, editor, session, position);
+    };
+    click(&mut editor, &mut session, "Current model position");
+    run(&ctx, &mut editor, &mut session, vec![]).drop_without_applying_deltas();
+    click(&mut editor, &mut session, "Service position");
+    assert_eq!(
+        editor.draft.as_ref().unwrap().view_poses,
+        [(id, pose.pose)].into()
+    );
+    assert_eq!(session.document(), &original);
+    assert!(!editor.enabled(DrawingTool::Apply, &session));
+    assert!(editor.shown_evaluation(&session).is_none());
+    settle(&ctx, &mut editor, &mut session);
+    editor
+        .invoke(&mut session, DrawingTool::Apply, Channel::Ui)
+        .unwrap();
+    assert_eq!(
+        saved(&session, &editor).view_poses,
+        [(id, pose.pose)].into()
+    );
+    editor.add_detail_view(&session).unwrap();
+    let detail = editor.selected_view.unwrap();
+    assert_eq!(
+        editor.draft.as_ref().unwrap().view_poses[&detail],
+        pose.pose
+    );
+    editor
+        .invoke(&mut session, DrawingTool::Discard, Channel::Ui)
+        .unwrap();
+    session.undo(session.revision(), actor()).unwrap();
+    assert_eq!(session.document(), &original);
 }
 
 #[test]
@@ -241,14 +369,13 @@ fn sidebar_labels_icons_and_hit_targets_stay_put_through_hover_and_keyboard_sele
                     _ => None,
                 })
                 .unwrap_or_else(|| panic!("no sidebar text for {label} at {hit:?}"));
+            // The whole row is clickable, including its 20-point icon column.
             assert!(
-                (text.0.x - hit.left() - 12.).abs() <= 2.,
-                "{label} should start at its row inset: {text:?} in {hit:?}"
+                (text.0.x - hit.left() - 22.).abs() <= 1.,
+                "{label} should start after its icon: {text:?} in {hit:?}"
             );
-            let icon_area = egui::Rect::from_min_max(
-                egui::pos2(hit.left() - 24., hit.top()),
-                egui::pos2(hit.left() - 1., hit.bottom()),
-            );
+            let icon_area =
+                egui::Rect::from_min_max(hit.min, egui::pos2(hit.left() + 20., hit.bottom()));
             let icons = output
                 .shapes
                 .iter()

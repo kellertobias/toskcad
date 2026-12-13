@@ -202,6 +202,11 @@ impl DrawingEditor {
             .is_some_and(|page| unplaced(&page.views) == unplaced(&draft.views));
         let needs_preview = |view: &&DrawingView| {
             !same_views
+                || self
+                    .original
+                    .as_ref()
+                    .and_then(|p| p.view_poses.get(&view.id))
+                    != draft.view_poses.get(&view.id)
                 || (draft.weld_symbol_views.contains(&view.id)
                     && self
                         .original
@@ -238,6 +243,7 @@ impl DrawingEditor {
             && page.id == draft.id
             && page.settings.panel_grain == draft.settings.panel_grain
             && page.part_filters == draft.part_filters
+            && page.view_poses == draft.view_poses
             && unplaced(&page.views) == unplaced(&draft.views))
         .then(|| result.clone())
     }
@@ -537,6 +543,9 @@ impl DrawingEditor {
             0.25
         };
         let radius_mm = (25. / drawings::scale_factor(source.scale)).clamp(0.001, 1e7);
+        if let Some(&pose) = page.view_poses.get(&source.id) {
+            page.view_poses.insert(id, pose);
+        }
         page.views.push(DrawingView {
             id,
             name: format!(
@@ -618,6 +627,9 @@ impl DrawingEditor {
             ],
             ..parent
         });
+        if let Some(&pose) = page.view_poses.get(&parent_id) {
+            page.view_poses.insert(id, pose);
+        }
         self.selected_view = Some(id);
         Ok(())
     }
@@ -681,6 +693,9 @@ impl DrawingEditor {
             .push_id((page_id, id), |ui| {
                 super::inspector::page_text(ui, "View name", &mut view.name, false);
                 view_orientation(ui, view);
+                if matches!(view.source, ViewSource::Model { .. }) {
+                    view_pose(ui, session.document(), id, &mut page.view_poses);
+                }
                 controls::form_section(ui, "Scale and position", None);
                 let fit = view_layout(ui, view, &mut self.fit_mode);
 
@@ -784,6 +799,56 @@ impl DrawingEditor {
             && let Err(error) = self.invoke(session, tool, Channel::Ui)
         {
             self.error = Some(error);
+        }
+    }
+}
+
+fn view_pose(
+    ui: &mut egui::Ui,
+    document: &Document,
+    view: EntityId,
+    poses: &mut std::collections::BTreeMap<EntityId, EntityId>,
+) {
+    use crate::{controls, localization::text};
+    let mut choices: Vec<_> = document
+        .entities()
+        .filter(|entity| {
+            matches!(&entity.data, EntityData::Extension { definition, .. }
+            if definition.type_id == multicad_core::model::NAMED_POSE_TYPE)
+        })
+        .collect();
+    let current = poses.get(&view).copied();
+    if choices.is_empty() && current.is_none() {
+        return;
+    }
+    choices.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    let default = text("Current model position");
+    let selected = match current {
+        None => default,
+        Some(id) => document
+            .get(id)
+            .map_or_else(|| text("Missing saved pose"), |e| e.name.as_str()),
+    };
+    let caption = ui.label(text("Saved pose"));
+    let mut next = current;
+    controls::inspector_combo(ui, "view-pose")
+        .selected_text(selected)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut next, None, default);
+            for entry in choices {
+                ui.selectable_value(&mut next, Some(entry.id), &entry.name);
+            }
+        })
+        .response
+        .labelled_by(caption.id)
+        .on_hover_text(text(
+            "Show this view in a saved pose without moving the model",
+        ));
+    if next != current {
+        if let Some(pose) = next {
+            poses.insert(view, pose);
+        } else {
+            poses.remove(&view);
         }
     }
 }

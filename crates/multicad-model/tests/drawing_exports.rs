@@ -388,6 +388,188 @@ fn extent(lines: &[([f64; 2], [f64; 2])]) -> [f64; 4] {
 }
 
 #[test]
+fn drawing_saved_pose_is_independent_per_view_and_reaches_preview_pdf_and_dxf() {
+    use multicad_core::{
+        model::{
+            ComponentPlacementRequest, JointKind, JointParameters, JointPoseValue, JointRequest,
+            JointValues, NamedPoseRequest,
+        },
+        project_file::{self, ProjectFile},
+    };
+    let mut s = Session::new(Document::new("Sliding panel").unwrap()).unwrap();
+    let panel = PrimitiveRequest::new(
+        "Panel",
+        PrimitiveParameters::Box {
+            size: [40., 20., 30.].map(length),
+            frame: Default::default(),
+        },
+    );
+    s.commit(
+        model::prepare_primitive(&s, 0, actor(), &panel)
+            .unwrap()
+            .prepared,
+    )
+    .unwrap();
+    let instance = ComponentPlacementRequest::new(panel.body, Default::default());
+    s.commit(
+        model::prepare_place_component(&s, s.revision(), actor(), &instance)
+            .unwrap()
+            .prepared,
+    )
+    .unwrap();
+    let joint = JointRequest::new(
+        instance.instance,
+        JointParameters {
+            kind: JointKind::Slider,
+            ..Default::default()
+        },
+        vec![],
+    );
+    s.commit(
+        model::prepare_joint(&s, s.revision(), actor(), &joint)
+            .unwrap()
+            .prepared,
+    )
+    .unwrap();
+    let mut pose = NamedPoseRequest::new(
+        "Raised",
+        vec![JointPoseValue {
+            joint: joint.driver,
+            values: JointValues {
+                translation: [0., 0., 25.].map(length),
+                ..Default::default()
+            },
+        }],
+    );
+    s.commit(
+        model::prepare_named_pose(&s, s.revision(), actor(), &pose)
+            .unwrap()
+            .prepared,
+    )
+    .unwrap();
+    let mut page = Page::new("P-101");
+    let left = view(
+        "As built",
+        vec![instance.instance],
+        [30., 95.],
+        1,
+        ViewKind::Projection,
+    );
+    let right = view(
+        "Raised",
+        vec![instance.instance],
+        [120., 95.],
+        1,
+        ViewKind::Projection,
+    );
+    let (a, b) = (left.id, right.id);
+    page.views.extend([left, right]);
+    page.view_poses.insert(b, pose.pose);
+    let (book, edit) =
+        prepare_create(&s, s.revision(), actor(), "Positions", Some(page.clone())).unwrap();
+    s.commit(edit).unwrap();
+    let mut bytes = vec![];
+    let project = ProjectFile::new(s.document().clone()).unwrap();
+    assert!(project.capabilities().contains(VIEW_POSE_CAPABILITY));
+    project_file::write(&project, &mut bytes, Default::default()).unwrap();
+    let mut supported = project_file::supported_capabilities();
+    assert!(supported.remove(VIEW_POSE_CAPABILITY));
+    assert!(project_file::read(&mut bytes.as_slice(), Default::default(), &supported).is_err());
+    let reopened = project_file::read(
+        &mut bytes.as_slice(),
+        Default::default(),
+        &project_file::supported_capabilities(),
+    )
+    .unwrap()
+    .project;
+    let mut s = Session::new(reopened.document).unwrap();
+    let source = s.document().clone();
+    let native = compile(&s);
+    let providers = multicad_model::DrawingProviders::default();
+    let preview = native
+        .drawing_page_preview(&source, 0, &providers, page.id)
+        .unwrap();
+    let publication = native.drawings(&source, 0, &providers).unwrap();
+    assert_eq!(preview.views, publication.views);
+    let bottom = |eval: &DrawingEvaluation, id| {
+        let ViewEvaluation::Ready { vectors, .. } = &eval.views[&id] else {
+            panic!("Unresolved view: {:?}", eval.views[&id]);
+        };
+        vectors
+            .iter()
+            .flat_map(|v| &v.preview_mm)
+            .map(|p| p[1])
+            .fold(f64::INFINITY, f64::min)
+    };
+    near(bottom(&preview, a), 0., 1e-8);
+    near(bottom(&preview, b), 25., 1e-8);
+    let render = render::render_page(&source, 0, book, page.id, &publication).unwrap();
+    let data = multicad_core::drawings::dxf::render_dxf(&render, 1., 4);
+    let drawing = Drawing::load(&mut std::io::Cursor::new(data.as_bytes())).unwrap();
+    let visible = lines_on(&drawing, "VIEW_VISIBLE");
+    let (left, right): (Vec<_>, Vec<_>) = visible.into_iter().partition(|(p, _)| p[0] < 100.);
+    assert_eq!(extent(&left), [30., 115., 70., 145.]);
+    assert_eq!(extent(&right), [120., 140., 160., 170.]);
+    let pdf = pdf::book_pdf(&source, 0, &[(book, page.id)], &publication).unwrap();
+    assert!(pdf.starts_with(b"%PDF-1.4"));
+    assert_eq!(s.document(), &source);
+
+    pose.values[0].values.translation[2] = length(15.);
+    s.commit(
+        model::prepare_named_pose_edit(&s, 0, actor(), &pose)
+            .unwrap()
+            .prepared,
+    )
+    .unwrap();
+    let updated = compile(&s)
+        .drawings(s.document(), s.revision(), &providers)
+        .unwrap();
+    near(bottom(&updated, a), 0., 1e-8);
+    near(bottom(&updated, b), 15., 1e-8);
+    assert!(
+        publication
+            .checked_page(s.document(), s.revision(), book, page.id)
+            .is_err()
+    );
+    s.undo(s.revision(), actor()).unwrap();
+    assert_eq!(s.document(), &source);
+    let duplicate = prepare(
+        &s,
+        s.revision(),
+        actor(),
+        book,
+        PageAction::Duplicate {
+            page: page.id,
+            new_page: EntityId::new(),
+        },
+    )
+    .unwrap();
+    let mut copy = multicad_core::drawings::read(duplicate.document(), book)
+        .unwrap()
+        .pages
+        .pop()
+        .unwrap();
+    let copy_id = copy.views[1].id;
+    assert_ne!(copy_id, b);
+    assert_eq!(copy.view_poses, [(copy_id, pose.pose)].into());
+    remove_view(&mut copy, copy_id);
+    assert!(copy.view_poses.is_empty());
+
+    // A missing pose must never silently export the current position.
+    let missing = source.edited(&[Mutation::Remove(pose.pose)]).unwrap();
+    let evaluation = Compiler::default()
+        .compile(&missing, 1)
+        .unwrap()
+        .drawings(&missing, 1, &providers)
+        .unwrap();
+    near(bottom(&evaluation, a), 0., 1e-8);
+    assert!(
+        matches!(&evaluation.views[&b], ViewEvaluation::Unresolved { message } if message.contains("saved pose"))
+    );
+    assert!(pdf::book_pdf(&missing, 1, &[(book, page.id)], &evaluation).is_err());
+}
+
+#[test]
 fn rust_worker_publishes_pdf_and_exact_dxf_from_the_same_planar_drawing() {
     let mut s = Session::new(Document::new("Rust drawing export").unwrap()).unwrap();
     let block = PrimitiveRequest::new(

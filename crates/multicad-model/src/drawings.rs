@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod dimension_edges;
 mod dimension_points;
 mod grain;
+mod poses;
 mod surface_edges;
 mod weld_symbols;
 pub use grain::{GRAIN_LINE_MM, GRAIN_RGB, GRAIN_SPACING_MM};
@@ -73,6 +74,10 @@ pub fn drawing_preview_sources(document: &Document, page: EntityId) -> Option<Ve
             .into_iter()
             .find(|p| p.id == page)
     })?;
+    // A named pose may drive a joint outside the view's source closure.
+    if !page.view_poses.is_empty() {
+        return None;
+    }
     // Weld steps come from the complete schedule, even if a view shows only
     // a subset of its welds. Use the same model scope as drawing export.
     if !page.weld_symbol_views.is_empty() && multicad_core::model::welds(document).next().is_some()
@@ -862,6 +867,9 @@ impl Model {
         let mut edge_budget = dimension_edges::Budget::default();
         let mut model_weld_symbols = BTreeMap::new();
         let mut schedule = None;
+        let mut schedule_pose = None;
+        let mut poses = poses::PoseCache::default();
+        let mut annotations = BTreeMap::new();
         let (mut vectors_used, mut points_used) = (0usize, 0usize);
         let mut exhausted = false;
         for id in books(document) {
@@ -872,6 +880,26 @@ impl Model {
                 .filter(|p| selected_page.is_none_or(|id| p.id == id))
                 .flat_map(|p| p.views.iter().map(move |v| (p, v)))
             {
+                let pose = page.view_poses.get(&view.id).copied();
+                let (document, model) = if let Some(id) = pose
+                    && !exhausted
+                    && views.len() < budget.views
+                {
+                    match poses.resolve(self, document, revision, id) {
+                        Ok(pair) => pair,
+                        Err(e) => {
+                            views.insert(
+                                view.id,
+                                ViewEvaluation::Unresolved {
+                                    message: e.to_string(),
+                                },
+                            );
+                            continue;
+                        }
+                    }
+                } else {
+                    (document, self)
+                };
                 let (mut evaluation, symbols) = if exhausted || views.len() >= budget.views {
                     (
                         ViewEvaluation::Unresolved {
@@ -884,8 +912,9 @@ impl Model {
                     let welds = if page.weld_symbol_views.contains(&view.id)
                         && matches!(view.source, ViewSource::Model { .. })
                     {
-                        if schedule.is_none() {
-                            schedule = Some(self.weld_schedule(document)?);
+                        if schedule.is_none() || schedule_pose != pose {
+                            schedule = Some(model.weld_schedule(document)?);
+                            schedule_pose = pose;
                         }
                         schedule.as_deref().unwrap_or_default()
                     } else {
@@ -896,14 +925,15 @@ impl Model {
                         max_symbols: ((budget.vectors - vectors_used) / MODEL_WELD_VECTOR_UNITS)
                             .min((budget.preview_points - points_used) / MODEL_WELD_POINT_UNITS),
                     };
-                    self.project_drawing_view(document, revision, view, providers, filter, welds)
+                    model
+                        .project_drawing_view(document, revision, view, providers, filter, welds)
                         .and_then(|(mut evaluation, symbols)| {
                             // Display-only grain draws first, beneath outlines.
                             if page.settings.panel_grain
                                 && let ViewEvaluation::Ready { vectors, .. } = &mut evaluation
                             {
                                 let mut grain =
-                                    self.grain_vectors(document, view, providers, filter)?;
+                                    model.grain_vectors(document, view, providers, filter)?;
                                 grain.append(vectors);
                                 *vectors = grain;
                             }
@@ -939,7 +969,7 @@ impl Model {
                         points_used += points;
                         if preview && remaining_dimension_points > 0 {
                             let targets = dimension_points::visible(
-                                self.snapshot(),
+                                model.snapshot(),
                                 document,
                                 view,
                                 vectors,
@@ -952,7 +982,7 @@ impl Model {
                         }
                         if preview && edge_budget.available() {
                             let targets = dimension_edges::visible(
-                                self.snapshot(),
+                                model.snapshot(),
                                 document,
                                 view,
                                 vectors,
@@ -965,12 +995,20 @@ impl Model {
                         if !symbols.is_empty() {
                             model_weld_symbols.insert(view.id, symbols);
                         }
+                        if pose.is_some() {
+                            for a in &page.annotations {
+                                if matches!(a.kind, AnnotationKind::Dimension { view: target, .. } if target == view.id)
+                                {
+                                    annotations
+                                        .insert(a.id, model.evaluate_dimension(page, a, preview));
+                                }
+                            }
+                        }
                     }
                 }
                 views.insert(view.id, evaluation);
             }
         }
-        let mut annotations = BTreeMap::new();
         for id in books(document) {
             let book = read(document, id).map_err(|e| error(Some(id), e))?;
             for page in book
@@ -979,11 +1017,18 @@ impl Model {
                 .filter(|p| selected_page.is_none_or(|id| p.id == id))
             {
                 for annotation in &page.annotations {
-                    if matches!(annotation.kind, AnnotationKind::Dimension { .. }) {
-                        annotations.insert(
-                            annotation.id,
-                            self.evaluate_dimension(page, annotation, preview),
-                        );
+                    if let AnnotationKind::Dimension { view, .. } = annotation.kind {
+                        annotations.entry(annotation.id).or_insert_with(|| {
+                            if page.view_poses.contains_key(&view) {
+                                AnnotationEvaluation::Detached {
+                                    message:
+                                        "Resolve the drawing view’s saved pose before measuring it"
+                                            .into(),
+                                }
+                            } else {
+                                self.evaluate_dimension(page, annotation, preview)
+                            }
+                        });
                     }
                 }
             }
@@ -1005,6 +1050,13 @@ impl Model {
     /// Evaluate a model dimension from its current persistent references.
     /// Unresolvable references detach it; the previous value is never kept.
     pub fn dimension(&self, page: &Page, annotation: &Annotation) -> AnnotationEvaluation {
+        if let AnnotationKind::Dimension { view, .. } = annotation.kind
+            && page.view_poses.contains_key(&view)
+        {
+            return AnnotationEvaluation::Detached {
+                message: "Evaluate this saved pose with its drawing page".into(),
+            };
+        }
         self.evaluate_dimension(page, annotation, false)
     }
     fn evaluate_dimension(

@@ -211,6 +211,11 @@ pub fn view_inputs(book: &super::DrawingBook) -> Vec<Link> {
         .chain(
             book.pages
                 .iter()
+                .flat_map(|p| p.view_poses.values().copied()),
+        )
+        .chain(
+            book.pages
+                .iter()
                 .flat_map(|p| &p.views)
                 .filter_map(|v| v.guide)
                 .flat_map(|l| std::iter::once(l.guide).chain(l.level)),

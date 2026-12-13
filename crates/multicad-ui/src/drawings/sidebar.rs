@@ -41,32 +41,58 @@ fn row(
     label: &str,
 ) -> egui::Response {
     ui.horizontal(|ui| {
-        ui.add_space(depth as f32 * 14.);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(16., 16.), egui::Sense::hover());
-        crate::icons::paint_sized(ui, icon, rect.center(), ui.visuals().text_color(), 14.);
-        // Reserve the same frame margin in every state. The idle border
-        // remains transparent while keeping its width in the layout.
-        if !selected {
-            let idle = &mut ui.visuals_mut().widgets.inactive;
-            idle.weak_bg_fill = egui::Color32::TRANSPARENT;
-            idle.bg_stroke.color = egui::Color32::TRANSPARENT;
-        }
-        let response = ui.add_enabled(
-            enabled,
-            egui::Button::selectable(selected, (label, egui::Atom::grow()))
-                .frame_when_inactive(true)
-                .wrap()
-                .min_size(egui::vec2(ui.available_width(), 26.)),
-        );
-        if response.has_focus() {
-            ui.painter().rect_stroke(
-                response.rect.shrink(2.),
-                3,
-                egui::Stroke::new(1., ui.visuals().selection.stroke.color),
-                egui::StrokeKind::Inside,
+        ui.spacing_mut().item_spacing.x = 0.;
+        ui.add_space(depth as f32 * 12.);
+        ui.add_enabled(enabled, |ui: &mut egui::Ui| {
+            // Reserve a single icon column. Keep every line flush to its
+            // text origin even when a long title wraps or becomes selected.
+            const TEXT_INSET: f32 = 22.;
+            let width = ui.available_width();
+            let galley = egui::WidgetText::from(label).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                (width - TEXT_INSET - 3.).max(1.),
+                egui::TextStyle::Button,
             );
-        }
-        response.on_hover_text(label)
+            let (rect, response) = ui.allocate_exact_size(
+                egui::vec2(width, (galley.size().y + 6.).max(26.)),
+                egui::Sense::click(),
+            );
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::Button,
+                    ui.is_enabled(),
+                    selected,
+                    label,
+                )
+            });
+            let visuals = ui.style().interact_selectable(&response, selected);
+            if selected || response.hovered() {
+                ui.painter().rect_filled(rect, 3, visuals.weak_bg_fill);
+            }
+            if response.has_focus() {
+                ui.painter().rect_stroke(
+                    rect.shrink(1.),
+                    3,
+                    egui::Stroke::new(1., ui.visuals().selection.stroke.color),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            let color = visuals.text_color();
+            crate::icons::paint_sized(
+                ui,
+                icon,
+                rect.left_center() + egui::vec2(10., 0.),
+                color,
+                14.,
+            );
+            ui.painter().galley(
+                rect.left_center() + egui::vec2(TEXT_INSET, -0.5 * galley.size().y),
+                galley,
+                color,
+            );
+            response.on_hover_text(label)
+        })
     })
     .inner
 }
@@ -244,8 +270,6 @@ impl DrawingEditor {
             .default_size(224.).min_size(190.).max_size(340.).resizable(true)
             .frame(egui::Frame::new().fill(crate::theme::PANEL).inner_margin(12))
             .show(ui, |ui| {
-                ui.spacing_mut().button_padding = egui::vec2(12., 6.);
-                ui.style_mut().override_text_valign = Some(egui::Align::Center);
                 ui.strong(crate::localization::text("Drawings"));
                 ui.small(crate::localization::localized_format!("{} drawings · {} sheets", "{} Zeichnungen · {} Blätter", books.len(), books.iter().map(|b| b.pages.len()).sum::<usize>()));
                 ui.add_space(6.);

@@ -399,6 +399,12 @@ impl ProjectFile {
         }
         if crate::drawings::books(&self.document).any(|id| {
             crate::drawings::read(&self.document, id)
+                .is_ok_and(|book| book.pages.iter().any(|p| !p.view_poses.is_empty()))
+        }) {
+            required.insert(crate::drawings::VIEW_POSE_CAPABILITY.into());
+        }
+        if crate::drawings::books(&self.document).any(|id| {
+            crate::drawings::read(&self.document, id)
                 .is_ok_and(|book| crate::drawings::has_annotations(&book))
         }) {
             required.insert(crate::drawings::ANNOTATION_CAPABILITY.into());
@@ -585,6 +591,7 @@ pub fn supported_capabilities() -> BTreeSet<String> {
         crate::drawings::SECTION_CAPABILITY.into(),
         crate::drawings::PROJECTION_CAPABILITY.into(),
         crate::drawings::PART_FILTER_CAPABILITY.into(),
+        crate::drawings::VIEW_POSE_CAPABILITY.into(),
         crate::drawings::ANNOTATION_CAPABILITY.into(),
         crate::drawings::TRUE_LENGTH_CAPABILITY.into(),
         crate::drawings::PAPER_DIMENSION_CAPABILITY.into(),

@@ -600,6 +600,7 @@ pub struct ModelTimings {
 }
 /// The kernel's !Send/!Sync ownership also applies to this container.
 pub struct Model {
+    pub(crate) backend: GeometryBackend,
     pub(crate) policy: GeometryPolicy,
     pub(crate) solids: Rc<BTreeMap<EntityId, Solid>>,
     pub(crate) surfaces: Rc<BTreeMap<EntityId, multicad_kernel::Surface>>,
@@ -611,6 +612,7 @@ pub struct Model {
 impl Model {
     pub(crate) fn share_completed(&self) -> Self {
         Self {
+            backend: self.backend,
             policy: self.policy,
             solids: self.solids.clone(),
             surfaces: self.surfaces.clone(),
@@ -2704,6 +2706,7 @@ impl Compiler {
         }
         let full = roots.is_none();
         let mut model = Model {
+            backend,
             policy: self.policy,
             solids: Rc::new(solids),
             surfaces: Rc::new(surfaces),

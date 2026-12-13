@@ -59,6 +59,11 @@ pub fn prepare(
             for filter in &mut copy.part_filters {
                 filter.view = ids[&filter.view];
             }
+            copy.view_poses = copy
+                .view_poses
+                .into_iter()
+                .map(|(view, pose)| (ids[&view], pose))
+                .collect();
             copy.weld_symbol_views = copy
                 .weld_symbol_views
                 .iter()

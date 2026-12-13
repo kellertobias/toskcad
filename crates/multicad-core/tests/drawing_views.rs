@@ -902,6 +902,32 @@ fn weld_visibility_defaults_to_off_and_survives_page_copy_and_reopen() {
 }
 
 #[test]
+fn drawing_saved_pose_rejects_foreign_views_and_non_pose_entities() {
+    let (session, book, part) = fixture();
+    let mut page = read(session.document(), book).unwrap().pages.remove(0);
+    assert!(!serde_json::to_string(&page).unwrap().contains("view_poses"));
+    let view = page.views[0].id;
+    for (target, pose) in [
+        (EntityId::new(), EntityId::new()),
+        (view, EntityId::nil()),
+        (view, part),
+    ] {
+        page.view_poses = [(target, pose)].into();
+        assert!(
+            prepare(
+                &session,
+                0,
+                actor(),
+                book,
+                PageAction::Replace(page.clone())
+            )
+            .is_err()
+        );
+    }
+    assert_eq!(session.revision(), 0);
+}
+
+#[test]
 fn generated_weld_callouts_follow_the_view_and_pdf_visibility_keeps_legacy_symbols() {
     let (mut session, book, source) = fixture();
     let mut page = read(session.document(), book).unwrap().pages.remove(0);

@@ -1,6 +1,6 @@
 use crate::document::{Definition, Document, DocumentError, Entity, EntityData, EntityId};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const TYPE_ID: &str = "drawings.book";
 pub const CAPABILITY: &str = "drawings.book.1";
@@ -88,6 +88,8 @@ pub const MODEL_WELD_SYMBOL_CAPABILITY: &str = "drawings.model_weld_symbols.1";
 pub fn shows_model_weld_symbols(book: &DrawingBook) -> bool {
     book.pages.iter().any(|p| !p.weld_symbol_views.is_empty())
 }
+/// Older readers must not silently draw a pinned view in the model's current position.
+pub const VIEW_POSE_CAPABILITY: &str = "drawings.view_poses.1";
 impl Default for PageSettings {
     fn default() -> Self {
         Self {
@@ -149,6 +151,9 @@ pub struct Page {
     /// Which parts each view shows; views without one show everything.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub part_filters: Vec<super::ViewPartFilter>,
+    /// Model view ID to named assembly pose. Unpinned views follow the model.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub view_poses: BTreeMap<EntityId, EntityId>,
     /// Views that display weld callouts derived from the current model.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub weld_symbol_views: BTreeSet<EntityId>,
@@ -165,6 +170,7 @@ impl Page {
             annotations: vec![],
             projections: vec![],
             part_filters: vec![],
+            view_poses: BTreeMap::new(),
             weld_symbol_views: BTreeSet::new(),
         }
     }
@@ -277,6 +283,17 @@ impl DrawingBook {
             }
             super::projections::validate_projections(page)?;
             super::part_filters::validate_part_filters(page)?;
+            for (id, pose) in &page.view_poses {
+                if pose.is_nil()
+                    || !page.views.iter().any(|view| {
+                        view.id == *id && matches!(view.source, super::ViewSource::Model { .. })
+                    })
+                {
+                    return Err(invalid(
+                        "A saved pose must belong to a model view on its page",
+                    ));
+                }
+            }
             if page
                 .weld_symbol_views
                 .iter()
@@ -325,6 +342,12 @@ pub fn validate(document: &Document) -> Result<(), DocumentError> {
     for id in books(document) {
         let book = read(document, id)?;
         for page in book.pages {
+            for &pose in page.view_poses.values() {
+                // A deleted pose can be repaired from the view inspector.
+                if document.get(pose).is_some() {
+                    crate::model::read_named_pose(document, pose)?;
+                }
+            }
             for nested in std::iter::once(page.id)
                 .chain(page.notes.iter().map(|note| note.id))
                 .chain(page.views.iter().map(|view| view.id))
