@@ -94,7 +94,7 @@ impl Recipe {
         if self.drawings() {
             app.current_mut().exchange.set_directory("/tmp");
         }
-        if self.mode == Mode::Motion {
+        if self.mode == Mode::Motion || self.id == "motion" {
             app.set_assembly_query_backends(Arc::new(|| {
                 Box::new(native_assembly::Backend::with_geometry_backend(Rust))
             }));
@@ -504,6 +504,30 @@ impl Driver {
                         boxes.sort_by(|a, b| a.y0.total_cmp(&b.y0));
                         let b = boxes.get(1).ok_or("Missing second operand")?;
                         egui::pos2(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32)
+                    } else if let Some(label) = arg.strip_prefix("@slider,") {
+                        // Exercise the real pointer path halfway between the endpoints.
+                        let nodes = &output
+                            .platform_output
+                            .accesskit_update
+                            .as_ref()
+                            .ok_or("Missing accessible slider controls")?
+                            .nodes;
+                        let bounds = nodes
+                            .iter()
+                            .find_map(|(_, slider)| {
+                                (slider.role() == egui::accesskit::Role::Slider
+                                    && nodes.iter().any(|(id, caption)| {
+                                        slider.labelled_by().contains(id)
+                                            && caption.value() == Some(label)
+                                    }))
+                                .then(|| slider.bounds())
+                                .flatten()
+                            })
+                            .ok_or_else(|| format!("Missing slider {label}"))?;
+                        egui::pos2(
+                            ((bounds.x0 + bounds.x1) * 0.5) as f32,
+                            ((bounds.y0 + bounds.y1) * 0.5) as f32,
+                        )
                     } else if arg == "@projection" {
                         app.current()
                             .drawings
@@ -601,7 +625,11 @@ impl Driver {
         if labels.iter().any(|label| {
             matches!(
                 label.as_str(),
-                "Building native preview…" | "Generating native preview…" | "Generating drawing…"
+                "Building native preview…"
+                    | "Generating native preview…"
+                    | "Generating drawing…"
+                    | "Checking native assembly…"
+                    | "Inspecting exact native solids…"
             )
         }) {
             return Ok(false);
