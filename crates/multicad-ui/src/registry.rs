@@ -239,6 +239,27 @@ impl Default for Registry {
     fn default() -> Self {
         let tools = vec![
             Tool {
+                id: "camera",
+                label: "Adjust the model camera",
+                icon: Icon::Keyboard,
+                action: Command::Extension("camera"),
+                aliases: &[],
+            },
+            Tool {
+                id: "paper",
+                label: "Place a drawing item",
+                icon: Icon::Keyboard,
+                action: Command::Extension("paper"),
+                aliases: &[],
+            },
+            Tool {
+                id: "path",
+                label: "Enter model path coordinates",
+                icon: Icon::Keyboard,
+                action: Command::Extension("path"),
+                aliases: &[],
+            },
+            Tool {
                 id: "choose",
                 label: "Select a menu option",
                 icon: Icon::Keyboard,

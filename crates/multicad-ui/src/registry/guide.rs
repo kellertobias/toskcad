@@ -27,6 +27,9 @@ impl Tool {
             Command::Extension("press") => "press LABEL_OR_#ID".into(),
             Command::Extension("controls") => "controls [FILTER]".into(),
             Command::Extension("choose") => "choose MENU = OPTION".into(),
+            Command::Extension("camera") => "camera front|back|left|right|top|bottom|home|fit|orbit YAW PITCH|pan DX DY|zoom FACTOR".into(),
+            Command::Extension("paper") => "paper X Y [NOTE TEXT] | finish | cancel".into(),
+            Command::Extension("path") => "path X1 Y1 X2 Y2 ... [closed]".into(),
             _ => self.id.into(),
         }
     }
@@ -58,8 +61,9 @@ impl Tool {
             | Command::Dimension
             | Command::Export(ExportTool::Run | ExportTool::ScheduleCsv)
             | Command::Extension(
-                "help" | "list" | "choose" | "set" | "press" | "controls" | "use-project"
-                | "open-sketch" | "pick" | "edit-feature" | "constrain" | "commands",
+                "help" | "list" | "camera" | "paper" | "path" | "choose" | "set" | "press"
+                | "controls" | "use-project" | "open-sketch" | "pick" | "edit-feature"
+                | "constrain" | "commands",
             ) => true,
             _ => false,
         }

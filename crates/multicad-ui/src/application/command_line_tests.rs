@@ -574,3 +574,97 @@ fn command_selects_export_formats_using_the_native_recipe_menu() {
     }
     run(&mut h, "discard");
 }
+
+#[test]
+fn command_paths_preview_real_walls_and_reject_invalid_geometry_before_replacing_a_draft() {
+    let mut h = Harness::new(Document::new("Plan").unwrap());
+    run(&mut h, "wall");
+    let revision = h.revision();
+    run(&mut h, "path 0 0 4000 0 4000 3000 0 3000 closed");
+    let before = wait_for_preview(&mut h);
+    assert!(before[1][0] >= 4000. && before[1][1] >= 3000.);
+    for invalid in [
+        "path 0 0 NaN 0",
+        "path 0 0 4000",
+        "path 0 0 1000 1000 0 1000 1000 0 closed",
+    ] {
+        h.app.submit_line(invalid.into());
+        assert!(h.app.command_log.back().unwrap().error, "{invalid}");
+        assert_eq!(wait_for_preview(&mut h), before);
+    }
+    run(&mut h, "apply");
+    assert_eq!(h.revision(), revision + 1);
+    run(&mut h, "undo");
+}
+
+#[test]
+fn command_paper_places_native_view_and_note_then_reopens_the_page() {
+    use crate::drawings::guided_tests::{box_factory, boxed_document};
+    let (doc, _, boxes) = boxed_document(&[[120., 40., 60.]]);
+    let mut h = Harness::new(doc);
+    h.app.set_drawing_backends(box_factory(boxes));
+    run(&mut h, "drawings");
+    run(&mut h, "drawing-new");
+    run(&mut h, "drawing-add-view");
+    h.until("fitted view", |app| {
+        app.current()
+            .drawings
+            .next_step_hint()
+            .is_some_and(|s| s.starts_with("Click the sheet to place"))
+    });
+    run(&mut h, "paper 110 85");
+    h.until("view commit", |app| {
+        !app.current().drawings.view_placement_active()
+    });
+    run(&mut h, "draft-line");
+    run(&mut h, "paper 20 20");
+    run(&mut h, "paper 70 20");
+    run(&mut h, "drawing-note");
+    run(&mut h, "paper 30 25 Deburr all edges");
+    run(&mut h, "apply");
+    let document = h.app.current().session.document();
+    let book = multicad_core::drawings::books(document).next().unwrap();
+    let page = &multicad_core::drawings::read(document, book).unwrap().pages[0];
+    assert_eq!(page.views.len(), 1);
+    assert_eq!(page.notes[0].text, "Deburr all edges");
+    assert_eq!(page.notes[0].position_mm, [30., 25.]);
+}
+
+#[test]
+fn command_camera_navigation_is_presentation_only() {
+    let mut h = Harness::new(Document::new("Camera").unwrap());
+    let revision = h.revision();
+    run(&mut h, "camera top");
+    let before = h.app.current().sketch.camera;
+    run(&mut h, "camera orbit 15 10");
+    run(&mut h, "camera pan 20 10");
+    run(&mut h, "camera zoom 1.5");
+    let after = h.app.current().sketch.camera;
+    assert_ne!(before.yaw, after.yaw);
+    assert_ne!(before.target, after.target);
+    assert!((after.scale / before.scale - 1.5).abs() < 0.001);
+    assert_eq!(h.revision(), revision);
+}
+
+#[test]
+fn command_paper_drafting_examples_persist_real_annotations() {
+    for (tool, steps) in [
+        ("draft-line", "20 20;70 20"),
+        ("draft-circle", "40 40;50 40"),
+        ("draft-arc", "70 70;80 70;70 80"),
+        ("draft-hatch", "20 20;70 20;70 40;20 40;finish"),
+        ("draft-dimension", "20 20;70 20;20 35"),
+    ] {
+        let mut h = Harness::new(Document::new("Drafting").unwrap());
+        run(&mut h, "drawing-new");
+        run(&mut h, tool);
+        for point in steps.split(';') {
+            run(&mut h, &format!("paper {point}"));
+        }
+        run(&mut h, "apply");
+        let doc = h.app.current().session.document();
+        let book = multicad_core::drawings::books(doc).next().unwrap();
+        let page = &multicad_core::drawings::read(doc, book).unwrap().pages[0];
+        assert_eq!(page.annotations.len(), 1, "{tool}");
+    }
+}

@@ -57,6 +57,7 @@ mod settings;
 mod shared_symbol_geometry;
 mod sheet_metal;
 mod simulation;
+mod spatial_commands;
 #[cfg(test)]
 #[path = "application/stairwell_tests.rs"]
 mod stairwell_tests;
@@ -958,6 +959,12 @@ impl Application {
         }
         if let Command::Extension(id @ ("list" | "use-project")) = command {
             return self.select_command(id, args, channel);
+        }
+        if let Command::Extension(id @ ("camera" | "paper" | "path")) = command {
+            if id != "camera" && self.current().sketch.measurement.active() {
+                return Err("Close Measure before editing geometry".into());
+            }
+            return self.spatial_command(id, args, channel);
         }
         if self.measurement_blocks(command) {
             return Err(

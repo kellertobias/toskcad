@@ -537,6 +537,17 @@ impl OutlineEditor {
         self.corners[index][1].set_literal(point[1], "mm");
     }
     /// Replace every corner with literal millimeters.
+    pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
+        let closed = closed || self.kind == OutlineKind::SlabOutline;
+        if let Some(issue) = diagnose(points, closed, self.kind).first() {
+            return Err(issue.message.clone());
+        }
+        self.set_points(points, closed);
+        self.finish();
+        self.message = None;
+        self.snap_assist.clear();
+        Ok(())
+    }
     pub fn set_points(&mut self, points: &[[f64; 2]], closed: bool) {
         if points.len() > corner_limit(self.kind) {
             self.message = Some(format!(

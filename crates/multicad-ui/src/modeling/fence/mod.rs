@@ -637,6 +637,14 @@ impl FencePanel {
                 .and_then(|d| d.value_in(Unit::Millimeter, Some(parameters)).ok())
                 .unwrap_or(0.)
     }
+    pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
+        if self.modeled.selected && self.modeled.route.active() {
+            return Err("Choose a free plan outline before entering coordinates".into());
+        }
+        self.outline.command_path(points, closed)?;
+        self.invalidate();
+        Ok(())
+    }
     pub(in crate::modeling) fn outline_key(
         &mut self,
         key: super::outline::OutlineKey,

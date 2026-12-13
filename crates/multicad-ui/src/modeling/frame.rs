@@ -735,6 +735,58 @@ impl FramePanel {
     /// A click while drawing: start, extend or close the chain at a node,
     /// a station on a member (a T or X), or a new point. Drawing straight on
     /// through a plain node keeps one member.
+    pub(super) fn command_path(
+        &mut self,
+        parameters: &EvaluatedParameters,
+        points: &[[f64; 2]],
+        closed: bool,
+    ) -> Result<(), String> {
+        if self.stock.is_none()
+            || self.picking_face
+            || !self.chain.is_empty()
+            || self.moving.is_some()
+        {
+            return Err("Choose a profile stock and finish the active frame gesture first".into());
+        }
+        if let Some(issue) =
+            super::outline::diagnose(points, closed, super::outline::OutlineKind::WallPath).first()
+        {
+            return Err(issue.message.clone());
+        }
+        let frame = self.active_frame(parameters);
+        let before = (
+            self.definition.clone(),
+            self.new_members.clone(),
+            self.counter,
+            self.drawing,
+        );
+        let result = (|| -> Result<(), String> {
+            for &point in points {
+                self.draw_click(parameters, frame.point(point), None, None)?;
+            }
+            if closed {
+                let first = self.chain.first().ok_or("Missing first frame node")?.0;
+                self.draw_click(parameters, frame.point(points[0]), Some(first), None)?;
+            }
+            self.definition
+                .evaluate(parameters)
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        self.chain.clear();
+        if let Err(error) = result {
+            (
+                self.definition,
+                self.new_members,
+                self.counter,
+                self.drawing,
+            ) = before;
+            return Err(error);
+        }
+        self.drawing = false;
+        self.changed();
+        Ok(())
+    }
     fn draw_click(
         &mut self,
         parameters: &EvaluatedParameters,

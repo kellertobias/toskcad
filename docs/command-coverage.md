@@ -29,6 +29,7 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [boolean-subtract](../website/manual.html#feature-boolean-subtract) | Model | No | `boolean-subtract` | Requires at least two current native bodies and no pending edits. Targets and tools are chosen explicitly. |
 | [box](../website/manual.html#feature-box) | Model | Yes | `box X Y Z WIDTH LENGTH HEIGHT [xy\|xz\|yz] [ROTATION] [UNIT]` | Requires native modeling and no pending edits. A sketch is not required. |
 | [cabinet](../website/manual.html#feature-cabinet) | Model | No | `cabinet (set outside width, floor-to-top height, depth and toe clearance, then add individual shelves and choose fixed joinery or System 32 support; Preview and Apply)` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. |
+| camera | Shared | Yes | `camera front\|back\|left\|right\|top\|bottom\|home\|fit\|orbit YAW PITCH\|pan DX DY\|zoom FACTOR` |  |
 | [camera-navigation](../website/manual.html#feature-camera-navigation) | Model | — | Manual topic | |
 | choose | Shared | Yes | `choose MENU = OPTION` |  |
 | [circle](../website/manual.html#feature-circle) | Sketch | Yes | `circle <cx> <cy> <radius> (mm)` | Open an editable sketch. |
@@ -178,8 +179,10 @@ Generated with `cargo run --locked -p multicad-ui --example command_coverage`. T
 | [panel](../website/manual.html#feature-panel) | Model | No | `panel (build a carcass from an envelope or place a rectangular panel from panel stock in the Inspector, then Preview and Apply)` | Requires native modeling, panel stock defined in Project → Materials and no pending edits. Carcass panels are edited through their carcass. |
 | [paneling](../website/manual.html#feature-paneling) | Model | No | `paneling (choose panel stock, enter the wall size, preview and apply)` | Choose panel stock and enter the area to cover. Preview checks where panels meet before Apply. |
 | [paneling-existing](../website/manual.html#feature-paneling-existing) | Model | No | `paneling-existing (select a panel, then edit its stock layout in 2D)` | Define or edit the stock layout of an existing panel. |
+| paper | Shared | Yes | `paper X Y [NOTE TEXT] \| finish \| cancel` |  |
 | [parameter](../website/manual.html#feature-parameter) | Shared | Yes | `param NAME UNIT VALUE_OR_EXPRESSION` |  |
 | [parameters](../website/manual.html#feature-parameters) | Project | — | Manual topic | |
+| path | Shared | Yes | `path X1 Y1 X2 Y2 ... [closed]` |  |
 | [pedestal](../website/manual.html#feature-pedestal) | Model | No | `pedestal (choose a level, enter rectangle dimensions or pick a closed sketch outline, then Preview and Apply)` | Requires native modeling, an existing level and no pending edits. |
 | pick | Shared | Yes | `pick part\|instance\|sketch\|curve\|point\|constraint NAME_OR_ID [, MORE] or face\|edge\|vertex OWNER ORDINAL or mixed point:1,point:2,curve:3` |  |
 | [place-component](../website/manual.html#feature-place-component) | Shared | No | `Place component` |  |

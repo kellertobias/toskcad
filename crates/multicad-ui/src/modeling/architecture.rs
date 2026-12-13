@@ -645,6 +645,17 @@ impl ArchitecturePanel {
         }
         Some(changed)
     }
+    pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
+        if !(self.kind == ArchitectureKind::Slab
+            || (self.kind == ArchitectureKind::Pedestal && self.pedestal.draws_outline()))
+        {
+            return Err("Choose a free plan outline before entering coordinates".into());
+        }
+        self.outline.command_path(points, closed)?;
+        self.stamp.changed();
+        self.error = None;
+        Ok(())
+    }
     pub(super) fn route_sketch_selection(&self) -> Option<(Option<EntityId>, &[EntityId])> {
         self.pedestal.sketch_selection()
     }

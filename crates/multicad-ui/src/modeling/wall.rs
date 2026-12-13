@@ -478,6 +478,15 @@ impl WallPanel {
         }
         Some(changed)
     }
+    pub(super) fn command_path(&mut self, points: &[[f64; 2]], closed: bool) -> Result<(), String> {
+        if self.route.active() {
+            return Err("Choose a free plan outline before entering coordinates".into());
+        }
+        self.outline.command_path(points, closed)?;
+        self.stamp.changed();
+        self.error = None;
+        Ok(())
+    }
     /// The Wall tool: nothing is placed until corners are clicked or typed;
     /// the first click sets the start (CAD-427).
     pub(super) fn start_new_path(&mut self) {

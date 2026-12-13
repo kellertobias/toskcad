@@ -3,6 +3,18 @@ use multicad_core::constraint_sketch::CurveKind;
 use std::collections::BTreeSet;
 
 impl SketchEditor {
+    pub(crate) fn command_path(
+        &mut self,
+        session: &Session,
+        resources: &multicad_core::project_file::ProjectResources,
+        points: &[[f64; 2]],
+        closed: bool,
+        channel: Channel,
+    ) -> Result<(), String> {
+        self.model.command_path(session, points, closed)?;
+        self.preview_model(session, resources, channel)
+    }
+
     pub(crate) fn select_command_hit(&mut self, hit: crate::viewport::Hit) {
         self.cancel();
         self.selected = None;

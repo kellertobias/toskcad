@@ -438,7 +438,7 @@ impl DrawingEditor {
                 _ => {}
             }
         }
-        if channel == Channel::Ui && placement::is_drafting(tool) {
+        if matches!(channel, Channel::Ui | Channel::CommandLine) && placement::is_drafting(tool) {
             return self.begin_draft(tool);
         }
         if DrawingTool::ANNOTATIONS.contains(&tool) {
@@ -455,7 +455,7 @@ impl DrawingEditor {
             self.schedules.chooser = true;
             return Ok(());
         }
-        if tool == DrawingTool::Text && channel == Channel::Ui {
+        if tool == DrawingTool::Text && matches!(channel, Channel::Ui | Channel::CommandLine) {
             return self.begin_note();
         }
         if tool == DrawingTool::Text {

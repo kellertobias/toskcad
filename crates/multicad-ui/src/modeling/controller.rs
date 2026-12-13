@@ -1406,6 +1406,37 @@ impl ModelToolController {
         }
         Some(changed)
     }
+    pub(crate) fn command_path(
+        &mut self,
+        session: &Session,
+        points: &[[f64; 2]],
+        closed: bool,
+    ) -> Result<(), String> {
+        if self.stock_editor.is_some() {
+            return Err("Save or cancel the stock definition first".into());
+        }
+        match self.form.as_mut() {
+            Some(ModelForm::Wall(panel)) => {
+                panel.sync_source(session);
+                panel.command_path(points, closed)?;
+            }
+            Some(ModelForm::Fence(panel)) => {
+                panel.sync_source(session);
+                panel.command_path(points, closed)?;
+            }
+            Some(ModelForm::Architecture(panel)) => panel.command_path(points, closed)?,
+            Some(ModelForm::Frame(panel)) => {
+                panel.command_path(session.parameters(), points, closed)?
+            }
+            _ => {
+                return Err(
+                    "Start a wall, fence, floor slab, polygonal pedestal or frame first".into(),
+                );
+            }
+        }
+        self.invalidate();
+        Ok(())
+    }
     pub fn outline_viewport(
         &mut self,
         session: &Session,
