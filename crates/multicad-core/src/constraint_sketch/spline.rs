@@ -201,7 +201,7 @@ impl SplineBasis {
         if !(self.knots[0]..=last).contains(&parameter) {
             return Err(invalid("Spline parameter is outside its knot interval"));
         }
-        let sample = self.homogeneous_sample(poles, &knots, parameter);
+        let sample = self.homogeneous_sample::<false>(poles, &knots, parameter);
         let point = sample.point();
         let derivative = std::array::from_fn(|axis| {
             (sample.derivative[axis] - point[axis] * sample.derivative[2]) / sample.value[2]
@@ -209,7 +209,42 @@ impl SplineBasis {
         Ok(SplineSample { point, derivative })
     }
 
-    fn homogeneous_sample(
+    /// Sample within each nonempty knot span. Never join across a tangent
+    /// break or assign a normal to a stationary point. Each pair is a point
+    /// (mm) and its curvature vector (1/mm), independent of display scale.
+    pub fn curvature_comb(&self, poles: &[[f64; 2]]) -> Result<Vec<[[f64; 2]; 2]>, DocumentError> {
+        self.validate_poles(poles)?;
+        let knots = self.expanded_knots();
+        let count = 48usize.div_ceil(self.knots.len() - 1).max(2);
+        let mut ticks = Vec::new();
+        for span in self.knots.windows(2) {
+            for i in 0..count {
+                let t = span[0] + (span[1] - span[0]) * ((i as f64 + 0.5) / count as f64);
+                let h = self.homogeneous_sample::<true>(poles, &knots, t);
+                let point = h.point();
+                let velocity: [f64; 2] = std::array::from_fn(|j| {
+                    (h.derivative[j] - point[j] * h.derivative[2]) / h.value[2]
+                });
+                let acceleration: [f64; 2] = std::array::from_fn(|j| {
+                    (h.second[j] - point[j] * h.second[2] - 2. * velocity[j] * h.derivative[2])
+                        / h.value[2]
+                });
+                let [x, y] = velocity;
+                let speed2 = x * x + y * y;
+                if speed2 <= 0. {
+                    continue;
+                }
+                let factor = (x * acceleration[1] - y * acceleration[0]) / (speed2 * speed2);
+                let vector = [-y * factor, x * factor];
+                if vector.iter().all(|v| v.is_finite()) {
+                    ticks.push([point, vector]);
+                }
+            }
+        }
+        Ok(ticks)
+    }
+
+    fn homogeneous_sample<const SECOND: bool>(
         &self,
         poles: &[[f64; 2]],
         knots: &[f64],
@@ -223,7 +258,21 @@ impl SplineBasis {
             let weight = self.weights.as_ref().map_or(1., |weights| weights[index]);
             *value = [poles[index][0] * weight, poles[index][1] * weight, weight];
         }
+        let mut second = [0.; 3];
+        let width = knots[span + 1] - knots[span];
         for level in 1..degree {
+            // Differentiate the two penultimate de Boor blends on their
+            // respective knot intervals, then difference over the final span.
+            if SECOND && level == degree - 1 {
+                second = std::array::from_fn(|axis| {
+                    let a = (work[degree - 1][axis] - work[degree - 2][axis])
+                        / (knots[span + 1] - knots[span - 1]);
+                    let b = (work[degree][axis] - work[degree - 1][axis])
+                        / (knots[span + 2] - knots[span]);
+                    (b - a) * (degree * (degree - 1)) as f64 / width
+                });
+            }
+
             for j in (level..=degree).rev() {
                 let lo = knots[span - degree + j];
                 let hi = knots[span + 1 + j - level];
@@ -232,9 +281,10 @@ impl SplineBasis {
         }
         // The last de Boor interpolation uses the active nonempty knot span.
         // Its two homogeneous points also give the first derivative.
-        let width = knots[span + 1] - knots[span];
+
         let [left, right] = [work[degree - 1], work[degree]];
         HomogeneousSample {
+            second,
             value: blend(left, right, (parameter - knots[span]) / width),
             derivative: std::array::from_fn(|axis| {
                 (right[axis] - left[axis]) * degree as f64 / width
@@ -258,7 +308,8 @@ impl SplineBasis {
                 } else {
                     first + (last - first) * i as f64 / count as f64
                 };
-                self.homogeneous_sample(poles, &knots, parameter).point()
+                self.homogeneous_sample::<false>(poles, &knots, parameter)
+                    .point()
             })
             .collect();
         Ok(points.windows(2).map(|p| [p[0], p[1]]).collect())
@@ -272,6 +323,7 @@ pub struct SplineSample {
 }
 
 struct HomogeneousSample {
+    second: [f64; 3],
     value: [f64; 3],
     derivative: [f64; 3],
 }
@@ -301,4 +353,34 @@ fn insert_cut(knots: &mut Vec<f64>, controls: &mut Vec<[f64; 3]>, degree: usize,
 
 fn blend(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
     std::array::from_fn(|axis| (1. - t) * a[axis] + t * b[axis])
+}
+
+#[test]
+fn curvature_comb_matches_a_rational_quarter_circle_a_line_and_an_inflection() {
+    let mut basis = SplineBasis::open_uniform(2, 3).unwrap();
+    basis.weights = Some(vec![1., std::f64::consts::FRAC_1_SQRT_2, 1.]);
+    let samples = basis
+        .curvature_comb(&[[10., 0.], [10., 10.], [0., 10.]])
+        .unwrap();
+    assert_eq!(samples.len(), 48);
+    for [point, vector] in samples {
+        for j in 0..2 {
+            assert!((vector[j] + point[j] / 100.).abs() < 1e-10);
+        }
+    }
+    let basis = SplineBasis::open_uniform(3, 5).unwrap();
+    let line = [[0., 0.], [1., 0.], [3., 0.], [5., 0.], [10., 0.]];
+    assert!(
+        basis
+            .curvature_comb(&line)
+            .unwrap()
+            .iter()
+            .all(|[_, v]| *v == [0., 0.])
+    );
+    assert!(basis.curvature_comb(&[[0., 0.]; 5]).unwrap().is_empty());
+    let mut bent = line;
+    bent[1][1] = 3.;
+    bent[3][1] = -3.;
+    let ticks = basis.curvature_comb(&bent).unwrap();
+    assert!(ticks[0][1][1] < 0. && ticks.last().unwrap()[1][1] > 0.);
 }
