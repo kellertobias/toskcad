@@ -131,6 +131,10 @@ fn saved_screw_and_weld_studies_react_to_an_adjusted_payload() {
         targets.sort_unstable();
         if file == "screw-shear.tcd" {
             assert_eq!(targets, ["Left screw head", "Right screw head"]);
+            for marker in &study.connections[0].markers {
+                let b = &model.leaf_snapshot(marker).unwrap().bounds;
+                assert!((b.min[2].midpoint(b.max[2]) - 90.).abs() < 1e-7);
+            }
         } else {
             assert_eq!(targets, ["Weld seam"]);
         }
@@ -163,5 +167,20 @@ fn saved_screw_and_weld_studies_react_to_an_adjusted_payload() {
         load.force_n[2] *= 2.;
         let doubled = calculate(&study);
         assert!((doubled.utilization.unwrap() - 1.6).abs() < 1e-8);
+        if file == "screw-shear.tcd" {
+            let screw = demand.screw.unwrap();
+            near(
+                [screw.tension_n, screw.bending_nm, screw.combined],
+                [400., 1.2, 1.4],
+            );
+            study.inputs.values_mut().next().unwrap().force_n[2] = -600.;
+            let half = calculate(&study);
+            assert!((half.utilization.unwrap() - 0.4).abs() < 1e-8);
+            let screw = half.screw.unwrap();
+            near(
+                [screw.tension_n, screw.bending_nm, screw.combined],
+                [200., 0.6, 0.7],
+            );
+        }
     }
 }

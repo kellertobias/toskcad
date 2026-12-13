@@ -541,7 +541,7 @@ fn connection_demo(output: &Path, weld: bool) -> Result<(), Error> {
             "Screw shear",
             "Two screws",
             "screw-shear.tcd",
-            "Open Simulation → Forces → Two screws. The orange payload applies 1,200 N downward, 40 mm from the support. Each screw shares 600 N of direct shear. In Adjust forces, double the magnitude of Payload’s Force Z to exceed the illustrative 750 N per screw. Gravity is off. Only the heads are shown. This comparison excludes prying and pullout and is no safety rating.",
+            "Open Simulation → Forces → Two screws. A 1,200 N downward load acts 40 mm from the support. Each screw carries 600 N of shear, 400 N of tension and 1.2 N·m of bending. Direct shear reaches 80% and the combined check reaches 140%. Under Adjust forces, change Payload’s Force Z to −600 N and watch the combined value fall to 70%. Gravity is off. Only the screw heads are shown. Illustrative values only. Do not use this example to rate a real joint.",
         )
     };
     let mut d = Demo::new(title)?;
@@ -567,7 +567,7 @@ fn connection_demo(output: &Path, weld: bool) -> Result<(), Error> {
                     radius: length(10.),
                     height: length(7.),
                     frame: PrimitiveFrame {
-                        origin: [x, -8., 108.].map(length),
+                        origin: [x, -8., 90.].map(length),
                         u: [1., 0., 0.],
                         v: [0., 0., 1.],
                     },
@@ -582,6 +582,15 @@ fn connection_demo(output: &Path, weld: bool) -> Result<(), Error> {
             ConnectionKind::Screws {
                 count: 2,
                 shear_each_n: Some(750.),
+                row: Some(simulation::ScrewRow {
+                    axis: 0,
+                    lever_mm: 60.,
+                    eccentricity_mm: 2.,
+                    pullout_n: 1000.,
+                    tensile_n: 3000.,
+                    head_n: 2000.,
+                    bending_nm: 6.,
+                }),
             },
         )
     };
