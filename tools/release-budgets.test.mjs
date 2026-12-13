@@ -38,6 +38,9 @@ function fixture(t) {
         const scenario = join(out,args.at(-2));
         mkdirSync(scenario);
         writeFileSync(join(scenario,'measure.json'),'{}');
+        if (args.at(-2) === 'large_plate_field' && process.argv.at(-1) === 'conflict') {
+          writeFileSync(join(out,'report.json'),'other run');
+        }
       }
       return {status:0, stderr:''};
     };
@@ -109,4 +112,11 @@ test('the run directory is checked again after Cargo finishes', t => {
   const result = run('replace');
   assert.match(result.stderr,/Benchmark directory changed/);
   assert.deepEqual(readdirSync(outside),[]);
+});
+
+test('report publication cannot replace a file created while measuring', t => {
+  const {benchmarks,run} = fixture(t);
+  const result = run('conflict');
+  assert.match(result.stderr,/EEXIST/);
+  assert.equal(readFileSync(join(benchmarks,'conflict','report.json'),'utf8'),'other run');
 });

@@ -52,11 +52,11 @@ function reserveRun(label) {
     if (error.code !== 'EEXIST') throw error;
     throw new Error('Benchmark output already exists. Choose a new --label to preserve ' + output);
   }
-  const reserved = lstatSync(output);
+  const reserved = lstatSync(output,{bigint:true});
   return () => {
     // A build may take minutes. Refuse a moved or redirected run before
     // starting a native worker that writes or replaces scenario exports.
-    const current = lstatSync(output);
+    const current = lstatSync(output,{bigint:true});
     if (!current.isDirectory() || current.ino !== reserved.ino || current.dev !== reserved.dev
         || realpathSync(output) !== output) throw new Error('Benchmark directory changed during the run');
     return output;
@@ -128,14 +128,15 @@ const report={
 };
 console.error(`Generating scenario projects in ${output}`);
 const generateRss=timed([binary,'generate',runDirectory()]);
-report.generate={peak_rss_bytes:generateRss,...JSON.parse(readFileSync(join(output,'generate.json'),'utf8'))};
+report.generate={peak_rss_bytes:generateRss,...JSON.parse(readFileSync(join(runDirectory(),'generate.json'),'utf8'))};
 for(const scenario of scenarios){
   report.scenarios[scenario]=[];
   for(let run=0;run<options.repeat;run++){
     console.error(`Measuring ${scenario} (${run+1}/${options.repeat})`);
     const rss=timed([binary,'measure',scenario,runDirectory()]);
-    report.scenarios[scenario].push({peak_rss_bytes:rss,...JSON.parse(readFileSync(join(output,scenario,'measure.json'),'utf8'))});
+    report.scenarios[scenario].push({peak_rss_bytes:rss,...JSON.parse(readFileSync(join(runDirectory(),scenario,'measure.json'),'utf8'))});
   }
 }
-writeFileSync(join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
-console.log(join(output,'report.json'));
+const destination=join(runDirectory(),'report.json');
+writeFileSync(destination,JSON.stringify(report,null,2)+'\n',{flag:'wx'});
+console.log(destination);
