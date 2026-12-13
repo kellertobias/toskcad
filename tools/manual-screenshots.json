@@ -1,5 +1,5 @@
 {
-  "recipes": "34f2ee5be8c12f041e67fbd15c627ce2826bd04ae75b8bb0859e1793ec0da169",
+  "recipes": "feaf2a2f560d82f527427fd6cacae7c27572057397515e18c30658b458fb18e2",
   "images": {
     "parameter": "2d788640f11df1ef060bfdfc83a8877bdcf7d0dd5201980e10ccc92aaba5b26e",
     "apply": "2230cad272a67d7be7b2f48c14f57753c95510505c74680d6015dea1472cf195",
@@ -204,7 +204,7 @@
     "drawing-standard-views": "4f672d556d06ec5244100c5021baca185f04fcd611b78ca4d9fe4a8e8230fee6",
     "drawing-projection": "861a06c4cfa4a9528704204a5e3c2dc0150eeefa4921519edc262e8099c26c55",
     "drawing-section": "a6a341ce2a22f67414b78541dde224db111882b3ed1e78c23d17e18ebe665f51",
-    "drawing-detail": "9018f35b632a61e8ae7f50ba038e9e1ce63d319d0c819a49470b18dffd68e861",
+    "drawing-detail": "9498d47f50f4304fbae6c8df6d159b4598a6f9997285b30e9bcff31efe2d0424",
     "drawing-dimension": "872332035d99f97f7dc681e665ef008578ad9c1a93279ea6f763ee9ddc9d10ae",
     "drawing-leader": "2c6d642998e01335a03de3176504e6b61efbf632c3d6fd612a87448bd72793c1",
     "drawing-table": "cba022a4cfcfdcb7ad624cc827cf6edf5a61ecd8808b2d9c31328c3beba38011",
